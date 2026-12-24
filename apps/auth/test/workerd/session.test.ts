@@ -13420,11 +13420,12 @@ describe("each route's calls, within its row", () => {
         async (a) => {
           await SessionOps.setGoal(
             a,
-            { goal: null, message: "go" },
+            { goal: { repo, number: 8 }, message: "go" },
             Date.now(),
           );
         },
-        [home, self, runner],
+        // Its repository, asked whether the agent can open it.
+        [home, self, "r" + String(SITE), runner],
       ],
       [
         "PUT /session/role",
@@ -13477,6 +13478,7 @@ describe("each route's calls, within its row", () => {
           // starter's login (the directory 1), their standing (2), the owner's pick, the gone
           // computer's queue, githost's container and its person told (1 each), less the wake: 6 more.
           "POST /session/wake": 7 + 6,
+          "PUT /session/goal": 1,
           "PUT /session/role": 1 + 1,
         }[key] ?? 0;
       expect(calls.length + d1, key).toBe(ceiling(key));
