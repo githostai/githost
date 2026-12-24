@@ -38,7 +38,7 @@ pub struct Project<'a> {
 /// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
 /// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
 /// `project`: the folder it joins for, its own computer on githost; None, the person's own, for every folder.
-/// `wanting`: what stops every agent from starting here yet, such as no Claude Code. It stops no join, and is said
+/// `wanting`: what agents need and isn't here yet, such as Claude Code or Git. It stops no join, and is said
 /// before the question, for whoever would rather put it right first (githost#639).
 /// None is the answer when there was nothing to join, which has been said.
 pub fn join(
