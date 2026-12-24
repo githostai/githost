@@ -5353,25 +5353,37 @@ async function offlineOf(
 ): Promise<Session.Offline | null> {
   if (
     (open?.state !== "asleep" && open?.state !== "running") ||
-    open.place !== "computer" ||
-    Machine.onMachine(open.runner)
+    !runsOnComputer(open)
   )
     return null;
+  const gone = await computerGone(access, open);
+  return gone === null
+    ? null
+    : {
+        account: open.runnerOwnerId,
+        computer: mayName(access, open.runnerOwnerId) ? gone.name : null,
+        since: gone.at,
+      };
+}
+
+/** Whether it's on somebody's computer, under `githost-runner`: a computer can go away without a word. */
+const runsOnComputer = (s: Session.Val): boolean =>
+  s.place === "computer" && !Machine.onMachine(s.runner);
+
+/** What its computer is called and when it left, while it's offline, as its queue says (1 call); null too when that can't be read. */
+async function computerGone(
+  access: RunnerAccess,
+  session: Session.Val,
+): Promise<RunnerQueue.Placement["gone"]> {
   try {
     const queue = await runnerQueueAccess(access, "session");
     const { online, gone } = await RunnerQueueClient.placement(queue, {
-      runnerId: open.runner,
+      runnerId: session.runner,
     });
-    return online || gone === null
-      ? null
-      : {
-          account: open.runnerOwnerId,
-          computer: mayName(access, open.runnerOwnerId) ? gone.name : null,
-          since: gone.at,
-        };
+    return online ? null : gone;
   } catch (error) {
-    // Its page is read all the same, without this.
-    console.error("session/list: whether its computer is online:", error);
+    // Whoever asks goes on without it: a page is read, and a session nothing takes for is marked.
+    console.error("session: whether its computer is online:", error);
     return null;
   }
 }
@@ -9724,12 +9736,25 @@ function lookAfterWake(
  * The session/coming-up message, COMING_UP_MS after the session came up: if it still runs and what
  * asked for the mark still holds (no take since the wake, or no word from its plugin), it's marked. One
  * that slept and came up again since has its own time to come up (markUnheard).
+ *
+ * One on a computer that's offline isn't marked (1 call): a mark offers a restart, which does nothing there, and its
+ * computer's queue puts it to sleep soon, saying why (githost#926).
  */
-function lookUnheard(
+async function lookUnheard(
   context: Account.Context,
   message: { readonly session: string; readonly wake: number | null },
   now: number,
-): void {
+): Promise<void> {
+  const before = SessionSql.selectLive(context.sql, context.entity.accountId);
+  if (
+    before?.id === message.session &&
+    before.state === "running" &&
+    before.unheardAt === null &&
+    runsOnComputer(before) &&
+    !heardFor(context, before, message.wake) &&
+    (await computerGone({ context, rid: crypto.randomUUID() }, before)) !== null
+  )
+    return;
   context.storage.transactionSync(() => {
     const { accountId } = context.entity;
     const live = SessionSql.selectLive(context.sql, accountId);
@@ -9750,14 +9775,21 @@ function lookUnheard(
         now + Math.max(Session.COMING_UP_MS, now - live.wokenAt),
       );
     if (live.state !== "running") return;
-    const heard =
-      message.wake === null
-        ? heardSinceUp(live)
-        : message.wake <=
-          (SessionSql.selectState(context.sql, accountId)?.heardAt ?? 0);
-    if (!heard) markUnheard(context, live, message.wake, now);
+    if (!heardFor(context, live, message.wake))
+      markUnheard(context, live, message.wake, now);
   });
 }
+
+/** Whether something took for it since `wake`; for null, whether its plugin has said anything since it came up. */
+const heardFor = (
+  context: Account.Context,
+  live: Session.Val,
+  wake: number | null,
+): boolean =>
+  wake === null
+    ? heardSinceUp(live)
+    : wake <=
+      (SessionSql.selectState(context.sql, live.accountId)?.heardAt ?? 0);
 
 /**
  * Whether its plugin has said anything since the session last came up: a turn or a call
@@ -9903,7 +9935,7 @@ function gaveUpOn(
  * Inbox's to say, after its mutes and its roles.
  * With no live session, one someone canceled may be gone on with (wakeCanceled).
  * Running: nothing takes its deliveries, so it's marked unheard (unless a take came since, and once it's
- * had time to come up), never woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
+ * had time to come up, and on somebody's computer once that would be known to be offline), never woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
  */
 async function wakeCheck(
   access: Account.ContextAccess,
@@ -9980,10 +10012,18 @@ async function wakeCheck(
   if (live.state === "running") {
     // A take since this wake was said: it's listening, whatever came first.
     const state = SessionSql.ensureState(context.sql, agent.accountId);
-    if (body.at > state.heardAt)
-      context.storage.transactionSync(() =>
-        markUnheard(context, live, body.at, now),
-      );
+    if (body.at > state.heardAt && live.unheardAt === null)
+      context.storage.transactionSync(() => {
+        // Its computer may be what's gone, and nobody knows that until it has been silent for some minutes.
+        if (runsOnComputer(live))
+          lookAfterWake(
+            context,
+            live,
+            body.at,
+            now + Session.COMPUTER_SILENT_MS,
+          );
+        else markUnheard(context, live, body.at, now);
+      });
     return { wake: false, why: "running" };
   }
   if (beganUnderAnother(context, live))

@@ -280,7 +280,8 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
     why: "Nothing took what was sent to a session that had only just come up, and it's looked at once it has had a minute. For a turn its plugin never reported, or the last message sent to it, nothing else may look again: lost, an agent whose plugin never reaches githost looks at work on every page. It reads the session as it stands and marks it only if nothing has taken for it since, so a repeat changes nothing.",
-    cost: 0,
+    // Whether its computer is offline.
+    cost: 1,
     // The open session and the agent's state read; the mark, its home's record and session/unheard written.
     rows: { read: 26, written: 10 },
   },
@@ -439,8 +440,7 @@ async function receiveSessionMessage(
     case "session/link":
       return await SessionOps.tellLink(access.context, message);
     case "session/coming-up":
-      SessionOps.lookUnheard(access.context, message, Date.now());
-      return;
+      return await SessionOps.lookUnheard(access.context, message, Date.now());
     case "session/listed":
       return await SessionOps.tellListed(access.context, message.attempt ?? 0);
     case "session/told":

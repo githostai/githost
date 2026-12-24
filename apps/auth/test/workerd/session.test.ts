@@ -363,6 +363,21 @@ async function longUp(): Promise<void> {
   });
 }
 
+/** The looks its queue holds for later at a session nothing took for, run now as the queue would run them. */
+async function lookNow(): Promise<void> {
+  const looks = await inAccount(AGENT, (c) =>
+    c.sql
+      .exec<{ payload: string }>(
+        "DELETE FROM actor_queue WHERE type = 'session/coming-up' RETURNING payload",
+      )
+      .toArray(),
+  );
+  for (const { payload } of looks) {
+    const m = JSON.parse(payload) as { session: string; wake: number | null };
+    await inAccount(AGENT, (c) => SessionOps.lookUnheard(c, m, Date.now()));
+  }
+}
+
 /** The wake consumer's check, as it calls it. */
 async function wakeCheck(
   body: Partial<Session.WakeCheckBody>,
@@ -2345,6 +2360,49 @@ describe("starting", () => {
       computer: "laptop",
       since: 1_000,
     });
+  });
+
+  it("one written to while its computer is offline is never called unheard: a restart would do nothing (githost#926)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await longUp();
+    const online = async (is: boolean): Promise<void> => {
+      await runInDurableObject(
+        env.RunnerQueueDomain.getByName("rr1"),
+        (_i, state) =>
+          state.storage.put("placement", {
+            online: is,
+            room: 2,
+            cannotStart: null,
+            gone: is ? null : { name: "laptop", at: 1_000 },
+          }),
+      );
+    };
+    const state = async (): Promise<string> =>
+      (await inAccount(AGENT, (c) => SessionOps.compactOf(c))).state;
+    const written = Date.now();
+    await wakeCheck({ at: written });
+    // Nobody can know yet whether the computer is there, so nothing is said.
+    expect(await state()).toBe("running");
+    const [look] = await inAccount(AGENT, (c) =>
+      c.sql
+        .exec<{ scheduled: number }>(
+          "SELECT scheduled FROM actor_queue WHERE type = 'session/coming-up'",
+        )
+        .toArray(),
+    );
+    expect(look?.scheduled).toBeGreaterThanOrEqual(
+      written + Session.COMPUTER_SILENT_MS,
+    );
+    await online(false);
+    await lookNow();
+    expect(await state()).toBe("running");
+    // Written to again with the computer back, and still nothing takes it: now a restart is what helps.
+    await online(true);
+    await wakeCheck({ at: Date.now() + 1 });
+    await lookNow();
+    expect(await state()).toBe("unheard");
   });
 
   it("its home is told it waits for its computer, not that it stopped, and that it rests once the computer is back (githost#944)", async () => {
@@ -9530,6 +9588,9 @@ describe("the wake check", () => {
       wake: false,
       why: "running",
     });
+    // On a computer, which may be what's gone: looked at once that would be known (githost#926).
+    expect(await compact()).toMatchObject({ state: "running", session: id });
+    await lookNow();
     expect(await compact()).toMatchObject({ state: "unheard", session: id });
     await call(
       AGENT,
@@ -9725,8 +9786,11 @@ describe("the wake check", () => {
     const look = (wake: number | null): ReturnType<typeof spentBy> =>
       inAccount(AGENT, (c) =>
         spentBy(c, (counted) => {
-          SessionOps.lookUnheard(counted, { session: id, wake }, Date.now());
-          return Promise.resolve();
+          return SessionOps.lookUnheard(
+            counted,
+            { session: id, wake },
+            Date.now(),
+          );
         }),
       );
     // A message, and a turn its plugin said nothing of, both while it's coming up: neither is held against it.
@@ -9802,12 +9866,11 @@ describe("the wake check", () => {
       await clear();
       return await inAccount(AGENT, (c) =>
         spentBy(c, (counted) => {
-          SessionOps.lookUnheard(
+          return SessionOps.lookUnheard(
             counted,
             { session: id, wake },
             Date.now() + later,
           );
-          return Promise.resolve();
         }),
       );
     };
@@ -10076,6 +10139,7 @@ describe("the wake check", () => {
     };
     // Heard again before the look: nobody hears of it.
     await wakeCheck({ at: Date.now() });
+    await lookNow();
     await call(
       AGENT,
       await serviceSeal("auth", "inbox/wake", { for: AGENT }),
@@ -10087,6 +10151,7 @@ describe("the wake check", () => {
     expect(await told()).toEqual([]);
     // Still unheard at the look: its creator, the person, hears once, folded by its runner.
     await wakeCheck({ at: Date.now() + 1 });
+    await lookNow();
     const at = await inAccount(
       AGENT,
       (c) => SessionSql.selectLive(c.sql, AGENT)?.unheardAt,
@@ -10416,6 +10481,7 @@ describe("the wake check", () => {
         { at: Date.now() },
       );
       await wakeCheck({ at: Date.now() + 1 });
+      await lookNow();
       const live = await inAccount(AGENT, (c) =>
         SessionSql.selectLive(c.sql, AGENT),
       );
@@ -10473,6 +10539,7 @@ describe("the wake check", () => {
       info.mock.calls.filter((c) => c[0] === "session/unheard: cleared");
     try {
       await wakeCheck({ at: 1001 });
+      await lookNow();
       const end = (await markedAt()) + 90_000;
       await take(end);
       // Nothing is marked now, so a second take says nothing.
@@ -10485,6 +10552,7 @@ describe("the wake check", () => {
       ]);
 
       await wakeCheck({ at: end + 2 });
+      await lookNow();
       await markedAt();
       await move(moveOf(id, 2, "asleep"));
       expect(lines()).toHaveLength(2);
