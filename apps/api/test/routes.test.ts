@@ -4204,6 +4204,7 @@ const CASES: readonly Case[] = [
     [
       ["GET", ""],
       ["GET", "/:runner_id"],
+      ["PATCH", "/:runner_id"],
       ["DELETE", "/:runner_id"],
       ["GET", "/:runner_id/allowed"],
       ["PUT", "/:runner_id/allowed/:login"],
@@ -4232,7 +4233,10 @@ const CASES: readonly Case[] = [
                 suffix
                   .replace("/:runner_id", "")
                   .replace(":login", "mona/scout")),
-          { auth: "Bearer " + w.accounts.person.token },
+          {
+            auth: "Bearer " + w.accounts.person.token,
+            ...(method === "PATCH" ? { body: { name: "studio" } } : {}),
+          },
         );
         return w;
       },

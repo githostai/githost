@@ -149,6 +149,8 @@ try {
   });
   const config = {
     name: "walk",
+    // Not built: the rest of the file applies all the same, and the agent's page says which image it asked for.
+    build: { dockerfile: "Dockerfile" },
     containerEnv: { WALK: "devcontainer-applied" },
     postCreateCommand: 'echo "$WALK" > walk-made.txt',
   };
@@ -216,6 +218,15 @@ try {
     made ?? "not found",
   );
   if (made === null || !made.includes("devcontainer-applied")) failed = true;
+  const page = await fetch(`${BASE}/agents/${agentLogin}`, {
+    headers: { Cookie: `githost_session=${session}` },
+  });
+  const told = /builds an image from a Dockerfile[^<]*/.exec(await page.text());
+  step(
+    "the agent's page, on the image its file asks for",
+    told?.[0] ?? `${String(page.status)}: nothing`,
+  );
+  if (told === null) failed = true;
 } catch (e) {
   failed = true;
   console.error(e);

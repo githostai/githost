@@ -11,7 +11,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
@@ -232,6 +232,114 @@ describe("a runner's credential", () => {
       status: 401,
       body: { type: "bad_credentials", message: "Bad credentials" },
     });
+  });
+
+  it("goes by the name its owner gives it, which its queue is told and the log records", async () => {
+    await world();
+    const { id } = await register("person", "person", "ip-10-2-41-7");
+    const { id: other } = await register("person", "person", "laptop");
+    // Its queue is still on the last release at first, which has no such route: it's told again.
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("r" + id),
+      async (_instance, state) => {
+        await state.storage.put("answers:PUT /name", [
+          { status: 404, body: { type: "not_found", message: "Not Found" } },
+          { status: 404, body: { type: "not_found", message: "Not Found" } },
+        ]);
+      },
+    );
+    const rename = async (of: string, name: unknown) =>
+      await call("person", await seal("person"), "PATCH", "/runners/" + of, {
+        name,
+      });
+    const named = await rename(id, "  Studio\u202e  Mac ");
+    expect(named).toMatchObject({
+      status: 200,
+      body: { id, name: "Studio Mac", callsItself: "ip-10-2-41-7" },
+    });
+    // The same again changes nothing.
+    expect((await rename(id, "Studio Mac")).status).toBe(200);
+    // Renamed again, what it calls itself stays.
+    expect((await rename(id, "Studio")).body).toMatchObject({
+      name: "Studio",
+      callsItself: "ip-10-2-41-7",
+    });
+    const renames = await inAccount("person", (context) =>
+      context.sql
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-name' ORDER BY seq",
+        )
+        .toArray()
+        .map((r): unknown => JSON.parse(r.entry)),
+    );
+    expect(renames).toMatchObject([
+      {
+        on: { kind: "computer", id },
+        before: { name: "ip-10-2-41-7" },
+        after: { name: "Studio Mac" },
+      },
+      { before: { name: "Studio Mac" }, after: { name: "Studio" } },
+    ]);
+    // A start names a computer by its name, so none is another's, githost's own, or nothing.
+    for (const name of [
+      "studio",
+      "GitHost",
+      "codespaces",
+      " ",
+      7,
+      "x".repeat(101),
+    ])
+      expect((await rename(other, name)).status, String(name)).toBe(422);
+    // Nobody else's to name, and not once it's removed.
+    expect(
+      (
+        await call(
+          "person",
+          await seal("stranger"),
+          "PATCH",
+          "/runners/" + id,
+          { name: "Mine" },
+        )
+      ).status,
+    ).toBe(403);
+    // The object's own alarm may have it already.
+    await vi.waitFor(async () => {
+      await inAccount("person", (context) => {
+        context.sql.exec(
+          "UPDATE actor_queue SET scheduled = ? WHERE type = 'runner/renamed'",
+          Date.now() - 1,
+        );
+      });
+      await runDurableObjectAlarm(stubOf("person"));
+      const waiting = await inAccount("person", (context) =>
+        context.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'runner/renamed'")
+          .toArray(),
+      );
+      expect(waiting).toEqual([]);
+    });
+    const told = (await sentTo(env.RunnerQueueDomain, "r" + id)).filter(
+      (s) => s.path === "/name",
+    );
+    expect(told.at(-1)).toMatchObject({
+      method: "PUT",
+      body: { name: "Studio" },
+    });
+    expect(
+      await openAsRepo((told[0]?.authorization ?? "").replace("Bearer ", "")),
+    ).toMatchObject({
+      kind: "service",
+      purpose: "runner-renamed",
+      acting: { kind: "for", id: ACCOUNTS.person },
+    });
+    await call(
+      "person",
+      await seal("person"),
+      "DELETE",
+      "/runners/" + id,
+      null,
+    );
+    expect((await rename(id, "Gone")).status).toBe(404);
   });
 
   it("is removed with its queue's revoke queued once, which auth sends on its runner-removed seal", async () => {
@@ -1304,6 +1412,41 @@ describe("pick", () => {
     });
   });
 
+  it("still takes a renamed computer by what it calls itself, unless another has that name (githost#928)", async () => {
+    await world();
+    const first = await register("person", "person", "ip-10-2-41-7");
+    const rename = async (id: string, name: string) =>
+      expect(
+        (
+          await call(
+            "person",
+            await seal("person"),
+            "PATCH",
+            "/runners/" + id,
+            { name },
+          )
+        ).status,
+      ).toBe(200);
+    await rename(first.id, "Studio");
+    for (const name of ["Studio", "IP-10-2-41-7"])
+      expect((await pick(name)).body, name).toMatchObject({
+        picked: true,
+        id: first.id,
+        name: "Studio",
+      });
+    // One whose name it is now comes first.
+    const second = await register("person", "person", "ip-10-2-41-7");
+    expect((await pick("ip-10-2-41-7")).body).toMatchObject({ id: second.id });
+    // Two that only call themselves that: which one has to be said.
+    await rename(second.id, "Den");
+    expect((await pick("ip-10-2-41-7")).body).toEqual({
+      picked: false,
+      why: "ambiguous",
+      name: "ip-10-2-41-7",
+      ids: [first.id, second.id].toSorted(),
+    });
+  });
+
   /** The pick for the agent, started by `by`. */
   async function pickBy(by: number, runner: string | null) {
     return await call(
@@ -1696,6 +1839,10 @@ describe("each route's calls, within its row", () => {
       ["POST /joins", (a) => JoinOps.make(a, Date.now())],
       ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
+      [
+        "PATCH /runners/:id",
+        (a) => RunnerOps.renameRunner(a, id, "Studio", Date.now()),
+      ],
       ["DELETE /runners/:id", (a) => RunnerOps.removeRunner(a, id, Date.now())],
     ];
     for (const [key, run] of runs) {
@@ -1713,6 +1860,10 @@ describe("each route's calls, within its row", () => {
       ["POST /joins", (a) => JoinOps.make(a, Date.now())],
       ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
+      [
+        "PATCH /runners/:id",
+        (a) => RunnerOps.renameRunner(a, id, "Studio", Date.now()),
+      ],
       ["DELETE /runners/:id", (a) => RunnerOps.removeRunner(a, id, Date.now())],
     ];
     for (const [key, run] of runs) {
