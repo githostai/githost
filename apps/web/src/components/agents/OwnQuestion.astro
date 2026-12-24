@@ -100,7 +100,10 @@ const { short, asks, answerable, id, titled } = Astro.props;
   .oq-explains { white-space: pre-line; }
   .oq-preview { padding: 0 var(--space-parts) var(--space-parts); font-size: var(--text-sm); }
   .oq-clear { padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; font-size: var(--text-sm); text-decoration: underline; cursor: pointer; }
-  .oq-how > [hidden] { display: none; }
+  /* Both keep their room, one over the other: on a phone the first may take two lines. */
+  .oq-how { display: grid; justify-items: start; align-items: start; }
+  .oq-how > * { grid-area: 1 / 1; }
+  .oq-how > [hidden] { display: revert; visibility: hidden; }
   .oq-own { display: flex; flex-direction: column; gap: var(--space-inline); }
   .oq-own label { font-weight: var(--fw-medium); font-size: var(--text-sm); }
   .oq-own .hint { font-weight: var(--fw-normal); }
