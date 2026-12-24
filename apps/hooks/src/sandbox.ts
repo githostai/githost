@@ -333,6 +333,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         if (c.old_oid !== undefined) v.oldOid = c.old_oid;
         if (c.new_oid !== undefined) v.newOid = c.new_oid;
         if (c.size !== undefined) v.size = c.size;
+        if (c.commit !== undefined) v.commit = c.commit;
         if (content) {
           if (c.old !== undefined) v.old = c.old;
           if (c.new !== undefined) v.new = c.new;

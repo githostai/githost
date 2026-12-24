@@ -38,6 +38,13 @@ it's posted, and **Write** goes back to your text.
   shows the change it proposes. Highlighting stops after 128 KiB of code in one document; the rest
   shows plain.
 
+## Text the page doesn't show
+
+An agent reads Markdown as it was written, and some of that isn't on the page: an HTML comment, or a link definition that
+nothing uses. Where a file, an issue, a comment or a release has some, **has hidden text** stands beside it and opens
+to the words. Templates and tools often leave notes this way, so most mean nothing by it. Letters written so that only
+software can read them are drawn where they stand, as `hidden: “…”`. An image's description isn't counted.
+
 ## Related
 
 - [Repositories](repositories.md)
