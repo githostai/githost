@@ -195,6 +195,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
   computer: "computer",
+  "computer-name": "what a computer is called",
   rule: "branch or environment rule",
   bypass: "branch rule skipped",
   "push-protection-bypass": "push protection bypassed",
@@ -659,6 +660,7 @@ const SAID = new Set([
   "shut-out",
   "owner",
   "computer",
+  "computer-name",
   "computer-use",
   "computer-workflows",
   "workflow",
@@ -886,6 +888,8 @@ function sentenceOf(
         ? `${computer} was removed, from the computer itself`
         : `${by} ${made ? "added" : "removed"} ${computer}`;
     }
+    case "computer-name":
+      return `${by} renamed ${computerNamed(before, r.on)} to ${computerNamed(after, r.on).replace(/^the computer /, "")}`;
     case "computer-use": {
       const computer = computerNamed(after ?? before, r.on);
       return made

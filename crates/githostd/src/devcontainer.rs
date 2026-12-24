@@ -51,6 +51,18 @@ pub enum Cmd {
     Parallel(Map<String, Value>),
 }
 
+/// An image a file asks for, in the file's own terms (lib's devcontainer.ts `ImageAsked`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "by")]
+pub enum ImageAsked {
+    #[serde(rename = "image")]
+    Image { image: String },
+    #[serde(rename = "build")]
+    Build,
+    #[serde(rename = "dockerComposeFile")]
+    Compose,
+}
+
 /// The job's `devcontainer`, as cs-devcontainer's normalizer writes it.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +82,9 @@ pub struct Devcontainer {
     /// The base it asked for that githost has built (`base`, `rust`, …): the codespace runs as `vscode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// The image it asks for that githost doesn't have: the machine runs on githost's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_missing: Option<ImageAsked>,
     #[serde(default)]
     pub container_env: BTreeMap<String, String>,
     /// `null` unsets, as the spec says.
