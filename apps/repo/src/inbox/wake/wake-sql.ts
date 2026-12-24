@@ -275,10 +275,20 @@ function selectEnded(sql: SqlStorage, session: string): number | undefined {
     .toArray()[0]?.at;
 }
 
-/** A session ended at `at` (2 W: its row and its index; nothing when it's known). */
+/** A session ended at `at`, or again then (2 W: its row and its index; nothing when that's known). */
 function insertEnded(sql: SqlStorage, session: string, at: number): void {
   sql.exec(
-    "INSERT INTO ended_sessions (session, at) VALUES (?, ?) ON CONFLICT (session) DO NOTHING",
+    "INSERT INTO ended_sessions (session, at) VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET at = excluded.at " +
+      "WHERE excluded.at > ended_sessions.at",
+    session,
+    at,
+  );
+}
+
+/** A session taken as ended goes on after all, as of `at` (2 W): an end said later than that stays. */
+function clearEnded(sql: SqlStorage, session: string, at: number): void {
+  sql.exec(
+    "DELETE FROM ended_sessions WHERE session = ? AND at <= ?",
     session,
     at,
   );
@@ -615,6 +625,7 @@ export {
   clearPutBack,
   insertAck,
   insertEnded,
+  clearEnded,
   listenChanges,
   listened,
   mayListen,

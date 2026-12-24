@@ -1847,6 +1847,54 @@ describe("starting", () => {
       .map((x) => x.body);
   };
 
+  it("a session that goes on because its restart didn't start is heard by its Inbox again (#1018)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const second = text(
+      (await start({ fresh: true, resume: true, goal: null })).body,
+      "id",
+    );
+    // The restart is told as it's asked, before anything of it runs.
+    const told = [{ sessionId: first }];
+    expect(await leftTold()).toMatchObject(told);
+    await move(
+      moveOf(second, 1, "ended", {
+        why: "failed: it couldn't stop the old one",
+        nativeId: null,
+      }),
+    );
+    await move(moveOf(first, 2, "running", { why: Inbound.NOT_RENEWED }));
+    const back = [...told, { sessionId: second, next: { to: first } }];
+    expect(await leftTold()).toMatchObject(back);
+
+    // What was said at the restart, tried again only now, would have the one at work refused: it isn't said.
+    const again = async (): Promise<void> => {
+      await inAccount(AGENT, (c) =>
+        SessionOps.tellLeft(c, {
+          type: "session/left",
+          session: first,
+          at: 1,
+          next: { to: second },
+          attempt: 1,
+        }),
+      );
+    };
+    await again();
+    expect(await leftTold()).toHaveLength(back.length);
+    // Nor once it's restarted for good: what it took in is that one's to answer for, not the failed one's.
+    await start({
+      fresh: true,
+      resume: true,
+      goal: null,
+      message: "Again.",
+    });
+    const since = (await leftTold()).length;
+    expect(since).toBeGreaterThan(back.length);
+    await again();
+    expect(await leftTold()).toHaveLength(since);
+  });
+
   it("a new conversation is given what was taken in since githost's last copy, the resumed one's before it included", async () => {
     await world();
     const first = await started({ runner: "r1" });
@@ -3034,6 +3082,11 @@ describe("starting", () => {
       { id: first, state: "asleep" },
       { id: second, state: "ended", endedWhy: matching(/^failed: /) },
     ]);
+    // Its Inbox hears that it goes on itself, whatever it was told at the start (githost#1018).
+    expect((await leftTold()).at(-1)).toMatchObject({
+      sessionId: second,
+      next: { to: first },
+    });
   });
 
   it("leaves the timers its renewal's Claude Code holds to that one when the old session ends", async () => {
