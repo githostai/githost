@@ -2569,7 +2569,7 @@ struct Found {
     lfs: lfs::Seen,
     /// Its folders that list one name twice, where a push's names are looked at (`check_names`).
     twice: Option<Twice>,
-    /// Its blobs over pushhooks::SIDE that aren't text, where a push's names are looked at (`check_names`).
+    /// Its blobs over pushhooks::NOTED that aren't text, where a push's names are looked at (`check_names`).
     not_text: std::collections::HashSet<ObjectId>,
 }
 
@@ -2706,7 +2706,7 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
                     if let Some((oid, size)) = lfs::pointer(data) {
                         lfs.lock().unwrap().add(oid, size);
                     }
-                    if check_names && data.len() as u64 > pushhooks::SIDE && pushhooks::not_text(data) {
+                    if check_names && data.len() as u64 > pushhooks::NOTED && pushhooks::not_text(data) {
                         not_text.lock().unwrap().insert(entry.oid);
                     }
                     return Ok(());

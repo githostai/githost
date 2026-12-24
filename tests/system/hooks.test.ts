@@ -1253,6 +1253,9 @@ export function register(on) {
       ],
       JSON.stringify(photo.slice(0, 2)),
     );
+    // Text put in a photo's place is read like any other.
+    const instead = await upload("ada/offered", "big.txt", bytesOf(home));
+    ok(instead.includes("big.txt:1 names a folder"), instead);
     const plan = await upload(
       "ada/offered",
       "a.txt",

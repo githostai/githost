@@ -996,7 +996,8 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   often saying the hooks ran out of memory. Other repositories' pushes go on as usual.
 - **What a hook sees:** at most 1,000 changed paths a push; with `content: true`, text of at most
   512 KiB per side and 1 MiB in all, the smallest files first. What only the commits in between hold has limits of its own: 1,000 versions of
-  files, and 2 MiB of text. A side that isn't text, such as a photo, comes as `binary: true` with no text, and counts as seen.
+  files, and 2 MiB of text. A file that isn't text, such as a photo, comes as
+  `binary: true` with no `new`, and counts as seen. If only the version before wasn't text, `old` is left out.
 - **Nothing is cut silently.** If a hook can't see all of what it matched (a file with over 512 KiB of text, the
   push past one of the limits above), the push is refused, naming the hook and the limit:
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees

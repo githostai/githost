@@ -40,7 +40,7 @@ export function register(on) {
     // A change with a commit is what that commit holds and a later one changed again. Those first: each file is named
     // once, by the first commit to change.
     for (const c of [...e.changes.filter((c) => c.commit), ...e.changes.filter((c) => !c.commit)]) {
-      if (c.new === undefined || c.binary || found.has(c.path)) continue;
+      if (c.new === undefined || found.has(c.path)) continue;
       // Only what the push adds: a file that already had one can still be changed.
       let had: Set<string> | undefined;
       // From one folder to the next, since a long file is slow to go through line by line.

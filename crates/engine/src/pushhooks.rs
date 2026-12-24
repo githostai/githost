@@ -30,12 +30,16 @@ pub const PATHS: usize = 1000;
 /// Bytes of one side's text, at most; a larger text is `omitted: "size"`. Half of TOTAL, so a change's two sides
 /// fit. The hook's CPU goes by TOTAL and not by this.
 pub const SIDE: u64 = 512 * 1024;
-/// The largest blob looked into only to learn whether it's text, held whole in memory while it is. What a push's pack
-/// holds needs no look, whatever its size: the pack's check, which decodes every object anyway, tells ([`Brought`]).
-pub const LOOK: u64 = 16 * 1024 * 1024;
-/// Bytes of blobs read per push, at most, and as many again in between: text, and what's looked into only to learn
-/// that it isn't, such as a photo, which is `binary` and no cut. Past it, or over LOOK, a blob nobody looked into is `omitted`.
+/// Bytes of blobs read for their text per push, at most, and as many again in between. A photo is read too, unless the
+/// check of the push's pack told of it ([`Brought`]). Past it a side is `omitted: "total"`.
 pub const READ: u64 = 64 * 1024 * 1024;
+/// A blob the push's pack doesn't hold, such as an older version, and over SIDE, is looked into only to learn whether
+/// it's text: at most this large, since it's held whole, and it may be read from storage.
+pub const LOOK: u64 = 4 * 1024 * 1024;
+/// Bytes looked into that way per push, at most, and as many again in between. Past it, or LOOK, it's `omitted: "size"`.
+pub const LOOKED: u64 = 16 * 1024 * 1024;
+/// Over this many bytes, the check of a push's pack notes which blobs aren't text, so they aren't read again here.
+pub const NOTED: u64 = 64 * 1024;
 /// Bytes of text over the whole push (both sides of every change), at most.
 pub const TOTAL: u64 = 1024 * 1024;
 /// Versions of files in between reported per push, at most, and the bytes of their text: past the first the matchers
@@ -273,7 +277,7 @@ pub fn wants(commands: &[(String, String, String)], head: Option<(&str, ObjectId
 pub struct Brought<'a> {
     pub commits: &'a [ObjectId],
     pub is_new: &'a dyn Fn(&ObjectId) -> bool,
-    /// Whether a blob over SIDE isn't text ([`not_text`]), where the check of the push's pack has seen it already;
+    /// Whether a blob over NOTED isn't text ([`not_text`]), where the check of the push's pack has seen it already;
     /// None: it hasn't, so the blob is looked into here.
     pub not_text: &'a dyn Fn(&ObjectId) -> Option<bool>,
 }
@@ -290,7 +294,7 @@ pub fn changes(db: impl Db, spec: &Spec, wants: Vec<Want>, brought: Option<Broug
 
 /// [`changes`], and the trees it read.
 fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>, brought: Option<Brought>) -> (Vec<RefChanges>, usize) {
-    let state = |max, total| State { budget: BUDGET, glob: Budget::new(GLOB_STEPS), paths: 0, text: 0, read: 0, max, total };
+    let state = |max, total| State { budget: BUDGET, glob: Budget::new(GLOB_STEPS), paths: 0, text: 0, read: 0, looked: 0, max, total };
     let (mut st, mut mid) = (state(PATHS, TOTAL), state(BETWEEN, BETWEEN_TOTAL));
     let all: Vec<u16> = (0..spec.m.len() as u16).collect();
     let mut out = Vec::new();
@@ -340,6 +344,8 @@ struct State {
     text: u64,
     /// Blob bytes read so far, over every ref (READ).
     read: u64,
+    /// Of blobs over SIDE, only to learn whether they're text (LOOKED).
+    looked: u64,
     /// The most changes, and the most text.
     max: usize,
     total: u64,
@@ -709,32 +715,24 @@ fn content(db: impl Db, spec: &Spec, list: &mut [Change], st: &mut State, brough
     order.sort_by_key(|&i| (list[i].size, list[i].path.clone()));
     for i in order {
         let c = &mut list[i];
-        // A photo of any size put over another: nothing of either is text, so neither is read.
-        let new = c.new_oid.as_ref().and_then(|s| ObjectId::from_hex(s.as_bytes()).ok());
-        if c.size.is_some_and(|n| n > SIDE) && new.zip(brought).and_then(|(id, b)| (b.not_text)(&id)) == Some(true) {
-            c.binary = true;
-            continue;
-        }
-        for old_side in [true, false] {
-            if if old_side { c.links.0 } else { c.links.1 } {
-                continue;
-            }
-            let id = if old_side { &c.old_oid } else { &c.new_oid };
-            // A rename's sides are the same blob: one read, both sides.
-            if !old_side && c.status == "R" {
-                c.new = c.old.clone();
-                break;
-            }
-            let Some(id) = id.as_ref().and_then(|s| ObjectId::from_hex(s.as_bytes()).ok()) else { continue };
-            match text(db, &id, st, brought) {
-                Ok(t) => {
-                    if old_side {
-                        c.old = Some(t);
-                    } else {
-                        c.new = Some(t);
-                    }
-                }
+        let blob = |side: &Option<String>| side.as_ref().and_then(|s| ObjectId::from_hex(s.as_bytes()).ok());
+        if !c.links.1 && let Some(id) = blob(&c.new_oid) {
+            match text(db, &id, st, brought, true) {
+                Ok(t) => c.new = Some(t),
                 Err("binary") => c.binary = true,
+                Err(why) => c.omitted = Some(why),
+            }
+        }
+        // A rename's sides are the same blob: one read, both sides.
+        if c.status == "R" {
+            c.old = c.new.clone();
+        } else if !c.links.0 && let Some(id) = blob(&c.old_oid) {
+            // An old side that isn't text is only absent: `binary` speaks for what the push leaves. And where that's a
+            // photo, a hook has nothing of it to read, so an old side too large to give is nothing missed.
+            match text(db, &id, st, brought, !c.binary) {
+                Ok(t) => c.old = Some(t),
+                Err("size" | "total") if c.binary => {}
+                Err("binary") => {}
                 Err(why) => {
                     c.omitted.get_or_insert(why);
                 }
@@ -743,34 +741,37 @@ fn content(db: impl Db, spec: &Spec, list: &mut [Change], st: &mut State, brough
     }
 }
 
-fn text(db: impl Db, id: &ObjectId, st: &mut State, brought: Option<Brought>) -> Result<String, &'static str> {
+/// A blob's text, or why there's none. One over SIDE that the push's pack doesn't hold is looked into only with `look`.
+fn text(db: impl Db, id: &ObjectId, st: &mut State, brought: Option<Brought>, look: bool) -> Result<String, &'static str> {
     let h = db.try_header(id).ok().flatten().ok_or("unreadable")?;
-    let past = if h.size > SIDE {
-        Some("size")
-    } else if st.text + h.size > st.total {
-        Some("total")
-    } else {
-        None
-    };
-    if let Some(past) = past.filter(|p| *p == "size")
-        && let Some(not_text) = brought.and_then(|b| (b.not_text)(id))
-    {
-        return Err(if not_text { "binary" } else { past });
+    let noted = if h.size > NOTED { brought.and_then(|b| (b.not_text)(id)) } else { None };
+    if noted == Some(true) {
+        return Err("binary");
     }
-    // Past a limit it's still looked into, since only text is missed.
-    if h.size > LOOK || st.read + h.size > READ {
-        return Err(past.unwrap_or("total"));
+    if h.size > SIDE {
+        if noted.is_some() || !look || h.size > LOOK || st.looked + h.size > LOOKED {
+            return Err("size");
+        }
+        st.looked += h.size;
+        let mut buf = Vec::new();
+        let blob = db.find_blob(id, &mut buf).map_err(|_| "unreadable")?;
+        return Err(if not_text(blob.data) { "binary" } else { "size" });
+    }
+    if st.read + h.size > READ {
+        return Err("total");
     }
     st.read += h.size;
     let mut buf = Vec::new();
     let blob = db.find_blob(id, &mut buf).map_err(|_| "unreadable")?;
-    if let Some(past) = past {
-        return Err(if not_text(blob.data) { "binary" } else { past });
-    }
     if blob.data.contains(&0) {
         return Err("binary");
     }
-    let s = std::str::from_utf8(blob.data).map_err(|_| "binary")?.to_owned();
+    let s = std::str::from_utf8(blob.data).map_err(|_| "binary")?;
+    // Last, since a photo takes nothing from the text.
+    if st.text + h.size > st.total {
+        return Err("total");
+    }
+    let s = s.to_owned();
     st.text += h.size;
     Ok(s)
 }
@@ -1073,6 +1074,25 @@ mod tests {
         let page = ObjectId::from_hex(r.git(&["rev-parse", "HEAD:page.html"]).trim().as_bytes()).unwrap();
         let seen = Brought { commits: &[], is_new: &|_| true, not_text: &|id| Some(*id != page) };
         assert_eq!(told(Some(seen)), [("page.html".into(), Some("size"), false), ("photo.jpg".into(), None, true)]);
+    }
+
+    #[test]
+    fn binary_speaks_for_what_the_push_leaves() {
+        let r = Repo::new("pushhooks-photo-text");
+        r.write("a", "a\0b");
+        r.write("b", "words\n");
+        r.write("c", &"\0".repeat(LOOK as usize + 1));
+        let base = r.commit("x", "0", "base");
+        r.write("a", "words\n");
+        r.write("b", "a\0b");
+        r.write("c", &"\0".repeat(3));
+        let next = r.commit("x", "1", "swaps");
+        let got = run(&r, &spec(&[(&["a", "b", "c"], true)]), "refs/heads/b", Some(base), next);
+        let of = |p: &str| got[0].changes.iter().find(|c| c.path == p).map(|c| (c.old.as_deref(), c.new.as_deref(), c.binary, c.omitted)).unwrap();
+        // A photo replaced by text is text to read, and says nothing that would have a hook pass it over.
+        assert_eq!(of("a"), (None, Some("words\n"), false, None));
+        assert_eq!(of("b"), (Some("words\n"), None, true, None));
+        assert_eq!(of("c"), (None, None, true, None), "what a photo replaces is nothing missed, however large");
     }
 
     #[test]
