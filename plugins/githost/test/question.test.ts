@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import {
+  answersLine,
   type Goes,
   hidOnlyNames,
   type QuestionDock,
@@ -521,6 +522,16 @@ void test("only its person, typing at this computer, turns it on or off", async 
   assert.match(await run(""), /^On:/);
   assert.deepEqual(asked, [{ here: true }, { here: true }]);
   assert.match(await run("off"), /^Off:/);
+});
+
+void test("the command says On without a but only where a question here can be answered on githost", () => {
+  assert.match(answersLine(true, undefined), /^On: /);
+  assert.match(answersLine(false, undefined), /^Off: .*githost-answers on\./);
+  for (const on of [true, false]) {
+    assert.match(answersLine(on, "person"), /^Not in this window: .*as you/);
+    assert.match(answersLine(on, "unshared"), /sharing .*Settings › Computers/);
+    assert.match(answersLine(on, "rule"), /not .*data rule/);
+  }
 });
 
 void test("turned off while a question waits, a yes from githost no longer counts", async () => {
