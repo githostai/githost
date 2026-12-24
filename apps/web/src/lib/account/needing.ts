@@ -25,11 +25,10 @@ import {
   agentsShown,
   askOwners,
   listsOf,
-  type FoundAgent,
   type FoundAgents,
 } from "./find-agents";
 import { onAccount } from "./profile";
-import type { Restarted, Since } from "./restart-words.ts";
+import type { Restarted } from "./restart-words.ts";
 
 export interface AgentsNeeding extends Pick<
   FoundAgents,
@@ -92,17 +91,6 @@ export async function agentsNeeding(
   // One whose owner wasn't asked, or didn't answer, is still there, by name.
   return { said, why, ...(await agentsShown(s, listed, answer, mine)) };
 }
-
-/** How one restarted stands now. One whose owner's list couldn't be read (`unread`) isn't said to be back. */
-export const sinceOf = (
-  { agent: a, owner }: FoundAgent,
-  unread: readonly string[],
-): Since =>
-  a.starting || a.waiting || unread.includes(owner)
-    ? "starting"
-    : a.trouble === null
-      ? "back"
-      : "not";
 
 /**
  * Those of `logins` the reader owns or answers for, in that order, as they stand: who one press restarted, once what needs

@@ -109,8 +109,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForTimeout(500);
   const top = (await row.boundingBox())?.y ?? -1;
   check(
-    "it's on the screen, under its own name",
-    top >= 0 &&
+    "it's on the screen, clear of the edge, under its own name",
+    top >= 8 &&
       top < 700 &&
       (await row.locator("h2").innerText()).startsWith("Keep large files out"),
     { top, row: await row.innerText() },
@@ -120,6 +120,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${mods}#mod-no-large-files.ts`);
   await shot("added-row-390");
   await page.goto(`${mods}?confirm=take-out&file=no-large-files.ts#take-out`);
+  const asks = (await page.locator("#take-out").boundingBox())?.y ?? -1;
+  check("the question is on the screen, clear of the edge", asks >= 8, asks);
   await shot("take-out-390");
   await page.setViewportSize({ width: 1440, height: 900 });
 

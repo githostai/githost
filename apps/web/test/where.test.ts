@@ -17,6 +17,7 @@ import {
   whereOf,
   type ClaudeHere,
   STOPS,
+  stopsOn,
   type WhereCodespace,
   type WhereRunner,
 } from "../src/lib/where.ts";
@@ -89,7 +90,7 @@ void describe("what a form offers", () => {
       label: "On wren, your codespace",
       detail: `With the Claude signed in there. Standing by, up to 2 at once.${names}`,
       link: null,
-      spend: STOPS,
+      spend: stopsOn("wren", false),
       onlyNamed: false,
     });
     assert.equal(
@@ -112,6 +113,14 @@ void describe("what a form offers", () => {
       offered([studio], null).map((c) => c.value),
       ["r1"],
     );
+  });
+
+  void it("says of a person's own computer that the amount is a limit on the Claude there, and no bill of githost's", () => {
+    const [own] = offered([studio], null);
+    assert.equal(own?.spend, stopsOn("studio", true));
+    assert.match(own.spend, /^githost charges nothing for this\./);
+    // A codespace's hours are githost's to count, so only the first half holds there.
+    assert.doesNotMatch(stopsOn("wren", false), /charges nothing/);
   });
 
   void it("says who pays for a start on githost by the credential that's kept, and nothing where that isn't known", () => {
