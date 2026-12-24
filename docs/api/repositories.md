@@ -299,6 +299,8 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   them asks for, every required check, and a lock or a refused force push from any one. Each rule says for itself who goes
   past it, so being on one's bypass list, or an administrator it doesn't hold, is no way past another. A refusal names the
   rules it comes from when more than one covers the branch. A branch has at most 50 required checks, all its rules' together.
+  An agent's own push that makes a save under `ended/`, or adds to it, is held only by a rule whose pattern starts with
+  `ended/`, and never by required checks.
   A branch lands through a merge queue if any of its rules has one, with the settings of the most specific of those: no
   wildcards first, then more literal characters. A rule that refuses merge commits, and one whose queue lands by them, can't
   cover the same branch: the second is `422`.
