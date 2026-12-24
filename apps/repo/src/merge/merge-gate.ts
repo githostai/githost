@@ -499,6 +499,9 @@ function evaluate(input: GateInput): Merge.Gate {
   };
 }
 
+const same = (a: Merge.Blocker, b: Merge.Blocker): boolean =>
+  a.rule === b.rule && a.reason === b.reason;
+
 /**
  * The gate for somebody who may go past some of the base's rules: `all` is it under every rule, `held` under
  * those that hold them at all, and `reviewed` under those whose reviews do too. What `all` has that neither
@@ -508,6 +511,8 @@ function skipping(
   all: Merge.Gate,
   held: Merge.Gate,
   reviewed: Merge.Gate,
+  /** The patterns of the rules a skipped blocker comes from. */
+  from: (b: Merge.Blocker) => readonly string[],
 ): Merge.Gate {
   const still = [
     ...all.blockers.filter((b) => UNSKIPPABLE.has(b.rule)),
@@ -516,8 +521,6 @@ function skipping(
     ),
     ...reviewed.blockers.filter((b) => REVIEW_RULES.has(b.rule)),
   ];
-  const same = (a: Merge.Blocker, b: Merge.Blocker): boolean =>
-    a.rule === b.rule && a.reason === b.reason;
   // In the order the whole gate has them, each in the words of what still asks it.
   const kept = all.blockers.flatMap((b) => {
     const s = still.find((x) => same(x, b));
@@ -525,7 +528,9 @@ function skipping(
   });
   return {
     ...all,
-    bypassed: all.blockers.filter((b) => !still.some((s) => same(s, b))),
+    bypassed: all.blockers
+      .filter((b) => !still.some((s) => same(s, b)))
+      .map((b) => ({ ...b, patterns: from(b) })),
     blockers: [...kept, ...still.filter((s) => !kept.includes(s))],
   };
 }
@@ -588,10 +593,25 @@ function judge(
   const all = under(over);
   if (!over.some((v) => who.past.includes(v.pattern))) return all;
   const held = over.filter((v) => !exempt(v, who));
+  // The rules they're past that hold the merge for it by themselves. Where only the rules together do (one's
+  // approvals, counted as another says), each that asks for it.
+  const from = (b: Merge.Blocker): readonly string[] => {
+    const asked = over.filter(
+      (v) =>
+        (REVIEW_RULES.has(b.rule)
+          ? who.past.includes(v.pattern)
+          : exempt(v, who)) && ASKS[b.rule]?.(v.rule) === true,
+    );
+    const alone = asked.filter((v) =>
+      under([v]).blockers.some((x) => same(x, b)),
+    );
+    return (alone.length === 0 ? asked : alone).map((v) => v.pattern);
+  };
   return skipping(
     all,
     held.length === over.length ? all : under(held),
     under(held.filter((v) => !who.past.includes(v.pattern))),
+    from,
   );
 }
 

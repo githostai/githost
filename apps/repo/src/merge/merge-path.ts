@@ -227,13 +227,21 @@ function judged(
     number,
   );
   const pull = PullsSql.selectRow(access.context.sql, number);
-  const past: readonly Pick<Merge.Blocker, "rule" | "reason">[] =
-    method === "merge" &&
-    pull !== undefined &&
-    MergeOps.askedAt(access.context.sql, pull.baseRef)?.linearHistory === true
+  const over =
+    pull === undefined
+      ? []
+      : MergeOps.covered(access.context.sql, pull.baseRef);
+  const linear =
+    method === "merge" ? over.filter((v) => v.rule.linearHistory) : [];
+  const past: readonly Pick<Merge.Skip, "rule" | "reason" | "patterns">[] =
+    linear.length > 0
       ? [
           ...g.bypassed,
-          { rule: "required_linear_history", reason: "no merge commits" },
+          {
+            rule: "required_linear_history",
+            reason: "no merge commits",
+            patterns: linear.map((v) => v.pattern),
+          },
         ]
       : g.bypassed;
   return {
@@ -247,8 +255,15 @@ function judged(
       past.length === 0
         ? null
         : {
-            pattern: g.pattern,
-            skipped: past.map(({ rule, reason }) => ({ rule, reason })),
+            // Of the rules skipped, never one the merge met.
+            pattern:
+              over.find((v) => past.some((b) => b.patterns.includes(v.pattern)))
+                ?.pattern ?? null,
+            skipped: past.map(({ rule, reason, patterns }) => ({
+              rule,
+              reason,
+              patterns,
+            })),
             checks: g.requiredChecks.flatMap(({ context, state }) =>
               state === "success" ? [] : [{ context, state }],
             ),

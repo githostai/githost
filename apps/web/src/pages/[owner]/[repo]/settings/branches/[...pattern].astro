@@ -95,7 +95,11 @@ if (Astro.request.method === "POST") {
       else {
         typedExcept = said;
         refusedIn = "except";
-        await saveParts(services, page, pattern, found, { exclude: said.split(/\s+/).filter((p) => p !== "") });
+        const exclude = said.split(/\s+/).filter((p) => p !== "");
+        const kept = await saveParts(services, page, pattern, found, { exclude });
+        // A repository still on the release before drops the list, and the rule holds those branches after all.
+        if (exclude.length > 0 && kept.rule.exclude.length === 0)
+          return Astro.redirect(withQ({ failed: `The rule for ${pattern} still holds the branches you left out: githost is being updated. Try again in a few minutes.` }), 303);
         return saved;
       }
     } else if (action === "lands") {

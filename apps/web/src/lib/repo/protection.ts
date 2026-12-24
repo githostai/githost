@@ -223,15 +223,15 @@ export function landsBy(found: Protection.Val | null): Lands {
   return reviews === null ? "push" : approvalsOf(reviews);
 }
 
-/** Writes the parts of `pattern`'s rule that one form holds; every other part goes back as it's stored. */
+/** Writes the parts of `pattern`'s rule that one form holds; every other part goes back as it's stored. Answers what was kept. */
 export async function saveParts(
   s: Services,
   r: FoundRepo,
   pattern: string,
   found: Protection.Val | null,
   parts: Partial<Omit<Protection.Rule, "bypass" | "bypassTeams">>,
-): Promise<void> {
-  await putRule(s, r, pattern, { ...ruleOf(found), ...parts });
+): Promise<Protection.Val> {
+  return putRule(s, r, pattern, { ...ruleOf(found), ...parts });
 }
 
 /** Writes `pattern`'s rule with `rows` as its required checks. */
