@@ -58,22 +58,33 @@ function theirsOf(
   };
 }
 
+/** An agent's name without its owner's, as the page's rows show it: every agent there is the computer's owner's. */
+const short = (login: string): string =>
+  login.slice(login.lastIndexOf("/") + 1);
+
 const startedBy = (who: string, agents: readonly string[]): string =>
   agents.length === 1
-    ? `One agent that ${who} started is still here: ${names(agents)}.`
-    : `The ${String(agents.length)} agents that ${who} started are still here: ${names(agents)}.`;
+    ? `One agent that ${who} started is still here: ${names(agents.map(short))}.`
+    : `The ${String(agents.length)} agents that ${who} started are still here: ${names(agents.map(short))}.`;
 
 /** The question's sentences, in order. `online`: the computer's on, so a stop reaches it now. */
-function sentences(who: string, theirs: Theirs, online: boolean): string[] {
+function sentences(login: string, theirs: Theirs, online: boolean): string[] {
   const { agents, stoppable, unknown, itself } = theirs;
+  const who = short(login);
   const one = agents.length === 1;
   const said: string[] = [];
-  if (agents.length === 0)
-    said.push(`${who} can't start anything more on this computer.`);
-  else {
+  if (itself)
     said.push(
-      `${who} can't start agents here anymore. ${startedBy(who, agents)}`,
+      `${who} comes off the list. It's at work here itself, so it can start others beside it until its own session ends.`,
     );
+  else
+    said.push(
+      agents.length === 0
+        ? `${who} can't start anything more on this computer.`
+        : `${who} can't start agents here anymore.`,
+    );
+  if (agents.length > 0) {
+    said.push(startedBy(who, agents));
     if (stoppable === 0)
       said.push(one ? "It's stopping now." : "They're stopping now.");
     else {
@@ -85,17 +96,13 @@ function sentences(who: string, theirs: Theirs, online: boolean): string[] {
       said.push(
         online
           ? `Stopping ${one ? "it pushes its" : "them pushes their"} work first.`
-          : `This computer is offline, so ${one ? "it" : "they"} can't be stopped from here until it's back.`,
+          : `This computer is offline, so ${one ? "the agent" : "they"} can't be stopped from here until it's back.`,
       );
     }
   }
-  if (itself)
-    said.push(
-      `${who} is at work here itself, and can start others here until its own session ends.`,
-    );
   if (unknown.length > 0)
     said.push(
-      `githost doesn't know who started ${unknown.length === 1 ? "one other agent" : `${String(unknown.length)} other agents`} here: ${names(unknown)}.`,
+      `githost doesn't know who started ${unknown.length === 1 ? "one other agent" : `${String(unknown.length)} other agents`} here: ${names(unknown.map(short))}.`,
     );
   return said;
 }

@@ -38,4 +38,23 @@ function letInOf(
   return starter?.runnerId === runnerId ? starter.letIn : null;
 }
 
-export { place };
+/**
+ * The agents on a computer, and on whose right each is there. One told before the agent that started it was is worked
+ * out from that one's row here: from one to the next, never the same twice, since two can have started each other.
+ */
+function on(sql: SqlStorage, ref: Runner.Ref): Runner.LetIn[] {
+  const placed = new Map(
+    RunnerSql.selectPlaced(sql, ref).map((p) => [p.agentId, p]),
+  );
+  return [...placed.values()].map((agent) => {
+    const seen = new Set<number>();
+    let at: Runner.Placement | undefined = agent;
+    while (at !== undefined && at.letIn === null && !seen.has(at.agentId)) {
+      seen.add(at.agentId);
+      at = at.startedBy === null ? undefined : placed.get(at.startedBy);
+    }
+    return { agentId: agent.agentId, letIn: at?.letIn ?? null };
+  });
+}
+
+export { on, place };

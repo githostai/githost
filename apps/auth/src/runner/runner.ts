@@ -296,11 +296,11 @@ type RunnerPlacement = {
   readonly letIn: number | null;
 };
 
-/** An agent on a computer, and on whose right it came there (RunnerPlacement's letIn). */
-type RunnerLetIn = {
+/** An agent on a computer, and on whose right it came there (let-in.ts). Null: githost doesn't know. */
+interface RunnerLetIn {
   readonly agentId: number;
   readonly letIn: number | null;
-};
+}
 
 /** The most agents a computer's list says are on it: what its RunnerQueue keeps live (MAX_LIVE_SESSIONS). */
 const MAX_ON_IT = 200;

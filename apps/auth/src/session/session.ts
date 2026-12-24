@@ -2077,6 +2077,8 @@ type SessionStateRow = {
   readonly toldLast: string | null;
   /** The computer the live session it was told runs on (session-ops.ts runnerOf). */
   readonly toldComputer: string | null;
+  /** Whom that session was started for, as the computer's owner was last told (githost#1037); null: never. */
+  readonly toldStarter: number | null;
   /** Why a message would wait, as its Inbox was last told (githost#200): a cause, or null. */
   readonly toldWaits: string | null;
   /** The down Remote Control link its person was told of (JSON), until they hear it's over. */

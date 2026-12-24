@@ -1579,6 +1579,20 @@ describe("pick", () => {
     expect(await on()).toEqual([{ agentId: helper, letIn: null }]);
     await placed(helper, null);
     expect(await on()).toEqual([{ agentId: helper, letIn: null }]);
+    // Told before the agent that started it was: known once that one is. Two that started each other end somewhere.
+    await placed(helper, lead);
+    await placed(lead, maya);
+    expect(await on()).toEqual(both);
+    await inAccount("person", (context) => {
+      for (const agent of [lead, helper])
+        RunnerSql.unplace(context.sql, ACCOUNTS.person, agent);
+    });
+    await placed(helper, lead);
+    await placed(lead, helper);
+    expect(await on()).toEqual([
+      { agentId: lead, letIn: null },
+      { agentId: helper, letIn: null },
+    ]);
   });
   it("counts only the computers the asker may start on when two share a name", async () => {
     await world();

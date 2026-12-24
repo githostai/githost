@@ -47,7 +47,7 @@ void test("names those they started, asleep ones too, and never one that has end
   assert.equal(theirs.stoppable, 2);
   assert.equal(
     sentences("maya", theirs, true).join(" "),
-    "maya can't start agents here anymore. The 3 agents that maya started are still here: ada/tides, ada/charts, and ada/names. " +
+    "maya can't start agents here anymore. The 3 agents that maya started are still here: tides, charts, and names. " +
       "Left running, they go on doing what maya asks, and can start others here. Stopping them pushes their work first.",
   );
   assert.match(
@@ -72,7 +72,7 @@ void test("says so of an agent githost doesn't know the starter of, and of the o
   assert.deepEqual(idsOf(on, LEAD), []);
   assert.match(
     sentences("ada/lead", theirs, true).join(" "),
-    /ada\/lead is at work here itself.* githost doesn't know who started 2 other agents here: ada\/tides and one that's gone\.$/,
+    /^lead comes off the list\. It's at work here itself.* githost doesn't know who started 2 other agents here: tides and one that's gone\.$/,
   );
 });
 

@@ -7494,7 +7494,7 @@ void describe("server rendering", () => {
     // Nothing of theirs is there, so the question is short, with one answer.
     assert.match(
       asked,
-      /ada\/builder-1 can(?:'|&#39;)t start anything more on this computer\./,
+      /builder-1 can(?:'|&#39;)t start anything more on this computer\./,
     );
     assert.doesNotMatch(asked, /value="disallow-stop"/);
     assert.match(asked, /value="disallow"/);
@@ -7575,9 +7575,12 @@ void describe("server rendering", () => {
     const offWords = off.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(
       offWords,
-      /One agent that ada\/builder-1 started is still here: acceptance\/scout\. Left running, it goes on doing what ada\/builder-1 asks, and can start others here\./,
+      /One agent that builder-1 started is still here: scout\. Left running, it goes on doing what builder-1 asks, and can start others here\./,
     );
-    assert.match(offWords, /ada\/builder-1 is at work here itself/);
+    assert.match(
+      offWords,
+      /builder-1 comes off the list\. It(?:'|&#39;)s at work here itself/,
+    );
     assert.match(
       off,
       /value="disallow-stop"[^>]*>Remove ada\/builder-1 and stop that agent</,

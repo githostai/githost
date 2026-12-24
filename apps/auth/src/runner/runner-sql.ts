@@ -659,12 +659,13 @@ function selectAllowed(sql: SqlStorage, ref: Runner.Ref): Runner.Allowed[] {
     .toArray();
 }
 
-/** Whose right each agent with a live session on the computer came there on, where that's known. */
-function selectLetIn(sql: SqlStorage, ref: Runner.Ref): Runner.LetIn[] {
+/** The agents with a live session on the computer, with who started each and on whose right (let-in.ts `on`). */
+function selectPlaced(sql: SqlStorage, ref: Runner.Ref): Runner.Placement[] {
   return sql
-    .exec<Runner.LetIn>(
-      "SELECT agentId, letIn FROM RunnerPlacement WHERE accountId = ? AND runnerId = ? " +
-        "ORDER BY agentId LIMIT ?",
+    .exec<Runner.Placement>(
+      "SELECT " +
+        PLACEMENT_COLUMNS +
+        " FROM RunnerPlacement WHERE accountId = ? AND runnerId = ? ORDER BY agentId LIMIT ?",
       ref.accountId,
       ref.id,
       Runner.MAX_ON_IT,
@@ -774,7 +775,7 @@ export {
   selectRunnerLoads as selectLoads,
   selectCodespaceLoads,
   placeSession as place,
-  selectLetIn,
+  selectPlaced,
   selectPlacement,
   unplaceSession as unplace,
 };

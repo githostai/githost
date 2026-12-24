@@ -647,7 +647,8 @@ function compactNow(context: Account.Context): Session.Compact {
  * the run it was last told (SessionState's told columns), and each session that ended since, once
  * (SessionSql.takeUntold): an end with another session after it is told as its own run first, so
  * nothing that reads runs loses its conclusion. A blip between two tellings (running, asleep, running
- * again) is told as where it came to. Its owner hears only that the computer it runs on changed: then
+ * again) is told as where it came to. Its owner hears only that the computer it runs on changed, or whom it
+ * was started for there, as a renewal by somebody else changes it (githost#1037): then
  * the listed mark is set, and the one session/listed message queued if it wasn't. SessionState is
  * written only when it's told or a mark changes. Call it in the transaction of the change, or from
  * session/told for a runner's move (sessionMoved). Whether its home is told, which queues the stream's
@@ -722,13 +723,20 @@ function recompact(
     before.last !== next.last;
   // Between turns is said of the session as it was: a move of its state is past it.
   const resting = moved ? null : row.restingSince;
+  const starter =
+    computer === null || open === undefined || context.entity.type !== "Bot"
+      ? null
+      : startsFor(context, open);
   const listed =
-    moved && context.entity.type === "Bot" && before.computer !== computer;
+    context.entity.type === "Bot" &&
+    ((moved && before.computer !== computer) ||
+      (computer !== null && row.toldStarter !== starter));
   if (said !== row.stopped || heldAt !== row.heldAt || listed || told)
     SessionSql.writeState(sql, accountId, {
       stopped: said,
       heldAt,
       listed,
+      starter,
       told: told ? { ...next, computer } : undefined,
     });
   if (moved && row.restingSince !== null)
@@ -6100,6 +6108,8 @@ function handOver(
       stoppedOn: { name: window.name, why: "window" },
     };
   }
+  // On the same computer still, for somebody else from now on: its owner hears whom (githost#1037).
+  if (open !== undefined && !stopped && person !== to.was) relist(context);
   return {
     loginOf,
     stopped,
