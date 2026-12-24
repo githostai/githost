@@ -43,6 +43,8 @@ impl Before {
                 let (_, first) = rest.rsplit_once("objects/")?;
                 ObjectId::from_hex(format!("{first}{file}").as_bytes()).ok()
             })
+            // The same object may be in a pack too.
+            .filter(|id| held(repo, id).is_err())
             .collect();
         let mut logs = Vec::new();
         let mut next = vec![repo.common_dir().join("logs/refs/heads")];

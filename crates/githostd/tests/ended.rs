@@ -915,6 +915,43 @@ fn what_a_commit_that_cant_be_read_was_made_on_is_still_saved() {
     }
 }
 
+/// git may have packed an object and still have the file it was in: the one that can be read will do (githost#993).
+#[test]
+fn an_object_that_is_in_a_pack_as_well_isnt_lost_with_its_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let url = fake.repo("r1");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let mut ids = Vec::new();
+    for f in ["packed", "lost"] {
+        std::fs::write(repo.join(f), f).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-qm", f]);
+        ids.push(git(&repo, &["rev-parse", "HEAD"]));
+        if f == "packed" {
+            // Without -d, the files stay.
+            git(&repo, &["repack", "-qa"]);
+        }
+    }
+    let files =
+        [&ids[0], &ids[1]].map(|id| repo.join(format!(".git/objects/{}/{}", &id[..2], &id[2..])));
+    for f in &files {
+        std::fs::set_permissions(f, std::fs::Permissions::from_mode(0)).unwrap();
+    }
+    if std::fs::File::open(&files[0]).is_ok() {
+        // Root reads it whatever its mode.
+        return;
+    }
+    let branch = "ended/alice/20261223T000005Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    let has = git(&fake.bare("r1"), &["log", "--format=%H", branch]);
+    assert!(has.contains(&ids[0]) && !has.contains(&ids[1]), "{has}");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
 /// An amend is how a password is taken out: what it replaced isn't saved for want of the new one (githost#993).
 #[test]
 fn a_commit_that_was_amended_away_stays_away_when_the_new_one_cant_be_read() {
