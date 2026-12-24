@@ -4,7 +4,7 @@
  * the agent's own words, with when it said them. One that has stopped says that and why, in place of its last words,
  * which aren't current. One that isn't at work says so first, and since when: its last words are from before that, and
  * "Next: the opening hours" reads as if it were on them (githost#157). One that has never said anything says what it opened. With `goals`, where no Project's order says what the work is for, each opens
- * with the goal it was set, which leads to where the agent's page has it. Those that wait for the reader are above these, in Waiting.
+ * with the goal it was set, which leads to where the agent's page has it. One whose goal the reader's merge made done opens with it anywhere, and says so (githost#1038). Those that wait for the reader are above these, in Waiting.
  *
  * @example <LedAgents agents={atWork} goals={orders.length === 0} me={me} who={home.who} />
  */
@@ -51,9 +51,10 @@ const rows = agents.flatMap((a) => {
           <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{r.shown}</a><span class="sr-only"> (agent)</span>
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
         </p>
-        {goals && r.goal !== null && (
-          <p class="hl-goal"><a href={`${accountPath(r.login, "agent")}#goal`}>{r.goal.sentence}</a>{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
+        {r.goal !== null && (goals || r.goal.merged !== undefined) && (
+          <p class="hl-goal"><a href={`${accountPath(r.login, "agent")}#goal`}>{r.goal.sentence}</a>{r.goal.state !== "open" && r.goal.merged === undefined && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
+        {r.goal?.merged !== undefined && <p class="hl-merged ink-links">You merged {r.goal.merged.title === null ? "the pull request that shows it" : <a href={pullPath(r.goal.merged.repo, r.goal.merged.number)}>{r.goal.merged.title}</a>} <Time at={r.goal.merged.at} format="words" />, so this is done.{r.goal.merged.mayTakeBack && <> Something still missing? <a href={`${accountPath(r.login, "agent")}#goal`}>Not yet…<span class="sr-only"> {r.shown}</span></a></>}</p>}
         {r.held !== null && <p class="hl-asked ink-links">{r.held.line}</p>}
         {r.wroteBack !== null && r.stopped === null && <p class="hl-back"><WroteBack back={r.wroteBack} self={self} shown={r.shown} /></p>}
         {r.stopped !== null ? (
@@ -99,6 +100,7 @@ const rows = agents.flatMap((a) => {
   .hl-goal-state { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
+  .hl-agent .hl-merged { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .hl-agent .hl-back { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   /* What githost knows has happened since, in ink: the words above it may still wait for it. */
   .hl-agent .hl-since { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; }
