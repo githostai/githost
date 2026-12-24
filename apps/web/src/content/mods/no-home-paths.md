@@ -1,0 +1,53 @@
+---
+title: "Keep your computer's paths out"
+does: "Refuses a push that adds a line with somebody's home folder in it, such as /Users/ and their name, before it's published."
+writes: "Which file and line each is in, and what to write there instead. It reads files as a push leaves them, so a path that one commit adds and a later one in the same push takes out goes in unseen, and stays in the history."
+skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
+example_what: "Refuses the push"
+example: "notes/setup.md:12 names a folder on somebody's computer. In the commit that adds it, write ~/ or a path from the top of the repository, then push again: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line."
+order: 0
+---
+
+```ts
+// Keep your computer's paths out
+//
+// Refuses a push that adds a line with somebody's home folder in it, such as /Users/ and their name, before it's published.
+// It reads files as a push leaves them: a path that one commit adds and a later one in the same push takes out goes in unseen.
+
+// Folders that are nobody's: a machine's own accounts, and words that stand for a name. A line that says paths-ok passes too.
+const PASS = new Set(
+  "agent app circleci codespace coder debian deploy ec2-user linuxbrew me name node public runner runneradmin shared ubuntu user username vagrant vscode you your-name".split(" "),
+);
+
+// macOS, Linux and Windows, whose backslashes are doubled inside a string. /users/, and a /home/
+// with nothing after the name, are more often a web address's.
+const HOME = /(?:\/Users\/|\/home\/(?=[\w.-]+\/)|\b[A-Za-z]:\\{1,2}Users\\{1,2})(\w[\w.-]*)/g;
+// A page of a website whose address has /home/ in it.
+const WEB = /\bhttps?:\/\/[\w.-]+\.[a-z]{2,}(?:\/(?!home\/)[\w.~%-]+)*\/home\//gi;
+
+export const permissions = {};
+
+export function register(on) {
+  // partial: what a push is too big to show, such as an image or a file over 64 KB, isn't read, and passes.
+  on("pre-receive", { paths: ["**"], content: true, partial: true }, function noHomePaths($, e, next) {
+    const names = (line: string) =>
+      !line.includes("paths-ok") &&
+      [...line.replace(WEB, "/").matchAll(HOME)].some((m) => !PASS.has(m[1].toLowerCase().replace(/[.-]+$/, "")));
+    const found: string[] = [];
+    for (const c of e.changes) {
+      if (c.new === undefined || c.binary) continue;
+      // Only what the push adds: a file that already had one can still be changed.
+      const had = new Set((c.old ?? "").split("\n"));
+      const at = c.new.split("\n").findIndex((line) => names(line) && !had.has(line));
+      if (at !== -1) found.push(`${c.path}:${at + 1}`);
+    }
+    if (found.length === 0) return next(e);
+    // The file and the line, never the words: a refusal is kept with the repository's runs.
+    const places = found.slice(0, 5).join(", ") + (found.length > 5 ? `, and ${found.length - 5} more files` : "");
+    const each = found.length === 1 ? "names a folder" : "each name a folder";
+    return {
+      refuse: `${places} ${each} on somebody's computer. In the commit that adds it, write ~/ or a path from the top of the repository, then push again: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line.`,
+    };
+  });
+}
+```
