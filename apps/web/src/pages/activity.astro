@@ -199,7 +199,7 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     margin: var(--space-line) 0 0;
   }
   .act-before {
-    margin: var(--gap-section) 0 var(--gap-rows);
+    margin: var(--gap-rows) 0 0; /* the pager's stack adds its gap on both sides: nearer the list it names */
     font-size: var(--text-md);
   }
   .act-steps {
