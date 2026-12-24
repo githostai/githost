@@ -803,6 +803,7 @@ first. Each says who put its file in place and answers for it, what it can do he
 - **What sets it off,** and the agent it starts, with what that agent spent this week if you may see its budget.
 - **When a schedule next runs,** in your own time zone.
 - **How its last run went,** among the newest 100, leaving out an admin's push of mods alone, which none of them judges. If one failed, or didn't start its agent, those who can write here see why.
+- **What it didn't see of the last push it let through,** for those who can write here, if it takes part of a push.
 - **The last push it refused,** however long ago and whatever it has let in since, with when. Those who can write here see whose push it was and what they were told.
 - **Its latest failure in the past week,** even after later runs went well, with what it was about. A hook runs each time
   its event happens, and often finds nothing to do, so a run that went well doesn't show the fault is gone. A changed

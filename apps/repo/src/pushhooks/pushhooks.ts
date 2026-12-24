@@ -26,6 +26,8 @@ const MAX_SPEC = 4096;
 const SKIP_OPTION = "githost.hooks";
 /** Why a run was skipped when an admin pushed mods alone: nothing went wrong, so the Mods page tells it by these words. */
 const ONLY_MODS = "an admin's push that changes only .githost/";
+/** What a pass starts with when its hook judged a push it wasn't shown whole; what was left out follows. The Mods page tells it by these words. */
+const SAW_PART = "saw only part of this push: ";
 /** githost itself, for its own refusals (who may change the hooks). */
 const HOST = "githost";
 
@@ -378,6 +380,7 @@ export {
   REGISTERING_PER_DAY,
   RUNS_MAX,
   RUNS_PER_PUSH,
+  SAW_PART,
   SKIP_OPTION,
   TRIED_PER_DAY,
 };

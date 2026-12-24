@@ -8,7 +8,7 @@
 // The facts are githost's and the sentence is the author's, so the page keeps them apart: a comment can
 // be wrong, and what githost registered can't.
 
-import { type Listing, ONLY_MODS } from "@githost/repo/pushhooks";
+import { type Listing, ONLY_MODS, SAW_PART } from "@githost/repo/pushhooks";
 import type { RuleHook, RuleLine, RuleSpent } from "./rules-shown";
 
 type Listed = Listing["mods"][number];
@@ -31,6 +31,8 @@ export interface LastRun {
   readonly why: string | null;
   /** What whoever pushed was told, where it refused: for a reader who can write here, since it may quote what it kept out. */
   readonly told: Told | null;
+  /** What it wasn't shown of a push it let through ("the text of video.mov was left out"): for a reader who can write here. */
+  readonly unseen: string | null;
   /** Set off and not finished: waiting its turn, or running now. */
   readonly running: boolean;
   /** It called githost for something other than a read, so it may have changed something. */
@@ -415,6 +417,10 @@ function lastOf(
             to: refused.agent === "" ? null : refused.agent,
             words: cut(message, TOLD_MAX),
           }
+        : null,
+    unseen:
+      words && outcome === "pass" && message?.startsWith(SAW_PART) === true
+        ? (message.slice(SAW_PART.length).split("\n")[0] ?? null)
         : null,
     running,
     wrote: refused.wrote,

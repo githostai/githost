@@ -47,6 +47,7 @@ import {
   type Registering,
   type Verdict,
   ONLY_MODS,
+  SAW_PART,
 } from "./pushhooks.ts";
 
 // ---- the matchers sent to the engine ----
@@ -789,15 +790,15 @@ async function judge(x: JudgeInput): Promise<Verdict> {
 /** What a hook that passed an update didn't see of it (only one that takes part of a push is run then), or null. */
 function unseen(r: SandboxRef, { i, h }: Judge): string | null {
   if (r.cut.includes(i))
-    return "saw only part of this push: it changes too much to show all of it";
+    return `${SAW_PART}it changes too much to show all of it`;
   const left = h.content
     ? r.changes.filter((c) => c.m.includes(i) && c.omitted !== undefined)
     : [];
   const [first] = left;
   if (first === undefined) return null;
   return left.length === 1
-    ? `saw only part of this push: the text of ${first.path} was left out`
-    : `saw only part of this push: the text of ${String(left.length)} files was left out, ${first.path} among them`;
+    ? `${SAW_PART}the text of ${first.path} was left out`
+    : `${SAW_PART}the text of ${String(left.length)} files was left out, ${first.path} among them`;
 }
 
 /** Which files these mods are, at which version: what a verdict was judged by. */
