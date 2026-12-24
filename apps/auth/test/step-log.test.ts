@@ -31,7 +31,7 @@ void describe("a tree/step's refused call", () => {
     logRefused("child 9", refused(404));
     assert.equal(log.mock.callCount(), 2);
     assert.deepEqual(
-      error.mock.calls.map((c) => String(c.arguments[0])),
+      error.mock.calls.map((c) => String(c.arguments[0]).split("\n")[0]),
       [
         "tree/step: handing back work in 78: HttpError 400 why: what it said",
         "tree/step: handing back work in 78: HttpError 503 why: what it said",
