@@ -1,8 +1,8 @@
 ---
 /**
  * After the notice that a file was committed from the page: the pull request it went to, where there is one, and the
- * way to the files around it (githost/githost#881). `committed` in the address is edit.astro's; any other notice on a
- * file's page has no such link.
+ * way to the files around it (githost/githost#881). `files` in the address is edit.astro's, and stays through a reload; any
+ * other notice on a file's page has no such link.
  *
  * @example <Flash variant="success" focus>{note.text}<AfterCommit repo={name} ref={at} path={path} url={Astro.url} /></Flash>
  */
@@ -18,4 +18,4 @@ interface Props {
 const { repo, ref, path, url } = Astro.props;
 const folder = path.split("/").slice(0, -1).join("/");
 ---
-<ToPull repo={repo} url={url} />{url.searchParams.has("committed") && <>{" "}<a href={treePath(repo, ref, folder)}>{folder === "" ? `See ${repo.slice(repo.indexOf("/") + 1)}'s files` : `See the files in ${folder}`}</a></>}
+<ToPull repo={repo} url={url} />{url.searchParams.has("files") && <>{" "}<a href={treePath(repo, ref, folder)}>{folder === "" ? `See ${repo.slice(repo.indexOf("/") + 1)}'s files` : `See the files in ${folder}`}</a></>}

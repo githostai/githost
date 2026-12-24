@@ -571,7 +571,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
                 words:
                   row.quote !== null
                     ? LATE_LINE
-                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.`,
+                    : `${asksTo(line.step)}, and stopped waiting before you answered. Your answer wakes it.`,
               }
             : {}),
           startedBy: said.startedBy,

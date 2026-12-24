@@ -5,15 +5,18 @@
  * commit to the default branch, or where a rule protects that branch, a new branch to open a pull request from. From
  * then on it's the repository's own file.
  *
- * One that's here already isn't offered again: its page leads to its row on Mods.
+ * One that's here already isn't offered again. The page is then that mod's own, as any other's in the repository is, by its
+ * file's name, for whoever can read the repository: what it refused, how it went, and whom to ask (ModAlone).
  *
  * One that starts an agent asks which, of those who can work here.
  *
- * Calls: the repository (2), its mods (4), and for one that starts an agent, whether any can work here (1). The trial is an island's
+ * Calls: the repository (2) and its mods (4). One that's here: what it refused (1). One that isn't and starts an agent: whether
+ * any can work here (1). The trial is an island's
  * (LateModTrial). A post: the same, whether the agent typed can (1), then the commit (1); or one that tries it on a made-up file (1).
  */
 import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
+import ModAlone from "../../../../components/repo/ModAlone.astro";
 import ModOffer from "../../../../components/repo/ModOffer.astro";
 import ModsFrame from "../../../../components/repo/ModsFrame.astro";
 import { viewerCan } from "../../../../lib/can";
@@ -22,38 +25,50 @@ import { formText } from "../../../../lib/form";
 import { comparePath, modsPath, refName, repoParam, repoSettingsPath } from "../../../../lib/format";
 import { agentWhoCan, assignableAgents } from "../../../../lib/repo/assignable";
 import { codeFor, type MadeUp, type MadeUpTried } from "../../../../lib/repo/mods-offered";
-import { modsShort } from "../../../../lib/repo/mods-here";
+import { modsHere, refusedBy } from "../../../../lib/repo/mods-here";
 import { addMod, madeUpIn, OFFERED, tryMadeUp, whereTo } from "../../../../lib/repo/offered";
 import { repoPage } from "../../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
 const { me, services: s } = Astro.locals;
-const mod = OFFERED.find((m) => m.id === Astro.params.mod);
+const offered = OFFERED.find((m) => m.id === Astro.params.mod);
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
-if (me === null || mod === undefined || !viewerCan(found.detail, "contents:write")) return Astro.rewrite("/404");
+const mayWrite = viewerCan(found.detail, "contents:write");
 const mods = modsPath(name);
-const here = `${mods}/${mod.id}`;
+const here = `${mods}/${Astro.params.mod ?? ""}`;
+// Unread, one that's offered still is: adding one that's here is refused (addMod).
+const read = await modsHere(s, found.repoId, { words: mayWrite, secrets: false }).catch((e: unknown) => {
+  if (offered === undefined || !mayWrite) throw e;
+  return null;
+});
+const own = read?.mods.find((m) => m.file === `${Astro.params.mod ?? ""}.ts`);
+const mod = own === undefined && me !== null && mayWrite ? offered : undefined;
+if (own === undefined && mod === undefined) return Astro.rewrite("/404");
+if (own !== undefined && Astro.request.method === "POST") return Astro.redirect(here, 303);
+const refused = own?.hooks.some((h) => h.kind === "push") === true ? await refusedBy(s, found.repoId, own.file, me?.name) : null;
 // Nothing pushed yet: its first commit makes the default branch.
 const branch = refName(found.view.empty ? found.view.repo.defaultBranch : (found.detail.defaultBranch ?? ""));
-const target = whereTo(found.view.empty ? [] : found.detail.protected, branch, me.name);
+const target = whereTo(found.view.empty ? [] : found.detail.protected, branch, me?.name ?? "");
 // Unread, it's taken as yes, as on the list of mods.
-const anyAgent = mod.starts && (await assignableAgents(s, found.detail.full_name ?? name, "").then((a) => a.more || a.agents.length > 0, () => true));
+const anyAgent = mod?.starts === true && (await assignableAgents(s, found.detail.full_name ?? name, "").then((a) => a.more || a.agents.length > 0, () => true));
 const accessHref = viewerCan(found.detail, "members:admin") ? repoSettingsPath(name, "access") : undefined;
-const code = codeFor(mod, me.name);
+const code = mod === undefined || me === null ? "" : codeFor(mod, me.name);
 let error: string | null = null;
 /** The agent typed, where none by that name can work here. */
-let refused: string | undefined;
+let noAgent: string | undefined;
 let madeUp: { made: MadeUp; tried: MadeUpTried } | undefined;
-const form = Astro.request.method === "POST" ? await Astro.request.formData() : undefined;
-if (form !== undefined && formText(form, "action") === "try-made-up") {
+const form = Astro.request.method === "POST" && mod !== undefined && me !== null ? await Astro.request.formData() : undefined;
+if (mod === undefined || me === null) {
+  // Its own page only shows.
+} else if (form !== undefined && formText(form, "action") === "try-made-up") {
   const made = madeUpIn(form);
   madeUp = { made, tried: await tryMadeUp(s, found.repoId, { file: mod.file, code: codeFor(mod, me.name) }, made) };
 } else if (form !== undefined) {
   const typed = mod.starts ? formText(form, "agent").trim() : "";
   const agent = typed === "" ? undefined : await agentWhoCan(s, found.detail.full_name ?? name, typed);
   if (mod.starts && agent === undefined) {
-    refused = typed;
+    noAgent = typed;
     Astro.response.status = 422;
   } else try {
     if (await addMod(s, found.repoId, target, mod, codeFor(mod, me.name, agent)))
@@ -63,16 +78,23 @@ if (form !== undefined && formText(form, "action") === "try-made-up") {
     error = failure(e);
   }
 }
-// Unread, it's offered: adding one that's here is refused (addMod).
-const added = await modsShort(s, found.repoId).then((m) => m.mods.some((x) => x.file === mod.file), () => false);
 ---
-<ModsFrame settings repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
+<ModsFrame settings={mayWrite} repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
   {error !== null && <Flash variant="danger" title="It wasn't added." focus>{error}</Flash>}
   <p class="offer-back ink-links"><a href={mods}>Mods</a></p>
-  <PageHeader title={mod.title} description={mod.does} />
-  {added ? <p class="offer-here ink-links">{name} has this mod already. <a href={`${mods}#mod-${mod.file}`}>See it on Mods</a>, with what it last did, and where to change it or take it out.</p> : <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} isPublic={found.detail.visibility === "public"} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={refused} madeUp={madeUp} accessHref={accessHref} />}
+  {own !== undefined && (
+    <>
+      <PageHeader title={own.title ?? own.file} description={own.says ?? (own.hooks.length === 1 ? own.hooks[0]?.says : null) ?? undefined} />
+      <ModAlone mod={own} refused={refused} repo={name} ref={found.detail.defaultBranch ?? ""} allRuns={read?.allRuns === true} mayWrite={mayWrite} />
+    </>
+  )}
+  {mod !== undefined && (
+    <>
+      <PageHeader title={mod.title} description={mod.does} />
+      <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} isPublic={found.detail.visibility === "public"} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={noAgent} madeUp={madeUp} accessHref={accessHref} />
+    </>
+  )}
 </ModsFrame>
 <style>
-  .offer-here { margin: var(--space-parts) 0 0; max-width: var(--measure); }
   .offer-back { margin: 0 0 var(--space-pair); font-size: var(--text-sm); }
 </style>

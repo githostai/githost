@@ -210,7 +210,7 @@ function Cut({
         ) : (
           <code className="ws-cut">{c.command}</code>
         )}{" "}
-        was stopped when {short} went to sleep. It had run for{" "}
+        was stopped after {short} had rested for a while. It had run for{" "}
         {duration((c.stopped - c.started) * 1000)}.{" "}
         {own
           ? "After two hours, a command an agent leaves running is stopped if another agent could need the room."
@@ -273,7 +273,7 @@ function Again({
       <p>
         {app.crashed
           ? `${what} stopped.`
-          : `${what} stopped when ${short} went to sleep.`}
+          : `${what} stopped after ${short} had rested for a while.`}
       </p>
       {asked !== undefined ? (
         <p>
