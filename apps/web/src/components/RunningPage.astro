@@ -28,7 +28,7 @@ import { viewerAccount } from "../lib/account/read";
 import type { Commit } from "../lib/api";
 import { lineOf, pushedByMe } from "../lib/code/whose-page";
 import type { Note } from "../lib/page";
-import { agentNamed, blobPath, framePath, openPath, treePath } from "../lib/format";
+import { agentNamed, blobPath, framePath, openPath, rawPath, treePath } from "../lib/format";
 interface Props {
   repo: string;
   /** The repository's id: what the page keeps stays its own when the repository is renamed. */
@@ -37,6 +37,8 @@ interface Props {
   ref: string;
   /** The version's full name, which what it keeps goes by. */
   version: string;
+  /** Its commit, where that's known: the page and the files beside it are read from the one commit, whatever is pushed meanwhile. */
+  commit?: string | undefined;
   path: string;
   /** The file's newest changes, newest first; none where its history couldn't be read. */
   changes: readonly Commit[];
@@ -46,7 +48,7 @@ interface Props {
   /** What was just done, as the file's page says above this: on a phone this covers it, so it's said here. */
   note?: Note | null;
 }
-const { repo, repoId, ref, version, path, changes, allChanges, fills = false, note = null } = Astro.props;
+const { repo, repoId, ref, version, commit = ref, path, changes, allChanges, fills = false, note = null } = Astro.props;
 const me = Astro.locals.me;
 // What they're called, one read, only where the commit's name is weighed against it. Unread, it's said as another's.
 const called = pushedByMe(changes, me?.name ?? null) && changes[0]?.author.name !== me?.name ? await viewerAccount(Astro.locals.services).then((u) => [u.name], () => []) : [];
@@ -57,7 +59,7 @@ const file = path.split("/").at(-1) ?? path;
 const folder = path.split("/").slice(0, -1).join("/");
 const code = `${blobPath(repo, ref, path)}&plain=1`;
 ---
-<section class:list={["rp", { fills }]} aria-label={`${file}, running`} data-running={framePath(repo, ref, path)} data-remembers={[Astro.locals.services.viewerId ?? 0, repoId, version, path].join(":")} data-title={file}>
+<section class:list={["rp", { fills }]} aria-label={`${file}, running`} data-running={framePath(repo, ref, path)} data-frame={framePath(repo, commit, path)} data-source={rawPath(repo, commit, path)} data-remembers={[Astro.locals.services.viewerId ?? 0, repoId, version, path].join(":")} data-title={file}>
   <div class="rp-bar" data-line>
     <a class="icon-btn rp-back" data-back href={treePath(repo, ref, folder)} aria-label={`Back to ${repo}'s files`}><Icon name="arrow-left" /></a>
     <p class:list={["rp-who", { "rp-own": line.own }]}>

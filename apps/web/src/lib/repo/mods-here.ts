@@ -62,27 +62,45 @@ export async function refusedBy(
   }
 }
 
+/** A change made on the website that a mod refused. */
+export interface RefusedHere {
+  /** What it said, after its name. */
+  readonly why: string;
+  /** Its file in .githost/mods, without its .ts. */
+  readonly file: string;
+  /** Who put it in place; null: not known. */
+  readonly by: string | null;
+}
+
 /**
- * What a page says where a mod refused the change it was asked to make, by the mod's title as its Mods page has it;
- * undefined for anything else. 1 subrequest, for a mod's refusal alone.
+ * What a page says where a mod refused the change it was asked to make (ModRefused), by the mod's title as its Mods page
+ * has it; undefined for anything else. 1 subrequest, for a mod's refusal alone.
  */
 export async function modRefused(
   s: Services,
   repoId: number,
   e: unknown,
-): Promise<string | undefined> {
+): Promise<RefusedHere | undefined> {
   const by = e instanceof HttpError ? refusedByMod(e.message) : undefined;
   if (by?.file === undefined) return undefined;
   const listing = await onRepo(s, "repo push-hooks", (a) =>
     PushHooksClient.listPushHooks(a, repoId, { perPage: 1, code: true }),
   ).catch(() => null);
-  const code = listing?.mods.find(
-    (m) => m.file === `${by.file ?? ""}.ts`,
-  )?.code;
-  return by.words(
-    code === undefined ? undefined : (opensWith(code).title ?? undefined),
-  );
+  const { file } = by;
+  const mod = listing?.mods.find((m) => m.file === `${file}.ts`);
+  const title = mod?.code === undefined ? null : opensWith(mod.code).title;
+  return {
+    why: by.words(title ?? undefined),
+    file,
+    by: mod?.landed?.by ?? null,
+  };
 }
+
+/** The same in one line, where only text can go. */
+export const inOneLine = ({ why, by }: RefusedHere, viewer?: string): string =>
+  by === null
+    ? why
+    : `${why} ${by.toLowerCase() === viewer?.toLowerCase() ? "You" : by} set this mod up.`;
 
 /** Stop the mods in repository `repoId` sending secret `name`; false: they couldn't already. 1 subrequest. */
 export async function takeBack(

@@ -43,7 +43,9 @@ through one. If you turn hooks off yourself in your codespace, they're off for t
 When they aren't used, the repository's `ask` and `deny` rules hold all the same, since they can only hold an agent back.
 The agent is told that the rest isn't used, and its page says why under **Settings**. Rules about githost's own tools
 (`mcp__githost…`) are left out, so that the agent can always reach you. With several repositories, though, none of
-their settings are used, those rules included, and nothing says so.
+their settings are used, those rules included, because one repository's rules aren't for the others. The agent is told, and
+if any of the repositories keeps settings, its page names them. On a computer of yours, you're told only with a
+githost-runner later than 0.9.4.
 
 In your codespace, your own Claude Code settings there count too, as they do for you. Your own MCP servers don't come along:
 the agent has githost's and the repository's.
@@ -53,8 +55,9 @@ already open on December 24, 2026, stop and start the codespace once, then start
 
 ## On your own computer
 
-An agent there keeps to the repository's `ask` and `deny` rules. Its hooks, `allow` rules, skills and MCP servers aren't used,
-since they'd run on your computer without your having said yes to them.
+An agent that works in one repository keeps to that repository's `ask` and `deny` rules there. With several, it keeps to
+none of them ([why](#when-theyre-used)). The repository's hooks, `allow` rules, skills and MCP servers aren't used, since
+they'd run on your computer without your having said yes to them.
 
 **The rules need githost-runner 0.9.4 or later.** `githost-runner --version` says which you have, and here's
 [how to update it](computers.md#update-githost-runner). An older one uses none of the rules, and doesn't say so. Until you

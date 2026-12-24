@@ -1,10 +1,18 @@
 // The question aspect's typed client (backend-client).
+import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import type * as Account from "../account/account.ts";
 import type * as Question from "./question.ts";
 
 const at = (id: string, what: "answer" | "take" | "over"): string =>
   "/questions/" + Client.segment(id) + "/" + what;
+
+/** One as an account from before 64 answers it: nothing of how its step went. */
+type Before = Older<Question.View, "result">;
+const viewIn = ({ result = null, ...q }: Before): Question.View => ({
+  ...q,
+  result,
+});
 
 /** `GET /questions`: for whoever may answer them. */
 async function listQuestions(
@@ -18,7 +26,17 @@ async function listQuestions(
     "/questions",
     null,
   );
-  return response.json<Question.List>();
+  const list = await response.json<
+    Omit<Question.List, "open" | "ended"> & {
+      readonly open: readonly Before[];
+      readonly ended: readonly Before[];
+    }
+  >();
+  return {
+    ...list,
+    open: list.open.map(viewIn),
+    ended: list.ended.map(viewIn),
+  };
 }
 
 /** `POST /questions`: the agent's plugin, as Claude Code asks. */
@@ -47,7 +65,10 @@ async function answerQuestion(
     at(id, "answer"),
     { json: body },
   );
-  return response.json<Question.Answered>();
+  const said = await response.json<
+    Omit<Question.Answered, "question"> & { readonly question: Before }
+  >();
+  return { ...said, question: viewIn(said.question) };
 }
 
 /** `POST /questions/:id/take`: the plugin that asked. */

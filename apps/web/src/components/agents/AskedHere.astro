@@ -140,7 +140,10 @@ const { asked, ...rest } = Astro.props;
           if (field.value === "") field.value = value;
           const folded = field.closest("details");
           if (folded !== null) folded.open = true;
-        } else if (field.value === value) field.checked = true;
+        } else if (field.value === value) {
+          field.checked = true;
+          field.dispatchEvent(new Event("change", { bubbles: true }));
+        }
       }
     gave = undefined;
   };
