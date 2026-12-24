@@ -1038,6 +1038,14 @@ export function register(on) {
     const later = await git(adas, "push", "origin", "HEAD:refs/heads/topic-3");
     ok(!later.ok, later.said);
     ok(later.said.includes(`run.sh:2 in ${put} names a folder`), later.said);
+    // One still there at the end, in a file changed again since, is named once, by the commit that adds it.
+    await git(adas, "reset", "-q", "--hard", "HEAD~1");
+    writeFileSync(join(adas, "run.sh"), "cd ~/web\ncd /Users/zoe\nls\n"); // paths-ok
+    await git(adas, "commit", "-qam", "more");
+    const still = await git(adas, "push", "origin", "HEAD:refs/heads/topic-3");
+    ok(!still.ok, still.said);
+    strictEqual(still.said.split("run.sh").length, 2, still.said);
+    ok(still.said.includes(`run.sh:2 in ${put} names a folder`), still.said);
     const passes = await push(adas, "topic-4", {
       "notes.md": "More\nIn /Users/zoe/web/\n", // paths-ok
       "run.sh":
