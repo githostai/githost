@@ -353,6 +353,8 @@ describe("a codespace nobody uses", () => {
           agentId,
           runnerId: ID,
           since: Date.now(),
+          startedBy: null,
+          letIn: null,
         }),
       );
     await place(9001);
@@ -382,6 +384,8 @@ describe("a codespace nobody uses", () => {
         agentId: 9001,
         runnerId: ID,
         since: Date.now(),
+        startedBy: null,
+        letIn: null,
       });
       CodespaceSql.setSignedIn(c.sql, ID, false);
     });

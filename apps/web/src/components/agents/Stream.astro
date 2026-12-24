@@ -21,6 +21,7 @@ import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Answer from "./Answer.astro";
 import { movedWords, type Moved } from "../../lib/account/moved";
+import type { WentOn } from "../../lib/account/went-on";
 import SaidAt from "./SaidAt.astro";
 import Time from "../Time.astro";
 import Via from "../Via.astro";
@@ -42,6 +43,8 @@ interface Props {
   places?: Readonly<Record<string, Ending.Place | null>>;
   /** The sessions it moved to from another computer (lib/account/moved.ts), by id. */
   moves?: ReadonlyMap<string, Moved>;
+  /** Whether each of its sessions went on with a conversation, and what it ended for (lib/account/went-on.ts), by id. */
+  wentOn?: ReadonlyMap<string, WentOn>;
   /** The computer each of its sessions runs or ran on, by the session's id, as the reader knows it; one left out goes unnamed. */
   computers?: Readonly<Record<string, string>> | undefined;
   /** The newest messages to it, which are in the status card above and not in this list again: how many, and whether the reader wrote them all. */
@@ -49,7 +52,7 @@ interface Props {
   /** A note it hasn't read yet, in the "On" card's words (agent-state.ts notHeard). */
   notHeard?: (sentAt: number) => string;
 }
-const { stream, links, login, short, viewer, places = {}, moves = new Map(), computers, above = { count: 0, yours: false }, notHeard = () => "Not read yet" } = Astro.props;
+const { stream, links, login, short, viewer, places = {}, moves = new Map(), wentOn = new Map(), computers, above = { count: 0, yours: false }, notHeard = () => "Not read yet" } = Astro.props;
 type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
@@ -90,8 +93,9 @@ const line = (e: Session): Line => {
   const moved = e.first ? moves.get(e.session) : undefined;
   const movedSaid = moved === undefined ? null : movedWords(moved, wentOffline.has(moved.left));
   if (movedSaid !== null && e.state !== "none" && e.state !== "asleep") return { icon: "history", words: movedSaid, tone: "quiet" };
+  const on = wentOn.get(e.session);
   if (e.state !== "none" && e.state !== "asleep")
-    return { icon: "play", words: e.first ? "Started a session" : "Back at work", tone: "quiet" };
+    return { icon: "play", words: e.first ? (on?.began ?? "Started a session") : "Back at work", tone: "quiet", why: e.first ? on?.why : undefined };
   if (e.state === "asleep")
     switch (e.cause) {
       case "limit":
@@ -129,7 +133,7 @@ const line = (e: Session): Line => {
     case "codespace-deleted":
       return { icon: "stop", words: "Its session ended: its codespace was deleted", tone: "quiet" };
     case "renewed":
-      return { icon: "history", words: "Renewed: a fresh session took over", tone: "quiet" };
+      return { icon: "history", words: on?.ended ?? "Its session ended, and another took its place", tone: "quiet" };
     case "retired":
       return { icon: "x-circle", words: "Retired", tone: "quiet" };
     case "revoked":

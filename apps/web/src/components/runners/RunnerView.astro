@@ -23,6 +23,7 @@ import { sessionPath, whoDid, plural } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { inWords } from "../../lib/account/computer-name";
 import { names, onIt } from "../../lib/account/removal";
+import { sentences, theirsOf } from "../../lib/account/taking-off";
 import { runnerState } from "../../lib/runner-state";
 import { bytesWords, RUNNER_KIND } from "../../lib/sessions";
 import { versionNotices, versionRows } from "../../lib/account/runner-versions";
@@ -139,6 +140,8 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
           {r.allowed.map((a) => {
             const who = a.login ?? "An account that's gone";
             const asking = confirm === `allowed-${a.id}`;
+            const theirs = theirsOf(r.on, r.sessions, a.id);
+            const stops = on ? theirs.stoppable : 0;
             return (
               <li>
                 <div class="rv-row rv-allowed">
@@ -147,9 +150,15 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                   {!asking && <span class="rv-off"><Button size="sm" href={`${here}?confirm=allowed-${a.id}#take-off`} aria-label={`Remove ${who}`}>Remove…</Button></span>}
                 </div>
                 {asking && (
-                  <Confirm neutral id="take-off" title={`Remove ${who} from ${inWords(r)}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
+                  <Confirm neutral id="take-off" title={`Remove ${who} from ${inWords(r)}?`} action={here} value="disallow" confirm={stops > 0 ? `Remove ${who} only` : `Remove ${who}`} cancel={`${here}#allowed`}>
                     <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="allowed" value={String(a.id)} />{a.login !== null && <input type="hidden" name="login" value={a.login} />}</Fragment>
-                    {who} can't start anything more on this computer. What they already started here keeps running: stop those sessions to end them.
+                    {stops > 0 && (
+                      <form slot="first" method="post" action={here}>
+                        <input type="hidden" name="id" value={r.id} /><input type="hidden" name="allowed" value={String(a.id)} />{a.login !== null && <input type="hidden" name="login" value={a.login} />}
+                        <button class="btn btn-primary" type="submit" name="action" value="disallow-stop">{stops === 1 ? `Remove ${who} and stop that agent` : `Remove ${who} and stop those ${String(stops)}`}</button>
+                      </form>
+                    )}
+                    {sentences(who, theirs, on).join(" ")}
                   </Confirm>
                 )}
               </li>

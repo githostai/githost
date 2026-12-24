@@ -31,6 +31,11 @@ function changed(context: Account.Context, now: number): void {
               at: call.at,
               reason: Goal.leadOf(call.reason),
               evidence: call.evidence,
+              ...(call.pull === undefined
+                ? {}
+                : {
+                    pull: { repo: call.pull.repo, number: call.pull.number },
+                  }),
             },
       version: goal.version,
     },

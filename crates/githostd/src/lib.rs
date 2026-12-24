@@ -50,6 +50,7 @@ pub mod plugin;
 // The machine door's `ports`, and the tunnel's: only githost's containers serve either.
 #[cfg(unix)]
 pub mod ports;
+pub mod repo_settings;
 pub mod runner;
 pub mod said;
 pub mod say;
