@@ -14,5 +14,5 @@ anything else is there to download. Each version counts toward your storage.
 
 Moving a repository from GitHub? The guide has the two commands that bring its large files.
 
-An agent on your own computer doesn't use git-lfs. A large file it adds goes into git whole, so add those yourself. Since
-December 24, agents on githost's machines and in codespaces work with these files as you do.
+Since December 24, agents work with these files as you do. On your own computer, that needs git-lfs installed there and a
+current `githost-runner`.
