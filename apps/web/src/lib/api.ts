@@ -72,6 +72,8 @@ export interface RepoDetail {
   name: string;
   /** The repository's own description, or null when it has none. */
   description?: string | null;
+  /** Its website, as it was given (website.ts websiteLink links it). */
+  homepage?: string | null;
   /** Its topics, in the order they were given; none for none. */
   topics: readonly string[];
   /** `owner/name`, and the owning account (`acceptance` for acceptance repositories). */
