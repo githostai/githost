@@ -2142,7 +2142,7 @@ jobs:
     async () => {
       const home = "/acceptance/atlas/wiki";
       const recent = `${home}/_history`;
-      const changes = `/acceptance/atlas.wiki/compare?${new URLSearchParams({ base: "main", head: wikiSaved })}`;
+      const changes = `/acceptance/atlas.wiki/compare?${new URLSearchParams({ base: "main", head: wikiSaved }).toString()}`;
       const linked = changes.replaceAll("&", "&#38;");
       const links = (html: string): boolean =>
         html.includes(changes) ||
