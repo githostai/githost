@@ -71,6 +71,43 @@ export default async function walk(w: Walk): Promise<void> {
     body: HIDING,
   });
 
+  // A comment on a line, and a wiki's page.
+  const main = await send<{ object: { sha: string } }>(
+    "GET",
+    `/v3/repos/${REPO}/git/ref/heads/main`,
+  );
+  await send("POST", `/v3/repos/${REPO}/git/refs`, {
+    ref: "refs/heads/rope",
+    sha: main.object.sha,
+  });
+  await send("PUT", `/v3/repos/${REPO}/contents/rope.txt`, {
+    message: "New rope",
+    content: Buffer.from("Ten fathoms.\n").toString("base64"),
+    branch: "rope",
+  });
+  const pull = await send<{ number: number; head: { sha: string } }>(
+    "POST",
+    `/v3/repos/${REPO}/pulls`,
+    { title: "New rope", head: "rope", base: "main" },
+  );
+  const pullAt = `/${REPO}/pull/${String(pull.number)}`;
+  await send(
+    "POST",
+    `/v3/repos/${REPO}/pulls/${String(pull.number)}/comments`,
+    { body: HIDING, commit_id: pull.head.sha, path: "rope.txt", line: 1 },
+  );
+  const wiki = await page.context().request.post(`${base}/${REPO}/wiki/_new`, {
+    form: {
+      name: "Home",
+      content: `# Bells\n\n${HIDING}`,
+      base: "",
+      message: "",
+      action: "save",
+    },
+    headers: { origin: base },
+  });
+  if (!wiki.ok()) throw new Error(`the wiki's page: ${String(wiki.status())}`);
+
   const html = await send<{ body_html: string }>(
     "GET",
     at,
@@ -91,6 +128,9 @@ export default async function walk(w: Walk): Promise<void> {
     // Unused definitions come before what the HTML drops. Nothing shows the first block here.
     ["overview", `/${REPO}`, ["owner: mara", "Nobody", "agent"]],
     ["issue", `/${REPO}/issues/${String(issue.number)}`, ["Nobody", "agent"]],
+    ["line", pullAt, ["Nobody", "agent"]],
+    ["line-files", `${pullAt}/files`, ["Nobody", "agent"]],
+    ["wiki", `/${REPO}/wiki`, ["Nobody", "agent"]],
     ["release", `/${REPO}/releases/tag/v1`, ["Nobody", "agent"]],
   ] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });

@@ -11,10 +11,12 @@
 //!   reads. Nothing is ever cut silently: a side left out says why (`omitted`), and a matcher whose
 //!   paths were left out is named in `cut`, so the gateway can refuse rather than pass what it
 //!   couldn't see (fail closed, design.md).
+//!   A push's list ends with what only its commits in between hold ([`Brought`]): a file one adds and a later one
+//!   deletes is still in the history. That has bounds of its own, so it never takes from the difference's.
 //! - **`.githost/` on the default branch**, on every push that moves it: whether the push changes
 //!   `.githost/`, whether it changes anything else, and if so its mods now (each file's TypeScript;
 //!   the gateway strips it) and the parsed `config`. That's how a registration is made, before the push's CAS.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gix::ObjectId;
 use gix::bstr::{BString, ByteSlice};
@@ -29,7 +31,12 @@ pub const PATHS: usize = 1000;
 pub const SIDE: u64 = 64 * 1024;
 /// Bytes of text over the whole push (both sides of every change), at most.
 pub const TOTAL: u64 = 1024 * 1024;
-/// Tree reads per push, over every ref; past it the ref's list is incomplete and every matcher is cut.
+/// Versions of files in between reported per push, at most, and the bytes of their text: past the first the matchers
+/// left out are `cut`, past the second a side is `omitted: "total"`. A hook has 50 ms of CPU for all of it: one that
+/// splits every file into lines took 15 ms over 2 MiB and 41 ms over 4.
+pub const BETWEEN: usize = 1000;
+pub const BETWEEN_TOTAL: u64 = 2 * 1024 * 1024;
+/// Tree reads per push, over every ref, and as many again in between; past it the ref's list is incomplete and every matcher is cut.
 pub const BUDGET: usize = 20_000;
 /// Refs answered per push, at most (as overlap.rs).
 pub const REFS: usize = 21;
@@ -148,6 +155,10 @@ pub struct Change {
     /// file whose size couldn't be read, which every matcher wants.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub omitted: Option<&'static str>,
+    /// Only for what the difference doesn't show: the push's commit that brings this version of the file, which a later
+    /// commit of the same push changed again or deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
     /// A side isn't text (a NUL, or not UTF-8): no text for it, and not a cut.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub binary: bool,
@@ -236,14 +247,23 @@ pub fn wants(commands: &[(String, String, String)], head: Option<(&str, ObjectId
     out
 }
 
-/// The change lists for `wants`, under `spec`'s matchers.
-pub fn changes(db: impl Db, spec: &Spec, wants: Vec<Want>) -> Vec<RefChanges> {
-    walk(db, spec, wants).0
+/// What a push brings: its pack's commits, and whether an object is in the pack and nowhere else here. Knowing the
+/// second from the indexes is what keeps the walk to the pack: a tree stored already holds nothing new.
+#[derive(Clone, Copy)]
+pub struct Brought<'a> {
+    pub commits: &'a [ObjectId],
+    pub is_new: &'a dyn Fn(&ObjectId) -> bool,
+}
+
+/// The change lists for `wants`, under `spec`'s matchers, and with `brought` what only the commits in between hold.
+pub fn changes(db: impl Db, spec: &Spec, wants: Vec<Want>, brought: Option<Brought>) -> Vec<RefChanges> {
+    walk(db, spec, wants, brought).0
 }
 
 /// [`changes`], and the trees it read.
-fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>) -> (Vec<RefChanges>, usize) {
-    let mut st = State { budget: BUDGET, glob: Budget::new(GLOB_STEPS), paths: 0, text: 0 };
+fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>, brought: Option<Brought>) -> (Vec<RefChanges>, usize) {
+    let state = |max, total| State { budget: BUDGET, glob: Budget::new(GLOB_STEPS), paths: 0, text: 0, max, total };
+    let (mut st, mut mid) = (state(PATHS, TOTAL), state(BETWEEN, BETWEEN_TOTAL));
     let all: Vec<u16> = (0..spec.m.len() as u16).collect();
     let mut out = Vec::new();
     for w in wants {
@@ -263,13 +283,23 @@ fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>) -> (Vec<RefChanges>, usize) 
         }
         let mut list = renames(walk.out, &walk.added);
         content(db, spec, &mut list, walk.st);
+        if let Some(b) = brought {
+            let mut walk = Walk { db, spec, st: &mut mid, out: Vec::new(), added: HashMap::new(), gone: 0, cut: Vec::new() };
+            if walk.between(b, w.new).is_none() || walk.st.glob.spent() {
+                cut = all.clone();
+            }
+            cut.append(&mut walk.cut);
+            let mut more = walk.out;
+            content(db, spec, &mut more, &mut mid);
+            list.append(&mut more);
+        }
         cut.sort_unstable();
         cut.dedup();
         if !list.is_empty() || !cut.is_empty() {
             out.push(RefChanges { name: w.name, changes: list, cut, gone });
         }
     }
-    (out, BUDGET - st.budget)
+    (out, 2 * BUDGET - st.budget - mid.budget)
 }
 
 struct State {
@@ -280,6 +310,9 @@ struct State {
     paths: usize,
     /// Text bytes included so far, over every ref.
     text: u64,
+    /// The most of each.
+    max: usize,
+    total: u64,
 }
 
 type Entry = (BString, gix::objs::tree::EntryMode, ObjectId);
@@ -319,13 +352,13 @@ impl<D: Db> Walk<'_, D> {
     /// Whether matcher `i` can still learn anything from the walk: every one before the cap, and
     /// past it only one not yet cut (the walk past the cap only finds which matchers lost paths).
     fn live(&self, i: usize) -> bool {
-        self.st.paths < PATHS || !self.cut.contains(&(i as u16))
+        self.st.paths < self.st.max || !self.cut.contains(&(i as u16))
     }
 
     /// Past the cap with every matcher cut: nothing left to find, so the walk stops. Past its own
     /// cap a walk is otherwise work that grows with the push (2,985 deletions took 32 s).
     fn done(&self) -> bool {
-        self.st.paths >= PATHS && (0..self.spec.m.len()).all(|i| !self.live(i))
+        self.st.paths >= self.st.max && (0..self.spec.m.len()).all(|i| !self.live(i))
     }
 
     /// Whether a live matcher could cover a path under directory `dir` (its literal prefix agrees).
@@ -365,7 +398,7 @@ impl<D: Db> Walk<'_, D> {
             }
             self.gone += 1;
         }
-        if !m.is_empty() && self.st.paths >= PATHS {
+        if !m.is_empty() && self.st.paths >= self.st.max {
             self.cut.extend(m);
             return;
         }
@@ -375,6 +408,114 @@ impl<D: Db> Walk<'_, D> {
             self.st.paths += 1;
         }
         self.out.push(Change { path: p, status, old_oid: old.map(|o| o.to_string()), new_oid: new.map(|o| o.to_string()), m, links, ..Default::default() });
+    }
+
+    /// Each version of a file that the push's commits up to `tip` bring and `tip` doesn't have, once a path, with the
+    /// first commit that has it. Reads only the pack's own trees, each once a path, and for a version found, its
+    /// path in the commit's first parent. None: past the budget, or something couldn't be read.
+    fn between(&mut self, brought: Brought, tip: ObjectId) -> Option<()> {
+        let here: HashSet<ObjectId> = brought.commits.iter().copied().collect();
+        if !here.contains(&tip) {
+            return Some(());
+        }
+        let commits = crate::leaked::parents_first(&self.db, &reached(self.db, tip, &here)?).ok()?;
+        let mut seen = HashSet::new();
+        // The tip's own first: what it has is in the difference.
+        let root = self.root(tip)?;
+        self.versions(brought, root, &mut seen, &mut |_, _, _| Some(()))?;
+        for (commit, root) in commits {
+            if self.done() {
+                break;
+            }
+            let mut found = Vec::new();
+            self.versions(brought, root, &mut seen, &mut |walk, path, side| {
+                let m = walk.matchers(&path.to_str_lossy());
+                if !m.is_empty() {
+                    found.push((path.clone(), side, m));
+                }
+                Some(())
+            })?;
+            if found.is_empty() {
+                continue;
+            }
+            let mut buf = Vec::new();
+            let parent = self.db.find_commit(&commit, &mut buf).ok()?.parents().next();
+            let before = match parent {
+                Some(p) => Some(self.root(p)?),
+                None => None,
+            };
+            for (path, (mode, id), m) in found {
+                if self.st.paths >= self.st.max {
+                    self.cut.extend(m);
+                    continue;
+                }
+                self.st.paths += 1;
+                let old = self.at(before, &path)?;
+                self.out.push(Change {
+                    path: path.to_str_lossy().into_owned(),
+                    status: if old.is_some() { "M" } else { "A" },
+                    old_oid: old.map(|(_, o)| o.to_string()),
+                    new_oid: Some(id.to_string()),
+                    m,
+                    links: (old.is_some_and(|(m, _)| m.is_commit()), mode.is_commit()),
+                    commit: Some(commit.to_string()),
+                    ..Default::default()
+                });
+            }
+        }
+        Some(())
+    }
+
+    /// Calls `each` with every new file under the tree `root` not in `seen`, which it adds to.
+    fn versions(
+        &mut self,
+        brought: Brought,
+        root: ObjectId,
+        seen: &mut HashSet<(ObjectId, BString)>,
+        each: &mut dyn FnMut(&mut Self, &BString, Side) -> Option<()>,
+    ) -> Option<()> {
+        let mut stack = vec![(root, BString::default())];
+        while let Some((tree, prefix)) = stack.pop() {
+            if !(brought.is_new)(&tree) || !seen.insert((tree, prefix.clone())) {
+                continue;
+            }
+            if !prefix.is_empty() && !self.could_match(&prefix.to_str_lossy()) {
+                continue;
+            }
+            for (name, mode, id) in self.tree(Some(tree))? {
+                // A submodule's commit is another repository's: nothing of it is stored here.
+                if mode.is_commit() || !(brought.is_new)(&id) {
+                    continue;
+                }
+                let mut path = prefix.clone();
+                if !path.is_empty() {
+                    path.push(b'/');
+                }
+                path.extend_from_slice(&name);
+                if mode.is_tree() {
+                    stack.push((id, path));
+                } else if seen.insert((id, path.clone())) {
+                    each(self, &path, (mode, id))?;
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// The file at `path` under the tree `root`; the outer None is a read that failed, or the budget spent.
+    fn at(&mut self, root: Option<ObjectId>, path: &BString) -> Option<Option<Side>> {
+        let mut tree = root;
+        let mut parts = path.split(|b| *b == b'/').peekable();
+        while let Some(part) = parts.next() {
+            let Some(id) = tree else { return Some(None) };
+            let entry = self.tree(Some(id))?.into_iter().find(|e| e.0 == part);
+            let Some((_, mode, id)) = entry else { return Some(None) };
+            if parts.peek().is_none() {
+                return Some((!mode.is_tree()).then_some((mode, id)));
+            }
+            tree = mode.is_tree().then_some(id);
+        }
+        Some(None)
     }
 
     /// The files under `prefix` that differ between `old` and `new` (trees; None: absent).
@@ -422,6 +563,20 @@ impl<D: Db> Walk<'_, D> {
     }
 }
 
+/// The commits of `here` that `tip` reaches through them, itself included.
+fn reached(db: impl Db, tip: ObjectId, here: &HashSet<ObjectId>) -> Option<Vec<ObjectId>> {
+    let (mut out, mut seen, mut stack, mut buf) = (Vec::new(), HashSet::from([tip]), vec![tip], Vec::new());
+    while let Some(id) = stack.pop() {
+        out.push(id);
+        for p in db.find_commit(&id, &mut buf).ok()?.parents() {
+            if here.contains(&p) && seen.insert(p) {
+                stack.push(p);
+            }
+        }
+    }
+    Some(out)
+}
+
 /// A glob's literal start (up to its first wildcard segment) and a directory agree: one is a
 /// prefix of the other, segment by segment, so the glob may cover something under the directory.
 fn prefix_agrees(g: &str, dir: &str) -> bool {
@@ -443,7 +598,7 @@ fn renames(list: Vec<Change>, added: &HashMap<Held<ObjectId>, String>) -> Vec<Ch
                 gone.entry((id.clone(), c.links.0)).or_insert_with(|| c.clone());
             }
     }
-    let mut taken = std::collections::HashSet::new();
+    let mut taken = HashSet::new();
     let mut out = Vec::new();
     for mut c in list {
         match c.status {
@@ -485,7 +640,7 @@ fn renames(list: Vec<Change>, added: &HashMap<Held<ObjectId>, String>) -> Vec<Ch
         }
     }
     // A deletion whose blob a matched addition took is that addition's `R` now.
-    let renamed: std::collections::HashSet<String> = out.iter().filter(|c| c.status == "R").filter_map(|c| c.from.clone()).collect();
+    let renamed: HashSet<String> = out.iter().filter(|c| c.status == "R").filter_map(|c| c.from.clone()).collect();
     out.retain(|c| !(c.status == "D" && renamed.contains(&c.path)));
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out.dedup_by(|a, b| a.path == b.path && a.status == b.status && a.from == b.from);
@@ -545,7 +700,7 @@ fn text(db: impl Db, id: &ObjectId, st: &mut State) -> Result<String, &'static s
     if h.size > SIDE {
         return Err("size");
     }
-    if st.text + h.size > TOTAL {
+    if st.text + h.size > st.total {
         return Err("total");
     }
     let mut buf = Vec::new();
@@ -635,7 +790,7 @@ mod tests {
     }
     fn run(r: &Repo, s: &Spec, name: &str, old: Option<ObjectId>, new: ObjectId) -> Vec<RefChanges> {
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
-        changes(Both { live: &live, new: None }, s, vec![Want { name: name.into(), old, new }])
+        changes(Both { live: &live, new: None }, s, vec![Want { name: name.into(), old, new }], None)
     }
     fn brief(c: &[Change]) -> Vec<String> {
         c.iter().map(|c| format!("{} {}{}", c.status, c.from.as_ref().map(|f| format!("{f} -> ")).unwrap_or_default(), c.path)).collect()
@@ -668,6 +823,92 @@ mod tests {
         // A new branch with no default tip: every file is an addition.
         let first = run(&r, &spec(&[(&[], false)]), "refs/heads/main", None, base);
         assert_eq!(brief(&first[0].changes), ["A README.md", "A issues/1.md", "A issues/2.md", "A src/a.ts"]);
+    }
+
+    /// What a push of `old..new` is told of, its new objects being the ones git would send.
+    fn push(r: &Repo, s: &Spec, old: ObjectId, new: ObjectId) -> (Vec<RefChanges>, usize) {
+        let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
+        let ids = |args: &[&str]| -> Vec<ObjectId> { r.git(args).lines().filter_map(|l| ObjectId::from_hex(l.get(..40)?.as_bytes()).ok()).collect() };
+        let (tip, not) = (new.to_string(), format!("^{old}"));
+        let commits = ids(&["rev-list", &tip, &not]);
+        let objects: HashSet<ObjectId> = ids(&["rev-list", "--objects", &tip, &not]).into_iter().collect();
+        let brought = Brought { commits: &commits, is_new: &|id| objects.contains(id) };
+        walk(Both { live: &live, new: None }, s, vec![Want { name: "refs/heads/main".into(), old: Some(old), new }], Some(brought))
+    }
+
+    #[test]
+    fn a_file_added_and_deleted_in_one_push_is_told_with_its_commit() {
+        let r = Repo::new("pushhooks-between");
+        r.write("docs/a.md", "a\n");
+        let base = r.commit("README.md", "hi\n", "base");
+        let adds = r.commit("secrets/key.txt", "a key\n", "adds it");
+        r.git(&["rm", "-q", "secrets/key.txt"]);
+        let next = r.commit("README.md", "hello\n", "deletes it");
+        let (got, _) = push(&r, &spec(&[(&[], true), (&["docs/**"], true)]), base, next);
+        assert_eq!(brief(&got[0].changes), ["M README.md", "A secrets/key.txt"]);
+        assert_eq!(got[0].changes[0].commit, None, "what the push leaves is the difference's");
+        let key = &got[0].changes[1];
+        assert_eq!((key.commit.as_deref(), key.new.as_deref(), key.size), (Some(adds.to_string().as_str()), Some("a key\n"), Some(6)));
+        assert_eq!(key.m, [0]);
+        // Asked for by its path alone, though the difference has nothing there.
+        let (got, _) = push(&r, &spec(&[(&["secrets/**"], false)]), base, next);
+        assert_eq!(brief(&got[0].changes), ["A secrets/key.txt"]);
+        // Without what the push brings, as for a write githost makes: the difference alone.
+        assert!(run(&r, &spec(&[(&["secrets/**"], false)]), "refs/heads/main", Some(base), next).is_empty());
+    }
+
+    #[test]
+    fn a_line_put_in_and_taken_out_again_is_told_with_what_was_there_before() {
+        let r = Repo::new("pushhooks-between-line");
+        let base = r.commit("src/deep/a.ts", "one\n", "base");
+        let first = r.commit("src/deep/a.ts", "one\nsecret\n", "puts it in");
+        let next = r.commit("src/deep/a.ts", "one\n", "takes it out");
+        let (got, _) = push(&r, &spec(&[(&["src/**"], true)]), base, next);
+        let c = &got[0].changes;
+        assert_eq!(brief(c), ["M src/deep/a.ts"]);
+        assert_eq!((c[0].old.as_deref(), c[0].new.as_deref(), c[0].commit.clone()), (Some("one\n"), Some("one\nsecret\n"), Some(first.to_string())));
+    }
+
+    #[test]
+    fn a_merge_brings_only_what_isnt_here_and_a_moved_file_is_told_where_it_was() {
+        let r = Repo::new("pushhooks-between-merge");
+        let base = r.commit("a.txt", "a\n", "base");
+        r.git(&["checkout", "-q", "-b", "side"]);
+        r.commit("side.txt", "side\n", "side adds");
+        r.git(&["rm", "-q", "side.txt"]);
+        let side = r.commit("other.txt", "other\n", "side deletes");
+        r.git(&["checkout", "-q", "main"]);
+        r.commit("env/.env", "x\n", "adds .env");
+        r.git(&["mv", "env/.env", "env/example"]);
+        r.git(&["commit", "-qm", "moves it"]);
+        r.git(&["merge", "-q", "--no-edit", "side"]);
+        let (got, _) = push(&r, &spec(&[(&[], false)]), base, r.head());
+        assert_eq!(brief(&got[0].changes), ["A env/example", "A other.txt", "A side.txt", "A env/.env"]);
+        // The same push once `side` is here: nothing of side's in between.
+        let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
+        let ids = |s: String| -> Vec<ObjectId> { s.lines().filter_map(|l| ObjectId::from_hex(l.get(..40)?.as_bytes()).ok()).collect() };
+        let (tip, b, s) = (r.head().to_string(), format!("^{base}"), format!("^{side}"));
+        let commits = ids(r.git(&["rev-list", &tip, &b, &s]));
+        let objects = ids(r.git(&["rev-list", "--objects", &tip, &b, &s]));
+        let brought = Brought { commits: &commits, is_new: &|id| objects.contains(id) };
+        let got = changes(Both { live: &live, new: None }, &spec(&[(&[], false)]), vec![Want { name: "refs/heads/main".into(), old: Some(base), new: r.head() }], Some(brought));
+        assert_eq!(brief(&got[0].changes), ["A env/example", "A other.txt", "A env/.env"]);
+    }
+
+    #[test]
+    fn past_the_versions_told_in_between_every_matcher_they_match_is_cut() {
+        let r = Repo::new("pushhooks-between-many");
+        let base = r.commit("a.txt", "a\n", "base");
+        for i in 0..=BETWEEN {
+            r.write(&format!("many/{i}"), &format!("{i}\n"));
+        }
+        r.commit("b.txt", "b\n", "adds many");
+        r.git(&["rm", "-rq", "many"]);
+        let next = r.commit("c.txt", "c\n", "deletes them");
+        let (got, _) = push(&r, &spec(&[(&["many/**"], false), (&["*.txt"], false)]), base, next);
+        assert_eq!(got[0].cut, [0], "and the other matcher sees all of its own");
+        assert_eq!(got[0].changes.iter().filter(|c| c.commit.is_some()).count(), BETWEEN);
+        assert_eq!(got[0].changes.iter().filter(|c| c.m.contains(&1)).count(), 2);
     }
 
     #[test]
@@ -790,7 +1031,7 @@ mod tests {
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
         let reads = |s: &Spec| {
             let want = vec![Want { name: "refs/heads/main".into(), old: Some(base), new: gone }];
-            walk(Both { live: &live, new: None }, s, want)
+            walk(Both { live: &live, new: None }, s, want, None)
         };
         // Past the cap every matcher is cut: the walk stops at the next directory, not the last.
         let (got, n) = reads(&spec(&[(&["**"], true)]));
