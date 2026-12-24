@@ -85,12 +85,14 @@ function serverTool(tool: string, input: string | null): AskedTool | undefined {
     ...NONE,
     kind: "server",
     wants: `use ${name} on ${on}`,
+    // Two servers can read alike: one named to look like a connector, or with the name's own `__` in it.
+    also: [`Claude Code calls it ${tool}.`],
   } as const;
   if (input === null) return base;
   const fields = fieldsOf(input);
   if (fields === undefined) return { ...base, kind: "other" };
   return fields.size === 0
-    ? { ...base, also: ["It's given nothing."] }
+    ? { ...base, also: ["It's given nothing.", ...base.also] }
     : { ...base, shown: fieldTexts(fields) };
 }
 

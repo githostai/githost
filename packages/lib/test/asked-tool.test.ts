@@ -122,7 +122,10 @@ void test("a server's tool says whose it is and what it was given, and may be al
     { label: "labels", text: '["bug"]' },
   ]);
   assert.equal(mayAllow("mcp__linear__create_issue", '{"title":"x"}'), true);
-  assert.equal(asked("mcp__linear__list", {}).also.length, 1);
+  assert.deepEqual(r.also, [
+    "Claude Code calls it mcp__claude_ai_Linear__create_issue.",
+  ]);
+  assert.equal(asked("mcp__linear__list", {}).also.length, 2);
   assert.equal(askedTool("ExitPlanMode", null).wants, "go ahead with its plan");
   assert.equal(askedTool("Skill", null).wants, "use Skill");
 });
