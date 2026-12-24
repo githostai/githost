@@ -287,7 +287,7 @@ async function listTenantAudit(
     readonly why: string | null;
   },
 ): Promise<Audit.Page> {
-  const page = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -302,14 +302,6 @@ async function listTenantAudit(
         }),
     )
   ).json<Audit.Page>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers with everybody's entries,
-  // whoever was asked for: another's mustn't pass for theirs.
-  return {
-    ...page,
-    entries: page.entries.filter(
-      (l) => q.by === null || l.entry.by?.id === q.by,
-    ),
-  };
 }
 
 /** `POST /directory/accounts/which` (repo `accounts` only: it answers who's held here). */
@@ -2374,7 +2366,7 @@ async function tenantSpent(
   bounds: readonly number[],
   of?: number,
 ): Promise<Spent.Val> {
-  const spent = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -2383,23 +2375,7 @@ async function tenantSpent(
         bounds.join(",") +
         (of === undefined ? "" : "&of=" + String(of)),
     )
-  ).json<
-    Older<Omit<Spent.Val, "agents">, "agentsCount" | "spendingNow"> & {
-      readonly agents: readonly Older<Spent.Agent, "lastAt" | "now">[];
-    }
-  >();
-  // For a few minutes after a deploy, a Tenant still on the version before this doesn't count the agents, or say when
-  // each last spent, or who is spending now: nobody said.
-  return {
-    ...spent,
-    agentsCount: spent.agentsCount ?? null,
-    spendingNow: spent.spendingNow ?? null,
-    agents: spent.agents.map((a) => ({
-      ...a,
-      lastAt: a.lastAt ?? null,
-      now: a.now ?? false,
-    })),
-  };
+  ).json<Spent.Val>();
 }
 
 /**
