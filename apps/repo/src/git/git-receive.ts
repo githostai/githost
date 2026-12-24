@@ -1111,7 +1111,7 @@ function applyReceive(
       );
     const hookLines = [
       ...PushHooksOps.messagesOf(hooked),
-      ...PushHooksOps.askLines(
+      ...PushHooksOps.askLine(
         sql,
         hooked,
         subject.login,
