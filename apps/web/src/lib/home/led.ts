@@ -3,6 +3,7 @@
 import {
   standingWords,
   type Standing as StandingName,
+  type Stands,
 } from "@githost/lib/standing";
 import { Listing, Standing } from "@githost/repo/tenant";
 import { waitsForPlace } from "@githost/lib/machine-state";
@@ -105,6 +106,8 @@ export interface NotAtWork {
   readonly forReader: boolean;
   /** It has ended a turn, whose last words are on its page: not one that hasn't begun, for want of a place. */
   readonly ended: boolean;
+  /** `words` say that it wrote to the reader, and that was in a message: what it wrote is among its messages. */
+  readonly wrote: boolean;
 }
 
 /**
@@ -129,6 +132,24 @@ const SAID_ELSEWHERE: ReadonlySet<StandingName> = new Set([
   "not-started",
 ]);
 
+/**
+ * It wrote to the reader, in a message or a comment that names them, and ended its turn there, with its goal open and nothing else to go on by. It never said that
+ * it can't go on without an answer, so it isn't waiting for them as far as anybody knows; but only they can tell, and
+ * nothing else of it would say so once they've read the message (githost#1041).
+ */
+const wroteToReader = (
+  a: Listing.Listed,
+  stands: Stands<number>,
+  viewerId: number | null,
+): boolean =>
+  stands.is === "waiting" &&
+  viewerId !== null &&
+  stands.who === viewerId &&
+  stands.until === null &&
+  stands.waits?.on.some((k) => k === "message" || k === "mention") === true &&
+  a.held !== null &&
+  (a.held.state === "working" || a.held.state === "idle");
+
 /** Null for one at work, and where nothing says since when. */
 function notAtWork(
   a: Listing.Listed,
@@ -147,9 +168,19 @@ function notAtWork(
       happened: false,
       forReader: false,
       ended: false,
+      wrote: false,
     };
   const stands = Standing.ofRow(a, now);
   if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
+  if (wroteToReader(a, stands, viewerId))
+    return {
+      words: "Wrote to you, then ended its turn with its goal not done",
+      since: stands.since,
+      happened: true,
+      forReader: false,
+      ended: true,
+      wrote: stands.waits?.on.includes("message") === true,
+    };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
   return {
     words:
@@ -161,6 +192,7 @@ function notAtWork(
     forReader:
       stands.is === "waiting" && viewerId !== null && stands.who === viewerId,
     ended: true,
+    wrote: false,
   };
 }
 

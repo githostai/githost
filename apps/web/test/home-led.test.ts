@@ -828,6 +828,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     happened: false,
     forReader: false,
     ended: true,
+    wrote: false,
   };
   assert.deepEqual(at({ resting: 60_000 }), rests);
   assert.deepEqual(at({ state: "asleep", since: 60_000 }), rests);
@@ -837,6 +838,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     happened: true,
     forReader: false,
     ended: true,
+    wrote: false,
   });
   // Never started by githost, it may be at work with a token of its own.
   assert.equal(at({ state: "none", since: null, last: null }), null);
@@ -855,6 +857,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     happened: false,
     forReader: false,
     ended: false,
+    wrote: false,
   });
   assert.equal(
     at({ state: "starting" }, { machine: { ...machine, state: "Starting" } }),
@@ -887,6 +890,49 @@ void test("one that waited for the reader's review only rests once nothing of it
   };
   assert.deepEqual(waits(1), [["Waiting for you", "Resting"]]);
   assert.deepEqual(waits(2), [["Waiting", "Waiting"]]);
+});
+
+void test("one that wrote to the reader and ended its turn with its goal open says so, and never that it waits (githost#1041)", () => {
+  const said = (
+    over: Partial<NonNullable<Listing.Listed["run"]["rests"]>>,
+    state: "working" | "done" | null = "working",
+  ) => {
+    const a = row(1, 5);
+    const goal = state === null ? {} : held(state);
+    const rests = { on: ["message"], until: null, started: null, who: 1 };
+    const run = { ...a.run, resting: 60_000, rests: { ...rests, ...over } };
+    const [it] = ledOf(
+      [
+        {
+          agents: [{ ...a, ...goal, run }],
+          more: false,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          teams: [],
+          away: [],
+          opened: [],
+        },
+      ],
+      "ada",
+      1,
+      LED_SHOWN,
+      600_000,
+    ).agents;
+    return it === undefined ? null : onceDone(it).rests;
+  };
+  const wrote = "Wrote to you, then ended its turn with its goal not done";
+  assert.deepEqual(
+    [said({})?.words, said({})?.wrote, said({})?.forReader],
+    [wrote, true, false],
+  );
+  // In a comment, its page leads there.
+  const named = said({ on: ["mention"] });
+  assert.deepEqual([named?.words, named?.wrote], [wrote, false]);
+  // To somebody else, with a time it wakes at, or with no goal to be held to: only how it stands.
+  assert.equal(said({ who: 2 })?.words, "Waiting");
+  assert.equal(said({ until: 900_000 })?.wrote, false);
+  assert.equal(said({}, null)?.words, "Resting");
 });
 
 void test("how many work is counted of those that don't wait for the viewer, and not where one can't be told (githost#157)", () => {
