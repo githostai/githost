@@ -1,6 +1,6 @@
 ---
 title: "Hear about issues nobody has answered"
-does: "Each day, tells you about issues that somebody outside opened three days ago and nobody has commented on."
+does: "Each day, tells you about issues that somebody outside opened three days ago and nobody who works here has answered."
 writes: "One notification to you, and none on a day with nothing waiting. It tells you of an issue once."
 skip: "When only you and your agents open issues here."
 example_what: "Notifies you"
@@ -11,7 +11,7 @@ order: 1
 ```ts
 // Hear about issues nobody has answered
 //
-// Each day, tells you about issues that somebody outside opened three days ago and nobody has commented on.
+// Each day, tells you about issues that somebody outside opened three days ago and nobody who works here has answered.
 const TELL = "your-login"; // who hears
 const DAYS = 3; // how long an issue may wait
 
@@ -24,6 +24,15 @@ interface Issue {
   pull_request?: object;
 }
 
+interface Comment {
+  issue_url: string;
+  author_association: string;
+  user: { login: string } | null;
+}
+
+const worksHere = (x: { author_association: string }) =>
+  ["OWNER", "MEMBER", "COLLABORATOR"].includes(x.author_association);
+
 export const permissions = { issues: "read" };
 
 export function register(on) {
@@ -32,13 +41,21 @@ export function register(on) {
     if (!res.ok) throw new Error(`githost answered ${res.status}`);
     const issues: Issue[] = await res.json();
     const daysOld = (i: Issue) => Math.floor((Date.parse(e.due_at) - Date.parse(i.created_at)) / 86_400_000);
-    const waiting = issues.filter(
-      (i) =>
-        i.pull_request === undefined &&
-        i.comments === 0 &&
-        !["OWNER", "MEMBER", "COLLABORATOR"].includes(i.author_association) &&
-        daysOld(i) === DAYS, // that day only, so each is told of once
+    const due = issues.filter(
+      (i) => i.pull_request === undefined && !worksHere(i) && daysOld(i) === DAYS, // that day only, so each is told of once
     );
+    // What the person who opened it adds isn't an answer, and nor is a mod's comment.
+    const answered = new Set<number>();
+    const since = due.at(-1)?.created_at; // the oldest: they come newest first
+    for (let page = 1; page <= 3 && due.some((i) => i.comments > 0); page++) {
+      const got = await $.fetch(`${e.repository.url}/issues/comments?sort=created&since=${since}&per_page=100&page=${page}`);
+      if (!got.ok) throw new Error(`githost answered ${got.status}`);
+      const comments: Comment[] = await got.json();
+      for (const c of comments)
+        if (worksHere(c) && c.user?.login !== "githost-mods[bot]") answered.add(Number(c.issue_url.split("/").pop()));
+      if (comments.length < 100) break;
+    }
+    const waiting = due.filter((i) => !answered.has(i.number));
     if (waiting.length === 0) return;
     const names = waiting.slice(0, 5).map((i) => `#${i.number} ${i.title.slice(0, 60)}`).join(", ");
     const more = waiting.length > 5 ? `, and ${waiting.length - 5} more` : "";
