@@ -293,18 +293,19 @@ function troubleOf(
         act: i.owner === viewer ? { kind: "sign-in" } : many,
       };
     case "no-githost":
-      // The computer may only have been slow, so starting it again comes first. Where that doesn't help, something there keeps
-      // its tools from githost-runner, and a new githost-runner is what to try (githost#1009).
+      // The computer may only have been slow, so waking it comes first: it has what it was asked, which a new session
+      // wouldn't. Where that doesn't help, something there keeps its tools from githost-runner, and a new
+      // githost-runner is what to try (githost#1009).
       return {
         ...base,
         title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
         detail:
           i.machine === null
             ? null
-            : `Start ${n === 1 ? "it" : "them"} again. If this happens again, update githost-runner on ${n === 1 ? "its" : "their"} computer.`,
+            : `Wake, or a message, has ${n === 1 ? "it" : "each of them"} try again. If this happens again, update githost-runner on ${n === 1 ? "its" : "their"} computer.`,
         act:
           i.machine === null && one !== null
-            ? { kind: "restart", agent: one }
+            ? { kind: "wake", agent: one }
             : there,
       };
     case "disk-full":

@@ -275,6 +275,10 @@ void test("an agent a message wakes leads to Wake, which has what it was asked, 
       ],
       cause,
     );
+  assert.deepEqual(
+    troublesOf(one("jun/fixer", "no-githost"), "jun", when).map((t) => t.act),
+    [{ kind: "wake", agent: "jun/fixer" }],
+  );
 });
 
 void test("a session its computer won't wake for want of the plugin leads to Renew, never to starting it again (githost#468)", () => {
