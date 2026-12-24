@@ -200,9 +200,13 @@ export async function putProtection(
     throw invalid(
       "restrictions aren't supported: who may push is the repository's roles",
     );
+  if (flag(b, "allow_fork_syncing") === true)
+    throw invalid("allow_fork_syncing isn't supported");
   const { reviews, users, teams } = reviewsOf(b);
   const found = await writeNames(deps, owner, name, users);
   const rule: Protection.RuleWrite = {
+    // A protected branch is one whose rule applies: a rule that was switched off is on again.
+    on: true,
     reviews,
     checks: checksOf(b),
     enforceAdmins: enforceAdminsOf(b),

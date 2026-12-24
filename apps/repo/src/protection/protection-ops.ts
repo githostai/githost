@@ -58,6 +58,22 @@ async function resolveTeams(
   return slugs.map((slug) => ({ id: ids.get(slug) ?? 0, slug }));
 }
 
+/** Why nothing could land under a rule that refuses merge commits, or null: GitHub asks some way of it too. */
+function cantLand(s: Repo.Settings, rule: Protection.Rule): string | null {
+  if (!rule.linearHistory) return null;
+  if (!s.allowSquashMerge && !s.allowRebaseMerge)
+    return "linearHistory: this repository's pull requests land only by a merge commit, which this refuses. Allow squash or rebase merging first";
+  return rule.mergeQueue?.method === "MERGE"
+    ? "linearHistory: the merge queue lands pull requests by a merge commit, which this refuses. Set the queue to squash or rebase"
+    : null;
+}
+
+/** Whether a rule on tags asks for what only a pull request meets, which never changes a tag. */
+const asksPull = (
+  r: Pick<Protection.Rule, "reviews" | "mergeQueue" | "conversationResolution">,
+): boolean =>
+  r.reviews !== null || r.mergeQueue !== null || r.conversationResolution;
+
 /** Queue protection/changed's first step for `pattern`. Call inside the write's transaction. */
 function changed(
   access: Repo.ContextAccess,
@@ -96,6 +112,7 @@ function settingsOf(r: Protection.Rule): Events.Json {
     conversationResolution: r.conversationResolution,
     mergeQueue: r.mergeQueue !== null,
     blockCreations: r.blockCreations,
+    on: r.off === null,
   };
 }
 
@@ -141,8 +158,23 @@ async function putRule(
   write: Protection.RuleWrite,
   now: number,
 ): Promise<Protection.Val> {
+  // A rule saved before this was refused can still be changed in its other parts.
+  const old = ProtectionSql.select(
+    access.context.sql,
+    write.from ?? pattern,
+  )?.rule;
+  if (
+    normalizePattern(pattern).startsWith("refs/tags/") &&
+    asksPull(write) &&
+    (old === undefined || !asksPull(old))
+  )
+    fail(
+      422,
+      "validation",
+      "a tag isn't changed by a pull request: a rule on tags holds who creates, moves and deletes them, and their checks",
+    );
   const bypassTeams = await resolveTeams(access, write.bypassTeams);
-  const rule: Omit<Protection.Rule, "blockCreations"> = {
+  const rule: Omit<Protection.Rule, "blockCreations" | "off"> = {
     reviews: write.reviews,
     checks: write.checks,
     enforceAdmins: write.enforceAdmins,
@@ -199,7 +231,24 @@ async function putRule(
     // nor one moved to another pattern.
     const blockCreations =
       write.blockCreations ?? (had ?? moved)?.rule.blockCreations ?? false;
-    const whole: Protection.Rule = { ...rule, blockCreations };
+    // Nor does it turn one on or off. Who turned it off, and when, stays through every other change.
+    const was = (had ?? moved)?.rule.off ?? null;
+    const off =
+      write.on === undefined
+        ? was
+        : write.on
+          ? null
+          : (was ?? { byId: acting.actor.accountId, at: now });
+    const whole: Protection.Rule = { ...rule, blockCreations, off };
+    const why = off === null ? cantLand(context.entity.settings, whole) : null;
+    const before = (had ?? moved)?.rule;
+    if (
+      why !== null &&
+      (before === undefined ||
+        before.off !== null ||
+        cantLand(context.entity.settings, before) !== why)
+    )
+      fail(422, "validation", why);
     ProtectionSql.put(
       sql,
       pattern,

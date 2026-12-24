@@ -210,6 +210,91 @@ describe("a protection rule's writes", () => {
       expect(await put({ ...write, blockCreations: false })).toBe(false);
     }));
 
+  it("switches a rule off and on again as it was, saying who and when, and a write that doesn't say leaves it (githost#603)", () =>
+    withCollab(async (access) => {
+      const { sql } = access.context;
+      const put = async (w: Partial<Protection.RuleWrite>, at: number) =>
+        (
+          await ProtectionOps.putRule(
+            access,
+            admin,
+            "main",
+            { ...write, lock: true, ...w },
+            at,
+          )
+        ).rule;
+      const locked = await put({}, T0);
+      expect(locked.off).toBe(null);
+      const off = { byId: OWNER, at: T0 + 1 };
+      expect(await put({ on: false }, T0 + 1)).toEqual({ ...locked, off });
+      // Kept and listed, and applied nowhere.
+      expect(ProtectionSql.list(sql).length).toBe(1);
+      expect(ProtectionSql.applied(sql)).toEqual([]);
+      expect(ProtectionSql.patterns(sql)).toEqual([]);
+      // Changed while it's off, and said off again: off since when it was turned off.
+      expect((await put({ linearHistory: true }, T0 + 2)).off).toEqual(off);
+      expect((await put({ on: false }, T0 + 3)).off).toEqual(off);
+      expect(await put({ on: true }, T0 + 4)).toEqual(locked);
+      expect(ProtectionSql.applied(sql).length).toBe(1);
+      // One stored before rules could be off has no say of it: it's on.
+      Rules.inAct(sql, () => {
+        sql.exec("UPDATE protection SET rule = json_remove(rule, '$.off')");
+      });
+      expect(ProtectionSql.applied(sql)[0]?.rule).toEqual(locked);
+    }));
+
+  it("refuses a rule nothing could land under, or that asks a pull request of a tag (githost#603)", () =>
+    withCollab(async (access) => {
+      const { entity } = access.context;
+      const refused = (pattern: string, w: Partial<Protection.RuleWrite>) =>
+        ProtectionOps.putRule(access, admin, pattern, { ...write, ...w }, T0)
+          .then(() => null)
+          .catch((e: unknown) => (e instanceof HttpError ? e.message : e));
+      const queue: Protection.QueueConfig = {
+        timeout: 60,
+        grouping: "ALLGREEN",
+        maxBuild: 5,
+        maxMerge: 5,
+        minMerge: 1,
+        minWait: 0,
+        method: "MERGE",
+      };
+      expect(
+        await refused("main", { linearHistory: true, mergeQueue: queue }),
+      ).toMatch(/the merge queue lands pull requests by a merge commit/);
+      expect(await refused("refs/tags/v*", {})).toMatch(/a tag isn't changed/);
+      expect(await refused("refs/tags/v*", { reviews: null })).toBe(null);
+      access.context.entity = {
+        ...entity,
+        settings: {
+          ...entity.settings,
+          allowSquashMerge: false,
+          allowRebaseMerge: false,
+        },
+      };
+      expect(await refused("main", { linearHistory: true })).toMatch(
+        /land only by a merge commit/,
+      );
+      expect(await refused("main", {})).toBe(null);
+      // One saved before either was refused can still be changed in its other parts.
+      const { bypassTeams: _, ...parts } = write;
+      const rule = { ...parts, bypassTeams: [], off: null };
+      const put = (pattern: string, more: Partial<Protection.Rule>) =>
+        Rules.put(
+          access.context.sql,
+          pattern,
+          { ...Protection.MIGRATED, ...rule, ...more, blockCreations: false },
+          null,
+          T0,
+        );
+      put("old", { linearHistory: true });
+      put("refs/tags/old", {});
+      expect(await refused("old", { linearHistory: true, lock: true })).toBe(
+        null,
+      );
+      expect(await refused("refs/tags/old", { lock: true })).toBe(null);
+    }));
+
   it("holds at most 100 patterns, and still edits one at the cap", () =>
     withCollab(async (access) => {
       for (let i = 0; i < Protection.MAX_RULES; i++)
@@ -271,12 +356,22 @@ describe("a protection rule's writes", () => {
       await put({ ...write, bypassTeams: ["core"] });
       await put({ ...write, lock: true });
       ProtectionOps.removeRule(access, admin, "main", T0);
-      const rule = { ...write, blockCreations: false, bypassTeams: [7] };
+      const rule = {
+        ...write,
+        blockCreations: false,
+        bypassTeams: [7],
+        off: null,
+      };
       const state = (r: object): object => ({
         pattern: "refs/heads/main",
         rule: r,
       });
-      const locked = { ...write, blockCreations: false, lock: true };
+      const locked = {
+        ...write,
+        blockCreations: false,
+        lock: true,
+        off: null,
+      };
       const entries = AuditSql.selectAfter(access.context.sql, 0, 10);
       expect(
         entries.map(({ entry: e }) => [e.what, e.before, e.after]),

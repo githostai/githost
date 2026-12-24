@@ -11,7 +11,7 @@
 import * as CiClient from "@githost/repo/ci-client";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Protection from "@githost/repo/protection";
-import { mostSpecific } from "@githost/repo/patterns";
+import { matchesAny, mostSpecific } from "@githost/repo/patterns";
 import * as ProtectionClient from "@githost/repo/protection-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import * as Tenant from "@githost/repo/tenant";
@@ -23,6 +23,7 @@ import {
   type QueueForm,
   type RequiredRow,
 } from "../protection";
+import { approvalsOf, isOff } from "../rule-words";
 import type { Services } from "../services/request";
 import { onRepo, people } from "./collab";
 import type { FoundRepo } from "./page";
@@ -31,6 +32,9 @@ import type { FoundRepo } from "./page";
 const CHECKS_READ = 100;
 /** Teams offered to add to who may skip a rule: one page. */
 const TEAMS_OFFERED = 100;
+
+/** Branches looked at to say how many a pattern covers: one page. */
+const COUNTED = 100;
 
 /** What a new rule starts as: the rule a protected branch has always had (a pull request, one approval of its head). */
 const NEW_REVIEWS: Protection.Reviews = {
@@ -52,11 +56,12 @@ const NEW_RULE: Protection.Rule = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  off: null,
 };
 
 /** What the page reads for `pattern` (a branch name or pattern, refs/heads/ left off). */
 export interface RuleView {
-  /** The rule that applies: this pattern's own, or a broader pattern's; null when none does. */
+  /** This pattern's own rule, on or off; else the broader pattern's that applies; null when none does. */
   readonly found: Protection.Val | null;
   /** Whether `found` is this pattern's own rule. */
   readonly own: boolean;
@@ -94,7 +99,7 @@ export async function ruleView(
     const own = rules.find((x) => x.pattern === full(pattern));
     const under = mostSpecific(
       full(pattern),
-      rules.filter((x) => x !== own),
+      rules.filter((x) => x !== own && !isOff(x.rule)),
     );
     return { found: own ?? under, own: own !== undefined, under, jobs };
   });
@@ -146,6 +151,38 @@ export const ruleOf = (found: Protection.Val | null): Protection.Rule =>
 export const reviewsOf = (rule: Protection.Rule): Protection.Reviews =>
   rule.reviews ?? NEW_REVIEWS;
 
+/**
+ * Turns `pattern`'s own rule on, or off for a while: all of it stays as it is. Answers whether it's on now, as
+ * the repository says: one still on an older release takes the write, and leaves the rule on.
+ */
+export const turnRule = async (
+  s: Services,
+  r: FoundRepo,
+  pattern: string,
+  own: Protection.Val,
+  on: boolean,
+): Promise<boolean> =>
+  !isOff((await putRule(s, r, pattern, own.rule, [], on)).rule);
+
+/** How many branches a rule for `pattern` covers now, of the first COUNTED; null when there may be more. 1 subrequest. */
+export async function branchesCovered(
+  s: Services,
+  r: FoundRepo,
+  pattern: string,
+): Promise<number | null> {
+  return onRepo(s, "repo branches covered", async (a) => {
+    const page = await RefsClient.listBranches(a, r.repoId, {
+      page: 1,
+      perPage: COUNTED,
+      protected: null,
+    });
+    return page.more
+      ? null
+      : page.items.filter((b) => matchesAny(full(b.name), [full(pattern)]))
+          .length;
+  });
+}
+
 /** The rule's required checks, each with its source. */
 export function requiredRows(found: Protection.Val | null): RequiredRow[] {
   const c = found?.rule.checks;
@@ -159,7 +196,7 @@ export function requiredRows(found: Protection.Val | null): RequiredRow[] {
 /** How a change lands under the rule; a new rule's when there's none. */
 export function landsBy(found: Protection.Val | null): Lands {
   const { reviews } = ruleOf(found);
-  return reviews === null ? "push" : reviews.count;
+  return reviews === null ? "push" : approvalsOf(reviews);
 }
 
 /** Writes the parts of `pattern`'s rule that one form holds; every other part goes back as it's stored. */
@@ -229,6 +266,8 @@ export type Skipper =
   | { readonly kind: "team"; readonly id: number; readonly name: string };
 
 export interface SkipView {
+  /** Who turned the rule off, by name; null while it's on, or when nobody is known to have. */
+  readonly offBy: User | null;
   readonly skippers: readonly Skipper[];
   /** The organization's teams that aren't on the list, to choose from: its first page. */
   readonly teams: readonly { readonly slug: string; readonly name: string }[];
@@ -258,7 +297,10 @@ export async function skipView(
 ): Promise<SkipView> {
   const rule = ruleOf(found);
   const [who, page] = await Promise.all([
-    people(s, rule.bypass),
+    people(s, [
+      ...(rule.off?.byId == null ? [] : [rule.off.byId]),
+      ...rule.bypass,
+    ]),
     orNull(
       onTenant(s, "tenant teams", (t) =>
         Tenant.teams(
@@ -280,6 +322,7 @@ export async function skipView(
       names.set(t.teamId, t.name);
   const listed = new Set(rule.bypassTeams.map((t) => t.id));
   return {
+    offBy: rule.off?.byId == null ? null : who(rule.off.byId),
     skippers: [
       ...rule.bypass.map((id): Skipper => ({
         kind: "account",
@@ -374,7 +417,8 @@ async function putRule(
   pattern: string,
   rule: Protection.Rule,
   addTeams: readonly string[] = [],
-): Promise<void> {
+  on?: boolean,
+): Promise<Protection.Val> {
   const teams = rule.bypassTeams;
   const now = new Map(
     (teams.length === 0
@@ -386,13 +430,15 @@ async function putRule(
         )
     )?.map((t) => [t.teamId, t.slug]),
   );
+  const { off: _, ...parts } = rule;
   const write: Protection.RuleWrite = {
-    ...rule,
+    ...parts,
+    ...(on === undefined ? {} : { on }),
     bypassTeams: [
       ...new Set([...teams.map((t) => now.get(t.id) ?? t.slug), ...addTeams]),
     ],
   };
-  await onRepo(s, "repo protection put", (a) =>
+  return onRepo(s, "repo protection put", (a) =>
     ProtectionClient.putRule(a, r.repoId, full(pattern), write),
   );
 }

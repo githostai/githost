@@ -1465,6 +1465,90 @@ describe("can: branch protection", () => {
     ).toEqual(refused(403, "forbidden"));
   });
 
+  it("holds an admin to nothing in a rule that doesn't enforce admins, and names each part they went past (githost#603)", async () => {
+    const rule: Protection.Rule = {
+      ...MIGRATED,
+      reviews: null,
+      enforceAdmins: false,
+      lock: true,
+      blockCreations: true,
+    };
+    const may = async (
+      reach: Partial<Reach.RoleAnswer>,
+      params: Params,
+      rules: readonly Protection.Rule[] = [rule],
+    ) => {
+      let skipped: readonly string[] = [];
+      const answer = await decide({
+        claims: person(PERSON),
+        action: "contents:write",
+        params,
+        reach,
+        patterns: ["main"],
+        rules,
+        tell: (a) => {
+          skipped = a.skipped;
+        },
+      });
+      return answer.ok ? skipped : answer.status;
+    };
+    const ways = [
+      push("main"),
+      push("main", { force: true }),
+      push("main", { delete: true }),
+      push("main", { create: true }),
+    ];
+    const all = (
+      reach: Partial<Reach.RoleAnswer>,
+      rules?: readonly Protection.Rule[],
+    ) => Promise.all(ways.map((w) => may(reach, w, rules)));
+    expect(await all(admin)).toEqual([
+      ["update"],
+      ["update", "non_fast_forward"],
+      ["update", "deletion"],
+      ["update", "creation"],
+    ]);
+    expect(await all(writer)).toEqual([403, 403, 403, 403]);
+    // Named to skip its pull request: a lock still holds them.
+    expect(await all(writer, [{ ...rule, bypass: [PERSON] }])).toEqual([
+      403, 403, 403, 403,
+    ]);
+    expect(await all(admin, [{ ...rule, enforceAdmins: true }])).toEqual([
+      403, 403, 403, 403,
+    ]);
+  });
+
+  it("holds nobody to a rule that's off, and a broader one covers its branch meanwhile (githost#603)", async () => {
+    const locked: Protection.Rule = {
+      ...MIGRATED,
+      reviews: null,
+      lock: true,
+      off: { byId: OWNER, at: 1 },
+    };
+    const pushes = (
+      patterns: readonly string[],
+      rules: readonly Protection.Rule[],
+    ) =>
+      decide({
+        claims: person(PERSON),
+        action: "contents:write",
+        params: push("main"),
+        reach: writer,
+        patterns,
+        rules,
+      });
+    expect(await pushes(["main"], [{ ...locked, off: null }])).toMatchObject({
+      ok: false,
+    });
+    expect(await pushes(["main"], [locked])).toMatchObject({
+      ok: true,
+      bypass: null,
+    });
+    expect(await pushes(["main", "*"], [locked, MIGRATED])).toMatchObject({
+      ok: false,
+    });
+  });
+
   it("refuses deleting unless allowed, any write to a locked branch, and the merge queue's refs", async () => {
     const owner = person(OWNER);
     expect(
@@ -1490,7 +1574,7 @@ describe("can: branch protection", () => {
         action: "contents:write",
         params: push("main"),
         patterns: ["main"],
-        rules: [{ ...MIGRATED, enforceAdmins: false, lock: true }],
+        rules: [{ ...MIGRATED, lock: true }],
       }),
     ).toEqual(refused(403, "forbidden"));
     const queued: Protection.Rule = {

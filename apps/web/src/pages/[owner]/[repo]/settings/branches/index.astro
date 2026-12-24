@@ -6,6 +6,7 @@ import { refName, repoParam, rulesPath } from "../../../../../lib/format";
 import { rulePath } from "../../../../../lib/protection";
 import Button from "../../../../../components/Button.astro";
 import Flash from "../../../../../components/Flash.astro";
+import Label from "../../../../../components/Label.astro";
 import Icon from "../../../../../components/Icon.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
@@ -13,7 +14,7 @@ import { viewerCan } from "../../../../../lib/can";
 import { flash } from "../../../../../lib/page";
 import { repoPage } from "../../../../../lib/repo/page";
 import { rulesOf } from "../../../../../lib/repo/protection";
-import { ruleAlso, ruleInShort } from "../../../../../lib/rule-words";
+import { isOff, ruleAlso, ruleInShort } from "../../../../../lib/rule-words";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
@@ -22,8 +23,9 @@ const name = repo.name;
 // The default branch's short name, as the Repo object holds it.
 const defaultBranch = found.view.empty ? null : found.view.repo.defaultBranch;
 if (!viewerCan(repo, "rules:admin")) return Astro.rewrite("/404");
-/** Each rule, by its pattern: 1 subrequest. */
-const rules = new Map((repo.protected.length === 0 ? [] : await rulesOf(Astro.locals.services, found.repoId)).map((r) => [r.pattern, r.rule]));
+/** Every rule, those that are off too (the repository's own list is only of those that apply): 1 subrequest. */
+const rules = await rulesOf(Astro.locals.services, found.repoId);
+const offs = rules.filter((r) => isOff(r.rule)).length;
 // "Add a rule": a pattern opens its page, a new rule until it's saved.
 /** A pattern longer than a rule takes (repo's MAX_PATTERN, with refs/heads/ before it), to be shortened. */
 let tooLong = "";
@@ -31,11 +33,8 @@ let tooLong = "";
 let forTags = false;
 const isTag = (p: string) => p.startsWith("refs/tags/");
 /** What a row says of its rule: what a change needs, then the rest of it. */
-const linesOf = (p: string): string[] => {
-  const rule = rules.get(p);
-  if (isTag(p)) return ["Set through the API."];
-  return rule === undefined ? [] : [ruleInShort(rule), ruleAlso(rule).join(" ")].filter((line) => line !== "");
-};
+const linesOf = ({ pattern, rule }: (typeof rules)[number]): string[] =>
+  (isTag(pattern) ? ["Set through the API."] : [ruleInShort(rule), ruleAlso(rule).join(" ")]).filter((line) => line !== "");
 const note = flash(Astro.url);
 if (Astro.request.method === "POST") {
   const pattern = String((await Astro.request.formData()).get("pattern") ?? "").trim().replace(/^refs\/heads\//, "");
@@ -54,24 +53,25 @@ if (Astro.request.method === "POST") {
   <section class="set-sec" aria-labelledby="prot-h">
     <div class="set-head">
       <h2 id="prot-h">Protected branches</h2>
-      <p class="set-count">{repo.protected.length === 0 ? "None" : repo.protected.length === 1 ? "1 rule" : `${repo.protected.length} rules`}</p>
+      <p class="set-count">{rules.length === 0 ? "None" : rules.length === 1 ? "1 rule" : `${rules.length} rules`}{offs > 0 && `, ${offs} off`}</p>
     </div>
     <div class="set-sheet">
-      {repo.protected.length === 0 ? (
+      {rules.length === 0 ? (
         <p class="set-empty"><Icon name="shield-lock" /> No protected branches. Changes land on every branch without a review or a check.</p>
       ) : (
         <ul class="set-rows" aria-labelledby="prot-h">
-          {repo.protected.map((p) => (
+          {rules.map((r) => { const p = r.pattern; return (
             <li class="set-row">
               <div class="set-who">
                 <span class="set-icon" aria-hidden="true"><Icon name="shield-lock" /></span>
                 <div class="set-row-main">
-                  <p class="set-row-h"><a class="bp-ref" title={p} href={isTag(p) ? rulesPath(name) : rulePath(name, refName(p))}>{refName(p)}</a>{defaultBranch !== null && p === `refs/heads/${defaultBranch}` && <span class="bp-default"> default</span>}</p>
-                  {linesOf(p).map((line) => <p class="set-row-d">{line}</p>)}
+                  <p class="set-row-h"><a class="bp-ref" title={p} href={isTag(p) ? rulesPath(name) : rulePath(name, refName(p))}>{refName(p)}</a>{defaultBranch !== null && p === `refs/heads/${defaultBranch}` && <span class="bp-default"> default</span>}{isOff(r.rule) && <>{" "}<Label size="sm" variant="attention">Off</Label></>}</p>
+                  {isOff(r.rule) && <p class="set-row-d">Off, so it holds nobody. When it's on:</p>}
+                  {linesOf(r).map((line) => <p class="set-row-d">{line}</p>)}
                 </div>
               </div>
             </li>
-          ))}
+          ); })}
         </ul>
       )}
     </div>

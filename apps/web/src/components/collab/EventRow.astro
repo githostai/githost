@@ -118,7 +118,7 @@ const put = ev === "auto_merge_disabled" || ev === "removed_from_merge_queue" ? 
 // A removal with no actor is the queue's own (its checks failed or timed out, its head changed):
 // githost did it, not someone unknown.
 const byHost = ev === "removed_from_merge_queue" && put === undefined && !e.actor;
-const bare = crossed || put !== undefined;
+const bare = crossed || put !== undefined || ev === "auto_merge_refused";
 // The viewer did it: "You assigned yourself", not their own login and "self-assigned this".
 const mine = e.actor !== null && Astro.locals.me !== null && Astro.locals.me.name === e.actor.login;
 const self = (u: { login: string } | undefined) => u !== undefined && e.actor !== null && u.login === e.actor.login;
@@ -130,7 +130,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
   <li class="ev" data-at={e.created_at === null ? undefined : ms(e.created_at)} id={chunk === "first" ? "timeline-chunk" : `event-${e.id}`} data-live-line="" data-more-chunk={chunk ? "" : undefined} tabindex={chunk === "first" ? -1 : undefined}>
     <span class="ev-icon" aria-hidden="true"><Icon name={icon!} /></span>
     <p class="ev-text ink-links">
-      {e.actor ? <Who name={e.actor.login} kind={kindOf(e.actor)} size={16} via={e.via ?? undefined} you /> : !bare && <span>{e.template !== undefined ? <>The <strong>{e.template}</strong> template</> : byHost ? "githost" : "Someone"}</span>}{ev === "auto_merge_refused" || bare ? "" : " "}
+      {e.actor ? <Who name={e.actor.login} kind={kindOf(e.actor)} size={16} via={e.via ?? undefined} you /> : !bare && <span>{e.template !== undefined ? <>The <strong>{e.template}</strong> template</> : byHost ? "githost" : "Someone"}</span>}{bare ? "" : " "}
       {ev === "labeled" && <>added the <IssueLabel label={e.label!} /> label</>}
       {ev === "unlabeled" && <>removed the <IssueLabel label={e.label!} /> label</>}
       {ev === "assigned" && e.assignee && (self(e.assignee) ? (from !== undefined ? <>took this on</> : mine ? <>assigned yourself</> : <>self-assigned this</>) : from !== undefined ? <>handed this to <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} /></> : <>assigned <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} /></>)}
@@ -180,7 +180,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {put !== undefined && <>{ev === "auto_merge_disabled" ? "Auto-merge was turned off" : "Taken out of the merge queue"}: {put.by !== null && <><strong>{put.by}</strong> stopped </>}<Who name={put.agent.login} kind={kindOf(put.agent)} size={16} />, which had {ev === "auto_merge_disabled" ? "turned it on" : "added it"}{put.by === null && ", was revoked or retired"}</>}
       {ev === "auto_merge_disabled" && put === undefined && <>turned off auto-merge{from !== undefined && <> set by <Who name={from.login} kind={kindOf(from)} size={16} />, who was retired</>}</>}
       {from !== undefined && (ev === "assigned" || ev === "review_requested" ? <>, handed back from <Who name={from.login} kind={kindOf(from)} size={16} /></> : ev === "unassigned" || ev === "review_request_removed" ? <>, who was retired</> : "")}
-      {ev === "auto_merge_refused" && <>'s auto-merge was refused by a push hook{e.reason && <span class="ev-why">{e.reason}</span>}</>}
+      {ev === "auto_merge_refused" && <>Auto-merge was turned off{e.reason && <span class="ev-why">{e.reason}</span>}</>}
       {ev === "removed_from_merge_queue" && put === undefined && <>{byHost ? "took this out of" : "removed this from"} the merge queue{e.reason && LEFT_QUEUE_WHY[e.reason] ? <>: {LEFT_QUEUE_WHY[e.reason]}{e.checks !== undefined && e.checks.length > 0 && <> (<GroupCheckNames repo={repo} checks={e.checks} />)</>}</> : ""}{e.reason === "BRANCH_PROTECTIONS" && e.detail && <span class="ev-why">{e.detail}</span>}</>}
       {" "}<span class="muted"><Time at={ms(e.created_at)} /></span>{ev === "head_ref_deleted" && <>. Its commits are kept here.</>}{ev === "comment_deleted" && history !== undefined && <>. <a href={history}>Restore it from its history</a></>}{ev === "renamed" && history !== undefined && <>. <a href={history}>Title history</a></>}
       <slot />
