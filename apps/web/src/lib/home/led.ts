@@ -14,6 +14,13 @@ import {
 } from "../account/spoke-words.ts";
 import { onOf, overOn, type AskedThere } from "../account/ask-words.ts";
 import { dollars } from "../spend/spent.ts";
+import { shownRefs } from "../account/shows-done.ts";
+import {
+  goalWords,
+  onlyRef,
+  type RefsNow,
+  type StatusRef,
+} from "../status-refs.ts";
 
 /**
  * What Home shows of an agent's words: their first paragraph, whole, so a long status isn't cut
@@ -38,14 +45,39 @@ export function leadWords(text: string): string {
 /** The agents Home shows of those the viewer leads: the rest are on the Agents page. */
 export const LED_SHOWN = 6;
 
+/** An issue or a pull request an agent opened; `repo` is its name where the viewer reads it. */
+export interface Opened {
+  readonly repoId: number;
+  readonly repo: string | null;
+  readonly number: number;
+  readonly kind: "issue" | "pull";
+  readonly title: string;
+  readonly at: number;
+}
+
 /** The goal an agent was set, in the words it was set in. */
 export interface LedGoal {
   readonly sentence: string;
   /** It says it's done and nobody has answered, or somebody said it is. */
   readonly state: "open" | "says_done" | "done";
+  /** What it gave as showing it's done, while it says so (account/shows-done.ts). */
+  readonly shows: readonly Listing.Evidence[];
+  /** The sentence is an issue's title, which may name the trouble and not the wish. */
+  readonly titled?: true | undefined;
 }
 
+/** That it's done, before "and waits for…": an issue called "Search is slow" is what it's done with, never its goal. */
+export const saysDoneWords = ({
+  sentence,
+  titled,
+}: Pick<LedGoal, "sentence" | "titled">): string =>
+  titled === true
+    ? `says it's done with “${sentence}”`
+    : `says its goal is done: “${sentence}”`;
+
 export interface LedAgent extends AgentSaid {
+  /** Where it has said nothing: what it opened, which is what there is to see of it (githost/program#474). */
+  readonly opened: Opened | null;
   /** When it last spoke, or was made where it never has: the order they're shown in. */
   readonly saidAt: number;
   /** Null where it has none, or the viewer may not read it. */
@@ -57,7 +89,7 @@ export interface LedAgent extends AgentSaid {
   /** Its session is asleep. */
   readonly asleep: boolean;
   /**
-   * githost has never started it, and it has shown nothing: no words, goal or spend. It may still be at work
+   * githost has never started it, and it has shown nothing: no words, goal, spend or work opened. It may still be at work
    * somewhere else, on a token of its own, so nothing says it's idle.
    */
   readonly unstarted: boolean;
@@ -115,6 +147,15 @@ export function ledAsLeft(
         ask: null,
         wroteBack: { id: self, at: over.at, answered: over.answered },
       };
+}
+
+/** What it opened, by the name its repository has now; null where the viewer doesn't read that one. */
+export function openedReadable(
+  o: Opened | null,
+  names: ReadonlyMap<number, string>,
+): (Opened & { readonly repo: string }) | null {
+  const repo = o === null ? undefined : names.get(o.repoId);
+  return o === null || repo === undefined ? null : { ...o, repo };
 }
 
 /** Since when it has waited for the viewer: for their answer, or their Done or Not yet. Null where it doesn't, or was stopped. */
@@ -200,10 +241,7 @@ export function waitOf(
   return {
     kind: "done",
     since,
-    says:
-      a.goal === null
-        ? "says it's done"
-        : `says its goal is done: “${a.goal.sentence}”`,
+    says: a.goal === null ? "says it's done" : saysDoneWords(a.goal),
     act: "answer",
     at: null,
   };
@@ -216,7 +254,25 @@ function goalOf({ held: h }: Listing.Listed): LedGoal | null {
     : {
         sentence: h.sentence,
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
+        shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
       };
+}
+
+/** The issues and pull requests that their goals are, and that show one is done, for the page's one lookup of titles. */
+export const goalRefs = (agents: readonly LedAgent[]): StatusRef[] =>
+  agents.flatMap(({ goal }) =>
+    goal === null
+      ? []
+      : [onlyRef(goal.sentence) ?? [], shownRefs(goal.shows)].flat(),
+  );
+
+/** With its goal in words, by the titles that lookup found. */
+export function goalNamed(a: LedAgent, links: RefsNow): LedAgent {
+  if (a.goal === null) return a;
+  const sentence = goalWords(a.goal.sentence, links);
+  return sentence === a.goal.sentence
+    ? a
+    : { ...a, goal: { ...a.goal, sentence, titled: true } };
 }
 
 function stoppedOf(
@@ -292,11 +348,18 @@ export function ledOf(
   readonly quiet: number;
   readonly away: readonly AwayComputer[];
 } {
+  const opened = new Map(
+    pages.flatMap((p) =>
+      p.opened.map(({ accountId, ...o }) => [accountId, o] as const),
+    ),
+  );
   const all = pages
     .flatMap((p) => p.agents)
     .map((a): LedAgent => {
       const st = a.status;
+      const o = opened.get(a.accountId);
       return {
+        opened: o === undefined ? null : { ...o, repo: null },
         agentId: a.accountId,
         said:
           st === null || st.text === ""
@@ -344,6 +407,7 @@ export function ledOf(
           a.run.state === "none" &&
           a.run.last === null &&
           st === null &&
+          o === undefined &&
           !a.statusWithheld &&
           !a.unavailable &&
           !a.creatorLeft &&

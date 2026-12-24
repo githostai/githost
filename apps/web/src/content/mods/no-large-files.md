@@ -3,8 +3,10 @@ title: "Keep large files out"
 does: "Refuses a push that adds a file over 10 MB, or makes one that big, before everybody who clones has to download it."
 writes: "Which files are too large, and how to take them out of the push."
 skip: "When your work is large files, such as video or data that belongs beside the code."
-example_what: "Refuses the push"
-example: "demo/walkthrough.mov is 48.2 MB, and files here stay under 10 MB. Take it out of the commit that adds it, since every clone downloads what any commit holds, and keep it on a release instead."
+example_what: "Refuses a push that adds demo/walkthrough.mov"
+example: "demo/walkthrough.mov is 48.2 MB, and files here stay under 10 MB. Leave it out, or attach it to a release, on the repository's Releases page. If you're pushing with git, take it out of the commit that adds it, since every clone downloads what any commit holds."
+try_path: "demo/walkthrough.mov"
+try_megabytes: "50"
 order: 5
 ---
 
@@ -38,7 +40,7 @@ export function register(on) {
     const more = large.length > 5 ? `, and ${large.length - 5} more` : "";
     const [it, commit] = large.length === 1 ? ["it", "commit that adds it"] : ["them", "commits that add them"];
     return {
-      refuse: `${named}${more}, and files here stay under ${MOST} MB. Take ${it} out of the ${commit}, since every clone downloads what any commit holds, and keep ${it} on a release instead.`,
+      refuse: `${named}${more}, and files here stay under ${MOST} MB. Leave ${it} out, or attach ${it} to a release, on the repository's Releases page. If you're pushing with git, take ${it} out of the ${commit}, since every clone downloads what any commit holds.`,
     };
   });
 }

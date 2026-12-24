@@ -46,6 +46,8 @@ import {
   type ModWrite,
   type Registering,
   type Verdict,
+  ONLY_MODS,
+  SAW_PART,
 } from "./pushhooks.ts";
 
 // ---- the matchers sent to the engine ----
@@ -247,6 +249,7 @@ function engineHooksOf(h: HookChanges | undefined): EngineHooks | undefined {
             mods: g.mods,
             register: g.register,
             config: configOf(g.config),
+            error: g.error,
           },
   };
 }
@@ -293,6 +296,7 @@ async function register(
   current: readonly Mod[],
   registering: Registering,
 ): Promise<Registered | string> {
+  if (g.error !== undefined) return g.error;
   if (g.tree === undefined)
     return { write: { ref: g.ref, mods: [] }, warnings: [], loaded: 0 };
   // An engine from before MODS_DIR: never taken as a repository with none.
@@ -580,7 +584,7 @@ async function judge(x: JudgeInput): Promise<Verdict> {
             j,
             "skipped",
             recovery
-              ? "an admin's push that changes only .githost/"
+              ? ONLY_MODS
               : `an admin skipped hooks (-o ${SKIP_OPTION}=skip)`,
           ),
         );
@@ -769,7 +773,9 @@ async function judge(x: JudgeInput): Promise<Verdict> {
               r,
               j,
               h.outcome,
-              h.message,
+              h.outcome === "pass" && h.message === null
+                ? unseen(r, j)
+                : h.message,
               h.outcome === "not-reached" ? 0 : answer.ms,
             ),
           );
@@ -779,6 +785,20 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     }
   }
   return verdict();
+}
+
+/** What a hook that passed an update didn't see of it (only one that takes part of a push is run then), or null. */
+function unseen(r: SandboxRef, { i, h }: Judge): string | null {
+  if (r.cut.includes(i))
+    return `${SAW_PART}it changes too much to show all of it`;
+  const left = h.content
+    ? r.changes.filter((c) => c.m.includes(i) && c.omitted !== undefined)
+    : [];
+  const [first] = left;
+  if (first === undefined) return null;
+  return left.length === 1
+    ? `${SAW_PART}the text of ${first.path} was left out`
+    : `${SAW_PART}the text of ${String(left.length)} files was left out, ${first.path} among them`;
 }
 
 /** Which files these mods are, at which version: what a verdict was judged by. */

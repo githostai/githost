@@ -2021,6 +2021,61 @@ describe("the owner's listing row", () => {
     expect(first.led.agents.map((a) => a.accountId)).not.toContain(id(6));
     expect(first.led.quiet).toBe(1);
     expect(first.led.more).toBe(true);
+    // One that has never said anything: what it opened, its open pull request before a newer issue, where the caller
+    // reads the repository (githost/program#474). One that has spoken says that.
+    expect(first.led.opened).toEqual([]);
+    const TIDES = 70_474;
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, 'tides', ?, 'private', 1, 1, 1)",
+        TIDES,
+        A.person,
+      );
+      const open = (
+        repoId: number,
+        n: number,
+        kind: "issue" | "pull",
+        state: string,
+        author: number,
+      ) =>
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?)",
+          repoId,
+          n,
+          kind,
+          state,
+          "Work " + String(n),
+          author,
+          n,
+          n,
+        );
+      open(TIDES, 1, "pull", "open", id(1));
+      open(TIDES, 2, "issue", "open", id(1));
+      open(TIDES, 3, "pull", "open", id(3));
+      open(TIDES, 4, "pull", "merged", id(2));
+      open(TIDES + 1, 5, "pull", "open", id(4));
+    });
+    const its = (await ask()).led.opened.toSorted(
+      (a, b) => a.number - b.number,
+    );
+    expect(its).toEqual([
+      {
+        accountId: id(1),
+        repoId: TIDES,
+        number: 1,
+        kind: "pull",
+        title: "Work 1",
+        at: 1,
+      },
+      {
+        accountId: id(2),
+        repoId: TIDES,
+        number: 4,
+        kind: "pull",
+        title: "Work 4",
+        at: 4,
+      },
+    ]);
     // Handed to the person, it's theirs to lead; handed away, it isn't.
     await chained(7, 3, [A.person]);
     await chained(3, 3, [id(0), A.person]);
@@ -2791,12 +2846,15 @@ describe("the owner's listing row", () => {
     await deliver(AGENT, [run(6, "running", null, tests)]);
     expect((await row())?.run.resting).toBeNull();
     expect((await row())?.run).not.toHaveProperty("rests");
-    // Said of any other state, it's none.
+    // Asleep, it isn't between turns, and what it waits on still stands.
     await deliver(AGENT, [run(7, "asleep", 45, tests)]);
     expect((await row())?.run).toMatchObject({
       state: "asleep",
       resting: null,
+      rests: tests,
     });
+    // Not known where its Account doesn't say, as one on the release before doesn't.
+    await deliver(AGENT, [run(8, "asleep", null)]);
     expect((await row())?.run).not.toHaveProperty("rests");
   });
 

@@ -61,16 +61,6 @@ const STARTS_ROUTES: readonly Route[] = [
   {
     aspect: "starts",
     method: "GET",
-    path: "/starts/devcontainer",
-    accepts: [service(["auth"], "session")],
-    subrequests: 9,
-    summary:
-      "GET /starts/unasked's `devcontainer` alone, as auth's last release asks for it. It goes in 61.",
-    rows: { read: 10, written: 0 },
-  },
-  {
-    aspect: "starts",
-    method: "GET",
     path: "/starts/wiki",
     accepts: [service(["auth"], "session")],
     subrequests: 2,

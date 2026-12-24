@@ -510,7 +510,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                       <li><strong>Goes with it:</strong> its code, issues, pull requests, releases, wiki and workflow history.</li>
                       {reached !== undefined && (
                         <li>
-                          <strong>Can reach it there at once:</strong> {reached.org ? `${to}'s owners, who can administer it` : "you"}{reached.base !== null && <>; <strong>every member of {to},</strong> who can {BASE_DOES[reached.base]}</>}{reached.agents === undefined ? `; and any agent with a role on all of ${to}'s repositories` : reached.agents > 0 ? `; and ${plural(reached.agents, "agent")} with a role on all of ${to}'s repositories` : ""}.{reached.org && reached.base === null && ` ${to}'s other members can't, unless somebody gives them a role.`}{visibility === "public" && " Anyone can still read it, since it's public."}
+                          <strong>Can reach it there at once:</strong> {reached.org ? `${to}'s owners, who can administer it` : "you"}{reached.base !== null && <>; <strong>every member of {to},</strong> who can {BASE_DOES[reached.base]}</>}{reached.agents > 0 ? `; and ${plural(reached.agents, "agent")} with a role on all of ${to}'s repositories` : ""}.{reached.org && reached.base === null && ` ${to}'s other members can't, unless somebody gives them a role.`}{visibility === "public" && " Anyone can still read it, since it's public."}
                         </li>
                       )}
                       {losing.length > 0 && <li><strong>Loses access:</strong> {andList(losing)}.</li>}

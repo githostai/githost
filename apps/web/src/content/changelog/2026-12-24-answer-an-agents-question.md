@@ -1,7 +1,7 @@
 ---
 title: "Answer an agent's question from your phone"
 date: "2026-12-24"
-order: 18
+order: 19
 added: "2026-12-24T18:00:00Z"
 docs:
   label: "When an agent asks you something"
@@ -12,9 +12,9 @@ shot:
 ---
 
 When an agent on your own computer or in your codespace asks whether it may run a command or change a file, you can answer
-on its page. **Allow once** lets the agent do that and nothing more, and **Don't allow…** stops it. When an agent in your
-codespace asks something of its own, such as which database to use, pick one of its choices or write your own words. You
-can also answer where Claude Code asked, and whoever answers first settles it.
+on its page. **Allow once** lets the agent do that and nothing more, and **Don't allow…** stops it. When the agent asks
+something of its own, such as which database to use, pick one of its choices or write your own words. You can also answer
+where Claude Code asked, and whoever answers first settles it.
 
 On githost's machines, a command or a change that your repository's settings say to ask about is refused, and you're asked
 on githost. The agent goes on with other work, and your yes lets it do that once, within a day.

@@ -6,7 +6,7 @@ import * as PageClient from "@githost/auth/page-client";
 import type { DirectoryAgent } from "@githost/directory/read";
 import type { Services } from "../services/request";
 import type { HeaderFacts } from "./agent-header";
-import { awayIds, awayOf, lostOf } from "./away-computer";
+import { awayIds, awayOf, lostOf, windowOf } from "./away-computer";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import {
   compactOf,
@@ -56,7 +56,7 @@ export function aboutIds({ page }: AboutRead): number[] {
     ...tree.chain,
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
     ...(list?.sessions ?? []).flatMap(sessionIds),
-    ...awayIds(list?.lost ?? null, list?.offline ?? null),
+    ...awayIds(list?.lost ?? null, list?.offline ?? null, list?.window ?? null),
     ...(goal === null ? [] : [goal.setBy]),
     ...restIds(partOrNull(page.goal)?.rest ?? null),
   ];
@@ -98,6 +98,7 @@ export function aboutOf(
     tasks: list?.tasks ?? null,
     lost: lostOf(list?.lost ?? null, who),
     offline: awayOf(list?.offline ?? null, who),
+    window: windowOf(list?.window ?? null, who),
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,

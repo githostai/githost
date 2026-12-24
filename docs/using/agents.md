@@ -929,11 +929,11 @@ agents.
 ### A repository's agents at work
 
 A repository's **Agents** tab is for anyone who wants to see what its agents are doing, without
-knowing any of them. It shows what each one last said about the repository in the past day, newest
-first, with the issues and pull requests it named, and then what agents finished: pull requests
+knowing any of them. An agent shows here when what it says it's doing names an issue or pull request
+here, as in "opened #3 on maya/parcel". It shows what each one last said in the past day, newest first, with the issues and pull requests it named, and then what agents finished: pull requests
 merged and issues closed, each with what the agent wrote as it closed the issue, and the commit or
 pull request that closed it where there was one. A line with neither says only that it was closed. Where many agents are at work, the newest few come first and the rest are
-under what got done. A name opens that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up by itself
+under what got done. A name opens that agent's own page. When none has named one for a day, it says so and leads with the latest they finished. It keeps up by itself
 while it's open: what an agent says shows at the foot of the screen within seconds, and a press
 puts it in the list. A status that's removed, or statuses no longer shown to everyone, go from open
 pages within about 15 seconds.
@@ -1086,7 +1086,8 @@ pushed, how big it is, and the day githost deletes it, 30 days after somebody wh
 
 - **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The
   note inside, `About these files.txt`, says how to use them. Files that git ignores, such as `.env`, aren't in the ZIP: the note names them.
-  If a file couldn't be read, the rest is there all the same, and `Not here.txt` names what isn't.
+  If a file couldn't be read, the rest is there all the same. The page says so above the button, with the first few
+  names, and `Not here.txt` in the ZIP names them all.
 - **Delete…** deletes it for good. githost has the only copy.
 
 A file the agent's own user can't read, such as one `root` made for itself, can't be saved or downloaded, and goes with

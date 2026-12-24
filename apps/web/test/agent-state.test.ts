@@ -26,6 +26,7 @@ const session = (asleepWhy: AsleepWhy | null, runner = "r1") =>
     runner,
     asleepWhy,
     wokeUnread: null,
+    restartFailed: null,
     asking: null,
     refused: null,
   }) as AgentSession;
@@ -289,6 +290,23 @@ void test("asleep on a person's own machine, it says githost can't start it ther
     /^githost can't hear from Claude Code on its machine/,
   );
   assert.equal(s.next, "none");
+  // By its computer's name to whoever that is, as the lists say it (githost#981).
+  const on = (computer: string | null) =>
+    agentState({
+      compact: { state: "asleep", since: 5, session: "s1" },
+      newest: session(null, "machine:0b5e2a4c"),
+      budget: null,
+      gone: null,
+      window: { who: "scout", computer, owner: "mona" },
+    }).why;
+  assert.equal(
+    on("reef-laptop"),
+    "githost can't hear from Claude Code on reef-laptop. Open it there: what you write to scout waits until then",
+  );
+  assert.equal(
+    on(null),
+    "githost can't hear from Claude Code on mona's computer. What you write to scout waits until it's open there",
+  );
 });
 
 void test("asleep after a refused turn has failed, says why, and can be started again", () => {
@@ -672,7 +690,7 @@ void test("a question open in its session is waited on, never work (githost#760)
     questionWords(mine.question, "ada", "studio-mac"),
     "It's asking for your permission in its session on studio-mac, and waits until you answer there.",
   );
-  assert.match(notHeard(mine, 2), /once you've answered it/);
+  assert.match(notHeard(mine, 2), /once you've answered its question/);
   // Nobody signed in to Claude on its computer: no question to answer, but it waits for its person all the same.
   const out = on("running", "sign-in");
   assert.equal(out.label, "Waiting for you");

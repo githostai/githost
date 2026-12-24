@@ -3,10 +3,12 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { PastTrial, Trial } from "@githost/repo/pushhooks";
+import { type PastTrial, SAW_PART, type Trial } from "@githost/repo/pushhooks";
 import {
   codeFor,
+  madeUpFile,
   readOffered,
+  saysOfMadeUp,
   tryPlan,
   unpicked,
   wouldHave,
@@ -33,11 +35,19 @@ void test("every offered mod says what it does, what it writes and when to leave
     const added = codeFor(m, "mona", "mona/fixer");
     assert.ok(!/your-(?:login|agent)/.test(added), m.id);
     assert.equal(added.includes('"mona/fixer"'), m.starts);
+    // One that refuses pushes comes with a file it can be tried on.
+    assert.equal(m.tries === null, !m.refuses, m.id);
+    if (m.tries !== null) assert.ok(!("kind" in madeUpFile(m.tries)), m.id);
   }
   assert.equal(new Set(all.map((m) => m.order)).size, all.length);
   assert.ok(
     all.some((m) => codeFor(m, "mona").includes('const TELL = "mona"')),
   );
+  // Read off the card's own words: in a private repository, the page says these have nobody to answer.
+  assert.deepEqual(all.flatMap((m) => (m.outside ? [m.id] : [])).sort(), [
+    "ask-for-more",
+    "unanswered-issues",
+  ]);
   assert.throws(() => readOffered("x", "---\ntitle: A\n---\n"), /x\.md/);
 });
 
@@ -241,15 +251,15 @@ void test("a trial of the past says how often it would have acted, and shows the
 void test("a mod that refuses pushes says how many of those tried it would have refused", () => {
   assert.equal(
     refusedOf({ of: 15, times: 2 }),
-    "It would have refused 2 of the 15 pushes here",
+    "It would have refused 2 of the 15 pushes that went in here",
   );
   assert.equal(
     refusedOf({ of: 15, times: 0 }),
-    "It would have refused none of the 15 pushes here",
+    "It would have refused none of the 15 pushes that went in here",
   );
   assert.equal(
     refusedOf({ of: 1, times: 0 }),
-    "It would have let in the one push here",
+    "It wouldn't have refused the one push that went in here",
   );
   assert.equal(refusedOf({ of: 0, times: 0 }), "Nobody has pushed here");
 });
@@ -282,5 +292,72 @@ void test("a press on a mod's row tries every hook it can, and names the ones it
     refuses: false,
     schedule: false,
     left: ["asks"],
+  });
+});
+
+void test("a file somebody makes up is tried by its text, or by its size where no text would fit", () => {
+  assert.deepEqual(madeUpFile({ path: " notes.md ", text: "Hello" }), {
+    path: "notes.md",
+    text: "Hello",
+  });
+  assert.deepEqual(madeUpFile({ path: "a.csv", text: "é".repeat(40_000) }), {
+    path: "a.csv",
+    size: 80_000,
+  });
+  assert.deepEqual(madeUpFile({ path: "a.mov", megabytes: "50" }), {
+    path: "a.mov",
+    size: 50_000_000,
+  });
+  // Small enough that a trial wants its text: any will do for a mod that reads none.
+  assert.deepEqual(madeUpFile({ path: "a", megabytes: "0,001" }), {
+    path: "a",
+    text: "x".repeat(1000),
+  });
+  const wrong = (made: Parameters<typeof madeUpFile>[0]) => {
+    const got = madeUpFile(made);
+    return "kind" in got ? got.field : null;
+  };
+  for (const path of ["", "/etc/hosts", "a/../b", "docs/"])
+    assert.equal(wrong({ path, text: "" }), "path", path);
+  for (const megabytes of ["", "big", "0", "-3", "1e999", "9".repeat(20)])
+    assert.equal(wrong({ path: "a", megabytes }), "megabytes", megabytes);
+});
+
+void test("a made-up file is refused, let in or not looked at, and a pass never says it was checked", () => {
+  const says = (...over: Partial<Tried>[]) =>
+    saysOfMadeUp(
+      over.flatMap((o) => tried({ event: "pre-receive", ...o }).hooks),
+    );
+  const refuses = { outcome: "refuse", message: "a.mov is 50 MB" } as const;
+  assert.deepEqual(says({}, refuses), {
+    kind: "refused",
+    words: ["a.mov is 50 MB"],
+  });
+  assert.deepEqual(says({}), { kind: "in", words: [] });
+  assert.deepEqual(
+    says({ message: `${SAW_PART}the text of a.mov was left out\nlogged` }),
+    {
+      kind: "in",
+      words: ["It saw only part of this push: the text of a.mov was left out."],
+    },
+  );
+  const unasked = {
+    ran: false,
+    outcome: null,
+    why: "it covers docs/**, and this push changed none of them",
+  };
+  assert.deepEqual(says(unasked), {
+    kind: "unasked",
+    words: ["It covers docs/**, and this push changed none of them."],
+  });
+  assert.equal(says(unasked, {}).kind, "in");
+  assert.deepEqual(says({ outcome: "threw", message: "threw: no table" }), {
+    kind: "failed",
+    words: ["no table."],
+  });
+  // A hook that hears something else has nothing to say of a push.
+  assert.deepEqual(says({ event: "issues.opened", ...unasked }), {
+    kind: "unasked",
+    words: [],
   });
 });

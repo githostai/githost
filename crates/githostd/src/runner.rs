@@ -69,7 +69,7 @@ pub struct FailedTurn {
 pub struct LeftUp {
     pub port: u16,
     pub program: Option<String>,
-    /// When the turn ended that left it there: it's kept up for `WAITING_SECS` from then, once.
+    /// When the turn ended that first left it there.
     pub since: i64,
 }
 
@@ -119,8 +119,8 @@ pub struct CommandStopped {
     pub stopped: i64,
 }
 
-/// The apps listening now, the turn that left them having ended at `ended`: one that was there before keeps its
-/// time, so a later turn never starts it again. `now`: each one's port, and its program.
+/// The apps listening now, the latest turn having ended at `ended`: one that was there before keeps the time it was
+/// first left. `now`: each one's port, and its program.
 fn left_up(before: &[LeftUp], now: Vec<(u16, Option<String>)>, ended: i64) -> Vec<LeftUp> {
     now.into_iter()
         .map(|(port, program)| {
@@ -6019,8 +6019,9 @@ impl Runner {
             self.say_here(crate::sign_in::STOPPED_ELSEWHERE);
         }
         // Pressed on a page, not typed here: githost-runner is put in front where its person can see it,
-        // in a terminal of its own beside whatever they have open, so a sign-in it needs is there.
-        if said.is_none() && !was && self.opens_on_runner(false) {
+        // in a terminal of its own beside whatever they have open, so a sign-in it needs is there. The first answer
+        // is no press: a person's first terminal asks for it, and opens on githost-runner by it (`OnDoor::first`).
+        if said.is_none() && !was && !first && self.opens_on_runner(false) {
             self.open_runner();
         }
         more
@@ -6687,8 +6688,8 @@ impl Runner {
              your goal, or a mention), then end your turn: their answer wakes you."
         };
         p += &format!(
-            "\nAn app you leave running, detached or not, stops when you go to sleep, about {} minutes after the turn that \
-             started it ends. Say so to anybody you tell about it, and stop one that nobody needs. A build or a \
+            "\nAn app you leave running, detached or not, stops when you go to sleep, about {} minutes after your latest \
+             turn ends. Say so to anybody you tell about it, and stop one that nobody needs. A build or a \
              test run left in the background keeps you up for {} hours at most.",
             crate::harness::WAITING_SECS / 60,
             crate::harness::COMMAND_SECS / 3600
@@ -7071,7 +7072,9 @@ impl Runner {
     }
 
     /// Whether the session, quiet for `quiet` seconds, stays up for an app its agent left listening, so that
-    /// somebody told of it can look: `WAITING_SECS` from the end of the turn that left it, once for each app.
+    /// somebody told of it can look: `WAITING_SECS` from the end of its latest turn, whichever turn started the app.
+    /// Its agent says that time each time it's asked to leave one up. Counted once for each app, an app a second turn
+    /// was asked to leave running stopped two minutes after that turn (program#489).
     /// Asked only when it would sleep otherwise, and looked at once a minute, as a look asks every process.
     fn stays_up(&self, s: &Session, quiet: i64) -> bool {
         let up = self.app_left_up(s, quiet);
@@ -7212,17 +7215,15 @@ impl Runner {
     }
 
     fn app_left_up(&self, s: &Session, quiet: i64) -> bool {
-        let up = |apps: &[LeftUp]| {
-            apps.iter()
-                .any(|a| now() - a.since < crate::harness::WAITING_SECS)
-        };
+        let up = |apps: &[LeftUp]| !apps.is_empty() && quiet < crate::harness::WAITING_SECS;
         let last = self
             .apps_looked
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(s.session.clone(), now());
+        // A look from before the latest turn ended doesn't know what that turn left.
         if let Some(at) = last
-            && now() - at < 60
+            && now() - at < 60.min(quiet)
         {
             self.apps_looked
                 .lock()
@@ -9934,7 +9935,10 @@ impl Runner {
         let out = crate::memory::Http::new(&format!("{}/disk", c.gateway), &self.runner_token);
         let (left, failed) = kept_zip::send(login, &f.workdir, &refused, &beyond, &out);
         for l in left {
-            let download = json!({ "name": l.name, "bytes": l.bytes, "files": l.files });
+            let mut download = json!({ "name": l.name, "bytes": l.bytes, "files": l.files });
+            if let Some(lacks) = &l.missing {
+                download["missing"] = json!(lacks);
+            }
             match &l.repo {
                 Some(repo) => {
                     if let Some(k) = kept.iter_mut().find(|k| k["repo"] == **repo && unsaved(k)) {
@@ -10068,7 +10072,18 @@ impl Runner {
             ));
             return Ok(v);
         }
-        let bytes = disk::remove(&self.root(), &f.workdir)?;
+        // The work is saved, and the answer says where. A folder that won't go, as with what its agent made as root in it,
+        // changes nothing of that: it goes with the machine (githost#993).
+        let bytes = match disk::remove(&self.root(), &f.workdir) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                record(
+                    &self.home,
+                    json!({ "warning": format!("{login}'s folder stays until its machine goes: {e}") }),
+                );
+                return Ok(v);
+            }
+        };
         self.with_state(|st| {
             st.ended.remove(login);
             st.ended_at.remove(login);
@@ -14074,7 +14089,8 @@ const GH_LINE: &str = "\n`gh` is signed in to githost as you, so a script can ca
 /// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
 ///
-/// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914).
+/// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914). Not told that the
+/// browser can sign in (web_door.rs), one told its person it couldn't open the link it was handing them.
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
     if kept {
@@ -14084,7 +14100,9 @@ fn to_show(kept: bool, chrome: bool) -> String {
     if chrome {
         p += &format!(
             "\nThis machine has Chrome and Playwright, so there's nothing to install: `import {{ chromium }} from \
-             \"{PLAYWRIGHT}\"`, then `chromium.connectOverCDP(process.env.GITHOST_BROWSER)`."
+             \"{PLAYWRIGHT}\"`, then `chromium.connectOverCDP(process.env.GITHOST_BROWSER)`. To see a private page of \
+             githost's in it, such as one you made, open `${{process.env.GITHOST_SIGNIN}}?next=${{encodeURIComponent(\"/its/path\")}}`: \
+             that signs the browser in as you and goes there."
         );
     }
     p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
@@ -14552,6 +14570,10 @@ mod tests {
         assert!(told.contains(&format!("from \"{PLAYWRIGHT}\"`")), "{told}");
         assert!(
             told.contains("connectOverCDP(process.env.GITHOST_BROWSER)"),
+            "{told}"
+        );
+        assert!(
+            told.contains("${process.env.GITHOST_SIGNIN}?next=${encodeURIComponent("),
             "{told}"
         );
         assert!(!to_show(true, false).contains("Chrome"));
@@ -16636,7 +16658,7 @@ mod tests {
                 );
             }
         });
-        let up = |at: &str| {
+        let up_in = |home: &Path, at: &str| {
             let cfg = Config {
                 host: at.into(),
                 container: Some(crate::config::Container {
@@ -16648,8 +16670,9 @@ mod tests {
                 }),
                 ..Config::default()
             };
-            Runner::new(d.clone(), cfg, "t", None)
+            Runner::new(home.to_path_buf(), cfg, "t", None)
         };
+        let up = |at: &str| up_in(&d, at);
         let first = up(&at);
         assert!(!first.stands_by());
         assert_eq!(first.stand_by(true), Ok(()));
@@ -16726,6 +16749,42 @@ mod tests {
         *has.lock().unwrap() = (false, pressed);
         assert_eq!(woken.report(), Ok(()));
         assert_eq!(door.first(), None);
+        // Just come up, the first terminal is what asks githost, and it's the only one. Pressed on its page after
+        // that, githost-runner opens beside whatever is there.
+        #[cfg(unix)]
+        if crate::machine_door::tests::no_pty_here().is_none() {
+            use crate::machine_door::Door;
+            let press = |on: bool| {
+                let mut now = has.lock().unwrap();
+                *now = (on, now.1 + 1);
+            };
+            let opened = |r: &Arc<Runner>| {
+                r.sign_in.lock().unwrap().signed_in = Some(false);
+                let door = Door::new("k3y", OnDoor(r.clone())).unwrap();
+                *r.machine_door.lock().unwrap() = Some(door.clone());
+                door.open_first("mona");
+                assert!(wait_until(Duration::from_secs(10), || {
+                    r.known.load(Ordering::SeqCst)
+                }));
+                std::thread::sleep(Duration::from_millis(300));
+                door
+            };
+            for home in ["new", "quiet"] {
+                std::fs::create_dir_all(d.join(home)).unwrap();
+            }
+            press(true);
+            let new = up_in(&d.join("new"), &at);
+            assert_eq!(opened(&new).terminals_opened(), 1);
+            press(false);
+            let quiet = up_in(&d.join("quiet"), &at);
+            let door = opened(&quiet);
+            assert_eq!(door.terminals_opened(), 1);
+            press(true);
+            assert_eq!(quiet.report(), Ok(()));
+            assert!(wait_until(Duration::from_secs(10), || {
+                door.terminals_opened() == 2
+            }));
+        }
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
         let _ = std::fs::remove_dir_all(&d);
@@ -17051,8 +17110,11 @@ mod tests {
         h.r.note_stayed_up(&h.session());
         let kept = h.r.stayed_up.lock().unwrap().get("s1").cloned().unwrap();
         assert_eq!((kept.port, kept.seconds / 60), (5199, 20));
-        // Its time over, it holds nothing up.
-        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().apps[0].since -= 1800);
+        // First left hours ago, it has its half hour again after each turn (program#489).
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().apps[0].since -= 7200);
+        looked(&h);
+        assert!(h.r.stays_up(&h.session(), 1500));
+        // That over, it holds nothing up.
         looked(&h);
         assert!(!h.r.stays_up(&h.session(), 3600));
         assert!(!h.r.waits_for_a_command(&h.session(), 3600));
@@ -17101,11 +17163,11 @@ mod tests {
     }
 
     #[test]
-    fn an_app_left_listening_has_its_wait_once() {
+    fn an_app_left_listening_keeps_the_time_it_was_first_left() {
         let listening = |port: u16, program: &str| (port, Some(program.to_string()));
         let first = left_up(&[], vec![listening(5199, "python")], 100);
         assert_eq!(first[0].since, 100);
-        // After a later turn it keeps its time, and one that turn left has its own.
+        // After a later turn it keeps that time, and one that turn left has its own.
         let there = vec![listening(5199, "python"), listening(3000, "node")];
         let later = left_up(&first, there, 900);
         assert_eq!(

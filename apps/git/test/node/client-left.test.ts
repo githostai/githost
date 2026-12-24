@@ -53,7 +53,7 @@ export class Engine extends DurableObject {
     // As the engine's object: the Container's own answer, piped once (engine-size.ts untilRead).
     const { readable, writable } = new IdentityTransformStream();
     const answer = await this.env.BOX.fetch(request.url);
-    answer.body.pipeTo(writable).catch(() => undefined);
+    answer.body.pipeTo(writable, { signal: request.signal }).catch(() => undefined);
     return new Response(readable);
   }
 }`;

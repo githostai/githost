@@ -71,6 +71,7 @@ import { listPlaces } from "./runners";
 import type { InCodespaces } from "@githost/lib/held-words";
 import type { WhereCodespace } from "../where";
 import { goalOfKey } from "../sessions";
+import { shownRefs } from "./shows-done.ts";
 import type { WriteTo } from "./write-to";
 import {
   compactOf,
@@ -96,12 +97,19 @@ import {
   savedOn,
   type LeftWork,
 } from "./left-work";
-import { answeredOf, askedBy, askedWords, NOTHING_ASKED } from "./asked-there";
+import {
+  answeredOf,
+  askedBy,
+  askedWords,
+  NOTHING_ASKED,
+  onceAnswered,
+} from "./asked-there";
 import {
   restAsLeft,
   restIds,
   restMessages,
   restPlaces,
+  restReviewed,
   restRepos,
   restShown,
   withMessages,
@@ -113,6 +121,8 @@ import {
   awayIds,
   awayOf,
   lostOf,
+  type ClosedWindow,
+  windowOf,
   type AwayComputer,
   type LostComputer,
 } from "./away-computer";
@@ -580,6 +590,11 @@ export interface AgentProfile {
     /** Whether it has read the goal as it is now, and when; null: not known, or not the viewer's to know. */
     readonly heard: { readonly at: number | null } | null;
   } | null;
+  /**
+   * What it gave as showing its goal is done (shows-done.ts): while it says so, and once it's been called done. Null
+   * otherwise, and for a reader who isn't told.
+   */
+  readonly shows: readonly AgentGoal.Evidence[] | null;
   /** Whether the viewer is told of its goal: false, `goal` is null and says nothing of whether it has one. */
   readonly goalKnown: boolean;
   /**
@@ -614,6 +629,8 @@ export interface AgentProfile {
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
   readonly lost: LostComputer | null;
+  /** The Claude Code window it's asleep in, from the same list (auth's `window`, githost#981); null where it isn't in one. */
+  readonly window: ClosedWindow | null;
   /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
   readonly offline: AwayComputer | null;
   /** It has never had a session here, one since let go included. */
@@ -1239,6 +1256,12 @@ async function profileOf(
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
+  const shows =
+    shown?.state === "says_done"
+      ? (shown.claim?.evidence ?? null)
+      : shown === null && call !== null
+        ? call.evidence
+        : null;
   const starts = tab === "overview" ? partOrNull(page.starts) : null;
   const transcripts =
     tab === "overview" ? (partOrNull(page.machines)?.machines ?? []) : [];
@@ -1302,7 +1325,7 @@ async function profileOf(
   ];
   const ids = [
     // First, since only so many are named, and its header says whose computer it waits for.
-    ...awayIds(list?.lost ?? null, list?.offline ?? null),
+    ...awayIds(list?.lost ?? null, list?.offline ?? null, list?.window ?? null),
     ...eventIds(kept),
     ...streamEvents.flatMap((e) =>
       e.kind === "message"
@@ -1392,7 +1415,7 @@ async function profileOf(
       : inInbox.messages.get(answer);
   /** One below it as the viewer left it: what they've answered, it asks no more, read or not (githost#981). */
   const asLeft = <T extends (typeof below)[number]>(m: T): T =>
-    answeredOf(m, s.viewerId, inInbox) ? { ...m, asks: null } : m;
+    answeredOf(m, s.viewerId, inInbox) ? onceAnswered(m) : m;
   const standsOfMade = (m: (typeof below)[number]): StartedAgent["stands"] => {
     const stands = Tenant.Standing.ofRow(asLeft(m), now);
     return m.statusWithheld && stands.is === "not-started"
@@ -1478,6 +1501,7 @@ async function profileOf(
         ? []
         : [{ text: "", issue: { repo: on.repository, number: on.number } }],
     ),
+    ...shownRefs(shows ?? []).map((issue) => ({ text: "", issue })),
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
   ]);
   const readable = await readableOf(s, [
@@ -1586,6 +1610,7 @@ async function profileOf(
               shown?.state === "says_done" ? (shown.claim?.at ?? null) : null,
             heard: shown?.heard ?? null,
           },
+    shows,
     goalKnown: goalView !== null,
     goalCall:
       call === null
@@ -1620,7 +1645,26 @@ async function profileOf(
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(
-      restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+      restReviewed(
+        restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+        pullEntries.flatMap(({ repoId, number, state, pull }) =>
+          pull === null
+            ? []
+            : [
+                {
+                  repoId,
+                  number,
+                  state,
+                  reviewers:
+                    pull.waitingOn.kind === "reviewers"
+                      ? pull.waitingOn.accounts
+                      : [],
+                  review: pull.reviewState,
+                  mine: pull.myVerdict?.state ?? null,
+                },
+              ],
+        ),
+      ),
       loginOf,
       (id) => {
         const name = repo(id);
@@ -1632,6 +1676,7 @@ async function profileOf(
     tasks: list?.tasks ?? null,
     lost: lostOf(list?.lost ?? null, loginOf),
     offline: awayOf(list?.offline ?? null, loginOf),
+    window: windowOf(list?.window ?? null, loginOf),
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,

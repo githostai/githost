@@ -391,7 +391,8 @@ function code(action: string, p: Record<string, unknown>): Response {
         page: Number(p.page ?? 1),
         perPage: Number(p.perPage ?? 250),
         commits: same ? [] : commits.slice(0, 2).reverse(),
-        // Its colors are never ready at once, so a page that doesn't wait asks again.
+        // Its colors are never ready at once, so a page that doesn't wait asks again. topic/001's aren't after a wait
+        // either, as a large diff's.
         files: same
           ? []
           : pullDiff.map((f) =>
@@ -399,7 +400,11 @@ function code(action: string, p: Record<string, unknown>): Response {
                 ? { ...f, hl: colorsOf(f.patch) }
                 : f,
             ),
-        ...(p.hl === true && p.hlWait === 0 && !same ? { hlLate: true } : {}),
+        ...(p.hl === true &&
+        !same &&
+        (p.hlWait === 0 || short(p.head) === "topic/001")
+          ? { hlLate: true }
+          : {}),
         filesTruncated: false,
         totalFiles: same ? 0 : 1,
       });
@@ -1026,7 +1031,9 @@ const reviewEntries = [
     involved: [101],
     // builder-1 asks ada a question in it: Home's Ready for you lists it as mentioning her.
     mentions: [101],
-    updatedAt: now - 4 * H,
+    // Opened in its session s2.
+    createdAt: now - 2.5 * H,
+    updatedAt: now - 2 * H,
     comments: 0,
     role: "admin",
     pull: {
@@ -5313,7 +5320,7 @@ const TENANTS: Record<
           agents: [{ agentId: SCOUT, status: null, actedAt: null }],
           next: null,
         },
-        led: { agents: [], more: false, quiet: 0, away: [] },
+        led: { agents: [], more: false, quiet: 0, away: [], opened: [] },
       } satisfies Listing.Said);
     // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
@@ -5359,7 +5366,7 @@ const TENANTS: Record<
         repositories: 3,
         notPublic: 1,
         agents: 1,
-        working: 0,
+        working: 1,
         stopping: 0,
         budgetLeft: 0,
       } satisfies Usage.DeletionFacts);
@@ -6260,7 +6267,8 @@ const TENANTS: Record<
             }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
-              held: { ...held, sentence: "The ledger adds up every night" },
+              // Set from an issue, whose title Home says (githost#157).
+              held: { ...held, sentence: "acceptance/atlas#3" },
               spend: {
                 spent: 5_000_000,
                 budget: 5_000_000,
@@ -6284,6 +6292,17 @@ const TENANTS: Record<
               account: ADA,
               computer: "studio",
               since: Date.now() - 3 * 86_400_000,
+            },
+          ],
+          // builder-1 has said nothing, and opened a pull request (githost/program#474).
+          opened: [
+            {
+              accountId: BUILDER,
+              repoId: 7,
+              number: 9,
+              kind: "pull",
+              title: "Stream large files without holding them whole",
+              at,
             },
           ],
         },
@@ -6374,6 +6393,7 @@ const TENANTS: Record<
         at: now - hoursAgo * H,
         agentId: BUILDER,
         kind: "message",
+        question: null,
         direction: fromAda ? "received" : "sent",
         fromId: fromAda ? 101 : BUILDER,
         fromKind: fromAda ? "user" : "agent",
@@ -6412,6 +6432,7 @@ const TENANTS: Record<
             at: Date.now() - 4 * 60_000,
             agentId: 2 ** 40 + 42,
             kind: "message",
+            question: null,
             direction: "received",
             fromId: 101,
             fromKind: "user",
@@ -6457,6 +6478,7 @@ const TENANTS: Record<
         at: Date.now() - ago * 60_000,
         agentId: LEDGER,
         kind: "message",
+        question: null,
         direction: sent ? "sent" : "received",
         fromId: sent ? LEDGER : 101,
         fromKind: sent ? "agent" : "user",
@@ -6509,6 +6531,7 @@ const TENANTS: Record<
         at: at + mins * 60_000,
         agentId: BUILDER,
         kind: "message",
+        question: null,
         direction: received ? "received" : "sent",
         fromId: received ? 101 : BUILDER,
         fromKind: received ? "user" : "agent",
@@ -7219,6 +7242,47 @@ const unlisted = [
   }),
 ];
 const threads = [
+  // builder-1 mentioned ada, and grace wrote there after it: the line is builder-1's words, so it's named (#157).
+  {
+    ...thread(48, {
+      repo: true,
+      subject: {
+        type: "Issue",
+        number: 6,
+        title: "Choose the export columns",
+        url: "/repos/7/issues/6",
+      },
+      reason: "mention",
+      unread: true,
+      ago: 1,
+      actor: 102,
+    }),
+    change: {
+      by: [BUILDER, 102],
+      items: [
+        {
+          kind: "wrote",
+          what: "comment",
+          id: 61,
+          by: BUILDER,
+          words: "The columns are in.",
+          more: true,
+          passages: ["@ada should the first column be the date?"],
+          at: now - 2 * H,
+        },
+        {
+          kind: "wrote",
+          what: "comment",
+          id: 62,
+          by: 102,
+          words: "I'd like that too.",
+          more: false,
+          passages: [],
+          at: now - H,
+        },
+      ],
+    },
+  },
   thread(41, {
     repo: true,
     subject: {
@@ -7603,7 +7667,19 @@ export class InboxDomain {
       request.method === "POST" &&
       (path === "/threads/read" || /^\/threads\/\d+\/(read|done)$/.test(path))
     )
-      return json({});
+      return json({ at: now });
+    // Only the last one can be undone: any other `at` came before it.
+    if (request.method === "POST" && path === "/threads/unread")
+      return ((await request.json()) as { at: number }).at === now
+        ? new Response(null, { status: 204 })
+        : json(
+            {
+              type: "conflict",
+              message:
+                "That can't be undone any more: something was marked read after it, or it's undone already.",
+            },
+            409,
+          );
     return json({ type: "not-found", message: "Not Found" }, 404);
   }
 }

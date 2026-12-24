@@ -146,23 +146,12 @@ async function getReach(
   return await response.json<Session.Reach>();
 }
 
-/** A page of sessions as an object still on the version before answers it: `offline` and `lost` not saying whose. */
-type OlderList = Omit<Session.List, "offline" | "lost"> & {
-  readonly offline: Older<Session.Offline, "account"> | null;
-  readonly lost: Older<Session.Lost, "account"> | null;
-};
+/** A page of sessions as deploy 61 answers it: it says of no window. This, and listFrom, go in 63 (githost#931). */
+type OlderList = Older<Session.List, "window">;
 
-/** That page with what the version before didn't say: it named the computer to every reader. */
 const listFrom = (list: OlderList): Session.List => ({
   ...list,
-  offline:
-    list.offline === null
-      ? null
-      : { ...list.offline, account: list.offline.account ?? null },
-  lost:
-    list.lost === null
-      ? null
-      : { ...list.lost, account: list.lost.account ?? null },
+  window: list.window ?? null,
 });
 
 /** `GET /session/list`: a page of the agent's sessions, newest first. */

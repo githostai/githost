@@ -2825,10 +2825,11 @@ function selectLatestTexts(
   readonly id: number;
   readonly authorId: number;
   readonly body: string;
+  readonly at: number;
 }[] {
   return sql
-    .exec<{ id: number; authorId: number; body: string }>(
-      "SELECT comment_id AS id, author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
+    .exec<{ id: number; authorId: number; body: string; at: number }>(
+      "SELECT comment_id AS id, author_id AS authorId, body, created_at AS at FROM issue_comments WHERE number = ? AND created_at <= ? " +
         "AND deleted_at IS NULL ORDER BY created_at DESC, comment_id DESC LIMIT ?",
       number,
       until,
@@ -2837,8 +2838,8 @@ function selectLatestTexts(
     .toArray();
 }
 
-/** The merged pull request whose merge closed issue `number` last; undefined where anything else did. */
-function selectClosingPull(
+/** Pull request `number` as whoever merged it left it: who opened it, and its description. Undefined unless it's merged. */
+function selectMerged(
   sql: SqlStorage,
   number: number,
 ):
@@ -2846,13 +2847,12 @@ function selectClosingPull(
       readonly number: number;
       readonly authorId: number;
       readonly body: string;
+      readonly at: number;
     }
   | undefined {
   return sql
-    .exec<{ number: number; authorId: number; body: string }>(
-      "SELECT p.number, p.author_id AS authorId, p.body FROM (SELECT json_extract(data, '$.pull') AS pull " +
-        "FROM issue_events INDEXED BY issue_events_closed_by WHERE event = 'closed' AND number = ? " +
-        "ORDER BY event_id DESC LIMIT 1) e JOIN issues p ON p.number = e.pull AND p.is_pull = 1 AND p.merged_at IS NOT NULL",
+    .exec<{ number: number; authorId: number; body: string; at: number }>(
+      "SELECT number, author_id AS authorId, body, merged_at AS at FROM issues WHERE number = ? AND is_pull = 1 AND merged_at IS NOT NULL",
       number,
     )
     .toArray()[0];
@@ -5068,6 +5068,24 @@ function selectClosedWith(
   );
 }
 
+/** When `number` was last reopened by `until`, looked for among its newest `among` events; undefined where it wasn't. */
+function selectReopenedAt(
+  sql: SqlStorage,
+  number: number,
+  until: number,
+  among: number,
+): number | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT at FROM (SELECT event, at FROM issue_events INDEXED BY issue_events_timeline WHERE number = ? AND at <= ? " +
+        "ORDER BY at DESC, event_id DESC LIMIT ?) WHERE event = 'reopened' LIMIT 1",
+      number,
+      until,
+      among,
+    )
+    .toArray()[0]?.at;
+}
+
 /** The first `length` characters of what `author` wrote on `number` nearest to `at`, no more than `within` from it. */
 function selectWordsAt(
   sql: SqlStorage,
@@ -5184,6 +5202,12 @@ function insertMentioned(
 type Handed = "assigned" | "review";
 
 /**
+ * What tells agents something they're then known to have heard, as `mention_heard`'s subject_kind has it: a
+ * comment, or a finished review ("review" is the request for one, above). Its subject_id is its own id.
+ */
+type Telling = "issue-comment" | "review-given";
+
+/**
  * Agent `agentId` was handed issue or pull request `number` by the event `toldSeq`, and hasn't heard it. One
  * row for each `kind`: handed it again, it's the newest that counts.
  */
@@ -5253,13 +5277,14 @@ function insertMentionsHeard(
   return kept;
 }
 
-/** When each mentioned account heard each of `commentIds`, by comment id: one query. */
+/** When each agent told by each of `ids`, all comments or all reviews, heard it, by its id: one query. */
 function selectMentionsHeard(
   sql: SqlStorage,
-  commentIds: readonly number[],
+  kind: Telling,
+  ids: readonly number[],
 ): ReadonlyMap<number, readonly Issues.MentionHeard[]> {
   const out = new Map<number, Issues.MentionHeard[]>();
-  if (commentIds.length === 0) return out;
+  if (ids.length === 0) return out;
   for (const r of sql
     .exec<{
       readonly id: string;
@@ -5268,10 +5293,11 @@ function selectMentionsHeard(
       readonly session: string | null;
     }>(
       "SELECT subject_id AS id, account_id AS accountId, heard_at AS at, heard_in AS session " +
-        "FROM mention_heard WHERE subject_kind = 'issue-comment' " +
+        "FROM mention_heard WHERE subject_kind = ? " +
         "AND subject_id IN (SELECT CAST(value AS TEXT) FROM json_each(?)) " +
         "ORDER BY rowid",
-      JSON.stringify(commentIds),
+      kind,
+      JSON.stringify(ids),
     )
     .toArray()) {
     const id = Number(r.id);
@@ -5304,6 +5330,7 @@ function withMentioned<T extends Issues.CommentVal>(
 ): T[] {
   const heard = selectMentionsHeard(
     sql,
+    "issue-comment",
     comments.map((c) => c.commentId),
   );
   return comments.map((c) => {
@@ -5320,6 +5347,7 @@ function withMentionedPage<
   const all = [...t.head, ...(t.middle?.items ?? []), ...t.tail];
   const heard = selectMentionsHeard(
     sql,
+    "issue-comment",
     all.flatMap((i) => (i.kind === "comment" ? [i.comment.commentId] : [])),
   );
   if (heard.size === 0) return page;
@@ -5384,6 +5412,7 @@ export {
   closedByCommit,
   selectLastClosed,
   selectClosedWith,
+  selectReopenedAt,
   selectWordsAt,
   referencedByCommit,
   issuesMigrations as migrations,
@@ -5397,7 +5426,7 @@ export {
   updateIssue as update,
   selectCommentBodies,
   selectLatestTexts,
-  selectClosingPull,
+  selectMerged,
   selectCommentsAfter,
   selectIssueRow as selectRow,
   selectSubKeys,

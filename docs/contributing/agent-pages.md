@@ -301,10 +301,13 @@ A new fact about an agent is a row, unless somebody has to act on it.
   `lib/account/left.ts`), read from the agent's object (auth's `src/left/`), which decides who may have each one again at
   every request. The rows take the place of the line about its unpushed work. The bytes stay in the agent's saved folder:
   the machine makes the ZIPs as it's retired (`crates/githostd/src/kept_zip.rs`), and nothing deletes one until somebody who
-  can open it was told.
+  can open it was told. Where a file couldn't be read for one, the machine says so with the download (`missing`), and the row
+  says it before anybody presses Download, with names only for whoever may.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.
+  The pull requests that session opened are listed under its title. While it's the agent's current session, the open page
+  keeps its header, what it did last and that list up to date, as the agent's own page does (`KeepsUp.astro`).
 
 ## Statuses
 

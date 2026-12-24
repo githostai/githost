@@ -94,6 +94,8 @@ export interface ReadyLine {
   readonly repoId: number | null;
   /** Several computers by one name, and `since` is the newest's; undefined for anything else. */
   readonly several?: true | undefined;
+  /** A computer's name, for a question about one. */
+  readonly name?: string | undefined;
   /** Where it's done: a question's own comment, a review's changes. */
   readonly href: string;
 }
@@ -108,7 +110,8 @@ export interface Question {
 /** Something unread for them that nobody says they wait on. */
 export interface News {
   readonly who: string;
-  readonly quote: string;
+  /** Null where they only assigned it to the reader. */
+  readonly quote: string | null;
   readonly title: string;
   readonly href: string;
 }
@@ -236,6 +239,44 @@ function folded(lines: readonly ReadyLine[], more: boolean): ReadyLine[] {
   });
 }
 
+/** As many of the computers' names as their one line says. */
+const NAMES_SAID = 2;
+
+/**
+ * Computers with several names are one line too: each asks the same thing, nothing waits on any of them, and somebody
+ * whose agents run in containers they throw away has many (githost#916). The newest is named first.
+ */
+function together(lines: readonly ReadyLine[]): ReadyLine[] {
+  const asking = lines
+    .filter((l) => l.kind === "transcripts")
+    .toSorted((a, b) => (b.since ?? 0) - (a.since ?? 0));
+  const newest = asking[0];
+  if (newest === undefined || asking.length === 1) return [...lines];
+  const names = asking.slice(0, NAMES_SAID).map((l) => l.name ?? l.title);
+  const others = asking.length - names.length;
+  const said =
+    others === 0
+      ? names.join(" and ")
+      : `${names.join(", ")} and ${String(others)} more`;
+  const first = lines.find((l) => l.kind === "transcripts");
+  return lines.flatMap((l) =>
+    l === first
+      ? [
+          {
+            ...newest,
+            title: `Are these computers yours: ${said}?`,
+            words:
+              "Your agents were used on computers with these names. If you don't recognize one, its page says what to do. For each that's yours, choose whether transcripts from it come to githost.",
+            several: true,
+            href: COMPUTERS,
+          },
+        ]
+      : l.kind === "transcripts"
+        ? []
+        : [l],
+  );
+}
+
 /** The answer's groups as Home's lines, in its order; `viewer` is the reader's login. */
 export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
   const lines = answer.groups.flatMap((g) => {
@@ -258,6 +299,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
                 : wordsOf(kind, a.by, viewer, kind === "mention" && a.asks),
           title:
             kind === "transcripts" ? titleOf(a.subject.title) : a.subject.title,
+          ...(kind === "transcripts" ? { name: nameIn(a.subject.title) } : {}),
           who: by === viewer ? null : by,
           since: a.ready_since === null ? null : Date.parse(a.ready_since),
           quote:
@@ -292,15 +334,17 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
   const partial = lines.some((l) => l.title === "");
   const more = answer.more || answer.groups.some((g) => g.more);
   return {
-    lines: folded(
-      lines.filter((l) => l.title !== ""),
-      more,
+    lines: together(
+      folded(
+        lines.filter((l) => l.title !== ""),
+        more,
+      ),
     ),
     more,
     mentioned: answer.mentioned ?? 0,
     news: (answer.news ?? []).map((n) => ({
       who: n.author,
-      quote: withoutMention(n.quote, viewer ?? ""),
+      quote: n.quote === null ? null : withoutMention(n.quote, viewer ?? ""),
       title: n.title,
       href: localOf(n.html_url),
     })),

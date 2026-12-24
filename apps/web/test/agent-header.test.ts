@@ -58,6 +58,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   tasks: null,
   lost: null,
   offline: null,
+  window: null,
   neverRan: false,
   unbegun: false,
   afresh: false,
@@ -129,6 +130,7 @@ const endedSession: AgentSession = {
   unheardSince: null,
   asleepWhy: null,
   wokeUnread: null,
+  restartFailed: null,
   queued: false,
   wokenBy: null,
   wokenAt: null,
@@ -355,6 +357,25 @@ void test("its box says when it reads what's written: working, resting, and noth
       state: { ...head.state, state: "done", why: null },
     }),
     "mona's computer is offline. scout reads this once mona's computer is back, or when it starts somewhere else.",
+  );
+  // What was sent already says the same, whatever its session last said; and nothing of elsewhere for one kept there.
+  const cut = headerOf(
+    facts({ offline: { called: "laptop", named: true } }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 9 },
+    [],
+  );
+  assert.deepEqual(cut.state.offline, { called: "laptop", elsewhere: true });
+  assert.equal(
+    notHeard(cut.state, 5),
+    "Not read yet. It reads this once laptop is back, or when it starts somewhere else.",
+  );
+  assert.equal(
+    notHeard(
+      { ...cut.state, offline: { called: "laptop", elsewhere: false } },
+      5,
+    ),
+    "Not read yet. It reads this once laptop is back.",
   );
   // Out of budget waits for money; out of Claude usage doesn't (githost#470).
   assert.equal(
@@ -688,6 +709,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
     setup: null,
     asked: null,
     wroteBack: null,
+    reviewed: null,
   } as const;
   const asked = head({ ...rests, asking: "ada" });
   assert.deepEqual(
@@ -710,6 +732,14 @@ void test("asleep, with whom it asked having written back: it waits for them no 
   const read = head({ ...rests, wroteBack: back });
   assert.deepEqual(read.wroteBack, { ...back, unread: false });
   assert.equal(waitsFor(read), null);
+  // A review that's in waits for it the same way: it isn't resting (githost#1028).
+  const reviewed = {
+    said: "changes_requested",
+    byReader: true,
+    on: { text: "harbor/host#142", href: "/harbor/host/pull/142" },
+  } as const;
+  const since = head({ ...rests, reviewed });
+  assert.deepEqual([since.state.state, since.reviewed], ["waiting", reviewed]);
   // What holds it now is said in its state's own words, with theirs still said beside it.
   const out = head(
     { ...rests, wroteBack: back },
@@ -772,6 +802,7 @@ void test("asked in a turn it's still working on, it's said to work, with what i
               ? null
               : { ...question, since: asked, message: null },
           wroteBack: null,
+          reviewed: null,
         },
         sessions: {
           sessions: [{ ...live, state }],

@@ -820,7 +820,7 @@ describe("a token of an agent that ended", () => {
     runner: "r1",
     repository: null,
     why: "in no repository",
-    download: { name: "left-files.zip", bytes: 483, files: 3 },
+    download: { name: "left-files.zip", bytes: 483, files: 3, missing: null },
     tries: 0,
   };
   const other = { id: ACCOUNTS.stranger, owner: null };
@@ -1520,6 +1520,7 @@ describe("an organization's agent", () => {
           },
           stop: null,
           incident: null,
+          offline: null,
           creatorLeft: false,
           headId: ACCOUNTS.person,
           retiredAt: null,

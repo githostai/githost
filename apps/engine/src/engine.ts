@@ -188,6 +188,8 @@ export interface ReceiveResult extends Forgotten {
   sessions_ignored?: number | undefined;
   /** The files the pack's Git LFS pointers stand for, which a pack never holds (lfs.rs); absent: none. */
   lfs?: LfsTold | undefined;
+  /** The pack's folders that list one name twice; absent: none. */
+  twice?: ListedTwice | undefined;
   /** Per update (not creations or deletions): force push and merge checks (protect.rs). */
   protected?: ProtectCheck[] | undefined;
   /** Per pushed branch (and refs/for into the default branch): the paths it changes (overlap.rs). */
@@ -214,6 +216,13 @@ export interface LfsTold {
   bytes: number;
   /** Which: each one's SHA-256 and size, at most 10,000 (lfs.rs MAX_NAMED). */
   named: (readonly [oid: string, size: number])[];
+}
+
+/** Folders a push brought that list one name twice: how many, and one of them by its id, with the name as shown, quoted. */
+export interface ListedTwice {
+  folders: number;
+  folder: string;
+  name: string;
 }
 
 /** Another service's key found in a push (crates/engine outside.rs Found): its type, hash and place; never its text. */
@@ -322,6 +331,8 @@ export interface HookGithost {
   register?: { oid: string; changed: boolean } | undefined;
   /** `.githost/config`, parsed (config.rs); absent: no config file. */
   config?: { [k: string]: unknown } | undefined;
+  /** Why nothing here can be taken as it is, for whoever pushed: a folder lists one name twice. */
+  error?: string | undefined;
 }
 
 /**

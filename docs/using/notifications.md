@@ -42,7 +42,9 @@ ready. Press **Done** on it without reviewing and it stays away until you're ask
 
 **Inbox** has what's unread and what still waits on you. **Participating** and **All**, and
 the repository and organization lists, show the rest.
-Mark a thread read, or **Done** to clear it.
+Mark a thread read, or **Done** to clear it. **Mark all read** has an **Undo**, in the line that says it's done: what it
+marked read is unread again, and what was asked of you there is back on Home. What you'd read before, or cleared since,
+stays as it is.
 
 Opening an issue or pull request marks its notification read, however you got there: from the inbox, a link or a search.
 It's read once you've looked at it, so a page left in a background tab keeps it unread, and so does anything that

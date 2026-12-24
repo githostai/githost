@@ -7,18 +7,26 @@
 // Each section's read stands alone: one that fails leaves its section saying so (githost#135), and
 // the rest of Home still shows. Only a spent subrequest budget fails the page, since that's a bug.
 //
-// Bounds, in subrequests, 21 (and 1 for a site administrator: whether a security fix is waiting) and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
+// Bounds, in subrequests, 22 (and 1 for a site administrator: whether a security fix is waiting) and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
 // they answer for); then for the same owners, at most HOME_OWNERS, their
 // agents' newest words and their totals (3 and 3), beside the owners' names (1) and which of the viewer's need somebody (2); then which Projects
 // the named issues are on (at most ORDER_REPOS) and the orders shown (at most ORDERS_SHOWN), 4
 // together, beside the people (1), which of the repositories the agents and the asks name the
-// viewer reads (1), and what the agents they lead asked them, in their words (1, only when one did). Somebody
+// viewer reads (1), what the agents they lead asked them, in their words (1, only when one did),
+// and the titles of what their goals name (1, only when one does). Somebody
 // with no agents has 4 more, their own pull requests and repositories (./mine.ts), so never with the orders.
 
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
-import { ledAsLeft, type AwayComputer, type LedAgent } from "./led";
+import {
+  goalNamed,
+  goalRefs,
+  ledAsLeft,
+  openedReadable,
+  type AwayComputer,
+  type LedAgent,
+} from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
@@ -30,6 +38,7 @@ import { onOf } from "../account/ask-words.ts";
 import { askedWords, NOTHING_ASKED } from "../account/asked-there.ts";
 import { currentZone } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
+import { readStatusLinks } from "../status-links.ts";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
 import { toTryOf, type ToTry } from "./to-try.ts";
@@ -189,6 +198,8 @@ export async function readHome(
   back: Back,
   /** Somebody opened it: false where the open page asks for itself again, which is nobody looking. */
   opened: boolean,
+  /** This githost's own address, as the reader has it. */
+  origin: string,
 ): Promise<Home> {
   const teams = readsOf(s);
   // A page left open all night asks again for itself, and still "since you last looked" is since they did (githost#746).
@@ -251,7 +262,7 @@ export async function readHome(
     needs === null || needs === UNREAD
       ? []
       : needs.agents.flatMap((a) => a.message_id ?? []);
-  const [orders, who, readable, { asked, messages, answered }] =
+  const [orders, who, readable, { asked, messages, answered }, links] =
     await Promise.all([
       orUnread(readOrders(s, named)),
       people(s, [
@@ -274,6 +285,8 @@ export async function readHome(
               ? []
               : totals.failing.repository_ids),
             ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
+            // What one that has said nothing opened: its row says so in place of words.
+            ...saying.led.agents.flatMap((a) => a.opened?.repoId ?? []),
             // Where an agent asked them in a comment: its row says where.
             ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
             ...places.map((on) => on.repoId),
@@ -288,6 +301,11 @@ export async function readHome(
       // What those agents asked them, in their words, and what they've answered since: 1, and none where none did.
       // Without it, a row still says where it asked.
       askedWords(s, places, sent).catch(() => NOTHING_ASKED),
+      // The titles of the issues their goals are, and of what they gave as showing one is done: 1, and none for none.
+      readStatusLinks(
+        s,
+        goalRefs(saying.led.agents).map((issue) => ({ text: "", issue })),
+      ),
     ]);
   // Unread, no issue is named: the words still show.
   const names =
@@ -310,9 +328,14 @@ export async function readHome(
           return at === null ? [] : [[a.agent.id, at] as const];
         }),
   );
-  const led = issuesReadable(saying.led.agents, names).map((a) =>
-    ledAsLeft(a, asked, s.viewerId, inMessage.get(a.agentId) ?? null),
-  );
+  const led = issuesReadable(saying.led.agents, names)
+    .map((a) =>
+      ledAsLeft(a, asked, s.viewerId, inMessage.get(a.agentId) ?? null),
+    )
+    .map((a) => ({
+      ...goalNamed(a, links),
+      opened: openedReadable(a.opened, names),
+    }));
   return {
     totals,
     needs,
@@ -324,6 +347,8 @@ export async function readHome(
       messages,
       answered,
       names,
+      links,
+      origin,
       self: s.viewerId,
       reader: viewer ?? "",
     }),

@@ -323,7 +323,7 @@ export interface IssueComment {
   /** Pinned to the top of its conversation. */
   pinned?: boolean | undefined;
 }
-/** An agent a comment mentioned, and when and in which session it heard it; null `at` until it has. */
+/** An agent a comment mentioned or a review told, and when and in which session it heard it; null `at` until it has. */
 export interface Mentioned {
   agent: string;
   at: string | null;
@@ -332,11 +332,14 @@ export interface Mentioned {
   waits?: AgentWaits | undefined;
 }
 /**
- * The mentions of `c` that `me` may see heard, as the API shows them (rest issues.ts mentionedFor):
+ * The agents `c`, a comment or a review, told that `me` may see heard, as the API shows them (rest issues.ts mentionedFor):
  * all of them to its author and to the person an author agent works for; to anyone else, their
  * own agents and themselves; nothing to a stranger.
  */
-export function heardBy(c: IssueComment, me: string | null): Mentioned[] {
+export function heardBy(
+  c: Pick<IssueComment, "user" | "mentioned">,
+  me: string | null,
+): Mentioned[] {
   if (me === null || c.mentioned === undefined) return [];
   const lower = me.toLowerCase();
   const all =
@@ -620,6 +623,8 @@ export interface PullReview {
   revision: number | null;
   /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
   reach?: ReachMark[] | undefined;
+  /** The agents it told, such as the pull request's author, and when each heard it (githost#1028), as a comment's are. */
+  mentioned?: Mentioned[] | undefined;
 }
 /** The viewer's pending review (…/pulls/:n/page `pending_review`): only they see it. */
 export interface PendingReview {
@@ -1032,7 +1037,7 @@ export const sentence = (s: string): string => {
 };
 
 /** "builder" / "builder and critic" / "builder, critic and ada". */
-export function names(xs: string[]): string {
+export function names(xs: readonly string[]): string {
   if (xs.length <= 1) return xs[0] ?? "";
   return `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
 }

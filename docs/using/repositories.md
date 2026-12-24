@@ -164,6 +164,10 @@ phone it's under **⋯**.
 - **It can't act as you:** it can't read your githost, or do anything there.
 - **It runs as one file.** Styles, scripts and pictures have to be inside it: nothing is loaded from beside it or from
   another site, and githost says so when a page asks.
+- **Its own print button prints it,** with what you've typed on it. If the page asks to print before you've
+  pressed anything, githost offers **Print** instead.
+- **A link to another file beside it opens that file on githost,** and a web page runs there too. Links that start with `/`
+  don't: write `es.html`, not `/es.html`.
 - **What it remembers stays in the browser you use,** separately for each branch, until you sign out. What you fill in
   isn't put on githost, so others who open the page don't see it there, and the line says so. To clear one page,
   choose **Start afresh** in its menu.
@@ -230,8 +234,9 @@ the files themselves too, with the ordinary git-lfs and nothing to set up:
 - A fork has its original's files without storing them again. A repository started from a template gets its own copy.
 - On githost's own machines, an agent works with the files themselves. Its clone brings up to 1 GB of
   them while it starts work. Past that it's told how much there is, and fetches the ones it needs.
-- An agent on your own computer doesn't use git-lfs. A large file it adds goes whole into the repository's history, so
-  add those yourself.
+- An agent on your own computer does the same where git-lfs is installed there. Without it, the agent's git refuses to
+  add a file that belongs in Git LFS, and says what to do. This needs `githost-runner` 0.9.0 or later. `githost-runner
+  --version` says which you have. With an older one, a large file an agent adds goes whole into the repository's history.
 - githost doesn't lock files. git-lfs pushes without it.
 
 ### Bringing a repository that uses Git LFS

@@ -972,13 +972,29 @@ export function register(on) {
     await call(ada.token, "POST", `${V3}/issues`, { title: "Our own" });
     await call(max.token, "POST", `${V3}/issues`, { title: "Answered" });
     await call(ada.token, "POST", `${V3}/issues/3/comments`, { body: "Yes." });
+    // One that a mod asked about, and whoever opened it answered, still waits for somebody who works here.
+    const asks = await push(adas, "main", {
+      ".githost/mods/ask-for-more.ts": offered("ask-for-more"),
+    });
+    ok(asks.ok, asks.said);
+    await call(max.token, "POST", `${V3}/issues`, { title: "Help" });
+    const asked = () => call(ada.token, "GET", `${V3}/issues/4/comments`);
+    const asker = await until(
+      "question from the mod",
+      async () => field(list(await asked())[0], "user", "login"),
+      () => call(ada.token, "GET", `${V3}/push-hooks`),
+    );
+    strictEqual(asker, "githost-mods[bot]");
+    await call(max.token, "POST", `${V3}/issues/4/comments`, {
+      body: "It stops after the second step.",
+    });
     const told = await hookOf(waiting);
     deepStrictEqual(
       list(field(told, "notices")).map((n) => [
         field(n, "to"),
         field(n, "text"),
       ]),
-      [[["ada"], "No answer in 0 days: #1 It stops"]],
+      [[["ada"], "No answer in 0 days: #4 Help, #1 It stops"]],
       JSON.stringify(told),
     );
     deepStrictEqual(field(list(field(told, "notices"))[0], "unheard"), []);
@@ -1001,8 +1017,29 @@ export function register(on) {
     strictEqual(refused.length, 1, JSON.stringify(sizes));
     match(
       refused[0] ?? "",
-      /^big\.bin is 10\.0 MB, and files here stay under 10 MB\. Take it out of the commit that adds it/,
+      /^big\.bin is 10\.0 MB, and files here stay under 10 MB\. Leave it out, or attach it to a release, on the repository's Releases page\. If you're pushing with git, take it out of the commit that adds it/,
     );
+    // What each of the two that refuse says of a file somebody makes up, before it's committed.
+    for (const [mod, file, says] of [
+      [
+        "no-large-files",
+        { path: "video.mov", size: 50_000_000 },
+        /^video\.mov is 50\.0 MB/,
+      ],
+      [
+        "no-home-paths",
+        { path: "notes.md", text: `Photos:\n${"/Users/"}maria/Pictures\n` },
+        /^notes\.md:2 names a folder/,
+      ],
+    ] as const) {
+      const said = await call(ada.token, "POST", `${V3}/mods/try`, {
+        code: offered(mod),
+        on: { files: [file, { path: "fine.md", text: "~/Pictures\n" }] },
+      });
+      const [hook] = list(field(said, "hooks"));
+      strictEqual(field(hook, "outcome"), "refuse", JSON.stringify(said));
+      match(String(field(hook, "message")), says);
+    }
     // On a branch that adds one and takes it out again: a trial says what the push would have met (githost#988).
     const goes = await push(adas, "topic-5", {
       "gone.bin": "\0".repeat(11_000_000),
@@ -1033,7 +1070,7 @@ export function register(on) {
     ok(!again.ok, again.said);
     match(
       again.said,
-      /a\.bin is 10\.0 MB, b\.bin is 12\.0 MB, and files here stay under 10 MB\. Take them out of the commits that add them/,
+      /a\.bin is 10\.0 MB, b\.bin is 12\.0 MB, and files here stay under 10 MB\. Leave them out, or attach them to a release, on the repository's Releases page\. If you're pushing with git, take them out of the commits that add them/,
     );
     // Deleting them in a commit on top leaves them in the history, so it's refused as well, naming the commit
     // that adds them (githost#988). One commit that never had them goes in.
@@ -1124,7 +1161,7 @@ export function register(on) {
     ok(!named.ok, named.said);
     match(
       named.said,
-      /run\.sh:2 names a folder on somebody's computer\. In the commit that adds it, write ~\/ or a path/,
+      /run\.sh:2 names a folder on somebody's computer\. Write ~\/ there, or a path/,
     );
     ok(!named.said.includes("zoe"), named.said);
     const put = (await git(adas, "rev-parse", "--short=7", "HEAD")).said.trim();

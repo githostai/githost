@@ -1835,6 +1835,29 @@ describe("an organization's agent on a member's own machine (requirements §7)",
     expect(await open(owner)).toBe(404);
   });
 
+  it("tells another owner whose computer its closed window is on, and only that person its name (githost#981)", async () => {
+    const maker = await signedIn("person");
+    const { id, token } = await makeAgent(maker, "lookout");
+    await setMembers("org", ["person", "stranger"], []);
+    const session = await begin(id, token);
+    const away = await call(
+      id,
+      await sealFor(id, token),
+      "POST",
+      "/session/machine/end",
+      { session, how: "away" },
+    );
+    expect(away.status).toBe(204);
+    const windowTo = async (seal: string): Promise<unknown> =>
+      field((await call(id, seal, "GET", "/session/list")).body, "window");
+    const account = ACCOUNTS.person;
+    expect(await windowTo(maker)).toEqual({ account, computer: MACHINE.name });
+    expect(await windowTo(await signedIn("stranger"))).toEqual({
+      account,
+      computer: null,
+    });
+  });
+
   it("asks the member at the top of its chain, whose answer stops when they leave the organization", async () => {
     // Only an owner makes the organization's agent; its maker is a member by the time it connects.
     const made = await makeAgent(await signedIn("person"), "scout");

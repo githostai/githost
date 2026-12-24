@@ -124,7 +124,9 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type { Ingest } from "@githost/repo/tenant";
+import * as LateOps from "../question/late-ops.ts";
 import * as QuestionOps from "../question/question-ops.ts";
+import * as QuestionSql from "../question/question-sql.ts";
 import * as TimerOps from "../timer/timer-ops.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as TranscriptTasks from "../transcript/transcript-tasks.ts";
@@ -1201,7 +1203,8 @@ function recordRun(
         live === undefined || live.goal === null
           ? null
           : Session.goalKey(live.goal),
-      stopped,
+      // On a computer that's offline it waits, and isn't stopped.
+      stopped: offline === null ? stopped : null,
       offline,
       ...(trying === null ? {} : { trying }),
       // Open or closed, githost can't wake it there: its lists say where to go (githost#981).
@@ -1223,7 +1226,11 @@ function recordRun(
 /** Told by what else its rest says: what it started, and when it wakes. */
 const TOLD_APART: ReadonlySet<string> = new Set(["background", "wake"]);
 
-/** While it's told as between turns: what it waits on. Nothing where its plugin hasn't said. */
+/**
+ * What it waits on, while it's told as between turns and while it sleeps: what it said as its last turn ended still
+ * stands then, but for what it had started, which went with its machine (githost#981). Nothing where its plugin
+ * hasn't said.
+ */
 function restsOf(
   compact: Session.Run,
   resting: number | null,
@@ -1231,10 +1238,10 @@ function restsOf(
   rest: Session.Rest | null,
 ): { readonly rests?: NonNullable<Ingest.AccountRunEvent["rests"]> } {
   const doing = live?.doing ?? null;
+  const asleep = compact.state === "asleep";
   if (
-    compact.state !== "running" ||
-    resting === null ||
-    doing?.activity !== "idle"
+    doing?.activity !== "idle" ||
+    (asleep ? rest === null : compact.state !== "running" || resting === null)
   )
     return {};
   const { started, wakeAt } = doing;
@@ -1258,7 +1265,8 @@ function restsOf(
       until: wakeAt,
       // A plugin that said only that something still runs didn't count it: one at least.
       started:
-        started !== null || (doing.waits === "started" && wakeAt === null)
+        !asleep &&
+        (started !== null || (doing.waits === "started" && wakeAt === null))
           ? {
               count: started?.count ?? 1,
               kind: started?.kind ?? null,
@@ -1284,16 +1292,33 @@ function restOfLast(
 
 /**
  * The question Claude Code has open in its live session, or had as that fell asleep (githost#760), as its home
- * hears it: an ask on its `session`, of the person who may answer. The kind stays here, since the lists are
- * read by the agents and people above it too. Null for none.
+ * hears it: an ask on its `session`, of the person who may answer, and `late` where they still may on its page
+ * (githost#1004). The kind stays here, since the lists are read by the agents and people above it too. Null for none.
  */
 function questionOf(
   context: Account.Context,
   live: Session.Val | undefined,
 ): QuestionTold | null {
-  if (live === undefined || live.asking === null) return null;
+  if (live === undefined) return null;
+  const past =
+    live.state === "asleep"
+      ? QuestionSql.selectLate(context.sql).filter(LateOps.isLate)
+      : [];
+  if (past.length === 0 && live.asking === null) return null;
   const account = loginPersonOf(context);
-  return account === undefined
+  const late =
+    account === undefined
+      ? undefined
+      : LateOps.oldestFor(context, past, account);
+  if (late !== undefined && account !== undefined)
+    return {
+      account,
+      at: late.firstAskedAt ?? late.askedAt,
+      on: "session",
+      repoId: null,
+      thing: "late",
+    };
+  return account === undefined || live.asking === null
     ? null
     : {
         account,
@@ -1310,7 +1335,8 @@ interface QuestionTold {
   readonly at: number;
   readonly on: "session";
   readonly repoId: null;
-  readonly thing: "question";
+  /** `late`: its session fell asleep on it, and it can still be answered. */
+  readonly thing: "question" | "late";
 }
 
 /** When a turn of its under way began, by this clock; null between turns, or where its session isn't up. */
@@ -1374,7 +1400,8 @@ function answeredOf(
  * What waits for the agent holds words of someone it said it can't go on without, written since it asked:
  * it waits for them no more, whether or not it can go on now (githost#666). Anything they wrote where it
  * asked, or a message, counts: whether that's the answer is the agent's to say, by asking again.
- * Never for a key it asked for: only giving it, or a no, answers that, and the agent is told of either.
+ * Never for a key it asked for: only giving it, or a no, answers that, and the agent is told of either. A review it
+ * waits for is answered by what the reviewer writes on that pull request, which their review is (githost#1028).
  */
 function takeAnswers(
   context: Account.Context,
@@ -1385,16 +1412,18 @@ function takeAnswers(
     const live = SessionSql.selectLive(context.sql, context.entity.accountId);
     const rest =
       live === undefined ? null : GoalSql.selectRest(context.sql, live);
-    if (live === undefined || rest === null || asksOf(rest) === null) return;
+    if (live === undefined || rest === null || rest.as !== "waiting") return;
     const answer = (w: Session.RestOn): number | undefined =>
-      w.asks === true && w.answeredAt === undefined && w.on !== "key"
+      (w.on === "review" || (w.asks === true && w.on !== "key")) &&
+      w.answeredAt === undefined
         ? wrote.find(
             (x) =>
               x.by === w.account &&
               answersIt(x, w, w.at ?? rest.at) &&
-              (x.on === null ||
-                (x.on.repoId === w.repoId &&
-                  String(x.on.number) === w.thing?.split("/")[1])),
+              (x.on === null
+                ? w.on !== "review"
+                : x.on.repoId === w.repoId &&
+                  String(x.on.number) === w.thing?.split("/")[1]),
           )?.at
         : undefined;
     const what = rest.what.map((w) => {
@@ -3686,7 +3715,7 @@ async function withDevcontainer(
   const url = reposOf([of], null, context.env.PUBLIC_ORIGIN)?.[0]?.url;
   const only = spec.repos?.length === 1 && spec.repos[0]?.url === url;
   const begun: PrepareJob =
-    url === undefined || !only || read.stranger === undefined
+    url === undefined || !only
       ? job
       : {
           ...job,
@@ -7943,12 +7972,36 @@ async function listSessions(
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(access, open, offline),
     offline,
+    window: windowOf(access, open),
     timer: TimerOps.next(access, open, Date.now()),
     tasks: TranscriptTasks.now(access, open),
     waitsToStart: waits?.at ?? null,
     waitsOn: waitsOnFor(access),
     ownersTold: waits !== undefined && (await ownersTold(access)),
     next,
+  };
+}
+
+/**
+ * The window `open` is asleep in, by the name its person gave the computer, to that person alone (1 R for one that is).
+ * It goes by who the machine asks, not by mayName: a window's session counts its runner as the agent's owner's, so for an
+ * organization's agent mayName would tell every reader the name of a member's own laptop.
+ */
+function windowOf(
+  access: Account.ContextAccess,
+  open: Session.Val | undefined,
+): Session.Window | null {
+  if (open === undefined || !OnMachineOps.asleepOnMachine(open)) return null;
+  const machine = MachineSql.selectSessionMachine(
+    access.context.sql,
+    open.accountId,
+    open.id,
+  );
+  if (machine === undefined) return null;
+  const its = personAsking(access) === machine.askedId;
+  return {
+    account: machine.askedId,
+    computer: its ? (machine.called ?? machine.name) : null,
   };
 }
 
@@ -9601,11 +9654,16 @@ const restsWithNothing = (session: Session.Val): boolean =>
   session.doing.activity === "idle" &&
   session.doing.waits === null;
 
-/** What was kept of each repository: the files in none are the left aspect's alone (left-ops.ts). */
+/**
+ * What was kept of each repository, for the session's record. The files in none are the left aspect's alone, and so are
+ * the downloads: what one lacks is named to whoever may have it, and goes when it does (left-ops.ts).
+ */
 const inRepositories = (
   kept: Session.MovedBody["kept"],
 ): Session.MovedBody["kept"] =>
-  kept?.filter((k) => k.repo !== Inbound.NO_REPOSITORY) ?? null;
+  kept
+    ?.filter((k) => k.repo !== Inbound.NO_REPOSITORY)
+    .map((k) => ({ ...k, download: undefined })) ?? null;
 
 /** How long after a try that couldn't save all of a retired agent's work the next is asked for. */
 const SAVE_AGAIN_MS = 24 * 3600_000;

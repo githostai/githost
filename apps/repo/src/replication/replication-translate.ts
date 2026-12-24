@@ -453,7 +453,7 @@ function translate(
   const offers =
     titled === undefined
       ? undefined
-      : IssuesOffers.offersOf(sql, origin, titled, event.type, now);
+      : IssuesOffers.offersOf(sql, origin, titled, event, now);
   const entry = about ? [review(sql, repoId, number, added)] : [];
   const out: Outgoing[] = about
     ? [

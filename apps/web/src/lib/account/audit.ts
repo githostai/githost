@@ -891,7 +891,7 @@ function sentenceOf(
         : `${by} ${made ? "added" : "removed"} ${computer}`;
     }
     case "computer-name":
-      return `${by} renamed ${computerNamed(before, r.on)} to ${computerNamed(after, r.on).replace(/^the computer /, "")}`;
+      return `${by} renamed the computer ${quotedName(before)} to ${quotedName(after)}`;
     case "computer-use": {
       const computer = computerNamed(after ?? before, r.on);
       return made
@@ -1186,6 +1186,12 @@ const hookMoved = (
   ["host", "events", "active", "insecureSsl", "hasSecret"].some(
     (k) => JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k]),
   );
+
+/** A computer's name as a rename says it: one its person made up can be any words, so both are quoted. */
+function quotedName(state: Audit.State | null): string {
+  const name = state?.["name"];
+  return typeof name === "string" && name !== "" ? `“${name}”` : "another name";
+}
 
 /**
  * A computer or a codespace by the name it had then. An entry from before names were kept has only its id: its first
