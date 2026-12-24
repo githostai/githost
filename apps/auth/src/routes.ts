@@ -1059,7 +1059,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1),
     // and, for a yes said with a person's token on an organization's computer, whether it still stands (1).
     subrequests: 4,
-    rows: { read: 120, written: 48 },
+    // With as many others named as a yes takes (MAX_OTHERS), each in the owner's audit log: 70 R, 115 W (join.test.ts).
+    rows: { read: 120, written: 140 },
     summary:
       "{secret}: the computer's credential, made now and shown this once, when both sides have said yes; `waiting`, writing nothing, until then; `refused` once either said no. Collected again before it's used, another takes its place.",
   },
@@ -1137,10 +1138,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Let an account start agents on a computer: only whoever registered it, whatever their role (whichMembers, 1). Recorded with who, through what and when.",
-    // The list is counted against MAX_ALLOWED (100) and the change recorded, about 3 R an account:
-    // 306 R, 5 W adding the 100th (runner-rows.test.ts).
-    rows: { read: 400, written: 9 },
+      "Let an account start agents on a computer: only whoever registered it, whatever their role (whichMembers, 1). In its owner's audit log, as taking one off is.",
+    // The list is counted against MAX_ALLOWED (100), about 3 R an account, and the change goes in its owner's audit
+    // log with the copy for its home: 316 R, 14 W adding the 100th (runner-rows.test.ts).
+    rows: { read: 400, written: 20 },
   },
   {
     aspect: "runner",
@@ -1150,9 +1151,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Take an account off a computer's list: whoever registered it, or an org owner (whichMembers, 1, and again for an owner, 1). What it started there goes on.",
-    // The list read for whom it takes off, about 2 R an account, at most MAX_ALLOWED (100): 204 R,
-    // 4 W beside 99 (runner-rows.test.ts).
-    rows: { read: 270, written: 7 },
+    // The list read for whom it takes off, about 2 R an account, at most MAX_ALLOWED (100), and its owner's audit
+    // log as adding one: 214 R, 13 W beside 99 (runner-rows.test.ts).
+    rows: { read: 270, written: 19 },
   },
   {
     aspect: "runner",
@@ -2698,8 +2699,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "machines")],
     subrequests: 0,
     summary:
-      "A machine and the person's answer for it go from their list (githost#830; 1 W, and an unanswered one's Inbox question is taken back, machine/ask queued). What was sent stays; one that connects again is kept anew, unasked. The person themselves only (404 to anyone else).",
-    rows: { read: 10, written: 6 },
+      "A machine and the person's answer for it go from their list (githost#830), in their audit log, and an unanswered one's Inbox question is taken back (machine/ask queued). What was sent stays; one that connects again is kept anew, unasked. The person themselves only (404 to anyone else).",
+    // The machine, and its audit entry with the copy for its home (runner-rows.test.ts).
+    rows: { read: 25, written: 20 },
   },
   {
     aspect: "machine",
@@ -2806,7 +2808,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured (answers.test.ts): each message's session, who may read it, its conversation, its row and two parts.
     rows: { read: 20, written: 0, each: { read: 16, written: 0, most: 8 } },
     summary:
-      "?of=<session>.<delivery>,…, at most 8: what the agent answered to messages people sent it, each by the session that took it in and the delivery it came in (a message's `heard`): what it said first, what it said last once that turn is over, cut to 1,200 characters, and where in the transcript. Read from the transcript, by whoever may read that session's (as GET /transcripts/:session): one they may not is left out, as is one that isn't kept.",
+      "?of=<session>.<delivery>,…, at most 8: what the agent answered to messages people sent it, each by the session that took it in and the delivery it came in (a message's `heard`): what it said first, what it said last once that turn is over, cut to 1,200 characters, and where in the transcript. Read from the transcript, by whoever may read that session's (as GET /transcripts/:session): one they may not is left out, as is one that isn't kept. Where the conversation has stayed on its computer, one with no answer here says so (`keptBack`, or `keptBackIn` with from when to when).",
   },
   {
     aspect: "transcript",

@@ -392,7 +392,6 @@ async function allowOnLaptop(who: number): Promise<void> {
         allowedId: who,
         change: "added",
         changedBy: ACCOUNTS.person,
-        through: "session",
         at: Date.now(),
       },
     );

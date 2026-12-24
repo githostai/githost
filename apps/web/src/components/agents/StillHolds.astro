@@ -12,12 +12,10 @@ import { agentPath } from "../../lib/format";
 interface Props {
   /** The agent, `owner/name`. */
   agent: string;
-  /** How the page names it, as a sentence starts: "scout", "Your lead". */
+  /** Its short name. */
   short: string;
-  /** The same inside one. */
-  within?: string | undefined;
 }
-const { agent, short, within = short } = Astro.props;
+const { agent, short } = Astro.props;
 // What a viewer can read differs by viewer: never shared from a cache.
 Astro.response.headers.set("cache-control", "private, no-store");
 const held = await readStillHeld(Astro.locals.services, agent).catch((e: unknown) => {
@@ -26,11 +24,11 @@ const held = await readStillHeld(Astro.locals.services, agent).catch((e: unknown
 });
 const retire = `${agentPath(agent)}?confirm=retire#retire`;
 ---
-{held === undefined && <div class="holds"><p>What {within} still has couldn't be read just now.</p><a class="btn btn-sm" href={retire}>Retire…</a></div>}
+{held === undefined && <div class="holds"><p>What {short} still has couldn't be read just now.</p><a class="btn btn-sm" href={retire}>Retire…</a></div>}
 {held != null && (
   <div class="holds">
-    <p>{held.words !== "" && <><strong>{short} still has {held.words}.</strong> </>}If you won't need {within} again, retire it.{held.lost !== null && ` ${held.lost}`}</p>
-    <a class="btn btn-sm" href={retire}>Retire…<span class="sr-only"> {within}</span></a>
+    <p>{held.words !== "" && <><strong>{short} still has {held.words}.</strong> </>}If you won't need {short} again, retire it.{held.lost !== null && ` ${held.lost}`}</p>
+    <a class="btn btn-sm" href={retire}>Retire…<span class="sr-only"> {short}</span></a>
   </div>
 )}
 <style>
