@@ -670,7 +670,7 @@ async function verifyCodespaceToken(
     entity.retiredAt !== null ||
     found === undefined ||
     found.expiresAt <= params.now ||
-    Codespace.shutBy(found.codespace) !== undefined
+    Codespace.closedBy(found.codespace) !== undefined
   )
     throw badCredentials();
   const { expiresAt, codespace } = found;
@@ -785,7 +785,7 @@ async function verifySaveToken(
     entity.revokedAt !== null ||
     entity.retiredAt !== null ||
     save.expiresAt <= params.now ||
-    Codespace.shutBy(codespace) !== undefined
+    Codespace.closedBy(codespace) !== undefined
   )
     throw badCredentials();
   return await sealKeep(
@@ -3387,7 +3387,7 @@ function standsByHash(
       !retired &&
       codespace.expiresAt > now &&
       codespace.codespace.on !== null &&
-      Codespace.shutBy(codespace.codespace) === undefined
+      Codespace.closedBy(codespace.codespace) === undefined
     );
   // What saves a retired agent's work from a codespace (codespace-save-ops.ts), as verifySaveToken.
   const saves = CodespaceSql.selectSave(context.sql, hash);
@@ -3395,7 +3395,7 @@ function standsByHash(
     return (
       !retired &&
       saves.save.expiresAt > now &&
-      Codespace.shutBy(saves.codespace) === undefined
+      Codespace.closedBy(saves.codespace) === undefined
     );
   return (
     !retired &&

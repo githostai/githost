@@ -38,7 +38,7 @@ const note = flash(Astro.url);
 ---
 <SettingsLayout title="Code security" repo={{ name, detail: repo, openPulls: found.openPulls }} current="security_analysis">
   <PageHeader title="Code security" description="What githost does when somebody writes a githost token, or a key to another service, where others could read it." />
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="settings-flash">{note.text}</Flash>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
   <div class="stack-lg">
     <section class="set-sec" aria-labelledby="scanning-h">
       <h2 id="scanning-h">Secret scanning</h2>

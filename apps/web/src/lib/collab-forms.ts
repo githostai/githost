@@ -737,7 +737,7 @@ export async function pullAction(
       return {
         done: queued
           ? "Removed from the merge queue."
-          : "It won't join the merge queue.",
+          : "Merging is off. It won't merge by itself.",
         anchor: "merge",
       };
     }

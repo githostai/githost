@@ -168,6 +168,7 @@ interface WaitingFacts {
  * on a merger (its approvers); otherwise turn-taking: whoever spoke last waits on the other side.
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
  * hands it back even after a change request, and so does asking for a review again, with no words.
+ * A dismissed review asks nothing of the author any more: it's its giver's again.
  * An approval asks nothing of the author, so one that doesn't count (a reader's) hands nothing over,
  * and until the next push, or a review comment of theirs, its giver has no review left to give. Nor
  * has whoever asked somebody else for one since they and the author last spoke, unless they're asked
@@ -219,22 +220,28 @@ function waitingOn(
       )
       .map((s) => s.authorId),
   );
-  const lastOther = (before: number): number =>
-    Math.max(
-      lastSpoke(spoken, author, true, before),
-      IssuesSql.selectLastCommentAt(sql, number, author, true, before),
-    );
+  const lastComment = IssuesSql.selectLastCommentAt(
+    sql,
+    number,
+    author,
+    true,
+    Number.MAX_SAFE_INTEGER,
+  );
+  const latest = (of: readonly PullsSql.Spoke[]): number =>
+    Math.max(lastSpoke(of, author, true, Number.MAX_SAFE_INTEGER), lastComment);
   const lastAuthor = (before: number): number =>
     Math.max(
       lastSpoke(spoken, author, false, before),
       IssuesSql.selectLastCommentAt(sql, number, author, false, before),
       PullsSql.selectLastPushAt(sql, number, before),
     );
-  const other = lastOther(Number.MAX_SAFE_INTEGER);
+  const other = latest(spoken);
+  // A dismissed review has nothing in it for the author. Whoever gave it was in the last round, so they're asked again.
+  const asks = latest(spoken.filter((s) => !s.dismissed));
   const answered = lastAuthor(Number.MAX_SAFE_INTEGER);
   if (
-    other > 0 &&
-    other >= Math.max(answered, PullsSql.selectLastRequestAt(sql, number))
+    asks > 0 &&
+    asks >= Math.max(answered, PullsSql.selectLastRequestAt(sql, number))
   )
     return { kind: "author", accounts: [author] };
   if (pull.decision === "changes_requested" && other === 0)
@@ -1605,6 +1612,15 @@ const OWN_VERDICT =
  */
 const isAuthor = (acting: Issues.Acting, author: Counted): boolean =>
   acting.actor.accountId === author.accountId;
+
+/** Whether `acting` may approve the pull, as submitReview decides: not their own, and their credential reaches its base. */
+const mayApprove = (
+  sql: SqlStorage,
+  acting: Issues.Acting,
+  issue: IssuesSql.IssueRow,
+  row: PullsSql.PullRow,
+): boolean =>
+  mayJudge(acting, row.baseRef) && !isAuthor(acting, authorOf(sql, issue, row));
 
 function stateOfVerdict(
   v: Pulls.ReviewVerdict,
@@ -3578,6 +3594,7 @@ export {
   baseDeleted,
   branchDeleted,
   mayJudge,
+  mayApprove,
   moveHead,
   recordFacts,
   turnAt,

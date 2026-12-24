@@ -414,6 +414,19 @@ function sessions(
     endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
     stopCause: "start-failed",
   });
+  // Its codespace was deleted while its start waited for her to sign in to Claude there (githost#983).
+  const s14 = waiting("s14", {
+    state: "ended",
+    nativeId: null,
+    workdir: null,
+    goal: null,
+    message: "Read the tide tables, and say when it's lowest.",
+    place: "codespace",
+    endedAt: at - 1_700_000,
+    endedWhy: "its codespace was deleted",
+    stopCause: "codespace-deleted",
+    deletedWith: { why: "person", at: at - 1_700_000, found: null },
+  });
   // Another conversation ada started on her machine, after s8's.
   const s12 = waiting("s12", {
     state: "asleep",
@@ -495,6 +508,11 @@ function sessions(
           since: Date.UTC(2026, 11, 22, 18, 0, 0),
         },
       },
+    },
+    // plover's one start.
+    [`a${String(AGENT + 43)}`]: {
+      byId: { s14 },
+      budget: SESSION_FIXTURES.budgetView.answer,
     },
     // old-bot's, last in ada's codespace too, and its access was revoked since: that save never comes.
     [`a${String(AGENT + 3)}`]: {

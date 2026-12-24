@@ -414,6 +414,7 @@ const listedAt = (
       (
         AuditSql.selectPage(state.storage.sql, {
           before: undefined,
+          by: undefined,
           what: undefined,
           why: undefined,
           limit: AuditSql.MAX_PAGE,

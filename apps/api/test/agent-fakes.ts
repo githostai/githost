@@ -49,6 +49,7 @@ const ASKED: Question.View = {
   folder: "/srv/harbor",
   helper: null,
   askedAt: Date.UTC(2026, 11, 14),
+  firstAskedAt: null,
   answer: null,
   answeredBy: null,
   through: null,

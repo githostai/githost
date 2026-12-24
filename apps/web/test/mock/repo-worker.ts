@@ -116,6 +116,12 @@ export async function seedDirectory(mf: Miniflare): Promise<void> {
         "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at, retired_at) VALUES (1099511627816, 101, 'old-scribe', 'old-scribe', 0, 1793664000000, ?)",
       )
       .bind(Date.now() - 30 * 3_600_000),
+    // Two of acceptance's that had one name, both retired: the second five days ago, the first forty.
+    db
+      .prepare(
+        "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at, retired_at) VALUES (1099511627850, 1, 'twice', 'twice', 0, 1, ?), (1099511627851, 1, 'twice', 'twice', 0, 2, ?)",
+      )
+      .bind(Date.now() - 40 * 86_400_000, Date.now() - 5 * 86_400_000),
     // acceptance's tidy, whose person is no longer a member (auth's mock tree says so).
     db.prepare(
       "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at) VALUES (1099511627836, 1, 'tidy', 'tidy', 0, 1793664000000)",
@@ -123,6 +129,10 @@ export async function seedDirectory(mf: Miniflare): Promise<void> {
     // Made, and never at work: tern (auth's mock lists it no session).
     db.prepare(
       "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at) VALUES (1099511627818, 101, 'tern', 'tern', 0, 1793664000000)",
+    ),
+    // Started once, in a codespace deleted before it began there: plover (auth's mock has that session, githost#983).
+    db.prepare(
+      "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at) VALUES (1099511627819, 101, 'plover', 'plover', 0, 1793664000000)",
     ),
     // builder-1 reaches 2 repositories as its home counted them (repo's agent_reach); old-bot
     // isn't counted yet.
