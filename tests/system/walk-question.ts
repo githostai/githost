@@ -221,7 +221,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
           harbor: {
             type: "stdio",
             command: "node",
-            args: ["/home/node/harbor.ts"],
+            args: ["/home/node/harbor.ts"], // paths-ok: the container's own user
           },
         },
       }),
