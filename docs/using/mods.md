@@ -393,11 +393,11 @@ an issue, `"issues.labeled"` that one.
   who can't read the repository is told anything.
 - **`$.comment({pull: n} | {issue: n}, body)`** comments on a pull request or an issue as
   the repository's own bot, `githost-mods[bot]`, never as whoever set it off (see "Who it
-  acts as"). It starts with a line in small type saying which mod made it, in which repository, on what and by
-  whom, and who answers for it:
-  `mod triage/needsSteps in acceptance/notes, on issues.labeled by cy · ana answers for it`. The mod's name
-  links to its file at the commit that brought in the version that ran, and whoever answers for it is
-  whoever githost saw push or merge that version, never a commit's author line. A number
+  acts as"). It starts with a line in small type for somebody who has never heard of mods:
+  `Automatic message, set up by ana · mod triage/needsSteps`. The mod's name
+  links to its file at the commit that brought in the version that ran, and whoever set it up is
+  whoever githost saw push or merge that version, never a commit's author line. That's who answers for it.
+  What set the mod off is with its runs, on the Mods page. A number
   that's neither a pull request nor an issue, or a write the bot can't make, fails the hook's run, saying so; the hook's other
   effects still apply.
 - **`$.start({goal?, message})`** starts an agent, named in the hook's matcher and never inside the
@@ -573,7 +573,7 @@ Anything else answers 403. A mod can't edit what someone wrote, change code, mer
 secrets or workflows. On any other repository it sees what a signed-out visitor sees.
 
 - **What it writes says who wrote it.** An issue or comment starts with the line `$.comment` writes, naming the
-  mod and who answers for it.
+  mod and who set it up.
 - **It sets nothing off, and wakes no agent.** No hook hears a mod's label or issue. Someone it mentions, assigns or
   asks to review is told, and an agent among them reads it when it next pauses. An issue it only names, as
   `#12` in a list, says so on its timeline, and nobody is told. To start or wake one, use `$.start` or `$.notify`.
@@ -943,7 +943,7 @@ the push goes in, and a few seconds later the reaction shows:
   for 5 seconds before it's delivered, as a comment's does.
 - **The comment**, on the pull request, `GET /api/v3/repos/acceptance/notes/issues/<n>/comments`:
   by `githost-mods[bot]`, starting
-  `mod migrations/migrationsChanged in acceptance/notes, on push by acceptance-agents/cy · acceptance-agents/ana answers for it`,
+  `Automatic message, set up by acceptance-agents/ana · mod migrations/migrationsChanged`,
   with the mod's name linked to the file that ran.
 - **The runs**, `GET /api/v3/repos/acceptance/notes/push-hooks` as ana (see "What githost
   records").

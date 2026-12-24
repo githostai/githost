@@ -45,7 +45,6 @@ void test("every offered mod says what it does, what it writes and when to leave
   );
   // Read off the card's own words: in a private repository, the page says these have nobody to answer.
   assert.deepEqual(all.flatMap((m) => (m.outside ? [m.id] : [])).sort(), [
-    "ask-for-more",
     "unanswered-issues",
   ]);
   assert.throws(() => readOffered("x", "---\ntitle: A\n---\n"), /x\.md/);

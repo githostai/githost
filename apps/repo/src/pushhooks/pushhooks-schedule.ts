@@ -219,7 +219,7 @@ function afterSchedule(
     by: null,
     url: `/repos/${String(context.entity.repoId)}`,
     credit: `on ${when}`,
-    mod: modOf(when, body, null, u.landed),
+    mod: modOf(body, u.landed),
     // Nobody acted: whoever landed it wants to hear what it says too.
     quiet: null,
     build: null,
