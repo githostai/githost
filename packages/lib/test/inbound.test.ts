@@ -105,8 +105,9 @@ it("a download says what it lacks, and one that says it wrongly is still a downl
     Inbound.leftDownloadOf({ ...download, missing: lacks })?.missing;
   assert.deepEqual(read(missing), missing);
   assert.deepEqual(Inbound.leftDownloadOf(download), download);
-  for (const none of [null, "2", { files: -1 }, { files: 0, folders: false }])
-    assert.equal(read(none), undefined);
+  // Never as whole: what it lacks just isn't known.
+  for (const odd of [null, "2", {}, { files: -1, names: ["a"] }])
+    assert.deepEqual(read(odd), { files: 0, names: [], folders: false });
   // The count stands whatever the names are.
   assert.deepEqual(read({ files: 9, names: [1, "", ..."abcdefg"] }), {
     files: 9,

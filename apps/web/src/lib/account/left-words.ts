@@ -48,6 +48,8 @@ function leftWhy(l: LeftRow): string | null {
 function leftMissing(l: LeftRow): string | null {
   if (l.missing === null) return null;
   const { files, names, folders } = l.missing;
+  if (files === 0 && !folders)
+    return "This download may not be complete. A note in it, Not here.txt, names what it lacks.";
   const more = files - names.length;
   const which =
     names.length === 0

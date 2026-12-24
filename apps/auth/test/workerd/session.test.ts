@@ -6259,6 +6259,40 @@ describe("moves", () => {
       ],
     });
   });
+
+  it("keeps no name of what a download lacks: that's its own row's, and goes with it (githost#1023)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "ended", {
+        why: "stopped",
+        kept: [
+          {
+            repo: "site",
+            repository: "mona/site",
+            ref: null,
+            sha: null,
+            result: "failed",
+            notes: ["the push was refused"],
+            download: {
+              name: "left-1.zip",
+              bytes: 9,
+              files: 2,
+              missing: { files: 1, names: ["divorce.pdf"], folders: false },
+            },
+          },
+        ],
+      }),
+    );
+    const kept = await inAccount(AGENT, (c) =>
+      c.sql
+        .exec<{ kept: string }>("SELECT kept FROM Session WHERE id = ?", id)
+        .one(),
+    );
+    expect(kept.kept).toContain("the push was refused");
+    expect(kept.kept).not.toContain("divorce.pdf");
+  });
 });
 
 describe("a turn the model proxy refused for a spent budget (githost#126)", () => {

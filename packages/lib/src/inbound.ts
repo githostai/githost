@@ -246,7 +246,10 @@ interface InboundLeftDownload {
   readonly missing?: InboundLeftMissing | undefined;
 }
 
-/** What couldn't be read for a download, which has the rest (githost#1023). */
+/**
+ * What couldn't be read for a download, which has the rest (githost#1023). No files and no folders: it lacks something,
+ * and what couldn't be made out.
+ */
 interface InboundLeftMissing {
   readonly files: number;
   /** The first few of them. Fewer than `files` where there are more, or one has no name to give. */
@@ -262,11 +265,10 @@ const LEFT_NAMED_MAX = 400;
 /** What a download may be called: also what its object is, beside the agent's saved home. */
 const LEFT_NAME = /^left-[a-z0-9]{1,20}\.zip$/;
 
-/** `v` as what a download lacks, or undefined. */
-function leftMissingOf(v: unknown): InboundLeftMissing | undefined {
-  if (!isRecord(v)) return undefined;
-  const { files, names, folders } = v;
-  if (!isTime(files) || (files === 0 && folders !== true)) return undefined;
+/** `v` as what a download lacks. Whatever it is, something was said to be missing, so it's never read as nothing. */
+function leftMissingOf(v: unknown): InboundLeftMissing {
+  const { files, names, folders } = isRecord(v) ? v : {};
+  if (!isTime(files)) return { files: 0, names: [], folders: false };
   return {
     files,
     names: (Array.isArray(names) ? names : [])
@@ -283,7 +285,8 @@ function leftMissingOf(v: unknown): InboundLeftMissing | undefined {
 function leftDownloadOf(v: unknown): InboundLeftDownload | undefined {
   if (!isRecord(v)) return undefined;
   const { name, bytes, files } = v;
-  const missing = leftMissingOf(v["missing"]);
+  const missing =
+    v["missing"] === undefined ? undefined : leftMissingOf(v["missing"]);
   return typeof name === "string" &&
     LEFT_NAME.test(name) &&
     isTime(bytes) &&

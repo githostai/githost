@@ -42,12 +42,8 @@ function idsOf(text: string): readonly number[] {
   return ids;
 }
 
-function missingOf(text: string | null): Left.Missing | null {
-  if (text === null) return null;
-  const missing = Inbound.leftMissingOf(JSON.parse(text));
-  if (missing === undefined) throw new Error("left row: malformed missing");
-  return missing;
-}
+const missingOf = (text: string | null): Left.Missing | null =>
+  text === null ? null : Inbound.leftMissingOf(JSON.parse(text));
 
 function fromRow(row: LeftRow): Left.Val {
   const { name, bytes, files } = row;

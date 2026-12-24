@@ -71,6 +71,10 @@ void test("says which files a download lacks", () => {
     lacks(0, [], true),
     "This download isn't complete. Some folders couldn't be looked in, so what was in them isn't here.",
   );
+  assert.equal(
+    lacks(0, []),
+    "This download may not be complete. A note in it, Not here.txt, names what it lacks.",
+  );
 });
 
 void test("says who can have it, and names nothing its reader can't see", () => {
