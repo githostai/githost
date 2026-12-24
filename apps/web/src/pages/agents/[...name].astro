@@ -709,7 +709,7 @@ const newCodespace =
 // says what it needs before anybody writes to it (githost#870). Whoever may ask that reads its owner's computers too.
 const mayLack = tab === "overview" && startOwner !== null && head?.state.unbegun === true && head.startsByWriting && mayLackPlace(runners, codespaces);
 // Waiting for its computer: whether there's anywhere else it could go is read too, so Move it now is offered only then (2).
-const away = canAct && head?.state.lost !== undefined && live !== undefined;
+const away = canAct && (head?.state.lost !== undefined || head?.state.offline !== undefined) && live !== undefined;
 const startClaude = (mayLack || away || sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
 // One that has never started, whose box says where its first words start it (githost#969).
 const firstWords = tab === "overview" && head?.state.unbegun === true && head.startsByWriting;
@@ -928,7 +928,11 @@ const wrote = (() => {
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
 const stands: AgentState = ((noWay || notHere !== null) && head !== null ? { ...head.state, noWay: true } : head?.state) ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
 // Nowhere else to go: what's written to it is read when its computer is back, and nothing on the page says otherwise.
-const st: AgentState = canMove || stands.lost === undefined ? stands : { ...stands, lost: { ...stands.lost, movesAt: null } };
+const st: AgentState = canMove ? stands : {
+  ...stands,
+  ...(stands.lost === undefined ? {} : { lost: { ...stands.lost, movesAt: null } }),
+  ...(stands.offline === undefined ? {} : { offline: { ...stands.offline, elsewhere: false } }),
+};
 /** The computer it would leave behind if it's started somewhere else now. */
 const movesFrom = st.lost?.called ?? st.stoppedOn;
 // Claude refused an organization's key: whether the reader is the owner who saves a new one, asked only then.
