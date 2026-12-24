@@ -824,6 +824,7 @@ describe("an agent that stopped with its goal not done", () => {
     at: number,
     direction: "sent" | "received" = "received",
     asks?: true,
+    answers?: string,
   ): Promise<string> => {
     const id = crypto.randomUUID().replaceAll("-", "");
     const theirs = direction === "received";
@@ -852,6 +853,7 @@ describe("an agent that stopped with its goal not done", () => {
             via: null,
             steering: false,
             ...(asks === undefined ? {} : { asks }),
+            ...(answers === undefined ? {} : { answers }),
           },
         ],
         heard: [],
@@ -867,6 +869,52 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await which()).toEqual([null]);
     const id = await wrote(ADA, 20, "sent", true);
     expect(await which()).toEqual([id]);
+  });
+
+  it("says what an agent with no session asked in a message, until it's answered or taken up in one (githost#1017)", async () => {
+    // One with no session, as with only a token: its account has nobody it asks to say.
+    await say(
+      ORG,
+      WORKER,
+      goal({ state: "cleared" }),
+      run({ state: "none", session: null }),
+    );
+    const which = async () =>
+      (await told(ADA)).standings.flatMap((s) =>
+        s.agents.map((a) => [a.agentId, a.need, a.why, a.since, a.message]),
+      );
+    expect(await which()).toEqual([]);
+    const first = await wrote(ADA, 20, "sent", true);
+    expect(await which()).toEqual([[WORKER, "asks", "message", 20, first]]);
+    const open = () =>
+      within(ORG, ({ storage }) =>
+        ListingSql.selectOpenAsk(storage.sql, WORKER),
+      );
+    expect(await open()).toEqual({ id: first, otherId: ADA, at: 20 });
+    const second = await wrote(ADA, 30, "sent", true);
+    // A word that asks nothing leaves both.
+    await wrote(ADA, 31, "sent");
+    expect(await which()).toEqual([[WORKER, "asks", "message", 20, first]]);
+    await wrote(ADA, 32, "received", undefined, first);
+    expect(await which()).toEqual([[WORKER, "asks", "message", 30, second]]);
+    // In a session, its account says whom it asks; once that has ended, what nobody answered still stands.
+    await say(ORG, WORKER, run({ state: "running" }));
+    expect(await which()).toEqual([]);
+    expect(await open()).toBeUndefined();
+    await say(ORG, WORKER, run({ state: "none", session: null, last: "s1" }));
+    expect(await which()).toEqual([[WORKER, "asks", "message", 30, second]]);
+    await wrote(ADA, 40);
+    expect(await which()).toEqual([]);
+  });
+
+  it("leaves out a question an agent with no session asked another agent", async () => {
+    await say(ORG, WORKER, run({ state: "none", session: null }));
+    await wrote(LEAD, 20, "sent", true);
+    expect(
+      await within(ORG, ({ storage }) =>
+        ListingSql.selectAsk(storage.sql, WORKER),
+      ),
+    ).toEqual({ asks: null, at: null });
   });
 
   it("leaves one that's stuck to its lead for an hour, and to nobody once its person has written to it (githost#981)", async () => {

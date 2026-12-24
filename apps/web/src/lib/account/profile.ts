@@ -102,6 +102,7 @@ import {
   restAsLeft,
   restIds,
   restMessages,
+  restOfQuestion,
   restPlaces,
   restReviewed,
   restRepos,
@@ -1231,6 +1232,13 @@ async function profileOf(
   // A null sentence is one whose issue the viewer isn't told and which said only that issue: GoalLine
   // reads an empty sentence with no issue as an issue they can't read.
   const goalView = partOrNull(page.goal);
+  const restNow =
+    goalView === null
+      ? null
+      : (goalView.rest ??
+        (streamRead?.asks === undefined
+          ? null
+          : restOfQuestion(streamRead.asks)));
   const shown = goalView?.goal ?? null;
   // The call that says where its goal stands: a not yet on the goal as it is, said on while the agent
   // says again that it's done, since whoever answers looks for what they asked; or the done that ended
@@ -1330,7 +1338,7 @@ async function profileOf(
     ),
     ...chain,
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
-    ...restIds(goalView?.rest ?? null),
+    ...restIds(restNow),
     ...(creatorLeft === null ? [] : [creatorLeft.orgId]),
     ...sessions.flatMap(sessionIds),
     ...ledger.flatMap((e) => [
@@ -1355,7 +1363,7 @@ async function profileOf(
   // The message it asked the reader in, where it waits on one: their Inbox knows whether they've answered that.
   // With the message each of its questions to the reader was asked in, where they can be answered apart (githost#955).
   const rest = withMessages(
-    goalView?.rest ?? null,
+    restNow,
     (streamRead?.events ?? []).flatMap((e) =>
       e.kind === "message" && e.question !== null && e.toId === s.viewerId
         ? [{ id: e.question, at: e.at }]
@@ -1380,7 +1388,7 @@ async function profileOf(
     peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
-      ...restRepos(goalView?.rest ?? null),
+      ...restRepos(restNow),
       ...(repos?.repos ?? []).map((r) => r.repoId),
       ...(left?.pulls ?? []).map((p) => p.repoId),
       ...(left?.runs ?? []).map((r) => r.repoId),
@@ -1501,7 +1509,7 @@ async function profileOf(
   const readable = await readableOf(s, [
     // First, so a long list never cuts it: the role's line is shown only where this one is read.
     ...shownSessions.slice(0, 1).flatMap((x) => x.role?.program ?? []),
-    ...restRepos(goalView?.rest ?? null).flatMap((id) => {
+    ...restRepos(restNow).flatMap((id) => {
       const name = repo(id);
       return name === undefined ? [] : [name];
     }),
