@@ -5363,6 +5363,51 @@ jobs:
   );
 
   await check(
+    "Activity at a time: a day and an hour lead to the moments they mean, an hour with nothing says so, and one that hasn't come shows the newest (githost/githost#998)",
+    async () => {
+      const at = (from: number, to: number): string =>
+        `/activity?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`;
+      const now = Date.now();
+      const HOUR = 3_600_000;
+      const words = (html: string): string =>
+        html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+      const live = await b.get("/activity");
+      expect(
+        live.html.includes(">Last night</option>") &&
+          live.html.includes(">2 AM</option>"),
+        "no days and hours to choose from",
+      );
+      const asked = await b.get("/activity?day=last-night&hour=2");
+      const to = (asked.location ?? "").replace(BASE, "");
+      expect(
+        asked.status === 303 &&
+          /^\/activity\?from=[\dT:-]+Z&to=[\dT:-]+Z$/.test(to),
+        `last night at two: ${asked.status} ${to}`,
+      );
+      for (const [path, says] of [
+        [at(now - HOUR, now + 1000), /\d+ events?(, latest first| of it)/],
+        [
+          at(now - 40 * 24 * HOUR, now - 39 * 24 * HOUR),
+          /Nothing you can see happened then, or before it/,
+        ],
+        [
+          at(now + HOUR, now + 2 * HOUR),
+          /hasn(&#39;|')t come yet, so this is the newest/,
+        ],
+      ] as const) {
+        const r = await b.get(path);
+        expect(r.status === 200, `${path}: status ${r.status}`);
+        expect(
+          says.test(words(r.html)),
+          `${path} doesn't say ${says.source}: ${words(/<form[^>]*act-go[\s\S]{0,60000}/.exec(r.html)?.[0] ?? "").slice(-1500)}`,
+        );
+        const v = await audit(path, r.html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+    },
+  );
+
+  await check(
     'a profile with no activity shows a blank slate, never "latest 0 events"',
     async () => {
       await api("POST", "/acceptance/agents", { body: { name: "idle" } });
@@ -8286,6 +8331,14 @@ export function register(on) {
       expect(
         page.html.includes("If another branch has the file"),
         "the page doesn't say so",
+      );
+      // And it offers the workflow's own page, which turns it off without deleting it.
+      const off = `/${full_name}/actions?workflow=once.yml`;
+      expect(
+        new RegExp(
+          `<a href="${off.replace(/[?.]/g, "\\$&")}"[^>]*>turn it off</a>`,
+        ).test(page.html),
+        "the page doesn't offer to turn it off",
       );
       await api("POST", `${R}/git/refs`, {
         ...auth,
