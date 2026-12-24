@@ -3,11 +3,13 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/question/0001-tables.sql";
+import migration0002 from "../../migrations/question/0002-first-asked.sql";
 import * as Question from "./question.ts";
 
 /** The question aspect's migrations, spread into the Domain's list. Append only. */
 const questionMigrations: readonly Migration[] = [
   { aspect: "question", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "question", version: 2, name: "first-asked", sql: migration0002 },
 ];
 
 type QuestionRow = {
@@ -18,7 +20,7 @@ type QuestionRow = {
 
 const COLUMNS =
   "id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt, answer, words, " +
-  "answeredBy, through, answeredAt, takenAt, missedAt, ended, endedAt";
+  "answeredBy, through, answeredAt, takenAt, missedAt, ended, endedAt, firstAskedAt";
 
 const valOf = (row: QuestionRow): Question.Val => ({
   ...row,
@@ -93,12 +95,13 @@ type Asked = Pick<
   | "folder"
   | "helper"
   | "askedAt"
+  | "firstAskedAt"
 >;
 
 function insert(sql: SqlStorage, q: Asked): void {
   sql.exec(
-    "INSERT INTO Question (id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO Question (id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt, firstAskedAt) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     q.id,
     q.session,
     q.live,
@@ -111,6 +114,7 @@ function insert(sql: SqlStorage, q: Asked): void {
     q.folder,
     q.helper,
     q.askedAt,
+    q.firstAskedAt,
   );
 }
 

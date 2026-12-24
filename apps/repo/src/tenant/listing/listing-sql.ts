@@ -306,8 +306,7 @@ const COLUMNS =
   "machine_size AS machineSize, machine_state AS machineState, machine_since AS machineSince, " +
   "machine_idle_minutes AS machineIdleMinutes, machine_repo_id AS machineRepoId, " +
   "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince, " +
-  "run_offline AS runOffline, run_offline_since AS runOfflineSince, run_trying AS runTrying, " +
-  "acted_at AS actedAt";
+  "run_offline AS runOffline, run_offline_since AS runOfflineSince, run_trying AS runTrying, acted_at AS actedAt";
 
 type Row = {
   readonly accountId: number;

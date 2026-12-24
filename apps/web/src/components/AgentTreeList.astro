@@ -71,7 +71,7 @@ function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean |
     case "stopped": return a.condition.chosen ? { mark: "chosen", word, alarm: false } : { mark: "stopped", word, alarm: true };
     case "unavailable": return { mark: "chosen", word, alarm: false };
     case "revoked": case "retired": return { mark: "revoked", word, alarm: false };
-    case "asking": case "says-done": case "waiting": case "goes-on": case "resting": case "ended": case "not-started": return { mark: "idle", word, alarm: false };
+    case "asking": case "says-done": case "waiting": case "goes-on": case "resting": case "ended": case "didnt-start": case "not-started": return { mark: "idle", word, alarm: false };
   }
 }
 /** Why it went wrong, where the state word doesn't already say it: the row says it once. */

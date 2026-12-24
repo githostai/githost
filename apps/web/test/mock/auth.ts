@@ -52,6 +52,8 @@ const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
 /** ada/tern, which nobody has started (its directory row is there too). */
 const TERN = 2 ** 40 + 42;
+/** ada/plover, whose one start ended with its codespace before it began (its directory row is there too). */
+const PLOVER = 2 ** 40 + 43;
 
 /** A question of its own is answered or closed (githost/githost#948). */
 const CAN_REPLY = ["reply", "no"] as const;
@@ -183,6 +185,7 @@ function askedList(which: string): Question.List {
     folder: "/srv/atlas",
     helper: null,
     askedAt: now - 240_000,
+    firstAskedAt: null,
     answer: null,
     answeredBy: null,
     through: null,
@@ -436,6 +439,8 @@ function ownCodespaces(
           used: 0.1,
           signedIn: false,
           everSignedIn: false,
+          // plover's start waits there for her to sign in to Claude.
+          agents: 1,
           setup: { state: "cloning" },
           unsaved: {
             since: now - HOUR / 10,
@@ -2179,6 +2184,9 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
     },
   ),
   [`a${String(TERN)}`]: view(TERN, "ada/tern", "Bot", "tern", { ownerId: 101 }),
+  [`a${String(PLOVER)}`]: view(PLOVER, "ada/plover", "Bot", "plover", {
+    ownerId: 101,
+  }),
   [`a${String(TIDY)}`]: view(TIDY, "acceptance/tidy", "Bot", "tidy", {
     ownerId: 1,
   }),

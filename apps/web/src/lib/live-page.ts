@@ -285,8 +285,17 @@ const rowsOf = (part: Element): readonly Element[] => [
   ...part.querySelectorAll("[data-live-row]"),
 ];
 const waits = (row: Element): boolean => row.hasAttribute("data-live-waits");
+/** Those that wait in `part`: its rows, and those it only counts or names under them (`data-live-also`, their keys as JSON). */
 const waitingIn = (part: Element): ReadonlySet<string | null> =>
-  new Set(rowsOf(part).filter(waits).map(key));
+  new Set([
+    ...rowsOf(part).filter(waits).map(key),
+    ...[...part.querySelectorAll("[data-live-also]")].flatMap((e): string[] => {
+      const keys: unknown = JSON.parse(e.getAttribute("data-live-also") ?? "");
+      return Array.isArray(keys)
+        ? keys.filter((k) => typeof k === "string")
+        : [];
+    }),
+  ]);
 
 /** Which rows waited for the reader when each list was last in order: its rows' own words are kept true since. */
 const waitedThen = new WeakMap<Element, ReadonlySet<string | null>>();
@@ -341,14 +350,20 @@ function heldBack(part: Element, next: Element): HeldBack {
   };
 }
 
+/** Whether `next` has every row of `part` where it is, and more only after the last: none that somebody could be about to press moves. */
+function onlyAdds(part: Element, next: Element): boolean {
+  const then = placed(next);
+  return placed(part).every((k, at) => k === then[at]);
+}
+
 /**
  * A list of things to press, while its reader is on it: each row says what's so now, in the place it had. Where that
- * leaves the order as it should be, the rest of the part is written too.
+ * leaves the order as it should be, or rows only come after the last, the rest of the part is written too.
  */
 function keepStill(part: Element, next: Element): HeldBack {
   if (!waitedThen.has(part)) waitedThen.set(part, waitingIn(part));
   const held = heldBack(part, next);
-  if (held.changed === 0) {
+  if (held.changed === 0 || onlyAdds(part, next)) {
     if (!filling(part)) become(part, next);
     waitedThen.set(part, waitingIn(next));
     return NOTHING_HELD;

@@ -6,7 +6,7 @@
 //   named at the end.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startSystem } from "../tests/api/system.ts";
@@ -20,6 +20,7 @@ if (walks.length === 0) {
 const LOGIN = "live-stand-in";
 const out =
   process.env["LOOK_OUT"] ?? mkdtempSync(join(tmpdir(), "live-here-"));
+mkdirSync(out, { recursive: true });
 const system = await startSystem({
   tmp: out,
   port: await servePort(),

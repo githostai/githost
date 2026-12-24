@@ -18,6 +18,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
+import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
 import {
@@ -4918,14 +4919,18 @@ function goneComputer(session: Session.Val): string | undefined {
 }
 
 /**
- * How long an agent waits for its computer, from when githost found it offline, before anything that wakes it
+ * How long an agent waits for its computer, from when it went offline, before anything that wakes it
  * starts it somewhere else: most of these gaps are a closed lid or a dropped network, and a move begins a new
  * conversation (githost#237, product-head). A person's start that names another place doesn't wait.
  */
 const LOST_WAIT_MS = 15 * 60_000;
 
-/** When `lost`, asleep on a computer that's offline, may be moved. */
-const movesAt = (lost: Session.Val): number => lost.since + LOST_WAIT_MS;
+/**
+ * When `lost`, asleep on a computer that's offline, may be moved: counted from when the computer left, which is what its
+ * page says, and not from when githost gave the session up some minutes later (githost#926).
+ */
+const movesAt = (lost: Session.Val): number =>
+  (lost.offlineAt ?? lost.since) + LOST_WAIT_MS;
 
 /** Something woke `lost` before it may move: asked again then, once, whatever else wakes it meanwhile. */
 function moveLater(context: Account.Context, lost: Session.Val): void {
@@ -8592,6 +8597,19 @@ async function runnerRemoved(
 /** Bytes as people read a disk: GB, one decimal place. */
 const gb = (bytes: number): string => (bytes / 1e9).toFixed(1) + " GB";
 
+/** What takes the most of a disk, as a sentence; nothing where that wasn't counted. */
+function largestWords(folders: readonly DiskFolder[] | undefined): string {
+  if (folders === undefined) return "";
+  const named = folders.map((f) => f.path + " (" + gb(f.bytes) + ")");
+  return (
+    (named.length === 1
+      ? "Its largest folder is "
+      : "Its largest folders are ") +
+    new Intl.ListFormat("en").format(named) +
+    ". "
+  );
+}
+
 /**
  * POST /session/disk: what the agent's container's disk came to (repo's disk-ops.ts). The agent hears
  * that it's filling, so it can free space while it still can (1). Whoever made it, who can start it again
@@ -8631,6 +8649,7 @@ async function runnerDisk(
     " (" +
     String(Math.floor((body.free / body.total) * 100)) +
     "%). ";
+  const largest = largestWords(diskLargestOf(body.largest));
   const makerHears = body.says !== "low" || asleep;
   if (body.says !== "still-low")
     await TellingOps.tellAbout(
@@ -8639,6 +8658,7 @@ async function runnerDisk(
       agent.accountId,
       "Your" +
         is +
+        largest +
         "Free space now: remove clones, build output and caches you no longer need. Once it's full, " +
         "nothing can run, rm included, and your work since the last save can't be kept. " +
         (makerHears
@@ -8662,6 +8682,7 @@ async function runnerDisk(
         : asleep
           ? "It's asleep, so it isn't freeing any. "
           : "It has been told to free space. ") +
+      largest +
       "To give it more, stop it and start it again with a larger size. It keeps its files and its " +
       "conversation, but anything it's running is cut off.",
     "disk",
