@@ -141,7 +141,12 @@ a person, or from an agent outside the group.
 When your own agent asks you to look at its pull request and no rule asks for an approval, merging it is your answer. The
 top of the page says so: look at what changed, then merge it, or say what to change. **Request changes** is beside the
 merge button, and approving it or asking somebody else is under **Review it**, below.
-The end of **Files changed** offers the same two answers.
+The end of **Files changed** offers the same two answers. When the pull request changes one web page, the top of **Files
+changed** has **See the page with its changes**, which opens it running, and says how many other files changed; with several web pages, each has its own link above its lines.
+
+When the agent has said its [goal](agents.md) is done, you set that goal, and this pull request is the one thing it gave
+to show it, merging is also your **Done**. The line under the button says so ("and tells boat-names it's done"), and once
+it's merged the panel says that the goal is done, with **Not yet…** for something you find later.
 
 Choose **Merge into main** (or the base's name) once the merge panel says it's ready, with a merge
 commit, a squash or a rebase. The line over the button says which, and **Change…** has the others and the commit's message. On a protected branch, the default rule asks for one approval of the

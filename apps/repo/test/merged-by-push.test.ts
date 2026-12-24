@@ -3,6 +3,7 @@
 // base's history): merge/compute's check counts no commit to carry, and the pull is recorded merged
 // by that push's pusher, at its time, at the tip the engine read.
 import { actOf } from "./fixtures/acts.ts";
+import { AGENT_IDS } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeOps from "../src/merge/merge-ops.ts";
@@ -18,6 +19,7 @@ import {
   PERSON,
   T0,
   acting,
+  toldOf,
   withCollab,
 } from "./fixtures/collab-world.ts";
 
@@ -39,14 +41,19 @@ const clean = {
 };
 
 /** Main at `base` and `topic` at H1, with an open pull from topic onto main by AGENT, `opened` then. */
-function world(access: Repo.ContextAccess, base = A, opened = T0): number {
+function world(
+  access: Repo.ContextAccess,
+  base = A,
+  opened = T0,
+  author: Repo.AccountId = AGENT,
+): number {
   const { sql } = access.context;
   if (RefsSql.select(sql, "refs/heads/main") === undefined)
     sql.exec("INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?)", A);
   sql.exec("INSERT INTO refs (name, oid) VALUES ('refs/heads/topic', ?)", H1);
   return PullsOps.openPull(
     access,
-    acting(AGENT, "write", OWNER),
+    acting(author, "write", OWNER),
     {
       create: {
         title: "Topic",
@@ -184,6 +191,24 @@ describe("a pull merged by a push to its base", () => {
           PullsSql.selectRow(access.context.sql, n)?.mergeMethod,
           reason,
         ).toBe(how);
+      });
+  });
+
+  it("tells the agent that opened it merged only when somebody pushed it there, and landed when another pull's merge brought it (githost#1038)", async () => {
+    const BOT = AGENT_IDS + 7;
+    for (const [reason, what] of [
+      ["push", "merged"],
+      ["bypass", "merged"],
+      ["merge", "landed"],
+      ["queue", "landed"],
+    ] as const)
+      await withCollab(async (access) => {
+        const n = world(access, A, T0, BOT);
+        pushRef(access, "refs/heads/main", A, H1, T0 + 5, PERSON, reason);
+        MergeOps.recordCheck(access, n, check(H1, H1), none);
+        expect(toldOf(access), reason).toMatchObject([
+          { what, agentId: BOT, by: PERSON, number: n, at: T0 + 5 },
+        ]);
       });
   });
 

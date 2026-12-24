@@ -423,9 +423,10 @@ try {
     printed !== undefined && /auto mode/i.test(printed),
     printed,
   );
-  // What it would have written, for the checks below that it comes back to the same folder.
+  // What it would have written, for the checks below that it comes back to the same folder: its repository's clone,
+  // where it begins (githost#1034), and not the agent's own folder above.
   inside(
-    `cd "$(find / -xdev -type d -path '*/agents/*/${AGENT}' 2>/dev/null | head -1)" && echo hello from the walk > hello.txt`,
+    `cd "$(find / -xdev -type d -path '*/agents/*/${AGENT}/${REPO}' 2>/dev/null | head -1)" && echo hello from the walk > hello.txt`,
     "agent",
   );
   check(
@@ -800,7 +801,7 @@ try {
 
   // Retired while its codespace sleeps, with a file it never pushed. That wakes nothing: the next start saves it.
   await rested(letGo);
-  // Started with only a message, it has a clone of the one repository it works in (#938), beside its hello.txt.
+  // Started with only a message, it has a clone of the one repository it works in (#938), with its hello.txt.
   const work = inside(
     `cd "$(find / -xdev -type d -path '*/agents/*/${AGENT}/${REPO}' 2>/dev/null | head -1)" && git rev-parse --show-toplevel`,
     "agent",
