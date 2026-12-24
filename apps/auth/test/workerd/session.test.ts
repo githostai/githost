@@ -2424,6 +2424,28 @@ describe("starting", () => {
       stopped: { cause: "machine-lost" },
       offline: { account: ACCOUNTS.person, computer: "laptop", since: 1_000 },
     });
+    // Written to since, its wake is held in that computer's queue: that asks nobody for anything (githost#926).
+    const held = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "PUT",
+      "/session/machine-ask",
+      {
+        ask: {
+          account: ACCOUNTS.person,
+          on: "computer",
+          reason: "offline",
+          runner: { name: "laptop", displayName: "laptop" },
+          at: Date.now(),
+        },
+      },
+    );
+    expect(held.status).toBe(204);
+    expect(await last()).toMatchObject({
+      offline: { computer: "laptop" },
+      asks: null,
+      asksOn: null,
+    });
     const back = async (runner: string, leftAt: number): Promise<void> => {
       const { status } = await call(
         AGENT,
@@ -9816,10 +9838,16 @@ describe("the wake check", () => {
         { session: id, type: "session/coming-up", wake: null },
       ]),
     );
-    expect(due.map((d) => d.scheduled)).toEqual([
-      since + Session.COMING_UP_MS,
-      since + Session.COMING_UP_MS,
-    ]);
+    const dueFor = (wake: number | null): number | undefined =>
+      due.find((d) => {
+        const m: unknown = JSON.parse(d.payload);
+        return Reflect.get(Object(m), "wake") === wake;
+      })?.scheduled;
+    // For the message, once its computer would be known to be gone (githost#926).
+    expect(dueFor(at)).toBeGreaterThanOrEqual(
+      since + Session.COMPUTER_SILENT_MS,
+    );
+    expect(dueFor(null)).toBe(since + Session.COMING_UP_MS);
     // Looked at too soon, as after it slept and came up again: it waits its time.
     await look(null);
     expect(await state()).toBe("running");

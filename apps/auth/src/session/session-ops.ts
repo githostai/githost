@@ -1104,6 +1104,15 @@ function heldAskOf(
     : null;
 }
 
+/**
+ * Whether a wake held on a computer asks nobody: the computer went offline under the agent, so it goes on once that's
+ * back, or starts somewhere else, and nobody has to turn the computer on or start the agent again (githost#237).
+ */
+const goesOnItself = (
+  ask: Session.MachineAsk,
+  live: Session.Val | undefined,
+): boolean => ask.reason === "offline" && lostAsleep(live) !== undefined;
+
 /** `kept`, where it stands for `live`'s ask (heldAskOf). */
 function standing(
   kept: Session.MachineAsk | null,
@@ -1137,7 +1146,8 @@ function recordRun(
   const now = Date.now();
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
-  const held = standing(ask, live);
+  const holds = standing(ask, live);
+  const held = holds !== null && goesOnItself(holds, live) ? null : holds;
   // A question open in its session comes before what its last turn's end said: that turn is over.
   const asks =
     held === null
@@ -7953,9 +7963,7 @@ function heldOf(
   if (agent.type !== "Bot") return null;
   const ask = heldAskOf(context, open);
   if (ask === null) return null;
-  // Its computer went offline under it: `lost` says so, and that it starts somewhere else by itself. A wake held there
-  // asks nobody to turn that computer on, or to start the agent again (githost#237).
-  if (ask.reason === "offline" && lostAsleep(open) !== undefined) return null;
+  if (goesOnItself(ask, open)) return null;
   const theirs = viewer === ask.account;
   // Its owner's, and its owner isn't the person it answers to: an organization's.
   const shared = ask.on === "computer" && isShared(context, agent, ask.account);
