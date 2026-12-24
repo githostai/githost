@@ -75,6 +75,11 @@ type Line = { icon: IconName; words: string; tone: "quiet" | "attention" | "dang
 /** Why, as a person reads it (@githost/auth/ending, the one table), for a line that doesn't say it already. */
 const whyOf = (e: Session): string | undefined =>
   e.cause === null ? undefined : Ending.causeWords(e.cause, placeOf(e));
+/** The rest of why it couldn't start, where the line says already that it couldn't. */
+const startWhy = (why: string | undefined): string | undefined => {
+  const rest = why?.replace(/^couldn't start(?:: )?/i, "") ?? "";
+  return rest === "" ? undefined : `${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+};
 /**
  * A change of one of its sessions as a sentence about the agent, with its mark. A stop someone chose
  * is a plain fact, as quiet as a start; attention for what nobody chose (its budget, a start or wake
@@ -134,7 +139,7 @@ const line = (e: Session): Line => {
       return { icon: "history", words: movedOff.get(e.session) != null ? `Its earlier session on ${movedOff.get(e.session)} ended` : "Went on somewhere else", tone: "quiet" };
     default:
       return e.first
-        ? { icon: "alert", words: "Its session couldn't start", tone: "attention", why: whyOf(e) }
+        ? { icon: "alert", words: "Its session couldn't start", tone: "attention", why: startWhy(whyOf(e)) }
         : { icon: "stop", words: "Its session ended", tone: "attention", why: whyOf(e) };
   }
 };

@@ -2,7 +2,11 @@
 // words its card and page say, then the whole file in one `ts` block. Read as text, and not as a collection:
 // Astro gives a Worker every collection's store at once, the docs' too. And what a trial of one says it would
 // have done, in words. Pure: the files are ./offered.ts's.
-import type { PastTrial, TriedHook } from "@githost/repo/pushhooks";
+import {
+  type PastTrial,
+  SAW_PART,
+  type TriedHook,
+} from "@githost/repo/pushhooks";
 import type { ModHook } from "./mods-words";
 
 export interface Offered {
@@ -26,6 +30,8 @@ export interface Offered {
   readonly starts: boolean;
   /** It answers a push before it lands, and may refuse it, so a trial counts pushes. */
   readonly refuses: boolean;
+  /** For one that refuses pushes: a file it refuses, made up, to try it on. Null: it judges no push. */
+  readonly tries: MadeUp | null;
   /** It's about what somebody who doesn't work here does, which nobody can in a private repository. */
   readonly outside: boolean;
   /** The whole file, with whoever adds it still to be written in. */
@@ -49,6 +55,7 @@ export function readOffered(id: string, raw: string): Offered {
     return at.startsWith('"') ? String(JSON.parse(at)) : at;
   };
   if (code === undefined) throw new Error(`content/mods/${id}.md: no ts block`);
+  const refuses = code.includes('on("pre-receive"');
   return {
     id,
     file: `${id}.ts`,
@@ -64,7 +71,12 @@ export function readOffered(id: string, raw: string): Offered {
     order: Number(field("order")),
     scheduled: code.includes('on("schedule"'),
     starts: code.includes(AN_AGENT),
-    refuses: code.includes('on("pre-receive"'),
+    refuses,
+    tries: !refuses
+      ? null
+      : code.includes("content: true")
+        ? { path: field("try_path"), text: field("try_text") }
+        : { path: field("try_path"), megabytes: field("try_megabytes") },
     outside: field("does").includes(
       "somebody who doesn't work in this repository",
     ),
@@ -210,6 +222,88 @@ export function wouldHave(
   };
 }
 
+/** A file somebody makes up to try a mod on, as its fields hold it: its text, or for a mod that reads none, how big it is. */
+export type MadeUp =
+  | { readonly path: string; readonly text: string }
+  | { readonly path: string; readonly megabytes: string };
+
+/** What came of trying one: what the mod says of it, or which field githost couldn't take, and why. */
+export type MadeUpTried =
+  | {
+      readonly kind: "refused" | "in" | "unasked" | "failed";
+      readonly words: readonly string[];
+    }
+  | {
+      readonly kind: "wrong";
+      readonly field: "path" | "text" | "megabytes";
+      readonly why: string;
+    };
+
+/** Up to this many bytes a trial takes a file's text, and past it only its size (apps/repo's TEXT_MAX). */
+const TEXT_MOST = 64 * 1024;
+
+/** `made` as a trial takes it, or what's wrong with it. */
+export function madeUpFile(
+  made: MadeUp,
+):
+  | { readonly path: string; readonly text: string }
+  | { readonly path: string; readonly size: number }
+  | (MadeUpTried & { readonly kind: "wrong" }) {
+  const path = made.path.trim();
+  if (path.split("/").some((s) => s === "" || s === "." || s === ".."))
+    return {
+      kind: "wrong",
+      field: "path",
+      why: "Name a file from the top of the repository, such as docs/notes.md.",
+    };
+  if ("text" in made) {
+    const size = new TextEncoder().encode(made.text).length;
+    return size > TEXT_MOST ? { path, size } : { path, text: made.text };
+  }
+  const typed = made.megabytes.trim().replace(",", ".");
+  const size = /^\d+(?:\.\d+)?$/.test(typed)
+    ? Math.round(Number(typed) * 1_000_000)
+    : 0;
+  if (size === 0 || !Number.isSafeInteger(size))
+    return {
+      kind: "wrong",
+      field: "megabytes",
+      why: "Say how big it is as a number of MB, such as 50 or 0.5.",
+    };
+  return size > TEXT_MOST ? { path, size } : { path, text: "x".repeat(size) };
+}
+
+/**
+ * What a mod's hooks that judge pushes say of a push that adds one made-up file. A refusal by one is the push's. Letting
+ * it in is all that's known of a pass, since a mod may skip a file in its own code: never that it looked.
+ */
+export function saysOfMadeUp(hooks: readonly TriedHook[]): MadeUpTried {
+  const judges = hooks.filter((h) => h.event === "pre-receive");
+  const refused = judges.filter((h) => h.outcome === "refuse");
+  if (refused.length > 0)
+    return { kind: "refused", words: refused.flatMap((h) => h.message ?? []) };
+  const ran = judges.filter((h) => h.ran);
+  const broke = ran.filter((h) => h.outcome !== "pass");
+  if (broke.length > 0) return { kind: "failed", words: broke.map(failedAs) };
+  if (ran.length > 0)
+    return {
+      kind: "in",
+      words: ran.flatMap((h) =>
+        h.message?.startsWith(SAW_PART) === true
+          ? [`It ${h.message.split("\n")[0] ?? ""}.`]
+          : [],
+      ),
+    };
+  return {
+    kind: "unasked",
+    words: judges.flatMap((h) =>
+      h.why === null
+        ? []
+        : [`${h.why.charAt(0).toUpperCase()}${h.why.slice(1)}.`],
+    ),
+  };
+}
+
 /** How far back a trial of the past looks. */
 export const PAST_DAYS = 30;
 /** Requests one trial of the past makes at most, one after another: a few events come back from each. */
@@ -225,8 +319,8 @@ export const refusedOf = (past: {
   past.of === 0
     ? "Nobody has pushed here"
     : past.of === 1
-      ? `It ${past.times === 0 ? "wouldn't" : "would"} have refused the one push here`
-      : `It would have refused ${past.times === 0 ? "none" : String(past.times)} of the ${String(past.of)} pushes here`;
+      ? `It ${past.times === 0 ? "wouldn't" : "would"} have refused the one push that went in here`
+      : `It would have refused ${past.times === 0 ? "none" : String(past.times)} of the ${String(past.of)} pushes that went in here`;
 
 /** What a press on one of the repository's own mods tries, and what it has to leave out. */
 export interface TryPlan {
