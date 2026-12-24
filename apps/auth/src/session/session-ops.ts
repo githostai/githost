@@ -1682,6 +1682,25 @@ interface SessionRenewed {
 }
 
 /**
+ * `ref` goes on after all: its renewal `renewal` didn't start. The agent's Inbox was told at that start that `ref` was
+ * left, and refuses it since, so it's told the other way round, and `ref` answers again for what it took in
+ * (githost#1018). In the transaction that puts `ref` back, after it: nothing is said where `ref` wasn't put back.
+ */
+function goesOnAfterAll(
+  context: Account.Context,
+  ref: Session.Ref,
+  renewal: string,
+  now: number,
+): void {
+  if (SessionSql.selectLive(context.sql, ref.accountId)?.id !== ref.id) return;
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/left", session: renewal, at: now, next: { to: ref.id } },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+  );
+}
+
+/**
  * Undo a start: the session ended, a renewed one as it was, and a stop it lifted back as it stood.
  * An agent stopped, revoked or retired meanwhile has its renewed session stopped instead. A start that was itself asked
  * to stop isn't undone: call it only for one still starting. Synchronous: one transaction.
@@ -1715,6 +1734,7 @@ function undo(
           { id: endedBy ?? undefined, login: stopped?.by },
           now,
         );
+      else goesOnAfterAll(context, renewed.ref, ref.id, now);
     }
     endSeals(context, now);
     if (StopOps.restore(context, ref.id)) AgentsOps.bumpVersion(context, now);
@@ -9212,8 +9232,9 @@ async function sessionMoved(
         StopOps.factOf(context) === null &&
         agent.revokedAt === null &&
         agent.retiredAt === null;
+      const renewal = SessionSql.selectLastRenewal(context.sql, ref);
       if (
-        SessionSql.isRenewalStopped(context.sql, ref) ||
+        (renewal !== undefined && renewal.stoppingAt !== null) ||
         (mayWork && beganUnderAnother(context, session))
       )
         // Its runner may have been told of the renewal's stop alone, as when its person stops everything on a computer.
@@ -9221,6 +9242,8 @@ async function sessionMoved(
       else if (mayWork) {
         SessionSql.revert(context.sql, ref, body.state, now);
         caught.notRenewed = true;
+        if (renewal !== undefined)
+          goesOnAfterAll(context, ref, renewal.id, now);
         // Asleep on its owner's limit: the wake at its reset may have come and gone meanwhile.
         if (body.state === "asleep" && session.waitsUntil !== null)
           QueueSql.enqueue(
@@ -11089,6 +11112,23 @@ async function tellAsleep(
   });
 }
 
+/**
+ * Whether `session` was put back since its Inbox was to hear that `next` went on from it (goesOnAfterAll): it's the
+ * one at work, or was renewed again since, and what it took in isn't the failed one's.
+ */
+function wasPutBack(
+  context: Account.Context,
+  session: string,
+  next: { readonly since: number } | { readonly to: string },
+): boolean {
+  const { accountId } = context.entity;
+  if (SessionSql.selectLive(context.sql, accountId)?.id === session)
+    return true;
+  if ("since" in next) return false;
+  const to = SessionSql.select(context.sql, { accountId, id: next.to });
+  return to?.renews === session && to.state === "ended" && to.nativeId === null;
+}
+
 /** session/left: tell the agent's Inbox another session went on from this one (githost#742). */
 async function tellLeft(
   context: Account.Context,
@@ -11103,6 +11143,7 @@ async function tellLeft(
   const agent = context.entity;
   if (agent.type !== "Bot") return;
   const attempt = message.attempt ?? 0;
+  if (attempt > 0 && wasPutBack(context, message.session, message.next)) return;
   let done: boolean;
   try {
     const token = await signService({

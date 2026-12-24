@@ -342,10 +342,14 @@ function selectOpen(
 }
 
 /**
- * Whether the renewal of `ref` was asked to stop, rather than ending by itself: the last of its line, where that one was
- * renewed too, since each before the last is in stopping for its own renewal. False where nothing renewed it.
+ * The renewal of `ref`: the last of its line, where that one was renewed too. When it was asked to stop, where it was
+ * rather than ending by itself: each before the last is in stopping for its own renewal. Undefined where nothing
+ * renewed it.
  */
-function isRenewalStopped(sql: SqlStorage, ref: Session.Ref): boolean {
+function selectLastRenewal(
+  sql: SqlStorage,
+  ref: Session.Ref,
+): { readonly id: string; readonly stoppingAt: number | null } | undefined {
   let last: { id: string; stoppingAt: number | null } | undefined;
   for (;;) {
     // `+startedAt`: as selectRenewedBy, found by SessionRenews.
@@ -357,8 +361,7 @@ function isRenewalStopped(sql: SqlStorage, ref: Session.Ref): boolean {
         last?.id ?? ref.id,
       )
       .toArray()[0];
-    if (next === undefined)
-      return last !== undefined && last.stoppingAt !== null;
+    if (next === undefined) return last;
     last = next;
   }
 }
@@ -2672,7 +2675,7 @@ export {
   selectLastEnded,
   selectNewest,
   selectStoppedAt,
-  isRenewalStopped,
+  selectLastRenewal,
   selectNewestOnRunner,
   selectLeft,
   selectLastRanOn,
