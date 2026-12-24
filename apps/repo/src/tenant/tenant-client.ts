@@ -433,20 +433,15 @@ async function tenantKeyNames(
 const accountKeyPath = (key: number | string): string =>
   "/account-keys/" + encodeURIComponent(String(key));
 
-const NOT_SAID: AccountKeys.Keeping = { repositories: [], more: null };
-
 /** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
 const accountKeys = {
   list: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-  ): Promise<AccountKeys.Answer> => {
-    const answer = await (
+  ): Promise<AccountKeys.Answer> =>
+    (
       await callTenant(access, ref, "GET", "/account-keys")
-    ).json<Older<AccountKeys.Answer, "keeping">>();
-    // As one that counts none and can't say there are none.
-    return { ...answer, keeping: answer.keeping ?? NOT_SAID };
-  },
+    ).json<AccountKeys.Answer>(),
   view: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
@@ -759,23 +754,14 @@ async function tenantAgentKeyUses(
   accountId: number,
   after: number | null = null,
 ): Promise<Reach.AgentKeyUses> {
-  const uses = await (
+  return (
     await callTenant(
       access,
       ref,
       "GET",
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
-  ).json<
-    Omit<Reach.AgentKeyUses, "repos"> & {
-      readonly repos: readonly Older<Reach.AgentKeyRepo, "hasRole">[];
-    }
-  >();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it: nobody said.
-  return {
-    ...uses,
-    repos: uses.repos.map((r) => ({ ...r, hasRole: r.hasRole ?? null })),
-  };
+  ).json<Reach.AgentKeyUses>();
 }
 
 /** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
@@ -2411,14 +2397,22 @@ async function tenantAgentsSaid(
   ref: Tenant.Ref,
   q: { readonly creatorId: number | null; readonly limit: number },
 ): Promise<Listing.Said> {
-  return (
+  const said = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/agents/said" + query({ creatorId: q.creatorId, limit: q.limit }),
     )
-  ).json<Listing.Said>();
+  ).json<
+    Omit<Listing.Said, "led"> & {
+      readonly led: Older<Listing.Led, "opened">;
+    }
+  >();
+  return {
+    ...said,
+    led: { ...said.led, opened: said.led.opened ?? [] },
+  };
 }
 
 /** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */

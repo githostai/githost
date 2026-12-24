@@ -19,12 +19,15 @@ export interface ModsHere extends Mods {
   readonly listing: Listing | null;
 }
 
-/** The mods in repository `repoId`, without their authors' words. */
+/** The mods in repository `repoId`, each by its author's title, and without what a run said. */
 export async function modsShort(
   s: Services,
   repoId: number,
 ): Promise<ModsHere> {
-  const { listing, lines } = await rulesHere(s, repoId, { perPage: 1 });
+  const { listing, lines } = await rulesHere(s, repoId, {
+    perPage: 1,
+    code: true,
+  });
   return { listing, ...modsOf(listing, lines, false) };
 }
 

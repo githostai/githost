@@ -2,7 +2,7 @@
 /**
  * The agents the reader leads directly and that don't wait for them, on Home (lib/home/led.ts): a line or two each, in
  * the agent's own words, with when it said them. One that has stopped says that and why, in place of its last words,
- * which aren't current. With `goals`, where no Project's order says what the work is for, each opens
+ * which aren't current. One that has never said anything says what it opened. With `goals`, where no Project's order says what the work is for, each opens
  * with the goal it was set, which leads to where the agent's page has it. Those that wait for the reader are above these, in Waiting.
  *
  * @example <LedAgents agents={atWork} goals={orders.length === 0} me={me} who={home.who} />
@@ -11,7 +11,7 @@ import { leadWords, type LedAgent } from "../../lib/home/led";
 import { heldAsk } from "../../lib/account/spoke-words";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
-import { accountPath, agentShown, issuePath, ownerObvious, sessionsPath } from "../../lib/format";
+import { accountPath, agentShown, issuePath, ownerObvious, pullPath, sessionsPath } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
@@ -62,6 +62,11 @@ const rows = agents.flatMap((a) => {
             <div class="hl-asked hl-start" data-live-key="unstarted">
               <p>githost hasn't started it yet.</p>
               <a class="btn btn-sm" data-live-key="start" href={sessionsPath(r.login, { start: "1" })}>Say what it should do<span class="sr-only">: {r.shown}</span></a>
+            </div>
+          ) : r.opened !== null && r.opened.repo !== null ? (
+            <div data-live-key="opened">
+              <p class="hl-said ink-links">Opened <a href={(r.opened.kind === "pull" ? pullPath : issuePath)(r.opened.repo, r.opened.number)}>#{r.opened.number}, {r.opened.title}</a></p>
+              <p class="meta-line facts-line"><span><Time at={r.opened.at} /></span><span>{r.opened.kind === "pull" ? "a pull request" : "an issue"} in {r.opened.repo}</span></p>
             </div>
           ) : <p class="hl-none">It hasn't said anything yet.</p>)
         ) : (

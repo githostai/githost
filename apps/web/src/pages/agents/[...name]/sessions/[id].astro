@@ -7,8 +7,9 @@
 // live session is the agent's note box (program#379): what's written there reaches this session.
 // Above it all is the agent's own header and tabs (AgentHeader), as on the rest of its pages: how it
 // stands now, its spend and its acts are there, and not said again for its current session.
-// Calls: sessionPage's 17 at most, then its goal's repository 1 and its title 1, plus the shell's
-// two: 21; and 6 more where it left wiki pages (readWikiLeft 4, whether the viewer asked it to merge them 2). Words to it are 3 calls, then a redirect; publishing
+// While it's the agent's current session the top keeps up with it (components/agents/KeepsUp.astro).
+// Calls: sessionPage's 18 at most, then its goal's repository 1 and its title 1, plus the shell's
+// two: 22; and 6 more where it left wiki pages (readWikiLeft 4, whether the viewer asked it to merge them 2). Words to it are 3 calls, then a redirect; publishing
 // or discarding those pages is 2.
 import BackLink from "../../../../components/BackLink.astro";
 import { wokenWhen } from "../../../../lib/account/woken-from";
@@ -26,6 +27,9 @@ import { CLOSED_THERE, asleepOff, offOf, offWas, offWords, restingSince } from "
 import { wentUnbegunWords, wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { pressWikiLeft, readWikiLeft } from "../../../../lib/account/wiki-left";
+import KeepsUp from "../../../../components/agents/KeepsUp.astro";
+import PullRows from "../../../../components/agents/PullRows.astro";
+import { pullsShown } from "../../../../lib/account/agent-pulls";
 import { askedToMergeAt, wikiIsAll, wikiKept } from "../../../../lib/account/wiki-left-words";
 import { repliesTo } from "../../../../lib/inbox/read";
 import KeptWork from "../../../../components/agents/KeptWork.astro";
@@ -39,7 +43,7 @@ import { didntStartWords, heldWords, isComputerWaits, neverTaken } from "@githos
 import { placeInCodespace } from "../../../../lib/machine-view";
 import { overflowWords } from "../../../../lib/where";
 import { namesNobody } from "../../../../lib/started";
-import { agentNamed, agentPath, agentsPath, blobPath, branchesPath, messagesPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
+import { agentNamed, agentPath, agentsPath, blobPath, branchesPath, messagesPath, orgAgentsPath, loginParam, ownCodespacePath, pullPath, pageWhere, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { wikiPath } from "../../../../lib/wiki";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
@@ -102,6 +106,7 @@ if (Astro.request.method === "POST") {
   if (written !== null && String(form.get("action")) !== "message") back.set("write", "comment");
   return Astro.redirect(written === null ? Astro.url.pathname : `${Astro.url.pathname}?${back}#write`, 303);
 }
+const readAt = Date.now();
 let read: SessionPage;
 try {
   read = await sessionPage(services, name, id, at);
@@ -188,7 +193,13 @@ const writeTo: WriteTo | null =
 // The top says what it did last where people read, and, asleep, that it's resting and what
 // wakes it: "Asleep" alone reads as stuck to someone watching only this page, when the agent has
 // answered them on the issue.
-const latest = acts.at(-1);
+// The pull requests it opened are listed under that, so its last act names one only where it's something else.
+const shown = pullsShown(read.pulls);
+const pulls = [...shown.open.filter((p) => p.forViewer), ...shown.open.filter((p) => !p.forViewer), ...shown.merged];
+/** How many show before "Show more": the conversation under them is what most people came for. */
+const PULLS_FIRST = 2;
+const lastAct = acts.at(-1);
+const latest = lastAct?.verb === "opened" && pulls.some((p) => pullPath(p.repo, p.number) === lastAct.href) ? undefined : lastAct;
 // Being woken, it isn't "resting" any more, whatever the stored state still says.
 const asleep = state === "asleep" && woken !== "waking";
 // Its title is what it was for: its goal, else the words it was started with (lib/session-words.ts).
@@ -236,8 +247,9 @@ const goes = confirmDelete ? await askedThere(services, read.agent.id, id, short
 const ranOnWords = ranWords(s);
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
-<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin} keepsUp={inHeader}>
+<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin} keepsUp>
   <AgentHeader slot="header" {...head} tokens={null} level={2} />
+  {inHeader && isLive && <KeepsUp slot="header" agent={name} at={readAt} asking={s.asking?.since ?? null} until={head.until} answers={undefined} />}
   {toBegin && <p class="sr-only" role="status" data-live-say={short}></p>}
   <div class="ss">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
@@ -246,6 +258,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <BackLink href={sessionsPath(name)} to="Sessions" />
       <h1 class="ss-title">{inWords !== null || was.said ? <q>{inWords ?? title}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
+      <div class="ss-live" data-live-part="session-now">
       <p class="facts-line ss-facts ink-links">
         {/* The agent's header says how it stands now; how this session ended is still this page's to say. */}
         {(!inHeader || !isLive) && (
@@ -295,7 +308,22 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       {neverStarted && neverTaken(detail) ? (
         <Flash variant="danger" live={false}>{didntStartWords(runner ?? "its computer", on !== undefined && on.owner === me?.name).line}</Flash>
       ) : neverStarted && detail !== null && <Flash variant="danger" title={`${runner ?? `Its ${s.place ?? "machine"}`} said:`} live={false}>{detail}</Flash>}
+      </div>
     </header>
+    <div class="ss-live" data-live-part="session-pulls">
+      {pulls.length > 0 && (
+        <section aria-labelledby="pulls-h">
+          <h2 id="pulls-h" class="ss-h">{pulls.length === 1 ? "Its pull request" : "Its pull requests"}</h2>
+          <PullRows pulls={pulls.slice(0, PULLS_FIRST)} labelledby="pulls-h" />
+          {pulls.length > PULLS_FIRST && (
+            <details class="ss-where">
+              <summary>Show {pulls.length - PULLS_FIRST} more</summary>
+              <PullRows pulls={pulls.slice(PULLS_FIRST)} labelledby="pulls-h" />
+            </details>
+          )}
+        </section>
+      )}
+    </div>
     {inHeader && state === "exhausted" && budget !== null && <SpentPanel budget={budget} fund={head.canFund && budget.budget !== null ? `${sessionsPath(name, { fund: "1" })}#fund` : null} />}
     {state === "unheard" && s.refused === null && (
       <Flash variant="danger" title="Not getting messages.">
@@ -390,6 +418,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
   /* The session's head: what it was for, then how it stands in one line. */
   .ss-head { display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
+  /* A part written again while the page is open: its children sit where they would without it. */
+  .ss-live { display: contents; }
   .ss-title { margin: 0; font-size: var(--text-xl); line-height: var(--lh-tight); overflow-wrap: anywhere; }
   .ss-title a { color: var(--fg-default); }
   .ss-ref { font-weight: var(--fw-normal); color: var(--fg-muted); }

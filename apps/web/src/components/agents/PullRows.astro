@@ -1,13 +1,13 @@
 ---
 /**
  * An agent's pull requests as its page lists them (lib/account/agent-pulls.ts): each its title and
- * where, then the evidence it carries (its size, its checks, its reviews) and when. "open": what's
- * wrong first, in a few words with the failing checks named, then whose move it is. "merged": its
+ * where, then the evidence it carries (its size, its checks, its reviews) and when. Open: what's
+ * wrong first, in a few words with the failing checks named, then whose move it is. Merged: its
  * checks and its review, each said when it's missing too (no checks, no review), since
  * what a merge went in without is what a person looks for. The title is the way in: a row has no
  * button, since reading one is the person's choice and not a thing waiting on them.
  *
- * @example <PullRows pulls={shown.open} as="open" labelledby="open-h" />
+ * @example <PullRows pulls={shown.open} labelledby="open-h" />
  */
 import type { AgentPull } from "../../lib/account/agent-pulls";
 import { mergedWithout, troubles } from "../../lib/account/agent-pulls";
@@ -17,11 +17,10 @@ import Time from "../Time.astro";
 
 interface Props {
   pulls: readonly AgentPull[];
-  as: "open" | "merged";
   /** The list's accessible name: its section's heading's id. */
   labelledby: string;
 }
-const { pulls, as, labelledby } = Astro.props;
+const { pulls, labelledby } = Astro.props;
 const n = (x: number) => x.toLocaleString("en-US");
 // Whose move an open one is, the viewer said as "you".
 const move = (p: AgentPull): string | null =>
@@ -37,6 +36,7 @@ import LineCounts from "../LineCounts.astro";
 <ul class="sheet sheet-rows pull-list" aria-labelledby={labelledby}>
   {pulls.map((p) => {
     const href = pullPath(p.repo, p.number);
+    const as = p.state === "merged" ? "merged" : "open";
     const wrong = troubles(p);
     const bad = wrong.length > 0;
     const whose = as === "open" ? move(p) : null;

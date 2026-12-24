@@ -276,8 +276,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
         "kept on the computer",
         "goodbye 1",
         "Please say goodbye 1.",
-        /Goodbye 1/,
-        60,
+        // Its words never come. githost hears that they stay up to two minutes later (answers.ts BEGINS_ARRIVING_MS).
+        /What it says stays on studio/,
+        150,
       );
       await shot("a-kept-there", true);
       console.log(`    page: ${(await main()).slice(0, 2500)}`);

@@ -972,13 +972,29 @@ export function register(on) {
     await call(ada.token, "POST", `${V3}/issues`, { title: "Our own" });
     await call(max.token, "POST", `${V3}/issues`, { title: "Answered" });
     await call(ada.token, "POST", `${V3}/issues/3/comments`, { body: "Yes." });
+    // One that a mod asked about, and whoever opened it answered, still waits for somebody who works here.
+    const asks = await push(adas, "main", {
+      ".githost/mods/ask-for-more.ts": offered("ask-for-more"),
+    });
+    ok(asks.ok, asks.said);
+    await call(max.token, "POST", `${V3}/issues`, { title: "Help" });
+    const asked = () => call(ada.token, "GET", `${V3}/issues/4/comments`);
+    const asker = await until(
+      "question from the mod",
+      async () => field(list(await asked())[0], "user", "login"),
+      () => call(ada.token, "GET", `${V3}/push-hooks`),
+    );
+    strictEqual(asker, "githost-mods[bot]");
+    await call(max.token, "POST", `${V3}/issues/4/comments`, {
+      body: "It stops after the second step.",
+    });
     const told = await hookOf(waiting);
     deepStrictEqual(
       list(field(told, "notices")).map((n) => [
         field(n, "to"),
         field(n, "text"),
       ]),
-      [[["ada"], "No answer in 0 days: #1 It stops"]],
+      [[["ada"], "No answer in 0 days: #4 Help, #1 It stops"]],
       JSON.stringify(told),
     );
     deepStrictEqual(field(list(field(told, "notices"))[0], "unheard"), []);

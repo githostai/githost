@@ -15,6 +15,12 @@ type Listed = Listing["mods"][number];
 type Hook = Listed["hooks"][number];
 type Run = Listing["runs"][number];
 
+/** A refusal's words, and who pushed: by login, or null where nothing says. */
+export interface Told {
+  readonly to: string | null;
+  readonly words: string;
+}
+
 /** A mod's last run, as far as the runs read go. */
 export interface LastRun {
   readonly at: number;
@@ -24,7 +30,7 @@ export interface LastRun {
   readonly trouble: boolean;
   readonly why: string | null;
   /** What whoever pushed was told, where it refused: for a reader who can write here, since it may quote what it kept out. */
-  readonly told: string | null;
+  readonly told: Told | null;
   /** Set off and not finished: waiting its turn, or running now. */
   readonly running: boolean;
   /** It called githost for something other than a read, so it may have changed something. */
@@ -354,10 +360,11 @@ function lastOf(
   at: number,
   message: string | null,
   words: boolean,
-  refused: Pick<Run, "startRefused" | "refusal" | "wrote"> = {
+  refused: Pick<Run, "startRefused" | "refusal" | "wrote" | "agent"> = {
     startRefused: false,
     refusal: null,
     wrote: false,
+    agent: "",
   },
 ): LastRun {
   const running = outcome === "running";
@@ -395,7 +402,10 @@ function lastOf(
     why,
     told:
       words && outcome === "refuse" && message !== null && message !== ""
-        ? cut(message, TOLD_MAX)
+        ? {
+            to: refused.agent === "" ? null : refused.agent,
+            words: cut(message, TOLD_MAX),
+          }
         : null,
     running,
     wrote: refused.wrote,
