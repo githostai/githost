@@ -127,7 +127,11 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   {stands.kind === "open" && answerable && ask.tried && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer wasn't taken. This still waits, so you can answer it now.</span></p>}
   {asks && open && runs.asks.length > 0 && !answerable && <div class="ask-body"><OwnQuestion short={short} asks={runs.asks} answerable={false} id={ID} titled={titled} /></div>}
   {!asks && !untold && (runs.shown.length > 0 || shows) && <div class="ask-body">
-    {runs.reason !== null && open && <p class="ask-reason">{short} says: <q>{visibleName(runs.reason)}</q></p>}
+    {/* What it would do comes last and largest, right above the buttons: that's what a yes allows, and an agent's own words for it can leave out a deletion (githost/githost#948). */}
+    {runs.reason !== null && open && <p class="ask-about">{short} says it's for: <q>{visibleName(runs.reason)}</q></p>}
+    {about !== null && open && <p class="ask-about">{short} last read from you: <q>{about}</q></p>}
+    {ask.rule !== null && open && <p class="ask-about">Its repository says to ask first: <code>{visibleName(ask.rule)}</code></p>}
+    {ask.folder !== null && runs.kind === "command" && <p class="ask-about">In <FileName name={ask.folder} /></p>}
     {/* The server's word for it, which githost can't check: never put as the agent's or as githost's. */}
     {runs.kind === "server" && open && (serverSays === null || serverSays === "" ? <p class="ask-about">githost wasn't given {visibleName(runs.server ?? "the server")}'s own description of this.</p> : <><p class="ask-label">What {visibleName(runs.server ?? "the server")} says this does</p><blockquote class="ask-says">{serverSays}</blockquote></>)}
     {runs.path !== null && <ShownWhole text={runs.path} name="The file" />}
@@ -139,9 +143,6 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
     ))}
     {runs.also.map((w) => <p>{w}</p>)}
     {runs.rest.length > 0 && <><p class="ask-label">It was also given</p><ShownWhole text={runs.rest.join("\n")} name="What else it was given" /></>}
-    {ask.folder !== null && runs.kind === "command" && <p class="ask-about">In <FileName name={ask.folder} /></p>}
-    {ask.rule !== null && open && <p class="ask-about">Its repository says to ask first: <code>{visibleName(ask.rule)}</code></p>}
-    {about !== null && open && <p class="ask-about">{short} last read from you: <q>{about}</q></p>}
   </div>}
   {open && !mayAnswer && hidden === "off" && (
     <p class="ask-note ask-last"><Icon name="info" /><span>{short} is in a window opened on {there}, and its questions are answered there. To answer them here from now on, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
@@ -216,7 +217,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
             <input type="hidden" name="question" value={ask.id} />
             {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
             <label for={`${ID}-words`}>What should {short} do instead? <span class="hint">(optional)</span></label>
-            <textarea id={`${ID}-words`} name="words" rows="2" maxlength="10000" placeholder="Such as: use the test database"></textarea>
+            <textarea id={`${ID}-words`} name="words" rows="2" maxlength="10000" placeholder="Such as: only do the first part"></textarea>
             <div class="ask-send"><Button type="submit" name="answer" value="refuse">Don't allow</Button><Button href={`${action}?question=${ask.id}#question`} variant="invisible">Cancel</Button></div>
           </form>
         </details>
@@ -274,6 +275,8 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   .ask-meta { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ask-body { display: flex; flex-direction: column; gap: var(--space-parts); padding-inline: var(--pad-inline); }
   .ask-body p { margin: 0; }
+  /* The command is the largest thing between the heading and the buttons. */
+  .ask-body > :global(.sw) { font-size: var(--text-md); }
   .ask-also { padding: var(--pad-sheet); border-top: 1px solid var(--border-muted); font-size: var(--text-sm); }
   .ask-also p, .ask-also ul { margin: 0; }
   .ask-also ul { list-style: none; padding: 0; }
