@@ -168,6 +168,11 @@ void test("a comment not read yet says why, and nothing where it's only on its w
       .join("") ?? null;
   assert.equal(why({}), null);
   assert.equal(why({ state: "asleep" }), null);
+  assert.equal(
+    why({ state: "stopped", manage: true }),
+    ". scout isn't running, and reads it when it next starts. Start it…",
+  );
+  assert.equal(why({ state: "stopped", starting: true }), null);
   const unheard = { unheard_since: "2026-12-23T09:00:00Z" };
   assert.equal(why(unheard), ". scout isn't taking what's sent to it.");
   assert.equal(
