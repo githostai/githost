@@ -6243,6 +6243,26 @@ void describe("server rendering", () => {
       /Merging is on .{0,40}builder-1.{0,20} turned it on\. It merges by itself once nothing holds it\. Turn off/,
     );
     assert.doesNotMatch(await box(2), /Merging is on/);
+    // Whoever's approval is the last thing missing reads that it merges, beside Approve, on both pages that have it.
+    const approve = async (path: string) => {
+      const page = await (
+        await fetch(`${base}/acceptance/atlas/pull/${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      const from = page.indexOf('value="APPROVE"');
+      assert.notEqual(from, -1, path);
+      return page
+        .slice(from, page.indexOf("</label>", from))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ");
+    };
+    const merges = /Merging is on: once you approve, this merges by itself\./;
+    assert.match(await approve("7"), merges);
+    assert.match(await approve("7/files"), merges);
+    // Otherwise it's the reviewer's own view, never githost's word that nothing holds it.
+    assert.match(await approve("2"), /You think it('|&#39;)s ready as it is\./);
+    assert.doesNotMatch(await approve("2/files"), /Merging is on/);
   });
 
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
