@@ -4,6 +4,7 @@
 import BackLink from "../../../../../components/BackLink.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import Flash from "../../../../../components/Flash.astro";
+import RenameLink from "../../../../../components/runners/RenameLink.astro";
 import RunnerView from "../../../../../components/runners/RunnerView.astro";
 import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
@@ -33,7 +34,7 @@ const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={`${runner.name} · Runners`} current="runners">
   <BackLink href={runnersPath(o.login)} to="Runners" />
-  <PageHeader title={runner.name} />
+  <PageHeader title={runner.name} wordActions>{runner.kind === "local" && <RenameLink slot="actions" />}</PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <RunnerView r={runner} here={here} list={runnersPath(o.login)} confirm={Astro.url.searchParams.get("confirm")} viewer={me?.name ?? null} org={o} />

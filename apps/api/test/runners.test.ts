@@ -72,6 +72,11 @@ function account(s: Sent): Answer | undefined {
     };
   if (s.path === "/runners/" + ID && s.method === "GET")
     return { status: 200, body: VIEW };
+  if (s.path === "/runners/" + ID && s.method === "PATCH")
+    return {
+      status: 200,
+      body: { ...VIEW, name: "studio", callsItself: VIEW.name },
+    };
   if (s.path === "/runners/" + ID && s.method === "DELETE")
     return { status: 204, body: null };
   if (s.path.startsWith("/runners/" + ID + "/allowed"))
@@ -124,6 +129,19 @@ const outside = (w: ReturnType<typeof world>) =>
     .map((s) => [s.to, s.method, s.path]);
 
 describe("REST v3 runners", () => {
+  it("calls one something else, and says what it calls itself", async () => {
+    const w = world();
+    const r = await call(w, "PATCH", "/api/v3/user/runners/" + ID, {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { name: "studio" },
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ name: "studio", calls_itself: VIEW.name });
+    expect(
+      w.sent.find((s) => s.to === "account" && s.method === "PATCH"),
+    ).toMatchObject({ path: "/runners/" + ID, body: { name: "studio" } });
+  });
+
   it("adds none on a token: a computer is added with a code", async () => {
     const w = world();
     const r = await call(w, "POST", "/api/v3/user/runners", {
@@ -162,12 +180,12 @@ describe("REST v3 runners", () => {
     // Its queue left them out, as it does for anyone but who added it: the answer has no word of them.
     expect(one.body).not.toHaveProperty("agent_folders");
     const n = w.sent.length;
-    // How many it runs at once is set on the computer: there's nothing here to change it with.
+    // How many it runs at once is set on the computer: only its name is changed here.
     const sized = await call(w, "PATCH", "/api/v3/user/runners/" + ID, {
       auth,
       body: { capacity: 2 },
     });
-    expect(sized.status).toBe(405);
+    expect(sized.status).toBe(422);
     const gone = await call(w, "DELETE", "/api/v3/user/runners/" + ID, {
       auth,
     });

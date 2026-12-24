@@ -32,7 +32,7 @@ const [some, connected] = added ? await Promise.all([anyAgents(services, o), con
   <BackLink href={list} to="Runners" />
   <PageHeader title={`Add a computer to ${o.login}`} />
   <div class="stack-lg">
-    <JoinComputer view={page.view} connected={connected} said={page.said} typed={page.typed} here={here} list={list} whose={o.login} newAgent={orgAgentsSettingsPath(o.login, { new: "1" })} agents={some ? orgAgentsPath(o.login) : null}>
+    <JoinComputer view={page.view} connected={connected} said={page.said} typed={page.typed} named={page.named} here={here} list={list} whose={o.login} newAgent={orgAgentsSettingsPath(o.login, { new: "1" })} agents={some ? orgAgentsPath(o.login) : null}>
       <WhoStarts slot="before-yes" waiting={waiting} once="once this computer is added" />
     </JoinComputer>
   </div>

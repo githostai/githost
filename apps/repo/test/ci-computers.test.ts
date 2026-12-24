@@ -180,6 +180,36 @@ describe("a computer offered to a repository", () => {
     expect(await after.json()).toEqual([]);
   });
 
+  it("goes by the name its own queue says its owner gave it, and no other owner's", async () => {
+    const w = await world();
+    await offered(w);
+    const rename = async (owner: number, name: unknown) =>
+      (
+        await call(
+          w,
+          "PUT",
+          "/ci/computers/rstudio/name",
+          await testSeal({
+            iss: "repo",
+            key: TEST_KEYS.repoPrivate,
+            sub: { kind: "service", purpose: "computer-name", for: owner },
+          }),
+          { name },
+        )
+      ).status;
+    const names = async () =>
+      (
+        await (
+          await call(w, "GET", "/ci/computers", await personSeal())
+        ).json<Ci.Computer[]>()
+      ).map((c) => c.name);
+    expect(await rename(PUSHER, "Mine")).toBe(204);
+    expect(await names()).toEqual(["studio"]);
+    expect(await rename(OWNER, "")).toBe(422);
+    expect(await rename(OWNER, "Kit's Mac")).toBe(204);
+    expect(await names()).toEqual(["Kit's Mac"]);
+  });
+
   it("matches by system and processor", async () => {
     const w = await world();
     await offered(w, "rmac");

@@ -45,6 +45,8 @@ type JoinRow = {
   others: string | null;
   /** The token the yes came on; null for a person signed in themselves. */
   addedThrough: string | null;
+  /** The name whoever said yes gave it; null: what it calls itself. */
+  givenName: string | null;
 };
 
 /**
@@ -78,6 +80,8 @@ interface JoinView {
   readonly state: JoinState;
   readonly expiresAt: number;
   readonly computer: JoinComputer | null;
+  /** The name whoever said yes gave it, in place of what it calls itself; null: none. */
+  readonly givenName: string | null;
   /** The runner it became, once the page said yes. */
   readonly runnerId: string | null;
   /** How many besides whoever said yes may start agents on it, as that yes said. */
@@ -185,6 +189,7 @@ function viewOf(
             words: showWords ? (row.words ?? "").split(" ") : null,
             answeredAt: row.answeredAt,
           },
+    givenName: row.givenName,
     runnerId: row.runnerId,
     others: othersOf(row).length,
     refusedBy: row.refusedBy,

@@ -7215,6 +7215,31 @@ void describe("server rendering", () => {
       headers: { cookie },
     });
     assert.deepEqual(await poll.json(), { state: "ready" });
+    // What to call it, filled in with what it calls itself. Another computer's name adds nothing, and keeps what was typed.
+    assert.match(
+      await get(joinPath),
+      /<label for="jc-name"[^>]*>Name<\/label>\s*<input id="jc-name" name="name"[^>]* value="Sam(?:'|&#39;)s MacBook"/,
+    );
+    const same = await post(joinPath, {
+      action: "add",
+      words: "apple river stone",
+      name: "rack",
+      others: "ada/builder-1",
+    });
+    assert.equal(same.status, 422);
+    const sameHtml = await same.text();
+    assert.match(
+      sameHtml,
+      /Not added yet\. There(?:'|&#39;)s already a computer called rack\. Choose another name\./,
+    );
+    assert.match(sameHtml, /name="name"[^>]* value="rack"/);
+    assert.match(sameHtml, /name="others"[^>]* value="ada\/builder-1"/);
+    const called = await post(joinPath, {
+      action: "add",
+      words: "apple river stone",
+      name: "Studio",
+    });
+    assert.match(await called.text(), /Studio is added</);
     // A yes only to the words the page showed.
     const wrong = await post(joinPath, {
       action: "add",
@@ -7314,6 +7339,15 @@ void describe("server rendering", () => {
     assert.equal(
       await told({ action: "allow", login: "ada/builder-1" }),
       "ada/builder-1 can start agents on this computer.",
+    );
+    assert.match(one, /value="rename"/);
+    assert.equal(
+      await told({ action: "rename", name: "Studio" }),
+      "This computer is called Studio on githost.",
+    );
+    assert.equal(
+      await told({ action: "rename", name: "rack" }),
+      "There's already a computer called rack. Choose another name.",
     );
     assert.equal(
       await told({ action: "allow", login: "nobody-here" }),

@@ -130,6 +130,52 @@ const runners = (account: FixtureAccount) =>
   );
 
 describe("adding a computer with a code", () => {
+  it("goes by the name its page gave it, and keeps what it calls itself", async () => {
+    await world();
+    const { join, code } = await make();
+    const answered = await answer("person", code);
+    const words = (field(answered.body, "words") as string[]).join(" ");
+    await said("person", join, true);
+    const yes = async (name: string) =>
+      await atObject(
+        "person",
+        await page(),
+        "POST",
+        "/joins/" + join + "/add",
+        { words, name },
+      );
+    // A name that can't be used adds nothing, and the code still works.
+    expect((await yes("githost")).status).toBe(422);
+    const added = await yes("Studio");
+    expect(added).toMatchObject({
+      status: 200,
+      body: { state: "adding", givenName: "Studio" },
+    });
+    expect((await collect("person", join)).status).toBe(200);
+    expect(await runners("person")).toMatchObject([
+      { name: "Studio", callsItself: "laptop [2K" },
+    ]);
+    // Pressed again once it has joined, the name it has by now isn't another computer's.
+    expect((await yes("Studio")).status).toBe(200);
+    expect(await runners("person")).toHaveLength(1);
+  });
+
+  it("goes by its own name when the page leaves it as it was", async () => {
+    await world();
+    const { join, code } = await make();
+    const answered = await answer("person", code);
+    const words = (field(answered.body, "words") as string[]).join(" ");
+    await said("person", join, true);
+    await atObject("person", await page(), "POST", "/joins/" + join + "/add", {
+      words,
+      name: "laptop [2K",
+    });
+    await collect("person", join);
+    expect(await runners("person")).toMatchObject([
+      { name: "laptop [2K", callsItself: null },
+    ]);
+  });
+
   it("adds it once both sides say yes, as its page saw it, with a credential that works", async () => {
     await world();
     const { join, code } = await make();
