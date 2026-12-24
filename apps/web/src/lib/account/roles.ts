@@ -80,6 +80,12 @@ async function listed(
   }
 }
 
+/** Whether the viewer reads `repo`: one hidden from them is answered as one that isn't there. */
+export const readableRepo = async (
+  s: Services,
+  repo: string,
+): Promise<boolean> => (await readable(s, [repo])).length > 0;
+
 /** `repo`'s roles, or null when there's no such repository the viewer reads. */
 export async function rolesIn(
   s: Services,

@@ -3,8 +3,8 @@
 // and its budget. A start is two calls in turn: the budget, the start. A refusal comes back beside what
 // it's about, with everything typed kept.
 //
-// Bounds, in subrequests: claudeHere 1; startPost at most 8 (the role 2; the budget 2; where it
-// runs 2; the start 2).
+// Bounds, in subrequests: claudeHere 1; startPost at most 12 (its goal's repository 4: whether it opens it 1, then
+// whether the viewer reads it 1, or adding the agent there 3; the role 2; the budget 2; where it runs 2; the start 2).
 
 import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -34,7 +34,10 @@ import {
 } from "@githost/lib/held-words";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
-import { rolesIn } from "./roles";
+import { addRepositories } from "./agents";
+import { opens } from "./goal-opens";
+import { addRole, nowHas } from "./may-do";
+import { readableRepo, rolesIn } from "./roles";
 
 export { amountWords, dollars };
 
@@ -86,6 +89,11 @@ export interface StartValues {
 /** Why it didn't start, and beside which field the words go. */
 export interface StartRefusal {
   readonly why: string;
+  /**
+   * The repository of the issue it was given, which it can't open and the viewer can (githost#1002): the form then
+   * offers to add the agent there in the same press, at the role chosen.
+   */
+  readonly addTo?: string | undefined;
   readonly at: "goal" | "role" | "amount" | "form";
 }
 
@@ -118,6 +126,9 @@ export type StartOutcome =
       readonly roles: RolesHere | undefined;
       readonly status: number;
     };
+
+/** How the agent goes by in sentences: its name without its owner's. */
+const shortOf = (agent: string): string => agent.slice(agent.indexOf("/") + 1);
 
 /** Cents up: its budget, as the form offers it. */
 export const centsUp = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
@@ -245,14 +256,50 @@ export async function startPost(
     const wrong = roleWrong(roles, values.role);
     if (wrong !== null) return refuse({ why: wrong, at: "role" });
   }
+  // An issue it can't open is work it can't do, so that's said before anything is given (githost#1002).
+  let joined = "";
+  if (
+    goal !== null &&
+    "repo" in goal &&
+    !(await opens(s, to.agent, goal.repo))
+  ) {
+    // Only what the form showed: the role, and the repository it said that role is in.
+    const role =
+      field("add-to").toLowerCase() === goal.repo.toLowerCase()
+        ? addRole(field("gives"))
+        : undefined;
+    const reads = await readableRepo(s, goal.repo);
+    // One the viewer can't read is answered as one that isn't there.
+    if (!reads)
+      return refuse({
+        why: `There's no repository ${goal.repo} you can read.`,
+        at: "goal",
+      });
+    if (role === undefined)
+      return refuse({
+        why: `${shortOf(to.agent)} can't open ${goal.repo}: it hasn't been given access there.`,
+        at: "goal",
+        addTo: goal.repo,
+      });
+    const r = await addRepositories(s, to.agent, [goal.repo], role);
+    if (r.added.length === 0)
+      return refuse({
+        why: `${shortOf(to.agent)} can't open ${goal.repo}, and wasn't added there: ${r.refused[0]?.why ?? "its access changed as you pressed. Try again"}`.replace(
+          /\.?$/,
+          ".",
+        ),
+        at: "goal",
+      });
+    joined = `${nowHas(shortOf(to.agent), role, r.added)}. `;
+  }
   // The money goes first, so whatever refuses after it says that it went, once it has said why.
   let added: number | null = null;
   const didnt = (why: string): StartOutcome =>
     refuse({
       why:
         added === null
-          ? `${to.agent} didn't start: ${why}.`
-          : `${to.agent} didn't start: ${why}. Its budget has the ${amountWords(added)} you gave it.`,
+          ? `${joined}${to.agent} didn't start: ${why}.`
+          : `${joined}${to.agent} didn't start: ${why}. Its budget has the ${amountWords(added)} you gave it.`,
       at: "form",
     });
   try {
@@ -314,7 +361,7 @@ export async function startPost(
       started: true,
       session: r.session,
       where,
-      said: startedWords(to.agent, r),
+      said: `${joined}${startedWords(to.agent, r)}`,
       later: r.startWaits !== null,
       waits:
         r.on?.kind !== "codespace" && isComputerWaits(r.waits) ? r.waits : null,
@@ -324,7 +371,7 @@ export async function startPost(
     if (added === null && e.status === 409 && e.type === "changed")
       return refuse(
         {
-          why: `${to.agent}'s budget changed since you opened this, so nothing was added and it didn't start. Check its budget, then start it.`,
+          why: `${joined}${to.agent}'s budget changed since you opened this, so nothing was added and it didn't start. Check its budget, then start it.`,
           at: "form",
         },
         409,
