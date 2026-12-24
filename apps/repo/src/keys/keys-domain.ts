@@ -4,6 +4,7 @@
 // No explicit construction, as for a fork network's ledger (network-domain.ts): that rule keeps an
 // outsider from making state by guessing names, and nothing outside can here. Repo passes on only what it
 // allowed for its own repository, and the engine asks only about a key this object gave it.
+import type * as SavedNames from "../saved-names/saved-names.ts";
 import { failureLine } from "@githost/lib/failure-line";
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
@@ -178,6 +179,7 @@ class KeysDomain extends DurableObject<Env> {
       matched.route.method === "DELETE" && matched.route.path === "/";
     if (matched.route.path === "/org-removed")
       return await this.goWithOrg(ref, await readObject(request), opened);
+    if (matched.route.path === "/names") return json(this.names());
     // An organization's Actions secrets have no saved keys beside them: that object is only ever emptied here.
     if ("accountId" in ref && !empties)
       requireAccountRoute(ref, matched, opened);
@@ -265,6 +267,17 @@ class KeysDomain extends DurableObject<Env> {
     if (keys) this.keysSchema.build();
     this.codespacesSchema.build();
     this.keepName();
+  }
+
+  /** What's kept here, by name. An object nothing was ever saved in stays unmade. */
+  private names(): SavedNames.InKeys {
+    const { sql } = this.ctx.storage;
+    return {
+      keys: this.keysSchema.built() ? KeysSql.selectNames(sql) : [],
+      secrets: this.codespacesSchema.built()
+        ? CodespacesSql.selectNames(sql)
+        : [],
+    };
   }
 
   /** DELETE /: 204 once the object is empty; 409 `audit-not-sent` until the copies of its log have arrived. */

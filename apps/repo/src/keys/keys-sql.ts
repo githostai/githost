@@ -156,6 +156,16 @@ function selectNamed(sql: SqlStorage, name: string): Keys.Named | undefined {
     : { number: row.number, version: row.version };
 }
 
+/** Every key's number and name: at most MAX_KEYS. */
+const selectNames = (
+  sql: SqlStorage,
+): { readonly number: number; readonly name: string }[] =>
+  sql
+    .exec<{ number: number; name: string }>(
+      "SELECT number, name FROM keys_saved ORDER BY name",
+    )
+    .toArray();
+
 /** Every key, by name: at most MAX_KEYS. */
 function selectKeys(sql: SqlStorage): readonly Keys.Val[] {
   return sql
@@ -1665,6 +1675,7 @@ export type {
   WorkflowsRow,
 };
 export {
+  selectNames,
   ackHomesOut,
   deleteRepo,
   homesHeard,
