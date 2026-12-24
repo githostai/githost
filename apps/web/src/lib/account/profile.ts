@@ -1302,6 +1302,8 @@ async function profileOf(
     ...streamEvents.flatMap((e) => (e.kind === "status" ? [e.status] : [])),
   ];
   const ids = [
+    // First, since only so many are named, and its header says whose computer it waits for.
+    ...awayIds(list?.lost ?? null, list?.offline ?? null),
     ...eventIds(kept),
     ...streamEvents.flatMap((e) =>
       e.kind === "message"
@@ -1315,7 +1317,6 @@ async function profileOf(
     ...restIds(goalView?.rest ?? null),
     ...(creatorLeft === null ? [] : [creatorLeft.orgId]),
     ...sessions.flatMap(sessionIds),
-    ...awayIds(list?.lost ?? null, list?.offline ?? null),
     ...ledger.flatMap((e) => [
       ...(e.by === null ? [] : [e.by]),
       ...(e.other === null ? [] : [e.other]),
