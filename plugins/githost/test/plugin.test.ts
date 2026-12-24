@@ -1752,56 +1752,6 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(heard, 1);
   });
 
-  void test("its person's words bring its status along as the last line, and another agent's don't (githost#1032)", async () => {
-    const s = await stub();
-    const from = (n: number, person: boolean) => ({
-      delivery: {
-        id: `${String(n).repeat(8)}beef`,
-        lines: [
-          {
-            ...issue(n),
-            thread: `m${String(n)}`,
-            reason: "message",
-            tier: "ready_for_you",
-            from: person
-              ? { login: "mara", kind: "user", your_person: true }
-              : { login: "mara/scout", kind: "agent" },
-            text: `words ${String(n)}`,
-          },
-        ],
-        more: 0,
-      },
-    });
-    const answers: unknown[] = [from(1, false), from(2, true)];
-    const sent: string[] = [];
-    const c = new Courier({
-      ...port(host(s, new Session(), [])),
-      take: () => Promise.resolve(answers.shift() ?? { delivery: null }),
-      beside: () => Promise.resolve(answers.shift() ?? { delivery: null }),
-      holds: () => Promise.resolve(false),
-      submit: (text) => {
-        sent.push(text);
-        return Promise.resolve(undefined);
-      },
-    });
-    c.still = () => Promise.resolve('Your status still says: "Moving."');
-    await c.tick();
-    await c.tick();
-    assert.equal(sent.length, 2);
-    assert.match(sent[0] ?? "", /> words 1$/);
-    assert.match(
-      sent[1] ?? "",
-      /> words 2\nYour status still says: "Moving\."$/,
-    );
-    // Beside a prompt that starts a turn anyway, the same.
-    answers.push(from(3, true));
-    const p = await c.beside();
-    assert.match(
-      p?.text ?? "",
-      /> words 3\nYour status still says: "Moving\."$/,
-    );
-  });
-
   void test("a message that can't go in yet, as at a question to a person, keeps neither the answer nor other messages from it (githost#841)", async () => {
     const s = await stub();
     const line = (n: number) => ({
@@ -4358,40 +4308,13 @@ void describe("asking again about the status", () => {
     assert.equal(w.said.length, 1);
   });
 
-  void test("its status goes with its person's words, once for each status, and not where githost can't say", async () => {
-    let status: typeof SAID | null = null;
-    let away = false;
-    const w = world(() => {
-      if (away) return Promise.reject(new Error("githost can't be reached"));
-      return { agent: true, status, since: [], more: false };
-    });
-    assert.equal(await w.n.still(), undefined);
-    status = SAID;
-    away = true;
-    assert.equal(await w.n.still(), undefined);
-    away = false;
-    const still = await w.n.still();
-    assert.match(
-      still ?? "",
-      /^Your status still says: "Moving the carriers.*" Before you stop, say with the `status` tool how it stands then/,
-    );
-    assert.equal(await w.n.still(), undefined);
-    status = { ...SAID, id: 8, text: "The carriers are moved." };
-    assert.match((await w.n.still()) ?? "", /"The carriers are moved\."/);
-    // Nothing was said by it alone.
-    assert.deepEqual(w.said, []);
-  });
-
   void test("where the conversation stays on the computer, nothing only it has seen is asked about", async () => {
-    let status: typeof SAID | null = null;
     const w = world(
-      () => ({ agent: true, status, since: [], more: false }),
+      () => ({ agent: true, status: null, since: [], more: false }),
       false,
     );
     w.n.changed();
     assert.equal(await w.turn(ASK_EVERY_MS), false);
-    status = SAID;
-    assert.equal(await w.n.still(), undefined);
     assert.deepEqual(w.said, []);
   });
 

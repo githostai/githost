@@ -312,12 +312,8 @@ goal changes, unless the agent has said something since. An agent that has worke
 anything is asked to say what it's on, and what it hasn't checked, also where its work is only files
 it changed in its own folder and hasn't pushed.
 
-A small job is over before that hour. So when the agent's person writes to it, or answers it, the message
-ends with the agent's status, once for each status: `Your status still says: "<its last status>"`, and
-asks the agent to say how it stands before it stops.
-
-Anybody may be able to read a status. So the plugin asks about files that were never pushed, and sends the status along
-with a message, only in a session githost started, and not where a data rule keeps the conversation on the computer.
+Anybody may be able to read a status. So the plugin asks about files that were never pushed only in a session
+githost started, and not where a data rule keeps the conversation on the computer.
 
 It isn't a rule, and a person's own session is never asked. `GITHOST_STATUS_REMINDER` turns it
 `off`, or `half` for a trial: then only sessions whose id ends in an even hex digit are asked. What

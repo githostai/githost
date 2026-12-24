@@ -523,11 +523,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** Whether the agent's own person said any of it: a message, or something they wrote where it is. */
-const fromItsPerson = (l: Line): boolean =>
-  l.message?.yourPerson === true ||
-  l.said.some((s) => s.from === "your_person" && !s.changedByAnother);
-
 /** How long ago, in words: "just now", "6 hours ago". */
 export function ago(at: number, now: number): string {
   const said = (n: number, unit: string): string =>
@@ -1774,9 +1769,8 @@ export class Purse {
  * something since. Keeping the status as it is counts as an answer.
  *
  * A small job is over before that hour, and may leave nothing on githost (githost#1032). So an agent that never said a
- * status is asked once it has changed files where it runs, and what its person says to it brings its status along
- * (`still`), once for each status. Both only in a session githost started whose conversation goes to githost: anybody
- * may read a status, and neither may have an agent say there what was only ever on somebody's own computer.
+ * status is asked once it has changed files where it runs. Only in a session githost started whose conversation goes to
+ * githost: anybody may read a status, and it may not say there what was only ever on somebody's own computer.
  */
 
 /** At most one question an hour. */
@@ -1857,10 +1851,6 @@ export function renderAsk(s: Since, why: AskWhy = "work"): string {
     : `githost: Still on this? ${quoted} If it rests on something you haven't checked, say so in it. ${ENDED} ${QUIETLY}`;
 }
 
-/** Its status, under what its person said: the turn that starts may make it untrue. */
-export const renderStill = (s: Said): string =>
-  `Your status still says: "${unbroken(s.text)}" Before you stop, say with the \`status\` tool how it stands then, and what's left for somebody to do or know.`;
-
 /** Whether a tool that has run left something of the agent's own where it runs: an edit, or a commit. */
 export function changesFiles(ran: unknown): boolean {
   if (!isObj(ran)) return false;
@@ -1890,19 +1880,16 @@ export class Nudge {
   private goalAt: number | undefined;
   /** When it last changed a file where it runs. */
   private changedAt = -Infinity;
-  /** The status that last went with its person's words. */
-  private quoted: number | undefined;
   private busy = false;
 
-  /** `status_since`'s answer, waited for this long at most. */
-  private readonly read: (ms: number) => Promise<unknown>;
+  private readonly read: () => Promise<unknown>;
   private readonly say: (text: string) => Promise<unknown>;
   private readonly now: () => number;
   /** Whether what's said here goes to githost, so that work only it has seen may be asked about. */
   private readonly open: () => Promise<boolean>;
 
   constructor(
-    read: (ms: number) => Promise<unknown>,
+    read: () => Promise<unknown>,
     say: (text: string) => Promise<unknown>,
     now: () => number = () => Date.now(),
     open: () => Promise<boolean> = () => Promise.resolve(true),
@@ -1923,26 +1910,13 @@ export class Nudge {
     this.changedAt = this.now();
   }
 
-  /** What goes under its person's words: its status, the first time; undefined without one, or where githost can't say. */
-  async still(): Promise<string | undefined> {
-    if (!(await this.open().catch(() => false))) return undefined;
-    const status = await this.read(BESIDE_MS).then(
-      (x) => parseSince(x)?.status,
-      () => undefined,
-    );
-    if (status === undefined || status === null || status.id === this.quoted)
-      return undefined;
-    this.quoted = status.id;
-    return renderStill(status);
-  }
-
   /** At a turn's end: ask githost, at most every ASK_EVERY_MS, and say it when it's due. */
   async check(): Promise<boolean> {
     if (this.busy || this.now() - this.readAt < ASK_EVERY_MS) return false;
     this.busy = true;
     this.readAt = this.now();
     try {
-      const s = parseSince(await this.read(ANSWER_MS));
+      const s = parseSince(await this.read());
       if (s === undefined) return false;
       const files =
         s.status === null &&
@@ -3362,8 +3336,6 @@ interface Waiting {
  */
 export interface Piled {
   text: string;
-  /** Its own person said some of it. */
-  fromPerson: boolean;
   /** It went in: acknowledge every delivery it carried, and take its lines out of the inbox. */
   commit(): Promise<void>;
   /** It didn't: everything stays in the inbox. */
@@ -3604,8 +3576,6 @@ export class Courier {
   private asleepSince = 0;
   /** A runner's session that githost had called asleep is running there again (githost#936). */
   onAwake: (() => void) | undefined;
-  /** What goes under its person's words (Nudge.still); unset where the agent isn't asked about its status. */
-  still: (() => Promise<string | undefined>) | undefined;
   private busy = false;
   /** Submissions on their way into the session. */
   private handing = 0;
@@ -4084,7 +4054,6 @@ export class Courier {
     let settled = false;
     return {
       text,
-      fromPerson: [...taken.values()].some((w) => fromItsPerson(w.line)),
       commit: async () => {
         if (settled) return;
         settled = true;
@@ -4124,14 +4093,9 @@ export class Courier {
     const said = [notice, hearing, also?.text]
       .filter((t) => t !== undefined)
       .join("\n\n");
-    const piled = p === undefined ? undefined : await this.withStill(p);
-    if (said === "")
-      return p === undefined || piled === undefined
-        ? undefined
-        : { ...p, text: piled };
+    if (said === "") return p;
     return {
-      text: piled === undefined ? said : `${said}\n\n${piled}`,
-      fromPerson: p?.fromPerson === true,
+      text: p === undefined ? said : `${said}\n\n${p.text}`,
       commit: async () => {
         if (this.notice === notice) {
           this.notice = undefined;
@@ -4143,12 +4107,6 @@ export class Courier {
       },
       release: () => p?.release(),
     };
-  }
-
-  /** What piled up, with the agent's status last where its person said some of it (Nudge.still). */
-  private async withStill(p: Piled): Promise<string> {
-    const still = p.fromPerson ? await this.still?.() : undefined;
-    return still === undefined ? p.text : `${p.text}\n${still}`;
   }
 
   /** What githost kept for a turn that's starting, into the pile. Late or failed, it's kept for the next. */
@@ -4194,7 +4152,7 @@ export class Courier {
     if (p === undefined) return false;
     let drop: string | undefined;
     try {
-      drop = await this.submit(await this.withStill(p));
+      drop = await this.submit(p.text);
     } catch (err) {
       p.release();
       throw err;
@@ -10681,13 +10639,12 @@ export function register(on: On): void {
       const session = (await $.env.get("GITHOST_SESSION")) ?? "";
       if (asks(await $.env.get("GITHOST_STATUS_REMINDER"), session)) {
         const n = new Nudge(
-          (ms) => callWithin($, ms, SINCE, {}),
+          () => callWithin($, ANSWER_MS, SINCE, {}),
           (text) => submitOwn($, text),
           undefined,
           () => saidOnGithost($, kept),
         );
         nudge = n;
-        c.still = () => n.still();
         c.goalSaid = () => n.goalSet();
       }
       goalCheck = new GoalCheck(
