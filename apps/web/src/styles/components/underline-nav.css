@@ -118,7 +118,7 @@
   box-shadow: inset 0 0 0 calc(var(--focus-width) + 5px)
     color-mix(in oklab, var(--focus-color) 22%, transparent);
 }
-/* A strip that doesn't fit ends in More, beside the tabs and never over them (TabsMore). */
+/* A strip that doesn't fit ends in All tabs, beside the tabs and never over them (AllTabs). */
 .tabstrip {
   display: flex;
   align-items: center;
@@ -129,11 +129,11 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-.tabstrip-more {
+.tabstrip-all {
   display: none;
   flex: none;
 }
-.tabstrip[data-over] > .tabstrip-more {
+.tabstrip[data-over] > .tabstrip-all {
   display: block;
 }
 /* Reserve the bold width so the row doesn't shift when the current tab changes. */

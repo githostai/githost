@@ -282,7 +282,7 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
         const strip = nav.parentElement;
         const lis = nav.querySelectorAll("li");
         const mark = () => {
-          // Whether the tabs fit is asked of the whole strip: More takes room of its own once it shows.
+          // Whether the tabs fit is asked of the whole strip: All tabs takes room of its own once it shows.
           const first = lis[0], last = lis[lis.length - 1];
           if (strip !== null && first !== undefined && last !== undefined) {
             const pad = getComputedStyle(strip);
