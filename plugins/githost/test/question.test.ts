@@ -52,7 +52,8 @@ function githost(
   const opened: Record<string, unknown>[] = [];
   const answers = new Map<string, Answer>();
   const over: [string, QuestionEnd][] = [];
-  const choice = { on, older: false };
+  /** `offAfter`: its person turns it off once it has been read this often. */
+  const choice = { on, older: false, offAfter: Infinity };
   /** The yeses that wait, by their questions, and each step that came for one. */
   const yeses: string[] = [];
   const used: Record<string, unknown>[] = [];
@@ -61,7 +62,7 @@ function githost(
   const kept = new Map<unknown, string>();
   const dock: QuestionDock = {
     goes: async () => (typeof goes === "function" ? goes() : goes),
-    isOn: async () => choice.on,
+    isOn: async () => choice.on && choice.offAfter-- > 1,
     open: async (args) => {
       if (down.open-- > 0) throw new Error("unreachable");
       if (down.refuse) throw new Refused("no", 409);
@@ -401,6 +402,13 @@ void test("a question asked before githost has the session at work is told once 
   assert.equal(g.opened.length, 1);
   g.answer("q1", { allow: true });
   assert.deepEqual(await held, { behavior: "allow" });
+  // Turned off here between two tries: its words don't go any more.
+  const off = githost();
+  off.down.starting = 1;
+  off.choice.offAfter = 2;
+  const stays = off.step("t1", { command: "x" });
+  assert.equal(await waits(stays), true);
+  assert.deepEqual([off.down.starting, off.opened], [0, []]);
   // One that's over meanwhile isn't told of.
   const gone = githost();
   gone.down.starting = Infinity;

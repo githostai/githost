@@ -5168,20 +5168,30 @@ export class Questions {
     if (step.sending) return;
     const stands = (): boolean => step.over === undefined;
     for (let n = 1; stands() && n <= AGAIN_TRIES; n++) {
-      // Its person may have turned it off since, or said no to sharing.
-      const { rule, shared } = await this.dock.goes();
-      const on = await this.dock.isOn().catch(() => false);
-      const may =
-        // Nothing of what's asked is in it.
-        (step.sent["hidden"] === "unshared" && shared !== undefined) ||
-        (rule !== "unknown" &&
-          rule !== "held" &&
-          shared === true &&
-          (on || step.sent["hidden"] === "off"));
-      if (may && (await this.tell(step, step.sent))) return;
+      if (
+        (await this.mayStill(step.sent)) &&
+        (await this.tell(step, step.sent))
+      )
+        return;
       await this.dock.sleep(n * 2000);
     }
     if (step.question !== undefined) await this.take(step, step.question);
+  }
+
+  /**
+   * Whether what was to be sent still may be: its person may have turned it off since, or said no to sharing. Always,
+   * for only that something is asked here, which has none of its words.
+   */
+  private async mayStill(sent: Obj): Promise<boolean> {
+    if (sent["tool"] === "") return true;
+    const { rule, shared } = await this.dock.goes();
+    const on = await this.dock.isOn().catch(() => false);
+    return (
+      rule !== "unknown" &&
+      rule !== "held" &&
+      shared === true &&
+      (on || sent["hidden"] === "off")
+    );
   }
 
   /** Opened on githost, tried again while it can't be reached and the question stands. Whether githost has it. */
@@ -5191,6 +5201,7 @@ export class Questions {
     const r = await this.reach(
       () => this.dock.open(args),
       () => step.over !== undefined,
+      () => this.mayStill(args),
     );
     step.sending = false;
     const question = isObj(r) ? str(r, "id") : undefined;
@@ -5240,20 +5251,26 @@ export class Questions {
     }
   }
 
-  /** githost's word on one thing: its no is final, and anything else is tried again. */
+  /**
+   * githost's word on one thing: its no is final, and anything else is tried again, but not while `still` says that it
+   * may no longer be sent.
+   */
   private async reach(
     call: () => Promise<unknown>,
     moot: () => boolean,
+    still?: () => Promise<boolean>,
   ): Promise<unknown> {
+    let tries = QUESTION_TRIES;
     for (let n = 1; !moot(); n++) {
       try {
-        return await call();
+        if (n === 1 || still === undefined || (await still()))
+          return await call();
       } catch (e) {
-        const soon = notYet(e);
-        if (e instanceof Refused && !soon) return undefined;
-        if (n >= (soon ? NOT_YET_TRIES : QUESTION_TRIES)) return undefined;
-        await this.dock.sleep(Math.min(n, 15) * 1000);
+        if (notYet(e)) tries = NOT_YET_TRIES;
+        else if (e instanceof Refused) return undefined;
       }
+      if (n >= tries) return undefined;
+      await this.dock.sleep(Math.min(n, 15) * 1000);
     }
     return undefined;
   }
