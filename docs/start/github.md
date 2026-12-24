@@ -31,17 +31,17 @@ git lfs push --all https://git.example.com/<owner>/<name>.git
 ```
 
 git asks for your githost name, and a token as the password. Under **Settings › Tokens**, make one for this repository
-with **Contents** and **Workflows** set to read and write. Today it also takes **Administration**, read and write, to
-bring more than a few branches and tags. With less, githost refuses some of them, and git names each one refused. Push
-again with a token that has all three, and the rest arrive. Then revoke that token, and make a narrower one for everyday
-work ([Tokens](../using/access.md#personal-access-tokens-pats)).
+with **Contents** and **Workflows** set to read and write. If it has only Contents, githost refuses the branches and tags
+whose workflow files it can't add, and says so. Push again with a token that has both, and the rest arrive
+([Tokens](../using/access.md#personal-access-tokens-pats)).
 
 One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
 `Everything up-to-date`, which is wrong: nothing arrived. Bring a larger history as an
 [import](../using/repositories.md#imports), which goes up in parts.
 
 The default branch is `main` if you pushed one, otherwise `master`, otherwise the first branch that
-arrived. If yours is another, say so:
+arrived. If yours is another, choose it under **Settings**, in **General**. Or use the API, with a token that also has
+**Administration** set to read and write:
 
 ```sh
 curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \

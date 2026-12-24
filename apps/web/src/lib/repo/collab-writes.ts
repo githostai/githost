@@ -24,6 +24,7 @@ import { accountIds, onRepo } from "./collab";
 import { namedIn } from "../mentions";
 import { mentionIds } from "../reach";
 import { sendOnce } from "./send-once";
+import { typedNames } from "./typed-names";
 
 /** Issues read to find those titled with some words: a body's matches come too, and are dropped. */
 const TITLED_READ = 30;
@@ -114,12 +115,8 @@ export function repoIssueWrites(
       if (logins.length > MAX_ASSIGNEES)
         throw refused(`At most ${MAX_ASSIGNEES} people can be assigned`);
       const { logins: named, teams } = candidates(u.body ?? "", repo.full);
-      const asked = [...new Set([...logins, ...named])];
-      const ids =
-        asked.length === 0
-          ? new Map<string, number>()
-          : await accountIds(s, asked);
-      const missing = logins.filter((l) => !ids.has(l.toLowerCase()));
+      const { typed, ids } = await typedNames(s, repo.full, logins, named);
+      const missing = logins.filter((l) => !typed.has(l.toLowerCase()));
       if (missing.length > 0) throw refused(noOne(missing));
       const mentioned = named.flatMap((l) => ids.get(l.toLowerCase()) ?? []);
       const patch: Issues.Patch & IssuesClient.Mentions = {
@@ -142,7 +139,11 @@ export function repoIssueWrites(
         ...(u.assignees === undefined
           ? {}
           : {
-              assignees: logins.flatMap((l) => ids.get(l.toLowerCase()) ?? []),
+              assignees: [
+                ...new Set(
+                  logins.flatMap((l) => typed.get(l.toLowerCase())?.id ?? []),
+                ),
+              ],
             }),
         ...(u.milestone === undefined ? {} : { milestone: u.milestone }),
         ...(u.type === undefined ? {} : { type: u.type }),
@@ -325,10 +326,8 @@ export async function openIssue(
   if (assignees.length > MAX_ASSIGNEES)
     throw refused(`At most ${MAX_ASSIGNEES} people can be assigned`);
   const { logins: mentioned, teams } = candidates(o.body, repo.full);
-  const asked = [...new Set([...assignees, ...mentioned])];
-  const ids =
-    asked.length === 0 ? new Map<string, number>() : await accountIds(s, asked);
-  const missing = assignees.filter((l) => !ids.has(l.toLowerCase()));
+  const { typed, ids } = await typedNames(s, repo.full, assignees, mentioned);
+  const missing = assignees.filter((l) => !typed.has(l.toLowerCase()));
   if (missing.length > 0) throw refused(noOne(missing));
   const create: Issues.Create & IssuesClient.Mentions = {
     title: o.title,
@@ -338,7 +337,11 @@ export async function openIssue(
     ...(o.labels.length > 0 ? { labels: o.labels } : {}),
     ...(assignees.length > 0
       ? {
-          assignees: assignees.flatMap((l) => ids.get(l.toLowerCase()) ?? []),
+          assignees: [
+            ...new Set(
+              assignees.flatMap((l) => typed.get(l.toLowerCase())?.id ?? []),
+            ),
+          ],
         }
       : {}),
     ...(o.milestone === undefined ? {} : { milestone: o.milestone }),

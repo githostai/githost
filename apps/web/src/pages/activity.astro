@@ -5,7 +5,7 @@
 import IdentityMark from "../components/IdentityMark.astro";
 import PageHeader from "../components/PageHeader.astro";
 import Pagination from "../components/Pagination.astro";
-import Button from "../components/Button.astro";
+import AtTime from "../components/AtTime.astro";
 import ActivityFeed from "../islands/ActivityFeed.tsx";
 import Layout from "../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
@@ -13,8 +13,10 @@ import type { Kind } from "../lib/api";
 import { eventsPage, type EventsPage } from "../lib/events/read";
 import { feedRows, ownersIn } from "../lib/feedrows";
 import { leftOut } from "../lib/reviews/read";
-import { accountPath, agentNamed, orgPath, pageWhere, plural, repoActivityPath, currentZone, dateValue } from "../lib/format";
-import { beside, chosen, choiceOf, dayChoices, hourChoices, lengthWord, momentWords, stretchOf, stretchPath, stretchWords } from "../lib/events/stretch";
+import { accountPath, agentNamed, orgPath, pageWhere, plural, repoActivityPath, repoPath, currentZone } from "../lib/format";
+import { atTime, EVERYWHERE, parted, placePath, stretchPath, type Place } from "../lib/events/stretch";
+import { load } from "../lib/page";
+import { readRepo } from "../lib/repo/read";
 
 // The newest 50, live; `?before=<cursor>` the page older than one (on the merged reads: 3 calls
 // either way, lib/events/read.ts), not live: Older pages back through the feed's 90 days, Newest
@@ -22,21 +24,28 @@ import { beside, chosen, choiceOf, dayChoices, hourChoices, lengthWord, momentWo
 //
 // `?from=…&to=…` starts at a stretch of time instead (lib/events/stretch.ts): what happened in it,
 // latest first, then what came before. The form asks by day and hour, on the reader's clock.
+//
+// `?repo=owner/name` keeps to one repository, as a repository's own Activity links here: 2 calls more, and not
+// live. There's no control for it, since nobody has needed one yet (githost/githost#998).
 const PER = 50;
 const q = Astro.url.searchParams;
 const now = Date.now();
-if (q.has("day")) {
-  const s = chosen(q.get("day") ?? "", q.get("hour") ?? "", now);
-  // Today at any time is the newest there is, live.
-  return Astro.redirect(s === undefined || ((q.get("hour") ?? "") === "" && s.from <= now && now < s.to) ? "/activity" : stretchPath(s), 303);
+const handle = q.get("repo") ?? "";
+const found = /^[^/]+\/[^/]+$/.test(handle) ? await load(Astro, () => readRepo(Astro.locals.services, handle)) : undefined;
+if (found instanceof Response) return found;
+const only = found?.moved === false ? found.detail.name : found?.fullName;
+const on: Place = only === undefined ? EVERYWHERE : { ...EVERYWHERE, keep: { repo: only } };
+if (found?.moved === true) {
+  const to = new URLSearchParams(q);
+  to.set("repo", found.fullName);
+  return Astro.redirect(`/activity?${to.toString()}`, 301);
 }
+const at = atTime(q, on, now);
+if ("go" in at) return Astro.redirect(at.go, 303);
 const asked = q.get("before") ?? "";
-const read = (cursor: string | null, until?: number) => eventsPage(Astro.locals.services, { cursor, after: null, wait: 0, limit: PER, until });
+const read = (cursor: string | null, until?: number) => eventsPage(Astro.locals.services, { cursor, after: null, wait: 0, limit: PER, until, repoId: found?.repoId });
 let before = /^c1\.[A-Za-z0-9_-]+$/.test(asked) ? asked : null;
-const named = before === null ? stretchOf(q) : undefined;
-// One that hasn't come yet shows the newest, and offers the same hours the day before.
-const ahead = named !== undefined && named.from > now ? named : undefined;
-let stretch = ahead === undefined ? named : undefined;
+let { stretch } = at;
 let page: EventsPage;
 try {
   page = await read(before, stretch?.to);
@@ -48,24 +57,17 @@ try {
   page = await read(null);
 }
 const viewer = Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind };
-const live = before === null && stretch === undefined;
-const picked = named === undefined ? { day: dateValue(now), hour: "" } : choiceOf(named);
-const olderHref = page.older !== null ? `/activity?before=${encodeURIComponent(page.older)}` : undefined;
+const live = before === null && stretch === undefined && only === undefined;
+const olderHref = page.older !== null ? placePath(on, `before=${encodeURIComponent(page.older)}`) : undefined;
 const owners = ownersIn(page.events);
 // What the feed shows: a pull request's own ref and a merge's push fold into their acts
 // (lib/feedrows.ts), so the side counts them once.
 const foldedOf = (events: EventsPage["events"]) => feedRows(events).flatMap((r) => ("one" in r ? [r.one] : r.run));
 // A stretch's own events and what came before them are two lists, so where it began shows.
-const start = stretch?.from ?? 0;
-const then = page.events.filter((e) => e.at >= start);
-const earlier = page.events.filter((e) => e.at < start);
+const { then, earlier, prior, more } = parted(page.events, stretch, page.older !== null);
 const inside = foldedOf(then);
 // The side counts the stretch where anything happened in it, so it says who did what then.
 const shownEvents = inside.length > 0 ? inside : foldedOf(earlier);
-// The newest thing before the stretch.
-const prior = earlier.reduce<number | undefined>((m, e) => (m === undefined || e.at > m ? e.at : m), undefined);
-// The page ended before the stretch did: more of it is on the next.
-const more = prior === undefined && page.older !== null;
 const who = new Map<string, { kind: Kind; n: number; at: number; repos: Set<string> }>();
 const where = new Map<string, number>();
 for (const e of shownEvents) {
@@ -82,43 +84,13 @@ const namedOf = new Map(people.map(([name]) => [name, agentNamed(name, owners.ge
 const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 ---
 <Layout title="Activity" section="activity">
-  <PageHeader title="Activity"><Fragment slot="description">What people and agents did in the repositories you can see, newest first.</Fragment></PageHeader>
+  <PageHeader title="Activity"><Fragment slot="description">{only === undefined ? "What people and agents did in the repositories you can see, newest first." : <span class="ink-links">What people and agents did in <a href={repoPath(only)}>{only}</a>, newest first. See <a href={stretch === undefined ? "/activity" : stretchPath(stretch)}>every repository you can see</a>.</span>}</Fragment></PageHeader>
   {leftOut(page.omitted) !== null && <p class="hint act-left">{leftOut(page.omitted)}</p>}
   <div class="act">
     <section aria-labelledby="feed-h" class="act-feed">
-      <form method="get" action="/activity" class="act-go" aria-label="Go to a time">
-        <label for="act-day">Go to</label>
-        <select id="act-day" name="day">
-          {dayChoices(now).map((d) => <option value={d.value} selected={d.value === picked.day}>{d.text}</option>)}
-        </select>
-        <select name="hour" aria-label="Hour">
-          {hourChoices().map((h) => <option value={h.value} selected={h.value === picked.hour}>{h.text}</option>)}
-        </select>
-        <Button type="submit">Go</Button>
-      </form>
-      {stretch === undefined ? <h2 id="feed-h" class="sr-only">Events</h2> : (
-        <div class="act-when">
-          <h2 id="feed-h">{stretchWords(stretch, now)}</h2>
-          <p>
-            {inside.length > 0
-              ? more
-                ? `The latest ${plural(inside.length, "event")} of it. Older has the rest.`
-                : `${plural(inside.length, "event")}, latest first.`
-              : prior !== undefined
-                ? `Nothing you can see happened then. The last thing before it was ${momentWords(prior, now)}.`
-                : more
-                  ? "Nothing to show from the end of it. Older looks further back."
-                  : "Nothing you can see happened then, or before it."}
-          </p>
-          <p class="act-steps">
-            <a href={stretchPath(beside(stretch, -1))}>The {lengthWord(stretch)} before</a>
-            {stretch.to <= now && <a href={stretchPath(beside(stretch, 1))}>The {lengthWord(stretch)} after</a>}
-          </p>
-        </div>
-      )}
-      {ahead !== undefined && <p class="act-when">{stretchWords(ahead, now)} hasn't come yet, so this is the newest. <a href={stretchPath({ from: ahead.from - 86_400_000, to: ahead.to - 86_400_000 })}>See the same time a day earlier</a></p>}
-      <Pagination label="Activity pages" newest={live ? undefined : "/activity"} older={olderHref}>
-        {(live || then.length > 0 || (before !== null && page.events.length === 0)) && <ActivityFeed zone={currentZone()} client:load viewer={viewer} live={live} src="/-/read/events" initial={then} cursor={page.tail ?? ""} />}
+      <AtTime id="feed-h" title="Events" noun="event" at={{ ...at, stretch }} on={on} now={now} count={inside.length} prior={prior} more={more} />
+      <Pagination label="Activity pages" newest={before === null && stretch === undefined ? undefined : placePath(on)} older={olderHref}>
+        {(stretch === undefined || then.length > 0) && <ActivityFeed zone={currentZone()} client:load viewer={viewer} live={live} src="/-/read/events" initial={then} cursor={page.tail ?? ""} />}
         {earlier.length > 0 && (
           <>
             {inside.length > 0 && <h2 class="act-before">Before that</h2>}
@@ -143,10 +115,14 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
             </li>
           ))}
         </ul>
-        <h2 class="act-h act-h2">Repositories</h2>
-        <ul class="act-where">
-          {repos.map(([r, n]) => <li><a href={repoActivityPath(r, null)}>{r}</a><span class="act-n">{n}</span></li>)}
-        </ul>
+        {only === undefined && (
+          <>
+            <h2 class="act-h act-h2">Repositories</h2>
+            <ul class="act-where">
+              {repos.map(([r, n]) => <li><a href={repoActivityPath(r, null)}>{r}</a><span class="act-n">{n}</span></li>)}
+            </ul>
+          </>
+        )}
       </aside>
     )}
   </div>
@@ -169,42 +145,9 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     gap: var(--gap-rows);
     min-width: 0;
   }
-  .act-go {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-inline);
-    margin: 0;
-  }
-  .act-go label {
-    font-size: var(--text-sm);
-    color: var(--fg-muted);
-  }
-  .act-go select {
-    width: auto;
-    min-width: 0;
-  }
-  .act-when {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--fg-muted);
-  }
-  .act-when h2 {
-    margin: 0;
-    font-size: var(--text-md);
-    color: var(--fg-default);
-  }
-  .act-when p {
-    margin: var(--space-line) 0 0;
-  }
   .act-before {
     margin: var(--gap-rows) 0 0; /* the pager's stack adds its gap on both sides: nearer the list it names */
     font-size: var(--text-md);
-  }
-  .act-steps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--space-parts);
   }
   .act-side {
     position: sticky;

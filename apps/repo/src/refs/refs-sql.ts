@@ -728,6 +728,30 @@ function selectRefLog(sql: SqlStorage, q: Refs.LogQuery): Repo.RefUpdate[] {
   return withActs(sql, rows.toArray());
 }
 
+/**
+ * The seq the log had reached by the moment `at`: that of its first update from then on, or the one after its
+ * newest. A search by halves, a row each time (at most 54): updates are logged in the order they happen.
+ */
+function logSeqFrom(sql: SqlStorage, at: Repo.Millis): number {
+  let low = 0;
+  let high =
+    (sql
+      .exec<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM ref_log")
+      .one().seq ?? 0) + 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const row = sql
+      .exec<{ at: number }>(
+        "SELECT at FROM ref_log WHERE seq >= ? ORDER BY seq LIMIT 1",
+        middle,
+      )
+      .toArray()[0];
+    if (row === undefined || row.at >= at) high = middle;
+    else low = middle + 1;
+  }
+  return high;
+}
+
 function withActs(
   sql: SqlStorage,
   page: readonly RefLogRow[],
@@ -1810,6 +1834,7 @@ export {
   selectLastTip,
   selectTipBefore,
   selectRefLog as selectLog,
+  logSeqFrom,
   selectFilteredLog,
   LOG_WINDOW,
   selectAcceptanceLog,

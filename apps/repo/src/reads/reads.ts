@@ -117,7 +117,7 @@ interface EventsQuery {
   readonly actorId: number | null;
   /** A page's only: the kinds wanted, so it's filled with them and not cut down to them; absent, every kind. */
   readonly kinds?: readonly string[] | undefined;
-  /** A first page's only: the newest events before this moment (ms); absent, the newest of all. Not one repository's. */
+  /** A first page's only: the newest events before this moment (ms); absent, the newest of all. */
   readonly until?: number | undefined;
 }
 

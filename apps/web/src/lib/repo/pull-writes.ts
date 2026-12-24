@@ -10,6 +10,7 @@ import { pushedSince } from "../earlier-review";
 import { short } from "../format";
 import { leftOutNotice } from "@githost/rest/bodies";
 import { mentionsOf, noOne, repoIssueWrites } from "./collab-writes";
+import { typedNames } from "./typed-names";
 import { HttpError } from "@githost/lib/http-error";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as MergeQueueClient from "@githost/repo/merge-queue-client";
@@ -18,7 +19,7 @@ import * as TenantClient from "@githost/repo/tenant";
 import type { Earlier, LineComment, PullWrites } from "../collab-forms";
 import type { Services } from "../services/request";
 import { deleteBranch } from "./branch-writes";
-import { accountIds, onRepo } from "./collab";
+import { onRepo } from "./collab";
 import type { Posted } from "../sent";
 import { sendOnce } from "./send-once";
 
@@ -162,15 +163,19 @@ export function repoPullWrites(
     requestReviewers: async (add, remove) => {
       // One directory read for every name, then a request and a withdrawal (repo's 422 for one
       // who can't review: the author, or someone without read).
-      const ids = await accountIds(s, [...add.people, ...remove.people]);
-      const idsOf = (logins: readonly string[]) =>
-        logins.map((l) => {
-          const id = ids.get(l.toLowerCase());
-          if (id === undefined) throw refused(noOne([l]));
-          return id;
+      const { typed } = await typedNames(s, repo.full, [
+        ...add.people,
+        ...remove.people,
+      ]);
+      const whom = (names: readonly string[]) =>
+        names.map((l) => {
+          const found = typed.get(l.toLowerCase());
+          if (found === undefined) throw refused(noOne([l]));
+          return found;
         });
-      const adding = idsOf(add.people);
-      const removing = idsOf(remove.people);
+      const people = whom(add.people);
+      const adding = people.map((p) => p.id);
+      const removing = whom(remove.people).map((p) => p.id);
       // A form can say any id, and each team asked tells its members. The Tenant answers on the viewer's own seal,
       // so only somebody inside the organization asks one, and only one that can open this (1, as REST does).
       if (adding.length + add.teams.length > MAX_REVIEWERS)
@@ -207,7 +212,7 @@ export function repoPullWrites(
             "remove",
           ),
         );
-      return { asked };
+      return { asked, people: people.map((p) => p.login) };
     },
     comment: (body, sendId) =>
       repoIssueWrites(s, repo, number).comment(body, sendId),
