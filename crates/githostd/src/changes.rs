@@ -463,7 +463,7 @@ fn one(root: &Path, dir: &Path, reader: &mut Reader) -> Res<serde_json::Value> {
             // Beside what's committed since the branch began, what isn't yet: the same lines where nothing was.
             let loose = if f.committed {
                 None
-            } else if f.was.is_none() && f.head == f.base {
+            } else if f.head == f.base {
                 count
             } else {
                 lines(&c, f.head, (!f.gone).then_some(at.as_path()))
@@ -1080,10 +1080,23 @@ mod tests {
     }
 
     #[test]
+    fn a_file_only_moved_has_no_lines_to_commit() {
+        let t = made("loose-moved");
+        let app = t.join("acme/app");
+        run(&app, &["stash", "-q", "-u"]);
+        std::fs::rename(app.join("a.txt"), app.join("b.txt")).unwrap();
+        let v = changes(&t);
+        let files = v["clones"][0]["files"].as_array().unwrap();
+        let b = files.iter().find(|f| f["path"] == "b.txt").unwrap();
+        assert_eq!(b["was"], "a.txt");
+        assert_eq!(b["loose"], serde_json::json!({ "added": 0, "deleted": 0 }));
+    }
+
+    #[test]
     fn what_git_ignores_is_told_apart_from_the_work() {
         let t = made("ignored");
         let app = t.join("acme/app");
-        std::fs::write(app.join(".gitignore"), "coverage\n*.log\n").unwrap();
+        std::fs::write(app.join(".gitignore"), "coverage/\n*.log\n").unwrap();
         std::fs::write(app.join("kept.log"), "x").unwrap();
         run(&app, &["add", "-f", "kept.log"]);
         let root = t.canonicalize().unwrap();
