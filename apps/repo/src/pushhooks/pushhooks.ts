@@ -24,6 +24,10 @@ const MAX_GLOBS = 32;
 const MAX_SPEC = 4096;
 /** The push option an admin skips the program's hooks with. */
 const SKIP_OPTION = "githost.hooks";
+/** Why a run was skipped when an admin pushed mods alone: nothing went wrong, so the Mods page tells it by these words. */
+const ONLY_MODS = "an admin's push that changes only .githost/";
+/** What a pass starts with when its hook judged a push it wasn't shown whole; what was left out follows. The Mods page tells it by these words. */
+const SAW_PART = "saw only part of this push: ";
 /** githost itself, for its own refusals (who may change the hooks). */
 const HOST = "githost";
 
@@ -231,6 +235,8 @@ interface Listing {
   readonly stopped: readonly RunRow[];
   /** Each hook's latest run that failed, in the past week and by its file as it is, whatever ran since. */
   readonly failed: readonly RunRow[];
+  /** Each hook's latest refusal of a push, however old, whatever ran since. */
+  readonly refused: readonly RunRow[];
   readonly limit: number;
 }
 
@@ -360,9 +366,11 @@ export {
   MAX_GLOBS,
   MAX_MATCHERS,
   MAX_SPEC,
+  ONLY_MODS,
   REGISTERING_PER_DAY,
   RUNS_MAX,
   RUNS_PER_PUSH,
+  SAW_PART,
   SKIP_OPTION,
   TRIED_PER_DAY,
 };

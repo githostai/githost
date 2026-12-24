@@ -132,6 +132,8 @@ export async function pushHooksOf(
       stopped: got.stopped.map(shapeRun),
       // Each hook's latest run that failed, in the past week and by its file as it is, whatever ran since.
       failed: got.failed.map(shapeRun),
+      // Each hook's latest refusal of a push, however old, whatever ran since.
+      refused: got.refused.map(shapeRun),
     },
     next:
       got.runs.length > got.limit && last !== undefined

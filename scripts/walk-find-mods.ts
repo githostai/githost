@@ -75,8 +75,12 @@ export default async function walk(w: Walk): Promise<void> {
     "the Overview calls the mod by its title",
     (await box.innerText()).includes("Keep large files out"),
   );
-  /** `login` pushes a 12 MB file with git: whether it was refused. */
-  const pushes = (login: string, token: string): boolean => {
+  /** `login` pushes a file with git, of 12 MB unless `size` says: whether it was refused. */
+  const pushes = (
+    login: string,
+    token: string,
+    size = 12 * 1024 * 1024,
+  ): boolean => {
     const dir = mkdtempSync(join(tmpdir(), "find-mods-"));
     const git = (...args: string[]): string =>
       execFileSync("git", ["-C", dir, ...args], {
@@ -90,7 +94,7 @@ export default async function walk(w: Walk): Promise<void> {
           `://${encodeURIComponent(login)}:${token}@`,
         );
         git("clone", "-q", url, ".");
-        writeFileSync(join(dir, "tides.bin"), randomBytes(12 * 1024 * 1024));
+        writeFileSync(join(dir, "tides.bin"), randomBytes(size));
         git("add", "tides.bin");
         const who = ["-c", "user.name=tides", "-c", "user.email=t@example.com"];
         git(...who, "commit", "-q", "-m", "Add the tides");
@@ -167,6 +171,17 @@ export default async function walk(w: Walk): Promise<void> {
     its,
   );
   await four("refused", `/${name}/mods`);
+  check("a small push goes in after it", !pushes("mara", seed.token, 2000));
+  const later = await rowSays();
+  check(
+    "the row still says what it last refused",
+    /last let a push through/i.test(later) &&
+      /Refused a push .*\. harbor\/routes-tests was told: tides\.bin/.test(
+        later.replace(/\s+/g, " "),
+      ),
+    later,
+  );
+  await four("kept", `/${name}/mods`);
   await four("already", `/${name}/mods/no-large-files`);
   check(
     "a mod that's here isn't offered again",
