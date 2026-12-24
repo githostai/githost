@@ -424,6 +424,47 @@ fn launched<'a>(
         })
 }
 
+/// Where this process's number means something, as Claude Code writes it: in a container, that container's own
+/// processes, until it restarts. None: not said here.
+fn pid_domain() -> Option<String> {
+    let of = std::fs::read_link("/proc/self/ns/pid").ok()?;
+    Some(format!("linux::{}", of.to_str()?))
+}
+
+/// Takes away what Claude Code left of `session` when the container it ran in ended under it.
+///
+/// Claude Code keeps a file for each session at work, `sessions/<pid>.json`, and one cut off leaves its own there. On
+/// a computer Claude Code sees that the process is gone. After a container has restarted it can't tell, since the file
+/// names another set of processes, so it takes the session for running, for good, and goes on with it only in a copy
+/// (2.1.357 on Linux: every time, and never once the file was gone). githost-runner knows better: the conversation is
+/// its agent's own, and nothing of that container runs any more.
+///
+/// Only a background session's file, and only one of another set of processes than `here`: a conversation somebody
+/// opened in a terminal is theirs, and Claude Code judges by itself of processes it can see.
+fn forget_left_behind(claude_dir: &Path, session: &str, here: &str) {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct At {
+        session_id: String,
+        kind: String,
+        pid_domain: String,
+    }
+    let Ok(files) = std::fs::read_dir(claude_dir.join("sessions")) else {
+        return;
+    };
+    for f in files.flatten().map(|f| f.path()) {
+        if f.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let at = std::fs::read(&f)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<At>(&b).ok());
+        if at.is_some_and(|a| a.session_id == session && a.kind == "bg" && a.pid_domain != here) {
+            let _ = std::fs::remove_file(&f);
+        }
+    }
+}
+
 impl Claude {
     /// Flags that Claude Code doesn't restore on a plain resume.
     fn config_flags(&self, l: &Launch) -> Vec<String> {
@@ -585,6 +626,9 @@ impl Claude {
             )
         {
             return Ok(Woke::Itself(n.clone()));
+        }
+        if let Some(here) = pid_domain() {
+            forget_left_behind(&crate::claude_code::folder_in(&l.env), &n.session_id, &here);
         }
         self.stop_the_dead(n, &l.env);
         let mut args = vec!["--resume".to_string(), n.session_id.clone(), "--bg".into()];
@@ -1268,6 +1312,37 @@ mod tests {
         assert_eq!(says(&lines), on("claude-opus-5-5", Some("medium")));
         assert_eq!(ran(Path::new("/nowhere")), None);
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn only_an_agents_session_of_a_container_that_ended_is_forgotten() {
+        let d = std::env::temp_dir().join(format!("githostd-left-{}", std::process::id()));
+        let sessions = d.join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        let here = "linux::pid:[2]";
+        let write = |pid: &str, session: &str, kind: &str, domain: &str| {
+            let at = json!({ "pid": 1, "sessionId": session, "kind": kind, "pidDomain": domain });
+            std::fs::write(sessions.join(format!("{pid}.json")), at.to_string()).unwrap();
+        };
+        write("1", "ours", "bg", "linux::pid:[1]");
+        write("2", "ours", "bg", here);
+        write("3", "ours", "interactive", "linux::pid:[1]");
+        write("4", "another", "bg", "linux::pid:[1]");
+        std::fs::write(
+            sessions.join("5.json"),
+            r#"{"sessionId":"ours","kind":"bg"}"#,
+        )
+        .unwrap();
+        std::fs::write(sessions.join("1.ab.key"), "x").unwrap();
+        forget_left_behind(&d, "ours", here);
+        let mut left: Vec<String> = std::fs::read_dir(&sessions)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["1.ab.key", "2.json", "3.json", "4.json", "5.json"]);
+        forget_left_behind(Path::new("/nowhere"), "ours", here);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

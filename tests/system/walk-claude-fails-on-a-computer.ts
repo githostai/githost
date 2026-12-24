@@ -285,6 +285,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const pressed = Date.now();
     const r = await api("POST", `${at(could)}/sessions/${session}/renew`, {
       resume: true,
+      message: "Please say goodbye 6.",
     });
     check("the restart is taken", r.status < 300, r.status);
     const SAYS = /Claude Code has stopped answering[^"\\]*/;
@@ -308,18 +309,29 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.locator("#write-text").fill("Please say goodbye 5.");
     await page.getByRole("button", { name: "Send", exact: true }).tap();
     await page.waitForURL(/done=|#sent/, { timeout: 60_000 });
-    await page
-      .getByRole("link", { name: /Start it again/ })
-      .first()
-      .tap();
-    const start = page.locator('button[name="action"][value="start"]');
-    await start.waitFor({ timeout: 60_000 });
-    await reads("the form that starts it");
-    await shot("d-start-it-again", true);
-    const started = Date.now();
-    await start.tap();
+    // From the person it answers to, the message starts it again by itself. Where it hasn't, they press the button.
+    let started = Date.now();
+    for (const end = started + 90_000; !heard("5"); await sleep(1000))
+      if (Date.now() > end) break;
+    if (heard("5")) console.log("    the message started it, with no press");
+    else {
+      await page.goto(`${base}/agents/${could}`);
+      await page
+        .getByRole("link", { name: /Start it again/ })
+        .first()
+        .tap();
+      const start = page.locator('button[name="action"][value="start"]');
+      await start.waitFor({ timeout: 60_000 });
+      await reads("the form that starts it");
+      await shot("d-start-it-again", true);
+      started = Date.now();
+      await start.tap();
+    }
     await until("it reads what waited", 240, () => heard("5"));
-    console.log(`    goodbye 5: heard ${seconds(started)} s after the press`);
+    console.log(`    goodbye 5: heard ${seconds(started)} s after that`);
+    await until("it hears what the restart was given to say", 60, () =>
+      heard("6"),
+    );
     const now = await sessions(could);
     check(
       "it goes on with the same conversation",
