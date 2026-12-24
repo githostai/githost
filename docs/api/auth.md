@@ -450,7 +450,7 @@ them aren't. CI decides by the workflow file, and who pushed the commit, whether
 
 The other refs in the same push are judged on their own, however many there are. The check fails closed: past
 its caps (1,000 paths outside the grant before the merge base is read, or 20,000 folders or commits read for
-the whole push), the refs it couldn't judge are refused and asked to be made smaller, never let through.
+the whole push, a folder of thousands of entries counting as several), the refs it couldn't judge are refused and asked to be made smaller, never let through.
 It costs only path-limited writers. The engine computes it inside the push's one existing call,
 so no write makes an extra subrequest, and a writer without `paths` sends nothing.
 
