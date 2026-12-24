@@ -205,15 +205,17 @@ function parseAskedBody(body: unknown): Goal.AskedBody {
   return { what: asked, asks, at: when };
 }
 
-/** POST /goal/merged's body. */
-function parseMergedBody(body: unknown): Goal.Merged {
+/** POST /goal/pull's body. */
+function parsePullBody(body: unknown): Goal.OnPull {
   const message: unknown = isRecord(body)
-    ? { ...body, kind: "merged", agentId: 1 }
+    ? { ...body, kind: "pull", agentId: 1 }
     : body;
-  if (!Inbound.isWakeQueueMessage(message) || message.kind !== "merged")
-    throw invalid("{by, repoId, repo: owner/name, number, at}");
-  const { by, repoId, repo, number, at } = message;
-  return { by, repoId, repo, number, at };
+  if (!Inbound.isWakeQueueMessage(message) || message.kind !== "pull")
+    throw invalid(
+      "{what: merged | changes, by, repoId, repo: owner/name, number, at}",
+    );
+  const { what, by, repoId, repo, number, at } = message;
+  return { what, by, repoId, repo, number, at };
 }
 
 /** POST /goal/answered's body. */
@@ -645,7 +647,7 @@ function claim(
     );
     GoalSql.claim(sql, agent.accountId, body.evidence, now);
     // They merged it before the agent said so: there's nothing left to ask them.
-    if (settledByMerge(context, agent.login, now)) return;
+    if (answerOnPull(context, agent.login, now)) return;
     GoalToldOps.changed(context, now);
     enqueueNews(
       context,
@@ -687,12 +689,12 @@ function callAs(
   context: Account.Context,
   login: string,
   before: Goal.Val,
-  said: Pick<Goal.Called, "verdict" | "reason" | "merged">,
+  said: Pick<Goal.Called, "verdict" | "reason" | "pull">,
   by: number,
   now: number,
 ): Session.Val | undefined {
   const { sql } = context;
-  const { verdict, reason, merged } = said;
+  const { verdict, reason, pull } = said;
   const standing = standingCall(before);
   const after = GoalSql.call(
     sql,
@@ -703,7 +705,7 @@ function callAs(
       reason,
       evidence: before.claim?.evidence ?? standing?.evidence ?? [],
       overrules: standing?.seq ?? null,
-      ...(merged === undefined ? {} : { merged }),
+      ...(pull === undefined ? {} : { pull }),
     },
     { by, now },
   );
@@ -724,20 +726,24 @@ function callAs(
     });
   const done = verdict === "done";
   // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
-  // answered what it asked. Whoever merged may never have opened that issue: only what they were told of the goal is read.
+  // answered what it asked. Whoever answered on the pull request may never have opened that issue: only what they were
+  // told of the goal is read.
   if (!isAgentId(by))
     QueueSql.enqueue<GoalActor.GoalAnswered>(
       sql,
       {
         type: "goal/answered",
         to: by,
-        issue: merged === undefined ? before.issue : null,
+        issue: pull === undefined ? before.issue : null,
         at: now,
-        ...(done && merged === undefined ? {} : { notYet: true as const }),
+        ...(done && pull === undefined ? {} : { notYet: true as const }),
       },
       { priority: Queue.PRIORITY_BACKGROUND },
     );
   if (done) BudgetLowOps.settleDone(context, now);
+  // Its session has the goal still, and the review that asks for changes reaches it by itself, whole, and wakes it.
+  if (pull !== undefined && before.state === "says_done" && !done)
+    return undefined;
   return SessionOps.followGoal(context, {
     goal: done ? null : Goal.toSession(before),
     message: done ? null : Goal.notYetWords(reason, null),
@@ -750,24 +756,28 @@ function callAs(
 }
 
 /**
- * Where whoever set the goal has already merged the one thing that shows it, their merge is the Done they'd be asked for
- * (githost#1038). Whether it was. The agent sleeps on: a goal called done wakes nobody. In the caller's transaction.
+ * What whoever set the goal did on the pull request that shows it done is the answer they'd be asked for (githost#1038):
+ * merging it is Done, and asking for changes Not yet. Whether it was one. Only a person's: done is a lead's to judge. They
+ * may have handed the agent on since, and nothing of theirs came with what they did, so it's asked that they still have
+ * it: whoever has it now, or a site administrator who set the goal, is asked as ever. In the caller's transaction.
  */
-function settledByMerge(
+function answerOnPull(
   context: Account.Context,
   login: string,
   now: number,
 ): boolean {
   const goal = GoalSql.select(context.sql, context.entity.accountId);
-  // A merge by an agent answers nothing: done is its lead's to judge.
-  if (goal?.state !== "says_done" || isAgentId(goal.setBy)) return false;
-  const merge = Goal.mergeAnswers(goal, context.env.PUBLIC_ORIGIN);
-  if (merge === undefined) return false;
-  const { by, repo, number } = merge;
-  // They set it, and may have handed the agent on since: whoever has it now is asked. Nothing of theirs came with the
-  // merge to say what they may do, so a site administrator who set it is asked too.
-  if (context.entity.ownerId !== by && !chainOf(context).includes(by))
+  if (goal === undefined || isAgentId(goal.setBy)) return false;
+  const did = Goal.answeredOn(goal, context.env.PUBLIC_ORIGIN);
+  if (did === undefined) return false;
+  const { what, by, repo, number, at } = did;
+  const chain = chainOf(context);
+  if (
+    (context.entity.ownerId !== by && !chain.includes(by)) ||
+    !mayCall(chain, by, goal)
+  )
     return false;
+  const name = repo + "#" + String(number) + ".";
   AuditActs.within(
     context,
     now,
@@ -776,16 +786,17 @@ function settledByMerge(
       through: null,
       login: null,
     },
-    "merged",
+    what === "merged" ? "merged" : "changes-asked",
     () =>
       callAs(
         context,
         login,
         goal,
         {
-          verdict: "done",
-          reason: "Merged " + repo + "#" + String(number) + ".",
-          merged: { repo, number },
+          ...(what === "merged"
+            ? { verdict: "done", reason: "Merged " + name }
+            : { verdict: "not_yet", reason: "Asked for changes on " + name }),
+          pull: { what, repo, number, at },
         },
         by,
         now,
@@ -795,39 +806,46 @@ function settledByMerge(
 }
 
 /**
- * POST /goal/merged (the wake consumer): somebody else merged a pull request the agent opened. It waits for a review of
- * that one no more, whoever merged it, and where whoever set its goal did, that's their Done, now or once the agent says
- * it's done. A repeat finds it kept and changes nothing. Nobody is woken: what a merge wakes for is the Inbox's.
+ * POST /goal/pull (the wake consumer): somebody else merged a pull request the agent opened, or asked for changes there.
+ * Merged, it waits for a review of that one no more, whoever did. Kept beside the goal, since either may answer it now or
+ * once the agent says it's done (answerOnPull). A repeat changes nothing. Nobody is woken for it, but by a goal that was
+ * done and is open again: what a merge or a review wakes for is the Inbox's.
  */
-function merged(
+function onPull(
   access: Account.ContextAccess,
-  merge: Goal.Merged,
+  did: Goal.OnPull,
   now: number,
 ): void {
   const { context } = access;
   const { accountId } = context.entity;
   SessionOps.requireActingFor(access, accountId);
-  if (context.entity.type !== "Bot" || merge.by === accountId) return;
+  if (context.entity.type !== "Bot" || did.by === accountId) return;
   const { login } = SessionOps.refreshAgent(context);
   context.storage.transactionSync(() => {
-    SessionOps.takeMerge(context, merge);
+    if (did.what === "merged") SessionOps.takeMerge(context, did);
     const goal = GoalSql.select(context.sql, accountId);
-    const known = goal?.merged.some(
-      (m) => m.repoId === merge.repoId && m.number === merge.number,
-    );
     if (
       goal === undefined ||
-      !Goal.isHeld(goal.state) ||
-      merge.at <= goal.setAt ||
-      known === true
+      goal.state === "cleared" ||
+      did.at <= goal.setAt ||
+      goal.pulls.some(
+        (p) =>
+          p.what === did.what &&
+          p.by === did.by &&
+          p.repoId === did.repoId &&
+          p.number === did.number &&
+          p.at === did.at,
+      )
     )
       return;
-    GoalSql.setMerged(
+    GoalSql.setPulls(
       context.sql,
       accountId,
-      [merge, ...goal.merged].slice(0, Goal.MAX_MERGED),
+      [did, ...goal.pulls]
+        .toSorted((a, b) => b.at - a.at)
+        .slice(0, Goal.MAX_PULLS),
     );
-    settledByMerge(context, login, now);
+    answerOnPull(context, login, now);
   });
 }
 
@@ -1425,8 +1443,8 @@ export {
   answered,
   asked,
   parseAnsweredBody,
-  parseMergedBody,
-  merged,
+  parsePullBody,
+  onPull,
   parseAskedBody,
   parseRestBody,
   parseSetBody,

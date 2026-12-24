@@ -4,7 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../migrations/goal/0002-tables.sql";
 import heard0001 from "../../migrations/goal-heard/0001-heard.sql";
-import merged0001 from "../../migrations/goal-merged/0001-merged.sql";
+import pulls0001 from "../../migrations/goal-pulls/0001-pulls.sql";
 import type * as Session from "../session/session.ts";
 import type * as Goal from "./goal.ts";
 import * as GoalJson from "./goal-json.ts";
@@ -13,7 +13,7 @@ import * as GoalJson from "./goal-json.ts";
 const goalMigrations: readonly Migration[] = [
   { aspect: "goal", version: 2, name: "tables", sql: migration0002 },
   { aspect: "goal-heard", version: 1, name: "heard", sql: heard0001 },
-  { aspect: "goal-merged", version: 1, name: "merged", sql: merged0001 },
+  { aspect: "goal-pulls", version: 1, name: "pulls", sql: pulls0001 },
 ];
 
 type GoalRow = {
@@ -29,18 +29,18 @@ type GoalRow = {
   claim: string | null;
   lastCall: string | null;
   heardAt: number | null;
-  merged: string | null;
+  pulls: string | null;
 };
 
 const COLUMNS =
-  "sentence, body, issue, state, stateAt, setBy, setAt, version, acts, claim, lastCall, heardAt, merged";
+  "sentence, body, issue, state, stateAt, setBy, setAt, version, acts, claim, lastCall, heardAt, pulls";
 
 const valOf = (row: GoalRow): Goal.Val => ({
   ...row,
   issue: GoalJson.issue(row.issue),
   claim: GoalJson.claim(row.claim),
   lastCall: GoalJson.lastCall(row.lastCall),
-  merged: GoalJson.merged(row.merged),
+  pulls: GoalJson.pulls(row.pulls),
 });
 
 /** The agent's goal as last set, held or not; undefined when none ever was. */
@@ -95,7 +95,7 @@ function set(
           "VALUES (?1, ?2, ?3, ?4, 'working', ?5, ?6, ?5, 1, 1, 0) ON CONFLICT (accountId) DO UPDATE SET " +
           "sentence = excluded.sentence, body = excluded.body, issue = excluded.issue, state = 'working', " +
           "stateAt = excluded.stateAt, setBy = excluded.setBy, setAt = excluded.setAt, " +
-          "version = version + 1, acts = acts + 1, claim = NULL, heardAt = 0, merged = NULL RETURNING " +
+          "version = version + 1, acts = acts + 1, claim = NULL, heardAt = 0, pulls = NULL RETURNING " +
           COLUMNS,
         accountId,
         words.sentence,
@@ -147,16 +147,16 @@ function noteHeard(sql: SqlStorage, accountId: number, at: number): void {
     .toArray();
 }
 
-/** What of the agent's was merged since its goal was set. */
-function setMerged(
+/** What others did on the agent's pull requests since its goal was set. */
+function setPulls(
   sql: SqlStorage,
   accountId: number,
-  merged: readonly Goal.Merged[],
+  pulls: readonly Goal.OnPull[],
 ): void {
   sql
     .exec(
-      "UPDATE Goal SET merged = ? WHERE accountId = ? RETURNING accountId",
-      JSON.stringify(merged),
+      "UPDATE Goal SET pulls = ? WHERE accountId = ? RETURNING accountId",
+      JSON.stringify(pulls),
       accountId,
     )
     .one();
@@ -333,7 +333,7 @@ export {
   select,
   selectActs,
   set,
-  setMerged,
+  setPulls,
   setState,
   noteHeard,
   countNudge,

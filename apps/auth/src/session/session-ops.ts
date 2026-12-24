@@ -1438,7 +1438,7 @@ function takeAnswers(
 /** Somebody merged a pull request of the agent's: it waits for a review of it no more, whoever that was asked of. In the caller's transaction. */
 function takeMerge(
   context: Account.Context,
-  merge: Pick<Goal.Merged, "by" | "repoId" | "number" | "at">,
+  merge: Pick<Goal.OnPull, "by" | "repoId" | "number" | "at">,
 ): void {
   const live = SessionSql.selectLive(context.sql, context.entity.accountId);
   const rest =

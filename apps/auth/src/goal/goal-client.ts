@@ -140,19 +140,19 @@ async function answeredOnGoal(
   });
 }
 
-/** `POST /goal/merged`: somebody else merged a pull request the agent opened (auth `inbox/wake`). */
-async function mergedOnGoal(
+/** `POST /goal/pull`: somebody else merged a pull request the agent opened, or asked for changes there (auth `inbox/wake`). */
+async function pullOnGoal(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  body: Goal.Merged,
+  body: Goal.OnPull,
 ): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/goal/merged", {
+  await Client.callAccount(access, ref, "POST", "/goal/pull", {
     json: body,
   });
 }
 
 export {
-  mergedOnGoal,
+  pullOnGoal,
   answeredOnGoal,
   askedOnGoal,
   callGoal,

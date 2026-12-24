@@ -211,22 +211,23 @@ interface InboundCoverMessage {
   readonly at: number;
 }
 
-/** A pull request the agent opened was merged by somebody else: it wakes nothing by itself (githost#1038). */
-interface InboundMergedMessage {
-  readonly kind: "merged";
+/** Somebody else merged a pull request the agent opened, or asked for changes there: it wakes nothing by itself (githost#1038). */
+interface InboundPullMessage {
+  readonly kind: "pull";
+  readonly what: "merged" | "changes";
   readonly agentId: number;
-  /** Who merged it. */
+  /** Who did. */
   readonly by: number;
   readonly repoId: number;
-  /** The repository's full name as it was merged, `owner/name`. */
+  /** The repository's full name then, `owner/name`. */
   readonly repo: string;
   readonly number: number;
-  /** When they merged it, or said to: with auto-merge or the merge queue, when they turned that on. */
+  /** When they did, or said to: with auto-merge or the merge queue, when they turned that on. */
   readonly at: number;
 }
 
 type InboundWakeQueueMessage =
-  | InboundMergedMessage
+  | InboundPullMessage
   | InboundWakeMessage
   | InboundTookMessage
   | InboundGoneMessage
@@ -898,8 +899,9 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
   if (v["kind"] === "took")
     return v["window"] === undefined || v["window"] === true;
-  if (v["kind"] === "merged")
+  if (v["kind"] === "pull")
     return (
+      (v["what"] === "merged" || v["what"] === "changes") &&
       isId(v["by"]) &&
       isId(v["repoId"]) &&
       isId(v["number"]) &&
@@ -1627,7 +1629,7 @@ export type {
   InboundWakeMessage as WakeMessage,
   InboundGoneMessage as GoneMessage,
   InboundTookMessage as TookMessage,
-  InboundMergedMessage as MergedMessage,
+  InboundPullMessage as PullMessage,
   InboundCoverMessage as CoverMessage,
   InboundWakeQueueMessage as WakeQueueMessage,
   InboundSessionState as SessionState,

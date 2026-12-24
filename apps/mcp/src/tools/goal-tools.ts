@@ -206,11 +206,11 @@ const goalDone: Tool = {
     return toolResult(
       false,
       { goal: goalOut(view) },
-      view.goal === null && view.lastCall?.merged !== undefined
+      view.goal === null && view.lastCall?.pull !== undefined
         ? "Said, and it's done: whoever set it merged " +
-            view.lastCall.merged.repo +
+            view.lastCall.pull.repo +
             "#" +
-            String(view.lastCall.merged.number) +
+            String(view.lastCall.pull.number) +
             " already. You have no goal now."
         : "Said. Whoever set it hears so, and their answer reaches you.",
     );

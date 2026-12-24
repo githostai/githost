@@ -41,6 +41,11 @@ function evidenceOf(value: unknown): Goal.Evidence[] {
   });
 }
 
+const whatOf = (value: unknown): Goal.OnPull["what"] => {
+  if (value !== "merged" && value !== "changes") throw malformed("pull");
+  return value;
+};
+
 function calledOf(v: Readonly<Record<string, unknown>>): Goal.Called {
   if (v.verdict !== "done" && v.verdict !== "not_yet") throw malformed("call");
   return {
@@ -48,11 +53,13 @@ function calledOf(v: Readonly<Record<string, unknown>>): Goal.Called {
     reason: str(v.reason, "call"),
     evidence: evidenceOf(v.evidence),
     overrules: v.overrules === null ? null : int(v.overrules, "call"),
-    ...(isRecord(v.merged)
+    ...(isRecord(v.pull)
       ? {
-          merged: {
-            repo: str(v.merged.repo, "call"),
-            number: int(v.merged.number, "call"),
+          pull: {
+            what: whatOf(v.pull.what),
+            repo: str(v.pull.repo, "call"),
+            number: int(v.pull.number, "call"),
+            at: int(v.pull.at, "call"),
           },
         }
       : {}),
@@ -68,17 +75,18 @@ function claim(text: string | null): Goal.Claim | null {
   return { at: int(v.at, "claim"), evidence: evidenceOf(v.evidence) };
 }
 
-function merged(text: string | null): Goal.Merged[] {
+function pulls(text: string | null): Goal.OnPull[] {
   const all: unknown = text === null ? [] : JSON.parse(text);
-  if (!Array.isArray(all)) throw malformed("merged");
-  return all.map((m: unknown) => {
-    if (!isRecord(m)) throw malformed("merged");
+  if (!Array.isArray(all)) throw malformed("pulls");
+  return all.map((p: unknown) => {
+    if (!isRecord(p)) throw malformed("pulls");
     return {
-      by: int(m.by, "merged"),
-      repoId: int(m.repoId, "merged"),
-      repo: str(m.repo, "merged"),
-      number: int(m.number, "merged"),
-      at: int(m.at, "merged"),
+      what: whatOf(p.what),
+      by: int(p.by, "pulls"),
+      repoId: int(p.repoId, "pulls"),
+      repo: str(p.repo, "pulls"),
+      number: int(p.number, "pulls"),
+      at: int(p.at, "pulls"),
     };
   });
 }
@@ -148,4 +156,4 @@ function rest(text: string): Session.Rest {
   };
 }
 
-export { claim, issue, lastCall, merged, rest, said };
+export { claim, issue, lastCall, pulls, rest, said };

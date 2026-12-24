@@ -130,7 +130,7 @@ const PORTED = new Set([
   "POST /goal/rest",
   "POST /goal/asked",
   "POST /goal/answered",
-  "POST /goal/merged",
+  "POST /goal/pull",
   "PUT /session/goal",
   "GET /session/model",
   "PUT /session/model",
