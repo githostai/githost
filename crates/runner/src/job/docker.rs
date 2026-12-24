@@ -628,7 +628,12 @@ impl Runner<'_> {
 /// environment, so no value is an argument. What describes this machine isn't passed on.
 fn named(env: &[(String, String)]) -> Vec<String> {
     env.iter()
-        .filter(|(k, _)| !matches!(k.as_str(), "PATH" | "USER" | "LOGNAME" | "ImageOS"))
+        .filter(|(k, _)| {
+            !matches!(
+                k.as_str(),
+                "PATH" | "USER" | "LOGNAME" | "SHELL" | "LANG" | "ImageOS"
+            )
+        })
         .flat_map(|(k, _)| ["-e".to_string(), k.clone()])
         .collect()
 }
