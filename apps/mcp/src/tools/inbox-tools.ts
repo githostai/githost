@@ -560,6 +560,8 @@ const send: Tool = {
     const at = Date.now();
     const asks = typeof a.asks === "boolean" ? a.asks : undefined;
     const asked: Goal.Ask[] = [];
+    /** Whom it reached: a retired agent's stand-in was asked nothing. */
+    const reached: number[] = [];
     for (const login of to) {
       const id = ids.get(login.toLowerCase());
       if (id === undefined) {
@@ -598,6 +600,7 @@ const send: Tool = {
           },
           spare > 0 ? 2 : 1,
         );
+        if (answer.to === undefined) reached.push(id);
         // A retired agent's question is with who stands in for it, and it answers none.
         if (asks !== undefined && answer.to === undefined)
           asked.push({
@@ -667,11 +670,7 @@ const send: Tool = {
         ? said
         : said + ". " + late.join(", ") + " may not read this right away") +
       [...had, ...waiting].map((w) => ". " + w).join("") +
-      standsWords(
-        ctx,
-        asks,
-        asked.map((a) => a.account),
-      );
+      standsWords(ctx, asks, reached, text);
     const held = sent.find((s) => s.held !== undefined)?.held;
     return toolResult(
       sent.length === 0,
