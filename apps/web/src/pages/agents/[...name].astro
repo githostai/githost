@@ -715,6 +715,11 @@ const endsHow = (how: "stop" | "retire"): string =>
   });
 /** A computer or codespace the viewer may know, by name. */
 const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displayName ?? runners.find((r) => r.id === id && r.kind === "local")?.name;
+/** The computers its sessions ran on, by the session's id, where the viewer may know. */
+const computers = Object.fromEntries(sessions.flatMap((x) => {
+  const on = nameOfRunner(x.runner);
+  return on === undefined ? [] : [[x.id, on] as const];
+}));
 /** The computer or codespace its session is on, by name. */
 const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
 // What it hadn't pushed when it was stopped or retired: whether that's saved, and where it is (githost#780).
@@ -1183,7 +1188,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (
-        <OnCard status={on.latest} under={on.rest.under} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
+        <OnCard status={on.latest} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew || headAnswers} inCard saidHere />}
@@ -1225,7 +1230,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.role !== null && <RoleLine role={a.role} />}
       {head !== null && <div class="live-bit" data-live-part="runs"><AgentRuns login={login} viewer={head.viewer} creator={head.creator} newest={head.newest} on={head.newest === undefined ? null : ranWhere(head.newest, runners, codespaces)} person={head.person} org={head.org} app={app} tasks={head.tasks} timer={head.timer} uses={head.uses ?? null} setup={head.live?.setup ?? null} timeUsed={a.timeUsed} revoked={head.revoked} retired={head.retired} /></div>}
       </div>
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} above={{ count: on.notes.length, yours: on.notes.every((n) => n.from === me.name) }} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} above={{ count: on.notes.length, yours: on.notes.every((n) => n.from === me.name) }} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} computers={computers} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>

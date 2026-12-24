@@ -1972,7 +1972,11 @@ describe("deleting one", () => {
       {
         what: "computer",
         by: { id: ACCOUNTS.person },
-        before: { kind: "codespace", removedAs: "owner" },
+        before: {
+          name: c.displayName,
+          kind: "codespace",
+          removedAs: "owner",
+        },
         after: null,
       },
     ]);
