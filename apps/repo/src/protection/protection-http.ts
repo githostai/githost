@@ -217,12 +217,18 @@ async function routeProtection(
     case "PUT /protection/:pattern": {
       const pattern = patternOf(params);
       const never = /[?[~^:]|\.\.|@\{/.exec(pattern)?.[0];
-      if (never !== undefined)
+      const refuse = (): never =>
         invalid(
           `pattern: no branch or tag has "${never}" in its name, so a rule for ${pattern} would hold nothing; the wildcards are * and **`,
         );
       const write = parseRuleWrite(await readBody(request));
       const acting = await writer(access, "rules:admin");
+      // One saved before this was refused is still its owner's to change.
+      if (
+        never !== undefined &&
+        ProtectionSql.select(sql, pattern) === undefined
+      )
+        refuse();
       return json(
         await ProtectionOps.putRule(access, acting, pattern, write, now),
       );

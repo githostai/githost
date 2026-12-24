@@ -71,7 +71,7 @@ const invalid = (field: string, message: string): never => {
   });
 };
 
-/** A repository's pull requests keep some way to land, under each rule that's on too (protection-ops.ts landsSomehow). */
+/** A repository's pull requests keep some way to land, under each rule that's on too (protection-ops.ts cantLand). */
 function methodsLeft(sql: Repo.Context["sql"], s: Repo.Settings): void {
   if (s.allowSquashMerge || s.allowRebaseMerge) return;
   if (!s.allowMergeCommit)

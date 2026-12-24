@@ -58,22 +58,21 @@ async function resolveTeams(
   return slugs.map((slug) => ({ id: ids.get(slug) ?? 0, slug }));
 }
 
-/** A rule that refuses merge commits leaves pull requests some way to land, as GitHub asks of it. */
-function landsSomehow(s: Repo.Settings, rule: Protection.Rule): void {
-  if (!rule.linearHistory) return;
+/** Why nothing could land under a rule that refuses merge commits, or null: GitHub asks some way of it too. */
+function cantLand(s: Repo.Settings, rule: Protection.Rule): string | null {
+  if (!rule.linearHistory) return null;
   if (!s.allowSquashMerge && !s.allowRebaseMerge)
-    fail(
-      422,
-      "validation",
-      "linearHistory: this repository's pull requests land only by a merge commit, which this refuses. Allow squash or rebase merging first",
-    );
-  if (rule.mergeQueue?.method === "MERGE")
-    fail(
-      422,
-      "validation",
-      "linearHistory: the merge queue lands pull requests by a merge commit, which this refuses. Set the queue to squash or rebase",
-    );
+    return "linearHistory: this repository's pull requests land only by a merge commit, which this refuses. Allow squash or rebase merging first";
+  return rule.mergeQueue?.method === "MERGE"
+    ? "linearHistory: the merge queue lands pull requests by a merge commit, which this refuses. Set the queue to squash or rebase"
+    : null;
 }
+
+/** Whether a rule on tags asks for what only a pull request meets, which never changes a tag. */
+const asksPull = (
+  r: Pick<Protection.Rule, "reviews" | "mergeQueue" | "conversationResolution">,
+): boolean =>
+  r.reviews !== null || r.mergeQueue !== null || r.conversationResolution;
 
 /** Queue protection/changed's first step for `pattern`. Call inside the write's transaction. */
 function changed(
@@ -159,11 +158,15 @@ async function putRule(
   write: Protection.RuleWrite,
   now: number,
 ): Promise<Protection.Val> {
+  // A rule saved before this was refused can still be changed in its other parts.
+  const old = ProtectionSql.select(
+    access.context.sql,
+    write.from ?? pattern,
+  )?.rule;
   if (
     normalizePattern(pattern).startsWith("refs/tags/") &&
-    (write.reviews !== null ||
-      write.mergeQueue !== null ||
-      write.conversationResolution)
+    asksPull(write) &&
+    (old === undefined || !asksPull(old))
   )
     fail(
       422,
@@ -237,7 +240,15 @@ async function putRule(
           ? null
           : (was ?? { by: acting.actor.accountId, at: now });
     const whole: Protection.Rule = { ...rule, blockCreations, off };
-    if (off === null) landsSomehow(context.entity.settings, whole);
+    const why = off === null ? cantLand(context.entity.settings, whole) : null;
+    const before = (had ?? moved)?.rule;
+    if (
+      why !== null &&
+      (before === undefined ||
+        before.off !== null ||
+        cantLand(context.entity.settings, before) !== why)
+    )
+      fail(422, "validation", why);
     ProtectionSql.put(
       sql,
       pattern,

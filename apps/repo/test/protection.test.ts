@@ -274,6 +274,23 @@ describe("a protection rule's writes", () => {
         /land only by a merge commit/,
       );
       expect(await refused("main", {})).toBe(null);
+      // One saved before either was refused can still be changed in its other parts.
+      const { bypassTeams: _, ...parts } = write;
+      const rule = { ...parts, bypassTeams: [], off: null };
+      const put = (pattern: string, more: Partial<Protection.Rule>) =>
+        Rules.put(
+          access.context.sql,
+          pattern,
+          { ...Protection.MIGRATED, ...rule, ...more, blockCreations: false },
+          null,
+          T0,
+        );
+      put("old", { linearHistory: true });
+      put("refs/tags/old", {});
+      expect(await refused("old", { linearHistory: true, lock: true })).toBe(
+        null,
+      );
+      expect(await refused("refs/tags/old", { lock: true })).toBe(null);
     }));
 
   it("holds at most 100 patterns, and still edits one at the cap", () =>

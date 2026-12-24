@@ -309,6 +309,8 @@ may push to it. If both changed the same lines, nothing changes and the page say
 into a clone, settle the conflicts and push.
 From the API, it's `POST /api/v3/repos/<you>/<fork>/merge-upstream` `{"branch": "main"}`.
 The counts show once you're signed in. If you can't read the original, its name doesn't show.
+Where the branch's own rule takes pull requests alone, or requires checks, the card offers a pull request from the original instead,
+unless the rule lets you past.
 
 A repository lists the forks of it you can see at `/<owner>/<repo>/forks`, linked from the side of
 its Overview.

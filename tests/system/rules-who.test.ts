@@ -488,6 +488,29 @@ void describe("who gets past each part of a branch rule", () => {
       deepStrictEqual(got, want);
     });
 
+  void it("judges each branch of one push by its own rule", async () => {
+    for (const [name, enforce_admins] of [
+      ["two-held", true],
+      ["two-free", false],
+    ] as const) {
+      await git(work, "push", "-q", url("bob"), `start:refs/heads/${name}`);
+      await did("bob", "PUT", `${REPO}/branches/${name}/protection`, {
+        ...OPEN,
+        lock_branch: true,
+        enforce_admins,
+      });
+    }
+    const said = await git(
+      work,
+      "push",
+      url("bob"),
+      "next:refs/heads/two-held",
+      "next:refs/heads/two-free",
+    );
+    ok(/! \[remote rejected\] next -> two-held .*locked/.test(said), said);
+    ok(/\w+\.\.\w+ +next -> two-free/.test(said), said);
+  });
+
   void it("holds nobody while it's off, and everybody again once it's on, kept as it was", async () => {
     const at = `${REPO}/branches/${encodeURIComponent("spell/*")}/protection`;
     await git(work, "push", "-q", url("bob"), "start:refs/heads/spell/one");
