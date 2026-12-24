@@ -3,6 +3,7 @@
 //
 //   GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> scripts/walk-mods-live.ts
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -161,6 +162,30 @@ export default async function walk(w: LiveWalk): Promise<void> {
     console.log(
       `mods says: ${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 1500)}`,
     );
+
+    // A photo's text, or a page too long to read whole, is left out of what a mod is shown: no trial gone wrong.
+    step("pushes a photo and a long page, and tries the one that reads text");
+    const photo = push("beans.jpg", randomBytes(200_000));
+    check("a photo goes in", photo.ok, photo.ok ? undefined : words(photo.out));
+    const long = push("seeds.html", "<p>beans</p>\n".repeat(60_000));
+    check(
+      "a long page goes in",
+      long.ok,
+      long.ok ? undefined : words(long.out),
+    );
+    await page.goto(`${base}/${repo}/mods?try=no-home-paths.ts`);
+    const past = page.locator(".mod-file-try .trials").first();
+    await past.waitFor({ timeout: 60_000 });
+    const seen = (await past.innerText()).replace(/\s+/g, " ");
+    console.log(`with a photo pushed: ${seen}`);
+    check(
+      "it counts what it would have refused, and says what it didn't see",
+      seen.includes("It would have refused") &&
+        seen.includes("It saw only part of") &&
+        !seen.includes("couldn't try"),
+      seen,
+    );
+    await shot("photo", true);
 
     step("tries one from its row");
     await page

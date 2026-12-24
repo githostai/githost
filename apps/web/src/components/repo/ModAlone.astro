@@ -61,6 +61,7 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
     {mayWrite ? (
       <>
         <p class="ink-links">{m.by !== null && !byViewer && <><Who name={m.by} kind={kindOf(m.by)} /> put it in place, so ask there first. </>}You can <a href={file}>change its code</a>, or take it out. Taking it out is for everybody who works here{judges ? " and from then on, not for one push" : ""}.</p>
+        <p>{judges ? "Not sure? Try it on a file you make up, with nothing committed." : "Not sure? Try it on what happened here lately, with nothing changed."}</p>
         <div class="alone-acts"><Button size="sm" href={tryHref}>Try it</Button><Button size="sm" href={outHref}>Take out</Button></div>
       </>
     ) : (
