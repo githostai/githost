@@ -79,10 +79,10 @@ to `~/.bashrc`: githost's own processes keep theirs.
 
 The codespace's creation log names each of these when the file has it. The rest of the file still applies.
 
-- **`build` (a Dockerfile), `dockerComposeFile`:** githost runs only images it has built, so the machine runs on
-  githost's image. Install what the repository needs in `onCreateCommand`.
-- **`image`, other than the common bases above:** githost runs only images it has built, so the machine runs on
-  githost's image.
+- **`build` (a Dockerfile), `dockerComposeFile`, and an `image` other than the common bases above:** githost runs only
+  images it has built, so the machine runs on githost's image. The agent is told as it starts, with how to add what its
+  work needs, and its page says so under **Image**. To have the same tools on every machine, install them in
+  `onCreateCommand`.
 - **`forwardPorts` and the port attributes:** githost doesn't read these, and needn't: whatever listens on a port
   can be reached without them ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 - **`initializeCommand`:** it runs on the computer that creates a codespace, and here there's none of yours.
@@ -91,6 +91,17 @@ The codespace's creation log names each of these when the file has it. The rest 
 - **`remoteUser`, `containerUser`, `workspaceFolder`:** githost's machine runs as its own user, or as `vscode`
   on a devcontainers base, in the agent's own folder.
 - **`hostRequirements.gpu`:** githost's machines have no GPU.
+
+A service that a Compose file names, such as Redis, can often be installed and run on the machine directly. The file
+itself runs there too, once Docker is installed:
+
+```sh
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose
+sudo sh -c 'dockerd > /tmp/dockerd.log 2>&1 &'
+sudo docker-compose -f .devcontainer/compose.yml up -d
+```
+
+What it downloads counts against the machine's disk, and is downloaded again on the agent's next new machine.
 
 **A file that doesn't parse,** or that breaks the specification's shape, doesn't stop the agent. As GitHub
 starts a recovery container, githost starts the machine on its own image with nothing from the file applied,

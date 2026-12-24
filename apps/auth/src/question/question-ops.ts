@@ -30,6 +30,7 @@ import { signService } from "../sign.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as LateOps from "./late-ops.ts";
 import * as Permission from "./permission.ts";
+import * as PermissionLineOps from "./permission-line-ops.ts";
 import * as PermissionOps from "./permission-ops.ts";
 import * as PermissionSql from "./permission-sql.ts";
 import * as Question from "./question.ts";
@@ -248,7 +249,7 @@ function settle(
 ): boolean {
   const { sql } = context;
   const rows = QuestionSql.selectOpen(sql);
-  // Those nothing holds: they're told of alike, and never say that the session waits.
+  // Those nothing holds: a line in their person's Inbox says so (PermissionLineOps), and never that the session waits.
   const unheld = PermissionOps.settle(context, now);
   // With none open here and none just over, nobody has anything to be told.
   if (
@@ -298,12 +299,8 @@ function settle(
     );
   // The last one waiting ends it, whichever of the agent's helpers asked.
   const waiting = left.filter((q) => q.takenAt === null);
-  QuestionNoticeOps.look(
-    context,
-    live,
-    { waiting, late, unheld: unheld.waiting },
-    now,
-  );
+  QuestionNoticeOps.look(context, live, { waiting, late }, now);
+  PermissionLineOps.look(context, live, unheld.waiting, now);
   return (
     live !== undefined &&
     SessionSql.setQuestionSince(sql, live, waiting[0]?.askedAt ?? null)

@@ -42,7 +42,7 @@ async function inAgent<T>(run: (c: Account.Context) => T): Promise<T> {
 
 async function send(
   seal: string,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "DELETE",
   path: string,
   body?: object,
 ): Promise<{ status: number; body: unknown }> {
@@ -1459,6 +1459,33 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       expect(since.filter((n) => n.push !== null)).toEqual([]);
       await reply(id, GOOD);
       expect((await heard()).at(-1)).toEqual(OVER);
+    });
+
+    it("rings again when the agent, woken for something else, stands still for another question", async () => {
+      await slept();
+      await lookIn(31_000);
+      const pushed = async () =>
+        (await heard()).filter((n) => n.push !== null).length;
+      expect(await pushed()).toBe(1);
+      await moveTo("running");
+      const next = await own({
+        noRule: true,
+        step: "toolu_2",
+        input: ASKS.replace("Which database?", "Which name?"),
+      });
+      await lookIn(31_000);
+      expect(await pushed()).toBe(2);
+      expect((await heard()).at(-1)).toMatchObject({
+        title: expect.stringContaining("Which name?") as unknown,
+      });
+      // Answered: the first one's line is back, and nothing rings for it.
+      const digest = (await kept(next))?.digest;
+      expect((await reply(next, GOOD, { digest })).status).toBe(200);
+      await over(next, "allowed");
+      expect((await heard()).at(-1)).toMatchObject({
+        title: expect.stringContaining("Which database?") as unknown,
+      });
+      expect(await pushed()).toBe(2);
     });
   });
 });
