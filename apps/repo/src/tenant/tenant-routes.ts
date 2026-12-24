@@ -1346,6 +1346,17 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "usage",
+    method: "GET",
+    path: "/usage/machines/workflow",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "What one workflow used of this month on cloud machines, ?repoId=&path=: {jobs, ms, micros}, each job as it ended; null when it used none. For the owner (an org's owners).",
+    // Its row, by key.
+    rows: { read: 5, written: 0 },
+  },
+  {
+    aspect: "usage",
     method: "POST",
     path: "/usage/ci/charge",
     accepts: [service(["repo"], "usage")],

@@ -185,7 +185,10 @@ interface QuestionVal {
   readonly reason: string | null;
   readonly folder: string | null;
   readonly helper: string | null;
+  /** When it was last asked: how long it stays open, and which asking a yes is to, go by this. */
   readonly askedAt: number;
+  /** When it was first asked, where githost gave it up and it was asked again; null where it was asked once. */
+  readonly firstAskedAt: number | null;
   readonly answer: QuestionAnswer | null;
   /** What was said with a no; the replies as JSON, with a `reply`. */
   readonly words: string | null;

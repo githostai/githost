@@ -296,15 +296,17 @@ function selectAutoMerge(
       commitMessage: string | null;
       byId: number;
       byOwnerId: number | null;
+      at: number;
     }>(
       "SELECT method, commit_title AS commitTitle, commit_message AS commitMessage, " +
-        "enabled_by_id AS byId, enabled_by_owner_id AS byOwnerId FROM auto_merge WHERE number = ?",
+        "enabled_by_id AS byId, enabled_by_owner_id AS byOwnerId, enabled_at AS at FROM auto_merge WHERE number = ?",
       number,
     )
     .toArray()[0];
   if (row === undefined) return null;
   return {
     enabledBy: { accountId: row.byId, ownerId: row.byOwnerId },
+    enabledAt: row.at,
     method: METHODS.find((m) => m === row.method) ?? "merge",
     commitTitle: row.commitTitle,
     commitMessage: row.commitMessage,
@@ -318,7 +320,7 @@ function selectAutoMerge(
 function putAutoMerge(
   sql: SqlStorage,
   number: number,
-  auto: Pulls.AutoMerge,
+  auto: Omit<Pulls.AutoMerge, "enabledAt">,
   act: Acts.Def,
   at: Repo.Millis,
 ): void {

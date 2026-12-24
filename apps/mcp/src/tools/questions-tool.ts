@@ -64,7 +64,7 @@ function told(ctx: ToolContext, login: string, q: Question.View): string {
   const name = agentWords(ctx, login);
   const reason = runs.reason ?? q.reason;
   return [
-    `${name} wants to ${runs.wants}, asked ${agoWords(q.askedAt)}${q.helper === null ? "" : `, for its helper ${withCodes(q.helper)}`}.`,
+    `${name} wants to ${runs.wants}, asked ${agoWords(q.firstAskedAt ?? q.askedAt)}${q.helper === null ? "" : `, for its helper ${withCodes(q.helper)}`}.`,
     ...(short
       ? [
           ...(runs.path === null ? [] : ["The file:\n" + quoted(runs.path)]),

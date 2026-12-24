@@ -545,4 +545,50 @@ export async function pullsEngine(t: Helpers, c: CollabRepo) {
       );
     },
   );
+
+  await check(
+    "pulls: approving one whose base changed says what merging it does now that it didn't",
+    async () => {
+      await git(work, "fetch", "-q", remote(R, alice), "main");
+      await git(work, "checkout", "-q", "-B", "under", "FETCH_HEAD");
+      for (const name of ["under", "over"]) {
+        await git(work, "checkout", "-q", "-B", name);
+        writeFileSync(join(work, `${name}.txt`), `${name}\n`);
+        await git(work, "add", ".");
+        await git(work, "commit", "-qm", `add ${name}`);
+        await git(work, "push", "-q", remote(R, alice), name);
+      }
+      const p = await ok<Pull>("POST", api("/pulls"), {
+        auth: bearer(alice),
+        body: { title: "Add over", head: "over", base: "under" },
+      });
+      await ok("PATCH", api(`/pulls/${p.number}`), {
+        auth: bearer(alice),
+        body: { base: "main" },
+      });
+      const approve = () =>
+        call<{ state: string; message?: string }>(
+          "POST",
+          api(`/pulls/${p.number}/reviews`),
+          {
+            auth: bearer(walt),
+            body: { event: "APPROVE", commit_id: p.head.sha },
+          },
+        );
+      const first = await approve();
+      eq(first.status, 422, `refused once ${first.text}`);
+      expect(
+        first.json.message?.includes(
+          "Its commits are the same, but merging it now does something else in 1 file: under.txt.",
+        ) === true,
+        `which file: ${first.text}`,
+      );
+      const again = await approve();
+      eq(again.json.state, "APPROVED", `then taken ${again.text}`);
+      await ok("PATCH", api(`/pulls/${p.number}`), {
+        auth: bearer(alice),
+        body: { state: "closed" },
+      });
+    },
+  );
 }

@@ -588,33 +588,35 @@ async function routePulls(
       };
       const { accountId } = acting.actor;
       return json(
-        PullsBaseRead.telling(access, number(), accountId, now, () =>
-          tx(() => {
-            const r = SendsOps.once(
-              access.context,
-              sending,
-              {
-                authorId: accountId,
-                kind: "review",
-                on: number(),
-                make: () =>
-                  PullsOps.submitReview(
-                    access,
-                    acting,
-                    number(),
-                    review,
-                    now,
-                    teamMentions,
-                  ),
-                madeOf: (made) => ({ number: number(), made: made.reviewId }),
-                read: (sent) =>
-                  PullsSql.selectReview(sql, repoId, sent.number, sent.made),
-              },
-              now,
-            );
-            MergeOps.reconsider(access, number(), now);
-            return r;
-          }),
+        await PullsBaseRead.explained(access, number(), accountId, () =>
+          PullsBaseRead.telling(access, number(), accountId, now, () =>
+            tx(() => {
+              const r = SendsOps.once(
+                access.context,
+                sending,
+                {
+                  authorId: accountId,
+                  kind: "review",
+                  on: number(),
+                  make: () =>
+                    PullsOps.submitReview(
+                      access,
+                      acting,
+                      number(),
+                      review,
+                      now,
+                      teamMentions,
+                    ),
+                  madeOf: (made) => ({ number: number(), made: made.reviewId }),
+                  read: (sent) =>
+                    PullsSql.selectReview(sql, repoId, sent.number, sent.made),
+                },
+                now,
+              );
+              MergeOps.reconsider(access, number(), now);
+              return r;
+            }),
+          ),
         ),
         201,
       );
@@ -786,36 +788,38 @@ async function routePulls(
       );
       const { accountId } = acting.actor;
       return json(
-        PullsBaseRead.telling(access, number(), accountId, now, () =>
-          tx(() => {
-            const r = SendsOps.once(
-              access.context,
-              sending,
-              {
-                authorId: accountId,
-                kind: "review",
-                on: number(),
-                make: () =>
-                  PullsOps.submitPending(
-                    access,
-                    acting,
-                    number(),
-                    event,
-                    body,
-                    now,
-                    { mentions, teamMentions },
-                    reviewerTeams,
-                    base,
-                  ),
-                madeOf: (made) => ({ number: number(), made: made.reviewId }),
-                read: (sent) =>
-                  PullsSql.selectReview(sql, repoId, sent.number, sent.made),
-              },
-              now,
-            );
-            MergeOps.reconsider(access, number(), now);
-            return r;
-          }),
+        await PullsBaseRead.explained(access, number(), accountId, () =>
+          PullsBaseRead.telling(access, number(), accountId, now, () =>
+            tx(() => {
+              const r = SendsOps.once(
+                access.context,
+                sending,
+                {
+                  authorId: accountId,
+                  kind: "review",
+                  on: number(),
+                  make: () =>
+                    PullsOps.submitPending(
+                      access,
+                      acting,
+                      number(),
+                      event,
+                      body,
+                      now,
+                      { mentions, teamMentions },
+                      reviewerTeams,
+                      base,
+                    ),
+                  madeOf: (made) => ({ number: number(), made: made.reviewId }),
+                  read: (sent) =>
+                    PullsSql.selectReview(sql, repoId, sent.number, sent.made),
+                },
+                now,
+              );
+              MergeOps.reconsider(access, number(), now);
+              return r;
+            }),
+          ),
         ),
       );
     }

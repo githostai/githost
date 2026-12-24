@@ -1010,6 +1010,11 @@ export interface CodeActions {
        * amended or brought up to date between them, `files` are what changed in it, without what this branch gained (`since`).
        */
       onto?: string | undefined;
+      /**
+       * With `onto`: the tip of the branch it went into as somebody read it at `base`. `files` are then what merging it into
+       * `onto` does now that it didn't, whichever moved. `base` and `head` may be the same commit.
+       */
+      wasOnto?: string | undefined;
       page?: number;
       perPage?: number;
       files?: boolean;
@@ -1040,9 +1045,17 @@ export interface CodeActions {
        * history. `moved`: it leaves `onto` at another place, by a rebase or by merging it in. `carried`: `files` start
        * from the older change put there; else from `base` as it was, with what `onto` gained among them. `commits` are
        * the ones neither `base` nor `onto` has.
+       * With `wasOnto`, never null, and `fromStart`: it conflicts with `onto`, so it's compared from where it starts, and what `onto` has
+       * by now may be among `files`. Not `carried`, `files` is null and `why` says why it can't be told.
        */
       since?:
-        | { rewritten: boolean; moved: boolean; carried: boolean }
+        | {
+            rewritten: boolean;
+            moved: boolean;
+            carried: boolean;
+            fromStart?: boolean | undefined;
+            why?: "conflict" | "large" | "unrelated" | null | undefined;
+          }
         | null
         | undefined;
       aheadBy: number;
