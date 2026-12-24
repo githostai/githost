@@ -286,15 +286,17 @@ export async function orgSecrets(
     viewer === null
       ? null
       : // Null for someone outside the organization, who is no owner.
-        onTenant(s, "tenant members which", (t) =>
-          Tenant.membersWhich(t, { tenantId: id }, { ids: [viewer] }),
+        orUndefined(
+          "who owns the organization",
+          onTenant(s, "tenant members which", (t) =>
+            Tenant.membersWhich(t, { tenantId: id }, { ids: [viewer] }),
+          ),
         ),
   ]);
   return {
     org: login,
     secrets: reaching?.secrets,
-    mayChange:
-      viewer !== null && which !== null && which.owners.includes(viewer),
+    mayChange: viewer !== null && (which?.owners.includes(viewer) ?? false),
   };
 }
 

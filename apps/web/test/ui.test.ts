@@ -11178,7 +11178,10 @@ void describe("server rendering", () => {
       "/acceptance/atlas/settings/secrets/codespaces",
     );
     assert.match(machines, /SENTRY_AUTH_TOKEN/);
-    assert.match(machines, /For agents only\. No codespace is given it\./);
+    assert.match(
+      machines,
+      /For agents only\. People's codespaces don't get it\./,
+    );
     // None is said, and a failed read is never taken for none.
     const none = await page(
       "/acceptance/empty-repo/settings/secrets/codespaces",
@@ -11193,6 +11196,28 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(unread, /No organization secrets come here/);
     assert.match(unread, /DEPLOY_TOKEN/);
+    // Nor in what a delete says it leaves.
+    for (const query of [
+      "?confirm=delete&name=NPM_TOKEN",
+      "?did=deleted&secret=NPM_TOKEN",
+    ])
+      assert.match(
+        await page(`/acceptance/empty-repo/settings/secrets/actions${query}`),
+        /don't get it, unless acceptance has one of the same name that comes here/,
+        query,
+      );
+    // Not knowing whether the viewer owns the organization costs only the link, never the page.
+    const which = ["t1", "POST", "/reach/members/which"] as const;
+    await failRead(...which, 503);
+    try {
+      const unsure = await page("/acceptance/atlas/settings/secrets/actions");
+      assert.match(unsure, /DEPLOY_TOKEN/);
+      assert.match(unsure, /PAGERDUTY_INTEGRATION_KEY_FOR_ESCALATIONS/);
+      assert.match(unsure, /Only acceptance's owners can change them\./);
+      assert.doesNotMatch(unsure, /Manage acceptance's secrets/);
+    } finally {
+      await failRead(...which, null);
+    }
     // A person's repository has no organization to name.
     assert.doesNotMatch(
       await page("/ada/notes/settings/secrets/actions"),
