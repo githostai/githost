@@ -28,12 +28,16 @@ const week = s.days.slice(-7);
 const top = Math.max(...week.map((d) => d.usd));
 /** Whether an amount shows: one that would read $0.00 doesn't, in words or as a bar. */
 const shows = (amount: number) => amount >= 0.005;
+/**
+ * From a dollar a month, so that workflows running all day are noticed (githost#919). Less only made a newcomer with a new
+ * codespace ask what they'd pay (githost/program#474), and a limit that's reached has a line of its own above.
+ * Each links to its own Usage page. More than three organizations are read there.
+ */
+const machines = Astro.props.machines.filter((m) => m.usd >= 1).slice(0, 4);
 /** Whether agents spent or have budgets; without either, only machines did, for workflows or codespaces. */
 const byAgents = shows(top) || s.left_usd !== null;
 // Nothing to show and no budgets: nothing to say, so no part for it.
-const any = byAgents || Astro.props.machines.some((m) => shows(m.usd));
-/** Each links to its own Usage page. More than three organizations are read there. */
-const machines = Astro.props.machines.filter((m) => shows(m.usd)).slice(0, 4);
+const any = byAgents || machines.length > 0;
 const today = shows(s.today_usd);
 /** When the budgets run out at the last hour's pace, said only within a week: past that it's no news. */
 const out = s.runs_out_at === null ? null : Date.parse(s.runs_out_at) - Date.now();

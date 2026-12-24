@@ -13,6 +13,15 @@ const COUNT = 60;
 const nameOf = (i: number): string => `keeper-${String(i).padStart(2, "0")}`;
 const REPO = `${ORG}/tide-tables`;
 
+/** Whether an organization's agents, as the API lists them, have this one as revoked. */
+const revokedIn = (body: unknown, login: string): boolean =>
+  Array.isArray(body) &&
+  body.some(
+    (a: unknown) =>
+      Reflect.get(Object(a), "login") === login &&
+      Reflect.get(Object(a), "revoked") === true,
+  );
+
 export default async function walk(w: LiveWalk): Promise<void> {
   const { page, base, step, check, api, shot } = w;
   page.setDefaultTimeout(30_000);
@@ -92,80 +101,95 @@ export default async function walk(w: LiveWalk): Promise<void> {
       }
     }
 
-    step("finds one in the organization's agents and revokes it");
-    const first = `${ORG}/${nameOf(57)}`;
-    await start(`/orgs/${ORG}/settings/agents`);
-    await four("agents-first");
-    // The pictures aren't part of the time.
-    await start(`/orgs/${ORG}/settings/agents`);
-    const box = main.getByLabel("Find an agent by name");
-    check("it offers finding an agent by name", (await box.count()) === 1);
-    if ((await box.count()) === 1) {
-      await box.fill(nameOf(57));
-      await press("button", "Find");
-    } else await press("link", "Next");
-    await press("link", `Revoke ${first}`);
-    await press("button", `Revoke ${first}`);
-    stop("in Settings › Agents, to revoked");
-    await four("agents-revoked");
-    const off = await api("GET", `/orgs/${ORG}/agents?per_page=100`);
-    const all: unknown[] = Array.isArray(off.body) ? off.body : [];
-    check(
-      "githost says it's revoked",
-      all.some(
-        (a) =>
-          Reflect.get(Object(a), "login") === first &&
-          Reflect.get(Object(a), "revoked") === true,
-      ),
-      off.status,
-    );
+    // WALK_ONLY=search walks the last way alone.
+    if (process.env["WALK_ONLY"] !== "search") {
+      step("finds one in the organization's agents and revokes it");
+      const first = `${ORG}/${nameOf(57)}`;
+      await start(`/orgs/${ORG}/settings/agents`);
+      await four("agents-first");
+      // The pictures aren't part of the time.
+      await start(`/orgs/${ORG}/settings/agents`);
+      const box = main.getByLabel("Find an agent by name");
+      check("it offers finding an agent by name", (await box.count()) === 1);
+      if ((await box.count()) === 1) {
+        await box.fill(nameOf(57));
+        await press("button", "Find");
+      } else await press("link", "Next");
+      await press("link", `Revoke ${first}`);
+      await press("button", `Revoke ${first}`);
+      stop("in Settings › Agents, to revoked");
+      await four("agents-revoked");
+      const off = await api("GET", `/orgs/${ORG}/agents?per_page=100`);
+      check(
+        "githost says it's revoked",
+        revokedIn(off.body, first),
+        off.status,
+      );
 
-    step("finds one in the repository's Collaborators and removes it");
-    const second = `${ORG}/${nameOf(41)}`;
-    await start(`/${REPO}/settings/access`);
-    await four("access-first");
-    await start(`/${REPO}/settings/access`);
-    const find = main.getByLabel("Find by login");
-    check("it offers finding by name", (await find.count()) === 1);
-    if ((await find.count()) === 1) {
-      await find.fill(nameOf(41));
-      await press("button", "Find");
+      step("finds one in the repository's Collaborators and removes it");
+      const second = `${ORG}/${nameOf(41)}`;
+      await start(`/${REPO}/settings/access`);
+      await four("access-first");
+      await start(`/${REPO}/settings/access`);
+      const find = main.getByLabel("Find by login");
+      check("it offers finding by name", (await find.count()) === 1);
+      if ((await find.count()) === 1) {
+        await find.fill(nameOf(41));
+        await press("button", "Find");
+      }
+      await press("link", `Remove ${second}'s access`);
+      await four("access-asks");
+      await press("button", `Remove ${second}`);
+      stop("in Collaborators, to removed (four pictures are in it)");
+      const left = await api(
+        "GET",
+        `/repos/${REPO}/collaborators/${encodeURIComponent(second)}`,
+      );
+      check(
+        "it's no collaborator anymore",
+        left.status === 404,
+        `${String(left.status)} ${(await words()).slice(0, 200)}`,
+      );
+      await four("access-removed");
     }
-    await press("link", `Remove ${second}'s access`);
-    await four("access-asks");
-    await press("button", `Remove ${second}`);
-    stop("in Collaborators, to removed (four pictures are in it)");
-    const left = await api(
-      "GET",
-      `/repos/${REPO}/collaborators/${encodeURIComponent(second)}`,
-    );
-    check(
-      "it's no collaborator anymore",
-      left.status === 404,
-      `${String(left.status)} ${(await words()).slice(0, 200)}`,
-    );
-    await four("access-removed");
 
-    step("finds one by the search at the top");
+    step("finds one by the search, and revokes it on its page");
     const third = `${ORG}/${nameOf(23)}`;
-    await page.goto(
-      `${base}/search?q=${encodeURIComponent(nameOf(23))}&type=users`,
-    );
-    const hit = page
-      .getByRole("link", { name: new RegExp(nameOf(23)) })
-      .first();
-    check("search finds it", (await hit.count()) > 0);
-    await four("search");
-    await page.goto(`${base}/agents/${third}`);
-    await four("agent");
-    await start(`/agents/${third}`);
-    await main.locator("summary", { hasText: "More" }).first().click();
+    await start("/search");
+    await main.getByRole("searchbox").first().fill(nameOf(23));
+    await press("button", "Search");
+    await main
+      .getByRole("link", { name: nameOf(23) })
+      .first()
+      .click();
+    await page.waitForURL((u) => u.pathname === `/agents/${third}`);
     presses += 1;
-    await press("link", "Revoke…");
-    await four("agent-asks");
-    await press("button", "Revoke keeper-23");
-    stop("on its page, to revoked (four pictures are in it)");
+    await main
+      .getByRole("button", { name: "More", exact: true })
+      .first()
+      .click();
+    presses += 1;
+    await main.locator("a.ah-danger", { hasText: "Revoke…" }).first().click();
+    await page.waitForURL((u) => u.searchParams.get("confirm") === "revoke");
+    presses += 1;
+    await press("button", `Revoke ${nameOf(23)}`);
+    stop("by the search and its page, to revoked");
     await four("agent-revoked");
+    const now = await api("GET", `/orgs/${ORG}/agents?per_page=100`);
+    check("githost says that one is revoked too", revokedIn(now.body, third));
+
+    // The same pages again for their pictures, on one that isn't revoked.
+    const fourth = `${ORG}/${nameOf(24)}`;
+    await page.goto(`${base}/search?q=${encodeURIComponent(nameOf(24))}`);
+    await four("search");
+    await page.goto(`${base}/agents/${fourth}`);
+    await main
+      .getByRole("button", { name: "More", exact: true })
+      .first()
+      .click();
+    await shot("agent-more");
+    await page.goto(`${base}/agents/${fourth}?confirm=revoke#revoke`);
+    await four("agent-asks");
   } finally {
     step("deletes the organization");
     if (made) {

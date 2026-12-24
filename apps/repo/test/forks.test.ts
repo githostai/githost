@@ -38,6 +38,7 @@ import { forksPort } from "../src/repo/ports.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as Rules from "./fixtures/rules.ts";
 import * as Protection from "../src/protection/protection.ts";
 import type * as Tenant from "../src/repo/tenant-port.ts";
@@ -365,6 +366,38 @@ describe("forks", () => {
     const copied = await seen(forkId);
     expect(copied.refs).toBe(1006);
     expect(copied.packs).toEqual([first, second]);
+    // It's as large as its parent, whose packs it borrows, and its owner pays for none of them (githost#44).
+    const sizes = (repoId: number) =>
+      runInDurableObject(
+        domain(repoId),
+        (_: RepoDomain, { storage }: DurableObjectState) => ({
+          git: RepoSql.select(storage.sql)?.gitBytes,
+          listed: storage.sql
+            .exec<{ n: number }>("SELECT SUM(bytes) AS n FROM packs")
+            .one().n,
+          paid: RepoSql.selectStored(storage.sql).bytes,
+        }),
+      );
+    const parent = await sizes(parentId);
+    expect(parent.git).toBeGreaterThan(0);
+    expect(parent).toEqual({
+      git: parent.listed,
+      listed: parent.listed,
+      paid: parent.listed,
+    });
+    expect(await sizes(forkId)).toEqual({ ...parent, paid: 0 });
+    // One made before its size was kept is summed once, as its schema moves on.
+    await runInDurableObject(
+      domain(forkId),
+      (_: RepoDomain, { storage }: DurableObjectState) => {
+        storage.sql.exec("UPDATE repo SET git_bytes = 0");
+        const fill = StoredSql.migrations.find((m) => m.version === 3);
+        if (fill === undefined || !("sql" in fill))
+          throw new Error("no stored/3");
+        storage.sql.exec(fill.sql);
+      },
+    );
+    expect(await sizes(forkId)).toEqual({ ...parent, paid: 0 });
     expect(await borrows(parentId)).toEqual([
       `${first}@${String(forkId)}`,
       `${second}@${String(forkId)}`,

@@ -102,7 +102,7 @@ describe("GET /api/v3/repos/:owner/:repo", () => {
     const w = fakeWorld();
     const r = await call(w, "GET", "/api/v3/repos/acceptance/pin");
     expect(r.status).toBe(200);
-    expect(r.headers.get("etag")).toBe('"v7.0.0.0"');
+    expect(r.headers.get("etag")).toBe('"v7.0.1500000.0.0.0"');
     expect(r.headers.get("x-github-media-type")).toBe("github.v3; format=json");
     expect(r.body).toMatchObject({
       id: 501,
@@ -223,7 +223,7 @@ describe("GET /api/v3/repositories/:id", () => {
     const r = await call(w, "GET", "/api/v3/repositories/501");
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ id: 501, full_name: "acceptance/pin" });
-    expect(r.headers.get("etag")).toBe('"v7.0.0.0"');
+    expect(r.headers.get("etag")).toBe('"v7.0.1500000.0.0.0"');
     expect((await call(w, "GET", "/api/v3/repositories/x1")).status).toBe(404);
   });
 });

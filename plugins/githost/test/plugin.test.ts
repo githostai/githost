@@ -4255,7 +4255,7 @@ void describe("asking again about the status", () => {
     }));
     assert.equal(await w.turn(HOUR), true);
     assert.deepEqual(w.said, [
-      "githost: Still on this? \"Moving the carriers to the new queue (mona/kiosk#4); one server runs it, I haven't checked.\" If it rests on something you haven't checked, say so in it.",
+      "githost: Still on this? \"Moving the carriers to the new queue (mona/kiosk#4); one server runs it, I haven't checked.\" If it rests on something you haven't checked, say so in it. If you've finished or stopped, say how it ended, why if it isn't done, and what's left for somebody to do or know. Don't write about the status here: your last words here are read as your answer.",
     ]);
     // The same work: not again, however often the turns end.
     for (let i = 0; i < 5; i++) assert.equal(await w.turn(ASK_EVERY_MS), false);
@@ -4341,6 +4341,8 @@ void describe("asking again about the status", () => {
       quiet.said[0] ?? "",
       /^githost: there's work under your name on githost, and no status says what you're on\./,
     );
+    // Often its last: what's left for its person belongs in it, and nothing after it (githost#1032).
+    assert.match(quiet.said[0] ?? "", /how it ended.*Don't write about/);
     assert.equal(
       parseSince({ agent: true, status: SAID, since: [] })?.worked.length,
       0,
@@ -4352,7 +4354,7 @@ void describe("asking again about the status", () => {
       fresh,
       /^githost: your goal changed, and you haven't said what you're on/,
     );
-    assert.doesNotMatch(fresh, /work under your name/);
+    assert.doesNotMatch(fresh, /work under your name|how it ended/);
     assert.match(fresh, /the `status` tool/);
   });
 

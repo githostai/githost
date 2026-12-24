@@ -713,7 +713,8 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
 - Environment: `CI`, `GITHUB_ACTIONS`, the `GITHUB_*` variables GitHub sets (including
   `GITHUB_EVENT_PATH`), `GH_HOST`, `RUNNER_OS`, `RUNNER_ARCH`, `RUNNER_NAME`, `RUNNER_TEMP`,
   `RUNNER_TOOL_CACHE`, and `HOME` and `TMPDIR` inside the job's own directory. Nothing else
-  from the runner's environment is passed (PATH excepted, and USER/LOGNAME).
+  from the runner's environment is passed (PATH excepted, and USER, LOGNAME, SHELL and
+  LANG, which are GitHub's own on githost's machines).
 
 ### Variables
 

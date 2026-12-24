@@ -134,7 +134,7 @@ export async function ownedAmong(
 
 /**
  * The organizations `accountId` owns that no other owner can act for: those a revoke of it leaves
- * without one, asked before it or after. Newest first. On the primary, after the revoke's own mark,
+ * without one, asked before it or after. A deleted one isn't among them, as nobody can be named an owner of it. Newest first. On the primary, after the revoke's own mark,
  * so of two owners revoked at once at least the later to ask is told. One subrequest.
  */
 export async function ownedAlone(
@@ -145,7 +145,7 @@ export async function ownedAlone(
     statement<NamedOrg[]>({
       sql:
         "SELECT g.id, g.login FROM org_owners o JOIN accounts g ON g.id = o.org_id " +
-        "WHERE o.account_id = ? AND g.retired_at IS NULL AND NOT EXISTS (" +
+        "WHERE o.account_id = ? AND g.retired_at IS NULL AND g.deleted_at IS NULL AND NOT EXISTS (" +
         "SELECT 1 FROM org_owners x JOIN accounts p ON p.id = x.account_id " +
         "WHERE x.org_id = o.org_id AND x.account_id != o.account_id AND " +
         acts("p") +
@@ -206,7 +206,7 @@ export async function orgsWithoutOwner(
     statement<NamedOrg[]>({
       sql:
         "SELECT g.id, g.login FROM org_owners_told t JOIN accounts g ON g.id = t.org_id " +
-        "WHERE t.at IS NOT NULL AND g.retired_at IS NULL" +
+        "WHERE t.at IS NOT NULL AND g.retired_at IS NULL AND g.deleted_at IS NULL" +
         (before === null ? "" : " AND t.org_id < ?") +
         " AND NOT EXISTS (SELECT 1 FROM org_owners x JOIN accounts p ON p.id = x.account_id " +
         "WHERE x.org_id = t.org_id AND " +

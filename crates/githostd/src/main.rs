@@ -378,6 +378,13 @@ fn leave(home: &std::path::Path, without_saving: bool) {
     for d in ["sessions", "plugin"] {
         let _ = std::fs::remove_dir_all(home.join(d));
     }
+    // A deep home's socket is elsewhere, in a folder that goes with the last of them.
+    let socket = config::short_socket(home);
+    if std::fs::remove_file(&socket).is_ok()
+        && let Some(d) = socket.parent()
+    {
+        let _ = std::fs::remove_dir(d);
+    }
     // Every computer's sessions here have their temporary folders in one place, so the last to leave
     // takes it.
     if config::beside(home).is_empty() {

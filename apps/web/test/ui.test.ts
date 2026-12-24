@@ -2601,8 +2601,7 @@ void describe("server rendering", () => {
           folders: false,
         },
       },
-      // As an account still on release 61 says it.
-      { ...left, id: 2, folder: "/files", repository: null },
+      { ...left, id: 2, folder: "/files", repository: null, missing: null },
     ]);
     try {
       const html = await (
@@ -7740,6 +7739,34 @@ void describe("server rendering", () => {
       madeFor.headers.get("location") ?? "",
       /&made=1&nowhere=1&on=r2$/,
     );
+    // Its role in each repository named (githost#557): Write unless they chose less, and nothing the form doesn't
+    // offer. A refused form keeps it, with the choice open to see.
+    assert.match(
+      await get("/settings/agents?new=1"),
+      /<details class="na-role"(?![^>]* open)[^>]*>\s*<summary[^>]*>Its role in each<[\s\S]*?>Write<[\s\S]*?workflow files and hooks included[\s\S]*?value="write" checked[\s\S]*?value="triage"(?! checked)[\s\S]*?value="read"(?! checked)/,
+    );
+    const asked = async (more: Record<string, string>) =>
+      (
+        await post("/settings/agents", {
+          action: "create",
+          login: "says-role",
+          name: "",
+          repo: "acceptance/atlas",
+          ...more,
+        })
+      ).text();
+    assert.match(await asked({ gives: "write" }), /asked for write in \[\d+\]/);
+    const less = await asked({ gives: "read" });
+    assert.match(less, /asked for read in \[\d+\]/);
+    assert.match(
+      less,
+      /<details class="na-role"[^>]* open[^>]*>[\s\S]*?>Read<[\s\S]*?value="read" checked/,
+    );
+    for (const gives of ["admin", ""]) {
+      const refused = await asked({ gives });
+      assert.match(refused, /Choose its role there: Write, Triage or Read\./);
+      assert.doesNotMatch(refused, /asked for/);
+    }
     // A name in use is the form's error, as auth refuses it.
     const taken = await post("/settings/agents", {
       action: "create",

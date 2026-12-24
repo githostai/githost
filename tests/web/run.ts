@@ -14122,6 +14122,7 @@ export function register(on) {
         login: "ada-nowhere",
         name: "Nowhere",
         repo: "acceptance/no-such-place, nowhere",
+        gives: "read",
       });
       expect(
         refused.status === 200 &&
@@ -14130,7 +14131,8 @@ export function register(on) {
             "No repository by that name that you can see.",
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
-          refused.html.includes('value="Nowhere"'),
+          refused.html.includes('value="Nowhere"') &&
+          /value="read" checked/.test(refused.html),
         `a repository that can't be given: ${refused.status} ${pathsAsText(
           refused.html,
         )
