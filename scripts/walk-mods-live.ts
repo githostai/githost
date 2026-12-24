@@ -19,7 +19,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const me = said((await api("GET", "/user")).body, "login");
   const repo = `${me}/${NAME}`;
   const folder = mkdtempSync(join(tmpdir(), "walk-mods-"));
-  let key: number | undefined;
+  let key: string | undefined;
   try {
     step("makes a repository");
     const made = await api("POST", "/user/repos", {
@@ -78,7 +78,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       permissions: { contents: "write", workflows: "write" },
       repositories: [repo],
     });
-    key = Number(said(token.body, "id"));
+    key = said(token.body, "id");
     const secret = said(token.body, "token");
     check("a key to push with is made", token.status === 201, token.status);
     const git = (...args: string[]): { ok: boolean; out: string } => {
@@ -216,8 +216,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await shot("mods-after-1440-dark", true);
   } finally {
     rmSync(folder, { recursive: true, force: true });
-    if (key !== undefined && Number.isInteger(key)) {
-      const ended = await api("DELETE", `/user/tokens/${String(key)}`);
+    if (key !== undefined) {
+      const ended = await api("DELETE", `/user/tokens/${key}`);
       check("the key is ended", ended.status === 204, ended.status);
     }
     const gone = await api("DELETE", `/repos/${repo}`);
