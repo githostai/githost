@@ -241,7 +241,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?, key?}]}, `signIn` the email of the way to sign in an entry is about, `key` what the key it's on is called. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
-    // Its items are the entries (2 read, 7 written: the row, its five indexes and the sequence) and the
+    // Its items are the entries (2 read, 8 written: the row, its six indexes and the sequence) and the
     // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
     // the emails of how a person signs in and the names of keys, the same: an entry has
     // one of those two, never both.
@@ -250,7 +250,7 @@ const TENANT_ROUTES: readonly Route[] = [
       // The day's check of the names, queued with the first (audit-names.ts), and the word that a Claude
       // secret was saved (claude-saved-actor.ts).
       written: 8,
-      each: { read: 3, written: 7, most: 3 * AUDIT_COPIES },
+      each: { read: 3, written: 8, most: 3 * AUDIT_COPIES },
     },
   },
   {
@@ -264,7 +264,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // which names a giver, an agent, a key and its repository (1,207 for a page of 100, tenant-domain.test.ts).
     rows: { read: 2_200, written: 0 },
     summary:
-      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&by=&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. `by` is the id of whoever did it, or began what it followed from, and is read by an index. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",
@@ -275,13 +275,13 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Unlist (Repo's delete saga), with the act that purged it ({cause}). 204 also when already gone; a newer repoId under the same name is untouched.",
     // Each of the repository's grants and invitations goes, with its audit entry and what the
-    // views are told: about 11 read and 7 written each. Its invitations are found down their own
+    // views are told: about 11 read and 8 written each. Its invitations are found down their own
     // index (reach 0030). Its grants have no cap of their own: each was written once when given, and
     // goes once, here.
     rows: {
       read: 100,
       written: 60,
-      each: { read: 12, written: 8, most: 2 * MAX_INVITATIONS },
+      each: { read: 12, written: 9, most: 2 * MAX_INVITATIONS },
     },
   },
   {
@@ -607,8 +607,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api", "web"], "admin")],
     subrequests: 2 + TOLD_AT_ONCE,
     // The owners read twice, 100 at most each (OwnersSql.selectOwnerIds); measured at 247 and 27 with 150,
-    // and 251 and 34 when they name someone blocked, whose block goes with its audit entry (githost#363).
-    rows: { read: 270, written: 42 },
+    // and 251 and 34 when they name someone blocked, whose block goes with its audit entry (githost#363): 44 written since the log has an index by who (githost#916).
+    rows: { read: 270, written: 45 },
     summary:
       "A site administrator (whom api or web has asked auth about) names an owner of an organization nobody can run, at once and with no invitation: the directory says no owner can act and this person can (1), and their home hears it (1). Refuses has-owner, where any owner can act, owners-changed, when they did meanwhile, and not-a-user.",
   },
@@ -922,8 +922,8 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Direct grants in bulk (≤100) at once, in one transaction: acceptance's writers and readers. Another owner's agent's home is learned first, from the directory in one read (none when every one is held), so the grant reaches its lists. No invitations. Idempotent.",
     // Each grant: the row, its audit row, its logins row, and the grantee's standing and grant in its
-    // home's outbox, about 24 read and 19 written: measured 36 and 20 for one, 2,412 and 1,895 for 100
-    // people, 82 and 58 for five of the organization's agents, at 5 and 120 of everything
+    // home's outbox, about 24 read and 20 written: measured 39 and 22 for one, 2,118 and 2,095 for 100
+    // people, 83 and 68 for five of the organization's agents, at 5 and 120 of everything
     // (reach-rows.test.ts). The api suite measured 189 and 113 for acceptance's (2026-12-20): one or two
     // agents of another owner on a repository just made, which this suite doesn't reach; until that's
     // found, the rest is what it measured.
@@ -931,7 +931,7 @@ const TENANT_ROUTES: readonly Route[] = [
       read: 170,
       written: 100,
       // most: reach.ts MAX_BULK_GRANTS (100); more is 422.
-      each: { read: 25, written: 19, most: 100 },
+      each: { read: 25, written: 20, most: 100 },
     },
   },
   {
@@ -1082,8 +1082,8 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Give one of this owner's agents \"all of <owner>'s repositories\" at {role}, covering repositories made later: one row (the owner, on a full credential; never the agent itself). Lowered, the agents below it are capped in the same act (a mark), then their rows in pages. The directory once for its path where this Tenant doesn't hold its tree. 200 the row.",
     // A mark writes the mark clock too (mark_clock). The agent's telling (#674) is a queue row and its index:
-    // measured 19 written lowering it (access-rows.test.ts), 17 before.
-    rows: { read: 40, written: 20 },
+    // measured 21 written lowering it (access-rows.test.ts).
+    rows: { read: 40, written: 22 },
   },
   {
     aspect: "reach",
@@ -1094,8 +1094,8 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Take \"all of <owner>'s repositories\" from an agent and from every agent below it, in the same act (one mark on every repository here): its own collaborator rows stay, and those below it on the same repositories. The owner, or an agent above it (githost#906). The directory once for its path where this Tenant doesn't hold its tree. 204.",
     // A mark writes the mark clock too (mark_clock). The agent's telling (#674) is a queue row and its index:
-    // measured 19 written lowering it (access-rows.test.ts), 17 before.
-    rows: { read: 40, written: 20 },
+    // measured 21 written lowering it (access-rows.test.ts).
+    rows: { read: 40, written: 22 },
   },
   {
     aspect: "reach",
@@ -1343,6 +1343,17 @@ const TENANT_ROUTES: readonly Route[] = [
     // 101 agents, 101 codespaces and 101 workflows by index, the name of each of the 100 shown that's a
     // workflow's repository, the month, and what runs now by size. Up to LAPSE places that ran out taken out first (7 R, 7 W each).
     rows: { read: 430 + 70, written: 70 },
+  },
+  {
+    aspect: "usage",
+    method: "GET",
+    path: "/usage/machines/workflow",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "What one workflow used of this month on cloud machines, ?repoId=&path=: {jobs, ms, micros}, each job as it ended; null when it used none. For the owner (an org's owners).",
+    // Its row, by key.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "usage",
@@ -1908,7 +1919,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 60,
       written: 20,
-      each: { read: 10, written: 7, most: 1_100 },
+      each: { read: 10, written: 8, most: 1_100 },
     },
   },
   {
@@ -1922,7 +1933,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 130,
       written: 10,
-      each: { read: 10, written: 7, most: 1_100 },
+      each: { read: 10, written: 8, most: 1_100 },
     },
   },
   {
@@ -1933,7 +1944,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
-    rows: { read: 60, written: 10, each: { read: 10, written: 7, most: 100 } },
+    rows: { read: 60, written: 10, each: { read: 10, written: 8, most: 100 } },
   },
   {
     aspect: "org-codespaces",
@@ -2115,10 +2126,11 @@ const TENANT_ROUTES: readonly Route[] = [
     // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
     // row and whether the caller reads it (listing.test, "answers who the caller leads").
     // Each led row costs what one on /agents/listing does (listing-words.test.ts), and picking them reads
-    // LED_SCAN rows more, one each by its key, so those asking the caller and those at work lead.
+    // LED_SCAN rows more, one each by its key, so those asking the caller and those at work lead. One on a computer
+    // that's been offline a day reads the caller's newest message to it, by its index.
     rows: { read: 80, written: 0, each: { read: 11, written: 0, most: 100 } },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread; each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",
@@ -2201,8 +2213,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "Where each of ?ids= (at most 100) stands now, its newest session's run as kept, or null when none is known, and whether it waits for a place among its owner's agents at once, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
-    rows: { read: 10, written: 0 },
+      "Where each of ?ids= (at most 50) stands now, its newest session's run as kept, or null when none is known, whether it waits for a place among its owner's agents at once, what it last said, when it last did something and its goal, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
+    // A page of 50: whose agent it is, its listing row, its newest run and its newest event, a row or two each.
+    // Measured 5 R an agent in all (listing.test.ts).
+    rows: { read: 10 + 50 * 8, written: 0 },
   },
   // reviews
   {
@@ -2372,6 +2386,16 @@ const TENANT_ROUTES: readonly Route[] = [
     // A message received reads its agent's row, to say it has been written to (listing-sql.ts wroteTo), and ends the
     // questions it answers; one that asks is in three indexes of open and asked ones (timeline-sql.ts endQuestions).
     rows: { read: 60, written: 20 },
+  },
+  {
+    aspect: "timeline",
+    method: "POST",
+    path: "/timeline/answers",
+    accepts: [service(["auth"], "answer-kept")],
+    subrequests: 0,
+    summary:
+      "{id, by, text, via, at, heardAt, session}: what a person answered on githost to a question of the agent's own, for the agent the claim is for. Kept once, by its id, as their message to the agent, heard already. 404 where that agent isn't homed here. 204.",
+    rows: { read: 10, written: 12 },
   },
   {
     aspect: "timeline",

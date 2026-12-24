@@ -7,10 +7,12 @@ import {
   goesWithMachine,
   leftByRevoked,
   leftElsewhere,
+  leftOutWords,
   leftWorkOf,
   leftWorkWords,
   retiringRevokedWords,
   savedOn,
+  wentUnbegunWords,
   wentWords,
 } from "../src/lib/account/left-work.ts";
 
@@ -333,6 +335,11 @@ void test("a deleted codespace: what went with it, counted, and what nobody coul
   );
   assert.match(went(null, "unused"), /slept for longer than it's kept/);
   assert.match(went(null, "access"), /no longer has access to its repository/);
+  // One it never began in had nothing of its (githost#983).
+  assert.equal(
+    wentUnbegunWords("scribe", { why: "person", at: 2, found: null }),
+    "The codespace scribe was going to start in was deleted before scribe began there.",
+  );
 });
 
 void test("once its codespace is deleted, nothing is said to be in its folder there, and what was saved first is still saved", () => {
@@ -393,4 +400,34 @@ void test("the question before Retire: what goes with githost's own machine, and
   assert.equal(goes(true, false).copy, null);
   assert.match(goes(false, false).copy ?? "", /start scribe again/);
   assert.match(goes(false, true).copy ?? "", /restore scribe and start it/);
+});
+
+void test("which files weren't saved, from the runner's notes, where the reader may read their names (githost#237)", () => {
+  const k = {
+    leftOut: 1,
+    notes: [
+      "githost's main is at a373460, which this folder's clone doesn't have",
+      "1 file(s) left out, over 90 MB each: recording.bin",
+    ],
+  };
+  assert.equal(
+    leftOutWords(k, "laptop", true),
+    "1 file couldn't be saved, and is only in its folder on laptop. Over 90 MB each: recording.bin",
+  );
+  assert.equal(
+    leftOutWords(k, null, false),
+    "1 file couldn't be saved, and is only in its folder",
+  );
+  assert.equal(
+    leftOutWords(
+      {
+        leftOut: 2,
+        notes: ["2 file(s) left out, or folder(s), as they couldn't be read"],
+      },
+      "laptop",
+      true,
+    ),
+    "2 files couldn't be saved, and are only in its folder on laptop. They couldn't be read",
+  );
+  assert.equal(leftOutWords({ notes: k.notes }, "laptop", true), null);
 });

@@ -54,6 +54,7 @@ import {
   refusalOf,
   splitPath,
   type Whose,
+  type SaidBefore,
 } from "../lib/machine-view";
 import { stillLittle } from "../lib/memory-words";
 import { notLive, paceMs, refusedMs } from "../lib/live-page";
@@ -108,6 +109,8 @@ interface Props {
   unsaved?: MachineUnsaved | null | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
   agents?: readonly AgentThere[] | undefined;
+  /** In an agent's place there: what its person and it last said to each other. */
+  before?: SaidBefore | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
   codespaceName?: string | undefined;
   /** In the folder an agent left there (`isLeft`): what's known of it. */
@@ -1017,6 +1020,7 @@ function Starting({
     name: held.machine?.displayName ?? null,
     person: null,
     mine: held.mine,
+    asleep: false,
   });
   // What the heading has said isn't said again: "Waiting for room on studio. It starts…", "…start studio: turn it on…".
   const said = [". ", ": ", " to come back. "].find((p) =>
@@ -1397,6 +1401,7 @@ function Open({
   unsaved = null,
   agents = [],
   codespaceName,
+  before,
   limitedAt: limitedAtFirst,
   computer: arrivedOn,
   left,
@@ -1467,11 +1472,17 @@ function Open({
   }, []);
   const following = useFollowing({
     whose,
+    login,
     atSession,
     short,
-    to: whose.agent ?? itself?.login,
+    // Its session ended under this page: the box stays, with what's typed in it, since a message is the agent's.
+    to: whose.agent ?? itself?.login ?? over?.login,
+    restarted: next !== undefined,
     trouble: trouble !== null || up.kind === "offline",
     about: itself?.doing,
+    question: itself?.question ?? undefined,
+    before,
+    onTold: here.look,
     mark: (
       <span
         className="mark critter square"
@@ -1674,7 +1685,8 @@ function Open({
       {next !== undefined && (
         <p className="mc-note" role="status">
           <b>{short} has started again.</b> This page still shows the session
-          before. Save what you've typed here, then{" "}
+          before. A message you've begun to {short} goes with you. Save any file
+          you've changed, then{" "}
           <a href={placeInCodespace(whose.codespace ?? "", next.login)}>
             go to the new one
           </a>
@@ -1792,6 +1804,11 @@ function Open({
                         : "Show me the app.",
                     ),
                 }
+          }
+          askToPush={
+            (whose.agent ?? itself?.login) === undefined
+              ? undefined
+              : { short, ask: following.propose }
           }
           asking={following.asking}
           onSession={setAtSession}

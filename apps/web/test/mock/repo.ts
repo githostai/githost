@@ -2406,6 +2406,26 @@ const ciLiveJobs = [
     ],
   }),
 ];
+/** Where a refused job says the limit is raised, as the test last said it (`__billing`): this githost's own address. */
+let ciBilling = "";
+/** Run 14's one job, which the month's limit on machines kept from starting. */
+const ciRefused = () =>
+  ciCheck(26, {
+    runId: 14,
+    suiteId: 14,
+    key: "publish",
+    name: "publish",
+    conclusion: "failure",
+    output: {
+      title: "Not started: this month's machine limit is reached",
+      summary:
+        "acceptance's cloud machines have reached their limit for the month. Billing, for acceptance: " +
+        ciBilling,
+      text: null,
+      annotations: 0,
+      annotationsDropped: 0,
+    },
+  });
 /** Each one's parts, as many as its live log has: one line a part. */
 const CI_PARTS: ReadonlyMap<string, readonly string[]> = new Map([
   ["23", ["##[group]Run ship\n", "pushing\n", "stopped mid"]],
@@ -2563,7 +2583,9 @@ function ciAnswer(url: URL): Response | undefined {
             r.runId === 11 &&
             Number(url.searchParams.get("attempt") ?? r.attempt) <= r.attempt
               ? ciJobs
-              : [];
+              : r.runId === 14
+                ? [ciRefused()]
+                : [];
           const failed = items.filter((j) => j.conclusion === "failure");
           return json({
             items,
@@ -2643,7 +2665,7 @@ function ciAnswer(url: URL): Response | undefined {
   if (job !== null) {
     const id = Number(job[2]);
     const found =
-      [...ciJobs, ...ciLiveJobs].find((j) => j.checkId === id) ??
+      [...ciJobs, ...ciLiveJobs, ciRefused()].find((j) => j.checkId === id) ??
       (job[1] === "checks"
         ? [ciLint, ciOverlaps].find((c) => c.checkId === id)
         : undefined);
@@ -2848,6 +2870,10 @@ export class RepoDomain {
     if (new URL(request.url).pathname === "/__answer") {
       this.silent = false;
       this.empty = true;
+      return new Response(null, { status: 204 });
+    }
+    if (new URL(request.url).pathname === "/__billing") {
+      ciBilling = await request.text();
       return new Response(null, { status: 204 });
     }
     // The test's switch over atlas: "silent" answers nothing; "lost" makes what's sent, and never says so.
@@ -3159,6 +3185,8 @@ export class RepoDomain {
         },
         allowed: ["merge", "squash", "rebase"],
         autoMerge: null,
+        approvalMerges: false,
+        baseSince: null,
         canMerge: false,
         canAutoMerge: false,
         suggestUpdate: false,
@@ -3268,16 +3296,48 @@ export class RepoDomain {
                     scope: "you",
                   },
                 ]
-              : [],
+              : p.number === 6
+                ? [
+                    {
+                      rule: "draft",
+                      reason: "draft",
+                      hint: "mark it ready for review first",
+                      scope: "pull",
+                    },
+                  ]
+                : p.number === 7
+                  ? [
+                      {
+                        rule: "required_pull_request_reviews",
+                        reason: "approval required",
+                        hint: "main needs 1 approval",
+                        scope: "pull",
+                      },
+                    ]
+                  : [],
           failing: [],
           requiredChecks: [],
           mergeableState: conflict ? "dirty" : "clean",
           methods: { merge: clean, squash: clean, rebase: clean },
         },
         allowed: ["merge", "squash", "rebase"],
-        autoMerge: null,
+        // Merging is on for builder-1's two: a draft, by ada, and one that needs an approval, by builder-1.
+        autoMerge:
+          p.number === 6 || p.number === 7
+            ? {
+                method: "merge",
+                commitTitle: null,
+                commitMessage: null,
+                enabledBy: {
+                  accountId: p.number === 6 ? ADA : BUILDER,
+                  ownerId: p.number === 6 ? null : ADA,
+                },
+              }
+            : null,
         // Through the queue, not by this caller (the merge_queue blocker is scope "you").
-        canMerge: !conflict && p.number !== 2,
+        approvalMerges: false,
+        baseSince: null,
+        canMerge: !conflict && ![2, 6, 7].includes(p.number),
         canAutoMerge: true,
         suggestUpdate: false,
         codeOwners: null,
@@ -4534,6 +4594,8 @@ const atlasRelease02 = {
 
 /** An agent of the acceptance org (directory id, past AGENT_IDS): acceptance/scout. */
 const SCOUT = 2 ** 40 + 2;
+/** ada/old-scribe, retired (repo-worker.ts has its directory row). */
+const OLD_SCRIBE = 2 ** 40 + 40;
 /**
  * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what
  * it finished: a pull request merged, and an issue closed with its words.
@@ -5056,6 +5118,11 @@ function blocksOf(method: string, url: URL): Response | undefined {
   return new Response(null, { status: 204 });
 }
 
+/** What a workflow used of its account's month: ci.yml some, any other none. */
+const workflowUse = (url: URL) =>
+  url.searchParams.get("path")?.endsWith("/ci.yml") === true
+    ? { jobs: 31, ms: 9 * 3_600_000, micros: 1_140_000 }
+    : null;
 /** A Tenant's answers by its object's name: t1, the acceptance org; t101, ada's home. */
 const TENANTS: Record<
   string,
@@ -5091,6 +5158,8 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    if (method === "GET" && url.pathname === "/usage/machines/workflow")
+      return json(workflowUse(url));
     // acceptance/tidy's (auth.ts TIDY), read by an owner of its organization: it said nothing.
     if (
       method === "GET" &&
@@ -5164,7 +5233,7 @@ const TENANTS: Record<
           agents: [{ agentId: SCOUT, status: null, actedAt: null }],
           next: null,
         },
-        led: { agents: [], more: false, quiet: 0 },
+        led: { agents: [], more: false, quiet: 0, away: [] },
       } satisfies Listing.Said);
     // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
@@ -5651,7 +5720,7 @@ const TENANTS: Record<
     }
     // The org's audit log: ada accepts an invitation, gives scout Write on one branch, takes it from core.
     if (method === "GET" && url.pathname === "/audit")
-      return json(auditPage(now));
+      return json(auditPage(now, url.searchParams.get("by")));
     // The teams granted atlas: core, to write.
     // Who gets access back with its deleted retired: Core, and every member.
     if (method === "GET" && url.pathname === "/reach/repos/12/returning")
@@ -5929,9 +5998,9 @@ const TENANTS: Record<
       return json({
         period: "2026-12",
         endsAt: Date.UTC(2027, 0, 1),
-        limitMicros: 20_000_000,
+        limitMicros: machineLimit,
         siteLimitMicros: null,
-        ownLimitMicros: 20_000_000,
+        ownLimitMicros: machineLimit,
         usedMicros: 4_310_000,
         running: 2,
         most: [
@@ -5978,7 +6047,9 @@ const TENANTS: Record<
               ? BELOW_LEDGER
               : url.searchParams.get("below") === String(BUILDER)
                 ? builderMade()
-                : TEAM,
+                : url.searchParams.get("below") === String(OLD_SCRIBE)
+                  ? []
+                  : TEAM,
         next: null,
         total: null,
         // More than ledger-bot's two spent: a third has retired. From a midnight, as Spend counts days.
@@ -5991,7 +6062,10 @@ const TENANTS: Record<
                 since: null,
               },
             }
-          : {}),
+          : // Everyone old-scribe started has retired, as it has.
+            url.searchParams.get("below") === String(OLD_SCRIBE)
+            ? { spent: { microUsd: 330_000, own: [], since: null } }
+            : {}),
       } satisfies Listing.Page);
     if (method === "GET" && url.pathname === "/agents/incidents")
       return json({
@@ -6096,6 +6170,7 @@ const TENANTS: Record<
             }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
+              held: { ...held, sentence: "The ledger adds up every night" },
               spend: {
                 spent: 5_000_000,
                 budget: 5_000_000,
@@ -6112,6 +6187,14 @@ const TENANTS: Record<
           ],
           more: false,
           quiet: 0,
+          // Its computer has been gone three days, and its goal is still open (githost#944).
+          away: [
+            {
+              accountId: BUILDER + 8,
+              computer: "studio",
+              since: Date.now() - 3 * 86_400_000,
+            },
+          ],
         },
       } satisfies Listing.Said);
     }
@@ -6254,11 +6337,14 @@ const TENANTS: Record<
         retainedSince: 0,
         unheard: 1,
       });
-    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
+    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing. Nor has
+    // ada/plover (PLOVER), which never began.
     if (
       method === "GET" &&
       url.pathname === "/timeline" &&
-      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+      [2 ** 40 + 40, 2 ** 40 + 43].includes(
+        Number(url.searchParams.get("accountId")),
+      )
     )
       return json({
         latest: null,
@@ -6783,6 +6869,8 @@ function agentsSpent(url: URL): Response {
   });
 }
 
+/** What a month of cloud machines may cost, as the test last set it (`__machine-limit`). */
+let machineLimit = 20_000_000;
 export class TenantDomain {
   readonly name: string;
   constructor(state: { id: { name?: string } }) {
@@ -6792,6 +6880,10 @@ export class TenantDomain {
     const url = new URL(request.url);
     // The test's switch: {method, path, status}, a status of null putting the read back, and 0 leaving it
     // unanswered; method ANY with path * is every read.
+    if (url.pathname === "/__machine-limit") {
+      machineLimit = Number(await request.text());
+      return new Response(null, { status: 204 });
+    }
     if (url.pathname === "/__fail" && request.method === "PUT") {
       const b: unknown = await request.json();
       const { method, path, status } = b as {
@@ -7188,6 +7280,7 @@ export class InboxDomain {
                 },
                 reason: "transcript_ask",
                 by: null,
+                step: null,
                 mentions: [],
                 read: false,
                 asks: false,
@@ -7213,6 +7306,7 @@ export class InboxDomain {
                 by: BUILDER,
                 read: true,
                 asks: true,
+                step: null,
                 mentions: [
                   {
                     by: BUILDER,
@@ -7881,8 +7975,8 @@ function ownAuditPage(
   }
 }
 
-/** A page of the org's audit log as its Tenant answers it, newest first. */
-function auditPage(now: number): Audit.Page {
+/** A page of the org's audit log as its Tenant answers it, newest first: account `by`'s entries, or everybody's. */
+function auditPage(now: number, by: string | null): Audit.Page {
   const atlas = { kind: "repository", id: 7 } as const;
   const read = { role: "read", refs: null, paths: null };
   const entry = (
@@ -7958,7 +8052,7 @@ function auditPage(now: number): Audit.Page {
         before: read,
         after: null,
       }),
-    ],
+    ].filter((l) => by === null || String(l.entry.by?.id) === by),
     next: null,
   };
 }

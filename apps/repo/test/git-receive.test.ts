@@ -3071,7 +3071,7 @@ describe("RepoService POST /git/receive", () => {
       LfsSql.markHere(s, { ...file, key }, 1);
     });
     expect(await said(many, A, B)).toContain(
-      "11 files are kept in Git LFS, and their contents didn't come (8.0 MB).",
+      "11 files are kept in Git LFS, and their contents didn't come (8 MB).",
     );
     const sent = { files: 1, bytes: 40_000_000 };
     expect(
@@ -6585,7 +6585,7 @@ describe("RepoService /imports", () => {
     expect(await done.json()).toEqual({
       results: [{ ref: "refs/heads/main", old: ZERO_OID, new: A, error: null }],
       messages: [
-        "2 files are kept in Git LFS, and their contents didn't come (7.0 MB).",
+        "2 files are kept in Git LFS, and their contents didn't come (7 MB).",
         `To send them, run git lfs fetch --all, then git lfs push --all ${env.PUBLIC_ORIGIN}/acme/${r.name}.git`,
       ],
     });

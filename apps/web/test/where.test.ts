@@ -9,12 +9,15 @@ import {
   markedIn,
   overflowWords,
   placeWords,
+  ranWhere,
+  startsWhere,
   stillThere,
   usualPlace,
   whereChoices,
   whereOf,
   type ClaudeHere,
   STOPS,
+  stopsOn,
   type WhereCodespace,
   type WhereRunner,
 } from "../src/lib/where.ts";
@@ -87,7 +90,7 @@ void describe("what a form offers", () => {
       label: "On wren, your codespace",
       detail: `With the Claude signed in there. Standing by, up to 2 at once.${names}`,
       link: null,
-      spend: STOPS,
+      spend: stopsOn("wren", false),
       onlyNamed: false,
     });
     assert.equal(
@@ -110,6 +113,14 @@ void describe("what a form offers", () => {
       offered([studio], null).map((c) => c.value),
       ["r1"],
     );
+  });
+
+  void it("says of a person's own computer that the amount is a limit on the Claude there, and no bill of githost's", () => {
+    const [own] = offered([studio], null);
+    assert.equal(own?.spend, stopsOn("studio", true));
+    assert.match(own.spend, /^githost charges nothing for this\./);
+    // A codespace's hours are githost's to count, so only the first half holds there.
+    assert.doesNotMatch(stopsOn("wren", false), /charges nothing/);
   });
 
   void it("says who pays for a start on githost by the credential that's kept, and nothing where that isn't known", () => {
@@ -798,4 +809,36 @@ void it("an agent whose computer is offline may go elsewhere only where somethin
     may({ place: "codespaces", runner: null }, [studio, laptop], kept),
     false,
   );
+});
+
+void describe("where an agent's first words start it, and where its session is (githost#969)", () => {
+  const view = (next: Place.View["next"]): Place.View => ({
+    chosen: null,
+    holds: null,
+    next,
+    codespaces: null,
+  });
+  const any = { place: "computer", runner: null } as const;
+  const says = (next: Place.View["next"], runners = [laptop]) =>
+    startsWhere(view(next), runners, [], "your");
+  void it("names the computer, or githost", () => {
+    assert.equal(says(any), "on laptop");
+    assert.equal(says({ place: "githost", runner: null }), "on githost");
+  });
+  void it("says what a start waits for when the computer is off", () => {
+    assert.equal(says(any, [studio]), "on studio once it's online");
+    assert.equal(
+      says({ place: "computer", runner: studio.id }, [studio, laptop]),
+      "on studio once it's online",
+    );
+  });
+  void it("says nothing with nowhere to start", () => {
+    assert.equal(says("no-computer"), null);
+  });
+  void it("names where a session is only to whoever is told of the computer", () => {
+    const on = { runner: laptop.id, place: "computer" };
+    assert.equal(ranWhere(on, [laptop], []), "on laptop");
+    assert.equal(ranWhere(on, [], []), null);
+    assert.equal(ranWhere({ ...on, place: "githost" }, [], []), "on githost");
+  });
 });

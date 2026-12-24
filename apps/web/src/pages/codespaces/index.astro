@@ -10,7 +10,7 @@
 // stops or waits for its sign-in, and for as long as it's in front while one is up or has agents. While nothing changes
 // it asks once a minute at most (lib/live-page.ts `paceMs`).
 //
-// Calls: a page of them and their repositories (3, lib/account/codespaces.ts) and whether a limit stops them (1), beside the shell's; one
+// Calls: a page of them and their repositories (3, lib/account/codespaces.ts) and whether a limit stops them (1), what was saved of those deleted (1), beside the shell's; one
 // about to be deleted again by itself (2); a press 1 or 2, then a redirect.
 import { HttpError } from "@githost/lib/http-error";
 import * as Codespace from "@githost/auth/codespace";
@@ -27,10 +27,12 @@ import Menu from "../../components/Menu.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import StateLabel from "../../components/StateLabel.astro";
+import SavedWork from "../../components/codespaces/SavedWork.astro";
 import StoppedBySignOut from "../../components/codespaces/StoppedBySignOut.astro";
 import { BY_KIND } from "../../components/states";
 import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespace, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
+import { deleteSaved, savedDownloads } from "../../lib/account/codespace-downloads";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { changesItself, offeredAt, whileLimited } from "../../lib/codespace-words";
 import { formText } from "../../lib/form";
@@ -59,6 +61,15 @@ if (Astro.request.method === "POST") {
   const back = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q).toString()}`, 303);
   const act = formText(form, "action");
   const names = form.getAll("name").filter((n) => typeof n === "string");
+  if (act === "delete-saved") {
+    try {
+      await deleteSaved(services, Number(formText(form, "of")));
+      return back({ done: "The download is deleted." });
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      return back({ failed: e.status === 404 ? "That download is gone already." : `${e.message}.` });
+    }
+  }
   const puts = act === "put-back";
   if (!puts && !isAct(act)) return back({ failed: "That isn't something this page does." });
   if (names.length === 0) return back({ failed: "Choose at least one codespace.", select: "1" });
@@ -90,7 +101,7 @@ if (Astro.request.method === "POST") {
   }
 }
 const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
-const [read, limit] = await Promise.all([ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) }), ownMachineLimit(services)]);
+const [read, limit, saved] = await Promise.all([ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) }), ownMachineLimit(services), savedDownloads(services)]);
 /** At a limit one that can't start, or is about to sleep, waits for nothing its person can do there. */
 const page = limit === undefined ? read : { ...read, rows: whileLimited(read.rows, limit.kind) };
 const links = keyLinks(Astro.url, at, page.next);
@@ -253,6 +264,7 @@ const idle = limit?.kind !== "cost" && whole && waiting < 2 && !page.rows.some((
         </section>
       </>
     )}
+    {saved.length > 0 && <SavedWork of={saved} me={me.name} here={here} confirm={ask === "saved" ? q.get("of") : null} />}
   </div>
   </div>
 </Layout>

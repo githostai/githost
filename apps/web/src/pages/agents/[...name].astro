@@ -72,7 +72,7 @@ import LeftWork from "../../components/agents/LeftWork.astro";
 import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, repoSettingsPath, sessionPath, sessionsPath, settingsPath, currentZone } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, codespaceSettingsPath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, repoSettingsPath, sessionPath, sessionsPath, settingsPath, currentZone } from "../../lib/format";
 import { onMachine, runnerOf } from "@githost/auth/machine";
 import { appLine } from "../../lib/account/app-line";
 import { beganBeside } from "../../lib/started";
@@ -89,7 +89,7 @@ import { claudeKeyPath, orgSecretPath, signInAt, waitsForAWay } from "../../lib/
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
-import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, stillThere, whereChoices } from "../../lib/where";
+import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, ranWhere, startsWhere, stillThere, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
@@ -459,7 +459,8 @@ if (Astro.request.method === "POST") {
         return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams({ done: `Renewed. The old session is stopping, its work kept; this one starts from ${name}'s record.` })}`, 303);
       }
       await agentAct(s, name, { kind: "wake" });
-      return back({ done: `Waking ${name}.` });
+      // To its page, whose status is what changes as it wakes.
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Waking ${name.slice(name.indexOf("/") + 1)}.`, then: "going" })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return back({ failed: `That didn't work: ${e.message}.` });
@@ -687,8 +688,10 @@ const mayLack = tab === "overview" && startOwner !== null && head?.state.unbegun
 // Waiting for its computer: whether there's anywhere else it could go is read too, so Move it now is offered only then (2).
 const away = canAct && head?.state.lost !== undefined && live !== undefined;
 const startClaude = (mayLack || away || sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
-// Where it runs, read on the Sessions tab for whoever may start it (1).
-const place = (tab === "sessions" || away) && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
+// One that has never started, whose box says where its first words start it (githost#969).
+const firstWords = tab === "overview" && head?.state.unbegun === true && head.startsByWriting;
+// Where it runs, read for whoever may start it, on the Sessions tab and where its box says so (1).
+const place = (tab === "sessions" || away || firstWords) && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
 // Its own answer where there is one: it goes back to the codespace its conversation is in, or says why not.
 const inCodespaces = place?.codespaces ?? a?.inCodespaces ?? null;
 const noWay = mayLack && waitsForAWay({ runners, codespaces, inCodespaces, claude: startClaude });
@@ -809,6 +812,8 @@ const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]
 const firstSent = sessions.length > 0 ? undefined : a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name && e.heard === null);
 /** That starts it, which takes githost some seconds: past a minute, it didn't. */
 const startsNow = firstSent !== undefined && now - firstSent.at < REACH.worstMs && head?.state.unbegun === true && head.startsByWriting && !noWay && budget?.exhausted !== true;
+// The same for one whose session ended: the header asked for a message, and has it.
+const startsAgain = live === undefined && sessions.length > 0 && head?.startsByWriting === true && budget?.exhausted !== true && a?.stream?.entries.some((e) => e.kind === "note" && e.from === me.name && e.heard === null && now - e.at < REACH.worstMs) === true;
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
 const idleNew = tab === "overview" && firstSent === undefined && canAct && a !== null && !gone && a.stopped === null && a.halt === null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
@@ -852,6 +857,11 @@ const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodesp
 // What a retire deletes with githost's own machine, asked about first; anywhere else its folder stays. One at work
 // whose machine can't be opened is linked all the same: that page says why.
 const goes = confirm === "retire" && (revoked ? revokedThere?.githosts === true : (live ?? sessions[0])?.place === "githost") ? goesWithMachine(short, { opens: codespace || (live !== undefined && halt === null && !revoked), revoked }) : null;
+// Anywhere else the folder is its person's to delete, so the question says which machine it's on and where: a codespace's
+// settings delete it, and a computer's own files do. Only for one whose name the viewer may know.
+const staysOn = confirm !== "retire" || goes !== null ? undefined : live ?? sessions[0];
+const staysIn = staysOn === undefined || onMachine(staysOn.runner) ? undefined : nameOfRunner(staysOn.runner);
+const staysCodespace = codespaces.find((c) => c.id === staysOn?.runner);
 // Where the viewer saves a key for it: the repository its session's goal is in, else one a key it has came from, else
 // their own keys, for whoever it answers to.
 const giveKey = a === null || a.uses.keys === null || !asPerson ? null : (() => {
@@ -904,7 +914,8 @@ const waitingFor = st.waiting === true && a !== null && halt === null && confirm
 // Its budget is spent, and nothing else stands in its way: the card that says so, with Fund.
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
-const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove);
+const startsOn = firstWords && place !== null ? startsWhere(place, runners, codespaces, whose) : null;
+const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn);
 // What it asks to run, or the question the address names (1): one that's settled is still read there.
 const asked = a !== null && tab === "overview" && !gone && !isSelf && ((st.question?.mine === true && st.question.permission && !st.question.asleep) || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now) : null;
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
@@ -953,7 +964,7 @@ const haltRunner = live === undefined ? null : (() => {
 })();
 ---
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} bio={person !== null && person.bio !== "" ? person.bio : null} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported} keepsUp={sess !== null}>
-  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} until={soonest(answerGoing, soonest(head.until, a?.stream?.unsettled.until ?? null))} answers={a?.stream?.unsettled} />}
+  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} asking={head.newest?.asking?.since ?? null} until={soonest(answerGoing, soonest(head.until, a?.stream?.unsettled.until ?? null))} answers={a?.stream?.unsettled} />}
   <Fragment slot="facts">
     {since !== undefined && <><dt>{a !== null ? "Created" : "Joined"}</dt><dd><Time at={since} format="long" /></dd></>}
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}
@@ -962,7 +973,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} canMove={canMove} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} canMove={canMove} startsAgain={startsAgain} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1067,6 +1078,9 @@ const haltRunner = live === undefined ? null : (() => {
         </Fragment>
         <p>{short} does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {revoked ? retiringRevokedWords(short, revokedThere, revokedOn ?? null) : endsHow("retire")}</p>
         {goes !== null && <p>{goes.lost} {goes.copy ?? <>Copy what you need from <a href={itsMachine}>its machine</a> first.</>} {goes.after}</p>}
+        {staysIn !== undefined && staysOn !== undefined && (
+          <p>Its folder stays on {staysCodespace !== undefined ? <a href={codespaceSettingsPath(staysCodespace.name)}>{staysIn}</a> : staysIn} until you delete it{staysOn.workdir !== null && <>: <code>{staysOn.workdir}</code></>}.</p>
+        )}
         <p>{(() => {
           const to = head.creator ?? head.person ?? "whoever made it";
           const owner = head.org ?? head.person;
@@ -1202,7 +1216,7 @@ const haltRunner = live === undefined ? null : (() => {
         {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
       </div>
       {a.role !== null && <RoleLine role={a.role} />}
-      {head !== null && <div class="live-bit" data-live-part="runs"><AgentRuns login={login} viewer={head.viewer} creator={head.creator} newest={head.newest} person={head.person} org={head.org} app={app} tasks={head.tasks} timer={head.timer} uses={head.uses ?? null} setup={head.live?.setup ?? null} timeUsed={a.timeUsed} revoked={head.revoked} retired={head.retired} /></div>}
+      {head !== null && <div class="live-bit" data-live-part="runs"><AgentRuns login={login} viewer={head.viewer} creator={head.creator} newest={head.newest} on={head.newest === undefined ? null : ranWhere(head.newest, runners, codespaces)} person={head.person} org={head.org} app={app} tasks={head.tasks} timer={head.timer} uses={head.uses ?? null} setup={head.live?.setup ?? null} timeUsed={a.timeUsed} revoked={head.revoked} retired={head.retired} /></div>}
       </div>
       {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} above={{ count: on.notes.length, yours: on.notes.every((n) => n.from === me.name) }} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (
@@ -1431,7 +1445,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
+        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} before={head?.state.neverBegan?.asked?.words ?? null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, codespaces, whose)}.` : <>Runs {placeWords(place.holds, runners, codespaces, whose)}.</>}{" "}
@@ -1491,9 +1505,9 @@ const haltRunner = live === undefined ? null : (() => {
       ) : sessions.length === 0 ? (
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
-        <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
+        <div class="live-bit" data-live-part="sessions"><ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
           {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} beside={beganBeside(x, { only: sessions.length === 1, unchosen: place === null ? undefined : place.holds === null, elsewhere: codespaces.length > 0 || runners.some((r) => r.kind !== "container") })} />)}
-        </ul>
+        </ul></div>
       )}
     </section>
   )}

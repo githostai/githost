@@ -52,6 +52,13 @@ export const ON_GITHOST = "githost";
 /** What a budget does, wherever the agent runs (githost and its computers alike). */
 export const STOPS =
   "The agent stops once Claude has cost this much, at Anthropic's prices. The work is saved, and you can raise the budget.";
+/**
+ * The same where the agent uses a Claude its person is signed in to: a budget there is a limit and not a bill, which
+ * "up to $20" on the button read as (githost#267). How that Claude is paid for is only known there, so a plan is an
+ * "on". `free`: it's their own computer, where githost has nothing to charge for.
+ */
+export const stopsOn = (on: string, free: boolean): string =>
+  `${free ? "githost charges nothing for this. " : ""}The agent uses the Claude signed in on ${on}, so on a Claude plan its work counts against that plan. It stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
 /** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
 const EITHER = "computer-or-githost";
 
@@ -101,7 +108,7 @@ function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
                 label: "Make another codespace",
               }
             : null,
-    spend: STOPS,
+    spend: stopsOn("your codespace", false),
     onlyNamed: false,
     ...(now.state === "not-standing-by" && !now.back
       ? { refused: true as const }
@@ -179,7 +186,7 @@ export function codespaceChoice(c: WhereCodespace): WhereChoice {
     label: `On ${c.displayName}, your codespace`,
     detail: `${now} ${CODESPACE_NAMES}`,
     link: null,
-    spend: STOPS,
+    spend: stopsOn(c.displayName, false),
     onlyNamed: !c.standingBy,
   };
 }
@@ -266,7 +273,7 @@ export function whereChoices(of: {
             detail:
               "The one its last conversation is on, else one that's standing by. With the Claude Code signed in there.",
             link: null,
-            spend: STOPS,
+            spend: stopsOn("the one it's on", standing === 0),
             onlyNamed: false,
           },
         ]
@@ -315,7 +322,7 @@ export function whereChoices(of: {
                 ? `Offline. It starts if ${r.name} connects within 15 minutes.`
                 : "Offline now.",
       link: null,
-      spend: STOPS,
+      spend: stopsOn(r.name, true),
       onlyNamed: false,
     })),
     ...(inThem === null ? [] : [inThem]),
@@ -412,6 +419,49 @@ export function placeWords(
   return choice.place === "computer"
     ? `on ${on}`
     : `on ${on}, or on githost when ${name === undefined ? "they're" : "it's"} off, full or can't start agents`;
+}
+
+/**
+ * Where a start would go now, after "Sending this starts it" (githost#969): "on laptop", or "on laptop once it's
+ * online". Null where it has nowhere to go, which the page says in other words.
+ */
+export function startsWhere(
+  view: Place.View,
+  runners: readonly WhereRunner[],
+  codespaces: readonly WhereCodespace[],
+  whose: string,
+): string | null {
+  const next = view.next;
+  if (next === "no-computer") return null;
+  const on = placeWords(next, runners, codespaces, whose);
+  if (next.place !== "computer") return on;
+  if (
+    codespaces.some((c) =>
+      next.runner === null ? c.standingBy : c.id === next.runner,
+    )
+  )
+    return on;
+  const could = runners.filter(
+    (r) =>
+      r.kind !== "container" && (next.runner === null || r.id === next.runner),
+  );
+  if (could.length === 0 || could.some((r) => r.online)) return on;
+  return `${on} once ${could.length === 1 ? "it's" : "one is"} online`;
+}
+
+/** Where a session is or was, after "started by ada"; null where the viewer isn't told of that computer. */
+export function ranWhere(
+  session: { readonly runner: string; readonly place: string | null },
+  runners: readonly WhereRunner[],
+  codespaces: readonly WhereCodespace[],
+): string | null {
+  if (session.place === "githost") return "on githost";
+  const codespace = codespaces.find((c) => c.id === session.runner);
+  if (codespace !== undefined) return `on ${codespace.displayName}`;
+  const computer = runners.find(
+    (r) => r.id === session.runner && r.kind !== "container",
+  );
+  return computer === undefined ? null : `on ${computer.name}`;
 }
 
 /**

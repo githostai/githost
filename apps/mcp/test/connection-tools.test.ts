@@ -95,7 +95,8 @@ describe("what a person's connection can call", () => {
     // people make in GitHub's form, each in a few words.
     // 900 more for reading what an agent asks to do (githost#841).
     // 700 more for trying a mod (githost#880), which somebody asks for in a chat before it's committed there.
-    expect(listed.length).toBeLessThan(55_100);
+    // 100 more for the branch an approval is for (githost#971), which approving needs.
+    expect(listed.length).toBeLessThan(55_200);
   });
 });
 

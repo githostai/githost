@@ -342,6 +342,8 @@ interface AuditPageQuery {
   /** Entries that happened before the one of this seq; undefined: from the newest. */
   readonly before: number | undefined;
   readonly limit: number;
+  /** Only what this account did, by its id, or what followed from it elsewhere: an entry keeps whoever began it. */
+  readonly by: number | undefined;
   /** Only this kind of change. */
   readonly what: string | undefined;
   /** Only what followed from this (`from.why`), as `repository-made`. */
@@ -356,28 +358,36 @@ type AuditPageRow = {
 
 /**
  * Entries by when they happened, latest first, each read only as it's asked for: those of `after`'s own
- * moment and a lower seq, then every earlier one. Two seeks of the Tenant's index on when (repo's
- * audit-read/0001), as many entries can share one moment and a single range would read them all again. They
- * name it, so a log without it fails rather than being read whole. A page that stops early leaves its cursor
+ * moment and a lower seq, then every earlier one. Two seeks of the Tenant's index on when, or of its index on who
+ * and when for one account's (repo's audit-read), as many entries can share one moment and a single range would read
+ * them all again. They name it, so a log without it fails rather than being read whole. A page that stops early leaves its cursor
  * open until it's collected: rows are written as ever meanwhile, but a table can't be dropped.
  */
 function* latestFirst(
   sql: SqlStorage,
   after: { readonly at: number; readonly seq: number } | undefined,
+  by: number | undefined,
 ): Generator<AuditPageRow> {
+  const [from, whose] =
+    by === undefined
+      ? ["audit_log INDEXED BY audit_log_when WHERE ", []]
+      : [
+          "audit_log INDEXED BY audit_log_by WHERE json_extract(entry, '$.by.id') = ? AND ",
+          [by],
+        ];
   if (after !== undefined)
     yield* sql.exec<AuditPageRow>(
-      "SELECT seq, origin, entry FROM audit_log INDEXED BY audit_log_when " +
-        "WHERE json_extract(entry, '$.at') = ? AND seq < ? " +
+      `SELECT seq, origin, entry FROM ${from}json_extract(entry, '$.at') = ? AND seq < ? ` +
         "ORDER BY seq DESC LIMIT ?",
+      ...whose,
       after.at,
       after.seq,
       PAGE_SCAN + 1,
     );
   yield* sql.exec<AuditPageRow>(
-    "SELECT seq, origin, entry FROM audit_log INDEXED BY audit_log_when " +
-      "WHERE json_extract(entry, '$.at') < ? " +
+    `SELECT seq, origin, entry FROM ${from}json_extract(entry, '$.at') < ? ` +
       "ORDER BY json_extract(entry, '$.at') DESC, seq DESC LIMIT ?",
+    ...whose,
     after?.at ?? Number.MAX_SAFE_INTEGER,
     PAGE_SCAN + 1,
   );
@@ -406,7 +416,7 @@ function selectAuditPage(
   const entries: Audit.Listed[] = [];
   let last: number | undefined;
   let read = 0;
-  for (const r of latestFirst(sql, after)) {
+  for (const r of latestFirst(sql, after, q.by)) {
     // One more than the page: there's more to read.
     if (last !== undefined && (entries.length === limit || read === PAGE_SCAN))
       return { entries, next: last };

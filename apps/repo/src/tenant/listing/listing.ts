@@ -191,6 +191,18 @@ interface ListingLed {
   readonly more: boolean;
   /** Of those looked at, how many are stopped or done and have been still a day or more: not shown. */
   readonly quiet: number;
+  /**
+   * Of those looked at, the ones asleep on a computer that has been offline a day or more, with something of the
+   * caller's waiting there: a goal still open, or a message they haven't read (githost#944).
+   */
+  readonly away: readonly ListingAway[];
+}
+
+/** An agent asleep on a computer that's offline, by name, and since when. */
+interface ListingAway {
+  readonly accountId: number;
+  readonly computer: string;
+  readonly since: number;
 }
 
 /** Its spend, in micro-dollars: budget null is unlimited. */
@@ -207,6 +219,8 @@ interface ListingSpendTold extends ListingSpend {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /** When it last used Claude; absent where that isn't known. */
+  readonly usedAt?: number | undefined;
   /** What it spent since it last told, by what for (ingest.ts). */
   readonly on: readonly Spent.On[];
 }
@@ -692,6 +706,7 @@ export {
 export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
+  ListingAway as Away,
   ListingAsks as Asks,
   ListingWroteBack as WroteBack,
   ListingChoice as Choice,

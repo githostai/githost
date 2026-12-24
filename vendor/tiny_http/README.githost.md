@@ -23,7 +23,5 @@ that take 0.4 s waited 128 s before the engine read their requests (githost/gith
 
 ## What would let it go
 
-An upstream release with this fixed, or the engine moving to a better-kept server; its `master` is the same as 0.12.0 here, as of 2026-12-22. Then
-the workspace drops the patch and this folder. Sending the change upstream as a pull request on
-GitHub is publishing outside the owner's accounts, which is a reserved call. It's left for the owner
-to decide.
+The engine moving to a better-kept server, or a tiny_http release with this fixed. Then the workspace drops the patch
+and this folder. githost keeps this copy and doesn't report the change there.

@@ -9,8 +9,11 @@
 //   not at all. The take checks that itself, against the time of the press, and is a write in this one object, as
 //   the withdrawal is, so one of them wins.
 //
-// The words that were asked and said go as soon as the question is over (settle).
+// The words that were asked and said go as soon as the question is over (settle). What a person replied to a question of
+// the agent's own is kept as their message to it (question-reply-ops.ts).
 import { accountsByIds } from "@githost/directory/read";
+import { MAX_ASKS } from "@githost/lib/asked-tool";
+import { viaOf } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -25,8 +28,12 @@ import type * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
+import * as Permission from "./permission.ts";
+import * as PermissionOps from "./permission-ops.ts";
+import * as PermissionSql from "./permission-sql.ts";
 import * as Question from "./question.ts";
 import * as QuestionNoticeOps from "./question-notice-ops.ts";
+import * as QuestionReplyOps from "./question-reply-ops.ts";
 import * as QuestionSql from "./question-sql.ts";
 
 const invalid = (message: string): HttpError =>
@@ -74,7 +81,11 @@ function parseOpenBody(body: unknown): Question.OpenBody {
   const { step, tool, input, digest } = b;
   const said = b.hidden ?? null;
   const hidden = Question.HIDDEN.find((h) => h === said) ?? null;
-  if (!isName(step) || !isName(tool)) throw invalid("step and tool: names");
+  // Under a data rule not even which tool it is comes.
+  const ruled = Question.underRule(hidden);
+  if (!isName(step) || typeof tool !== "string" || ruled !== (tool === ""))
+    throw invalid("step and tool: names, tool empty under a data rule alone");
+  if (!ruled && !isName(tool)) throw invalid("tool: a name");
   if (
     typeof input !== "string" ||
     new TextEncoder().encode(input).length > Question.MAX_INPUT
@@ -84,9 +95,10 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     );
   if (!isDigest(digest)) throw invalid("digest: input's SHA-256, in hex");
   if (hidden !== said) throw invalid("hidden: " + Question.HIDDEN.join(", "));
-  // Its person hasn't turned on answering from here: nothing of what's asked is to be kept.
-  const off = hidden === "off";
-  if (off && input !== "") throw invalid("input: empty where hidden is off");
+  // Its person hasn't turned on answering from here, or a data rule keeps it there: nothing of it is to be kept.
+  const off = Question.staysThere(hidden);
+  if (off && input !== "")
+    throw invalid("input: empty where hidden is off, rule or unsaid");
   const words = (name: "reason" | "folder" | "helper"): string | null => {
     const given = wordsIn(b[name], name, Question.MAX_REASON);
     return off ? null : given;
@@ -102,6 +114,21 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     folder: words("folder"),
     helper: words("helper"),
     noRule: b.noRule === true,
+    held: b.held !== false,
+    rule: off ? null : wordsIn(b.rule, "rule", Permission.MAX_RULE),
+  };
+}
+
+/** POST /questions/use's body. */
+function parseUseBody(body: unknown): Question.UseBody {
+  const { step, tool, input, folder } = isRecord(body) ? body : {};
+  if (!isName(step) || !isName(tool)) throw invalid("step and tool: names");
+  if (typeof input !== "string") throw invalid("input: a string");
+  return {
+    step,
+    tool,
+    input,
+    folder: wordsIn(folder, "folder", Question.MAX_REASON),
   };
 }
 
@@ -114,15 +141,43 @@ function parseOverBody(body: unknown): Question.OverBody {
   return { ...from, how };
 }
 
+/** A reply's own part: whether it answers what was asked is judged beside that (QuestionReplyOps.requireFits). */
+function parseReplies(given: unknown): readonly Question.Reply[] {
+  if (!Array.isArray(given) || given.length === 0 || given.length > MAX_ASKS)
+    throw invalid("replies: one for each question");
+  return given.map((r: unknown) => {
+    const { picked, words } = isRecord(r) ? r : {};
+    if (
+      !Array.isArray(picked) ||
+      !picked.every((p): p is number => Number.isSafeInteger(p) && p >= 0)
+    )
+      throw invalid("picked: each choice's place, from 0");
+    return { picked, words: wordsIn(words, "words", Question.MAX_WORDS) };
+  });
+}
+
 /** POST /questions/:id/answer's body. */
 function parseAnswerBody(body: unknown): Question.AnswerBody {
-  const { digest, answer, words } = isRecord(body) ? body : {};
+  const { digest, answer, words, replies } = isRecord(body) ? body : {};
   if (!isDigest(digest)) throw invalid("digest: of the words you were shown");
-  if (answer !== "yes" && answer !== "no") throw invalid("answer: yes or no");
+  if (
+    answer !== "yes" &&
+    answer !== "no" &&
+    answer !== "reply" &&
+    answer !== "back"
+  )
+    throw invalid("answer: yes, no, reply or back");
+  if ((answer === "reply") !== ((replies ?? null) !== null))
+    throw invalid("replies: with a reply, and only then");
   const said = wordsIn(words, "words", Question.MAX_WORDS);
   // Claude Code has nowhere to put them: they'd be lost without a word of it.
-  if (said !== null && answer === "yes") throw invalid("words: only with a no");
-  return { digest, answer, words: said };
+  if (said !== null && answer !== "no") throw invalid("words: only with a no");
+  return {
+    digest,
+    answer,
+    words: said,
+    replies: answer === "reply" ? parseReplies(replies) : null,
+  };
 }
 
 async function sha256Of(text: string): Promise<string> {
@@ -191,7 +246,16 @@ function settle(
 ): boolean {
   const { sql } = context;
   const rows = QuestionSql.selectOpen(sql);
-  if (rows.length === 0 && !wrote) return false;
+  // Those nothing holds: they're told of alike, and never say that the session waits.
+  const unheld = PermissionOps.settle(context, now);
+  // With none open here and none just over, nobody has anything to be told.
+  if (
+    rows.length === 0 &&
+    unheld.next.length + unheld.waiting.length === 0 &&
+    !unheld.ended &&
+    !wrote
+  )
+    return false;
   const left: Question.Val[] = [];
   for (const q of rows) {
     const how = overBy(context, q, live, now);
@@ -203,18 +267,19 @@ function settle(
       QuestionSql.withdraw(sql, q.id, q.answeredAt);
     left.push(q);
   }
-  if (left.length > 0)
+  const next = [...left.map((q) => nextOf(q, now)), ...unheld.next];
+  if (next.length > 0)
     QueueSql.ensure(
       sql,
       { type: "question/look" },
       {
         priority: Queue.PRIORITY_FOREGROUND,
-        scheduled: Math.min(...left.map((q) => nextOf(q, now))),
+        scheduled: Math.min(...next),
       },
     );
   // The last one waiting ends it, whichever of the agent's helpers asked.
   const waiting = left.filter((q) => q.takenAt === null);
-  QuestionNoticeOps.look(context, live, waiting, now);
+  QuestionNoticeOps.look(context, live, waiting, unheld.waiting, now);
   return (
     live !== undefined &&
     SessionSql.setQuestionSince(sql, live, waiting[0]?.askedAt ?? null)
@@ -264,6 +329,9 @@ async function open(
   const { context } = access;
   const { sql } = context;
   const { accountId } = context.entity;
+  const same = body.held
+    ? undefined
+    : await PermissionOps.sameOf(body.tool, body.input, body.folder);
   await askAgain(access);
   // After the calls: where the agent is live, and what its person answered, as they are now.
   const live = liveOf(context);
@@ -283,7 +351,9 @@ async function open(
   if (
     kept.keepDays === 0 ||
     kept.deletedAt !== null ||
-    (live.place !== "githost" && !body.noRule) ||
+    (live.place !== "githost" &&
+      !body.noRule &&
+      !Question.underRule(body.hidden)) ||
     (Machine.onMachine(live.runner) &&
       MachineSql.selectSessionMachine(sql, accountId, live.id)?.transcripts !==
         "githost")
@@ -297,19 +367,20 @@ async function open(
       "another-person",
       "The conversation began before somebody took the agent over: the question is asked only where it runs",
     );
+  if (!body.held) return PermissionOps.open(context, live, body, same, now);
   return context.storage.transactionSync(() => {
-    const same = QuestionSql.selectStep(sql, live.id, body.step);
-    if (same !== undefined) {
-      if (same.digest !== body.digest)
+    const before = QuestionSql.selectStep(sql, live.id, body.step);
+    if (before !== undefined) {
+      if (before.digest !== body.digest)
         throw conflict("step-changed", "The same step asked something else");
       // githost ended it, as when its computer slept long enough to look gone, and Claude Code still asks: it's asked
       // anew, so whoever may answer hears of it again. One the plugin ended, or took an answer to, stays as it is.
       if (
-        same.takenAt !== null ||
-        (same.ended !== "left" && same.ended !== "expired")
+        before.takenAt !== null ||
+        (before.ended !== "left" && before.ended !== "expired")
       )
-        return { moved: false, id: same.id };
-      QuestionSql.remove(sql, same.id);
+        return { moved: false, id: before.id, held: true, allowed: false };
+      QuestionSql.remove(sql, before.id);
     }
     if (QuestionSql.selectOpen(sql).length >= Question.MAX_OPEN)
       throw conflict(
@@ -323,9 +394,11 @@ async function open(
       session: live.id,
       live: session === null ? body.live : null,
       askedAt: now,
+      firstAskedAt:
+        before === undefined ? null : (before.firstAskedAt ?? before.askedAt),
     });
     wrote(context, now);
-    return { moved: false, id };
+    return { moved: false, id, held: true, allowed: false };
   });
 }
 
@@ -372,7 +445,15 @@ function take(
       QuestionSql.setTaken(context.sql, id, now);
       wrote(context, now);
     }
-    return { answer: { answer: q.answer, words: q.words, digest: q.digest } };
+    const reply = q.answer === "reply";
+    return {
+      answer: {
+        answer: q.answer,
+        words: reply ? null : q.words,
+        replies: reply ? QuestionReplyOps.repliesOf(q) : null,
+        digest: q.digest,
+      },
+    };
   });
 }
 
@@ -388,11 +469,17 @@ function over(
 ): void {
   const { context } = access;
   context.storage.transactionSync(() => {
+    if (PermissionSql.select(context.sql, id) !== undefined) {
+      PermissionOps.over(access, id, body.how, now);
+      return;
+    }
     const q = itsOwn(access, id, body);
     if (q.endedAt !== null) {
       QuestionSql.setEnded(context.sql, id, body.how);
       return;
     }
+    // Before its words go.
+    QuestionReplyOps.keep(context, q, body.how, now);
     QuestionSql.end(context.sql, id, body.how, now);
     wrote(context, now);
   });
@@ -415,28 +502,45 @@ async function requireAnswerer(
   access: Account.ContextAccess,
 ): Promise<Answerer> {
   const { principal } = await SessionOps.requireMachineOpener(access);
-  const { context } = access;
-  const live = liveOf(context);
-  if (live === undefined || live.place === "githost")
-    return { principal, live };
+  const answerer = { principal, live: liveOf(access.context) };
+  if (!(await isTheirs(access, answerer))) throw theirComputer();
+  return answerer;
+}
+
+const theirComputer = (): HttpError =>
+  new HttpError({
+    status: 403,
+    type: "their-computer",
+    message:
+      "It's running on somebody else's computer, so only they can read what it asks there and answer",
+  });
+
+/** Whether where the agent runs now is this person's, or nobody's in particular (1). */
+async function isTheirs(
+  { context }: Account.ContextAccess,
+  { principal, live }: Answerer,
+): Promise<boolean> {
+  if (live === undefined || live.place === "githost") return true;
   const whose = Machine.onMachine(live.runner)
     ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
         ?.askedId
     : live.runnerOwnerId;
-  if (whose === principal.id) return { principal, live };
+  if (whose === principal.id) return true;
   const owner =
     whose === undefined || Machine.onMachine(live.runner)
       ? undefined
       : (await accountsByIds(context.directory, [whose])).get(whose);
-  if (owner?.type !== "Organization")
-    throw new HttpError({
-      status: 403,
-      type: "their-computer",
-      message:
-        "It's running on somebody else's computer, so only they can read what it asks there and answer",
-    });
-  return { principal, live };
+  return owner?.type === "Organization";
 }
+
+/** What somebody answered through, for anyone but them once it's over: which token or app of theirs it was is left out. */
+const throughFor = (
+  through: Question.Through | null,
+  whole: boolean,
+): Question.Through | null =>
+  whole || through === null
+    ? through
+    : { kind: through.kind, id: null, name: null };
 
 /**
  * As `reader` sees it. Once it's over, everybody who may type where the agent runs now reads that it was asked,
@@ -448,15 +552,16 @@ const viewOf = (
   now: number,
   reader: number,
 ): Question.View => {
-  const { session: _s, live: _l, step: _t, words: _w, ...shown } = q;
+  const { live: _l, step: _t, words: _w, ...shown } = q;
   const theirs = q.endedAt === null || q.answeredBy === reader;
   return {
     ...shown,
     digest: theirs ? q.digest : null,
-    through:
-      theirs || q.through === null
-        ? q.through
-        : { kind: q.through.kind, id: null, name: null },
+    held: true,
+    rule: null,
+    goodUntil: null,
+    saidNo: null,
+    through: throughFor(q.through, theirs),
     state: Question.stateOf(q, now),
     can: Question.answersTo(q, now),
   };
@@ -494,16 +599,26 @@ async function tellPlugin(
 /** How many that ended a page is given. */
 const ENDED_SHOWN = 20;
 
-/** GET /questions: for whoever may answer them (requireAnswerer), and with one open, whether its plugin is there (1). */
+/**
+ * GET /questions: for whoever may answer them (requireAnswerer), and with one open, whether its plugin is there (1).
+ * What it asked on githost's own machine, and went on without, is theirs to answer and a yes to take back wherever it
+ * has gone since: on somebody else's computer, those alone.
+ */
 async function list(
   access: Account.ContextAccess,
   now: number,
 ): Promise<Question.List> {
-  const { live, principal } = await requireAnswerer(access);
   const { context } = access;
-  const open = QuestionSql.selectOpen(context.sql).filter((q) =>
-    standing(context, q, live),
-  );
+  const { principal } = await SessionOps.requireMachineOpener(access);
+  const live = liveOf(context);
+  const theirs = await isTheirs(access, { principal, live });
+  if (!theirs && PermissionSql.selectOpen(context.sql).length === 0)
+    throw theirComputer();
+  const open = theirs
+    ? QuestionSql.selectOpen(context.sql).filter((q) =>
+        standing(context, q, live),
+      )
+    : [];
   const [first] = open;
   const there =
     first === undefined
@@ -512,14 +627,33 @@ async function list(
           console.error("questions: asking whether its plugin is there", error);
           return null;
         });
+  const { sql } = context;
+  const unheld = (q: Permission.Val): Question.View =>
+    PermissionOps.viewOf(context, q, principal.id);
   return {
-    open: open.map((q) => viewOf(q, now, principal.id)),
-    ended: QuestionSql.selectEnded(context.sql, ENDED_SHOWN).map((q) =>
-      viewOf(q, now, principal.id),
-    ),
+    open: [
+      ...open.map((q) => viewOf(q, now, principal.id)),
+      ...PermissionSql.selectOpen(sql).map(unheld),
+    ].toSorted((a, b) => a.askedAt - b.askedAt),
+    ended: [
+      ...(theirs ? QuestionSql.selectEnded(sql, ENDED_SHOWN) : []).map((q) =>
+        viewOf(q, now, principal.id),
+      ),
+      ...PermissionSql.selectEnded(sql, ENDED_SHOWN).map(unheld),
+    ]
+      .toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+      .slice(0, ENDED_SHOWN),
     there,
   };
 }
+
+/** The program a person says something through, as their messages name it. */
+const viaFor = (
+  principal: Answerer["principal"],
+): { readonly via?: string | undefined } => {
+  const via = viaOf(principal);
+  return via === undefined ? {} : { via };
+};
 
 function throughOf(principal: Answerer["principal"]): Question.Through {
   const { credential } = principal;
@@ -547,11 +681,27 @@ async function answer(
   id: string,
   body: Question.AnswerBody,
 ): Promise<Question.Answered> {
-  const { principal, live: judged } = await requireAnswerer(access);
   const { context } = access;
   const { sql } = context;
+  // One nothing holds is of githost's own machine, wherever the agent is now.
+  if (PermissionSql.select(sql, id) !== undefined) {
+    const { principal } = await SessionOps.requireMachineOpener(access);
+    return {
+      question: PermissionOps.viewOf(
+        context,
+        PermissionOps.answer(access, principal, id, body, Date.now()),
+        principal.id,
+      ),
+      // Nothing waits there for it: the agent hears of it as a message.
+      there: true,
+    };
+  }
+  const { principal, live: judged } = await requireAnswerer(access);
   // After the calls: when it was pressed, as its 30 seconds count it.
   const now = Date.now();
+  const pressed = body.answer;
+  if (pressed === "back")
+    throw conflict("not-here", "There's no yes to take back");
   const kept = context.storage.transactionSync(() => {
     const q = QuestionSql.select(sql, id);
     if (q === undefined) throw NOT_FOUND();
@@ -568,16 +718,19 @@ async function answer(
     const state = Question.stateOf(q, now);
     if (state === "sending" || state === "taken")
       throw conflict("answered", "Somebody has answered this already");
-    if (!Question.answersTo(q, now).includes(body.answer))
+    if (!Question.answersTo(q, now).includes(pressed))
       throw Question.answersTo(q, now).length === 0
         ? conflict("not-here", "This one is answered where the agent runs")
         : conflict(
             "hidden",
-            "Not all of this can be shown, so it can only be allowed where the agent runs",
+            pressed === "reply"
+              ? "It doesn't take a reply here"
+              : "Not all of this can be shown, so it can only be allowed where the agent runs",
           );
+    if (body.replies !== null) QuestionReplyOps.requireFits(q, body.replies);
     QuestionSql.setAnswer(sql, id, {
-      answer: body.answer,
-      words: body.words,
+      answer: pressed,
+      words: body.replies === null ? body.words : JSON.stringify(body.replies),
       by: principal.id,
       through: throughOf(principal),
       at: now,
@@ -617,6 +770,12 @@ export {
   parseFrom,
   parseOpenBody,
   parseOverBody,
+  parseUseBody,
   settle,
+  sha256Of,
   take,
+  throughFor,
+  throughOf,
+  viaFor,
+  wrote,
 };

@@ -499,9 +499,19 @@ void describe("server rendering", () => {
       section("agents-h"),
       /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
+    // Its goal leads to where its page has it, as it looks like it does (githost#267).
+    assert.match(
+      section("agents-h"),
+      /class="hl-goal"[^>]*><a href="[^"]*ledger-bot#goal"/,
+    );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
+    // An agent asleep on a computer that's been gone for days is named with the computer (githost#944).
+    assert.match(
+      section("agents-h"),
+      /studio has been offline[\s\S]*?>x-sync<[\s\S]*?goes on when it's back/,
+    );
     // While one of them waits for her, or for its turn after she wrote, Home asks for itself again. That's nobody
     // looking, so it leaves her last look where it is: one call fewer (githost#746).
     assert.match(html, /data-live-page data-live[ >]/);
@@ -555,8 +565,19 @@ void describe("server rendering", () => {
     assert.match(html, /id="waiting-h"[^>]*>Waiting for you<\/h2>/);
     assert.match(
       html,
-      /href="#waiting-h"[^>]*>2 things are waiting for you\.</,
+      /href="#waiting-h"[^>]*>2\u00a0things are waiting for you</,
     );
+    // What's ready to try is said beside them, with a link to wherever it stands at this width (githost#157).
+    assert.match(
+      html,
+      /, and <\/span><a[^>]*href="#try-h"[^>]*>1\u00a0is ready to try<\/a><a[^>]*href="#try-beside-h"/,
+    );
+    const week = await (
+      await fetch(`${base}/?since=week`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(week, /In the last 7 days, 2 things were finished\./);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
     const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
@@ -661,7 +682,7 @@ void describe("server rendering", () => {
     // Who needs her comes from her own Tenant: an organization that doesn't answer leaves it as it was.
     await failRead("t1", "GET", "/agents/home", 503);
     try {
-      assert.match(await heading(), /2 agents are out of budget\./);
+      assert.match(await heading(), /2\sagents are out of budget\./);
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
     }
@@ -1628,6 +1649,16 @@ void describe("server rendering", () => {
       retiring,
       /Its session ends, after saving what it hadn&#39;t pushed from its repositories\./,
     );
+    // Its folder stays with whoever has the computer, so it says where that is (githost/githost#908).
+    assert.match(
+      retiring,
+      /Its folder stays on laptop until you delete it: <code[^>]*>[^<]*agents\/ada\/builder-1<\/code>\./,
+    );
+    // A codespace deletes it on its settings page.
+    assert.match(
+      await (await get("/agents/ada/ledger-bot?confirm=retire")).text(),
+      /Its folder stays on <a href="\/codespaces\/harbor-2222222222222222\/settings"[^>]*>harbor<\/a> until you delete it: <code[^>]*>[^<]*agents\/ada\/ledger-bot<\/code>\./,
+    );
     const retired = await fetch(`${base}/agents/ada/builder-1`, {
       method: "POST",
       body: new URLSearchParams({ action: "retire", why: "Its work is done" }),
@@ -1848,7 +1879,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       asks,
-      /this one too[\s\S]*?Your 10 codespaces stop, and the 4 agents there can(?:'|&#39;)t work until you start them again\. Their files stay\.[\s\S]*?Your agents elsewhere keep working/,
+      /this one too[\s\S]*?Your 10 codespaces stop, and the 5 agents there can(?:'|&#39;)t work until you start them again\. Their files stay\.[\s\S]*?Your agents elsewhere keep working/,
     );
     // Their one linked account can't be unlinked, so nothing asks them to.
     assert.doesNotMatch(asks, /Unlink any account/);
@@ -2200,7 +2231,7 @@ void describe("server rendering", () => {
       const html = await res.text();
       assert.match(
         html,
-        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it\./,
+        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it(?: on [^.<]+)?\./,
       );
       assert.match(
         html,
@@ -2214,6 +2245,42 @@ void describe("server rendering", () => {
     const card = page.slice(page.indexOf('id="on-h"'));
     const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
     assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
+  });
+
+  void test("a start whose codespace was deleted before it began says so, keeps what was asked, and starts again on it (githost#983)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const read = async (at: string): Promise<string> =>
+      (await (await fetch(`${base}${at}`, { headers })).text()).replaceAll(
+        "&#39;",
+        "'",
+      );
+    const page = await read("/agents/ada/plover");
+    assert.match(
+      page,
+      /The codespace plover was going to start in was deleted before plover began there\./,
+    );
+    // Nothing was there to lose, and no conversation came before the next.
+    assert.doesNotMatch(page, /hadn't pushed|a new conversation begins/);
+    const card = page.slice(page.indexOf('id="on-h"'));
+    assert.match(
+      card,
+      /You asked<\/strong>[\s\S]{0,200}Read the tide tables, and say when it's lowest\.[\s\S]{0,80}plover never began on this\./,
+    );
+    const form = await read("/agents/ada/plover?tab=sessions&start=1");
+    assert.match(
+      form,
+      /<textarea id="start-message"[^>]*>Read the tide tables, and say when it's lowest\.<\/textarea>/,
+    );
+    assert.match(form, /What plover was asked last time, and never began on\./);
+    // Asked before that codespace is deleted, too: nobody has signed in to Claude there.
+    const asks = await read(
+      `/codespaces?ask=delete&name=harbor-2-${"1".repeat(16)}`,
+    );
+    assert.match(
+      asks,
+      /Not begun yet:<\/strong> 1 agent, waiting for you to sign in to Claude there\. What it was asked stays on its page/,
+    );
+    assert.doesNotMatch(asks, /Any at work will stop/);
   });
 
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
@@ -2405,6 +2472,15 @@ void describe("server rendering", () => {
     assert.match(
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // Once they've all retired there's no row left, and what they spent is still said (program#191).
+    const retired = await (
+      await fetch(`${base}/agents/tree?under=ada%2Fold-scribe`, { headers })
+    ).text();
+    assert.match(retired, /old-scribe has no agents now/);
+    assert.match(
+      retired,
+      /Those that worked here have retired\. They spent \$0\.33 in the last 30 days\./,
     );
     // Its own page says the same number of the same days, and leads here.
     const lead = await (
@@ -3422,6 +3498,31 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // What it cost its account this month, to one of its administrators, and the way to the rest of the month.
+    assert.match(
+      byFile.replace(/\s+/g, " "),
+      /\$1\.14 on <a href="\/orgs\/acceptance\/settings\/billing#machines"[^>]*>cloud machines<\/a> this month: 31 jobs, 9 hours</,
+    );
+    // Where the account doesn't answer, the runs are shown all the same.
+    await failRead("t1", "GET", "/usage/machines/workflow", 503);
+    try {
+      const without = await get("/acceptance/atlas/actions?workflow=ci.yml");
+      assert.equal(without.status, 200);
+      const text = await without.text();
+      assert.match(text, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
+      assert.doesNotMatch(text, /billing#machines/);
+    } finally {
+      await failRead("t1", "GET", "/usage/machines/workflow", null);
+    }
+    // Nobody else is shown it, nor asks for it: ada's agent only reads the repository.
+    const reader = await fetch(
+      `${base}/acceptance/atlas/actions?workflow=ci.yml`,
+      { headers: { cookie: `githost_session=${AGENT_SESSION}` } },
+    );
+    assert.equal(reader.status, 200);
+    assert.doesNotMatch(await reader.text(), /billing#machines/);
+    // Not over every run, nor of one that used none.
+    assert.doesNotMatch(runs, /billing#machines/);
     // One nothing starts leaves no run, so the list of every run says so, and its own page says why.
     assert.match(
       runs,
@@ -3432,6 +3533,7 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=2")
     ).text();
     assert.match(idle, /Nothing starts this workflow\./);
+    assert.doesNotMatch(idle, /billing#machines/);
     assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
     // And one that isn't among the workflows listed, with its runs.
     const beyond = await (
@@ -3512,6 +3614,27 @@ void describe("server rendering", () => {
       old,
       /Runs can be re-run for 30 days, and this one is older\./,
     );
+    // Its job never started, at the month's limit on machines. Where to raise it is a link, on the run's page and the
+    // job's (githost#919).
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "RepoDomain",
+      "githost-web",
+    );
+    const billing = "/orgs/acceptance/settings/billing#machines";
+    await ns.get(ns.idFromName("r7")).fetch("https://repo/__billing", {
+      method: "PUT",
+      body: base + billing,
+    });
+    for (const path of ["runs/14", "jobs/26"])
+      assert.ok(
+        (
+          await (await get("/acceptance/atlas/actions/" + path)).text()
+        ).includes(
+          `Billing, for acceptance: <a href="${billing}">${base}${billing}</a>`,
+        ),
+        path,
+      );
     const approve = await post(13, "approve");
     assert.match(approve.headers.get("location") ?? "", /done=Approved/);
     const notHeld = await post(11, "approve");
@@ -4256,7 +4379,7 @@ void describe("server rendering", () => {
       rel,
       /href="\/acceptance\/atlas\/releases\/download\/v0\.1\/atlas\.tar\.gz"/,
     );
-    assert.match(rel, /1\.2 KB|1,234/);
+    assert.match(rel, /1\.2 kB|1,234/);
     assert.match(rel, /Source code \(zip\)/);
     assert.match(rel, /href="\/acceptance\/atlas\/commit\/[0-9a-f]{40}"/);
     // The same, and the tag's commit.
@@ -4282,7 +4405,7 @@ void describe("server rendering", () => {
     assert.equal(draftPage.status, 200);
     const d = await draftPage.text();
     assert.match(d, />atlas-0\.2\.tar\.gz<\/span>/);
-    assert.match(d, /Uploading · 2(\.0)? KB|Uploading · 2,048/);
+    assert.match(d, /Uploading · 2 kB|Uploading · 2,048/);
     assert.doesNotMatch(d, /download\/v0\.2\/atlas-0\.2\.tar\.gz/);
     assert.equal(
       (await get("/releases/download/v0.2/atlas-0.2.tar.gz")).status,
@@ -6082,6 +6205,46 @@ void describe("server rendering", () => {
     assert.doesNotMatch(followed, /name="action" value="apply"/);
   });
 
+  void test("merging that's on says so, who turned it on, and what it waits for, where no queue does (githost#972)", async () => {
+    const box = async (n: number) => {
+      const page = await (
+        await fetch(`${base}/acceptance/atlas/pull/${String(n)}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      return page
+        .slice(page.indexOf('id="merge"'), page.indexOf('id="review"'))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, " ")
+        .replace(/ ([.,])/g, "$1");
+    };
+    const draft = await box(6);
+    assert.match(
+      draft,
+      /This pull request is still a draft It merges by itself once it's marked ready for review\./,
+    );
+    assert.match(
+      draft,
+      /Merging is on (?:a )?You turned it on\. It merges by itself as soon as it's marked ready for review\. Turn off/,
+    );
+    // Whoever is about to press it reads what the press does.
+    assert.match(
+      draft,
+      /Marking it ready merges it: nothing else holds it, and merging is on\. Ready for review/,
+    );
+    const unapproved = await box(7);
+    assert.match(
+      unapproved,
+      /Review required It merges by itself once it has the approval it needs\./,
+    );
+    assert.match(
+      unapproved,
+      /Merging is on .{0,40}builder-1.{0,20} turned it on\. It merges by itself once nothing holds it\. Turn off/,
+    );
+    assert.doesNotMatch(await box(2), /Merging is on/);
+  });
+
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
     const get = (b: string) =>
       fetch(`${base}/acceptance/atlas/queue/${b}`, {
@@ -7652,6 +7815,34 @@ void describe("server rendering", () => {
     ])
       assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);
+    // One person's acts alone, by their login: whose is said, and the box holds it.
+    const hoppers = await get("/orgs/acceptance/settings/audit-log?by=Hopper");
+    assert.match(hoppers, /Only what <strong[^>]*>hopper<\/strong> changed in/);
+    assert.match(hoppers, /hopper accepted an invitation to acceptance\/atlas/);
+    assert.doesNotMatch(hoppers, /took team core/);
+    assert.match(hoppers, /href="[^"]*\?by=Hopper&(?:amp;|#38;)?what=role"/);
+    assert.match(hoppers, /href="[^"]*hopper\?tab=activity"/);
+    // Two agents had one name: whose changes these are is said, with the way to the other's.
+    const twice = "/orgs/acceptance/settings/audit-log?by=acceptance/twice";
+    const second = await get(twice);
+    assert.match(second, /Another agent had this name, and was retired/);
+    assert.match(
+      second,
+      /\?by=acceptance%2Ftwice&(?:amp;|#38;)id=1099511627850"/,
+    );
+    assert.match(second, /tab=activity/);
+    const first = await get(twice + "&id=1099511627850");
+    assert.match(
+      first,
+      /\?by=acceptance%2Ftwice&(?:amp;|#38;)id=1099511627851"/,
+    );
+    // The agent's page is the second's, so the first's pushes aren't there.
+    assert.doesNotMatch(first, /tab=activity/);
+    const nobodys = await get(
+      "/orgs/acceptance/settings/audit-log?by=no-such-person",
+    );
+    assert.match(nobodys, /Nothing to show for no-such-person\./);
+    assert.doesNotMatch(nobodys, /took team core/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
         role: "write",
@@ -11132,6 +11323,44 @@ void describe("server rendering", () => {
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
   });
 
+  void test("Billing at a machine limit of $0 names no day it lifts, since it holds as the month turns (githost#919)", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "TenantDomain",
+      "githost-web",
+    );
+    const reached = async (limit: number): Promise<string> => {
+      await ns
+        .get(ns.idFromName("t101"))
+        .fetch("https://tenant/__machine-limit", {
+          method: "PUT",
+          body: String(limit),
+        });
+      const page = await fetch(`${base}/settings/billing`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      return (
+        /December(?:'|&#39;)s limit is reached\.[\s\S]*?Agents then/
+          .exec(await page.text())?.[0]
+          .replace(/<[^>]+>/g, "")
+          .replace(/\s+/g, " ") ?? ""
+      );
+    };
+    try {
+      assert.match(
+        await reached(4_000_000),
+        /machine until [^.]*2026[^.]*, or until your limit is raised\. Agents/,
+      );
+      assert.match(
+        await reached(0),
+        /machine until your limit is raised\. A limit of \$0 holds as the month turns too\. Agents/,
+      );
+      assert.equal(await reached(20_000_000), "");
+    } finally {
+      await reached(20_000_000);
+    }
+  });
+
   void test("a limit reached this month is said once on each codespace page, with the way to raise it (githost#739)", async () => {
     const limited = await startWorkers({
       workers: [
@@ -11577,7 +11806,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       ledger,
-      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\.<\/p>\s*<p[^>]*>2 files were too large to save: model\.bin and tides\/all\.csv\./,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed was saved there on [\s\S]*?, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/20261219T090000Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\.<\/p>\s*<p[^>]*>2 files were too large to save: model\.bin and tides\/all\.csv\./,
     );
     assert.doesNotMatch(
       ledger,

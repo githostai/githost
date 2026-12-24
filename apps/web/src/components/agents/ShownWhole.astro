@@ -1,25 +1,29 @@
 ---
 /**
  * A text somebody reads before they allow it, all of it and as it is: its own lines stay apart from wrapped ones,
- * which are indented, and a character that doesn't show is written as its code (lib/visible-name.ts).
+ * which are indented, and a character that doesn't show is written as its code (lib/visible-name.ts). In a shell
+ * command, each step begins on a line of its own: the last of five is as easy to see as the first (githost/githost#841).
  *
- * @example <ShownWhole text={command} name="The whole command" />
+ * @example <ShownWhole text={command} name="The whole command" steps />
  */
-import { shownLines, startsAt } from "../../lib/account/shown-lines";
+import { shownLines, shownSteps, startsAt } from "../../lib/account/shown-lines";
 
 interface Props {
   text: string;
   /** What a screen reader calls it. */
   name: string;
+  /** It's a shell command. */
+  steps?: boolean;
 }
-const { text, name } = Astro.props;
-const lines = shownLines(text);
+const { text, name, steps = false } = Astro.props;
+const lines = steps ? shownSteps(text) : shownLines(text).map((line) => [line]);
 ---
-<pre class="sw" dir="ltr" tabindex="0" role="region" aria-label={name}><code>{lines.map((line) => <span class="sw-line" style={startsAt(line) > 0 ? `--sw-in: ${String(startsAt(line) + 4)}ch` : undefined}>{line.map((piece) => ("together" in piece ? <span class="sw-word">{piece.together.map((p) => ("text" in p ? p.text : <span class="sw-code">{p.code}</span>))}</span> : piece.apart.map((p) => ("text" in p ? p.text : <span class="sw-code">{p.code}</span>))))}</span>)}</code></pre>
+<pre class="sw" dir="ltr" tabindex="0" role="region" aria-label={name}><code>{lines.map((line) => <span class="sw-line">{line.map((step, i) => <span class="sw-step" style={i === 0 && startsAt(step) > 0 ? `--sw-in: ${String(startsAt(step) + 4)}ch` : undefined}>{step.map((piece) => ("together" in piece ? <span class="sw-word">{piece.together.map((p) => ("text" in p ? p.text : <span class="sw-code">{p.code}</span>))}</span> : piece.apart.map((p) => ("text" in p ? p.text : <span class="sw-code">{p.code}</span>))))}</span>)}</span>)}</code></pre>
 <style>
   /* Wrapped and never boxed: a scroll inside a scroll could hide its end. */
   .sw { margin: 0; padding: var(--space-parts); background: var(--bg-inset); border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; tab-size: 4; overflow-wrap: anywhere; unicode-bidi: isolate; }
-  .sw-line { display: block; min-height: 1lh; padding-inline-start: var(--sw-in, 4ch) /* spacing: a wrapped line's indent, in the text's own characters */; text-indent: calc(-1 * var(--sw-in, 4ch)); }
+  .sw-line { display: block; min-height: 1lh; }
+  .sw-step { display: block; padding-inline-start: var(--sw-in, 4ch) /* spacing: a wrapped line's indent, in the text's own characters */; text-indent: calc(-1 * var(--sw-in, 4ch)); }
   .sw-word { display: inline-block; max-width: 100%; text-indent: 0; }
   .sw-code { padding-inline: var(--space-line); border-radius: var(--radius-control); background: var(--bg-attention-subtle); color: var(--fg-default); }
 </style>

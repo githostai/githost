@@ -121,6 +121,17 @@ export function wentWords(short: string, went: DeletedWith): string {
     : `${deleted} ${gone} githost found nothing like that, but couldn't look everywhere.`;
 }
 
+/** The same of a codespace an agent was to start in and never began in: it left nothing there (githost/githost#983). */
+export function wentUnbegunWords(short: string, went: DeletedWith): string {
+  const deleted = `The codespace ${short} was going to start in`;
+  const before = `before ${short} began there`;
+  return went.why === "unused"
+    ? `${deleted} slept for longer than it's kept, so it was deleted ${before}.`
+    : went.why === "access"
+      ? `${deleted} was deleted ${before}, because its person no longer has access to its repository.`
+      : `${deleted} was deleted ${before}.`;
+}
+
 /**
  * What a live agent left in codespaces it no longer runs in (`sessions`, newest first), each codespace's newest: what
  * waits for that codespace to start, or stays there. On githost's own machine it's saved right away. What was saved, or is gone, is its session's page's to say: there
@@ -346,4 +357,28 @@ export function leftWorkWords(
   const rest = `${counted(left.leftOut, "file")} couldn't be saved, and ${left.leftOut === 1 ? "is" : "are"} only in its folder ${where === "where it ran" ? where : `on ${where}`}.`;
   const saved = left.saved ? `${SAVED(whose, left.wiki).line} ` : "";
   return { line: saved + rest, more: "See which", warn: true };
+}
+
+/**
+ * The files of one repository that weren't saved with the rest, and which: "1 file couldn't be saved, and is only
+ * in its folder on laptop. Over 90 MB each: recording.bin". `on`: its computer by name; null where the reader may not
+ * know it. `named`: whether this reader may read the files' names. Null for none. Which is in the runner's notes, after "file(s) left out," (githostd's ended.rs).
+ */
+export function leftOutWords(
+  k: Pick<Inbound.KeptWork, "leftOut" | "notes">,
+  on: string | null,
+  named: boolean,
+): string | null {
+  const count = k.leftOut ?? 0;
+  if (count === 0) return null;
+  const which = (named ? k.notes : []).flatMap((n) => {
+    const [, why] = n.split(/\bfile\(s\) left out, (?:or folder\(s\), as )?/);
+    return why === undefined || why === ""
+      ? []
+      : [why.charAt(0).toUpperCase() + why.slice(1)];
+  });
+  return [
+    `${counted(count, "file")} couldn't be saved, and ${count === 1 ? "is" : "are"} only in its folder${on === null ? "" : ` on ${on}`}`,
+    ...which,
+  ].join(". ");
 }

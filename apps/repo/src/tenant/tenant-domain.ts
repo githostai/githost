@@ -30,7 +30,6 @@ import {
   importIssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { waitsForPlace } from "@githost/lib/machine-state";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
 import { readReason } from "@githost/lib/reason";
@@ -1259,10 +1258,7 @@ class TenantDomain extends DurableObject<Env> {
                 SpendOps.home(
                   access,
                   SpendOps.boundsOf(url.searchParams, Date.now()),
-                  // Not asked for by a web still on the version before this, for a few minutes after a deploy.
-                  url.searchParams.has("month")
-                    ? SpentOps.boundsOf(url.searchParams, Date.now(), "month")
-                    : null,
+                  SpentOps.boundsOf(url.searchParams, Date.now(), "month"),
                   // Since when what a merge got done counts: absent or not a time, as far back as it's kept.
                   sinceOf(url.searchParams.get("since")),
                   Date.now(),
@@ -2515,6 +2511,14 @@ class TenantDomain extends DurableObject<Env> {
           TimelineOps.parseRecord(await readObject(request)),
         ),
       );
+    if (key === "POST /timeline/answers") {
+      TimelineOps.keepAnswer(
+        access.context,
+        TenantAuth.claimedAgentId(access),
+        TimelineOps.parseAnswered(await readObject(request)),
+      );
+      return noContent();
+    }
     const id = (name: string): number | null =>
       url.searchParams.has(name) ? requiredIntParam(url, name) : null;
     const agentId = id("accountId");
@@ -2769,21 +2773,7 @@ class TenantDomain extends DurableObject<Env> {
             refused.push(agentId);
             continue;
           }
-          const listed = ListingSql.select(context.sql, agentId);
-          agents.push({
-            agentId,
-            now: TimelineSql.selectAgentNow(context.sql, agentId),
-            waitsForPlace:
-              listed !== undefined &&
-              waitsForPlace(listed.run.state, listed.machine?.state ?? null),
-            asks: Listing.asksHeardBy(
-              listed?.asks ?? null,
-              reader,
-              context.entity.kind === "Organization"
-                ? context.entity.tenantId
-                : null,
-            ),
-          });
+          agents.push(FeedOps.agentNow(context, agentId, reader));
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);
       }
@@ -3295,6 +3285,15 @@ class TenantDomain extends DurableObject<Env> {
             return MachineTimeOps.most(sql, rates(), now);
           }),
         );
+      case "GET /usage/machines/workflow": {
+        TenantAuth.requireOwner(access, "read");
+        const url = new URL(request.url);
+        const repoId = Number(url.searchParams.get("repoId"));
+        const path = url.searchParams.get("path");
+        if (!isId(repoId) || path === null || path === "")
+          return contract("a workflow's use takes ?repoId=&path=");
+        return json(MachineTimeOps.workflow(sql, repoId, path, now));
+      }
       case "PUT /usage/machines":
       case "PUT /usage/machines/own": {
         const whose = key === "PUT /usage/machines" ? "site" : "own";

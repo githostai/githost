@@ -83,7 +83,7 @@ void test("what the box answered goes once it isn't so: moved up, put out, in li
   assert.equal(queueAnswerHolds("Removed from the merge queue.", out), true);
   assert.equal(queueAnswerHolds("Removed from the merge queue.", first), false);
   assert.equal(
-    queueAnswerHolds("It won't join the merge queue.", waiting),
+    queueAnswerHolds("Merging is off. It won't merge by itself.", waiting),
     false,
   );
   assert.equal(queueAnswerHolds("Marked ready for review.", out), true);

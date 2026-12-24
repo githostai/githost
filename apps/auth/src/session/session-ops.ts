@@ -11257,6 +11257,8 @@ export {
   recordNow,
   requireMachineOpener,
   requireMachineOpenerFor,
+  refusedIt,
+  standingId,
   tunnelOf,
   startCodespace,
   stopCodespace,
