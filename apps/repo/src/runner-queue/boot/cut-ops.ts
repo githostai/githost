@@ -21,8 +21,16 @@
 // there is somebody writing to it, or a time it asked for, and what it does then is told to it as the first was. Hours
 // pass between two of them, so how long it had run ends no row here.
 //
+// Claude Code unable to reach githost from a computer that can (`githost-away`) is woken too, to be told again what
+// its model never heard. Each try takes about five minutes to be given up on there, so a row of MAX_CUTS outlasts a
+// network that drops or a deploy, and one that a firewall stops is left asleep, saying so.
+//
 // The caller's transaction. Synchronous, with no subrequest.
-import { COMMAND_STOPPED, GOAL_UNASKED } from "@githost/lib/causes";
+import {
+  COMMAND_STOPPED,
+  GITHOST_AWAY,
+  GOAL_UNASKED,
+} from "@githost/lib/causes";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -139,7 +147,7 @@ function stopped(
               // It wasn't stopped, and nothing it did failed: whoever reads it isn't to look for a crash.
               (cause === "goal-unasked"
                 ? `githost couldn't be reached as its turn ended, ${String(cuts)} times in a row, so its goal was never asked about: write to it and it goes on`
-                : cause === "command-stopped"
+                : cause === "command-stopped" || cause === "githost-away"
                   ? `${how}: write to it and it goes on`
                   : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
           },
@@ -161,6 +169,7 @@ const CUT_HOW: Readonly<Record<RunnerQueue.CutCause, string>> = {
   "harness-failed": CRASHED,
   credential: SIGNED_OUT,
   "goal-unasked": GOAL_UNASKED,
+  "githost-away": GITHOST_AWAY,
   "command-stopped": COMMAND_STOPPED,
 };
 

@@ -112,6 +112,12 @@ export function mergedWithout(p: AgentPull): readonly string[] {
   ];
 }
 
+/** Whether a pull request made at `at` was opened while a session ran. */
+export const openedIn = (
+  at: number,
+  s: { readonly startedAt: number; readonly endedAt: number | null },
+): boolean => at >= s.startedAt && (s.endedAt === null || at <= s.endedAt);
+
 export interface PullsShown {
   /** Open, newest updated first; a row says what's wrong with it and whose move it is. */
   readonly open: readonly AgentPull[];

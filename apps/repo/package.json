@@ -79,6 +79,7 @@
     "./lfs": "./src/lfs/lfs.ts",
     "./lfs-client": "./src/lfs/lfs-client.ts",
     "./releases": "./src/releases/releases.ts",
+    "./releases-named": "./src/releases/releases-named.ts",
     "./releases-client": "./src/releases/releases-client.ts",
     "./releases-service-client": "./src/releases/releases-service-client.ts",
     "./releases-download-client": "./src/releases/releases-download-client.ts",

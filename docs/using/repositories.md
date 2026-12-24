@@ -230,8 +230,9 @@ the files themselves too, with the ordinary git-lfs and nothing to set up:
 - A fork has its original's files without storing them again. A repository started from a template gets its own copy.
 - On githost's own machines, an agent works with the files themselves. Its clone brings up to 1 GB of
   them while it starts work. Past that it's told how much there is, and fetches the ones it needs.
-- An agent on your own computer doesn't use git-lfs. A large file it adds goes whole into the repository's history, so
-  add those yourself.
+- An agent on your own computer does the same where git-lfs is installed there. Without it, the agent's git refuses to
+  add a file that belongs in Git LFS, and says what to do. This needs `githost-runner` 0.9.0 or later. `githost-runner
+  --version` says which you have. With an older one, a large file an agent adds goes whole into the repository's history.
 - githost doesn't lock files. git-lfs pushes without it.
 
 ### Bringing a repository that uses Git LFS
@@ -332,7 +333,9 @@ new release**: choose a tag, or name a new one and where it starts, then write a
 everyone who can read it, and makes the tag if it doesn't exist yet.
 
 - **Generate release notes** adds the pull requests merged since the last release, each with its author, and a
-  link to the full comparison. What you'd typed stays above them. `gh release create --generate-notes` writes the same.
+  link to the full comparison. Between them it lists the issues the release's commits name, such as `#12`: those still
+  open first, each with who it's assigned to and the commits that name it. So whoever keeps an issue can see that work
+  on it is out, and close it if it's done. More than ten are folded away under a count. What you'd typed stays above them. `gh release create --generate-notes` writes the same.
 - **Edit** and **Delete** are on the release's own page. Deleting asks first, and leaves the tag.
 - If someone else changed the same part of the release since you opened it, yours isn't saved over
   theirs: the page shows what they wrote beside what you typed.

@@ -4,7 +4,7 @@
 // check's author rule; a runner's session token and the hour a retired agent's keeps; the list's
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
 // each route's calls counted against its row in routes.ts.
-import { GOAL_UNASKED } from "@githost/lib/causes";
+import { GITHOST_AWAY, GOAL_UNASKED } from "@githost/lib/causes";
 import { reads } from "@githost/directory/d1";
 import { putAgent } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -1473,7 +1473,17 @@ describe("starting", () => {
     );
     expect(field(list.body, "sessions")).toMatchObject([
       // The one it's back on leads: open, though the renewal's began after it.
-      { id: first, state: "running" },
+      {
+        id: first,
+        state: "running",
+        // What a page says of the restart that failed (#981).
+        renewedBy: {
+          id: second,
+          ended: {
+            why: "failed: its runner took it and never answered",
+          },
+        },
+      },
       { id: second, state: "ended" },
     ]);
     // It's the agent's session again: what acts on "its session" by id finds it.
@@ -8226,6 +8236,24 @@ describe("a session its machine stopped under, in the middle of its turn", () =>
     }
   });
 
+  it("is woken to be told again what its model never heard, whatever its goal (githost#1009)", async () => {
+    for (const state of ["working", "idle", "done"]) {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Goal SET state = ? WHERE accountId = ?",
+          state,
+          AGENT,
+        );
+      });
+      expect(await cutOff(id, 2, { cut: GITHOST_AWAY }), state).toMatchObject([
+        { spec: { kind: "wake", session: id, cut: GITHOST_AWAY } },
+      ]);
+    }
+  });
+
   it("isn't woken by this while it waits on its owner's Claude limit: the reset wakes it", async () => {
     await world();
     const id = await started();
@@ -9222,8 +9250,9 @@ describe("what a move writes (#373)", () => {
     // and the session's own row doesn't say there is one.
     // And for one that nothing holds, which stands after its session has gone (githost#918): 1 more.
     // And for one its session fell asleep on, which starts and ends with just these moves (githost#1004): 1 more.
+    // Asleep, its home is told whether that one can still be answered, and 1 more says so.
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 21, written: 5 },
+      { read: 22, written: 5 },
       { read: 21, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session

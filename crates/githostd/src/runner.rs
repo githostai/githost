@@ -2847,6 +2847,14 @@ const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
 /// plugin asks, and says what's due, so nothing is said here.
 const GOAL_UNASKED: &str = "githost couldn't be asked about its goal as its last turn ended";
 
+/// How githost says a session slept without its model hearing what it was told, as Claude Code there couldn't
+/// reach githost (packages/lib/src/causes.ts GITHOST_AWAY).
+const GITHOST_AWAY: &str = "Claude Code on its computer couldn't reach githost";
+
+/// What a session woken for that is told where the words it was launched with aren't kept any more.
+const GITHOST_BACK: &str = "Claude Code couldn't reach githost, so your last turn never got to you: githost's plugin \
+     answered it in your place. Read what you were told last, and go on with it.";
+
 /// How githost says a githostd put a session to sleep in the middle of its turn, as its machine was stopped
 /// (repo's cut-ops.ts MACHINE_STOPPED). A machine that ended by itself has other words, from the engine.
 const PUT_TO_SLEEP: &str = "its machine stopped in the middle of its turn";
@@ -3046,11 +3054,12 @@ fn latest(dir: &Path, time: fn(&Path) -> Option<i64>) -> Option<i64> {
     last
 }
 
-/// Whether Claude has answered in the conversation since `at`, be it with an error.
+/// Whether Claude has answered in the conversation since `at`, be it with an error. What githost's plugin answered
+/// in its place, for want of githost, is no answer: Claude never heard what was said (githost#1009).
 fn answered_since(conversation: &Path, at: i64) -> bool {
     crate::harness::last_records(conversation)
         .iter()
-        .find(|v| v["type"] == "assistant")
+        .find(|v| v["type"] == "assistant" && !crate::harness::in_models_place(v))
         .and_then(|v| v["timestamp"].as_str())
         // Unreadable, it counts as not answered: held at most `begin_most_secs`, where a lost word is never
         // heard of again.
@@ -3566,6 +3575,15 @@ impl Runner {
                     "its last turn failed: {}",
                     Cause::Unanswered.sentence()
                 ));
+            }
+            // Woken, it's given the words again, with a new connection to githost.
+            if self.kept_from_model(&s) {
+                record(
+                    &self.home,
+                    json!({ "session": session, "asleep": Cause::GithostAway.name() }),
+                );
+                report = Report::waiting(Some(Cause::GithostAway), None);
+                return None;
             }
             let ended = self.ended_without_answer(&s);
             match (ended, self.unheard(&s)) {
@@ -6432,6 +6450,12 @@ impl Runner {
             && self.yet_to_hear(s)
             && (within(self.cfg.listed_secs)
                 || within(self.cfg.begin_secs) && sweep::started(&s.nonce))
+    }
+
+    /// Whether githost's plugin answered its last turn in its model's place, for want of githost.
+    fn kept_from_model(&self, s: &Session) -> bool {
+        self.transcript_path(s)
+            .is_some_and(|p| crate::harness::kept_from_model(&p))
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
@@ -9522,7 +9546,8 @@ impl Runner {
         let mut told = String::new();
         let crashed = s.crashed && !s.cut;
         let of_a_command = job.cut.as_deref() == Some(COMMAND_STOPPED);
-        let turn_cut = |how: &str| how != GOAL_UNASKED && how != COMMAND_STOPPED;
+        let away = job.cut.as_deref() == Some(GITHOST_AWAY);
+        let turn_cut = |how: &str| !away && how != GOAL_UNASKED && how != COMMAND_STOPPED;
         let cut = !crashed && (s.cut || job.cut.as_deref().is_some_and(turn_cut));
         if crashed {
             told = CRASHED.to_string();
@@ -9547,14 +9572,17 @@ impl Runner {
             let words = commands_stopped(&s.commands_stopped, self.on_own_computer());
             told = format!("{told}\n\n{words}").trim_start().to_string();
         }
-        if told.is_empty() && job.pressed {
-            told = PRESSED.to_string();
-        }
-        match self.unheard(&s).filter(|w| {
+        let owed = self.unheard(&s).filter(|w| {
             ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK, PRESSED]
                 .iter()
                 .any(|t| w.text.starts_with(t))
-        }) {
+        });
+        if told.is_empty() && away && owed.is_none() {
+            told = GITHOST_BACK.to_string();
+        } else if told.is_empty() && job.pressed {
+            told = PRESSED.to_string();
+        }
+        match owed {
             Some(w) => {
                 self.telling(&session, w.text.clone());
                 told += "\n\n";
@@ -11212,8 +11240,10 @@ impl Runner {
                     });
                 }
                 let unheard_at = unheard.map(|w| w.at);
-                let beginning =
-                    unheard_at.is_some_and(|at| now() - at < self.cfg.begin_most_secs as i64);
+                // One whose plugin answered for its model has had its turn, and hears of githost or sleeps.
+                let beginning = unheard_at
+                    .is_some_and(|at| now() - at < self.cfg.begin_most_secs as i64)
+                    && !self.kept_from_model(&s);
                 // One launched since the list was made isn't in it, and a new one takes a moment to
                 // be: called asleep, its container would end under it. Not one found cut off as
                 // githostd started (`note_cut_off`): its process is known to be gone.
@@ -18817,6 +18847,17 @@ mod tests {
         let told = 1_797_383_322; // 01:08:42
         assert!(answered_since(&p, told));
         assert!(!answered_since(&p, told + 1));
+        // githost's plugin answering in its place is no answer, and hides none from before it.
+        let kept = r#"{"type":"assistant","timestamp":"2026-12-16T01:09:00.000Z","message":{"content":[{"type":"text","text":"githost hasn't said what this agent may still spend, so nothing was sent to the model."}]}}"#;
+        std::fs::write(&p, [&at("2026-12-16T01:08:42.886Z"), kept].join("\n")).unwrap();
+        assert!(answered_since(&p, told));
+        assert!(!answered_since(&p, told + 1));
+        assert!(crate::harness::kept_from_model(&p));
+        // It had its turn all the same: it isn't stopped and started again for not having begun.
+        assert_eq!(crate::harness::begun_since(&p, told + 1), Begun::Asked);
+        // Told to go on once githost answered, it isn't kept from its model any more.
+        std::fs::write(&p, [kept, said].join("\n")).unwrap();
+        assert!(!crate::harness::kept_from_model(&p));
         // Asking, and asking again.
         let ask = r#"{"type":"api-request","params":{}}"#;
         std::fs::write(&p, [ask, answered, said, ask, after, ask, ask].join("\n")).unwrap();

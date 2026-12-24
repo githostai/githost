@@ -305,6 +305,8 @@ A new fact about an agent is a row, unless somebody has to act on it.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.
+  The pull requests that session opened are listed under its title. While it's the agent's current session, the open page
+  keeps its header, what it did last and that list up to date, as the agent's own page does (`KeepsUp.astro`).
 
 ## Statuses
 

@@ -26,6 +26,7 @@ const session = (asleepWhy: AsleepWhy | null, runner = "r1") =>
     runner,
     asleepWhy,
     wokeUnread: null,
+    restartFailed: null,
     asking: null,
     refused: null,
   }) as AgentSession;
