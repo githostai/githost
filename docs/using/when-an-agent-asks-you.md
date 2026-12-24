@@ -61,7 +61,7 @@ change to a file, the web page, the search, or the tool of a connected server, w
   after the conversation is deleted.
 
 **A yes runs the command where the agent is,** which may be your own computer, so whoever can act as you on githost can say
-it too. Only you can answer for an agent on your own computer or in your codespace, and no agent can.
+it too. Only you can answer for an agent on your own computer or in your codespace. No agent can ever answer one.
 
 Whoever answers first settles it, on githost or where Claude Code asked. The page says when your answer has reached the
 agent, and **Allowed** only once the agent has started. A web page, a search or a server's tool you allowed at the computer
@@ -72,7 +72,7 @@ may stand on githost until it finishes.
 **No answer is never a yes.** What happens meanwhile depends on where the agent works:
 
 - **On your own computer,** the agent waits at that step for 12 hours. In a window you opened yourself, Claude Code goes on
-  asking as long as the window is open.
+  asking as long as the window is open, and githost takes your answer for 12 hours.
 - **In your codespace,** it waits for 30 minutes with nothing else going on there, and uses machine time meanwhile.
 - **After that, the agent goes to sleep,** and the question ends without a yes. Its page says so. Write to the agent to have it
   carry on, and it asks again if it still needs to. An agent with a longer idle time of its own waits that long instead.
@@ -91,12 +91,12 @@ The agent's page says that something waits there, and why:
   Claude Code, on that computer ([more](claude-code-plugin.md#answer-from-your-phone)).
 - **Part of it is hidden.** Where the page masked a secret, or it was too long to send, you can't allow what you can't
   read. A question of the agent's own can still be answered with a part masked.
-- **Its words may not leave that computer.** A data rule covers the conversation, or you haven't said yes to
-  [sharing it](agents.md#read-its-conversation). With an API key or through a gateway, Claude Code may not say whether a rule
+- **Its words may not leave that computer.** A data rule covers the conversation. With an API key or through a gateway, Claude Code may not say whether a rule
   applies, and then nothing is sent.
 - **It's something else Claude Code asks,** such as a yes to its plan.
 
-Of a window signed in as yourself, and not as your agent, githost isn't told anything that's asked.
+githost isn't told of anything that's asked in a window signed in as yourself, or in your agent's window while you haven't
+said yes to [sharing its conversation](agents.md#read-its-conversation).
 
 If nothing on githost says that the agent asked, `githost-runner` or the plugin there may be older than this.
 [Update it](computers.md#update-githost-runner).

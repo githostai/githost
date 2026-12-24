@@ -213,7 +213,7 @@ if you don't answer. The plugin carries the question and your answer. Where that
 | Where the agent runs                                          | Answering from githost                                              |
 | ------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost             |
-| In a window you opened, signed in as an agent                 | Off, until you turn it on there                                     |
+| In a window you opened, signed in as an agent                 | Off, until you share its conversation and turn it on there          |
 | In a window you opened, signed in as yourself                 | Never. githost isn't told that Claude Code asks, so answer it there |
 | On githost's own machines                                     | On, where your repository's settings have an `ask` rule             |
 
@@ -224,8 +224,8 @@ answer on githost can't change it, and neither can a repository's settings.
 **On your own computer,** [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
 it yourself. An agent already at work has this from its next session.
 
-**What's asked goes to githost only where the conversation may.** Where a data rule covers it, or in a window whose
-conversation you haven't said yes to sharing, nothing of it is sent. With an API key or through a gateway, Claude Code may
+**What's asked goes to githost only where the conversation may.** Where a data rule covers it, nothing of it is sent, and in a window
+whose conversation you haven't said yes to sharing, githost isn't told that anything is asked. With an API key or through a gateway, Claude Code may
 not say whether a data rule applies, and the plugin then sends nothing of what's asked. While answering from githost is
 off, githost hears that something is asked, and not what.
 
