@@ -8,6 +8,6 @@ docs:
   href: "/docs/using/when-an-agent-asks-you#if-you-dont-answer"
 ---
 
-A step your agent wanted a yes for now stays on its page after the agent has gone to sleep, where the page shows all of
+A step that an agent in your codespace wanted a yes for now stays on its page after the agent has gone to sleep, where the page shows all of
 it. **Allow once** wakes the agent and lets it do exactly that step, once, within a day. You can take the yes back until
 the agent has used it. A no wakes the agent too, with your words.
