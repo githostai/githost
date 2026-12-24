@@ -112,7 +112,10 @@ export default async function walk(w: Walk): Promise<void> {
   }
   await page.goto(`${base}/harbor`);
   await page.locator(ALL).first().click();
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page
+    .locator(".tabstrip-all .pop-panel:popover-open")
+    .getByRole("link", { name: "Settings", exact: true })
+    .click();
   await page.waitForURL(/\/settings/);
   check("Settings is one press inside All tabs", true, page.url());
   await shot("settings-390");
