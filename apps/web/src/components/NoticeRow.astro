@@ -16,7 +16,7 @@ import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
 import { quotedOf, type Asked, type Writer } from "../lib/inbox/writer";
 import { notificationsPath } from "../lib/format";
-import { askOf, isPeopleNews } from "../lib/inbox/subject";
+import { askingIn, askOf, isPeopleNews } from "../lib/inbox/subject";
 import { NOT_STARTED } from "@githost/repo/ci-rerun";
 import { actorWaits, forYou, READY_WORDS, readyAct, readyKindOf, standing, unaddressed } from "../lib/ready";
 
@@ -102,11 +102,15 @@ const HAPPENED: Record<string, string> = {
 const changed = t.reason === "hook" ? t.summary : t.changed;
 // A notice about the account or an agent says itself in its title: no "Following" beside it.
 const notice = t.repository === null && hidden === undefined && t.subject.type !== "Message";
+/** An agent's question or step that still waits on the reader. */
+const asking = askingIn(t) !== undefined;
 /** What still waits on the reader, where the newest news is something else (lib/ready.ts standing). */
 const stands = notice ? undefined : standing(t);
 const said =
   stands !== undefined
     ? stands
+    : t.subject.type === "PermissionAsk"
+    ? (asking ? ASKS["permission_ask"] ?? null : null)
     : notice
     ? (t.summary ?? null)
     : t.reason === "ci_activity" && t.subject.title.startsWith(NOT_STARTED)
@@ -188,7 +192,7 @@ const kind = by === "mention" && t.answer_awaited && named === t.actor && named?
 /** An issue template's assignment is the template's, on an issue its sender only filed (githost#711). */
 const template = kind === "assign" ? t.actor?.template : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
-const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : (forYou(t) || waiting) && t.repository !== null ? readyAct(stands !== undefined && t.asks === "review" ? "review" : kind, n) : undefined;
+const ask = archived ? undefined : asking ? "Answer" : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : (forYou(t) || waiting) && t.repository !== null ? readyAct(stands !== undefined && t.asks === "review" ? "review" : kind, n) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>

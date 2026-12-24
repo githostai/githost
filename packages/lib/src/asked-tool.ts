@@ -355,11 +355,55 @@ function sameStep(tool: string, input: string): string | undefined {
   return sorted([tool, Object.fromEntries(does)]);
 }
 
+/** A step as it was asked: Claude Code's name for the tool, and what it was given, in JSON. */
+interface Asking {
+  readonly tool: string;
+  readonly input: string | null;
+}
+
+/** What a Bash step runs; undefined where there's nothing to read. */
+function commandOf(input: string | null): string | undefined {
+  const command = input === null ? undefined : fieldsOf(input)?.get("command");
+  return typeof command === "string" && command.trim() !== ""
+    ? command.trim()
+    : undefined;
+}
+
+/** Where one command of a line ends and the next begins. What's inside quotes counts too: `partOf` only closes questions. */
+const BEFORE = /(?:^|[;&|(\n])[ \t]*$/;
+const AFTER = /^[ \t]*(?:$|[;&|)\n]|\d*>)/;
+
+/**
+ * Whether `part` is a command that `whole` runs among others, word for word: told to ask for a push by itself, an agent
+ * does (githost/githost#1004). It may close a question, and never allows a step. A command that only begins alike, as
+ * `git push` does `git push --force`, is another one.
+ */
+function partOf(
+  part: Pick<Asking, "tool" | "input">,
+  whole: Pick<Asking, "tool" | "input">,
+): boolean {
+  if (part.tool !== "Bash" || whole.tool !== "Bash") return false;
+  const short = commandOf(part.input);
+  const long = commandOf(whole.input);
+  if (short === undefined || long === undefined || short === long) return false;
+  for (
+    let at = long.indexOf(short);
+    at !== -1;
+    at = long.indexOf(short, at + 1)
+  )
+    if (
+      BEFORE.test(long.slice(0, at)) &&
+      AFTER.test(long.slice(at + short.length))
+    )
+      return true;
+  return false;
+}
+
 /** Whether a yes may be given on githost to this: all of it has been shown, `input` being what was given, uncut and unmasked.
  * A question of the agent's own has nothing to allow: it's answered. */
 const mayAllow = (tool: string, input: string | null): boolean =>
   input !== null &&
   !["other", "question"].includes(askedTool(tool, input).kind);
 
-export { askedTool, MAX_ASKS, mayAllow, sameStep };
+export { askedTool, MAX_ASKS, mayAllow, partOf, sameStep };
 export type { AskedChoice, AskedQuestion, AskedText, AskedTool };

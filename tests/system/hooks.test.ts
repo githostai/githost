@@ -405,6 +405,10 @@ before(async () => {
     name: "offered",
     private: false,
   });
+  await call(ada.token, "POST", "/api/v3/user/repos", {
+    name: "twice",
+    private: true,
+  });
 });
 
 after(async () => {
@@ -939,6 +943,90 @@ export function register(on) {
       real.said,
       /b\.bin 200000[\s\S]*mod sizes\/small refused[\s\S]*too large/,
     );
+  });
+
+  void it("keeps out of the default branch a mod whose folder lists its name twice, and says how to mend it", async () => {
+    const adas = await clone("twice", ada, "ada");
+    const says = (what: string): string =>
+      `export const permissions = {};\nexport function register(on) { on("pre-receive", function says($, e) { return { refuse: "${what}" }; }); }\n`;
+    const first = await push(adas, "main", { "README.md": "# Twice\n" });
+    ok(first.ok, first.said);
+    const file = join(adas, ".git", "one-side");
+    const blob = async (text: string): Promise<string> => {
+      writeFileSync(file, text);
+      return (await git(adas, "hash-object", "-w", file)).said.trim();
+    };
+    // `git mktree` makes what `git add` never would: a folder with one name for two files.
+    const tree = async (...entries: string[]): Promise<string> => {
+      writeFileSync(file, entries.map((e) => e + "\n").join(""));
+      const { stdout } = await run(
+        "sh",
+        ["-c", 'exec git mktree < "$1"', "sh", file],
+        { cwd: adas },
+      );
+      return stdout.trim();
+    };
+    const mods = await tree(
+      `100644 blob ${await blob(says("one"))}\ta.ts`,
+      `100644 blob ${await blob(says("two"))}\ta.ts`,
+    );
+    const root = await tree(
+      `040000 tree ${await tree(`040000 tree ${mods}\tmods`)}\t.githost`,
+      `100644 blob ${await blob("# Twice\n")}\tREADME.md`,
+    );
+    const commit = (
+      await git(adas, "commit-tree", root, "-p", "origin/main", "-m", "Twice")
+    ).said.trim();
+    const refused = await git(
+      adas,
+      "push",
+      "origin",
+      `${commit}:refs/heads/main`,
+    );
+    ok(!refused.ok, refused.said);
+    ok(
+      refused.said
+        .replace(/\s*\nremote:\s*/g, " ")
+        .includes(".githost/mods lists a.ts twice"),
+      refused.said,
+    );
+    // Another branch may hold it, and nothing there is run; nor does a trial choose one of the two.
+    const beside = await git(
+      adas,
+      "push",
+      "origin",
+      `${commit}:refs/heads/beside`,
+    );
+    ok(beside.ok, beside.said);
+    // Whoever pushed it is told (githost#1022).
+    match(
+      beside.said.replace(/\s*\nremote:\s*/g, " "),
+      /warning: folder [0-9a-f]{10} lists "a\.ts" twice\. git show gives one/,
+    );
+    const tried = await fetch(`${base}/api/v3/repos/ada/twice/mods/try`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${ada.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        file: "a.ts",
+        ref: "beside",
+        on: { files: [{ path: "a.txt", text: "a" }] },
+      }),
+    });
+    const answer = await tried.text();
+    strictEqual(tried.status, 422, answer);
+    ok(answer.includes("lists a.ts twice"), answer);
+    // What the refusal says to run mends it.
+    await git(adas, "checkout", "-q", "-B", "main", commit);
+    await git(adas, "rm", "-rq", "--cached", ".githost");
+    await git(adas, "add", ".githost");
+    await git(adas, "commit", "-q", "--allow-empty", "-m", "List each once");
+    const mended = await git(adas, "push", "origin", "HEAD:refs/heads/main");
+    ok(mended.ok, mended.said);
+    const now = await push(adas, "main", { "b.txt": "b\n" });
+    ok(!now.ok, now.said);
   });
 
   void it("runs the mods a repository is offered, as they say on their cards (githost#881)", async () => {

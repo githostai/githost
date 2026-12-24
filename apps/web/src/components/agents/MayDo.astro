@@ -19,7 +19,7 @@
  */
 import type * as Tenant from "@githost/repo/tenant";
 import { keysAfter, keysBack, type AgentKeys } from "../../lib/account/agent-keys";
-import { ADD_ROLES, MAY_REPOS, losesWords, nowHas, takingWords, writes, type AddRole, type MayDo } from "../../lib/account/may-do";
+import { MAY_REPOS, losesWords, nowHas, takingWords, writes, type AddRole, type MayDo } from "../../lib/account/may-do";
 import type { AgentRepoRow } from "../../lib/account/profile";
 import { ROLE_NAME } from "../../lib/people";
 import { MOST_NAMED, type NamedRepo } from "../../lib/new-agent";
@@ -29,6 +29,7 @@ import Time from "../Time.astro";
 import { dateValue, longDate, plural, repoPath, repoSettingsPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Sentence from "./MaySentence.astro";
+import RoleChoices from "./RoleChoices.astro";
 
 interface Props {
   /** Its name without its owner's. */
@@ -187,7 +188,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
           <fieldset class="may-choices may-gives" aria-describedby={rows.length > 0 ? "add-role-hint" : undefined}>
             <legend>Its role there</legend>
             {rows.length > 0 && <p class="hint" id="add-role-hint">Where {short} already works, this changes its role.{hasBelow && " A lower one lowers the agents below it too."}</p>}
-            {ADD_ROLES.map((r) => <label class="may-choice"><input type="radio" name="gives" value={r.key} checked={r.key === adding.role} /><span>{r.label}<span class="set-row-d may-does">It can {r.does}.</span></span></label>)}
+            <RoleChoices role={adding.role} />
           </fieldset>
         </div>
         <div class="set-foot">
@@ -271,7 +272,6 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   .may-choice > input { flex: none; }
   .may-lost { display: none; }
   .may-gives { margin-top: var(--space-parts); }
-  .may-does { display: block; }
   .may-gives > p { margin: 0; }
   .may-add { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--space-inline); }
   .may-add > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: var(--fw-medium); }

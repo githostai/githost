@@ -731,8 +731,21 @@ export type CodeContents =
       /** Base64; absent past 1 MiB, except a symlink's. */
       content?: string;
       target?: string;
+      twice?: PathTwice | undefined;
     }
-  | { type: "submodule"; name: string; path: string; oid: string };
+  | {
+      type: "submodule";
+      name: string;
+      path: string;
+      oid: string;
+      twice?: PathTwice | undefined;
+    };
+
+/** A folder on the way to a path ("" the root) that lists the next name twice: the answer is the first of the two. */
+export interface PathTwice {
+  folder: string;
+  name: string;
+}
 
 /** An annotated tag object as the engine reads it (tags.rs): null for an id that isn't a tag. */
 export interface CodeTagObject {
