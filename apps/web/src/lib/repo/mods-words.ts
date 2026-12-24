@@ -93,6 +93,8 @@ export interface ModHook {
   readonly calls: boolean;
   /** It may call addresses outside githost as it runs. */
   readonly outside: boolean;
+  /** It reads what's in the files it judges, and not only their names and sizes. */
+  readonly reads: boolean;
   /** Its latest run that stopped partway, however old: someone may need to look at what it did. */
   readonly stopped: Stopped | null;
   /** Its latest failure, once it has run again: a later run that went well may not have been the same work. */
@@ -590,6 +592,7 @@ export function modsOf(
           : null,
       calls: h.fetch?.includes("githost") === true,
       outside: h.fetch?.includes("https") === true,
+      reads: h.content,
       stopped:
         halted === undefined
           ? null

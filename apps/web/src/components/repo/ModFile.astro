@@ -5,19 +5,22 @@
  * put it in place, and what it can do that the page doesn't say of them all. Whoever can
  * write here can take it out, which asks first and is one commit; the page owns the POST.
  *
- * They can also press Try it, which shows under the row what it would do here, with nothing done (LateModHere).
+ * They can also press Try it, which shows under the row what it would do here, with nothing done (LateModHere), and lets them
+ * try one that refuses pushes on a file they make up (ModMadeUp).
  *
- * @example <ModFile mod={m} repo="acme/web" repoId={7} ref="main" allRuns={true} here="/acme/web/mods" acts={{ takingOut: false, trying: false, pull: false }} />
+ * @example <ModFile mod={m} repo="acme/web" repoId={7} ref="main" allRuns={true} here="/acme/web/mods" acts={{ takingOut: false, trying: false, pull: false, madeUp: undefined }} />
  */
 import Button from "../Button.astro";
 import Coming from "../Coming.astro";
 import Confirm from "../Confirm.astro";
 import Who from "../Who.astro";
 import { blobPath, pullPath, refName } from "../../lib/format";
-import { tryPlan } from "../../lib/repo/mods-offered";
+import { type MadeUp, type MadeUpTried, tryPlan } from "../../lib/repo/mods-offered";
 import type { Mod } from "../../lib/repo/mods-words";
+import { OFFERED } from "../../lib/repo/offered";
 import LateModHere from "./LateModHere.astro";
 import ModHookRow from "./ModHookRow.astro";
+import ModMadeUp from "./ModMadeUp.astro";
 
 interface Props {
   mod: Mod;
@@ -32,7 +35,7 @@ interface Props {
   here: string;
   /** What whoever can write here is asked or shown of it; undefined: this reader can't. `pull`: the default branch is
       protected, so taking it out goes by a pull request. */
-  acts: { takingOut: boolean; trying: boolean; pull: boolean } | undefined;
+  acts: { takingOut: boolean; trying: boolean; pull: boolean; madeUp: { made: MadeUp; tried: MadeUpTried } | undefined } | undefined;
 }
 const { mod: m, repo, repoId, ref, allRuns, here, acts } = Astro.props;
 const trying = acts?.trying === true;
@@ -46,6 +49,10 @@ const says = m.says ?? only?.says ?? null;
 /** Where Cancel comes back to: this mod, in what can be a long list. */
 const row = `mod-${m.file}`;
 const outside = m.hooks.some((h) => h.outside);
+const judges = m.hooks.filter((h) => h.kind === "push");
+const empty: MadeUp = judges.some((h) => h.reads) ? { path: "", text: "" } : { path: "", megabytes: "" };
+const made = acts?.madeUp?.made ?? OFFERED.find((o) => o.file === m.file)?.tries ?? empty;
+const tryHref = `${here}?${new URLSearchParams({ try: m.file })}`;
 ---
 <li class="mod-file" id={row}>
   {only !== undefined ? (
@@ -81,7 +88,8 @@ const outside = m.hooks.some((h) => h.outside);
         <Button size="sm" href={`${here}#${row}`}>Close</Button>
       </div>
       <p class="sec-sub">githost tries it as it is now on what happened here lately, and changes nothing.</p>
-      <LateModHere server:defer repoId={repoId} name={repo} file={m.file} plan={tryPlan(m.hooks)} page={`${here}?${new URLSearchParams({ try: m.file })}`}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModHere>
+      <LateModHere server:defer repoId={repoId} name={repo} file={m.file} plan={tryPlan(m.hooks)} page={tryHref}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModHere>
+      {judges.length > 0 && <ModMadeUp action={`${tryHref}#made-up`} file={m.file} made={made} tried={acts?.madeUp?.tried} level={4} />}
     </section>
   )}
   {acts?.takingOut === true && (

@@ -1,0 +1,79 @@
+---
+/**
+ * A mod that refuses pushes, tried on a file somebody makes up (githost#881): on its page before it's added, and under
+ * its row once Try it is pressed. One that reads what's in a file is given its text, and any other only how big it is.
+ * An offered mod comes filled in with something it refuses. The page owns the POST (`action=try-made-up`).
+ *
+ * What it answers never says more than githost knows: a mod may let a file in without having looked at all of it.
+ *
+ * @example <ModMadeUp action="/acme/web/mods?try=paths.ts#made-up" file="paths.ts" made={{ path: "notes.md", text: "Hello" }} />
+ */
+import Button from "../Button.astro";
+import KeyWhy from "../keys/KeyWhy.astro";
+import type { MadeUp, MadeUpTried } from "../../lib/repo/mods-offered";
+
+interface Props {
+  /** Where it posts to, ending in `#made-up`. */
+  action: string;
+  /** The mod's: `paths.ts`. */
+  file: string;
+  /** What's in the fields: with `text`, what's in the file, or with `megabytes`, how big it is. */
+  made: MadeUp;
+  /** What came of trying it; undefined: nobody has yet. */
+  tried?: MadeUpTried | undefined;
+  /** The level of its heading. */
+  level?: 3 | 4;
+}
+const { action, file, made, tried, level = 3 } = Astro.props;
+const H = `h${level}` as const;
+const wrong = tried?.kind === "wrong" ? tried : undefined;
+const answer = tried?.kind === "wrong" ? undefined : tried;
+const SAYS = { refused: "It would refuse this", in: "It would let this in", unasked: "It didn't look at this", failed: "githost couldn't try it on this" };
+---
+<section class="made-up" id="made-up" aria-labelledby="made-up-h">
+  <H id="made-up-h">Try it on a file you make up</H>
+  <form method="post" action={action}>
+    <input type="hidden" name="file" value={file} />
+    <div class="field">
+      <label for="made-path">The file's name</label>
+      <input id="made-path" name="path" type="text" class="input" value={made.path} required maxlength="1024" autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid={wrong?.field === "path" ? "true" : undefined} aria-describedby={wrong?.field === "path" ? "made-path-why" : undefined} />
+      <KeyWhy id="made-path-why" why={wrong?.field === "path" ? wrong.why : undefined} />
+    </div>
+    {"text" in made ? (
+      <div class="field">
+        <label for="made-text">What's in it</label>
+        <textarea id="made-text" name="text" rows="3" spellcheck="false" aria-invalid={wrong?.field === "text" ? "true" : undefined} aria-describedby={wrong?.field === "text" ? "made-text-why" : undefined}>{made.text}</textarea>
+        <KeyWhy id="made-text-why" why={wrong?.field === "text" ? wrong.why : undefined} />
+      </div>
+    ) : (
+      <div class="field">
+        <label for="made-megabytes">How big it is, in MB</label>
+        <input id="made-megabytes" name="megabytes" type="text" inputmode="decimal" class="input made-size" value={made.megabytes} required autocomplete="off" aria-invalid={wrong?.field === "megabytes" ? "true" : undefined} aria-describedby={wrong?.field === "megabytes" ? "made-megabytes-why" : undefined} />
+        <KeyWhy id="made-megabytes-why" why={wrong?.field === "megabytes" ? wrong.why : undefined} />
+      </div>
+    )}
+    <div class="made-go">
+      <Button type="submit" name="action" value="try-made-up">Try it on this file</Button>
+      <span class="small muted">Nothing is committed.</span>
+    </div>
+  </form>
+  {answer !== undefined && (
+    <div class="made-says" role="status" tabindex="-1" data-focus-on-load="">
+      <p class="made-what">{SAYS[answer.kind]}</p>
+      {answer.words.map((w) => <p class="made-words">{w}</p>)}
+    </div>
+  )}
+</section>
+<style>
+  .made-up, .made-up form { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .made-up { scroll-margin-top: var(--space-5); }
+  .made-up > h3, .made-up > h4 { margin: 0; font-size: inherit; font-weight: var(--fw-semibold); }
+  .made-up .input, .made-up textarea { width: 100%; }
+  .made-up textarea { field-sizing: content; min-block-size: 5em; font-family: var(--font-mono); font-size: var(--text-sm); }
+  .made-up .made-size { max-width: 10rem; }
+  .made-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
+  .made-says { display: flex; flex-direction: column; gap: var(--space-line); padding-inline-start: var(--pad-inline); border-inline-start: 2px solid var(--border-muted); }
+  .made-says p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+  .made-what { font-weight: var(--fw-medium); }
+  .made-words { white-space: pre-wrap; }
+</style>
