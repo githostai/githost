@@ -714,9 +714,13 @@ pub(crate) mod tests {
         pub(crate) fn blob(&self, content: &str) -> ObjectId {
             self.made(&["hash-object", "-w", "--stdin"], content)
         }
-        /// A folder of files, listed as given: git writes one that lists a name twice.
-        pub(crate) fn folder(&self, files: &[(&str, ObjectId)]) -> ObjectId {
-            self.made(&["mktree"], &files.iter().map(|(name, id)| format!("100644 blob {id}\t{name}\n")).collect::<String>())
+        /// A folder of files and folders, listed as given: git writes one that lists a name twice.
+        pub(crate) fn folder(&self, holds: &[(&str, ObjectId)]) -> ObjectId {
+            let line = |(name, id): &(&str, ObjectId)| {
+                let kind = self.git(&["cat-file", "-t", &id.to_string()]);
+                format!("{} {kind} {id}\t{name}\n", if kind == "tree" { "040000" } else { "100644" })
+            };
+            self.made(&["mktree"], &holds.iter().map(line).collect::<String>())
         }
         /// A commit on `parent` whose root holds these folders alone.
         pub(crate) fn commit_of(&self, folders: &[(&str, ObjectId)], parent: ObjectId) -> ObjectId {

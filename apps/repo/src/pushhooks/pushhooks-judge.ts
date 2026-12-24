@@ -247,6 +247,7 @@ function engineHooksOf(h: HookChanges | undefined): EngineHooks | undefined {
             mods: g.mods,
             register: g.register,
             config: configOf(g.config),
+            error: g.error,
           },
   };
 }
@@ -293,6 +294,7 @@ async function register(
   current: readonly Mod[],
   registering: Registering,
 ): Promise<Registered | string> {
+  if (g.error !== undefined) return g.error;
   if (g.tree === undefined)
     return { write: { ref: g.ref, mods: [] }, warnings: [], loaded: 0 };
   // An engine from before MODS_DIR: never taken as a repository with none.

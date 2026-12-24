@@ -1,7 +1,8 @@
 // The pictures a diff draws for a file it has no lines for (components/PictureDiff.astro): the file as it
 // was and as it is, each read from the raw route by the page's own <img>, so a page of them adds nothing
 // to what the page itself reads.
-import { rawPath } from "./format.ts";
+import { blobPath, rawPath } from "./format.ts";
+import { isWebPage } from "./repo/file-names.ts";
 
 /** One side of a diff: a commit, and the repository to read it from. */
 export interface Side {
@@ -50,17 +51,36 @@ export function svgOf(file: Changed, sides: Sides): Pictures | undefined {
   return file.omitted === "large" ? undefined : sidesOf(file, sides, SVG);
 }
 
+/**
+ * Where a changed web page is, running, as it was and as it is (components/PageLinks.astro). A commit that's only in a
+ * pull request's fork has no page of its own here, so that side is left out.
+ */
+export function pagesOf(file: Changed, sides: Sides): Pictures | undefined {
+  return sidesAt(file, sides, (side, path) =>
+    isWebPage(path) && side.pull === undefined
+      ? blobPath(side.repo, side.oid, path)
+      : undefined,
+  );
+}
+
 const SVG = /[^/]\.svg$/i;
 
-function sidesOf(
+const sidesOf = (
   file: Changed,
   sides: Sides,
   kind: RegExp,
+): Pictures | undefined =>
+  sidesAt(file, sides, (side, path) =>
+    kind.test(path) ? rawPath(side.repo, side.oid, path, side.pull) : undefined,
+  );
+
+function sidesAt(
+  file: Changed,
+  sides: Sides,
+  where: (side: Side, path: string) => string | undefined,
 ): Pictures | undefined {
   const at = (side: Side | undefined, path: string): string | undefined =>
-    side === undefined || !kind.test(path)
-      ? undefined
-      : rawPath(side.repo, side.oid, path, side.pull);
+    side === undefined ? undefined : where(side, path);
   const added = file.status === "added";
   const gone = file.status === "removed" || file.status === "deleted";
   const before = added ? undefined : at(sides.before, file.from ?? file.path);

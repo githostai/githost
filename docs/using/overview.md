@@ -42,6 +42,10 @@ it after that. The days and hours are on your own clock. A link to the page open
 for whoever you send it to, in their time, and they see only what they may read. Activity goes back
 90 days.
 
+A repository's own **Activity**, under Code, lists every update to its branches and tags, and goes to a
+time the same way. From there, a link leads to everything else that happened in that repository then:
+its issues, comments and reviews.
+
 ## Settings kept in the repository: .githost/config
 
 A few settings for the sessions githost starts live in `.githost/config`, a YAML file on the default
