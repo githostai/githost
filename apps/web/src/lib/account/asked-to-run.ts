@@ -536,7 +536,8 @@ function ownWords(text: string): string {
 }
 
 /**
- * Where in an agent's own folder a step would run, from its repository's name on: `harbor/src`. Null for anywhere
+ * Where in an agent's own folder a step would run, from its repository's name on: `harbor/src`, and "" for that folder
+ * itself. Null for anywhere
  * else, which is said whole. Only where githost's runner keeps an agent's folder in a home, from its first letter: a folder of
  * that name made anywhere else, or one that climbs out again, never passes for it.
  */
@@ -545,6 +546,7 @@ function inOwnFolder(folder: string, agent: string): string | null {
     /^(?:\/root|\/(?:home|Users)\/[^/]+)\/\.(?:githostd|githost-runner)\/agents\/(.+)$/su.exec(
       folder,
     )?.[1];
+  if (kept === agent) return "";
   if (kept?.startsWith(`${agent}/`) !== true) return null;
   const within = kept.slice(agent.length + 1);
   return within.split("/").some((s) => s === "" || s === "." || s === "..")

@@ -137,7 +137,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
     {runs.reason !== null && open && <p class="ask-about">{short} says it's for: <q>{visibleName(runs.reason)}</q>{long > 0 && ` The command is ${String(long)} lines long.`}</p>}
     {about !== null && open && <p class="ask-about">{short} last read from you: <q>{about}</q></p>}
     {ask.rule !== null && open && <p class="ask-about">Its repository says to ask first: <code>{visibleName(ask.rule)}</code></p>}
-    {ask.folder !== null && runs.kind === "command" && <p class="ask-about">{own === null ? "In " : "In its own folder, "}<FileName name={own ?? ask.folder} /></p>}
+    {ask.folder !== null && runs.kind === "command" && <p class="ask-about">{own === "" ? "In its own folder" : <>{own === null ? "In " : "In its own folder, "}<FileName name={own ?? ask.folder} /></>}</p>}
     {/* The server's word for it, which githost can't check: never put as the agent's or as githost's. */}
     {runs.kind === "server" && open && (serverSays === null || serverSays === "" ? <p class="ask-about">githost wasn't given {visibleName(runs.server ?? "the server")}'s own description of this.</p> : <><p class="ask-label">What {visibleName(runs.server ?? "the server")} says this does</p><blockquote class="ask-says">{serverSays}</blockquote></>)}
     {runs.path !== null && <ShownWhole text={runs.path} name="The file" />}

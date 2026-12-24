@@ -305,7 +305,8 @@ function settle(
 /**
  * The very same command, allowed in another folder and not run yet: the agent woke somewhere else than it asked, and is
  * told how to run what it was allowed, in place of its person being asked again (githost/githost#1004). Nothing is
- * allowed here, or used. One that says its folder with a `cd` means that one, and is asked about.
+ * allowed here, or used. Asked for again from where it stands (`here`), or with a `cd` that says so, it's meant for that
+ * folder, and its person is asked.
  */
 function allowedElsewhere(
   sql: Account.Context["sql"],
@@ -369,7 +370,9 @@ function open(
         held: false,
         allowed: before.answer === "yes",
       };
-    const run = allowedElsewhere(sql, live, body, folder);
+    const run = body.here
+      ? undefined
+      : allowedElsewhere(sql, live, body, folder);
     if (run !== undefined)
       return { moved: false, ...run, held: false, allowed: false };
     // Told to ask for one command by itself, the agent does: a person is asked once, not for the longer one as well.

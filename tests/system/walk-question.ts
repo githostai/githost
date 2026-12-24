@@ -70,7 +70,7 @@ const OFFLINE_S = 10;
 const ALLOWED = "touch allowed && echo it-ran";
 const REFUSED = "touch refused";
 /** Allowed, and it fails: whoever allowed it is told. */
-const FAILS = "ls no-such-tide-table";
+const FAILS = "mkdir no-such-pier/berth";
 const NO = "Leave the second file out.";
 /** What the agent asks in its own words: one with a choice to make, one where several may fit. */
 const [WHICH, WHERE] = ["Which database?", "Which regions?"];
@@ -370,7 +370,7 @@ exit $s`;
         `CALL Bash ${JSON.stringify({ command: ALLOWED, description: "Make the first file" })}`,
         `CALL AskUserQuestion ${JSON.stringify(ASKS)}`,
         `CALL Bash ${JSON.stringify({ command: REFUSED, description: "Make the second file" })}`,
-        `CALL Bash ${JSON.stringify({ command: FAILS, description: "Look for the tide table" })}`,
+        `CALL Bash ${JSON.stringify({ command: FAILS, description: "Make a folder for the berth" })}`,
         `CALL WebFetch ${JSON.stringify({ url: PAGE, prompt: "What is it?" })}`,
         `CALL mcp__harbor__book_berth ${JSON.stringify({ note: BERTH })}`,
         `CALL Bash ${JSON.stringify({ command: LONG, description: "Write the list of berths" })}`,

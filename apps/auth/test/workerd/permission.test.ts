@@ -740,6 +740,14 @@ describe("a yes that waits", () => {
     };
     expect(await opens("toolu_2")).toEqual(pointed);
     expect(await list()).toMatchObject({ open: [{ id, state: "allowed" }] });
+    // Asked for again from there, once told: its person is asked, about that folder.
+    const again = await opens("toolu_2b", { folder: "/opt", here: true });
+    expect(again).toMatchObject({ allowed: false });
+    expect(again).not.toHaveProperty("run");
+    expect((await list()).open).toMatchObject([
+      { id, state: "allowed" },
+      { state: "open", folder: "/opt" },
+    ]);
     // Nothing was allowed there.
     expect(await use({ step: "toolu_2", folder: "/srv" })).toBeNull();
     // Another command isn't it, and one that says this folder is meant for it: each is asked about.
@@ -759,7 +767,7 @@ describe("a yes that waits", () => {
         input: inputOf({ command: pointed.run }),
       }),
     ).toEqual({ id });
-    expect(await opens("toolu_6", { folder: "/opt" })).not.toHaveProperty(
+    expect(await opens("toolu_6", { folder: "/var" })).not.toHaveProperty(
       "run",
     );
   });

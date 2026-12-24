@@ -551,11 +551,11 @@ void test("a folder is said short only where it's the one its runner keeps for t
   );
   assert.equal(mine(`${mac}/${kept}/scout/harbor`), "harbor");
   assert.equal(mine(`/root/${kept}/scout/harbor`), "harbor");
+  assert.equal(mine(`${home}/${kept}/scout`), "");
   // Another agent's, a person's own, one made to look like it, and one that climbs out.
   for (const other of [
     `${home}/${kept}/other/harbor`,
     `${home}/${kept}/scout-2/harbor`,
-    `${home}/${kept}/scout`,
     `${home}/${kept}/scout/../../../../x`,
     `${mac}/harbor`,
     `${mac}/Documents/${kept}/scout/harbor`,

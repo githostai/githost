@@ -1259,6 +1259,16 @@ void test("a command allowed in another folder is refused with the one that runs
   assert.equal(said, "asked");
   assert.equal(g.questions.runsAs("t1"), "cd /srv/harbor && make");
   assert.deepEqual(g.used, []);
+  // Told once: the same again from the same folder is meant for it, and from another it's told again.
+  const from = async (id: string, folder: string) => {
+    const input = { command: "make", description: `Make, for ${id}` };
+    g.questions.began(id, "Bash", undefined, { ...input, tool_use_id: id });
+    await g.questions.unheld(id, input, "Bash(make:*)", async () => folder);
+    return g.opened.at(-1)?.["here"];
+  };
+  assert.equal(g.opened[0]?.["here"], undefined);
+  assert.equal(await from("t2", "/srv"), true);
+  assert.equal(await from("t3", "/opt"), undefined);
   assert.match(
     elsewhereHint("cd /srv/harbor && make"),
     /haven't been asked again.*\ncd \/srv\/harbor && make\n/s,

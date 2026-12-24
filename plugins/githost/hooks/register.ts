@@ -4848,6 +4848,8 @@ export class Questions {
   private readonly dock: QuestionDock;
   /** What githost hasn't heard yet of how questions ended here, each to be said again, and its first try. */
   private readonly unheard = new Map<() => Promise<void>, Promise<void>>();
+  /** Commands, each with its folder, whose agent has been told where they're allowed: asked for again there, its person is asked. */
+  private readonly pointed = new Set<string>();
   /** Those of them that end nothing, such as how a step went: no yes waits for them (allHeard). */
   private readonly beside = new WeakSet<() => Promise<void>>();
   /** Steps that ended here before githost had a question of them, until it's first told so (useUp). */
@@ -5059,6 +5061,11 @@ export class Questions {
       folder: await asked.folder(),
     };
     const digest = await digestOf(text);
+    // Described anew, it's the same command.
+    const where = JSON.stringify([
+      isObj(asked.input) ? asked.input.command : undefined,
+      what.folder,
+    ]);
     const about =
       step.about === undefined ? undefined : await this.aboutOf(step.about);
     // Twice at most: the yes may have ended just before it was used, and it's then asked about as new.
@@ -5071,6 +5078,7 @@ export class Questions {
           rule: asked.rule,
           ...(about === undefined ? {} : { reason: about }),
           ...(step.helper === undefined ? {} : { helper: step.helper }),
+          ...(this.pointed.has(where) ? { here: true } : {}),
         }),
       );
       const question = isObj(r) ? str(r, "id") : undefined;
@@ -5082,6 +5090,7 @@ export class Questions {
       }
       if (r.allowed !== true) {
         step.run = str(r, "run");
+        if (step.run !== undefined) this.pointed.add(where);
         return "asked";
       }
       let used: unknown;
@@ -10176,7 +10185,7 @@ export const askedHint = (rule: string, command?: string): string =>
 
 /** Said where they've allowed the very same command in another folder, and it hasn't run (githost#1004). */
 export const elsewhereHint = (run: string): string =>
-  `githost: your person has allowed this once, in another folder than the one you're in, so they haven't been asked again. Run it there with exactly this command, on its own:\n${run}\nIf it has to run in the folder you're in as well, put \`cd\` with this folder's whole path and \`&&\` ahead of it, and they're asked about that.`;
+  `githost: your person has allowed this once, in another folder than the one you're in, so they haven't been asked again. Run it there with exactly this command, on its own:\n${run}\nIf it has to run in the folder you're in as well, do the same again from here, and they're asked about that.`;
 
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 

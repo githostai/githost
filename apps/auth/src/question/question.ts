@@ -115,6 +115,8 @@ interface QuestionOpenBody extends QuestionFrom {
   readonly rule: string | null;
   /** Held, and the plugin knows to come for a yes that waits already (`use`): one that doesn't is asked for anew. */
   readonly uses: boolean;
+  /** The agent has been told where the same command is allowed, and asks for it here all the same: its person is asked. */
+  readonly here: boolean;
 }
 
 /** `moved`: the agent isn't live there any more, and nothing was kept. */

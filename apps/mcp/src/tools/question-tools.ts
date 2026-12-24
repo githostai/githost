@@ -63,6 +63,7 @@ function askedOf(x: unknown) {
         held: of("held") !== false,
         rule: text("rule"),
         uses: of("uses") === true,
+        here: of("here") === true,
       }
     : undefined;
 }
@@ -90,6 +91,7 @@ const carryQuestion: Tool = {
           held: { type: "boolean" },
           rule: { type: "string" },
           uses: { type: "boolean" },
+          here: { type: "boolean" },
         },
         required: ["step", "tool", "input", "digest"],
       },
@@ -176,7 +178,7 @@ const carryQuestion: Tool = {
     const asked = askedOf(a.open);
     if (asked === undefined)
       return badArguments(
-        "open is {step, tool, input, digest, hidden?, reason?, folder?, helper?, held?, rule?, uses?}, digest input's SHA-256 in hex",
+        "open is {step, tool, input, digest, hidden?, reason?, folder?, helper?, held?, rule?, uses?, here?}, digest input's SHA-256 in hex",
       );
     const opened = await ctx.call("auth", (token) =>
       QuestionClient.openQuestion(accessOf(token), ref, {
