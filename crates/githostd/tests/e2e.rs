@@ -6691,9 +6691,9 @@ fn a_clone_removed_before_its_back_stays_gone() {
     let person = asleep_with_its_home_saved(&fake, "max", unpushed());
     let folder = person.join(".githostd/agents/max");
     fake.hold_disk(Some(folder.join(".work.githost-restoring")));
-    fake.push_job(json!({ "id": "j2", "kind": "remove", "agent": { "login": "max" }, "session": "", "path": "work", "by": "owner" }));
     let c = Contained::start(&fake, &person);
     half_way(&c, "max");
+    fake.push_job(json!({ "id": "j2", "kind": "remove", "agent": { "login": "max" }, "session": "", "path": "work", "by": "owner" }));
     // Not waited for: the disk may have no room for it.
     let a = ack_of(&fake, "j2", 60);
     assert_eq!((&a["ok"], &a["saved"]), (&json!(true), &json!(true)), "{a}");

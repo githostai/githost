@@ -129,13 +129,14 @@ const stoppedBy = (
   about = "account:1",
   until: number | null = null,
   of: number | null = null,
+  since = 7,
 ): Said => {
   const [kind, id = ""] = about.split(":");
   return run({
     stopped: {
       cause,
       about: kind === "runner" ? { kind, id, of } : { kind: "account", id },
-      since: 7,
+      since,
       until,
     },
   });
@@ -317,7 +318,11 @@ describe("how a person's agents stand", () => {
   it("leaves a lead's move to the lead, unless somebody stopped the lead", async () => {
     await made(ORG, LEAD, ADA);
     await made(ORG, WORKER, LEAD, ADA);
-    await say(ORG, WORKER, stoppedBy("budget", `account:${String(LEAD)}`));
+    await say(
+      ORG,
+      WORKER,
+      stoppedBy("budget", `account:${String(LEAD)}`, null, null, Date.now()),
+    );
     expect(await brief(ADA)).toEqual([]);
     await say(ORG, LEAD, stands("bo"));
     expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "budget", LEAD]]);
@@ -345,7 +350,11 @@ describe("how a person's agents stand", () => {
   it("is a retired lead's person's, before its agents' new chains arrive and after", async () => {
     await made(ORG, LEAD, ADA);
     await made(ORG, WORKER, LEAD, ADA);
-    await say(ORG, WORKER, stoppedBy("machine-lost", "runner:r1"));
+    await say(
+      ORG,
+      WORKER,
+      stoppedBy("machine-lost", "runner:r1", null, null, Date.now()),
+    );
     expect(await brief(ADA)).toEqual([]);
     await say(ORG, LEAD, { type: "account/retired" });
     expect(await brief(ADA)).toEqual([
@@ -533,7 +542,7 @@ describe("how a person's agents stand", () => {
     expect(await waiting("needs/tell")).toBe(1);
     const used = await within(ORG, (state) =>
       rowsRead(state.storage.sql, (on) => {
-        NeedsOps.standing(on, ORG_ENTITY, ADA);
+        NeedsOps.standing(on, ORG_ENTITY, ADA, Date.now());
       }),
     );
     expect(used).toBeLessThan(220);
@@ -629,7 +638,7 @@ describe("how a person's agents stand", () => {
         row(LEAD + 2_000 + i, BO, ADA);
       }
       const used = rowsRead(sql, (on) => {
-        const stands = NeedsOps.standing(on, ORG_ENTITY, ADA);
+        const { stands } = NeedsOps.standing(on, ORG_ENTITY, ADA, Date.now());
         expect(stands.more).toBe(true);
       });
       expect(used).toBeLessThanOrEqual(policies["needs/tell"].rows?.read ?? 0);
@@ -777,7 +786,11 @@ describe("how a person's agents stand", () => {
         LEAD,
       );
     });
-    await say(ORG, WORKER, stoppedBy("machine-lost", "runner:r1"));
+    await say(
+      ORG,
+      WORKER,
+      stoppedBy("machine-lost", "runner:r1", null, null, Date.now()),
+    );
     expect(await brief(ADA)).toHaveLength(1);
     await within(ORG, (state) => {
       ListingSql.fill(state.storage.sql, ORG, LEAD);
@@ -854,6 +867,42 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await which()).toEqual([null]);
     const id = await wrote(ADA, 20, "sent", true);
     expect(await which()).toEqual([id]);
+  });
+
+  it("leaves one that's stuck to its lead for an hour, and to nobody once its person has written to it (githost#981)", async () => {
+    const stop = (since: number): Promise<void> =>
+      say(
+        ORG,
+        WORKER,
+        stoppedBy("machine-lost", "runner:r1", null, null, since),
+      );
+    const theirs = [[ORG, WORKER, "stuck", "machine-lost", null]];
+    const HOUR = 3_600_000;
+    const since = Date.now();
+    await stop(since);
+    expect(await brief(ADA)).toEqual([]);
+    // It's told again when the hour is up, with nothing else to say so.
+    expect(
+      await within(ORG, ({ storage }) =>
+        storage.sql
+          .exec<{ at: number }>(
+            "SELECT scheduled AS at FROM actor_queue WHERE type = 'needs/tell'",
+          )
+          .toArray()
+          .every((m) => m.at === 0 || m.at >= since + HOUR),
+      ),
+    ).toBe(true);
+    // An hour, and the lead that could act hasn't.
+    await stop(Date.now() - HOUR - 1);
+    expect(await brief(ADA)).toEqual(theirs);
+    await say(ORG, WORKER, run());
+    expect(await brief(ADA)).toEqual([]);
+    // Not having heard its person, it's theirs at once: they think their words are read. Also what came before it stopped.
+    const again = Date.now() - 1_000;
+    await stop(again);
+    expect(await brief(ADA)).toEqual([]);
+    await wrote(ADA, again - 500, "received");
+    expect(await brief(ADA)).toEqual(theirs);
   });
 
   const quiet = [[ORG, WORKER, "idle", null, null]];

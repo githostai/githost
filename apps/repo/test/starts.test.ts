@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
+import type * as Reach from "../src/tenant/reach/reach.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as StartsConfig from "../src/starts/starts-config.ts";
 import * as StartsDevcontainer from "../src/starts/starts-devcontainer.ts";
@@ -138,15 +139,108 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
         return { body: await r.json(), calls };
       });
     expect(await asked(null, false)).toEqual({
-      body: { days: null, error: null },
+      body: { opens: true, days: null, error: null },
       calls: [],
     });
     expect(
       await asked({ keys: { transcripts_days: "7" }, warnings: [] }, true),
-    ).toEqual({ body: { days: 7, error: null }, calls: ["config " + A] });
-    expect(await asked({ error: "line 2: x" }, true)).toEqual({
-      body: { days: null, error: "line 2: x" },
+    ).toEqual({
+      body: { opens: true, days: 7, error: null },
       calls: ["config " + A],
+    });
+    expect(await asked({ error: "line 2: x" }, true)).toEqual({
+      body: { opens: true, days: null, error: "line 2: x" },
+      calls: ["config " + A],
+    });
+  });
+
+  it("says that an agent with no role in a private repository can't open it, and nothing else (githost#1002)", async () => {
+    const asked = (
+      role: "read" | null,
+      visibility: "private" | "public" = "private",
+      owner = 11,
+      cappedBy: Reach.CappedBy | null = null,
+    ) =>
+      withCollab(async (plain) => {
+        const calls: string[] = [];
+        push(plain, ZERO, A, T0);
+        const read = configured(
+          plain,
+          { keys: { transcripts_days: "7" }, warnings: [] },
+          calls,
+        );
+        const { ports } = read.context;
+        const access: Repo.ContextAccess = {
+          ...read,
+          context: {
+            ...read.context,
+            entity: { ...read.context.entity, visibility },
+            ports: {
+              ...ports,
+              tenant: {
+                ...ports.tenant,
+                role: () =>
+                  Promise.resolve({
+                    role,
+                    inside: true,
+                    epoch: 1,
+                    refs: [],
+                    paths: [],
+                    countsAs: null,
+                    named: false,
+                    blocked: false,
+                    cappedBy,
+                    version: null,
+                    ended: false,
+                    stopped: null,
+                    teams: [],
+                    shutOut: false,
+                    org: false,
+                  }),
+              },
+            },
+          },
+          claims: {
+            kind: "service",
+            purpose: "session",
+            acting: { kind: "for", id: 44 },
+          },
+          iss: "auth",
+        };
+        const url = new URL(
+          `https://repo/starts/transcripts?owner=${String(owner)}&chain=${String(owner)}`,
+        );
+        const r = await routeStarts(access, {
+          request: new Request(url),
+          url,
+        } as Parameters<typeof routeStarts>[1]);
+        return { body: await r.json(), calls };
+      });
+    expect(await asked(null)).toEqual({
+      body: { opens: false, days: null, error: null },
+      calls: [],
+    });
+    // Its own role is nothing while the person it works for has none here.
+    expect(
+      await asked(null, "private", 11, {
+        accountId: 11,
+        login: "mona",
+        role: null,
+      }),
+    ).toEqual({
+      body: { opens: false, days: null, error: null },
+      calls: [],
+    });
+    // Anybody can read a public one.
+    for (const said of [await asked("read"), await asked(null, "public")])
+      expect(said).toEqual({
+        body: { opens: true, days: 7, error: null },
+        calls: ["config " + A],
+      });
+    // How it keeps transcripts is for its owner's own agents.
+    expect(await asked("read", "private", 22)).toEqual({
+      body: { opens: true, days: null, error: null },
+      calls: [],
     });
   });
 });
@@ -992,7 +1086,7 @@ describe("rows a start's reads cost (#220)", () => {
     };
   };
   const PATHS = [
-    "/starts/transcripts",
+    "/starts/transcripts?owner=" + String(OWNER) + "&chain=",
     "/starts/guide?role=worker&owner=" + String(OWNER),
     "/starts/guide/check?role=worker",
     "/starts/unasked?owner=" + String(OWNER) + "&chain=",

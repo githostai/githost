@@ -58,8 +58,8 @@ export interface WaitingRow {
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
   readonly others: number;
   readonly on: { readonly title: string; readonly href: string } | null;
-  /** It asks about a computer, first used `since`; undefined for anything else (githost#916). */
-  readonly computer?: true | undefined;
+  /** It asks about a computer, first used `since`, or about several, the newest `since`; undefined for anything else (githost#916). */
+  readonly computer?: "one" | "several" | undefined;
   /** `owner/name`, where the reader's Inbox says whose thing it is. */
   readonly repo: string | null;
   /** The way to do it; null where nothing here would. */
@@ -323,7 +323,7 @@ function readyRow(l: ReadyLine): WaitingRow {
   return {
     key: `${l.kind} ${l.href}`,
     who,
-    ...(computer ? { computer } : {}),
+    ...(computer ? { computer: l.several === true ? "several" : "one" } : {}),
     startedBy: null,
     since: l.since,
     going: false,
@@ -372,7 +372,9 @@ const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
 function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
   const row = readyRow(l);
   const what = oneLine(step.what);
-  const question = step.wants === ASKS_SOMETHING;
+  // What Claude Code stands still for came without its words: it's a question all the same.
+  const question =
+    step.wants === ASKS_SOMETHING || (step.wants === "" && step.held);
   return {
     ...row,
     key: l.who ?? row.key,

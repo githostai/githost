@@ -968,6 +968,7 @@ const atlasEntry = {
   createdAt: now - 72 * H,
   description: "A CSV toolkit written by agents.",
   topics: [],
+  archived: false,
   defaultBranch: "main",
   parentId: null,
   updatedAt: now - 2 * H,
@@ -6776,6 +6777,7 @@ function agentsHome(url: URL, org: boolean): Response {
       org ? 0 : i === month - 1 ? 6_300_000 : 2_000_000,
     ),
     machines: { period: "2026-12", usedMicros: org ? 12_400_000 : 4_200_000 },
+    failing: [],
     toTry: {
       offers: org
         ? [
@@ -7382,6 +7384,38 @@ export class InboxDomain {
               },
             ],
             more: false,
+          },
+        ],
+        // Mentions nobody waits on: one, in words longer than a phone is wide.
+        mentioned: [7],
+        news: [
+          {
+            repoId: 7,
+            ask: {
+              kind: "mention",
+              key: "7/Issue/3",
+              repo: { repoId: 7, tenantId: 1, visibility: "public" },
+              subject: {
+                type: "Issue",
+                number: 3,
+                title: "Rate limits",
+                url: "/repos/7/issues/3",
+              },
+              reason: "mention",
+              by: BUILDER,
+              read: false,
+              asks: false,
+              step: null,
+              mentions: [
+                {
+                  by: BUILDER,
+                  passages: [
+                    "@ada Shall I give the reviews the first morning slot, or keep it for the build? Either works for me.",
+                  ],
+                  wrote: { what: "comment", id: 42 },
+                },
+              ],
+            },
           },
         ],
         more: false,

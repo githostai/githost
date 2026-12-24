@@ -4770,8 +4770,9 @@ pub(crate) enum Objects<'a> {
     /// The view's packs, in the cache.
     Cache(&'a View),
     /// The listed packs, by range (by_range.rs `upload_pack`): the cache doesn't hold them all, and
-    /// a fetch with haves reads far less than they hold. How long opening their indexes took.
-    Range(&'a ranged::Store<'a>, std::time::Duration),
+    /// a fetch with haves reads far less than they hold. How long opening their indexes took, and
+    /// the cache filled after all, for a fetch that's better built from it (`write_cold`).
+    Range(&'a ranged::Store<'a>, std::time::Duration, &'a dyn Fn() -> Res<View>),
 }
 
 impl Objects<'_> {
@@ -4779,11 +4780,19 @@ impl Objects<'_> {
     fn took(&self) -> std::time::Duration {
         match self {
             Objects::Cache(v) => v.took,
-            Objects::Range(_, opened) => *opened,
+            Objects::Range(_, opened, _) => *opened,
         }
     }
 
-    /// What a side-band client is told of the cache.
+    /// What a side-band client is told of the cache, before its pack is built.
+    fn known(&self) -> String {
+        match self {
+            Objects::Cache(_) => self.said(),
+            Objects::Range(..) => "cold, read by range".to_owned(),
+        }
+    }
+
+    /// `known`, with what reading by range has cost: the log's, once the pack is built.
     fn said(&self) -> String {
         match self {
             Objects::Cache(v) => {
@@ -4795,7 +4804,7 @@ impl Objects<'_> {
                     n => format!("filled {n} of its packs in {took:.1} s"),
                 }
             }
-            Objects::Range(store, opened) => {
+            Objects::Range(store, opened, _) => {
                 let (gets, bytes) = store.cost();
                 format!("cold, read by range ({gets} gets of {} KiB, indexes in {:.1} s)", bytes >> 10, opened.as_secs_f64())
             }
@@ -4804,8 +4813,8 @@ impl Objects<'_> {
 }
 
 /// upload-pack from `objects` → the request, unanswered, when the objects are read by range and
-/// this request is one the fill answers instead (anything but a fetch with haves, a build past its
-/// bounds, a read that failed), before any byte of it is sent.
+/// this request is one the fill answers instead (anything but a fetch with haves), before any byte
+/// of it is sent.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo: &str, body: &[u8], v2: bool, tags: &str, not: Option<&str>, judge: Option<&(readable::Judge, Vec<String>)>, follow: bool, req: tiny_http::Request) -> Option<tiny_http::Request> {
     // Timed from here, after the view's fill (logged by ensure_packs when it cost anything).
@@ -4907,7 +4916,7 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     // a filter or a shallow client's history walk reads further than its haves suggest.
     let ranged = match objects {
         Objects::Cache(_) => None,
-        Objects::Range(store, _) => Some(*store),
+        Objects::Range(store, _, fill) => Some((*store, *fill)),
     };
     if ranged.is_some() && (spec.common.is_empty() || spec.deepen.is_some() || !spec.filter.is_none() || !spec.client_shallow.is_empty()) {
         return Some(req);
@@ -4997,31 +5006,6 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
         answer(req, tiny_http::Response::from_data(head).with_header(ctype));
         return None;
     }
-    // By range, the pack is built whole before anything is answered, under a fetch's permit, so that
-    // one that can't be (past FETCH_BYTES, past its store's gets, a get that failed) is still the
-    // fill's to answer. It's a few commits' objects: a fetch's own memory, and its weight in the
-    // permit.
-    let mut prebuilt: Option<(Vec<u8>, flight::Permit)> = None;
-    if let Some(store) = ranged {
-        let permit = match flight::fetches().admit(flight::FETCH_WEIGHT, cfg.wait) {
-            Ok(p) => p,
-            Err(busy) => {
-                eprintln!("engine: upload-pack {repo}: {busy}; {}", flight::line());
-                return refuse(req, &busy.to_string());
-            }
-        };
-        let mut out = Capped(Vec::new(), FETCH_BYTES_BY_RANGE);
-        let made = write_pack(&db, &spec, None, &mut out, &mut built);
-        match (made, store.failure()) {
-            (Ok(()), None) => prebuilt = Some((out.0, permit)),
-            (made, failed) => {
-                let why = failed.map(str::to_owned).or_else(|| made.err().map(|e| e.to_string())).unwrap_or_default();
-                let (gets, bytes) = store.cost();
-                eprintln!("upload-pack {repo}: not by range ({why}; {gets} gets of {bytes} bytes, {:?}): filled instead", timer.elapsed());
-                return Some(req);
-            }
-        }
-    }
     // The gate and the flights (flight.rs), before any byte of the answer: a request the gate turns
     // away still gets git's own refusal. A whole clone that no path-restricted reader asks for
     // shares its build with every other of the same wants from the same packs (the view's names:
@@ -5042,24 +5026,23 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
         repo: repo.to_owned(),
         r2: follow,
         key: pack_dir.as_deref().filter(|_| shared).map(|d| flight::key(repo, &view_packs(d), &spec.wants, &spec.tags, depth_of(&spec))),
-        // Built already, its memory held by its own permit: the pack, its size known.
-        weight: match (&prebuilt, &pack_dir) {
-            (Some(_), _) => 0,
-            (None, Some(d)) if deep == Some(true) => flight::fetch_weight(flight::objects_in(d)),
-            (None, Some(d)) if clone => flight::build_weight(flight::objects_in(d)),
+        weight: match &pack_dir {
+            Some(d) if deep == Some(true) => flight::fetch_weight(flight::objects_in(d)),
+            Some(d) if clone => flight::build_weight(flight::objects_in(d)),
             _ => flight::FETCH_WEIGHT,
         },
-        bytes: match (&prebuilt, &pack_dir) {
-            (Some((p, _)), _) => p.len() as u64,
-            (None, Some(d)) if clone => flight::pack_bytes(d),
+        bytes: match &pack_dir {
+            Some(d) if clone => flight::pack_bytes(d),
             _ => flight::FETCH_BYTES,
         },
         cap: cfg.wait,
         fetch: !clone,
     };
-    if plan.fetch && prebuilt.is_none() {
-        let objects = pack_dir.as_deref().map_or(0, flight::objects_in);
-        built.admitted = Some(Admitted { held: plan.weight, cap: cfg.wait, objects });
+    // By range, its pack is bounded instead (`write_cold`), and weighed so once the cache is filled.
+    if plan.fetch
+        && let Some(d) = pack_dir.as_deref()
+    {
+        built.admitted = Some(Admitted { held: plan.weight, cap: cfg.wait, objects: flight::objects_in(d) });
     }
     // Followed from R2: the parts are planned from the estimate, with no
     // ceiling (flight.rs part_size): a pack of any size is 40 parts at most.
@@ -5095,10 +5078,9 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
         let mut head = head;
         if max > 0 {
             let mut band = vec![2u8];
-            band.extend_from_slice(format!("{}; pack followed from storage\n", engine_line(&start, &objects.said(), waited, "")).as_bytes());
+            band.extend_from_slice(format!("{}; pack followed from storage\n", engine_line(&start, &objects.known(), waited, "")).as_bytes());
             githost_wire::push_pkt(&mut head, &band);
         }
-        let said = objects.said();
         // The build writes it, and the line said once the build is over reads it.
         let built = std::cell::RefCell::new(built);
         fly(
@@ -5108,11 +5090,12 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
             max,
             size,
             req,
-            |w| match &prebuilt {
-                Some((pack, _)) => Ok(w.write_all(pack)?),
+            |w| match ranged {
+                Some((store, fill)) => write_cold(cfg, repo, store, fill, &spec, w, &mut built.borrow_mut()),
                 None => write_pack(&db, &spec, shallow.as_ref(), w, &mut built.borrow_mut()),
             },
             |built_line| {
+                let said = objects.said();
                 let (wants, common) = (spec.wants.len(), spec.common.len());
                 eprintln!("upload-pack {repo}: {built_line}, {wants} wants, {common} common, in {:?}: view {:?} ({said}), gate {waited:?}, {how}, {depth} {shallow_walked:?}, {}; {}", timer.elapsed(), objects.took(), built.borrow(), flight::line());
             },
@@ -5127,7 +5110,7 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     // here, chunk by chunk, and memory holds one 64 KiB chunk. Its head waits for the pack's first
     // byte (the count, a second or two, or a flight's leader's), so that a side-band client is told,
     // before the pack, where this request's time went (`Opening`).
-    let line = (max > 0).then(|| engine_line(&start, &objects.said(), waited, unshared_because(&spec, judge.is_some(), !cfg.grants.is_empty())));
+    let line = (max > 0).then(|| engine_line(&start, &objects.known(), waited, unshared_because(&spec, judge.is_some(), !cfg.grants.is_empty())));
     let opening = Opening::new(writer(req), head, max, line, waiting + waited);
     let (ran, bytes) = std::thread::scope(|s| {
         // Past OPEN_AFTER with no pack byte (a long count, a leader still in the gate), the answer
@@ -5136,8 +5119,8 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
         let mut out = Tally(&opening, 0);
         // Run even when the answer can't be written: a flight this request leads has readers of its own.
         let ran = start
-            .run(&mut out, |w| match &prebuilt {
-                Some((pack, _)) => Ok(w.write_all(pack)?),
+            .run(&mut out, |w| match ranged {
+                Some((store, fill)) => write_cold(cfg, repo, store, fill, &spec, w, &mut built),
                 None => write_pack(&db, &spec, shallow.as_ref(), w, &mut built),
             })
             .and_then(|()| Ok(out.flush()?));
@@ -5164,8 +5147,72 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     None
 }
 
-/// The most a fetch built by range may be: past it, the fill answers (the pack is held whole in
-/// memory before it's answered, under a fetch's weight).
+/// The stored bytes a commit is worth filling the cache for: a fetch of at least that many commits for the
+/// repository's size is built from the filled cache (`write_cold`). On the trial instance (December 23, 2026), 7,432
+/// commits were counted in 27 s by range and 9 s from the cache, so each saves about 2.4 ms, in which a fill brings
+/// some 285 KB (425 MB of packs in 2.9 to 4.9 s).
+const FILLED_FOR: u64 = 250_000;
+
+/// A fetch's pack while the cache lacks some of its packs: built by range, or from the cache filled first, where that's
+/// sooner (many commits, `FILLED_FOR`) or by range can't (past FETCH_BYTES_BY_RANGE, past its store's gets, a get that
+/// failed). By range it's built whole before any of it is written, so that one that fails is still the fill's to build.
+/// It runs as the pack's own build, its answer already begun, so its client hears how far it is, and it stops once
+/// that client has gone (flight.rs `wanted`).
+fn write_cold(cfg: &Cfg, repo: &str, store: &ranged::Store, fill: &dyn Fn() -> Res<View>, spec: &FetchSpec, out: &mut dyn Write, built: &mut Built) -> Res<()> {
+    let began = std::time::Instant::now();
+    // What the packs hold is asked only for a fetch that lacks WALKED_FROM: it sorts every pack's offsets.
+    let lacks = lacks_at_least(&store, spec, WALKED_FROM).and_then(|lacks| {
+        if !lacks {
+            return Ok(None);
+        }
+        let many = WALKED_FROM.max(usize::try_from(store.held() / FILLED_FOR).unwrap_or(usize::MAX));
+        Ok((many == WALKED_FROM || lacks_at_least(&store, spec, many)?).then_some(many))
+    });
+    let why = match lacks {
+        Ok(Some(many)) => format!("{many} commits or more"),
+        Ok(None) => {
+            let mut pack = Capped(Vec::new(), FETCH_BYTES_BY_RANGE);
+            let made = write_pack(&store, spec, None, &mut pack, built);
+            match (made, store.failure()) {
+                (Ok(()), None) => return Ok(out.write_all(&pack.0)?),
+                (made, failed) => failed.map(str::to_owned).or_else(|| made.err().map(|e| e.to_string())).unwrap_or_default(),
+            }
+        }
+        Err(e) => e.to_string(),
+    };
+    flight::wanted()?;
+    let (gets, bytes) = store.cost();
+    eprintln!("upload-pack {repo}: not by range ({why}; {gets} gets of {bytes} bytes, {:?}): filled instead", began.elapsed());
+    // What by range had counted is counted again.
+    if let Some(c) = flight::counting() {
+        c.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+    let view = fill()?;
+    flight::wanted()?;
+    let objects = flight::objects_in(&view.objects().join("pack"));
+    *built = Built { admitted: Some(Admitted { held: flight::FETCH_WEIGHT, cap: cfg.wait, objects }), ..Built::default() };
+    write_pack(&view.odb()?, spec, None, out, built)
+}
+
+/// Whether a fetch's client lacks `n` commits or more: the walk ends at the `n`th.
+fn lacks_at_least(db: &impl Odb, spec: &FetchSpec, n: usize) -> Res<bool> {
+    let mut buf = Vec::new();
+    let mut commits = |ids: &[ObjectId]| -> Vec<ObjectId> { ids.iter().filter_map(|id| peel_to_commit(db, *id, &mut buf).ok().flatten()).collect() };
+    let (tips, hidden) = (commits(&spec.wants), commits(&spec.common));
+    let mut found = 0;
+    for c in gix::traverse::commit::Simple::new(tips, db.clone()).hide(hidden)? {
+        c?;
+        flight::wanted()?;
+        found += 1;
+        if found >= n {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The most a fetch built by range may be: past it, the cache is filled (the pack is held whole in
+/// memory before any of it is written, under a fetch's weight).
 const FETCH_BYTES_BY_RANGE: usize = flight::FETCH_BYTES as usize;
 
 /// A pack built in memory, at most its bound: a write past it fails.
@@ -7747,6 +7794,58 @@ mod fill_tests {
         let cloned = ask("q", &"1".repeat(40));
         assert!(String::from_utf8_lossy(&cloned).contains("cache filled 1 of its packs"), "{}", String::from_utf8_lossy(&cloned));
         assert_eq!(objects(&cloned), 15, "the whole history");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A long fetch on a cold cache fills it first, and one that by range can't be built fills it too, whether its
+    /// count had begun or not; a short one fills nothing. Each sends what the filled cache would.
+    #[test]
+    fn a_cold_fetch_is_built_by_range_or_from_the_filled_cache() {
+        let root = std::env::temp_dir().join(format!("cold-fetch-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let (remote, src) = (root.join("remote"), root.join("src"));
+        std::fs::create_dir_all(&remote).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        git(&src, &["init", "-q", "-b", "main"]);
+        let mut history = String::new();
+        for i in 1..=WALKED_FROM + 10 {
+            let (message, file) = (format!("c{i}"), format!("{i}\n"));
+            history += &format!("commit refs/heads/main\ncommitter t <t@t.invalid> {} +0000\ndata {}\n{message}\nM 100644 inline d{}/f{i}\ndata {}\n{file}\n", 1_700_000_000 + i, message.len(), i % 7, file.len());
+        }
+        let mut import = std::process::Command::new("git").arg("-C").arg(&src).args(["fast-import", "--quiet"]).stdin(std::process::Stdio::piped()).spawn().unwrap();
+        import.stdin.take().unwrap().write_all(history.as_bytes()).unwrap();
+        assert!(import.wait().unwrap().success());
+        git(&src, &["repack", "-adfq"]);
+        let pack = std::fs::read_dir(src.join(".git/objects/pack")).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "pack")).unwrap();
+        let url = gateway(remote.clone(), Net { rtt: std::time::Duration::ZERO, mbps: None }, Arc::default());
+        let id = |rev: &str| ObjectId::from_hex(git(&src, &["rev-parse", rev]).as_bytes()).unwrap();
+        // The commits it's behind, the most gets it may make, and whether it fills.
+        for (n, (behind, gets, fills)) in [(3, usize::MAX, false), (3, 0, true), (WALKED_FROM, usize::MAX, true)].into_iter().enumerate() {
+            let (repo, key) = (format!("r{n}"), format!("r{n}/p0.pack"));
+            for ext in ["pack", "idx"] {
+                std::fs::copy(pack.with_extension(ext), remote.join(format!("{repo}_p0.{ext}"))).unwrap();
+            }
+            let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+            let keys = [key];
+            let spec = FetchSpec { wants: vec![id("main")], common: vec![id(&format!("main~{behind}"))], client_shallow: HashSet::new(), deepen: None, filter: filter::Filter::default(), tags: Vec::new() };
+            let (gateway, cache) = (ranged::Gateway(&cfg), ranged::Cache::default());
+            let store = ranged::Store::new(ranged::open(&cfg, &repo, &keys).unwrap(), &gateway, &cache).most_gets(gets);
+            let filled = std::cell::Cell::new(0);
+            let fill = || {
+                filled.set(filled.get() + 1);
+                View::of(&cfg, &repo, &keys)
+            };
+            let (mut sent, mut built) = (Vec::new(), Built::default());
+            write_cold(&cfg, &repo, &store, &fill, &spec, &mut sent, &mut built).unwrap();
+            assert_eq!(filled.get(), usize::from(fills), "{behind} commits, {gets} gets");
+            assert_eq!(built.commits, behind);
+            let mut warm = Vec::new();
+            write_pack(&View::of(&cfg, &repo, &keys).unwrap().odb().unwrap(), &spec, None, &mut warm, &mut Built::default()).unwrap();
+            assert!(sent == warm, "{behind} commits, {gets} gets: the pack the filled cache sends");
+            // Its client gone, neither way goes on, and nothing more is filled.
+            assert!(flight::stopped(|| write_cold(&cfg, &repo, &store, &fill, &spec, &mut Vec::new(), &mut Built::default())).is_err());
+            assert_eq!(filled.get(), usize::from(fills));
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 

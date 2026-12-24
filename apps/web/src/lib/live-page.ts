@@ -243,12 +243,13 @@ export function leadToNewest(
 
 /** What a list's row is known by: its own id, or that of the entry it holds. */
 const rowId = (row: Element): string =>
-  row.id !== "" ? row.id : (row.firstElementChild?.id ?? "");
+  row.id !== "" ? row.id : (row.querySelector("article[id]")?.id ?? "");
 
 /**
  * The lines a conversation has gained since it was shown (`data-live-line`, in a list marked `data-live-adds`), added
- * at its end: what became of the thing itself, so it doesn't end at "added this to the merge queue" above a box that
- * says it was taken out. What people wrote meanwhile isn't slipped in while somebody reads; it's there at the next load.
+ * at its end, each marked `data-live-new`: what became of the thing itself, and what somebody wrote, since whoever asked
+ * an agent something waits there for its answer (githost#1007). Only at its end, so nothing's slipped in above what
+ * somebody reads. Where they left off (`#left-off`) is a place in it, not a line of it: read again, it may have moved.
  */
 function addLines(shown: Document, from: Element): void {
   for (const list of shown.querySelectorAll("[data-live-adds]")) {
@@ -259,13 +260,17 @@ function addLines(shown: Document, from: Element): void {
     if (next === undefined) continue;
     const have = new Set([...list.children].map(rowId));
     have.delete("");
+    have.delete("left-off");
     const rows = [...next.children];
     const last = rows.findLastIndex((r) => have.has(rowId(r)));
     // Nothing in common: a longer conversation has moved on past all that's shown.
     if (last === -1 && have.size > 0) continue;
     for (const row of rows.slice(last + 1))
-      if (row.hasAttribute("data-live-line"))
-        list.append(shown.importNode(row, true));
+      if (row.hasAttribute("data-live-line")) {
+        const added = shown.importNode(row, true);
+        added.setAttribute("data-live-new", "");
+        list.append(added);
+      }
   }
 }
 

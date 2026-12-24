@@ -565,7 +565,8 @@ describe("a question nothing holds", () => {
       const id = await asked({ step: "toolu_" + tool, tool, input });
       await press(id, "no", { digest: await digestOf(input) });
     }
-    expect(await saying()).toEqual([
+    // Both may be said in the same millisecond, in either order.
+    expect((await saying()).toSorted()).toEqual([
       "No to `https://harbor.example/tides`.",
       "No to `mcp__bank__pay " + pay + "`.",
     ]);

@@ -378,8 +378,9 @@ fn prefix(store: &Store, o: &Value, judge: Option<&Judge>) -> Res<Out> {
 const FETCH_GETS: usize = 1_000;
 
 /// upload-pack of a fetch with haves on `keys`, by range → the request, unanswered, when the fill
-/// should answer it (main.rs `upload_pack_from`: anything but a fetch with haves, a pack past its
-/// bounds, a read that failed), before any byte of it is sent.
+/// should answer it (main.rs `upload_pack_from`: anything but a fetch with haves), before any byte
+/// of it is sent. A pack past its bounds, or a read that failed, fills the cache as it's built
+/// (main.rs `write_cold`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn upload_pack(cfg: &Cfg, repo: &str, keys: &[String], body: &[u8], v2: bool, tags: &str, not: Option<&str>, readable: Option<&Readable>, follow: bool, req: tiny_http::Request) -> Option<tiny_http::Request> {
     let started = std::time::Instant::now();
@@ -404,7 +405,8 @@ pub(crate) fn upload_pack(cfg: &Cfg, repo: &str, keys: &[String], body: &[u8], v
     let opened = started.elapsed();
     let gateway = ranged::Gateway(cfg);
     let store = Store::new(packs, &gateway, &cfg.fill.1).most_gets(FETCH_GETS);
-    crate::upload_pack_from(cfg, &store, &crate::Objects::Range(&store, opened), repo, body, v2, tags, not, judge.as_ref(), follow, req)
+    let fill = || crate::View::of(cfg, repo, &keys);
+    crate::upload_pack_from(cfg, &store, &crate::Objects::Range(&store, opened, &fill), repo, body, v2, tags, not, judge.as_ref(), follow, req)
 }
 
 /// Whether an upload-pack body says what the client has: only a fetch with haves is read by range.

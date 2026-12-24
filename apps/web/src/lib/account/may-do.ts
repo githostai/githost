@@ -35,6 +35,18 @@ export interface RolesRead {
   readonly more: boolean;
 }
 
+const same = (a: string, b: string): boolean =>
+  a.toLowerCase() === b.toLowerCase();
+
+/** Whether an agent of `owner`'s has one of `roles` in `repo`: its own there, or one for all of its owner's. */
+export const holdsIn = (
+  roles: RolesRead,
+  repo: string,
+  owner: string,
+): boolean =>
+  (roles.every !== null && same(repo.split("/")[0] ?? "", owner)) ||
+  roles.rows.some((r) => same(r.name, repo));
+
 /** What the page shows; null for no section. */
 export interface MayDo {
   /** Its role on every repository of its owner's; null for none, or where the viewer isn't shown it. */

@@ -411,7 +411,11 @@ void test("a computer's question is the computer's, though it says which agent w
   );
   // scout is named in the words, and has no row of its own for it: it isn't what waits.
   assert.equal(row?.who, null);
-  assert.equal(row.computer, true);
+  assert.equal(row.computer, "one");
+  const [many] = waitingOf(
+    from({ ready: [line("transcripts", { several: true, since: 5 })] }),
+  );
+  assert.equal(many?.computer, "several");
   assert.equal(row.since, 5);
 });
 
@@ -450,6 +454,10 @@ void test("a question Claude Code stands still for is said in its own words, in 
     choice.words,
     "Asks you a question, and does nothing else until you answer.",
   );
+  // One that came without its words is a question all the same, with nothing to quote.
+  const [bare] = waitingOf(from({ ready: [held("", "")] }));
+  assert.equal(bare?.words, choice.words);
+  assert.equal(bare.quote, null);
   // What it asked in a comment is another question, and stays.
   const [comment] = waitingOf(
     from({

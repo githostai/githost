@@ -218,6 +218,22 @@ function askedOfKept(
   };
 }
 
+/** Two names a person reads as one. */
+const nameRead = (name: string): string =>
+  name.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
+
+/** Whether they keep another computer by that name, from before this one (1 query). */
+const hasAnother = (
+  { sql, entity }: Account.Context,
+  machine: Machine.Val,
+): boolean =>
+  MachineSql.listMachines(sql, entity.accountId).some(
+    (m) =>
+      m.machineId !== machine.machineId &&
+      m.askedAt <= machine.askedAt &&
+      nameRead(m.name) === nameRead(machine.name),
+  );
+
 /** In the caller's transaction: the person is asked about `machine` in their Inbox, or no longer. */
 function queueAsk(
   context: Account.Context,
@@ -226,6 +242,7 @@ function queueAsk(
   at: number,
   agentId?: number,
 ): void {
+  const another = asked && hasAnother(context, machine);
   const message: MachineActor.AskMessage = {
     type: "machine/ask",
     machineId: machine.machineId,
@@ -233,6 +250,7 @@ function queueAsk(
     asked,
     at,
     ...(agentId === undefined ? {} : { agentId }),
+    ...(another ? { another } : {}),
   };
   // The same question already waiting to be asked is asked once.
   if (asked)

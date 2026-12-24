@@ -23,6 +23,8 @@ import * as SlotsSql from "./slots-sql.ts";
 const MAX_READY = 20;
 /** Asks of one kind in one repository a group shows. */
 const GROUP = 3;
+/** Unread mentions that ask nothing a list of what waits quotes: the newest. */
+const NEWS = 3;
 /** Live asks of one kind a read looks at, at most, an index entry each; and the account's own unread notices, which no index orders. */
 const LOOKED = 100;
 
@@ -259,6 +261,7 @@ function ready(
     }
   >();
   const mentioned: number[] = [];
+  const news: Inbox.MentionNews[] = [];
   let taken = 0;
   let opened = 0;
   for (const c of candidates) {
@@ -278,7 +281,10 @@ function ready(
     const ask = askShown(sql, c, scope);
     if (ask === undefined) continue;
     if (q.waiting && ask.kind === "mention" && !ask.asks) {
-      if (repoId !== null) mentioned.push(repoId);
+      if (repoId === null) continue;
+      mentioned.push(repoId);
+      if (news.length < NEWS && ask.mentions.length > 0)
+        news.push({ repoId, ask: { ...ask, at: c.at } });
       continue;
     }
     if (
@@ -297,7 +303,7 @@ function ready(
   return {
     groups: [...groups.values()],
     more,
-    ...(q.waiting ? { mentioned } : {}),
+    ...(q.waiting ? { mentioned, news } : {}),
   };
 }
 

@@ -515,7 +515,27 @@ async function seedDirectory(): Promise<void> {
         .all();
   // The ones the tests name: a person gives an agent only what's there (githost#648).
   await ownsRepos("person", [7, 8, 501, 502, 503]);
+  // The one whose issues they give as goals: an agent is given none that isn't there (githost#1002).
+  await namesRepo("person", SITE, "site");
 }
+
+/** A live repository of `owner`'s in the directory, under this id and name: a goal is given only on one that's there. */
+async function namesRepo(
+  owner: FixtureAccount,
+  id: number,
+  name: string,
+): Promise<void> {
+  await env.directory
+    .prepare(
+      "INSERT OR REPLACE INTO repos (id, owner_id, name, name_lc, created_at, state, at) " +
+        "VALUES (?1, ?2, ?3, ?3, 1, 'ready', 1) RETURNING id",
+    )
+    .bind(id, ACCOUNTS[owner], name)
+    .all();
+}
+
+/** `mona/site` in the directory. */
+const SITE = 902;
 
 /** Live repositories of one owner in the directory, under these ids, whoever had them before. */
 async function ownsRepos(
@@ -916,6 +936,7 @@ export {
   construct,
   keeps,
   makeWorld,
+  namesRepo,
   matched,
   ownsRepos,
   principalSeal,
@@ -925,6 +946,7 @@ export {
   resetWorld,
   send,
   sentTo,
+  SITE,
   serviceSeal,
   storeRunner,
   stubOf,

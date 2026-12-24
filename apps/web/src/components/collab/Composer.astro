@@ -58,9 +58,9 @@ const Wrap = gutter ? "div" : Fragment;
         {can.can_close.ok && !merged && (state === "open" ? (
           issue ? (
             <>
-              <Button type="submit" name="action" value="close" icon="issue-closed">Close as completed</Button>
+              <Button type="submit" name="action" value="close" icon="issue-closed" data-live-key="close">Close as completed</Button>
               <input type="hidden" name="reason" value="completed" />
-              <Button type="submit" name="action" value="close-not-planned" icon="skip">Close as not planned</Button>
+              <Button type="submit" name="action" value="close-not-planned" icon="skip" data-live-key="close-not-planned">Close as not planned</Button>
             </>
           ) : <Button type="submit" name="action" value="close" icon="git-pull-request-closed" data-live-key="close">Close pull request</Button>
         ) : reopens && (

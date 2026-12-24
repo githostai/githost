@@ -36,6 +36,7 @@ const open = (
   session: "5c8d15a04e8d25ff3c7a",
   missedAt: null,
   held: true,
+  message: null,
   rule: null,
   goodUntil: null,
   saidNo: null,
@@ -353,4 +354,77 @@ void test("what a server says of its tool is shown as the server's, and no other
   assert.equal(says({ tool: "mcp__linear__create_issue", reason }), reason);
   assert.equal(says({ tool: "mcp__linear__create_issue" }), null);
   assert.equal(says({ tool: "Bash", reason }), null);
+});
+
+void test("a question it fell asleep on can still be answered, and then says whether it has read that (githost#1004)", () => {
+  const own = { tool: "AskUserQuestion", held: false } as const;
+  const late = shownOf(
+    list([open("a", { ...own, state: "late", can: ["reply", "no"] })]),
+    null,
+    me,
+    true,
+    NOW,
+  );
+  assert.deepEqual(late?.ask.stands, { kind: "late" });
+  assert.equal(late.ask.may.reply, true);
+  // Nobody has to be there to take it: it's a message.
+  assert.equal(late.away, null);
+  const answered = { answeredBy: ME, answeredAt: NOW - 1_000 };
+  const after = (
+    more: Partial<Question.View>,
+    heard: { readonly at: number } | null | undefined,
+  ) => {
+    const shown = shownOf(
+      list(
+        [],
+        [
+          over("a", "told", {
+            tool: "AskUserQuestion",
+            answer: "reply",
+            message: "ad",
+            ...answered,
+            ...more,
+          }),
+        ],
+      ),
+      "a",
+      me,
+      false,
+      NOW,
+      heard === undefined
+        ? []
+        : [{ id: "ad", from: "ada", text: "Postgres", heard }],
+    );
+    assert.ok(shown !== null);
+    return { stands: shown.ask.stands, again: looksAgainAt(shown, NOW) };
+  };
+  const by = { you: true, through: null };
+  const told = { kind: "told", answered: true, at: NOW - 1_000, by } as const;
+  // Unread, the page looks again by itself; read, or not known, it doesn't.
+  assert.deepEqual(after({}, null), {
+    stands: { ...told, read: false },
+    again: NOW + 2_000,
+  });
+  assert.deepEqual(after({}, { at: NOW }), {
+    stands: { ...told, read: true },
+    again: null,
+  });
+  assert.deepEqual(after({}, undefined).stands, { ...told, read: null });
+  // Closed: with words it's told, and without any it isn't.
+  assert.deepEqual(after({ answer: "no" }, null).stands, {
+    ...told,
+    answered: false,
+    read: false,
+  });
+  const closed = { ended: "refused", answer: "no", message: null } as const;
+  assert.deepEqual(after(closed, undefined).stands, {
+    kind: "closed-late",
+    at: NOW - 1_000,
+    by,
+  });
+  // One its window took is an ordinary no.
+  assert.equal(
+    after({ ...closed, takenAt: NOW - 1_500 }, undefined).stands.kind,
+    "refused",
+  );
 });

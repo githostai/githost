@@ -306,8 +306,8 @@ export default async function walk(w: Walk): Promise<void> {
   const row = page.locator('[data-agent="mara/kelp-reader"]');
   const says = (await row.innerText()).replace(/\s+/g, " ");
   check(
-    "Agents says that she answered, and that it hasn't read it",
-    /You wrote back .*, and kelp-reader hasn't read that yet\./.test(says) &&
+    "Agents says that she answered, and that it hasn't gone on",
+    /You wrote back .*, and kelp-reader hasn't gone on yet\./.test(says) &&
       !says.includes("Waiting for you"),
     says,
   );
