@@ -1,14 +1,15 @@
 // What an agent in a codespace is said to be about, in the row of who's here and in its own place (lib/workspace/doing.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { Stands } from "@githost/lib/standing";
 import type { AskedIn } from "../src/lib/account/asked-in.ts";
 import type { Spoke } from "../src/lib/account/spoke-words.ts";
-import type { AgentThere } from "../src/lib/machine-view.ts";
+import type { AgentStands, AgentThere } from "../src/lib/machine-view.ts";
 import {
-  doingOf,
   howHere,
   howItIs,
   questionTo,
+  standsThere,
 } from "../src/lib/workspace/doing.ts";
 
 const ADA = { id: 7, login: "ada" };
@@ -31,7 +32,6 @@ const resting: Spoke = {
   goal: null,
   withMe: null,
 };
-const working: Spoke = { ...resting, working: true };
 const asks = (on: string, thing: string | null = null): Spoke["asks"] => ({
   id: ADA.id,
   since: 1,
@@ -41,31 +41,38 @@ const asks = (on: string, thing: string | null = null): Spoke["asks"] => ({
   machine: null,
 });
 
-void test("one that stopped until its person answers waits for them, and one that works on doesn't", () => {
-  for (const on of ["issue", "message"])
-    assert.equal(doingOf({ ...resting, asks: asks(on) }, true, ADA), "asks");
-  assert.equal(
-    doingOf({ ...working, asks: asks("issue") }, false, ADA),
-    "asked",
+const NOW = 10 * 60_000;
+/** One that stands so, as its person's page has it. */
+const stands = (
+  is: Stands["is"],
+  more: Partial<Stands<number>> = {},
+): AgentStands =>
+  standsThere(
+    {
+      is,
+      since: null,
+      need: null,
+      who: null,
+      cause: null,
+      until: null,
+      waits: null,
+      ...more,
+    },
+    ADA.id,
+    NOW,
   );
-  // A question open in its session holds it, though the session runs.
-  assert.equal(
-    doingOf({ ...working, asks: asks("session") }, false, ADA),
-    "asks",
-  );
-  // Asked of somebody else, it isn't the viewer's.
-  const theirs = { ...resting, asks: asks("issue") };
-  assert.equal(doingOf(theirs, true, { id: 8, login: "ben" }), "resting");
-});
-
-void test("one at work, between turns, or whose start is held says so", () => {
-  assert.equal(doingOf(working, false, ADA), "working");
-  assert.equal(doingOf(resting, true, ADA), "resting");
-  assert.equal(
-    doingOf({ ...resting, asks: asks("codespace", "full") }, false, ADA),
-    null,
-  );
-});
+const started = {
+  since: 1,
+  started: { count: 1, kind: "command" },
+  on: [],
+  until: null,
+} as const;
+const review = {
+  since: 1,
+  started: null,
+  on: ["review"],
+  until: null,
+} as const;
 
 const there: AgentThere = {
   session: "s1",
@@ -74,48 +81,93 @@ const there: AgentThere = {
   state: "awake",
   held: false,
   needs: null,
-  trouble: null,
-  doing: null,
+  stands: null,
   question: null,
   atATime: null,
   mark: { day: "", night: "" },
 };
 
+const how = (a: Partial<AgentThere>, up = true) =>
+  howItIs({ ...there, ...a }, up);
+
 void test("the row says who waits for its person first, also in a codespace that's asleep", () => {
-  const how = (a: Partial<AgentThere>, up = true) =>
-    howItIs({ ...there, ...a }, up);
-  for (const up of [true, false])
-    assert.deepEqual(how({ doing: "asks", state: "asleep" }, up), {
-      words: "Waiting for you",
-      yours: true,
-    });
-  assert.deepEqual(how({ doing: "asked" }), {
+  for (const is of ["asking", "says-done"] as const)
+    for (const up of [true, false])
+      assert.deepEqual(
+        how({ stands: stands(is, { who: ADA.id }), state: "asleep" }, up),
+        { words: "Waiting for you", yours: true },
+      );
+  // Its goal isn't done, and a word from its person is all it takes.
+  assert.deepEqual(
+    how({ stands: stands("goal-not-done", { who: ADA.id }), state: "asleep" }),
+    { words: "Goal not done", yours: true },
+  );
+  // Asked of somebody else, it isn't theirs to answer.
+  assert.deepEqual(how({ stands: stands("asking", { who: 8 }) }), {
+    words: "waiting for somebody",
+    yours: false,
+  });
+  assert.deepEqual(how({ stands: stands("working", { who: ADA.id }) }), {
     words: "working, and asked you something",
     yours: false,
   });
+});
+
+void test("what its start waits for there, and that it's asleep, are the codespace's to say", () => {
+  const starting = { state: "starting", stands: stands("starting") } as const;
+  assert.equal(how({ ...starting, needs: "room" }).words, "waiting for room");
+  assert.equal(how({ ...starting, needs: "sign-in" }).yours, true);
+  assert.equal(how(starting).words, "starting");
+  // What its row had it doing before it slept isn't so now, nor is what it started still running.
+  for (const s of [stands("working"), stands("waiting", { waits: started })]) {
+    assert.equal(how({ stands: s, state: "asleep" }).words, "asleep");
+    assert.equal(how({ stands: s }, false).words, "asleep");
+  }
   assert.equal(
-    how({ state: "starting", needs: "room" }).words,
-    "waiting for room",
+    how({ stands: stands("waiting", { waits: review }), state: "asleep" })
+      .words,
+    "waiting",
   );
-  assert.equal(how({ state: "starting", needs: "sign-in" }).yours, true);
-  assert.equal(how({ doing: "resting" }).words, "resting");
-  // What its row had it doing before it slept isn't so now.
-  assert.equal(how({ doing: "working", state: "asleep" }).words, "asleep");
-  assert.equal(how({ doing: "working" }, false).words, "asleep");
-  assert.equal(how({ trouble: "Out of budget" }).words, "Out of budget");
+  // Its row hasn't heard yet that it's back.
+  assert.equal(how({ stands: stands("ended") }).words, "awake");
   assert.equal(how({}).words, "awake");
+});
+
+void test("the row has the words Home and its own page have", () => {
+  assert.equal(how({ stands: stands("resting") }).words, "resting");
+  assert.equal(
+    how({ stands: stands("waiting", { waits: started }) }).words,
+    "running a command",
+  );
+  assert.equal(
+    how({ stands: stands("stuck", { cause: "budget" }) }).words,
+    "out of budget",
+  );
+  assert.equal(
+    how({ stands: stands("unheard", { since: NOW - 6 * 60_000 }) }).words,
+    "not getting messages for 6\u00a0minutes",
+  );
 });
 
 void test("in its own place its machine's word on whether it's in a turn goes first", () => {
   // Its row hears of a turn's end late, and of its question at once.
-  assert.deepEqual(howHere(false, "asked"), {
+  const asked = stands("working", { who: ADA.id });
+  assert.deepEqual(howHere(false, asked), {
     words: "Waiting for you",
     yours: true,
   });
-  assert.equal(howHere(false, "working").words, "resting");
-  assert.equal(howHere(true, "resting").words, "working");
-  assert.equal(howHere(true, "asked").words, "working");
-  assert.equal(howHere(undefined, "asks").yours, true);
+  assert.equal(howHere(true, asked).words, "working");
+  assert.equal(howHere(false, stands("working")).words, "resting");
+  assert.equal(howHere(true, stands("resting")).words, "working");
+  assert.equal(
+    howHere(undefined, stands("asking", { who: ADA.id })).yours,
+    true,
+  );
+  assert.equal(
+    howHere(false, stands("waiting", { waits: started })).words,
+    "running a command",
+  );
+  assert.equal(howHere(undefined, stands("working")).words, "working");
   assert.equal(howHere(undefined, undefined).words, "awake");
 });
 

@@ -1,32 +1,77 @@
-// What an agent in a codespace is about, along the top of its page and beside its name (program#489). It's worked out
-// from the same row and by the same tests as Home's and the Agents list's, so that who waits for a person reads the
-// same in all of them: one that asked and works on is at work, and only one that has stopped waits (githost#157).
-// No reads, so a test runs it as it is.
-import { accountPath } from "../format.ts";
-import type { AgentDoing, AgentThere, AskedHere } from "../machine-view.ts";
+// How an agent in a codespace is, along the top of its page and beside its name (program#489). It's worked out by the
+// one function Home, the lists and the agent's own page use (githost#981), from the same row, so it reads the same in
+// all of them. A codespace's page adds only what it knows better: whether its session is asleep there, what its start
+// waits for there, and at once, from its machine, whether it's in a turn. No reads, so a test runs it as it is.
+import {
+  type Standing,
+  standingWords,
+  type Stands,
+} from "@githost/lib/standing";
+import { accountPath, lasting } from "../format.ts";
+import type { AgentStands, AgentThere, AskedHere } from "../machine-view.ts";
 import { askedHref, atWrote } from "../account/ask-words.ts";
 import type { AskedIn } from "../account/asked-in.ts";
-import {
-  asksYou,
-  isHeldStart,
-  isQuestion,
-  type Spoke,
-  waitsOnYou,
-} from "../account/spoke-words.ts";
+import { asksYou, isQuestion, type Spoke } from "../account/spoke-words.ts";
 
-/** What `a` is about, to `viewer`. `resting`: its row has it between turns, whatever its machine is doing. */
-export function doingOf(
-  a: Spoke,
-  resting: boolean,
-  viewer: { readonly id: number; readonly login: string },
-): AgentDoing | null {
-  if (a.asks !== null && isHeldStart(a.asks)) return null;
-  const open = a.asks !== null && isQuestion(a.asks);
-  const atWork = a.working && !a.starting && !open;
-  if (waitsOnYou(a, viewer.id, viewer.login) !== null)
-    return atWork ? "asked" : "asks";
-  if (atWork) return "working";
-  return resting ? "resting" : null;
+/**
+ * What a state is to a codespace's page. A state left out doesn't compile.
+ * - `answer`: somebody has something to do before it goes on, and the page marks it where that's who reads it.
+ * - `trouble`: something keeps it from working or hearing until somebody acts.
+ * - `session`: said of its session alone, which its codespace knows sooner than the agent's row does.
+ * - `waits`: it goes on by itself, or when somebody else has done something.
+ */
+const KINDS: Readonly<
+  Record<Standing, "answer" | "trouble" | "session" | "waits">
+> = {
+  asking: "answer",
+  "says-done": "answer",
+  "goal-not-done": "answer",
+  stuck: "trouble",
+  unheard: "trouble",
+  stopped: "trouble",
+  unavailable: "trouble",
+  revoked: "trouble",
+  retired: "trouble",
+  working: "session",
+  starting: "session",
+  resting: "session",
+  ended: "session",
+  "not-started": "session",
+  waiting: "waits",
+  "goes-on": "waits",
+};
+
+const saysTurn = (is: Standing): boolean =>
+  is === "working" || is === "resting";
+
+const inLine = (label: string): string =>
+  label.charAt(0).toLowerCase() + label.slice(1);
+
+/** How `s` reads to `viewer`, by id, in the row of who's here. */
+export function standsThere(
+  s: Stands<number>,
+  viewer: number,
+  now = Date.now(),
+): AgentStands {
+  const theirs = s.who === viewer;
+  const yours = theirs && KINDS[s.is] === "answer";
+  const { label } = standingWords(s, viewer);
+  const words =
+    s.is === "unheard" && s.since !== null
+      ? `${label} ${lasting(s.since, now)}`
+      : label;
+  return {
+    is: s.is,
+    // "Waiting for you" is marked, and reads as Home's; the rest go on from its name.
+    words: yours ? words : inLine(words),
+    yours,
+    asked: theirs && s.is === "working",
+    trouble: KINDS[s.is] === "trouble",
+    // What it started went with its codespace once that slept.
+    lasts:
+      KINDS[s.is] !== "session" &&
+      (s.is !== "waiting" || (s.waits !== null && s.waits.started === null)),
+  };
 }
 
 /**
@@ -64,13 +109,6 @@ export function questionTo(
   };
 }
 
-const WORDS: Readonly<Record<AgentDoing, string>> = {
-  asks: "Waiting for you",
-  asked: "working, and asked you something",
-  working: "working",
-  resting: "resting",
-};
-
 /** How an agent is, beside its name. */
 export interface HowItIs {
   readonly words: string;
@@ -80,20 +118,28 @@ export interface HowItIs {
 
 const plain = (words: string): HowItIs => ({ words, yours: false });
 
+/** It asked them something in its session, or has stopped since it asked. */
+export const WAITS_FOR_YOU: HowItIs = { words: "Waiting for you", yours: true };
+
 /** How `a` is, in the row of who's here. `up`: its codespace runs, without which nobody there is awake. */
 export function howItIs(a: AgentThere, up: boolean): HowItIs {
+  const { stands } = a;
   if (a.held) return plain("waiting");
-  // What it asked can be answered whether or not anything is running.
-  if (a.doing === "asks") return { words: WORDS.asks, yours: true };
-  if (a.trouble !== null) return plain(a.trouble);
-  if (!up) return plain("asleep");
-  if (a.needs === "sign-in")
+  // What it needs of its person can be given whether or not anything is running.
+  if (stands !== null && (stands.yours || stands.trouble))
+    return { words: stands.words, yours: stands.yours };
+  const awake = up && a.state === "awake";
+  if (up && a.needs === "sign-in")
     return { words: "waiting for you to sign in to Claude", yours: true };
-  if (a.needs === "runner") return plain("waiting for githost-runner");
-  if (a.needs === "room") return plain("waiting for room");
-  return plain(
-    a.state === "awake" && a.doing !== null ? WORDS[a.doing] : a.state,
-  );
+  if (up && a.needs === "runner") return plain("waiting for githost-runner");
+  if (up && a.needs === "room") return plain("waiting for room");
+  if (stands === null || !(awake || stands.lasts))
+    return plain(up ? a.state : "asleep");
+  if (stands.asked) return plain("working, and asked you something");
+  return saysTurn(stands.is) || KINDS[stands.is] !== "session"
+    ? { words: stands.words, yours: false }
+    : // Awake there, though its row last heard of a session coming or going.
+      plain("awake");
 }
 
 /**
@@ -102,13 +148,14 @@ export function howItIs(a: AgentThere, up: boolean): HowItIs {
  */
 export function howHere(
   inTurn: boolean | undefined,
-  doing: AgentDoing | null | undefined,
+  stands: AgentStands | null | undefined,
 ): HowItIs {
-  const now = inTurn ?? (doing === "asked" || doing === "working");
-  const asked = doing === "asks" || doing === "asked";
-  if (now) return plain(WORDS.working);
-  if (asked) return { words: WORDS.asks, yours: true };
+  if (inTurn === true) return plain("working");
+  if (stands?.asked === true && inTurn === false) return WAITS_FOR_YOU;
+  if (stands != null && KINDS[stands.is] !== "session")
+    return { words: stands.words, yours: stands.yours };
+  if (inTurn === undefined && stands?.is === "working") return plain("working");
   return plain(
-    inTurn === false || doing === "resting" ? WORDS.resting : "awake",
+    inTurn === false || stands?.is === "resting" ? "resting" : "awake",
   );
 }
