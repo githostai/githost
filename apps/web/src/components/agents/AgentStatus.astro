@@ -269,7 +269,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
   .sr-asked p { max-inline-size: var(--measure); color: var(--fg-muted); overflow-wrap: anywhere; }
   .sr-asked q { color: var(--fg-default); }
   .sr-asked .sr-act { margin-left: 0; }
-  .sr-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-inline); color: var(--fg-muted); }
+  .sr-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); color: var(--fg-muted); }
   .sr-on { color: var(--fg-success); white-space: nowrap; }
   /* Its answer is what it waits for: in attention's ink, as "Waiting for you" is on its own page. */
   .sr-on::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: var(--radius-full); background: currentColor; vertical-align: 1px; } /* spacing: sets it on the line beside it by eye */
