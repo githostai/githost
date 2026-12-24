@@ -2493,22 +2493,12 @@ async function tenantListingRows(
   return { agents: listedFrom(rows.agents) };
 }
 
-/** One agent as a home on the release before (59) may answer it: with nothing of whether it's moving (githost#910). */
-type OlderNow = Older<
-  Feed.AgentsNowAnswer["agents"][number],
-  "said" | "lastActiveAt" | "goal"
->;
-
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
 async function tenantFeedAgentsNow(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
-): Promise<
-  Omit<Feed.AgentsNowAnswer, "agents"> & {
-    readonly agents: readonly OlderNow[];
-  }
-> {
+): Promise<Feed.AgentsNowAnswer> {
   return (
     await callTenant(
       access,
@@ -2516,11 +2506,7 @@ async function tenantFeedAgentsNow(
       "GET",
       "/feed/agents/now?ids=" + ids.join(","),
     )
-  ).json<
-    Omit<Feed.AgentsNowAnswer, "agents"> & {
-      readonly agents: readonly OlderNow[];
-    }
-  >();
+  ).json<Feed.AgentsNowAnswer>();
 }
 
 // reviews
