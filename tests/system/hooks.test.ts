@@ -1092,13 +1092,17 @@ export function register(on) {
 `,
     });
     ok(strict.ok, strict.said);
-    const words = (text: string) => new Uint8Array(Buffer.from(text));
+    const bytesOf = (text: string) => new Uint8Array(Buffer.from(text));
     const home = "cd /Users/zoe\n"; // paths-ok
-    const lines = await upload("ada/offered", "up.sh", words(home));
+    const lines = await upload("ada/offered", "up.sh", bytesOf(home));
     ok(lines.includes("up.sh:1 names a folder"), lines);
-    const plan = await upload("ada/offered", "a.txt", words("a secret plan\n"));
+    const plan = await upload(
+      "ada/offered",
+      "a.txt",
+      bytesOf("a secret plan\n"),
+    );
     ok(plan.includes("a secret plan"), plan);
-    strictEqual(await upload("ada/offered", "b.txt", words("a plan\n")), "");
+    strictEqual(await upload("ada/offered", "b.txt", bytesOf("a plan\n")), "");
     const over = await fetch(`${base}${V3}/contents/api.sh`, {
       method: "PUT",
       headers: {
