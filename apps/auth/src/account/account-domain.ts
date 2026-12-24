@@ -914,6 +914,8 @@ class AccountDomain extends DurableObject<Env> {
         return await GoalDomain.getGoal(access);
       case "PUT /goal":
         return await GoalDomain.putGoal(access, request);
+      case "GET /goal/opens":
+        return await GoalDomain.getOpens(access, url);
       case "GET /goal/history":
         return await GoalDomain.getHistory(access, url);
       case "POST /goal/claim":

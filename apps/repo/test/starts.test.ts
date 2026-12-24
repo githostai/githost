@@ -118,7 +118,7 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
   });
 
   it("reads .githost/config at the default branch's tip when asked, in one engine call, and none before a commit", async () => {
-    const asked = (config: CodeConfig | null, pushed: boolean) =>
+    const asked = (config: CodeConfig | null, pushed: boolean, q = "") =>
       withCollab(async (plain) => {
         const calls: string[] = [];
         if (pushed) push(plain, ZERO, A, T0);
@@ -132,20 +132,34 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
           iss: "auth",
         };
         const r = await routeStarts(access, {
-          request: new Request("https://repo/starts/transcripts"),
-          url: new URL("https://repo/starts/transcripts"),
+          request: new Request("https://repo/starts/transcripts" + q),
+          url: new URL("https://repo/starts/transcripts" + q),
         } as Parameters<typeof routeStarts>[1]);
         return { body: await r.json(), calls };
       });
     expect(await asked(null, false)).toEqual({
-      body: { days: null, error: null },
+      body: { opens: true, days: null, error: null },
       calls: [],
     });
     expect(
       await asked({ keys: { transcripts_days: "7" }, warnings: [] }, true),
-    ).toEqual({ body: { days: 7, error: null }, calls: ["config " + A] });
+    ).toEqual({
+      body: { opens: true, days: 7, error: null },
+      calls: ["config " + A],
+    });
+    // For an agent with no role in this private repository, none of it is read or said (githost#1002).
+    expect(
+      await asked(
+        { keys: { transcripts_days: "7" }, warnings: [] },
+        true,
+        "?owner=1&chain=1",
+      ),
+    ).toEqual({
+      body: { opens: false, days: null, error: null },
+      calls: [],
+    });
     expect(await asked({ error: "line 2: x" }, true)).toEqual({
-      body: { days: null, error: "line 2: x" },
+      body: { opens: true, days: null, error: "line 2: x" },
       calls: ["config " + A],
     });
   });
@@ -992,7 +1006,7 @@ describe("rows a start's reads cost (#220)", () => {
     };
   };
   const PATHS = [
-    "/starts/transcripts",
+    "/starts/transcripts?owner=" + String(OWNER) + "&chain=",
     "/starts/guide?role=worker&owner=" + String(OWNER),
     "/starts/guide/check?role=worker",
     "/starts/unasked?owner=" + String(OWNER) + "&chain=",

@@ -69,21 +69,35 @@ function startingAgentOf(
 }
 
 /**
- * GET /starts/transcripts: how the sessions working toward this repository's goals keep their
- * transcripts, as `.githost/config` says at the default branch's tip (the engine's config, 1). No
- * file's text is answered, so there's no reader to check: the engine reads as the repository.
+ * GET /starts/transcripts?owner=&chain=: whether the agent a goal here is for can read the repository, and how the
+ * sessions working toward its goals keep their transcripts, as `.githost/config` says at the default branch's tip
+ * (the engine's config, 1).
  */
 async function transcripts(
   access: Repo.ContextAccess,
+  url: URL,
 ): Promise<Starts.Transcripts> {
+  // auth's last release names no agent, for the minutes it runs beside this one. It goes in 62.
+  if (url.searchParams.has("owner")) {
+    const { actor, chain } = startingAgentOf(access, url);
+    try {
+      await canNow(access, actor, "contents:read", {}, chain);
+    } catch (error) {
+      // Any other refusal, such as a suspension's, is the start's own to say.
+      if (error instanceof HttpError && error.status === 404)
+        return { opens: false, days: null, error: null };
+      if (!(error instanceof HttpError) || error.status >= 500) throw error;
+    }
+  }
   const { context } = access;
   const tip = RefsSql.select(
     context.sql,
     "refs/heads/" + context.entity.defaultBranch,
   )?.oid;
-  if (tip === undefined) return { days: null, error: null };
+  if (tip === undefined) return { opens: true, days: null, error: null };
   const config = await StartsConfig.configAt(context, null, tip);
   return {
+    opens: true,
     days: StartsConfig.transcriptDaysOf(config),
     error: "error" in config ? config.error : null,
   };
@@ -114,7 +128,7 @@ async function routeStarts(
       ),
     );
   if (route.path === "/starts/transcripts")
-    return json(await transcripts(access));
+    return json(await transcripts(access, url));
   if (route.path === "/starts/roles")
     return json(
       await StartsGuide.roles(access, await can(access, "contents:read")),

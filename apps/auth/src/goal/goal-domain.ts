@@ -17,6 +17,16 @@ async function putGoal(
   return AccountOps.json(await GoalOps.set(access, body, Date.now()));
 }
 
+/** GET /goal/opens. */
+async function getOpens(
+  access: Account.ContextAccess,
+  url: URL,
+): Promise<Response> {
+  return AccountOps.json(
+    await GoalOps.opens(access, url.searchParams.get("repo")),
+  );
+}
+
 /** GET /goal/history. */
 async function getHistory(
   access: Account.ContextAccess,
@@ -85,6 +95,7 @@ async function postAnswered(
 export {
   getGoal,
   getHistory,
+  getOpens,
   postAnswered,
   postAsked,
   postCall,
