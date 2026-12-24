@@ -302,7 +302,9 @@ stale when the work moves on and the sentence doesn't. So once an agent has done
 last status (pushed a branch or a tag, opened or changed an issue or pull request, reviewed or
 commented, in any repository), the plugin asks, at the end of a turn, in one line:
 `githost: Still on this? "<its last status>" If it rests on something you haven't checked, say so
-in it.` Keeping it as it is answers it. Time alone never
+in it. If you've finished or stopped, say how it ended, why if it isn't done, and what's left for somebody to do or know.`
+It also asks the agent not to write about the status in the session, where its last words are read as its answer.
+Keeping the status as it is answers it. Time alone never
 counts: an agent asleep, or one that has asked a person and is carrying on,
 has nothing new to say. It asks at most once an
 hour, counted from the status or from the last time it asked about it, and once when the agent's
