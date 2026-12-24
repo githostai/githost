@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { HttpError } from "@githost/lib/http-error";
+import * as Pulls from "@githost/repo/pulls";
 import {
   BOUNDS,
   createPull,
@@ -125,6 +126,20 @@ void describe("createPull", () => {
         }
         assert.equal(items.length, 1);
       }
+    }
+  });
+
+  void it("answers a pull request copied from GitHub that came from a fork there, alone and in a list, with no source repository (githost#605)", async () => {
+    const { deps, counts } = world(mona, { headRepoId: Pulls.NEVER_HERE });
+    const one = await getPull(deps, "mona", "kiosk", 5);
+    within(counts, BOUNDS.getPull, 5);
+    const { items } = await listPulls(deps, "mona", "kiosk", {}, {});
+    assert.equal(items.length, 1);
+    for (const p of [one, ...items]) {
+      assert.equal(p.head.repo, null);
+      assert.equal(p.head.user, null);
+      assert.equal(p.head.label, p.head.ref);
+      assert.equal(p.base.repo.full_name, "mona/kiosk");
     }
   });
 

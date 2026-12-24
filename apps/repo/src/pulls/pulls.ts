@@ -114,6 +114,9 @@ interface PullBranch {
   readonly repoId: number;
 }
 
+/** The `repoId` of a head whose repository was never here: a pull's copied from GitHub, from a fork there. It names nothing. */
+const NEVER_HERE = 0;
+
 /** The head side. A fork's head can be deleted under an open pull. */
 interface PullHead extends PullBranch {
   /** When the fork holding the head was deleted, or null. */
@@ -796,6 +799,7 @@ export {
   SUBMITTED_STATES,
   headMissing,
   HEAD_GONE,
+  NEVER_HERE,
   MAX_STATUS,
   STATUS_VERDICTS,
   MAX_NUMBERS,

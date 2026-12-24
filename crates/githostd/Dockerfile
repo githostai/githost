@@ -59,9 +59,12 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       > /etc/apt/sources.list.d/github-cli.list \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/* && gh --version
-# No git-lfs, on purpose: an ended agent's disk goes, and that a save here sends every version git-lfs put aside has to
-# be seen on such a machine before every agent relies on it (githost/githost#975). Without it an agent's git refuses to
-# add such a file (lfs.rs), and a save takes it from where it is. So does every other git here (`lfs-system`, below).
+# git-lfs, for a repository that keeps large files with it: with a git that doesn't know it, they'd be committed whole
+# (githost/githost#956). At its own release and not Debian's, since the devcontainer bases differ, and some have one too
+# old to list files as lfs.rs asks. `git lfs install` tells every git on the machine of it.
+ARG GIT_LFS=3.8.1
+COPY crates/githostd/git-lfs.sh /tmp/git-lfs.sh
+RUN sh /tmp/git-lfs.sh ${GIT_LFS} && rm /tmp/git-lfs.sh
 # ...gh signed in to githost as the session's agent, with git's own credential for it, asked at each call
 # (gh.sh): ahead of /usr/bin/gh on PATH.
 COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh
@@ -118,7 +121,6 @@ RUN printf '%s\n' 'export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/ca
 # manager first.
 RUN npm install -g pnpm@12.29.0 && npm cache clean --force && pnpm --version
 COPY --from=build /src/target/release/githost-runner /usr/local/bin/githost-runner
-RUN githost-runner lfs-system
 COPY plugins/githost /opt/githost/plugin
 # Trusts the certificate of githost's key door when the container has one (trust-intercept.sh).
 COPY --chmod=0755 crates/githostd/trust-intercept.sh /usr/local/bin/githost-trust-intercept
@@ -190,10 +192,10 @@ RUN apt-get update \
 # image Cloudflare can't prepare ("runtime image build failed", githost/githost#724): the folder has to be gone
 # in the layer before.
 RUN ln -s /home/agent /home/vscode
-# No git-lfs, as in the agent stage: a base may bring its own.
-RUN if dpkg -s git-lfs > /dev/null 2>&1; then apt-get purge -y git-lfs; fi \
- && rm -f /usr/local/bin/git-lfs /usr/bin/git-lfs \
- && ! command -v git-lfs
+# As the agent stage's.
+ARG GIT_LFS=3.8.1
+COPY crates/githostd/git-lfs.sh /tmp/git-lfs.sh
+RUN sh /tmp/git-lfs.sh ${GIT_LFS} && rm /tmp/git-lfs.sh
 # As the agent stage: sshd takes keys only, and a gh ssh session's environment comes from githostd.
 COPY crates/githostd/ssh-env.sh /etc/profile.d/githost-ssh-env.sh
 RUN sed -i '1i . /etc/profile.d/githost-ssh-env.sh' /etc/bash.bashrc
@@ -204,7 +206,6 @@ COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh
 COPY --from=claude /usr/local/lib/node_modules/@anthropic-ai/claude-code /opt/githost/claude-code
 RUN ln -sf /opt/githost/claude-code/bin/claude.exe /usr/local/bin/claude && claude --version
 COPY --from=build /src/target/release/githost-runner /usr/local/bin/githost-runner
-RUN githost-runner lfs-system
 COPY plugins/githost /opt/githost/plugin
 COPY --chmod=0755 crates/githostd/trust-intercept.sh /usr/local/bin/githost-trust-intercept
 # githost-runner's glibc is the base's: a symbol it lacks fails the build here, not the codespace's start.

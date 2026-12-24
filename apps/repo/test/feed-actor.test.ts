@@ -362,6 +362,62 @@ it("reads at most 500 of the actor's repositories, says so, and keeps to its dec
   });
 });
 
+it("fills a page from the repositories the reader reads, however much happens in the others (githost#869)", async () => {
+  await put(
+    repos(span(HIDDEN, 60), "private"),
+    ...events(span(1, 40).map((seq) => [seq, OPEN[seq % 2 === 0 ? 0 : 1]])),
+  );
+  const seal = await outsider();
+  const hidden = {
+    "1,500 events in one repository": span(100, 1_500).map(
+      (seq) => [seq, HIDDEN] as const,
+    ),
+    "an event in each of 60 repositories": span(0, 60).map(
+      (i) => [100 + i, HIDDEN + i] as const,
+    ),
+  };
+  for (const [name, rows] of Object.entries(hidden)) {
+    await put("DELETE FROM feed_events WHERE seq >= 100", ...events(rows));
+    const page = async (cursor: string | null): Promise<Answer> =>
+      (await ok(
+        seal,
+        "GET",
+        "/feed/pull?kind=events&limit=25" +
+          (cursor === null ? "" : `&cursor=${cursor}`),
+      )) as Answer;
+    const first = await page(null);
+    expect(
+      first.events.map((e) => e.seq),
+      name,
+    ).toEqual(span(16, 25).toReversed());
+    const rest = await page(first.cursor);
+    expect(
+      rest.events.map((e) => e.seq),
+      name,
+    ).toEqual(span(1, 15).toReversed());
+    expect(rest.cursor, name).toBeNull();
+  }
+  // At its costliest, it scans, then ranks 500 repositories, then walks the reader's.
+  await put(
+    "DELETE FROM feed_events",
+    repos(span(7410, 440), "public"),
+    ...events(span(1, 2_000).map((seq) => [seq, 7410 + (seq % 440)] as const)),
+    ...events(span(2_001, 1_000).map((seq) => [seq, HIDDEN] as const)),
+    "UPDATE feed_events SET kind = 'issues.labeled' WHERE seq <= 2000",
+  );
+  const { read: most } = await rowsOf(stub(), () =>
+    ok(
+      seal,
+      "GET",
+      "/feed/pull?kind=events&kinds=issues.opened,issues.closed&limit=100",
+    ),
+  );
+  console.info(JSON.stringify({ most }));
+  expect(most).toBeLessThanOrEqual(
+    declared(TENANT_ROUTES, "GET", "/feed/events").read,
+  );
+});
+
 it("fills a page with the kinds it's asked for, however many others lie between (githost#869)", async () => {
   // Every twentieth is one of them.
   await put(
