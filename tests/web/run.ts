@@ -2179,6 +2179,11 @@ jobs:
         at.html.includes('name="tip"') && at.html.includes("Discard…"),
         "its comparison offers Publish and Discard",
       );
+      expect(
+        at.html.includes("Changes from acceptance-agents/builder") &&
+          at.html.includes("1 page: Draft."),
+        "its comparison says whose the changes are and which pages",
+      );
       const asks = await b.get(`${changes}&confirm=discard-wiki`);
       const v = [
         ...(await audit(home, told.html)),

@@ -43,16 +43,16 @@ export const unpublishedOf = (
     ),
   );
 
+/** What `branch`, one githost saved (`ended/<whose>/<time>`), says of itself. */
+export const savedWork = (branch: string): SavedWork => ({
+  branch,
+  whose: branch.split("/").slice(1, -1).join("/"),
+  at: savedOn(`refs/heads/${branch}`),
+});
+
 const latestFirst = (
   refs: readonly { readonly name: string }[],
 ): readonly SavedWork[] =>
   refs
-    .map((r) => {
-      const branch = r.name.slice("refs/heads/".length);
-      return {
-        branch,
-        whose: branch.split("/").slice(1, -1).join("/"),
-        at: savedOn(r.name),
-      };
-    })
+    .map((r) => savedWork(r.name.slice("refs/heads/".length)))
     .toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0));
