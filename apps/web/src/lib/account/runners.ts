@@ -473,9 +473,12 @@ async function changeAllowed(
     );
   });
   const who = shown !== "" ? shown : "That account";
+  // An agent there itself goes on when it's taken off.
+  const itself = list.on.some((o) => o.agentId === allowedId);
   if (stop) {
     const agents = TakingOff.idsOf(list.on, allowedId);
-    if (agents.length === 0) return { done: TakingOff.stoppedWords(who, 0) };
+    if (agents.length === 0)
+      return { done: TakingOff.stoppedWords(who, itself, 0) };
     try {
       const { stopped } = await s.withSeal(async (on) => {
         s.budget.spend("runner queue stop agents");
@@ -485,11 +488,11 @@ async function changeAllowed(
           { agents },
         );
       });
-      return { done: TakingOff.stoppedWords(who, stopped) };
+      return { done: TakingOff.stoppedWords(who, itself, stopped) };
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;
       return {
-        failed: `${who} can't start agents on this computer anymore, but the agents they started weren't stopped, and still run. Stop each from its own page: they're under Sessions, below.`,
+        failed: `${TakingOff.offWords(who, itself)} But the agents ${itself ? "it" : "they"} started weren't stopped, and still run. Stop each from its own page: they're under Sessions, below.`,
       };
     }
   }
@@ -497,7 +500,7 @@ async function changeAllowed(
     done:
       change === "added"
         ? `${who} can start agents on this computer.`
-        : `${who} can't start agents on this computer anymore.`,
+        : TakingOff.offWords(who, itself),
   };
 }
 

@@ -236,8 +236,17 @@ pub const FETCH_LIMIT: Duration = Duration::from_secs(600);
 /// every few seconds.
 const AGAIN_IN: Duration = Duration::from_secs(5);
 
-/// git, like [`git`], stopped once it has run for `limit`.
-fn git_within(git_dir: &Path, args: &[&str], env: &[(String, String)], limit: Duration) -> Res<()> {
+/// The most a fetch may say on its standard output, which nobody reads.
+const SAID: u64 = 1 << 20;
+
+/// git, like [`git`], stopped once it has run for `limit`. Its output, where that's at most `most` bytes.
+pub(crate) fn git_within(
+    git_dir: &Path,
+    args: &[&str],
+    env: &[(String, String)],
+    limit: Duration,
+    most: u64,
+) -> Res<Vec<u8>> {
     let mut child = Command::new("git")
         .args(UNTRUSTED)
         .arg("--git-dir")
@@ -247,7 +256,7 @@ fn git_within(git_dir: &Path, args: &[&str], env: &[(String, String)], limit: Du
         .envs(env.iter().map(|(k, v)| (k, v)))
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("git: {e}"))?;
@@ -256,6 +265,15 @@ fn git_within(git_dir: &Path, args: &[&str], env: &[(String, String)], limit: Du
         let mut b = String::new();
         if let Some(e) = stderr.as_mut() {
             let _ = e.read_to_string(&mut b);
+        }
+        b
+    });
+    // Past `most` the pipe is dropped, which ends git.
+    let stdout = child.stdout.take();
+    let output = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(o) = stdout {
+            let _ = o.take(most + 1).read_to_end(&mut b);
         }
         b
     });
@@ -278,6 +296,13 @@ fn git_within(git_dir: &Path, args: &[&str], env: &[(String, String)], limit: Du
         std::thread::sleep(Duration::from_millis(100));
     };
     let said = said.join().unwrap_or_default();
+    let output = output.join().unwrap_or_default();
+    if output.len() as u64 > most {
+        return Err(format!(
+            "git {}: more than {most} bytes",
+            args.first().copied().unwrap_or("")
+        ));
+    }
     if !status.success() {
         return Err(format!(
             "git {}: {}",
@@ -285,7 +310,24 @@ fn git_within(git_dir: &Path, args: &[&str], env: &[(String, String)], limit: Du
             said.trim()
         ));
     }
-    Ok(())
+    Ok(output)
+}
+
+/// Whether `dir` is a clone of `url`, by the address it fetches from.
+pub(crate) fn is_of(dir: &Path, url: &str) -> bool {
+    let plain = |u: &str| {
+        u.trim()
+            .trim_end_matches('/')
+            .trim_end_matches(".git")
+            .to_lowercase()
+    };
+    git(
+        &dir.join(".git"),
+        &["config", "--get", "remote.origin.url"],
+        &[],
+        None,
+    )
+    .is_ok_and(|at| plain(&String::from_utf8_lossy(&at)) == plain(url))
 }
 
 fn text(b: Vec<u8>) -> String {
@@ -675,9 +717,10 @@ fn wake_into(git_dir: &Path, env: &[(String, String)], limit: Duration) -> Res<V
                 ],
                 env,
                 limit.saturating_sub(began.elapsed()),
+                SAID,
             );
             match r {
-                Ok(()) => break,
+                Ok(_) => break,
                 Err(e) if e.contains("try again") && began.elapsed() + pause < limit => {
                     std::thread::sleep(pause);
                     pause *= 2;
@@ -712,7 +755,7 @@ fn wake_into(git_dir: &Path, env: &[(String, String)], limit: Duration) -> Res<V
                 &url,
             ];
             args.extend(ids);
-            git_within(&waking, &args, env, left())
+            git_within(&waking, &args, env, left(), SAID).map(|_| ())
         };
         let mut skipped = Vec::new();
         if !gone.is_empty() && by_id(&gone).is_err() {

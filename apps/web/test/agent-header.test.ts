@@ -417,8 +417,25 @@ void test("its box says when it reads what's written: working, resting, and noth
     "scout reads it once it's funded.",
   );
   assert.equal(
-    at("exhausted", { next: "wait", why: "Out of Claude usage" }),
+    waitsFor({
+      ...head,
+      viewer: "ada",
+      person: "grace",
+      stateKnown: true,
+      state: { ...head.state, state: "exhausted", next: "wait" },
+    }),
     "scout reads it once its Claude usage is back.",
+  );
+  // Its own person's words have it try at once (githost#1049).
+  assert.equal(
+    waitsFor({
+      ...head,
+      viewer: "ada",
+      person: "ada",
+      stateKnown: true,
+      state: { ...head.state, state: "exhausted", next: "wait" },
+    }),
+    "Once you send this, scout tries Claude again. If its usage isn't back yet, it reads this when it is.",
   );
   // Closed or cut off on its person's machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);

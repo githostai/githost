@@ -313,6 +313,10 @@ interface ListingGoalCall {
   readonly at: number;
   readonly reason: string;
   readonly evidence: readonly ListingEvidence[];
+  /** Nobody pressed Done or Not yet: this is what they merged, or asked for changes on (githost#1038). */
+  readonly pull?:
+    | { readonly repo: string; readonly number: number }
+    | undefined;
 }
 
 /** The goal it was last set (account/goal). */

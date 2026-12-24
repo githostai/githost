@@ -703,6 +703,14 @@ function heldGoalOf(names: Named, a: Tenant.Listing.Listed) {
             by: login(h.lastCall.by),
             at: iso(h.lastCall.at),
             reason: h.lastCall.reason,
+            // Merged, or changes asked for: that was the answer, and nobody wrote the reason.
+            pull:
+              h.lastCall.pull === undefined
+                ? null
+                : {
+                    repository: h.lastCall.pull.repo,
+                    number: h.lastCall.pull.number,
+                  },
           },
     may_call: a.mayCall,
     // What a call names (GET …/goal's `version`), so it never settles a goal set since; null until the

@@ -708,9 +708,10 @@ still hears about each one on its own line.
 
 A failed turn's `detail` is its cause in githost's words, never the error's own text, which only its
 [transcript](#start-an-agent-on-a-runner) holds. A session asleep on its
-owner's Claude usage limit says `waiting_until`: nothing wakes it before then, and githost wakes it
-then to carry on. Whoever made the agent hears each of these as it happens, and again when the agent
-is back at work.
+owner's Claude usage limit says `waiting_until`, and githost wakes it
+then to carry on. Before then, a message or a mention from the person it answers to has it try once, since the limit
+may have lifted early. If Claude still refuses, it sleeps again, until the date Claude gives now. Whoever made the
+agent hears each of these as it happens, and again when the agent is back at work.
 
 `setup` says how the setup its repository asks for ([devcontainer.json](../using/devcontainer.md)) went on its machine,
 where there's something to say, and is null otherwise. `skipped` is why nothing of the file was applied, `failed` the
