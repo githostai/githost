@@ -20,6 +20,7 @@ const agent = (agentId: number, until: number | null): KeyHolder => ({
   until,
   stopped: false,
   givenAt: 1,
+  atWork: false,
   runsOn: undefined,
   used: [],
   there: null,
@@ -120,6 +121,7 @@ void test("beforeTakingAll: who used it this week, passed on or not, and same-na
         passedOn: false,
         stopped: false,
         givenAt: 1,
+        atWork: false,
         used: used(1),
       },
     ],
@@ -146,6 +148,7 @@ void test("latelyText: names those who used it in the last week, latest first, a
     daysAgo.map((d, i) => ({
       login: `ada/a${String(i + 1)}`,
       at: d === null ? null : now - d * day,
+      atWork: false,
     }));
   assert.equal(latelyText([], now), undefined);
   assert.equal(
@@ -163,6 +166,19 @@ void test("latelyText: names those who used it in the last week, latest first, a
   assert.equal(
     latelyText(used(null), now, true),
     "No agent used it in the last 7 days, not counting those that have it through a repository.",
+  );
+  const [one, two] = used(null, null);
+  assert.ok(one !== undefined && two !== undefined);
+  assert.equal(
+    latelyText([{ ...one, atWork: true }, two], now),
+    "ada/a1 is at work now. No agent used it in the last 7 days.",
+  );
+  assert.equal(
+    latelyText(
+      [one, two].map((a) => ({ ...a, atWork: true })),
+      now,
+    ),
+    "ada/a1 and ada/a2 are at work now. No agent used it in the last 7 days.",
   );
   assert.equal(recordHasAll(now - 89 * day, now), true);
   assert.equal(recordHasAll(now - 91 * day, now), false);

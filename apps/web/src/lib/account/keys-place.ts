@@ -7,6 +7,10 @@ export interface KeysPlace {
   readonly login: string;
 }
 
+/** The entries of their log about who may use a key: who had one that's removed since (githost#902). */
+export const keyUsesLogPath = (p: KeysPlace): string =>
+  `${p.kind === "user" ? settingsPath("security-log") : `${orgSettingsPath(p.login)}/audit-log`}?what=key-use`;
+
 /** The list's page. */
 export const keysPath = (p: KeysPlace): string =>
   p.kind === "user" ? settingsPath("keys") : `${orgSettingsPath(p.login)}/keys`;

@@ -222,7 +222,7 @@ const has = new Set(users.map((u) => u.login));
 const choices = may.logins.filter((l) => !has.has(l));
 const from = (u: KeyUser) => `Given by ${u.fromViewer ? "you" : (u.from ?? "someone who's gone")}`;
 const now = Date.now();
-const lately = latelyText(users.filter((u) => u.until === null || u.until > now).map((u) => ({ login: u.login, at: u.lastUsedAt })), now);
+const lately = latelyText(users.filter((u) => u.until === null || u.until > now).map((u) => ({ login: u.login, at: u.lastUsedAt, atWork: u.atWork })), now);
 // Who used it: loaded on press (`?uses=1`), never with a form open, so the page stays at its ceiling (+2:
 // the record and its agents' names). A key nothing has used has no record to load.
 const showUses = q.get("uses") === "1" && open === undefined && key.lastUsedAt !== null;
@@ -335,7 +335,7 @@ const also = removing ? await alsoSaved(services, home, key.name, { scope: `r${S
                     <IdentityMark name={u.login ?? "?"} kind={u.login === undefined ? "unknown" : "Bot"} size={32} />
                     <div class="set-row-main">
                       <p class="set-row-h">{u.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(u.login, "Bot")}>{u.login}</a>}</p>
-                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={dateValue(u.until)}>{longDate(u.until)}</time></>}{u.mayPassOn && " · May pass it on"} · {u.lastUsedAt === null ? <KeyUnused givenAt={u.givenAt} /> : <>Used <Time at={u.lastUsedAt} /></>}</p>
+                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={dateValue(u.until)}>{longDate(u.until)}</time></>}{u.mayPassOn && " · May pass it on"} · {u.atWork && "At work now · "}{u.lastUsedAt === null ? <KeyUnused givenAt={u.givenAt} /> : <>Used <Time at={u.lastUsedAt} /></>}</p>
                       {notSetText(u.there, u.lastUsedAt) !== undefined && <p class="set-row-d key-fact">{notSetText(u.there, u.lastUsedAt)}</p>}
                     </div>
                   </div>
