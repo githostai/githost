@@ -513,6 +513,13 @@ it as if it had been picked at its computer. Once it has, githost keeps the ques
 whoever answered to the agent. That message stays when the agent's conversation is deleted, or is too old for its
 repository to keep. A `no` closes the question unanswered.
 
+It can still be answered after the agent's session fell asleep on it: its `state` is `late`, and it stays in `open`, after
+the others. Your
+reply then goes to the agent as a message, which wakes it, and so do the words of a `no`. A `no` without words tells it
+nothing. `message` is that message's id. If the computer it was asked on comes back with the question still on its screen,
+the agent goes on there with your reply. githost keeps an agent's newest eight like this, until each is answered, the
+agent goes on in another session, its session is ended, or its conversation is deleted.
+
 **A question the agent didn't wait for** (`held` is `false`) comes from githost's own machine, where a repository's settings
 say to ask first. Claude Code refused the step, and the agent went on. The question stands until somebody answers it, and
 `rule` is the setting that had it asked. A `yes` waits for the agent to run exactly the same step again in the same
@@ -524,7 +531,7 @@ when.
 `there` is whether the agent's computer is there to take an answer; `null` when githost can't tell. An answer nobody
 takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can be answered again. `ended` says how it
 came out, `allowed` only once the step has started, and `through` how the answer was given: a browser, a token or a
-connected app. Once a question has ended, its `input` is gone.
+connected app. Once a question has ended, its `input` is gone, except while it's `late`.
 
 A chat you connected can read them with [`questions`](mcp.md#the-connectors-tools), and links to the page to answer on.
 

@@ -225,6 +225,8 @@ interface QuestionView extends Omit<
   QuestionVal,
   "live" | "step" | "words" | "digest" | "whose" | "lateAt"
 > {
+  /** Answered after its session fell asleep: the id of the message to the agent that the answer became. */
+  readonly message: string | null;
   /** Null once it's over, but to whoever answered it; so is which token or app they answered through. */
   readonly digest: string | null;
   /** False: the agent went on without an answer, and `rule` is what had it asked (githost/githost#918). */
@@ -241,7 +243,7 @@ interface QuestionView extends Omit<
 
 /** GET /questions. */
 interface QuestionList {
-  /** Still open, the oldest first, whole. */
+  /** Still open, the oldest first, whole; then the late ones, the same way. */
   readonly open: readonly QuestionView[];
   /** The newest that ended, the latest first, with none of their words. */
   readonly ended: readonly QuestionView[];

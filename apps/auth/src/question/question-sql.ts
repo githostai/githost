@@ -167,6 +167,7 @@ function setLateAnswer(
   sql: SqlStorage,
   id: string,
   a: {
+    readonly ended: "told" | "refused";
     readonly answer: "reply" | "no";
     readonly words: string | null;
     readonly by: number;
@@ -178,7 +179,7 @@ function setLateAnswer(
     "UPDATE Question SET ended = ?, input = NULL, reason = NULL, folder = NULL, helper = NULL, answer = ?, words = ?, " +
       "answeredBy = ?, through = ?, answeredAt = ?, missedAt = NULL, lateAt = ?, endedAt = ? " +
       "WHERE id = ? AND endedAt IS NOT NULL AND input IS NOT NULL",
-    a.answer === "reply" ? "told" : "refused",
+    a.ended,
     a.answer,
     a.words,
     a.by,

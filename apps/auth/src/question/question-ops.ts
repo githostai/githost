@@ -604,6 +604,7 @@ const viewOf = (
     ...shown,
     digest: theirs ? q.digest : null,
     held: !late,
+    message: q.ended === "told" ? LateOps.messageOf(q.id) : null,
     rule: null,
     goodUntil: null,
     saidNo: null,
@@ -689,9 +690,13 @@ async function list(
     PermissionOps.viewOf(context, q, principal.id);
   return {
     open: [
-      ...[...open, ...late].map((q) => viewOf(q, now, principal.id)),
-      ...PermissionSql.selectOpen(sql).map(unheld),
-    ].toSorted((a, b) => a.askedAt - b.askedAt),
+      ...[
+        ...open.map((q) => viewOf(q, now, principal.id)),
+        ...PermissionSql.selectOpen(sql).map(unheld),
+      ].toSorted((a, b) => a.askedAt - b.askedAt),
+      // After what it's held up by now.
+      ...late.map((q) => viewOf(q, now, principal.id)),
+    ],
     ended: [
       ...(theirs ? QuestionSql.selectEnded(sql, ENDED_SHOWN) : [])
         .filter((q) => !LateOps.isLate(q))

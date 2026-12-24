@@ -1961,12 +1961,14 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/questions",
     accepts: [principal, service(FRONTS, "questions")],
-    // Its chain's organization, whose computer it's on, and the Inbox, whether the plugin that asked is there.
-    subrequests: 3,
-    // The most open and ended of both kinds, and for each open one that nothing holds, whether somebody said no before.
-    rows: { read: 180, written: 0 },
+    // Its chain's organization, whose computer it's on, whose the late ones were asked on, and the Inbox, whether the
+    // plugin that asked is there.
+    subrequests: 4,
+    // The most open, late and ended of both kinds, and for each open one that nothing holds, whether somebody said no
+    // before.
+    rows: { read: 200, written: 0 },
     summary:
-      "What the agent's Claude Code asks a person and nobody has answered (githost#841), whole, with the newest that ended, who answered each and how, and whether the plugin that asked is there to take an answer: for a person who may type where the agent runs, in full, and nobody else. Anyone else in its chain is 403, and the rest 404.",
+      "What the agent's Claude Code asks a person and nobody has answered (githost#841), whole, with the newest that ended, who answered each and how, and whether the plugin that asked is there to take an answer: for a person who may type where the agent runs, in full, and nobody else. A question of its own whose session fell asleep on it (`late`, githost#1004) stays, for whose computer it was asked on. Anyone else in its chain is 403, and the rest 404.",
   },
   {
     aspect: "question",
@@ -1978,7 +1980,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The question written, its session's mark, and its home told once.
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already.",
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew, or a question of its own stands again under its id, with the answer it was given meanwhile. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already.",
   },
   {
     aspect: "question",
@@ -1999,7 +2001,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 130, written: 60 },
     summary:
-      "{digest, answer: yes|no|reply, words?, replies?}: who may: as GET /questions. `words` go with a no; `replies` with a reply to a question of the agent's own, one for each question it asks: `{picked, words}`, the choices by place, the person's own words, or both. To one nothing holds, yes or no, and `back` to take back a yes nobody has used; the agent hears each as a message from whoever pressed it (question/said). 409 once it's over or answered, where the digest isn't the one asked, and for an answer it doesn't take (`can`), as a yes to one that holds a part back. 422 for a reply that doesn't fit what's asked. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
+      "{digest, answer: yes|no|reply, words?, replies?}: who may: as GET /questions. `words` go with a no; `replies` with a reply to a question of the agent's own, one for each question it asks: `{picked, words}`, the choices by place, the person's own words, or both. To one nothing holds, yes or no, and `back` to take back a yes nobody has used; the agent hears each as a message from whoever pressed it (question/said). 409 once it's over or answered, where the digest isn't the one asked, and for an answer it doesn't take (`can`), as a yes to one that holds a part back. 422 for a reply that doesn't fit what's asked. To a question whose session fell asleep on it (githost#1004), the reply, or a no with words, goes to the agent as a message, in place of what follows. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
   },
   {
     aspect: "question",

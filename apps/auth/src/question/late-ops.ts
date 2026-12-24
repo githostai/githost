@@ -96,14 +96,51 @@ function replacedBy(
       QuestionSql.remove(context.sql, q.id);
 }
 
-/** What the agent reads: what it asked, quoted, and what its person said to it. */
-function textOf(q: Question.Val, body: Question.AnswerBody): string {
+/** The id of the message an answer became. Hex, as a message's id is, and none of permission-ops.ts's three. */
+const messageOf = (id: string): string => id + "d";
+
+/** The bytes kept for the message's first line, and the lines between its parts. */
+const ABOUT = 64;
+
+/** How long ago the agent asked, as its message says it: a time of day would be somebody else's. */
+function agoOf(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const [n, unit] =
+    minutes < 90
+      ? [minutes, "minute"]
+      : minutes < 48 * 60
+        ? [Math.round(minutes / 60), "hour"]
+        : [Math.round(minutes / (24 * 60)), "day"];
+  return String(n) + " " + unit + (n === 1 ? "" : "s") + " ago";
+}
+
+/**
+ * What the agent reads: that it's about what it asked earlier, so that one which had the same answer in its session
+ * doesn't take it for a second decision; what it asked, quoted; and what its person said to it.
+ */
+function textOf(
+  q: Question.Val,
+  body: Question.AnswerBody,
+  now: number,
+): string {
   const { asks } = askedTool(q.tool, q.input);
-  if (body.replies !== null) return QuestionReplyOps.textOf(asks, body.replies);
+  const about =
+    "About what you asked " + agoOf(now - (q.firstAskedAt ?? q.askedAt)) + ":";
+  if (body.replies !== null)
+    return (
+      about +
+      "\n\n" +
+      QuestionReplyOps.textOf(
+        asks,
+        body.replies,
+        QuestionReplyOps.MAX_TEXT - ABOUT,
+      )
+    );
   return [
+    about,
     QuestionReplyOps.cut(
       QuestionReplyOps.quoted(asks.map((a) => a.question).join("\n")),
-      QuestionReplyOps.MAX_TEXT - QuestionReplyOps.MAX_OWN - 8,
+      QuestionReplyOps.MAX_TEXT - QuestionReplyOps.MAX_OWN - ABOUT,
     ),
     body.words ?? "",
   ].join("\n\n");
@@ -142,25 +179,26 @@ async function answer(
       throw conflict("not-here", "It takes a reply, or to be closed");
     if (body.replies !== null) QuestionReplyOps.requireFits(q, body.replies);
     QuestionReplyOps.requireShort(body.words);
-    if (body.replies !== null || body.words !== null)
+    const said = body.replies !== null || body.words !== null;
+    if (said)
       QueueSql.enqueue<PermissionOps.SaidMessage>(
         sql,
         {
           type: "question/said",
           said: {
-            // Hex, as a message's id is, and none of permission-ops.ts's three.
-            id: q.id + "d",
+            id: messageOf(q.id),
             by: {
               id: principal.id,
               login: principal.login,
               ...QuestionOps.viaFor(principal),
             },
-            text: textOf(q, body),
+            text: textOf(q, body, now),
           },
         },
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
       );
     QuestionSql.setLateAnswer(sql, id, {
+      ended: said ? "told" : "refused",
       answer: body.answer,
       words: body.replies === null ? body.words : JSON.stringify(body.replies),
       by: principal.id,
@@ -172,4 +210,4 @@ async function answer(
   });
 }
 
-export { answer, goesLate, isLate, replacedBy, settle };
+export { answer, goesLate, isLate, messageOf, replacedBy, settle };

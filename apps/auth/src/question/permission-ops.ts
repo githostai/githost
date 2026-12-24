@@ -556,6 +556,7 @@ function viewOf(
     id: q.id,
     session: q.session,
     held: false,
+    message: null,
     tool: q.tool,
     input: q.input,
     digest: theirs ? q.digest : null,

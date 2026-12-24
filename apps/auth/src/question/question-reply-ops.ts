@@ -101,14 +101,18 @@ function requireShort(words: string | null): void {
     throw invalid("words: at most " + String(MAX_OWN) + " bytes");
 }
 
-/** The message: each question quoted, the choices picked by name, and then the person's own words, as they wrote them. */
+/**
+ * The message: each question quoted, the choices picked by name, and then the person's own words, as they wrote them.
+ * In at most `room` bytes.
+ */
 function textOf(
   asks: readonly AskedQuestion[],
   replies: readonly Question.Reply[],
+  room: number = MAX_TEXT,
 ): string {
   const own = replies.reduce((n, r) => n + bytesOf(r.words ?? ""), 0);
   // Two parts for each question are the agent's words, and the lines between the parts take a few bytes.
-  const share = Math.floor((MAX_TEXT - own) / (asks.length * 2)) - 8;
+  const share = Math.floor((room - own) / (asks.length * 2)) - 8;
   return asks
     .flatMap((ask, i) => {
       const { picked, words } = replies[i] ?? { picked: [], words: null };
