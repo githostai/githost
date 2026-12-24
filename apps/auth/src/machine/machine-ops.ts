@@ -1,7 +1,7 @@
 // The machine aspect's ops, at a person's own object: the machines their agents have connected from
 // through githost's plugin, and their answer for each machine's transcripts (requirements §7).
 // Nothing uploads from a machine until its answer is `githost`; the first time one of their
-// agents connects from it, it's ready for them ("Transcripts from <machine>").
+// agents connects from it, it's ready for them ("Is <machine> yours?").
 import { isAgentId } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
@@ -169,7 +169,13 @@ function askMachine(
     // Inbox keeps one question by its event, so asking again changes nothing, and a computer kept before
     // the Inbox had its question is asked the first time it's used since.
     if (ensured.kept.answer === "unasked")
-      queueAsk(context, ensured.kept, true, ensured.kept.askedAt);
+      queueAsk(
+        context,
+        ensured.kept,
+        true,
+        ensured.kept.askedAt,
+        agentAsking(access),
+      );
     if (ensured.evicted?.answer === "unasked")
       queueAsk(context, ensured.evicted, false, now);
     return ensured;
@@ -218,6 +224,7 @@ function queueAsk(
   machine: Machine.Val,
   asked: boolean,
   at: number,
+  agentId?: number,
 ): void {
   const message: MachineActor.AskMessage = {
     type: "machine/ask",
@@ -225,6 +232,7 @@ function queueAsk(
     name: machine.name,
     asked,
     at,
+    ...(agentId === undefined ? {} : { agentId }),
   };
   // The same question already waiting to be asked is asked once.
   if (asked)
