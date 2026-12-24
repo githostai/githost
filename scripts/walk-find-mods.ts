@@ -28,7 +28,7 @@ export default async function walk(w: Walk): Promise<void> {
       }
     await page.emulateMedia({ colorScheme: "light" });
   };
-  const made = await fetch(`${base}/api/v3/user/repos`, {
+  const made = await fetch(`${base}/api/v3/orgs/harbor/repos`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${seed.token}`,
@@ -132,7 +132,8 @@ export default async function walk(w: Walk): Promise<void> {
       body: JSON.stringify({ permission: "push" }),
     },
   );
-  check("an agent may push there", added.ok, added.status);
+  // 201 would only have invited it.
+  check("an agent may push there", added.status === 204, added.status);
   check("its push is refused too", pushes(agent, seed.agents[agent] ?? ""));
   const its = await rowSays();
   check(
