@@ -478,7 +478,7 @@ if (
       ...[...crates].flatMap((c) => ["-p", c]),
     );
 }
-// The code reads kept for a day under CODE_CACHE_VERSION, against what the engine answers now: a library's new release
+// The code reads kept for a day, against what the engine answers now: a library's new release
 // changes only Cargo.lock, and the version is raised in a file of apps/repo, neither of which runs the engine's tests.
 if (
   !noTests &&

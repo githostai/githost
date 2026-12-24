@@ -34,7 +34,9 @@ const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
 const LATE_MOD_TRIAL_FILE = "../components/repo/LateModTrial.astro";
+const LATE_MOD_HERE_FILE = "../components/repo/LateModHere.astro";
 const ISLANDS = new Map([
+  ["/_server-islands/LateModHere", LATE_MOD_HERE_FILE],
   ["/_server-islands/LateModTrial", LATE_MOD_TRIAL_FILE],
   ["/_server-islands/DocsHeader", ISLAND_FILE],
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
@@ -123,6 +125,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/agents.astro": 9, // the repository (2), what agents said and their merged pull requests (2), the names and the agents the words mention (1), what the words point to (1), plus the shell's 2
   "[owner]/[repo]/mods.astro": 11, // the repository (2), whether any agent can work there (1), and whether the one typed can (a post, 1), its mods with their code (1), the secrets its mods may send, for a writer (1), what the agents it starts spent (1) and one ask per owner whether the viewer may see it (2), plus the shell's 2
   "[owner]/[repo]/mods/[mod].astro": 8, // the repository (2), for one that starts an agent whether any can work there (1) and whether the one typed can (a post, 1), plus the shell's 2; a post commits the mod's file (1)
+  [LATE_MOD_HERE_FILE]: 12, // one of the repository's own mods, tried on the past (5 at most) and as if its schedule were due (1), what it would write rendered (3), plus the shell's 2
   [LATE_MOD_TRIAL_FILE]: 11, // an offered mod tried on the repository (1, or for one that runs on what happens, 5 pages of the past at most), what it would write rendered (3), plus the shell's 2
   "[owner]/[repo]/branches.astro": 13, // 6 with the deleted branches (…/archived-refs?deleted=1); what deleting one would close +1; a restore's post +1, and +1 more only when it's refused for a taken name; a new branch's post +2 (the source's tip, the ref), with the lists again when it's refused
   "[owner]/[repo]/queue/[...branch].astro": 7, // repo, GET …/merge-queue?branch= (entries with titles and their merge groups' checks, from the Repo DO), plus the shell's fixed calls
@@ -185,6 +188,7 @@ export const CEILINGS: Record<string, number> = {
   // +3 asking to remove somebody: who they are, the saved keys they gave and saved here, and the names.
   "[owner]/[repo]/settings/access.astro": 16,
   "[owner]/[repo]/settings/collaborators.ts": 2, // a redirect: the shell's
+  "[owner]/[repo]/compare-colors.astro": 4, // the comparison alone (1), which checks its reader, plus the shell's fixed calls: a comparison's page asks when its colors weren't ready
   "[owner]/[repo]/compare/[...spec].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/releases/download/[...path].ts": 6, // the shell's 2, the repository (2), its release, the stream
   "[owner]/[repo]/images/index.ts": 5, // an image put into a comment: the shell's 2, the repository (2), RepoService's stream to storage (1)

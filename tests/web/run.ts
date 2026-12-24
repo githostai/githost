@@ -1749,13 +1749,26 @@ jobs:
   await check(
     "compare highlights a diff as escaped text: markup in a blob stays text",
     async () => {
-      const r = await b.get("/acceptance/atlas/compare?base=main&head=web-hl");
-      expect(r.status === 200, `got ${r.status}`);
+      // The page doesn't wait for colors that aren't ready: what it asks for then has them.
+      const at = "?base=main&head=web-hl";
+      const r = await b.get(`/acceptance/atlas/compare${at}`);
+      const its = await b.get(`/acceptance/atlas/compare-colors${at}`);
       expect(
-        // Code lines carry <wbr> break hints of our own (Hl.astro): the text between them is what's checked.
-        /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(
-          r.html.replaceAll("<wbr>", ""),
-        ),
+        r.status === 200 && its.status === 200,
+        `got ${r.status}, and ${its.status} for its colors`,
+      );
+      // Code lines carry <wbr> break hints of our own (Hl.astro): the text between them is what's checked.
+      const string =
+        /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/;
+      expect(
+        string.test(r.html.replaceAll("<wbr>", "")) ||
+          r.html.includes('data-colors="/acceptance/atlas/compare-colors?'),
+        "the page is neither highlighted nor says where its colors are",
+      );
+      expect(
+        string.test(its.html.replaceAll("<wbr>", "")) &&
+          !its.html.includes("<script>alert(1)") &&
+          !its.html.includes("<img src=x"),
         "the string is a t-s span holding escaped <script>",
       );
       expect(
@@ -4951,7 +4964,9 @@ jobs:
       );
       expect(
         home.includes("give your name and a token") &&
-          home.includes("/settings/tokens?new=1#new"),
+          /href="\/settings\/tokens\?[^"]*acceptance(%2F|\/)blank[^"]*#new"/.test(
+            home,
+          ),
         "no word of a token",
       );
       expect(
@@ -6033,6 +6048,29 @@ export function register(on) {
       expect(
         added.location?.includes("did=added") === true,
         `adding it went to ${String(added.location)}`,
+      );
+      // Once it's here, its own row tries it too, and nobody else's page does.
+      const row = `${P}/mods?try=unanswered-issues.ts`;
+      const tries = await owns.get(row);
+      const w6 = await audit(row, tries.html);
+      expect(w6.length === 0, w6.join("\n    "));
+      const does = await owns.get(
+        must(
+          /fetch\("(\/_server-islands\/LateModHere\?[^"]+)"/.exec(
+            tries.html,
+          )?.[1],
+          "the trial under an added mod's row",
+        ),
+      );
+      expect(
+        does.status === 200 &&
+          does.html.includes('class="trials"') &&
+          !does.html.includes("trial-failed"),
+        `an added mod's trial: ${String(does.status)} ${does.html.slice(0, 600)}`,
+      );
+      expect(
+        !(await browser().get(row)).html.includes("LateModHere"),
+        "a stranger is shown a trial",
       );
       const asks = await owns.get(
         `${P}/mods?confirm=take-out&file=unanswered-issues.ts`,

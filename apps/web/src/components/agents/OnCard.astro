@@ -33,6 +33,7 @@ import Via from "../Via.astro";
 import WithLinks from "../statuses/WithLinks.astro";
 import type { RefsNow } from "../../lib/status-refs";
 import { filled } from "../../lib/slots";
+import { statusWords } from "../../lib/status-html";
 
 interface Props {
   /** Its newest status the viewer may read; null where it hasn't said one. */
@@ -81,8 +82,8 @@ const remote = !gone && up && live.remoteControl && down === null ? live.remoteC
 const rcDown = live !== undefined && live.remoteControl && !up;
 // What was said to it, messages and the viewer's comments alike, newest first; a comment says where.
 const lines = [
-  ...notes.map((n) => ({ id: n.id, answer: under?.get(n.id), from: n.from, via: n.via, at: n.at, words: n.text, heard: n.heard, on: null })),
-  ...comments.map((x) => ({ id: "", answer: undefined, from: viewer, via: null, at: x.at, words: x.words, heard: x.heard, on: { name: `${x.repo}#${x.issue}`, href: `${issuePath(x.repo, x.issue)}#issuecomment-${x.commentId}` } })),
+  ...notes.map((n) => ({ id: n.id, answer: under?.get(n.id), from: n.from, via: n.via, at: n.at, words: n.text, drawn: n.text.trim().includes("\n") || statusWords(n.text) !== n.text.trim(), heard: n.heard, on: null })),
+  ...comments.map((x) => ({ id: "", answer: undefined, from: viewer, via: null, at: x.at, words: x.words, drawn: false, heard: x.heard, on: { name: `${x.repo}#${x.issue}`, href: `${issuePath(x.repo, x.issue)}#issuecomment-${x.commentId}` } })),
 ].sort((a, b) => b.at - a.at);
 const unbegun = gone ? null : (shown.neverBegan?.asked ?? null);
 // A line it hasn't taken yet, newest, with nothing said since: on its way, never "received",
@@ -159,14 +160,14 @@ const silent = gone && status === null && lines.length === 0 && box === "";
       {lines.map((n) => (
         <li class="on-note" id={n === sent ? "sent" : undefined}>
           <IdentityMark name={n.from} kind={n.from.includes("/") ? "Bot" : "User"} size={20} />
-          <p><strong>{n.from === viewer ? "You" : n.from}</strong>{n.via !== null && <> <Via name={n.via} of={n.from === viewer ? undefined : n.from} /></>}, <Time at={n.at} />{n.on !== null && <>, on <a href={n.on.href}>{n.on.name}</a></>}{n.words !== "" && <>: {n.words}</>} {n === pending ? (
+          <div class="on-line"><strong>{n.from === viewer ? "You" : n.from}</strong>{n.via !== null && <> <Via name={n.via} of={n.from === viewer ? undefined : n.from} /></>}, <Time at={n.at} />{n.on !== null && <>, on <a href={n.on.href}>{n.on.name}</a></>}{n.drawn ? <>:<div class="on-md"><StatusText text={n.words} links={links} /></div></> : n.words !== "" && <>: {n.words}</>} {n === pending ? (
             stopped ? <span class="on-heard">It reads this when it's started again.</span>
             : unfunded ? <span class="on-heard">It reads this once it's funded.</span>
             : waits ? <span class="on-heard">{shown.limited === true ? "It reads this when it carries on." : shown.trying === true ? TRYING_READS : "It reads this once its Claude usage is back."}</span>
             : closed ? <span class="on-heard">It reads this when Claude Code is opened there.</span>
             : reaching && !late ? <span class="on-heard" data-reaching={String(n.at)} data-typical={String(REACH.typicalMs)} data-worst={String(REACH.worstMs)} role="status">{pendingWords(n.at)}</span>
             : <span class="on-heard is-not">{notHeard(shown, n.at)}</span>
-          ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? notHeard(shown, n.at) : <>{n.heard.session !== null ? <a href={sessionAtPath(login, n.heard.session, n.heard.at, "message")}>Read</a> : "Read"} <Time at={n.heard.at} /></>}</span>}</p>
+          ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? notHeard(shown, n.at) : <>{n.heard.session !== null ? <a href={sessionAtPath(login, n.heard.session, n.heard.at, "message")}>Read</a> : "Read"} <Time at={n.heard.at} /></>}</span>}</div>
           {n.answer !== undefined && <div class="on-answer"><Answer under={n.answer} of={n.id} login={login} short={short} computers={computers} /></div>}
         </li>
       ))}
@@ -232,7 +233,11 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   .on-note { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-inline); align-items: start; font-size: var(--text-sm); }
   /* Clear of the top bar, with the status it follows in view. */
   #sent { scroll-margin-top: 40vh; }
-  .on-note p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .on-note p, .on-line { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+  /* More than a line of words, or Markdown: drawn as it was meant, under who wrote it. */
+  .on-md { white-space: normal; }
+  .on-md + .on-heard { margin-left: 0; }
+  .on-md :global(p) { white-space: normal; }
   .on-note strong { font-weight: var(--fw-semibold); }
   .on-answer { grid-column: 2; min-width: 0; }
   .on-note .on-answer :global(p) { white-space: normal; }

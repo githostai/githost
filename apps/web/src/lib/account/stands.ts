@@ -195,6 +195,21 @@ function sessionOf(a: AccountRead): StandingFacts["session"] {
   };
 }
 
+/**
+ * Its goal, idle since its last turn's end where it has had one since the goal went idle: it answered a message and its
+ * goal isn't done yet. Its owner's lists count from there too (the tenant's stoppedAgain).
+ */
+function goalOf({ goal, sessions }: AccountRead): AccountRead["goal"] {
+  const usage = sessions?.live?.usage;
+  const ended = usage?.activity === "idle" ? usage.activitySince : null;
+  return goal?.state === "idle" &&
+    goal.since !== null &&
+    ended !== null &&
+    ended > goal.since
+    ? { ...goal, since: ended }
+    : goal;
+}
+
 /** An agent's own account, as the facts its standing rests on. */
 export function accountFacts(a: AccountRead): StandingFacts<string> {
   const live = a.sessions?.live;
@@ -208,7 +223,7 @@ export function accountFacts(a: AccountRead): StandingFacts<string> {
       a.halt !== null ? { at: a.halt.at } : a.personLeft ? { at: null } : null,
     hold: holdOf(a),
     ask: askOf(a),
-    goal: a.goal,
+    goal: goalOf(a),
     session: sessionOf(a),
     turn:
       inTurn !== null

@@ -20,9 +20,12 @@ export const partOrThrow = <T>(p: Page.Part<T>): T => {
 export const shownName = (name: string, login: string): string | null =>
   name !== "" && name !== login && !login.endsWith(`/${name}`) ? name : null;
 
-/** The agent's current session: live, and not one another has renewed (that one's stopping). */
+/**
+ * The agent's current session: live, and not one that's stopping because another renewed it. Where that other one never
+ * started, the renewed one is put back to work, and is the agent's again (githost#981).
+ */
 export const isCurrent = (d: Session.Detail): boolean =>
-  d.state !== "ended" && d.renewedBy === null;
+  d.state !== "ended" && (d.renewedBy === null || d.state !== "stopping");
 
 /** Its current session as a list says it: its state, since when, and which. */
 export function compactOf(live: Session.Detail | undefined): Compact {
