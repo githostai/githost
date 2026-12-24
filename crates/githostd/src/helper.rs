@@ -175,13 +175,20 @@ fn serve_unix(addr: &str, lookup: std::sync::Arc<Lookup>) -> std::io::Result<Str
     Ok(addr.to_string())
 }
 
+/// Whether the process at the other end is this user's: whoever asks, for the runner, and whoever listens, for a
+/// helper.
 #[cfg(unix)]
 fn same_user(s: &UnixStream) -> bool {
+    peer(s) == Some(unsafe { libc::geteuid() })
+}
+
+#[cfg(unix)]
+fn peer(s: &UnixStream) -> Option<libc::uid_t> {
     let fd = std::os::fd::AsRawFd::as_raw_fd(s);
     #[cfg(target_os = "macos")]
     {
         let (mut uid, mut gid): (libc::uid_t, libc::gid_t) = (0, 0);
-        unsafe { libc::getpeereid(fd, &mut uid, &mut gid) == 0 && uid == libc::geteuid() }
+        (unsafe { libc::getpeereid(fd, &mut uid, &mut gid) } == 0).then_some(uid)
     }
     #[cfg(target_os = "linux")]
     {
@@ -196,7 +203,7 @@ fn same_user(s: &UnixStream) -> bool {
                 &mut len,
             )
         };
-        r == 0 && cred.uid == unsafe { libc::geteuid() }
+        (r == 0).then_some(cred.uid)
     }
 }
 
@@ -250,6 +257,21 @@ pub fn left_word(file: &std::path::Path, asked: impl Read) -> Option<serde_json:
     } }))
 }
 
+/// The runner at `addr`, and nobody else. Its socket can be in `/tmp` (`config::short_socket`), and once that's gone,
+/// another user could have one there of their own, to hand a session a sign-in of theirs.
+#[cfg(unix)]
+fn reach(addr: &str, ours: impl Fn(&UnixStream) -> bool) -> Result<UnixStream, String> {
+    let s = UnixStream::connect(addr)
+        .map_err(|e| format!("githost-runner isn't answering at {addr}: {e}"))?;
+    if ours(&s) {
+        Ok(s)
+    } else {
+        Err(format!(
+            "another user's program answers at {addr}, not githost-runner"
+        ))
+    }
+}
+
 /// Whether the runner answers at `addr`, trying for `within`: long enough to ride out its restart
 /// into a new version, which leaves the address unanswered for a moment.
 pub fn answers(addr: &str, within: Duration) -> bool {
@@ -258,7 +280,7 @@ pub fn answers(addr: &str, within: Duration) -> bool {
         let up = match addr.strip_prefix("tcp:") {
             Some(a) => std::net::TcpStream::connect(a).is_ok(),
             #[cfg(unix)]
-            None => UnixStream::connect(addr).is_ok(),
+            None => reach(addr, same_user).is_ok(),
             #[cfg(windows)]
             None => false,
         };
@@ -291,8 +313,7 @@ pub fn ask(addr: &str, nonce: &str, asker: Asker) -> Result<(String, String), St
         ));
         #[cfg(unix)]
         {
-            let s = UnixStream::connect(addr)
-                .map_err(|e| format!("githost-runner isn't answering at {addr}: {e}"))?;
+            let s = reach(addr, same_user)?;
             s.set_read_timeout(t).ok();
             (&s).write_all(req.as_bytes()).map_err(|e| e.to_string())?;
             BufReader::new(&s)
@@ -479,6 +500,9 @@ mod tests {
             ask(&addr, "n", Asker::Git),
             Ok(("n".to_string(), "t".to_string()))
         );
+        // Nobody else is asked there, nor told anything.
+        assert!(reach(&addr, |s| peer(s) != Some(unsafe { libc::geteuid() })).is_err());
+        assert!(answers(&addr, Duration::ZERO));
         let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(at.parent().unwrap()), 0o700);
         let _ = std::fs::remove_file(&at);
