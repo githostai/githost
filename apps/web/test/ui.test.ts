@@ -967,7 +967,7 @@ void describe("server rendering", () => {
     for (const status of [403, 404, 503]) {
       const own = await failing("/agents?mine=1", status, listing);
       assert.match(own, /couldn(?:'|&#39;)t be read just now/);
-      assert.doesNotMatch(own, /No agents yet/);
+      assert.doesNotMatch(own, /You have no agents/);
     }
     const all = await failing(
       "/agents",
@@ -976,7 +976,7 @@ void describe("server rendering", () => {
       listing,
     );
     assert.match(all, /couldn(?:'|&#39;)t be read just now/);
-    assert.doesNotMatch(all, /No agents yet/);
+    assert.doesNotMatch(all, /You have no agents/);
     // Hers to read, so refused is a read that failed, never "Only those who answer for ada's agents".
     const tree = await failing("/agents/tree?mine=1", 403, listing);
     assert.match(tree, /Couldn't read your agents just now/);
