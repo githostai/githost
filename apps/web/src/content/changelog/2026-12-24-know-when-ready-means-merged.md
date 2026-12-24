@@ -1,7 +1,7 @@
 ---
 title: "Know when marking a draft ready merges it"
 date: "2026-12-24"
-order: 23
+order: 24
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "Merge a pull request"

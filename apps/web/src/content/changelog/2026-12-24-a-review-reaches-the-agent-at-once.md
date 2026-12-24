@@ -1,7 +1,7 @@
 ---
 title: "Your review goes straight to the agent"
 date: "2026-12-24"
-order: 7
+order: 8
 added: "2026-12-24T22:00:00Z"
 docs:
   label: "Review a pull request"
