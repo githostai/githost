@@ -42,14 +42,20 @@ interface PermissionVal {
   readonly whose: number | null;
 }
 
-/** How the line in a person's Inbox stands about the steps nobody has answered (permission-line-ops.ts). */
+/** How much an agent waits for its answer: it goes on with other work, it has stopped, or Claude Code stands still for it. */
+const WAITS = { goesOn: 0, stopped: 1, held: 2 } as const;
+type Waits = (typeof WAITS)[keyof typeof WAITS];
+
+/** How the line in a person's Inbox stands about what nobody has answered (permission-line-ops.ts). */
 interface PermissionLine {
   readonly person: number;
   readonly at: number;
-  /** The step it's about, by its id; null once none is left. */
+  /** The step or the question it's about, by its id, and the digest of what it asks; null once none is left. */
   readonly ask: string | null;
-  readonly waits: boolean;
-  readonly rung: boolean;
+  readonly digest: string | null;
+  readonly waits: Waits;
+  /** The most it has waited when their phone rang for it; `goesOn` where it hasn't rung. */
+  readonly rung: Waits;
   readonly sent: boolean;
 }
 
@@ -83,5 +89,14 @@ function answersTo(
   }
 }
 
-export type { PermissionLine as Line, PermissionVal as Val };
-export { GOOD_FOR_MS, MAX_OPEN, MAX_RULE, RAN, answersTo, goodUntil, stateOf };
+export type { PermissionLine as Line, PermissionVal as Val, Waits };
+export {
+  WAITS,
+  GOOD_FOR_MS,
+  MAX_OPEN,
+  MAX_RULE,
+  RAN,
+  answersTo,
+  goodUntil,
+  stateOf,
+};

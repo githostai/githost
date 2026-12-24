@@ -60,9 +60,10 @@ The form asks for:
   commands run once, when the codespace is made. For somebody else's repository, or a fork of one, and for one
   that's still [an agent's own](agents.md#the-chain-above-an-agent), this is off until you tick it ([whose setup runs](devcontainer.md#whose-repositories-its-applied-from)). `gh codespace create` skips the setup there,
   and tells you how to run it.
-- **Size.** Each size says what an hour of it costs while it's awake. The form says how long this month's
-  machine time lasts at that size. Asleep, it costs nothing. The time comes out of your monthly machine time
-  (see [Limits](limits.md)).
+- **Size.** A codespace's time awake comes out of your monthly machine time (see [Limits](limits.md)). Where
+  that has a limit, each size says what an hour takes from it, and the form says how long the rest of the month's
+  lasts at that size. Asleep, it takes nothing. Where there's no limit, the form shows no prices, since githost
+  doesn't bill you for them.
 - **How many.** Up to 20 in one go. Each gets a number after its name, so no two of yours share one: the first
   on harbor is `harbor-1`, ten at once are `harbor-1` to `harbor-10`, and the next one after those is `harbor-11`.
   `gh codespace create -d "low tide"` makes one, called exactly that.

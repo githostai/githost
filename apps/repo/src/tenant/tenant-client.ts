@@ -2439,7 +2439,7 @@ async function tenantAgentsSaid(
     )
   ).json<
     Omit<Listing.Said, "led"> & {
-      readonly led: Omit<Listing.Led, "away" | "agents"> & {
+      readonly led: Older<Omit<Listing.Led, "away" | "agents">, "opened"> & {
         readonly agents: readonly OlderListed[];
         readonly away?: readonly Older<Listing.Away, "account">[] | undefined;
       };
@@ -2455,6 +2455,7 @@ async function tenantAgentsSaid(
         ...a,
         account: a.account ?? null,
       })),
+      opened: said.led.opened ?? [],
     },
   };
 }

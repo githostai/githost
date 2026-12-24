@@ -21,19 +21,30 @@ import type { Services } from "../services/request";
 import { isWikiRepo } from "../wiki";
 import { CLASHES_SHOWN, leftPagesOf, type WikiLeft } from "./wiki-left-words";
 
+/** The branch isn't on the wiki anymore, as it is once it's discarded. */
+export interface LeftGone {
+  readonly gone: true;
+  /** The repository it was the wiki of. */
+  readonly repo: string;
+  readonly wiki: string;
+}
+
 /**
- * What an agent left on its wiki's branch. Null where the viewer can't read it, or it's gone: discarded, or
- * the wiki with it.
+ * What an agent left on its wiki's branch, or that the branch is gone, for whoever could have read it there. Null where
+ * the viewer can't read it.
  */
 export async function readWikiLeft(
   s: Services,
   kept: { readonly wiki: string; readonly branch: string },
   asked: readonly string[],
-): Promise<WikiLeft | null> {
+): Promise<WikiLeft | LeftGone | null> {
+  const repo = kept.wiki.replace(/\.wiki$/i, "");
+  let writes = false;
   try {
     const found = await readRepo(s, kept.wiki);
     if (found.moved || found.detail.defaultBranch === null) return null;
     const { detail } = found;
+    writes = viewerCan(detail, "contents:write");
     const into = refName(found.detail.defaultBranch);
     const code = await s.code();
     const cmp = await code.compare(kept.wiki, {
@@ -42,16 +53,19 @@ export async function readWikiLeft(
     });
     return {
       wiki: kept.wiki,
-      repo: kept.wiki.replace(/\.wiki$/i, ""),
+      repo,
       branch: kept.branch,
       tip: cmp.head,
       into,
       ...leftPagesOf(cmp, asked),
-      mayPublish: viewerCan(detail, "contents:write"),
+      mayPublish: writes,
       mayDiscard: viewerCan(detail, "administration:write"),
     };
   } catch (e) {
     if (!(e instanceof HttpError) && !(e instanceof ApiError)) throw e;
+    // Saved work in a public wiki isn't shown to somebody who can't write there: to them it isn't "gone".
+    if (e.status === 404 && writes)
+      return { gone: true, repo, wiki: kept.wiki };
     // Worth less than the page it's on, which says where the branch is all the same.
     if (e.status >= 500) console.error("session: wiki left", e);
     return null;
