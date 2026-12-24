@@ -241,10 +241,16 @@ describe("the runner protocol's calls", () => {
     expect(
       await acked({
         ok: false,
-        ended: { ok: true, kept: [{ repo: "r", left_out: 2 }] },
+        ended: {
+          ok: true,
+          kept: [{ repo: "r", left_out: 2, again: "a.bin couldn't be read" }],
+        },
       }),
     ).toMatchObject({
-      ended: { kind: "ended", kept: [{ repo: "r", left_out: 2 }] },
+      ended: {
+        kind: "ended",
+        kept: [{ repo: "r", left_out: 2, again: true }],
+      },
     });
     expect(await acked({ ok: false, ended: null })).toMatchObject({
       ended: { kind: "not-here" },

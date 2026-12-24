@@ -1,6 +1,7 @@
 // What a Project does (projects.ts): who may, then the change, over the object's own tables. Every
 // call reaches beyond the object only through its ports, each one subrequest: the owner's Tenant for
 // the caller's standing, an item's Repo for its facts, the directory for logins and the index.
+import { alarmAt } from "@githost/lib/alarm-at";
 import type { StatusFacts } from "@githost/directory/projects";
 import { HttpError } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
@@ -1334,7 +1335,8 @@ async function endNow(ctx: ProjectContext): Promise<void> {
       message:
         "Deleting a Project for good can't be undone, so a person who is its admin does it themselves: signed in, on a full-access token or in an app they connected, never an agent or a fine-grained token",
     });
-  await ctx.storage.setAlarm(Date.now());
+  const now = Date.now();
+  await ctx.storage.setAlarm(alarmAt(now, now));
   deletionOf(ctx);
   actOn(ctx, project, () => ProjectsSql.setEnding(ctx.sql));
   await tellAll(ctx.sql, ctx.ports);

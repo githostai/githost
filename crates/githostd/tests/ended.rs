@@ -41,6 +41,77 @@ fn ctx<'a>(fake: &'a Fake, token: &'a str, branch: &'a str) -> Ctx<'a> {
     }
 }
 
+/// Root made it for itself, say: nobody can read it but by changing it, and it kept the rest from being saved
+/// (githost#985).
+#[cfg(unix)]
+#[test]
+fn a_file_that_cant_be_read_is_named_and_the_rest_is_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    for agents_own in [false, true] {
+        let fake = Fake::start();
+        fake.agent("alice", "t1");
+        let wd = tmp("wd");
+        let url = fake.repo("r1");
+        let repo = clone(&fake, &url, &wd, "alice", "t1");
+        std::fs::create_dir_all(repo.join("inner")).unwrap();
+        for f in ["plan.md", "inner/a.md", "inner/b.md"] {
+            std::fs::write(repo.join(f), "as committed").unwrap();
+        }
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-qm", "three"]);
+        std::fs::write(repo.join("plan.md"), "changed since").unwrap();
+        std::fs::write(repo.join("inner/a.md"), "changed since").unwrap();
+        std::fs::write(repo.join("key.pem"), "somebody's").unwrap();
+        std::fs::write(repo.join("rest.md"), "the rest").unwrap();
+        // Round to itself: there's no file at the end of it, now or later.
+        std::os::unix::fs::symlink("round", repo.join("round")).unwrap();
+        let shut = ["plan.md", "key.pem", "inner"].map(|f| repo.join(f));
+        let mode = |to: u32| {
+            for f in &shut {
+                std::fs::set_permissions(f, std::fs::Permissions::from_mode(to)).unwrap();
+            }
+        };
+        mode(0o0);
+        if std::fs::File::open(repo.join("key.pem")).is_ok() {
+            // Root reads it whatever its mode.
+            return;
+        }
+        let branch = "ended/alice/20261223T000001Z";
+        let k = ended::keep(
+            &wd,
+            &repo,
+            &Ctx {
+                agents_own,
+                ..ctx(&fake, "t1", branch)
+            },
+            &http(),
+        );
+        let found = ended::left_out(&wd, &repo, Limits::default());
+        mode(0o700);
+        assert_eq!(k.result, "kept", "{k:?}");
+        assert_eq!(k.left_out, ["inner", "key.pem", "plan.md"], "{k:?}");
+        let goes = if agents_own {
+            ", and go with the machine"
+        } else {
+            ""
+        };
+        let said = format!(
+            "3 file(s) left out, or folder(s), as they couldn't be read{goes}: inner, key.pem, plan.md"
+        );
+        assert!(k.notes.contains(&said), "{k:?}");
+        assert_eq!(ended::unread_in(k.notes.iter().map(String::as_str)), 3);
+        // They can't be downloaded either.
+        assert_eq!(found.unwrap(), Vec::<PathBuf>::new());
+        let show = |f: &str| git(&fake.bare("r1"), &["show", &format!("{branch}:{f}")]);
+        assert_eq!(show("rest.md"), "the rest");
+        // Nobody deleted these.
+        for f in ["plan.md", "inner/a.md", "inner/b.md"] {
+            assert_eq!(show(f), "as committed", "{f}");
+        }
+        let _ = std::fs::remove_dir_all(&wd);
+    }
+}
+
 fn http() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(true)

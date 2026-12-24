@@ -5493,13 +5493,14 @@ const SAVING_WHY = "retired; what it hadn't pushed is being saved";
 
 /**
  * Whether something `last` had may never have been pushed, and can still be saved: it ran, its end named nothing it
- * saved, or a failure, and its codespace wasn't deleted.
+ * saved, a failure, or a file another try may read, and its codespace wasn't deleted.
  */
 const leftUnsaved = (last: Session.Val): boolean =>
   last.state === "ended" &&
   last.deletedWith === null &&
   last.nativeId !== null &&
-  (last.kept === null || last.kept.some((k) => k.result === "failed"));
+  (last.kept === null ||
+    last.kept.some((k) => k.result === "failed" || k.again === true));
 
 /** In the caller's transaction: what a session left on githost's own machine is saved, or won't be (askFolder). */
 function endSaving(
@@ -9522,10 +9523,7 @@ function noteSaved(
     if (session.retiredWork === "later")
       endSaving(context, session, body.why ?? "retired", now);
     const saved = work !== "later" && work !== "left";
-    const unsaved =
-      body.kept?.some(
-        (k) => k.result === "failed" || k.result === "skipped",
-      ) === true;
+    const unsaved = body.kept?.some(Inbound.isUnsaved) === true;
     // Kept, though nothing ever ran in it: nobody's work.
     if (!saved && !unsaved && !SessionSql.everRan(sql, session.accountId)) {
       LeftOps.queueForget(context, session.runner);

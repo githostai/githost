@@ -11,6 +11,7 @@
 // Unasked calls: a job's start goes on after its answer, within what POST /jobs declares, and one message says
 // that what's reachable changed. The timers that hold a restart or a stop end the Container, asking whether it's busy at
 // most BUSY_WAITS_MS.length times.
+import { alarmAt } from "@githost/lib/alarm-at";
 import { DurableObject } from "cloudflare:workers";
 import type { Container, Fetcher, R2Bucket } from "@cloudflare/workers-types";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
@@ -1079,7 +1080,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const dues = this.jobRecords().map((j) => j.due);
     const next = Math.min(uploads ?? Infinity, ...dues);
     if (Number.isFinite(next))
-      await this.ctx.storage.setAlarm(Math.max(next, Date.now()));
+      await this.ctx.storage.setAlarm(alarmAt(next, Date.now()));
   }
 
   /** The alarm by `at`, unless one is already set sooner. */
@@ -1092,7 +1093,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
   private async armUploads(): Promise<void> {
     const next = Uploads.nextUploadDue(this.ctx.storage.sql);
     if (next === undefined) return;
-    const at = Math.max(next, Date.now());
+    const at = alarmAt(next, Date.now());
     const set = await this.ctx.storage.getAlarm();
     if (set === null || set > at) await this.ctx.storage.setAlarm(at);
   }
