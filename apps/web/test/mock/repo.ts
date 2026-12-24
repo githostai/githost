@@ -3144,6 +3144,7 @@ export class RepoDomain {
             bypass: [],
             bypassTeams: [{ id: 1, slug: "core" }],
             mergeQueue: null,
+            off: null,
           },
           migrated: false,
           updatedBy: 101,

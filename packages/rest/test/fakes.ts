@@ -1737,6 +1737,7 @@ function ci(
             bypass: [MONA],
             bypassTeams: [{ id: 7, slug: "core" }],
             mergeQueue: null,
+            off: null,
           },
           migrated: false,
           updatedBy: MONA,
@@ -1771,7 +1772,7 @@ function ci(
     if (method === "DELETE") return null;
     const rule =
       method === "PUT"
-        ? { ...asked, bypassTeams: [] }
+        ? { ...asked, bypassTeams: [], off: null }
         : {
             reviews: null,
             checks: null,
@@ -1785,6 +1786,7 @@ function ci(
             bypass: [],
             bypassTeams: [],
             mergeQueue: null,
+            off: null,
           };
     return {
       pattern: "refs/heads/" + pattern,

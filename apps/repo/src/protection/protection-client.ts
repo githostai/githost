@@ -8,7 +8,10 @@ import type * as Protection from "./protection.ts";
 
 const rulePath = (pattern: string): string => "/protection/" + seg(pattern);
 
-/** A rule as a repository answers it, one on the release before without when it was made: its last change. */
+/**
+ * A rule as a repository answers it. One on the release before answers without when a rule was made, and a
+ * rule it saved has none: both read as its last change.
+ */
 type OlderVal = Older<Protection.Val, "createdAt">;
 
 const valOf = (v: OlderVal): Protection.Val => ({

@@ -211,10 +211,7 @@ function ruleObjects(
 export const ruleCount = (v: Protection.Val): number =>
   ruleObjects(v.rule, false).length;
 
-/**
- * Whether the rule applies, as GitHub's `enforcement`. A Repo from before rules could be off answers
- * without `off`: every rule it has is on.
- */
+/** Whether the rule applies, as GitHub's `enforcement`. */
 export const enforcementOf = (v: Protection.Val): "active" | "disabled" =>
   v.rule.off === null ? "active" : "disabled";
 
