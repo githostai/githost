@@ -118,26 +118,30 @@ export function migrationChanges(
   };
 }
 
-/** What the engine's answers about code and Markdown come from: a change to one may change an answer that's kept. */
-const ANSWERS = [
-  "crates/engine/src/code.rs",
-  "crates/engine/src/markdown.rs",
-  "Cargo.lock",
-];
+/** What the engine's kept answers come from, by the version in CODE_CACHE that gives them up. */
+const ANSWERS = {
+  CODE_CACHE_VERSION: ["crates/engine/src/code.rs", "Cargo.lock"],
+  RENDERED_VERSION: ["crates/engine/src/markdown.rs", "Cargo.lock"],
+};
 const CODE_CACHE = "apps/repo/src/code/code-cache.ts";
 
-/** The files of ANSWERS that changed while CODE_CACHE_VERSION, which gives kept answers up, stayed as it was. */
+/** The files of ANSWERS that changed while the version that gives their answers up stayed as it was. */
 function maybeStale(from: string, to: string): string[] {
-  const version = (commit: string): string | undefined =>
-    /CODE_CACHE_VERSION = (\d+)/.exec(
-      git(root, "show", `${commit}:${CODE_CACHE}`),
-    )?.[1];
-  if (version(from) !== version(to)) return [];
-  const changed = git(
-    root,
-    ...["diff", "--name-only", from, to, "--", ...ANSWERS],
+  const [was, now] = [from, to].map((commit) =>
+    git(root, "show", `${commit}:${CODE_CACHE}`),
   );
-  return changed === "" ? [] : changed.split("\n");
+  return Object.entries(ANSWERS).flatMap(([name, files]) => {
+    const version = (text = ""): string | undefined =>
+      new RegExp(`${name} = (\\d+)`).exec(text)?.[1];
+    if (version(was) !== version(now)) return [];
+    const changed = git(
+      root,
+      ...["diff", "--name-only", from, to, "--", ...files],
+    );
+    return changed === ""
+      ? []
+      : changed.split("\n").map((file) => `${file} (${name})`);
+  });
 }
 
 /** The commit an instance says it runs, or the commit `of` names. */
@@ -195,7 +199,7 @@ if (import.meta.main) {
     newSince(root, from, to),
   );
   list(
-    "Changed, and CODE_CACHE_VERSION wasn't (does the engine answer the same question differently? Then raise it)",
+    "Changed, and the version its answers are kept under wasn't (does the engine answer the same question differently? Then raise it)",
     maybeStale(from, to),
   );
   list("Migration numbers that don't agree", problems);
