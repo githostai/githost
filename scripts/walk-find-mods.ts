@@ -66,9 +66,15 @@ export default async function walk(w: Walk): Promise<void> {
   await four("private", `/${name}/mods/ask-for-more`);
 
   // Added from its page, "Keep large files out" refuses a push, and its row says what it said.
+  await four("offer", `/${name}/mods/no-large-files`);
   await page.goto(`${base}/${name}/mods/no-large-files`);
   await page.getByRole("button", { name: "Add this mod" }).click();
   await page.waitForURL(`**/${name}/mods?**`);
+  await four("overview-one", `/${name}`);
+  check(
+    "the Overview calls the mod by its title",
+    (await box.innerText()).includes("Keep large files out"),
+  );
   const dir = mkdtempSync(join(tmpdir(), "find-mods-"));
   const git = (...args: string[]): string =>
     execFileSync("git", ["-C", dir, ...args], {

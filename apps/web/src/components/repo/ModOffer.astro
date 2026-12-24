@@ -49,7 +49,7 @@ const lines = code.trimEnd().split("\n").length;
   </section>
   <div>
     <dl class="offer-facts">
-      <div><dt>{mod.starts ? "What it starts" : mod.refuses ? "What whoever pushes is told" : "What it writes"}</dt><dd>{mod.writes}</dd></div>
+      <div><dt>{mod.starts ? "What it starts" : mod.refuses ? "What it says to whoever pushes" : "What it writes"}</dt><dd>{mod.writes}</dd></div>
       {mod.outside && !isPublic && <div><dt>Here, for now</dt><dd>This repository is private, so nobody outside can open an issue in it, and this mod would have nothing to do.</dd></div>}
       <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
     </dl>
