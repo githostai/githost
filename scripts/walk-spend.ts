@@ -200,4 +200,31 @@ export default async function walk({ page, base, shot, check }: Walk) {
     await shot(`spend-${name}-dark`, true);
     await page.emulateMedia({ colorScheme: "light" });
   }
+  // Pressing an agent agrees with what its row said: at work where it's spending now, and not where it stopped.
+  const hrefs = async (says: string) =>
+    Promise.all(
+      (
+        await page
+          .locator("section[aria-labelledby=who-h] .sp-row")
+          .filter({ hasText: says })
+          .locator(".sp-who a")
+          .all()
+      ).map(async (a) => (await a.getAttribute("href")) ?? ""),
+    );
+  const said = [
+    ...(await hrefs("spending now")).slice(0, 4).map((to) => [to, true]),
+    ...(await hrefs("last spent")).slice(0, 4).map((to) => [to, false]),
+  ] as [string, boolean][];
+  for (const [to, now] of said) {
+    await page.goto(new URL(to, base).href);
+    const state = page.locator("#ah-state").first();
+    const label =
+      (await state.count()) === 0 ? "" : (await state.innerText()).trim();
+    check(
+      `${to}: its own page ${now ? "says it's working" : "doesn't say it's working"}`,
+      (label === "Working") === now,
+      label,
+    );
+    if (to === said[0]?.[0]) await shot("agent-spending-now", true);
+  }
 }
