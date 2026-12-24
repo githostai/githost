@@ -1925,6 +1925,23 @@ function collabHandler(
       return {
         items: [{ number: 7, title: "Wrap the header", authorId: MONA }],
         more: false,
+        issues: {
+          items: [
+            {
+              number: 3,
+              title: "Header too wide",
+              state: "open",
+              assignees: [MONA],
+            },
+            {
+              number: 2,
+              title: "Hours are wrong",
+              state: "closed",
+              assignees: [],
+            },
+          ],
+          total: 2,
+        },
       };
     if (
       method === "GET" &&

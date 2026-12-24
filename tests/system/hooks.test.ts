@@ -1092,13 +1092,17 @@ export function register(on) {
 `,
     });
     ok(strict.ok, strict.said);
-    const words = (text: string) => new Uint8Array(Buffer.from(text));
+    const bytesOf = (text: string) => new Uint8Array(Buffer.from(text));
     const home = "cd /Users/zoe\n"; // paths-ok
-    const lines = await upload("ada/offered", "up.sh", words(home));
+    const lines = await upload("ada/offered", "up.sh", bytesOf(home));
     ok(lines.includes("up.sh:1 names a folder"), lines);
-    const plan = await upload("ada/offered", "a.txt", words("a secret plan\n"));
+    const plan = await upload(
+      "ada/offered",
+      "a.txt",
+      bytesOf("a secret plan\n"),
+    );
     ok(plan.includes("a secret plan"), plan);
-    strictEqual(await upload("ada/offered", "b.txt", words("a plan\n")), "");
+    strictEqual(await upload("ada/offered", "b.txt", bytesOf("a plan\n")), "");
     const over = await fetch(`${base}${V3}/contents/api.sh`, {
       method: "PUT",
       headers: {
@@ -1146,6 +1150,80 @@ export function register(on) {
         "cd /home/runner/web/\ncd /home/zoe/ # paths-ok\ncurl https://example.com/home/zoe/\n",
     });
     ok(passes.ok, passes.said);
+
+    // A release with work on issues still open: whoever one is assigned to hears, or whoever wrote the commit.
+    await git(adas, "fetch", "-q", "origin");
+    await git(adas, "checkout", "-q", "-B", "main", "origin/main");
+    writeFileSync(join(adas, "work.txt"), "Done.\n");
+    await git(adas, "add", "-A");
+    const id = String(
+      field(await call(max.token, "GET", "/api/v3/user"), "id"),
+    );
+    const by = `Max <${id}+max@noreply.${new URL(base).host}>`;
+    const words = "Keep going (#1)\n\nPart of ada/offered#2. Not other#3.";
+    const wrote = await git(adas, "commit", "-qm", words, "--author", by);
+    ok(wrote.ok, wrote.said);
+    const work = await git(adas, "push", "origin", "HEAD:refs/heads/main");
+    ok(work.ok, work.said);
+    await call(ada.token, "POST", `${V3}/issues/2/assignees`, {
+      assignees: ["ada"],
+    });
+    const release = await call(ada.token, "POST", `${V3}/releases`, {
+      tag_name: "v1",
+      generate_release_notes: true,
+    });
+    const notes = field(release, "body");
+    ok(typeof notes === "string");
+    match(
+      notes,
+      /## Issues its commits name\n\nOpen when [^\n]+:\n\n\* Our own in \S+\/issues\/2, assigned to @ada\n {2}\* \S+ Keep going \(#1\), by Max\n\* It stops in \S+\/issues\/1\n/,
+    );
+    ok(!notes.includes("/issues/3"), notes);
+    const out = list(
+      field(
+        await call(ada.token, "POST", `${V3}/mods/try`, {
+          code: offered("work-is-out"),
+          on: { event: "release.published" },
+        }),
+        "hooks",
+      ),
+    )[0];
+    deepStrictEqual(
+      list(field(out, "notices")).map((n) => [
+        field(n, "to"),
+        field(n, "text"),
+      ]),
+      [
+        [
+          ["ada"],
+          "v1 is out, with work on #2. Look at it, and close it if it's done.",
+        ],
+        [
+          ["max"],
+          "v1 is out, with work on #1. Look at it, and close it if it's done.",
+        ],
+      ],
+      JSON.stringify(out),
+    );
+
+    // Each person their own words, as that mod tells them: the limit is on people told, not on notices.
+    const telling = (body: string): Promise<unknown> =>
+      hookOf(
+        `export const permissions = {};\nexport function register(on) { on("schedule", { every: "day" }, function tell($) { ${body} }); }\n`,
+      );
+    const many = await telling(
+      'for (let i = 0; i < 250; i++) $.notify("p" + i, "Yours is #" + i);',
+    );
+    strictEqual(field(many, "outcome"), "pass", JSON.stringify(many));
+    strictEqual(list(field(many, "notices")).length, 250);
+    for (const [body, why] of [
+      ['for (let i = 0; i < 251; i++) $.notify("p" + i, "x");', /at most 250/],
+      ['for (let i = 0; i < 6; i++) $.notify("ada", "x");', /any one person/],
+    ] as const) {
+      const over = await telling(body);
+      strictEqual(field(over, "outcome"), "threw", JSON.stringify(over));
+      match(String(field(over, "message")), why);
+    }
   });
 
   void it("answers every call the page says a mod can make, made as a mod makes it (githost#877)", async () => {

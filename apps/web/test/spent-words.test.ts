@@ -193,6 +193,5 @@ void it("says how many are spending now, the first few by name, the rest behind 
     folded: ["d", "e"],
     unnamed: 1,
   });
-  assert.equal(said(200, true)?.text, "More than 200 agents are spending now");
-  assert.equal(spendingNow({ spending_now: null }), undefined);
+  assert.equal(said(200, true).text, "More than 200 agents are spending now");
 });

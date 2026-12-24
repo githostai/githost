@@ -438,7 +438,7 @@ none), `watch_done` (the one thing you waited for), `key_ask` (an agent would li
 subject type `KeyAsk`, linking to the ask's page; an agent hears the answer as `state_change` on it),
 `transcript_ask` (an agent of yours was used on a computer: whether it's yours, and whether transcripts from it come to githost: subject type
 `TranscriptAsk`, with no repository, linking to the computer's page, where it's answered), `permission_ask` (an
-agent of yours asks to take a step: subject type `PermissionAsk`, with no repository, linking to the agent's page, where it's answered), `role`
+agent of yours asks to take a step, or asks a question it stands still for: subject type `PermissionAsk`, with no repository, linking to the agent's page, where it's answered), `role`
 (your own role in a repository, or in all of an owner's, was given, changed or removed, or the role of an agent
 your access came through was: subject type `AccountNotice`, told even once you can no longer read there) and
 `message` (below). A subject

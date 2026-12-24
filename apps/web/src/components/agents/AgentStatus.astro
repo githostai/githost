@@ -15,7 +15,7 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeAndRemedy, causeWords, tryingWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswered, questionLine, spokeAt, whenRead, windowWords, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, heldAsk, idleForYou, idleSince, isLate, isQuestion, justAnswered, questionLine, spokeAt, whenRead, windowWords, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY, triesSooner } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, atWrote, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
@@ -186,10 +186,10 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
       </div>
     )}
     {/* First of what the row asks for: it's stopped in the middle until this is answered. */}
-    {question && (
+    {question && a.asks !== null && (
       <div class="sr-asked">
-        <p>{questionLine(a.asleep)}</p>
-        {!a.asleep && <a class="sr-act" href={`${accountPath(a.login, "agent")}#question`}>See the question<span class="sr-only">, on {shown}'s page</span></a>}
+        <p>{questionLine(a.asleep, a.asks)}</p>
+        {(!a.asleep || isLate(a.asks)) && <a class="sr-act" href={`${accountPath(a.login, "agent")}#question`}>{isLate(a.asks) ? "Answer it" : "See the question"}<span class="sr-only">, on {shown}'s page</span></a>}
       </div>
     )}
     {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} creator={a.creator} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.waiting ? "waiting" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
