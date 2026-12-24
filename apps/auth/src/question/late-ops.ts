@@ -10,7 +10,7 @@
 // the session for gone. Its plugin asks the same step again once it's back (QuestionOps.open). The question then stands
 // again under its own id, and with the answer it was given meanwhile, so Claude Code goes on. The agent hears the
 // message as well. Holding that back until the laptop returned would keep the agent from going on anywhere else.
-import { askedTool, mayAllow } from "@githost/lib/asked-tool";
+import { askedTool, mayAllow, partOf } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -128,17 +128,25 @@ function settle(
   return stand.slice(Math.max(0, past)).filter(isLate);
 }
 
-/** The agent asks the very same thing in another step: that one is the question now. In the caller's transaction. */
+/**
+ * The agent asks the very same thing in another step, or one command by itself out of the several it asked for at once:
+ * that one is the question now. A longer one that `live` still stands still for stays, though, as where a subagent asks
+ * for the shorter: its command waits for an answer. In the caller's transaction.
+ */
 function replacedBy(
   context: Account.Context,
-  body: Pick<Question.OpenBody, "tool" | "digest">,
+  live: Session.Val,
+  body: Pick<Question.OpenBody, "tool" | "input" | "digest" | "folder">,
   same: string | undefined,
 ): void {
   for (const q of QuestionSql.selectLate(context.sql))
     if (
       isLate(q) &&
       ((q.tool === body.tool && q.digest === body.digest) ||
-        (q.same !== null && q.same === same))
+        (q.same !== null && q.same === same) ||
+        (q.folder === body.folder &&
+          partOf(body, q) &&
+          !ranOut(context, live, q)))
     )
       QuestionSql.remove(context.sql, q.id);
 }

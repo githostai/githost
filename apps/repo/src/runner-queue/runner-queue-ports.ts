@@ -35,15 +35,19 @@ const FINAL: ReadonlySet<number> = new Set([400, 404, 405, 422, 501]);
 
 /** What an engine's refusal says, or its status when it says nothing. */
 /** The engine's refusal: its words, and its cause where it named one (lib's causes table). */
-async function refusalOf(
-  res: Response,
-): Promise<{ readonly error: string; readonly cause: Cause | null }> {
+async function refusalOf(res: Response): Promise<{
+  readonly error: string;
+  readonly cause: Cause | null;
+  readonly type: string | null;
+}> {
   const text = (await res.text()).slice(0, 2_000);
   try {
     const body: unknown = JSON.parse(text);
     const message: unknown = Reflect.get(Object(body), "message");
+    const type: unknown = Reflect.get(Object(body), "type");
     if (typeof message === "string" && message !== "")
       return {
+        type: typeof type === "string" ? type : null,
         error: message.slice(0, 300),
         cause: causeOfWire(Reflect.get(Object(body), "cause")),
       };
@@ -51,6 +55,7 @@ async function refusalOf(
     // Not JSON: its status says it.
   }
   return {
+    type: null,
     error: "the container service answered " + String(res.status),
     cause: null,
   };
@@ -138,10 +143,14 @@ async function boot(env: Env, runner: Ctx.Boot): Promise<Ctx.Booted> {
         ...(Reflect.get(Object(said), "stays") === true ? { stays: true } : {}),
       };
     }
-    const { error, cause } = await refusalOf(res);
+    const { error, cause, type } = await refusalOf(res);
     return {
       kind: FINAL.has(res.status) ? "refused" : "retry",
       error,
+      // The engine's own word for it (its ContainerDomain's boot).
+      ...("agentId" in runner && type === "retired"
+        ? { forgotten: true as const }
+        : {}),
       ...(cause === null ? {} : { cause }),
     };
   } catch (error) {

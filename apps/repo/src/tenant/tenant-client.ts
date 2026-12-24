@@ -2372,18 +2372,14 @@ async function tenantAgentsSaid(
     )
   ).json<
     Omit<Listing.Said, "led"> & {
-      readonly led: Older<
-        Listing.Led,
-        "opened" | "quietIds" | "whole" | "teams"
-      >;
+      readonly led: Older<Listing.Led, "quietIds" | "whole" | "teams">;
     }
   >();
-  // 61 doesn't say what one that has said nothing opened, and 62 not whether these are all it leads.
+  // 62 doesn't say whether these are all it leads, nor whether anybody below them is at work.
   return {
     ...said,
     led: {
       ...said.led,
-      opened: said.led.opened ?? [],
       quietIds: said.led.quietIds ?? [],
       whole: said.led.whole ?? false,
       teams: said.led.teams ?? [],
