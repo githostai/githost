@@ -800,12 +800,14 @@ exit $s`;
       await shot("5c-late-heard", true);
 
       step("allows a step once the computer has gone");
-      const call = `CALL Bash ${JSON.stringify({ command: LATE_STEP, description: "Add a line" })}`;
+      // A made-up model makes each call once. Described anew, it's another call to it, and the same step to githost.
+      const call = (description: string): string =>
+        `CALL Bash ${JSON.stringify({ command: LATE_STEP, description })}`;
       const ran = (): number =>
         inside("cat ~/late-steps 2>/dev/null || true")
           .split("\n")
           .filter((l) => l !== "").length;
-      await write(`One command.\n${call}`);
+      await write(`One command.\n${call("Add a line")}`);
       await told(LATE_STEP);
       await goes("5d-late-step");
       const id = String((await open())[0]?.["id"]);
@@ -815,8 +817,7 @@ exit $s`;
         /runs it when it gets/,
       );
       await looks("5e-late-allowed");
-      // A made-up model repeats nothing by itself. With a space at its end, this is another call to it.
-      await write(`Carry on with it.\n${call} `);
+      await write(`Carry on with it.\n${call("Add the line")}`);
       await comesBack();
       await until("the step runs", 600, () => ran() > 0);
       await sleep(10_000);
@@ -828,7 +829,7 @@ exit $s`;
       await says("the page says that it ran", /ran it\./);
       await looks("5f-late-ran");
       // The yes was for once.
-      await write(`Once more.\n${call}  `);
+      await write(`Once more.\n${call("Add another line")}`);
       await until("it asks for the same again", 180, async () =>
         (await open()).some((q) => q["state"] === "open"),
       );
