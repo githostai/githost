@@ -1516,6 +1516,8 @@ pub struct Runner {
     largest: Arc<Mutex<Largest>>,
     /// Per session: when its process was last listed as alive (`coming_up`).
     listed_alive: Mutex<HashMap<String, i64>>,
+    /// The clones being made behind sessions.
+    cloning: Cloning,
     /// When each session's last launch was seen to have signed in to githost.
     connected: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
@@ -1634,6 +1636,35 @@ impl Coming {
             url: self.url.clone(),
             dir: Some(self.name.clone()),
         }
+    }
+}
+
+/// Where clones are being made behind sessions: one at a time for each folder.
+#[derive(Default)]
+struct Cloning(Mutex<HashSet<PathBuf>>);
+
+impl Cloning {
+    /// The folder, for as long as what's returned is kept. Waited for while another clone has it; None once `live`
+    /// says there's nothing to wait for.
+    fn take(&self, dest: &Path, live: impl Fn() -> bool) -> Option<CloningOne<'_>> {
+        while live() {
+            let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if all.insert(dest.to_path_buf()) {
+                return Some(CloningOne(self, dest.to_path_buf()));
+            }
+            drop(all);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        None
+    }
+}
+
+struct CloningOne<'a>(&'a Cloning, PathBuf);
+
+impl Drop for CloningOne<'_> {
+    fn drop(&mut self) {
+        let mut all = self.0.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.remove(&self.1);
     }
 }
 
@@ -3314,6 +3345,7 @@ impl Runner {
             largest: Arc::default(),
             listed_alive: Mutex::default(),
             connected: Mutex::default(),
+            cloning: Cloning::default(),
             stayed_up: Mutex::default(),
             save_now: AtomicBool::new(false),
             looked: Mutex::default(),
@@ -6545,15 +6577,20 @@ impl Runner {
         self.claude.stop(&s.native, env)
     }
 
-    /// Stop what a session whose process is gone left running, noted on the session first: a clone being made for it ends
-    /// here too, and hasn't failed (githost#970).
+    /// Stop what a session whose process is gone left running, noted on the session first: on an agent's own machine a
+    /// clone being made for it ends here too, and hasn't failed (githost#970).
     fn sweep_left(&self, s: &Session) -> Vec<sweep::Swept> {
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.swept = true;
             }
         });
-        sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5))
+        let grace = Duration::from_secs(5);
+        if self.clones_in_parts() {
+            sweep::sweep(&s.nonce, &s.workdir, &[], grace)
+        } else {
+            sweep::sweep_but_clones(&s.nonce, &s.workdir, grace)
+        }
     }
 
     /// Stop a session's process, and see it gone: a conversation resumed while Claude Code still
@@ -8952,7 +8989,10 @@ impl Runner {
                     .sessions
                     .contains_key(session)
         };
-        let env = self.git_as(&s);
+        let mut env = self.git_as(&s);
+        if !self.clones_in_parts() {
+            env.push((sweep::BEHIND.0.into(), sweep::BEHIND.1.into()));
+        }
         std::thread::scope(|scope| {
             let (s, env) = (&s, &env);
             for c in &b.clones {
@@ -9060,13 +9100,29 @@ impl Runner {
                 at => format!("{}.{at}", c.name),
             },
         );
-        let live = || self.still_up(s);
+        let parts = self.clones_in_parts();
+        // Where its machine goes with it, a sleep ends the clone, and the next wake begins it again. A person's
+        // computer stays, so there the clone goes on while its agent sleeps (githost#1013).
+        let live = || {
+            if parts {
+                self.still_up(s)
+            } else {
+                !self.stopping.load(Ordering::Relaxed) && self.session(&s.session).is_some()
+            }
+        };
+        // One from before a wake may still be at it.
+        let Some(_cloning) = self.cloning.take(&c.dest, live) else {
+            return;
+        };
+        if c.dest.exists() {
+            self.not_owed(s, c);
+            return;
+        }
         record(
             &self.home,
             json!({ "session": s.session, "cloning": c.url }),
         );
         let began = Instant::now();
-        let parts = self.clones_in_parts();
         let mut tried = 0;
         let outcome = loop {
             tried += 1;
@@ -9126,11 +9182,7 @@ impl Runner {
         // it, below.
         let cut = !live() || outcome.as_ref().is_err_and(|e| e == CUT);
         if outcome.is_ok() || !cut {
-            self.with_state(|st| {
-                if let Some(x) = st.sessions.get_mut(&s.session) {
-                    x.owed.retain(|r| repo_dir(r) != c.name);
-                }
-            });
+            self.not_owed(s, c);
         }
         match outcome {
             Ok(()) => record(
@@ -9158,6 +9210,15 @@ impl Runner {
                 }
             }
         }
+    }
+
+    /// Nothing is left to do for one of the clones a session's folder was to have.
+    fn not_owed(&self, s: &Session, c: &Coming) {
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.owed.retain(|r| repo_dir(r) != c.name);
+            }
+        });
     }
 
     /// A stopped agent started again: the new session continues the old one's conversation in its
