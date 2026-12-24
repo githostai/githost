@@ -359,6 +359,8 @@ export interface EngineChange {
   new?: string | undefined;
   omitted?: "size" | "total" | "unreadable" | undefined;
   binary?: boolean | undefined;
+  /** The commit that brings it, for a file only the push's commits in between hold. */
+  commit?: string | undefined;
 }
 
 export interface EngineRefChanges {
@@ -418,6 +420,11 @@ export interface HookChange {
   binary?: true;
   /** A side left out over a cap (a `partial` hook only; any other is refused before it runs). */
   omitted?: "size" | "total" | "unreadable";
+  /**
+   * Only on what a later commit of the same push changed again or deleted: the commit that brings this version of
+   * the file. The branch doesn't end with it, but its history has it.
+   */
+  commit?: string;
 }
 
 /** What a `pre-receive` hook judges. */
