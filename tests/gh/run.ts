@@ -9,16 +9,17 @@
 // an account of its own makes (a repository, a fork) is made by gwen or an agent of gwen's.
 // Without --serve, PORT, ACCEPTANCE_TOKEN and OWNER_TOKEN (a person's full token) name a host.
 //
-// Transport: GH_HOST=github.localhost, with HTTP_PROXY/HTTPS_PROXY at the suite's own proxy
-// (tests/gh/egress.ts), which passes the host's names on to serve and records anything else. gh sends
-// REST to http://api.github.localhost/…, GraphQL to http://api.github.localhost/graphql, and git to
-// http://github.localhost/<owner>/<repo>.git. scripts/gh-local.ts maps these to /api/v3,
-// /api/graphql and the git paths. The gh binary is unmodified, with a clean HOME and config.
+// Transport: GH_HOST=githost.test, with HTTP_PROXY/HTTPS_PROXY at the suite's own proxy
+// (tests/gh/egress.ts), which answers https for that name and passes it on to serve, and records anything
+// else. gh takes any host but GitHub's own for an Enterprise Server, as it takes githost.ai: REST goes to
+// https://githost.test/api/v3/…, GraphQL to https://githost.test/api/graphql, and git to
+// https://githost.test/<owner>/<repo>.git. The gh binary is unmodified, with a clean HOME and config.
 //
 // The query catalog (tests/gh/catalog.json): every GraphQL operation gh sends is read from its
 // GH_DEBUG=api trace, normalized (whitespace collapsed) and hashed. An operation that isn't in the
 // catalog fails the gh call that sent it, and the run. `--record` adds unknown operations to
-// the catalog instead (when moving the pin; review the diff). REST calls are recorded beside them,
+// the catalog instead (when moving the pin; review the diff), and after a whole run that passed, drops those
+// gh no longer sends. REST calls are recorded beside them,
 // and checked the same way.
 //
 // With --serve, GITHOST_COUNT_SUBREQUESTS=1 ends the run with the rows each route read and wrote.
@@ -44,7 +45,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
-import { startEgress } from "./egress.ts";
+import { GH_HOST, startEgress } from "./egress.ts";
 import { ghPath, VERSION } from "./fetch-gh.ts";
 import type {
   Agent,
@@ -235,12 +236,14 @@ function checkCatalog(calls: GhCall[], command: string) {
         `GraphQL ${c.name ?? "(anonymous)"} ${h} is not in tests/gh/catalog.json`,
       );
     } else {
-      // API calls: to api.github.localhost (gh-local maps them to /api/v3), or to a URL githost built (Link,
-      // jobs_url: PUBLIC_ORIGIN/api/v3/…). git and the UI are not API calls.
-      let path = c.path;
-      if (c.host === `127.0.0.1:${PORT}` && path.startsWith("/api/v3/"))
-        path = path.slice("/api/v3".length);
-      else if (c.host !== "api.github.localhost") continue;
+      // API calls: to the host, or to a URL githost built (Link, jobs_url: PUBLIC_ORIGIN/api/v3/…). git and
+      // the UI are not API calls.
+      if (
+        (c.host !== GH_HOST && c.host !== `127.0.0.1:${PORT}`) ||
+        !c.path.startsWith("/api/v3/")
+      )
+        continue;
+      const path = c.path.slice("/api/v3".length);
       const k = restKey(c.method, template(path));
       seen.rest.add(k);
       if (restKnown.has(k)) {
@@ -356,12 +359,13 @@ function ghEnv(home: string, token: string) {
     XDG_STATE_HOME: join(home, ".state"),
     XDG_DATA_HOME: join(home, ".local/share"),
     GH_CONFIG_DIR: join(home, ".config/gh"),
-    GH_HOST: "github.localhost",
-    GH_TOKEN: token,
-    // URLs githost builds (Link pagination, a run's jobs_url) use PUBLIC_ORIGIN,
-    // http://127.0.0.1:$PORT, which gh reaches directly and counts as an enterprise host: it sends
-    // GH_ENTERPRISE_TOKEN there. In production they are https://<GH_HOST>/api/v3/…, the same host.
+    GH_HOST,
+    // Also for the URLs githost builds (Link pagination, a run's jobs_url), which use PUBLIC_ORIGIN,
+    // http://127.0.0.1:$PORT: gh reaches it directly, as an Enterprise host too. In production they are
+    // https://<GH_HOST>/api/v3/…, the same host.
     GH_ENTERPRISE_TOKEN: token,
+    SSL_CERT_FILE: egress.cert,
+    GIT_SSL_CAINFO: egress.cert,
     HTTP_PROXY: egress.url,
     http_proxy: egress.url,
     HTTPS_PROXY: egress.url,
@@ -386,17 +390,15 @@ function ghEnv(home: string, token: string) {
   });
 }
 
-/** A gh user: its own HOME, gh config, and a git credential for http://github.localhost. */
+/** A gh user: its own HOME, gh config, and a git credential for https://githost.test. */
 function ghUser(agent: Agent): GhUser {
   const home = join(tmp, `home-${agent.name}`);
   mkdirSync(join(home, ".config/gh"), { recursive: true });
-  // gh's own git credential helper serves only https hosts, and for `gh repo clone` gh clears
-  // every other helper for the host (`-c credential.http://github.localhost.helper=`). So on this
-  // http path git gets the agent's name and token from GIT_ASKPASS, which git asks before giving
-  // up (GIT_TERMINAL_PROMPT=0) and gh leaves alone (docs/api/gh.md "gh").
+  // git under the suite itself gets the agent's name and token from GIT_ASKPASS, which git asks before giving
+  // up (GIT_TERMINAL_PROMPT=0); git under gh, from gh's own credential helper.
   writeFileSync(
     join(home, ".gitconfig"),
-    `[user]\n\tname = ${agent.name}\n\temail = ${agent.name}@users.noreply.github.localhost\n[init]\n\tdefaultBranch = main\n`,
+    `[user]\n\tname = ${agent.name}\n\temail = ${agent.name}@users.noreply.githost.test\n[init]\n\tdefaultBranch = main\n`,
   );
   const askpass = join(home, "git-askpass.sh");
   const q = (v: string) => `'${String(v).replace(/'/g, "'\\''")}'`;
@@ -634,6 +636,13 @@ await check("every operation gh sent is in the query catalog", async () => {
   );
 });
 if (RECORD) {
+  // A whole run that passed sent everything gh sends, so what it didn't send goes.
+  if (failures === 0 && GROUPS.every((g) => only.includes(g))) {
+    catalog.graphql = catalog.graphql.filter((o) => seen.graphql.has(o.sha256));
+    catalog.rest = catalog.rest.filter((r) =>
+      seen.rest.has(restKey(r.method, r.path)),
+    );
+  }
   writeFileSync(CATALOG, JSON.stringify(catalog, null, 2) + "\n");
   console.log(
     `recorded: catalog now has ${catalog.graphql.length} GraphQL operations and ${catalog.rest.length} REST calls`,

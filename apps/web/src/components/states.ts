@@ -85,7 +85,10 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     // Its budget is spent (docs/api/runners.md "Budgets"): an expected stop that waits on someone's
     // decision (fund it), not a fault, so attention, as an open question is.
     exhausted: { v: "attention", icon: "stop", word: "Out of budget" },
-    asleep: { v: "default", icon: "moon", word: "Asleep" },
+    // One word with `done` below: either way it has stopped for now, and comes back when it's written to
+    // (githost/githost#981). "Asleep" is said only of a codespace that's off, and of an agent on a computer its person
+    // turned off (agent-state.ts offWords): what a message doesn't wake.
+    asleep: { v: "default", icon: "moon", word: "Resting" },
     // The agent's line (githost#145): between turns it's resting, whatever its machine is
     // doing; reaching it brings it back, so no machine state shows.
     done: { v: "default", icon: "moon", word: "Resting" },

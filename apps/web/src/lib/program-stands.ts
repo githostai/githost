@@ -214,3 +214,17 @@ export function doingNow(
     ? null
     : status;
 }
+
+/**
+ * Whether the lead has stopped with nothing written to its person since they last spoke. What it said last in its session
+ * may be all there is to say why (githost#157); otherwise its comment has said it, and those words mostly repeat it.
+ */
+export const stoppedUnsaid = (
+  stands: Stands,
+  remarks: readonly { readonly by: "lead" | "you" }[],
+): boolean =>
+  (stands === "silent" ||
+    stands === "asleep" ||
+    stands === "failed" ||
+    stands === "ended") &&
+  remarks.at(-1)?.by !== "lead";

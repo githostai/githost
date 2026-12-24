@@ -772,7 +772,10 @@ function pinned(x: unknown): unknown {
             ? v.map(() => "mona")
             : (k === "teamSlugs" || k === "botLogins") && Array.isArray(v)
               ? v.map(() => "acceptance-agents/w")
-              : pinned(v),
+              : // A team by its id: core here.
+                k === "teamIds" && Array.isArray(v)
+                ? v.map(() => btoa("T_7"))
+                : pinned(v),
       ]),
     );
   return x;
@@ -3968,6 +3971,66 @@ describe("a pull request's state, draft, fields and reviewers (gh pr ready, reop
       "GET /pulls/" + n,
       "POST /pulls/" + n + "/requested_reviewers",
     ]);
+  });
+
+  // What gh pr create --reviewer sends on any host but GitHub's own: the ids it read first.
+  it("asks a person and a team by id, as gh pr create --reviewer does (#1035)", async () => {
+    const w = world();
+    const listed = await gql(
+      w,
+      "query OrganizationTeamList($owner:String!,$endCursor:String){ organization(login:$owner){ teams(first:100, orderBy:{field:NAME,direction:ASC}, after:$endCursor){ totalCount nodes{ id slug organization{ login } } pageInfo{ hasNextPage endCursor } } } }",
+      { owner: "acceptance", endCursor: null },
+    );
+    bounded(listed);
+    expect(answerOf(listed)).toMatchObject({
+      data: {
+        organization: {
+          teams: {
+            totalCount: 1,
+            nodes: [{ slug: "core", organization: { login: "acceptance" } }],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+      errors: [],
+    });
+    const r = await gql(
+      w,
+      "mutation PullRequestCreateRequestReviews($input:RequestReviewsInput!){ requestReviews(input:$input){ clientMutationId } }",
+      {
+        input: {
+          pullRequestId: PR_ID,
+          userIds: [accountNodeId("User", 101)],
+          teamIds: [btoa("T_7")],
+          union: true,
+        },
+      },
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    bounded(r);
+    expect(pullCalls(w)).toEqual([
+      [
+        "POST /pulls/" + n + "/requested_reviewers",
+        { reviewers: [101], teams: [7] },
+      ],
+    ]);
+  });
+
+  it("refuses a team by id that can't open the repository, and an id of something else, before any write", async () => {
+    for (const input of [
+      { teamIds: [btoa("T_8")] },
+      { userIds: [btoa("T_7")] },
+      { teamIds: [accountNodeId("User", 101)] },
+    ]) {
+      const w = world();
+      const r = await gql(
+        w,
+        "mutation($input:RequestReviewsInput!){ requestReviews(input:$input){ clientMutationId } }",
+        { input: { pullRequestId: PR_ID, union: true, ...input } },
+      );
+      expect(answerOf(r).errors).toMatchObject([{ type: "NOT_FOUND" }]);
+      expect(pullCalls(w)).toEqual([]);
+    }
   });
 
   it("adds reviewers with union, an agent by owner/name even as gh sends it (a team slug), and a team by its slug (#614)", async () => {

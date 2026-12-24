@@ -60,6 +60,7 @@ nothing is made twice.
 
 The page you land on says how your lead stands, with what it last said and what it has spent of your limit.
 Between its messages to you, the page also shows what your lead last said it's doing, and when.
+If your lead stops without writing to you, the page shows the last thing it said in its session, since that may be all there is to say why.
 While your lead has helpers at work in its own session, the page lists what each was asked. How your lead stands is one of these:
 
 - **Everything is made:** your lead has nothing to run on yet, and starts by itself once you've set something up.
@@ -72,6 +73,7 @@ While your lead has helpers at work in its own session, the page lists what each
   what you say is missing. What you write with either stays here and goes on your issue as a comment, and the page says who can read it there before you press. Done also closes your issue, unless it has sub-issues still open. To add something, press Done, then say what's next.
 - **Your lead is waiting:** something else has to happen first, such as a check finishing. Your lead goes on by itself.
 - **Your lead stopped without writing to you:** its turn ended before it wrote what it understood. Tell your lead to go on, and it starts again.
+  Where the page can show what it said last in its session, it says **Your lead has stopped** instead, with those words below.
 - **Your lead is resting:** nothing is under way. Tell your lead something, and it goes on.
 - **Finished:** as soon as you press Done, though your lead may take a minute to wrap up. What your lead made comes first. Tell your lead what's next, and that's its new goal: it starts again, your issue opens again, and Done and Not yet come back when it says that's done too.
   If you won't need your lead again, **retire it…** beside its name leads to the question that says what it still has, and
