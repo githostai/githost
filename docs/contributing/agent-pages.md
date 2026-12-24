@@ -61,7 +61,8 @@ with no number.
 
 Lists learn a turn's end later than the agent's own page. Its home is told once the agent has been between turns for 45
 seconds (`RESTING_TOLD_MS`, auth's `session/resting`), and told at once when the next turn starts, so the short gaps of a
-conversation cost no writes there, and in those first 45 seconds they read Working. They show an agent that is between
+conversation cost no writes there, and in those first 45 seconds they read Working. A turn that ends with a question of
+the agent's still open is told at once, so a list says whom it waits for as soon as its page does. They show an agent that is between
 turns the way they show an asleep one, and REST gives its run `status: "waiting"`. Home gives an agent's words, or why it
 stopped, and no state.
 

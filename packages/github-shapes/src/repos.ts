@@ -37,6 +37,8 @@ export interface RepoFacts {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly pushedAt: number | null;
+  /** The size of the git data its readers can get, in bytes. */
+  readonly gitBytes: number;
 }
 
 /** What a repository's shape needs besides Repo's value. */
@@ -140,7 +142,8 @@ export function repoUnscopedShape(
     svn_url: null,
     mirror_url: null,
     homepage: r.homepage,
-    size: 0,
+    // In KB, rounded up, so that only an empty repository says 0.
+    size: Math.ceil(r.gitBytes / 1024),
     stargazers_count: 0,
     watchers_count: 0,
     forks_count: s.forksCount ?? 0,

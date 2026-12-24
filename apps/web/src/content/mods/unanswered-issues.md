@@ -18,6 +18,7 @@ const DAYS = 3; // how long an issue may wait
 interface Issue {
   number: number;
   title: string;
+  body: string | null;
   comments: number;
   created_at: string;
   author_association: string;
@@ -55,7 +56,9 @@ export function register(on) {
         if (worksHere(c) && c.user?.login !== "githost-mods[bot]") answered.add(Number(c.issue_url.split("/").pop()));
       if (comments.length < 100) break;
     }
-    const waiting = due.filter((i) => !answered.has(i.number));
+    // Five are named, so those that say something come first.
+    const words = (i: Issue) => Number((i.body ?? "").trim() !== "");
+    const waiting = due.filter((i) => !answered.has(i.number)).sort((a, b) => words(b) - words(a));
     if (waiting.length === 0) return;
     const names = waiting.slice(0, 5).map((i) => `#${i.number} ${i.title.slice(0, 60)}`).join(", ");
     const more = waiting.length > 5 ? `, and ${waiting.length - 5} more` : "";
