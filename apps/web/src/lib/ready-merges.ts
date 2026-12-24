@@ -17,8 +17,12 @@ export const readyMerges = (
 ): "merges" | "queues" | null => {
   const queue = pull.merge_queue_required === true;
   const holds = pull.merge_blockers?.some(
-    // A queue builds on the base as it is, so there being behind holds nothing.
-    (b) => b.rule !== "draft" && !(queue && b.rule === "strict"),
+    // Only what blocks everybody: that this reader can't merge it directly, as with a queue, holds nothing back.
+    // A queue builds on the base as it is, so there being behind holds nothing either.
+    (b) =>
+      b.scope === "pull" &&
+      b.rule !== "draft" &&
+      !(queue && b.rule === "strict"),
   );
   if (
     pull.draft !== true ||
