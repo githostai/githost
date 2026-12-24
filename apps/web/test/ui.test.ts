@@ -3075,6 +3075,11 @@ void describe("server rendering", () => {
       colorsOf(await (await read(`compare?pull=7&onto=main&${query}`)).text()),
       `compare-colors?pull=7&onto=main&${query}`,
     );
+    // Colors that take longer than a wait: the answer says where to ask again, and nobody keeps it.
+    const long = "compare-colors?base=main&head=topic%2F001";
+    const some = await read(long);
+    assert.equal(colorsOf(await some.text()), long);
+    assert.match(some.headers.get("cache-control") ?? "", /no-store/);
     // A comparison with nothing changed has none to wait for.
     assert.equal(
       colorsOf(await (await read("compare?base=main&head=main")).text()),
