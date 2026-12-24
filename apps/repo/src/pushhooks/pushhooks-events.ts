@@ -434,13 +434,7 @@ async function factsOf(
     payload,
     sender,
     about: aboutOf(e.w, payload, isDraft(e.ev)),
-    // What it writes may be anyone's to read: pushhooks-about.ts, `member`.
-    mod: modOf(
-      nameOf(e.w),
-      payload,
-      e.ev.subject.kind === "member" ? null : sender,
-      landed,
-    ),
+    mod: modOf(payload, landed),
   };
 }
 

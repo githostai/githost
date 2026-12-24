@@ -15,8 +15,10 @@ interface Props {
   doing: Doing;
   /** The program's repository, `owner/name`: its own issues are `#12` alone. */
   within: string;
+  /** It's under what the lead said last in its session, which it said just before (LeadSaidLast.astro). */
+  after?: boolean | undefined;
 }
-const { doing, within } = Astro.props;
+const { doing, within, after = false } = Astro.props;
 /**
  * Up to this, it's shown whole. The leads of the first two real programs wrote 170 to 390 characters, and why it was slow or
  * how much was left came after the first sentence.
@@ -25,18 +27,21 @@ const WHOLE = 500;
 const inTwo = statusInTwo(doing.text, { home: doing.home, within });
 const whole = inTwo.lead === "" || inTwo.rest === "" || inTwo.leadWords.length + inTwo.restWords.length <= WHOLE;
 ---
-<div class="ld" data-live-key={`status-${String(doing.at)}`}>
+<div class:list={["ld", { "ld-after": after }]} data-live-key={`status-${String(doing.at)}`}>
+  {after && <p>After that, it gave its status, <Time at={doing.at} />:</p>}
   {whole ? <StatusText text={doing.text} home={doing.home} within={within} /> : (
     <>
       <p class="markdown status-md" set:html={inTwo.lead} />
       <details><summary>More<span class="sr-only"> of what your lead said it's doing</span></summary><div class="markdown status-md" set:html={inTwo.rest} /></details>
     </>
   )}
-  <p class="ld-at">Your lead said this <Time at={doing.at} />.</p>
+  {!after && <p class="ld-at">Your lead said this <Time at={doing.at} />.</p>}
 </div>
 <style>
   .ld { display: grid; gap: var(--space-pair); min-width: 0; overflow-wrap: anywhere; }
   .ld p { margin: 0; }
+  /* Under its last words, which were written for a person: apart from them, and quieter. */
+  .ld-after { margin-top: var(--space-inline); color: var(--fg-muted); font-size: var(--text-sm); }
   .ld summary { cursor: pointer; width: fit-content; color: var(--fg-muted); font-size: var(--text-sm); }
   .ld-at { color: var(--fg-muted); font-size: var(--text-sm); }
 </style>

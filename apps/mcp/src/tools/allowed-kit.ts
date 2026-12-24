@@ -47,6 +47,9 @@ export function wholeStep(step: Allowed): string | undefined {
       ? "The yes is for exactly this"
       : "The yes is for exactly this, with " + given.join(" and ")) +
     where +
+    (step.folder === null
+      ? ""
+      : ". If you're in another folder now, go to that one first, in a step by itself") +
     ". If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it."
   );
 }

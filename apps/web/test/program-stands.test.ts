@@ -6,6 +6,7 @@ import {
   doingNow,
   restsWithPerson,
   standsOf,
+  stoppedUnsaid,
   toldSince,
   type LeadIs,
   waitsOn,
@@ -288,4 +289,25 @@ void test("the lead's status is shown while it says more than its last comment, 
   ] as const)
     assert.equal(doingNow(status, stands, [lead(40)]), null, stands);
   assert.equal(doingNow(null, "working", []), null);
+});
+
+void test("a lead's last words are asked for only where it stopped and wrote its person nothing since they spoke", () => {
+  const you = { by: "you" } as const;
+  const lead = { by: "lead" } as const;
+  assert.equal(stoppedUnsaid("silent", []), true);
+  // Told something, it had its turn and ended it with no answer on the issue.
+  assert.equal(stoppedUnsaid("asleep", [lead, you]), true);
+  assert.equal(stoppedUnsaid("failed", []), true);
+  // It wrote to them: that's what they read.
+  assert.equal(stoppedUnsaid("asleep", [you, lead]), false);
+  assert.equal(stoppedUnsaid("ended", [lead]), false);
+  // It goes on, or something is asked of its person.
+  for (const stands of [
+    "working",
+    "told",
+    "waits",
+    "asks",
+    "says-done",
+  ] as const)
+    assert.equal(stoppedUnsaid(stands, [you]), false, stands);
 });

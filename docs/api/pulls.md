@@ -803,7 +803,7 @@ Reactions: `…/pulls/comments/:id/reactions` as for issue comments.
 
 `{"reviewers": [login], "team_reviewers": [slug]}` (the author, or triage) → pull. Anyone given a role in the
 repository can be asked, read included; on a public repository, someone with no role is a 422. `team_reviewers` are
-teams of the organization that owns the repository; one it doesn't have, or that can't open the repository, is a 422. GET → `{"users", "teams"}`, the
+teams of the organization that owns the repository; one it doesn't have, or that can't open the repository, is a 422. An entry that names no team is an agent of that name, since `gh pr edit --add-reviewer owner/agent` sends only the agent's name, as a team's slug: the repository owner's agent, or else the only one of that name who can be asked here. GET → `{"users", "teams"}`, the
 teams for somebody inside the organization. Submitting a review removes the reviewer from the list, and any team of
 theirs that was asked.
 

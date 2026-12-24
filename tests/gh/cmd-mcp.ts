@@ -122,12 +122,7 @@ export default async function mcp(t: GhCtx) {
   me.git(["add", "."], dir);
   me.git(["commit", "-qm", "first"], dir);
   me.git(
-    [
-      "push",
-      "-q",
-      `http://github.localhost/${owner.login}/${name}.git`,
-      "main",
-    ],
+    ["push", "-q", `https://githost.test/${owner.login}/${name}.git`, "main"],
     dir,
   );
 

@@ -52,9 +52,9 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "construct")],
     subrequests: 0,
     summary: "Construct (Account's create). 201, or 409 once constructed.",
-    // Its schema made, table by table, and its record: once in its life. Measured: 953 read, 227 written:
+    // Its schema made, table by table, and its record: once in its life. Measured: 1,070 read, 242 written:
     // a dropped column (chain 0003) reads the whole schema again, so each migration adds more than its own table.
-    rows: { read: 1050, written: 250 },
+    rows: { read: 1150, written: 270 },
   },
   {
     aspect: "inbox",
