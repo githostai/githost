@@ -23,8 +23,10 @@ import * as Inbox from "../../lib/inbox/read";
 import { myOrgs } from "../../lib/account/orgs";
 import { agentsWaiting, type AgentWaits } from "../../lib/inbox/agents-wait";
 import { askedThere } from "../../lib/account/asked-there";
-import { askShown, askWords, mentionWords, overOn, type On } from "../../lib/account/ask-words";
+import { askShown, askWords, mentionsOf, overOn, type On } from "../../lib/account/ask-words";
 import { agentOf } from "../../lib/inbox/subject";
+import type { Asked } from "../../lib/inbox/writer";
+import { writersOf } from "../../lib/inbox/writers";
 import { isUnanswered } from "../../lib/unanswered";
 import CouldntRead from "../../components/CouldntRead.astro";
 import { asksWhenArchived, readyOrder } from "../../lib/ready-list";
@@ -59,6 +61,8 @@ if (Astro.request.method === "POST") {
   const back = here();
   const sep = back.includes("?") ? "&" : "?";
   let done = "";
+  /** What Undo needs, where there's something to undo. */
+  let undo: Record<string, string> = {};
   try {
     if (action === "read" && id !== "") {
       await Inbox.markRead(s, id);
@@ -77,8 +81,11 @@ if (Astro.request.method === "POST") {
       done = `Muted “${title}”. You won't hear about it again; Settings › Notifications lists what you've muted.`;
     } else if (action === "read-all") {
       const r = String(form.get("repo") ?? "") || null;
-      await Inbox.markAllRead(s, r);
+      undo = { undo: String((await Inbox.markAllRead(s, r)).at) };
       done = r ? `Marked everything in ${r} read.` : "Marked everything read.";
+    } else if (action === "unread-all" && /^\d{1,15}$/.test(id)) {
+      await Inbox.undoMarkAllRead(s, Number(id));
+      done = "What you marked read is unread again.";
     } else {
       throw new HttpError({ status: 400, type: "validation", message: "Unknown action." });
     }
@@ -87,7 +94,7 @@ if (Astro.request.method === "POST") {
     const msg = e.status === 404 ? "That notification is gone." : e.message;
     return Astro.redirect(`${back}${sep}${new URLSearchParams({ failed: msg })}`, 303);
   }
-  return Astro.redirect(`${back}${sep}${new URLSearchParams({ done })}`, 303);
+  return Astro.redirect(`${back}${sep}${new URLSearchParams({ done, ...undo })}`, 303);
 }
 
 // Three Inbox reads and the reader's orgs: this view's page of threads; on its first page, what's ready for the
@@ -178,7 +185,10 @@ const stillAsks = ready.flatMap((t): { id: string; on: On }[] => {
   return t.unread || t.asks !== "mention" || t.repository === null || (type !== "Issue" && type !== "PullRequest") || !(n > 0) ? [] : [{ id: t.id, on: { repoId: t.repository.id, type, number: n } }];
 });
 const wrote = await askedThere(s, [...stillAsks.map((x) => x.on), ...standing.items.flatMap((a) => a.on ?? [])]).catch(() => []);
-const askedWords = new Map(stillAsks.map((x) => [x.id, mentionWords(wrote, x.on, me?.name ?? "")]));
+const mentions = stillAsks.map((x) => ({ id: x.id, them: mentionsOf(wrote, x.on, me?.name ?? "") }));
+/** Whose those words are: one more read, of their names, and none where nothing is quoted. Unread, they're quoted with no name. */
+const writers = await writersOf(s, mentions.flatMap((m) => m.them.map((w) => w.by))).catch(() => new Map<number, never>());
+const askedWords = new Map<string, readonly Asked[]>(mentions.map((m) => [m.id, m.them.map((w) => ({ words: w.words, writer: writers.get(w.by) }))]));
 const info = shown.filter((t) => (over.has(t.id) || aside(t) || !asksYou(t)) && !isMessage(t));
 /**
  * Messages, one line per sender: a team of agents sends enough that a line each would bury
@@ -193,6 +203,8 @@ for (const t of shown.filter(isMessage)) {
 }
 const messages = [...senders].map(([from, list]) => ({ from, list, unread: list.filter((t) => t.unread).length }));
 const note = flash(Astro.url);
+/** "Marked everything read" can be taken back, from the line that says it (githost#157). */
+const undo = note?.kind === "ok" && /^\d{1,15}$/.test(sp.get("undo") ?? "") ? sp.get("undo") : null;
 
 const inbox = [...new Set(recent.map((t) => t.repository.full_name))].sort();
 /** An org's invitation is the org's own thread (its "repository" is the org): listed under Organizations. */
@@ -336,7 +348,13 @@ const self = here();
   </PageHeader>
   {standing.unread && !waitingUnread && <CouldntRead what="which of your agents wait on you" />}
   {waitingUnread && <CouldntRead what="what your agents have waiting on you" />}
-  {note && <div class="note"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash></div>}
+  {note && <div class="note"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}{undo !== null && (
+    <form slot="actions" method="post" action={here()}>
+      <input type="hidden" name="action" value="unread-all" />
+      <input type="hidden" name="id" value={undo} />
+      <Button type="submit" size="sm" icon="undo">Undo</Button>
+    </form>
+  )}</Flash></div>}
   <div class="nt">
     <div class="nt-nav">
       <nav aria-label="Notification filters" class="nt-views">

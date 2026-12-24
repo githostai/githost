@@ -277,6 +277,20 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     ]);
   });
 
+  it("says what a download lacks, to whoever may have it, until a later one is whole", async () => {
+    const missing = { files: 7, names: ["key.pem", "tide.bin"], folders: true };
+    const lacking = { ...zip(0), missing };
+    await noted([kept("site", { download: lacking }), FILES]);
+    expect((await page("person")).left).toMatchObject([
+      { folder: "site", may: true, missing },
+      { folder: "/files", may: true, missing: null },
+    ]);
+    for (const l of (await page("admin")).left)
+      expect([l.may, l.missing]).toEqual([false, null]);
+    await noted([kept("site", { download: zip(0) }), FILES]);
+    expect((await page("person")).left[0]?.missing).toBe(null);
+  });
+
   it("downloads for its person, and for nobody else who can read the repository", async () => {
     await noted([kept("site", { download: zip(0) }), FILES]);
     expect(await ask("person", "GET", "/left/site")).toEqual({

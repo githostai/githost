@@ -2378,6 +2378,8 @@ describe("the Inbox's edge", () => {
       onItsPage: boolean = false,
       /** The one message they wrote under, on the agent's row (githost#730). */
       under?: string,
+      /** The agent has called its own Inbox, which every one does that listens. */
+      listens: boolean = true,
     ) => {
       const inbox = await fresh("person");
       const agent = await fresh("agent");
@@ -2422,7 +2424,7 @@ describe("the Inbox's edge", () => {
         await settle(inbox);
       }
       // The agent's Inbox hears whom it answers to on its own call.
-      await ok(agent, "GET", "/threads", as("agent"));
+      if (listens) await ok(agent, "GET", "/threads", as("agent"));
       const sent = await rowsOf(stubOf(agent), () =>
         ok(agent, "POST", "/messages", as("person"), {
           text: "The first one.",
@@ -2444,6 +2446,9 @@ describe("the Inbox's edge", () => {
     // Written under one question on the agent's row, which showed no other: that one, and what a session was handed.
     const under = await answer(2, 1, false, "unseen");
     expect(under.left).toEqual(["other0"]);
+    // One that asked and never listened, as with githost's tools alone: whoever it belongs to has answered all the same.
+    const deaf = await answer(2, 1, false, "unseen", false);
+    expect(deaf.left).toEqual(["other0"]);
     // Another agent's isn't answered by naming it.
     const theirs = await answer(2, 1, false, "other0");
     expect(theirs.left.toSorted()).toEqual(["other0", "unseen"]);
@@ -4024,6 +4029,50 @@ describe("threads: settling, counts and reads", () => {
     expect(
       (await threadsOf(name, "stranger")).threads.map((t) => t.updatedAt),
     ).toEqual([3000]);
+  });
+
+  it("undoes marking everything read: what that read is unread and asks again, and nothing else (githost#157)", async () => {
+    const name = await fresh("stranger");
+    // More than a page, so the rest goes a turn at a time, each way.
+    const many = 120;
+    for (let n = 1; n <= many; n++)
+      await deliver(
+        name,
+        delivery(n, { event: "e" + String(n), at: 1000 + n }),
+      );
+    await settle(name);
+    const unread = async () =>
+      runInDurableObject(stubOf(name), (_: InboxDomain, state) =>
+        state.storage.sql
+          .exec<{ thread_id: number }>(
+            "SELECT thread_id FROM threads WHERE unread = 1 AND done = 0 ORDER BY thread_id",
+          )
+          .toArray()
+          .map((r) => r.thread_id),
+      );
+    const all = await unread();
+    expect(all).toHaveLength(many);
+    const at = (id: number | undefined, what: string) =>
+      ok(name, "POST", "/threads/" + String(id) + what, as("stranger"));
+    // One read before, and one put away after: neither is that press's.
+    await at(all[3], "/read");
+    fake.skew += 1000;
+    const pressed = (await ok(name, "POST", "/threads/read", as("stranger"), {
+      lastReadAt: 1_000_000,
+      repoId: null,
+    })) as Inbox.ReadAnswer;
+    await settle(name);
+    expect(await unread()).toEqual([]);
+    await at(all[5], "/done");
+    const undo = () =>
+      call(name, "POST", "/threads/unread", as("stranger"), { at: pressed.at });
+    expect((await undo()).status).toBe(204);
+    await settle(name);
+    expect(await unread()).toEqual(
+      all.filter((id) => id !== all[3] && id !== all[5]),
+    );
+    // Once.
+    expect((await undo()).status).toBe(409);
   });
 
   it("reads what it was told of an agent's goal once its owner calls the goal, and nothing told since (githost#895)", async () => {
@@ -6048,7 +6097,11 @@ describe("push: devices, the allowlist, quiet hours", () => {
     expect(await unread(name, "stranger")).toBe(0);
     expect(await ready()).toEqual([]);
     const pushes = fake.pushes.length;
+    // An hour on, it still says when it was asked, not that it's just now (githost#157).
+    fake.skew += 3_600_000;
     await ok(name, "POST", at + "/unread", as("stranger"));
+    const [again] = (await threadsOf(name, "stranger")).threads;
+    expect(now() - (again?.askedAt ?? now())).toBeGreaterThanOrEqual(3_600_000);
     expect(await unread(name, "stranger")).toBe(1);
     expect(await ready()).toEqual(first);
     expect((await threadsOf(name, "stranger")).threads).toMatchObject([
@@ -12376,6 +12429,8 @@ describe("what each of the Inbox's uses costs", () => {
     });
   // The message GET /messages/:messageId reads, sent in its `before`.
   let messageId = "";
+  // When POST /threads/unread's `before` marked everything read, which names it.
+  let readAt = 0;
   const USES: readonly Use[] = [
     { key: "GET /", run: (n) => ok(n, "GET", "/", as("stranger")) },
     {
@@ -12469,6 +12524,20 @@ describe("what each of the Inbox's uses costs", () => {
           lastReadAt: 1_000_000,
           repoId: null,
         }),
+    },
+    {
+      key: "POST /threads/unread",
+      // All of it read, so the page undone is a full one.
+      before: async (n) => {
+        const read = await ok(n, "POST", "/threads/read", as("stranger"), {
+          lastReadAt: 1_000_000,
+          repoId: null,
+        });
+        readAt = (read as Inbox.ReadAnswer).at;
+        await settle(n);
+      },
+      run: (n) =>
+        ok(n, "POST", "/threads/unread", as("stranger"), { at: readAt }),
     },
     { key: "PUT /devices/:deviceId", run: (n) => device(n, "d1") },
     {

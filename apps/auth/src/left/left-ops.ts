@@ -80,7 +80,10 @@ function note(
           folder: k.repo,
           repository: k.repository ?? null,
           why: k.notes[0] ?? why,
-          download: k.download ?? null,
+          download:
+            k.download === undefined
+              ? null
+              : { ...k.download, missing: k.download.missing ?? null },
         }))
       : saved
         ? []
@@ -421,6 +424,7 @@ async function view(access: Account.ContextAccess): Promise<Left.Page> {
         why: hidden ? null : l.why,
         bytes: l.download?.bytes ?? null,
         files: l.download?.files ?? null,
+        missing: may ? (l.download?.missing ?? null) : null,
         goesAt: l.goesAt,
         may,
         who: may ? null : l.openToLogin,

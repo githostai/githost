@@ -240,10 +240,10 @@ const INBOX_FIXTURES = {
     object: inbox("person"),
     caller: { kind: "seal", as: "person" },
     body: { lastReadAt: 1_700_000_000_001, repoId: REPOS.personRepo },
-    status: 204,
-    answer: null,
+    status: 200,
+    answer: { at: 1_700_000_000_002 },
     match: [],
-  } satisfies Fixture<Inbox.ReadBody, null>,
+  } satisfies Fixture<Inbox.ReadBody, Inbox.ReadAnswer>,
   theSessionConsumerSaysTheAgent: {
     name: "the session consumer says the agent is asleep",
     method: "POST",
