@@ -268,6 +268,14 @@ void test("computers with one name are one line that says how many, where the fi
   const both = titled([named(0), second]);
   assert.equal(both.length, 1);
   assert.match(both[0]!.title, /^2 computers say they're Ada's laptop\./);
+  // One she has renamed since is named beside it, and what the new ones say is still one name.
+  const as =
+    "Another computer says it's Ada's laptop, as Boat shed does. Is it yours?";
+  assert.equal(titled([as])[0]!.title, as);
+  assert.match(
+    titled([as, second])[0]!.title,
+    /^2 computers say they're Ada's laptop\./,
+  );
   // Turned up when the newest did.
   assert.equal(both[0]!.since, Date.parse("2026-12-21T00:00:00Z"));
   // The first answered, the other mustn't ask whether the name is theirs (githost#916).

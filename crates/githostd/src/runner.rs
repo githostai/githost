@@ -258,7 +258,8 @@ pub struct Session {
     #[serde(default)]
     pub plugin: bool,
     /// How many launches in a row came up without its MCP server asking for its token in time. Once
-    /// may be a slow computer; twice, githost's plugin is taken not to come with it either (`has_plugin`).
+    /// may be a slow computer, so it's launched again; twice, it's put to sleep, and its person is told
+    /// (`Cause::NoGithost`). A wake counts anew.
     #[serde(default)]
     pub missed: u32,
     /// Its Remote Control link, as its terminal last showed it: githost shows it to the owner.
@@ -332,10 +333,9 @@ impl Session {
             .clone()
     }
 
-    /// Whether it's taken to run githost's plugin: launched with it, and not twice in a row without a
-    /// sign of it.
-    fn has_plugin(&self) -> bool {
-        self.plugin && self.missed < 2
+    /// Whether it signed in to githost neither time it was launched (`Session::missed`).
+    fn without_githost(&self) -> bool {
+        self.missed >= 2
     }
 }
 
@@ -1806,6 +1806,18 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// `s` as one word for the system's own shell, which is what runs Claude Code's `headersHelper`: cmd.exe on Windows,
+/// where a single quote is a letter like any other and the command would name no program (githost#997). A Windows path
+/// holds no double quote, and Git's bash reads a path in double quotes the same way. Hooks and git's helpers run in a
+/// Unix shell on every system, so theirs are `quote`'s.
+fn system_quote(s: &str) -> String {
+    if cfg!(windows) {
+        format!("\"{s}\"")
+    } else {
+        quote(s)
+    }
+}
+
 /// An agent's folder under the root: its login's parts (`acme/reviewer` → `acme/reviewer`), each
 /// checked so a login can't name a path outside the root.
 /// The person's home, where Claude Code keeps its sign-in.
@@ -2379,7 +2391,7 @@ pub fn sandbox_network(host: &str, helper: &str) -> serde_json::Value {
 }
 
 /// Claude Code's folder for this person.
-pub(crate) fn claude_dir() -> PathBuf {
+pub fn claude_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
@@ -3495,6 +3507,15 @@ impl Runner {
                 report = Report::waiting(Some(Cause::CommandStopped), None);
                 return None;
             }
+            // Before what became of its words: without githost's tools nothing it's told gets anywhere.
+            if s.without_githost() {
+                record(
+                    &self.home,
+                    json!({ "session": session, "asleep": Cause::NoGithost.name() }),
+                );
+                report = Report::waiting(Some(Cause::NoGithost), None);
+                return Some(Cause::NoGithost.sentence().into());
+            }
             // Before how its last turn ended, which was before it was told this. A message or a start
             // gives it the same words again; what waits for it already doesn't wake it.
             if self.never_began(&s) {
@@ -4598,7 +4619,6 @@ impl Runner {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let exe = quote(&self.exe.display().to_string());
         let addr = self.helper_addr();
-        let sock = quote(&addr);
         let host = self.cfg.host();
         let git_addr = self.git_helper_addr();
         // A running session keeps this command through an upgrade of githostd, so a newer one has to
@@ -4885,7 +4905,11 @@ impl Runner {
             json!({
                 "type": "http",
                 "url": self.mcp_url()?,
-                "headersHelper": format!("{exe} token --socket {sock}")
+                "headersHelper": format!(
+                    "{} token --socket {}",
+                    system_quote(&self.exe.display().to_string()),
+                    system_quote(&addr)
+                )
             }),
             &s.kit,
             container,
@@ -5151,7 +5175,7 @@ impl Runner {
     /// stops it: no plugin, no launch. In a container, the owner's Claude login from the store,
     /// written where Claude Code reads it (claude_login.rs).
     fn ready_for_remote_control(&self, s: &Session) -> Res<()> {
-        if !s.has_plugin() {
+        if !s.plugin {
             return Err(crate::cause::tag(
                 Cause::NoPlugin,
                 format!(
@@ -6406,19 +6430,38 @@ impl Runner {
     /// In its own conversation if it has one, else in a new one: it has said nothing to lose. Called
     /// with the agent's lock held.
     fn begin_again(&self, s: &Session, w: &Words, env: &[(String, String)]) -> Res<()> {
+        self.launch_again(s, Some(w), env, false)
+    }
+
+    /// Stop a session that hasn't signed in to githost, and launch it again, once, with the words it was
+    /// last told: with none of githost's tools, its plugin keeps it from its model. The flags are given
+    /// again too, in case Claude Code resumed it without them. Called with the agent's lock held.
+    fn again_for_githost(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
+        self.launch_again(s, s.unheard.as_ref(), env, true)
+    }
+
+    fn launch_again(
+        &self,
+        s: &Session,
+        w: Option<&Words>,
+        env: &[(String, String)],
+        flags: bool,
+    ) -> Res<()> {
         let mut s = s.clone();
         // Noted first: whatever becomes of this, it isn't tried a third time.
-        self.told(&s.session, &w.text, true);
+        if let Some(w) = w {
+            self.told(&s.session, &w.text, true);
+        }
         self.stop_and_wait(&s, env)?;
         self.sweep_left(&s);
         let (behind, waiting) = self.plan_behind(&s, &s.owed)?;
-        let told = match self.begun(&s, w) {
+        let told = w.map_or_else(String::new, |w| match self.begun(&s, w) {
             Begun::No => w.text.clone(),
             _ => given_again(&w.text),
-        } + &waiting;
+        }) + &waiting;
         let there = self.transcript_path(&s).is_some();
         let plugin = if there {
-            self.resumes_with_plugin(s.has_plugin())
+            self.resumes_with_plugin(s.plugin || flags)
         } else {
             s.native.session_id = crate::util::uuid();
             self.budget_plugin().is_ok()
@@ -6427,9 +6470,12 @@ impl Runner {
             return Err("it has a budget, and nothing would count what it spends".into());
         }
         let secrets = self.ready_to_launch(&s, SECRETS_WAIT_TICK)?;
-        let l = self.launch(&s, told, &secrets)?;
+        let mut l = self.launch(&s, told, &secrets)?;
+        l.rechosen = flags;
         // Again, as it's launched: what its last process wrote as it ended isn't this one's.
-        self.told(&s.session, &w.text, true);
+        if let Some(w) = w {
+            self.told(&s.session, &w.text, true);
+        }
         let native = if there {
             self.claude.wake(&s.native, &l)?
         } else {
@@ -7691,6 +7737,11 @@ impl Runner {
 
     /// git's environment for running it as the session's agent: githost's credential from the
     /// runner, and no other (the empty helper clears every one configured before it).
+    ///
+    /// A clone it makes has the repository's files byte for byte, as the agent's own git reads them, which has none of
+    /// the computer's settings (session_env.rs). Git for Windows comes set to give every file Windows' line endings:
+    /// an agent that changed one line then changed the whole file, and a clone nobody had touched was saved as work
+    /// not pushed (githost#997). A repository that wants them says so in its .gitattributes, which still holds.
     fn git_as(&self, s: &Session) -> Vec<(String, String)> {
         let helper = format!(
             "!{} credential --socket {}",
@@ -7702,11 +7753,13 @@ impl Runner {
             [
                 ("GITHOST_SESSION", s.nonce.clone()),
                 ("GIT_TERMINAL_PROMPT", "0".to_string()),
-                ("GIT_CONFIG_COUNT", "2".into()),
+                ("GIT_CONFIG_COUNT", "3".into()),
                 ("GIT_CONFIG_KEY_0", "credential.helper".into()),
                 ("GIT_CONFIG_VALUE_0", String::new()),
                 ("GIT_CONFIG_KEY_1", "credential.helper".into()),
                 ("GIT_CONFIG_VALUE_1", helper),
+                ("GIT_CONFIG_KEY_2", "core.autocrlf".into()),
+                ("GIT_CONFIG_VALUE_2", "false".into()),
                 (crate::lfs::GO_ON.0, crate::lfs::GO_ON.1.into()),
             ]
             .map(|(k, v)| (k.to_string(), v)),
@@ -9258,19 +9311,14 @@ impl Runner {
         // Where its small calls go, as githost says each time: the limit it's held to may differ.
         s.agent.small_model = job.agent.small_model.clone();
         s.agent.fallback_model = job.agent.fallback_model.clone();
-        let plugin = self.resumes_with_plugin(s.has_plugin());
+        let plugin = self.resumes_with_plugin(s.plugin);
         if job.agent.budget && !plugin {
             return Err(crate::cause::tag(
                 Cause::NoPlugin,
                 format!(
-                    "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
-                 Renew it: a new session starts with the plugin",
-                    job.agent.login,
-                    if s.plugin {
-                        "came up twice without githost's plugin"
-                    } else {
-                        "wasn't started with githost's plugin"
-                    }
+                    "{} has a budget, and its session wasn't started with githost's plugin, so nothing \
+                 would count what it spends or stop it. Renew it: a new session starts with the plugin",
+                    job.agent.login
                 ),
             ));
         }
@@ -9368,6 +9416,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
+                x.missed = 0;
                 x.failed_turn = None;
                 x.went_back = false;
                 x.commands_stopped.clear();
@@ -10625,7 +10674,7 @@ impl Runner {
                     at: now(),
                     kept: all_kept,
                     files_of: Some(s.files_of.clone().unwrap_or(s.session.clone())),
-                    plugin: s.has_plugin(),
+                    plugin: s.plugin,
                     model: s.agent.model.clone(),
                     effort: s.agent.effort.clone(),
                     saved: kept
@@ -10970,7 +11019,9 @@ impl Runner {
                 // Claude Code can show idle for a while before its first turn begins, longer on a
                 // busy machine. Stopped then, what it was told would be lost, its job answered ok.
                 let unheard = self.unheard(&s);
-                if s.unheard.is_some() && unheard.is_none() {
+                // Kept until it has signed in to githost: its plugin may have answered in its model's place, and
+                // it's then told them again (`again_for_githost`).
+                if s.unheard.is_some() && unheard.is_none() && s.launched_at.is_none() {
                     self.with_state(|st| {
                         if let Some(x) = st.sessions.get_mut(&s.session) {
                             x.unheard = None;
@@ -11283,16 +11334,26 @@ impl Runner {
                             }
                         });
                         self.not_begun_at.lock().unwrap().remove(&s.session);
-                    } else if now() - since > self.cfg.wake_check_secs as i64 {
+                    // Given longer the second time, as a slow computer may need.
+                    } else if now() - since
+                        > (self.cfg.wake_check_secs as i64).saturating_mul(1 + i64::from(s.missed))
+                    {
                         self.not_begun_at.lock().unwrap().remove(&s.session);
                         // An earlier launch's request, so any there later is this one's, late.
                         self.helper_at.lock().unwrap().remove(&s.session);
+                        let first = s.missed == 0;
                         let w = format!(
-                            "session {} of {} hasn't asked for its token in the {}s since it began: githost's MCP server (and likely the plugin) didn't come with it. If this followed a wake, set resume_repeats_flags in config.json.",
-                            s.session, s.agent.login, self.cfg.wake_check_secs
+                            "session {} of {} hasn't asked for its sign-in to githost in the {}s since it began, so it has none of githost's tools: {}",
+                            s.session,
+                            s.agent.login,
+                            now() - since,
+                            if first {
+                                "it's started again"
+                            } else {
+                                "it's stopped"
+                            }
                         );
                         record(&self.home, json!({ "warning": w }));
-                        let _ = self.api.state(&s.session, "running", Some(&w));
                         self.warnings.lock().unwrap().push(w);
                         self.with_state(|st| {
                             if let Some(x) = st.sessions.get_mut(&s.session) {
@@ -11300,15 +11361,24 @@ impl Runner {
                                 x.missed += 1;
                             }
                         });
-                        // Nothing may be keeping its budget: stopped now, and asleep at the next tick.
-                        // Missed twice in a row, it isn't woken again (`wake`), which tells whoever made it.
-                        if s.agent.budget
-                            && let Err(e) = self.stop_here(&s, &env)
-                        {
+                        // Whether or not it has a budget: without githost's tools it can do nothing here. Stopped,
+                        // it's asleep at the next tick, and githost hears why.
+                        let done = if first {
+                            self.again_for_githost(&s, &env)
+                        } else {
+                            self.stop_here(&s, &env)
+                        };
+                        if let Err(e) = done {
                             record(
                                 &self.home,
-                                json!({ "warning": format!("stopping session {}, which has a budget and no plugin: {e}", s.session) }),
+                                json!({ "warning": format!("session {}, which never signed in to githost: {e}", s.session) }),
                             );
+                            if first && let Err(e) = self.stop_here(&s, &env) {
+                                record(
+                                    &self.home,
+                                    json!({ "warning": format!("stopping session {}: {e}", s.session) }),
+                                );
+                            }
                         }
                     }
                 }
@@ -14246,7 +14316,11 @@ mod tests {
         assert!(!to_show(true, false).contains("Chrome"));
         // The image keeps it there: it's installed in that folder, and nothing takes it out.
         let image = include_str!("../Dockerfile");
-        assert!(image.contains("cd /opt/githost/browsers \\\n && npm install"));
+        assert!(
+            image
+                .replace("\r\n", "\n")
+                .contains("cd /opt/githost/browsers \\\n && npm install")
+        );
         assert!(!image.contains("rm -rf /opt/githost/browsers"));
         assert!(image.contains("crates/githostd/gh.sh /usr/local/bin/gh"));
     }
@@ -14544,7 +14618,7 @@ mod tests {
             ("harbor/key.pem".to_string(), one(false, false)),
             ("plan".to_string(), one(true, true)),
         ]);
-        let n = unsaved_note(root, &all);
+        let n = unsaved_note(root, &all).replace('\\', "/");
         assert!(
             n.contains("machine you had then:\n- /agent/plan (an older copy of it came back)\n\n")
                 && n.contains("when this machine sleeps:\n- /agent/harbor/key.pem\nIf you need"),
@@ -14554,7 +14628,7 @@ mod tests {
         for i in 0..13 {
             all.insert(format!("f{i}"), one(false, false));
         }
-        let n = unsaved_note(root, &all);
+        let n = unsaved_note(root, &all).replace('\\', "/");
         assert!(
             n.contains("\n- and 3 more\n") && !n.contains("machine you had"),
             "{n}"

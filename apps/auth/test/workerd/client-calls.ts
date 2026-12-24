@@ -1152,6 +1152,16 @@ const CALLS = {
     ),
   "GET /machines": (f: AnyFixture, sent: Sent[]) =>
     MachineClient.listMachines(account(f, sent), refOf(f)),
+  "PATCH /machines/:id": (
+    f: Fixture<{ readonly name: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    MachineClient.renameMachine(
+      account(f, sent),
+      refOf(f),
+      decodeURIComponent(f.path.slice("/machines/".length)),
+      f.body.name,
+    ),
   "DELETE /machines/:id": (f: AnyFixture, sent: Sent[]) =>
     MachineClient.removeMachine(
       account(f, sent),

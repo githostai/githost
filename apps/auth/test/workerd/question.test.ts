@@ -863,6 +863,16 @@ describe("a question asked in a window on a person's own computer", () => {
       body: { moved: true },
     });
     const id = await asked({ live, noRule: true }, seal);
+    // The name they give it since is what their phone says.
+    const named = await stubOf("person").fetch(
+      "https://auth/machines/" + machine.id,
+      {
+        method: "PATCH",
+        headers: { Authorization: "Bearer " + (await person()) },
+        body: JSON.stringify({ name: "Boat shed" }),
+      },
+    );
+    expect(named.status).toBe(200);
     // They say no for the whole computer: the next question stays there, though the agent hasn't been told.
     await allowed("machine");
     expect(
@@ -871,7 +881,7 @@ describe("a question asked in a window on a person's own computer", () => {
     await allowed("githost");
     await lookIn(31_000);
     expect((await heard()).slice(told)).toEqual([
-      { ...WAITS, title: "It wants to run a command on studio" },
+      { ...WAITS, title: "It wants to run a command on Boat shed" },
     ]);
     // Whose computer it is, and not whoever the agent answers to.
     await inAgent((c) =>
