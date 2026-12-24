@@ -18,6 +18,7 @@
  *
  * @example <ModsHere server:defer repoId={found.repoId} name={name} mayAdd={canWrite} />
  */
+import { failureLine } from "@githost/lib/failure-line";
 import Time from "../Time.astro";
 import ModStarts from "./ModStarts.astro";
 import { modsPath } from "../../lib/format";
@@ -41,7 +42,7 @@ if (Astro.locals.me !== null) Astro.response.headers.set("cache-control", "priva
 const mods = await modsShort(Astro.locals.services, repoId)
   .then((r) => r.mods)
   .catch((error: unknown) => {
-    console.error(`ModsHere: ${name}:`, error);
+    console.error(failureLine(`ModsHere: ${name}`, error));
     return undefined;
   });
 const SHOWN = 5;

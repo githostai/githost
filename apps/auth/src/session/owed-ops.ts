@@ -7,6 +7,7 @@
 // What's owed is kept (SessionState.owed) in the same step as what it's about, and the queue holds only whom
 // to tell: `tell` reads what's kept as it runs, so a send tried again can't bring old news, and a restart
 // loses none.
+import { failureLine } from "@githost/lib/failure-line";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Queue from "@githost/lib/queue";
 import { isAgentId } from "@githost/directory/read";
@@ -292,7 +293,9 @@ async function tell(
     keep({ ...owed, sent: true, line: own, shared });
   } catch (error) {
     const refused = SessionOps.isFinalRefusal(error);
-    console.error("session/owed: " + (refused ? "refused" : "failed"), error);
+    console.error(
+      failureLine("session/owed: " + (refused ? "refused" : "failed"), error),
+    );
     if (refused) {
       keep(became === undefined ? { ...owed, sent: true } : undefined);
       return;

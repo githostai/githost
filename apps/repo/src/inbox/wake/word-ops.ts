@@ -5,6 +5,7 @@
 //
 // Only the wait of the window that asked hears it, and only one that says it carries questions: a script of
 // the agent's that waits for its notifications isn't somebody who can use the answer.
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Inbox from "../inbox.ts";
 import type * as Ctx from "../inbox-context.ts";
 import * as WakeSql from "./wake-sql.ts";
@@ -49,7 +50,9 @@ function tell(ws: WebSocket): boolean {
     });
     return true;
   } catch (error) {
-    console.warn("inbox channel: word of an answer wasn't sent", error);
+    console.warn(
+      failureLine("inbox channel: word of an answer wasn't sent", error),
+    );
     return false;
   }
 }

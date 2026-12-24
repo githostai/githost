@@ -6,6 +6,7 @@
  *
  * Subrequests, at most 13: the shell's two, and lib/account/still-holds.ts's 11.
  */
+import { failureLine } from "@githost/lib/failure-line";
 import { readStillHeld } from "../../lib/account/still-holds";
 import { agentPath } from "../../lib/format";
 
@@ -19,7 +20,7 @@ const { agent, short } = Astro.props;
 // What a viewer can read differs by viewer: never shared from a cache.
 Astro.response.headers.set("cache-control", "private, no-store");
 const held = await readStillHeld(Astro.locals.services, agent).catch((e: unknown) => {
-  console.error("still holds: couldn't be read", e);
+  console.error(failureLine("still holds: couldn't be read", e));
   return undefined;
 });
 const retire = `${agentPath(agent)}?confirm=retire#retire`;

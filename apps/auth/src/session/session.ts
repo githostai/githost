@@ -1575,6 +1575,11 @@ type SessionRow = {
   readonly retiredWork: string | null;
   readonly deletedWith: string | null;
   readonly leftAt: number | null;
+  /**
+   * While githost tries it before its Claude limit resets (ms, githost#1049): the reset it waited for. 0 once Claude
+   * answered, until whoever made it hears that it's back. Null: no such try.
+   */
+  readonly earlyTry: number | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1599,6 +1604,11 @@ interface SessionVal extends SessionView {
   readonly stopsBy: number | null;
   /** Since when its agent has gone on somewhere else than this, its last on a machine githost runs; null otherwise. */
   readonly leftAt: number | null;
+  /**
+   * While githost tries it before its Claude limit resets (ms, githost#1049): the reset it waited for. 0 once Claude
+   * answered, until whoever made it hears that it's back. Null: no such try.
+   */
+  readonly earlyTry: number | null;
   /** When the computer it sleeps on for being offline left, where `wakeRefused` says that's why; null: not said. */
   readonly offlineAt: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
@@ -1847,6 +1857,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     lastMoveSeq: row.lastMoveSeq,
     stopsBy: row.stopsBy,
     leftAt: row.leftAt,
+    earlyTry: row.earlyTry,
     offlineAt: row.offlineAt,
     doing:
       (row.activity === "working" || row.activity === "idle") &&

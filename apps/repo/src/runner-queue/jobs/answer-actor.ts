@@ -9,6 +9,7 @@
 // - await ports.sendAnswer: one queue send.
 //
 // Must not be lost: whoever asked would never hear. A failed send is tried again with backoff.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -107,8 +108,10 @@ async function receiveAnswerMessage(
     await context.ports.sendAnswer(message.answer);
   } catch (error) {
     console.error(
-      "runner " + context.entity.runnerId + ": telling a job's answer",
-      error,
+      failureLine(
+        "runner " + context.entity.runnerId + ": telling a job's answer",
+        error,
+      ),
     );
     const now = Date.now();
     QueueSql.enqueue<AnswerMessage>(

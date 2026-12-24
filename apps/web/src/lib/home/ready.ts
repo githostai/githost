@@ -6,6 +6,7 @@
 // Only what stands still until they act (githost#388): an issue assigned to them, or a mention that nobody waits for an
 // answer to, is news, and stays on Notifications.
 
+import { failureLine } from "@githost/lib/failure-line";
 import {
   listReady,
   type ReadyItem,
@@ -175,7 +176,7 @@ export async function readQuestions(
     return (await readReady(s, null)).asking;
   } catch (e) {
     if (e instanceof SubrequestBudgetExceeded) throw e;
-    console.error("agents: what's asked of the viewer failed", e);
+    console.error(failureLine("agents: what's asked of the viewer failed", e));
     return "unread";
   }
 }

@@ -1,6 +1,7 @@
 // GitHub's diff_hunk for new line comments, stored with them: the diff's lines down to the one each is
 // on, which an outdated thread shows once the head has moved on. One engine call however many
 // comments, over the pull's diff at the commit they're on (main's withHunks, pulls/routes.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import type { CodeActions } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { codeGrant } from "../code/code-ops.ts";
@@ -66,8 +67,10 @@ async function withHunks(
     found = answer.value;
   } catch (error) {
     console.error(
-      "pulls: no diff hunk for a comment on " + String(number) + ":",
-      error instanceof Error ? error.message : String(error),
+      failureLine(
+        "pulls: no diff hunk for a comment on " + String(number),
+        error,
+      ),
     );
     return comments;
   }
@@ -103,8 +106,10 @@ async function mustChange(
     );
   } catch (error) {
     console.error(
-      "pulls: can't tell whether " + String(pull.number) + " changes a file:",
-      error instanceof Error ? error.message : String(error),
+      failureLine(
+        "pulls: can't tell whether " + String(pull.number) + " changes a file",
+        error,
+      ),
     );
     return;
   }

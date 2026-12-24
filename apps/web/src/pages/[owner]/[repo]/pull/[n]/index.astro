@@ -33,6 +33,8 @@ import Composer from "../../../../../components/collab/Composer.astro";
 import EventRow from "../../../../../components/collab/EventRow.astro";
 import Assigned from "../../../../../components/collab/Assigned.astro";
 import { assignedAgents } from "../../../../../lib/repo/assigned";
+import GoalTold from "../../../../../components/collab/GoalTold.astro";
+import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
 import { viewerCan, viewerCanPushRef } from "../../../../../lib/can";
 import ChecksSummary from "../../../../../components/ChecksSummary.astro";
@@ -142,7 +144,8 @@ const since = await leftOff(s, found.repoId, num);
 // pushed to, when a push merged it (3, #536); then the people
 // all of it names (1), its bodies as HTML (at most 3: link facts, account kinds and the render),
 // and which other repositories its cross-references come from the viewer reads (1, only when
-// there are any). And where the viewer left off, first (1). At most 20 here, the shell's 2 included; 22 with both menus narrowed.
+// there are any). And where the viewer left off, first (1),
+// and its agent's goal, for whoever merges it (1). At most 21 here, the shell's 2 included; 23 with both menus narrowed.
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since })).catch(async (e: unknown) => {
     // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.
@@ -183,7 +186,7 @@ const data = await load(Astro, async () => {
     // A pinned comment the timeline has folded away is drawn too, at the top.
     const inTimeline = new Set(comments.map((c) => c.commentId));
     comments.push(...page.pinned.map((p) => p.comment).filter((c) => !inTimeline.has(c.commentId)));
-    const [who, html, readable, sources, owners, deletable, teams] = await Promise.all([
+    const [who, html, readable, sources, owners, deletable, teams, goal] = await Promise.all([
       nameAll(s, [
         ...pullIds(page.pull),
         ...timelineIds(page.timeline),
@@ -205,6 +208,8 @@ const data = await load(Astro, async () => {
       deletableIn(s, found.repoId, name, [page.pull.issue.body, ...comments.map((c) => c.body)], me !== null),
       // The teams asked to review it, by name, for whoever may know them (1, only where one was asked).
       teamNames(s, { id: found.view.repo.ownerId, login: name.split("/")[0] ?? "" }, askedTeamIds(page.pull, page.timeline)),
+      // What merging it says of its agent's goal (1, only for whoever may merge an agent's, or did).
+      readGoalOnPull(s, name, num, page.pull, repo.permissions?.push === true),
     ]);
     return {
       page,
@@ -222,6 +227,7 @@ const data = await load(Astro, async () => {
       owners,
       deletable,
       teams,
+      goal,
       labels: byLabel?.labels ?? page.labels,
       milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
       html: {
@@ -543,7 +549,8 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
         <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-now={head} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class="station-card">
-            <MergeBox framed={false} repo={name} pull={pull} toDefault={repo.defaultBranch !== null && repo.defaultBranch.replace(/^refs\/heads\//, "") === pull.base.ref} orChanges={mergesIt} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
+            <MergeBox framed={false} repo={name} pull={pull} toDefault={repo.defaultBranch !== null && repo.defaultBranch.replace(/^refs\/heads\//, "") === pull.base.ref} orChanges={mergesIt} tells={data.goal?.kind === "tells" ? sentenceName(pull.user, naming) : undefined} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
+              {data.goal?.kind === "told" && me !== null && "accountId" in page.pull.issue.author && <GoalTold slot="told" told={data.goal} agent={{ id: page.pull.issue.author.accountId, login: pull.user.login, shown: sentenceName(pull.user, naming) }} viewer={me.name} />}
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
             {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} plain title={headTitle} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}

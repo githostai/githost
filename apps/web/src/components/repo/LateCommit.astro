@@ -6,6 +6,7 @@
  *
  * @example <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} />
  */
+import { failureLine } from "@githost/lib/failure-line";
 import CouldntRead from "../CouldntRead.astro";
 import CommitWhole from "./CommitWhole.astro";
 import { failedStatus } from "../../lib/page";
@@ -23,7 +24,7 @@ const { name, oid, from, dv, reading } = Astro.props;
 // The page's status has gone: what fails now is said here.
 const read = await reading.catch((error: unknown) => {
   if (failedStatus(error) === 404) return "missing" as const;
-  console.error(`LateCommit: ${name} ${oid}:`, error);
+  console.error(failureLine(`LateCommit: ${name} ${oid}`, error));
   return "failed" as const;
 });
 ---

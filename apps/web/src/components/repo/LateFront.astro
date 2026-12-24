@@ -9,6 +9,7 @@
  *
  * @example <LateFront server:defer name={name} at="" page={back} overview={{ branch, can }}><ReadmeComing slot="fallback" name={name} /></LateFront>
  */
+import { failureLine } from "@githost/lib/failure-line";
 import Box from "../Box.astro";
 import CouldntRead from "../CouldntRead.astro";
 import FrontLead from "./FrontLead.astro";
@@ -35,7 +36,7 @@ const read = await (overview === undefined
   ? code.readme(name, { ref: asked }).then((readme) => ({ readme, front: null }))
   : readFront(code, name).then((front) => ({ readme: null, front }))
 ).catch((error: unknown) => {
-  console.error(`LateFront: ${name}:`, error);
+  console.error(failureLine(`LateFront: ${name}`, error));
   return null;
 });
 ---

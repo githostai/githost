@@ -1,5 +1,6 @@
 // The pieces every Domain's edge and client use: routing by path segment, an HttpError's round
 // trip from a route to a client with its type, and a call that fails to arrive.
+import { errorText } from "../src/failure-line.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -9,11 +10,7 @@ import {
   statusOf,
 } from "../src/domain-fetch.ts";
 import { fetchDomainStream } from "../src/domain-fetch-stream.ts";
-import {
-  errorText,
-  fromHttpErrorResponse,
-  HttpError,
-} from "../src/http-error.ts";
+import { fromHttpErrorResponse, HttpError } from "../src/http-error.ts";
 import { toHttpErrorResponse } from "../src/http-error-response.ts";
 import { isPathEnd, nextPathSegment } from "../src/routing.ts";
 

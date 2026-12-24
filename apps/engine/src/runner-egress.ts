@@ -22,6 +22,7 @@
 //
 // Once the job is over githost refuses its calls, so its Container is no longer heard and stops, were
 // nothing else to stop it.
+import { failureLine } from "@githost/lib/failure-line";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
@@ -132,15 +133,13 @@ async function said(heard: Promise<void>): Promise<void> {
   try {
     await heard;
   } catch (e) {
-    console.error(
-      `runner egress: ${e instanceof Error ? e.message : String(e)}`,
-    );
+    console.error(failureLine("runner egress", e));
   }
 }
 
 /** The answer to a body that arrived changed, which the runner sends again: both hashes, and nothing of the body. */
 function resend(req: Request, rest: string, changed: Error): Response {
-  console.warn(`runner egress: ${req.method} ${rest}: ${changed.message}`);
+  console.warn(failureLine(`runner egress: ${req.method} ${rest}`, changed));
   return toHttpErrorResponse(
     new HttpError({
       status: 502,

@@ -2,6 +2,7 @@
 // budget, what its page says, and what its Inbox hears of it. What a budget is and how it adds up is
 // ledger.ts's; asking it before a call and writing what the call cost, budget-spend-ops.ts; moving money,
 // budget-money-ops.ts; saying it's running low or spent, budget-low-ops.ts.
+import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -320,7 +321,9 @@ async function timeOf(
       below,
     };
   } catch (error) {
-    console.error("budget's time:", entity.accountId, error);
+    console.error(
+      failureLine(`budget's time: ${String(entity.accountId)}`, error),
+    );
     return {};
   }
 }
@@ -633,7 +636,7 @@ async function tellOnce(
       });
     return { told: true, refused: false };
   } catch (error) {
-    console.error("budget: news for " + String(news.to) + ": " + String(error));
+    console.error(failureLine("budget: news for " + String(news.to), error));
     return { told: false, refused: isRefused(error) };
   }
 }

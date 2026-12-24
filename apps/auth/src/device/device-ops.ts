@@ -3,6 +3,7 @@
 // up a code, approving it and denying it are charged to the person (CredentialLimiter), and a code
 // that isn't live and pending is only ever "no such code". Approving makes the token here, on this
 // person's Account, and holds it sealed in the grant until the client's poll takes it.
+import { errorText } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_TOKEN_NAME } from "@githost/lib/claims";
 import { query, write } from "@githost/directory/d1";
@@ -43,7 +44,10 @@ async function charge(context: Account.Context): Promise<void> {
   } catch (error) {
     // The person's own object failing refuses the person alone. Said, so it's seen.
     console.error(
-      JSON.stringify({ event: "device-limiter-failed", error: String(error) }),
+      JSON.stringify({
+        event: "device-limiter-failed",
+        error: errorText(error),
+      }),
     );
     ok = false;
   }

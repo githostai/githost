@@ -1,5 +1,6 @@
 // Why nothing of an account's starts on githost's machines now, for the page of what waits: a codespace
 // asleep, or an agent. Nothing is kept of it: its Tenant is asked, so it's gone the moment the limit lifts.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import type { MachineTime } from "@githost/repo/tenant";
 import * as TenantClient from "@githost/repo/tenant";
@@ -150,7 +151,7 @@ async function isReached(
   try {
     return (await refusedNow(context, payerId, rid)) !== null;
   } catch (error) {
-    console.error("machine limit of", payerId, error);
+    console.error(failureLine(`machine limit of ${String(payerId)}`, error));
     return false;
   }
 }

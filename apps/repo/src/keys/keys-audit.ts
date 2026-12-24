@@ -7,6 +7,7 @@
 // says, would leave them asleep.
 //
 // Bounded: one call to a Tenant an alarm, and a page of at most AuditSql.MAX_COPIES.
+import { failureLine } from "@githost/lib/failure-line";
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
@@ -78,9 +79,11 @@ async function sendCopies(
       error.status === 404 &&
       failed >= GIVE_UP_ATTEMPTS;
     console.error(
-      `keys audit ${origin}: t${String(home)} ` +
-        (gone ? "is gone; its copies are dropped:" : "didn't take its copies:"),
-      error,
+      failureLine(
+        `keys audit ${origin}: t${String(home)} ` +
+          (gone ? "is gone; its copies are dropped" : "didn't take its copies"),
+        error,
+      ),
     );
     if (!gone) {
       kv.put(FAILED, failed + 1);

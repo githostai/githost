@@ -2,6 +2,7 @@
 // standing here changes (a member's role, a direct grant, neither), tell its home in order, through
 // this Tenant's outbox. As a home: apply a sender's items once each, in order, and keep each
 // account's sources with what they signed last.
+import { failureLine } from "@githost/lib/failure-line";
 import { isAgentId } from "@githost/directory/read";
 import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
@@ -626,7 +627,9 @@ async function deliver(
       ViewsSql.dropHome(sql, home);
       return "done";
     }
-    console.error("views: delivery to t" + String(home) + " failed", error);
+    console.error(
+      failureLine("views: delivery to t" + String(home) + " failed", error),
+    );
     return "failed";
   }
   if ("resendFrom" in answer) {

@@ -16,6 +16,7 @@
 //   start() until monitor() sees the exit, and asked of the host when the object wakes (`refresh`).
 // - Its image is the host's (one of the githost-agent images already built), with the checkout's own
 //   githostd and plugin mounted over the image's: what a walk exercises is the code being walked.
+import { failureLine } from "@githost/lib/failure-line";
 import type {
   ContainerStartupOptions,
   Fetcher,
@@ -125,7 +126,9 @@ class AgentContainerStandIn {
   signal(signo: number): void {
     void this.#call("POST", "/signal?n=" + String(signo)).catch(
       (error: unknown) => {
-        console.error("agent container stand-in: signal", this.name, error);
+        console.error(
+          failureLine(`agent container stand-in: signal ${this.name}`, error),
+        );
       },
     );
   }

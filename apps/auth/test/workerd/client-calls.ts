@@ -1325,6 +1325,10 @@ const CALLS = {
     f: Fixture<Inbound.ClaudeSavedMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.claudeSaved(account(f, sent), refOf(f), f.body),
+  "POST /session/limit-passed": (
+    f: Fixture<Inbound.LimitPassedMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.limitPassed(account(f, sent), refOf(f), f.body),
   "POST /session/key-given": (
     f: Fixture<Inbound.KeyGivenMessage, unknown>,
     sent: Sent[],

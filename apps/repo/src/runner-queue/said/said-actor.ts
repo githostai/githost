@@ -14,6 +14,7 @@
 //
 // Must not be lost: an owner's list would go on saying what's no longer so. A send that fails is tried
 // again with backoff.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -92,8 +93,10 @@ async function receiveSaidMessage(
     });
   } catch (error) {
     console.error(
-      "runner " + entity.runnerId + ": telling its owner what it says",
-      error,
+      failureLine(
+        "runner " + entity.runnerId + ": telling its owner what it says",
+        error,
+      ),
     );
     QueueSql.ensure<SaidMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,

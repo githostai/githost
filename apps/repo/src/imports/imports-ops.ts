@@ -17,6 +17,7 @@
 //
 // Interleaving: start, finish and commit await can() and R2; the import's row is read again after
 // each await that matters (finish takes it after completing, so an expiry meanwhile is seen).
+import { failureLine } from "@githost/lib/failure-line";
 import { completeUpload } from "@githost/lib/r2-complete";
 import type { R2MultipartUpload } from "@cloudflare/workers-types";
 import { requireService } from "@githost/lib/claims";
@@ -555,10 +556,7 @@ async function expire(context: Repo.Context, id: string): Promise<void> {
         .abort();
   } catch (error) {
     // Already gone (R2's own rule for unfinished uploads): nothing left to abort.
-    console.error(
-      "imports/expire: abort failed:",
-      error instanceof Error ? error.message : String(error),
-    );
+    console.error(failureLine("imports/expire: abort failed", error));
   }
 }
 

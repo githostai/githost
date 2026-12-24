@@ -1,6 +1,7 @@
 // What a person does to codespaces they have (githost/program#474), and what each one's machine says of
 // itself, at the person's object. An act is written here and asked of the codespace's queue after
 // (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
+import { failureLine } from "@githost/lib/failure-line";
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { agentFoldersOf } from "@githost/lib/agent-folders";
 import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
@@ -660,7 +661,7 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
   } catch (error) {
     // Deleted while it was asked: nothing is left to ask.
     if (error instanceof HttpError && error.type === "revoked") return true;
-    console.error("codespace/ask: failed", error);
+    console.error(failureLine("codespace/ask: failed", error));
     return false;
   }
   if (!CodespaceSql.heard(sql, id, asked))

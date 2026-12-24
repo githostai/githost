@@ -2,6 +2,7 @@
 // deleted"): when the one below it in a stack merges, what its reviewers approved is what still merges, or it
 // isn't. The engine compares it from where its base branch was when each of them approved it, and when auto-merge
 // was turned on, and from wherever the branch was taken back from while they may have been reading (tipsRead). Whatever can't be told is a change they didn't see.
+import { failureLine } from "@githost/lib/failure-line";
 import type { CodeActions } from "@githost/engine/contract";
 import { codeGrant } from "../code/code-ops.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
@@ -151,10 +152,14 @@ async function compare(
       if (answer.ok) ({ same } = answer.value);
     } catch (error) {
       if (tries < MAX_TRIES) {
-        console.error(`merge/base: ${baseRef} not compared, again:`, error);
+        console.error(
+          failureLine(`merge/base: ${baseRef} not compared, again`, error),
+        );
         return "later";
       }
-      console.error(`merge/base: ${baseRef} moves uncompared:`, error);
+      console.error(
+        failureLine(`merge/base: ${baseRef} moves uncompared`, error),
+      );
     }
   let next = 0;
   return new Map(

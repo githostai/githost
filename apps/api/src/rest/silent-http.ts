@@ -1,5 +1,6 @@
 // A request about a repository that doesn't answer (githost#787): a reader is told which one, and anybody else
 // what they'd be told of one that isn't there (@githost/rest/silent).
+import { failureLine } from "@githost/lib/failure-line";
 import {
   hiddenToStrangers,
   namedRepo,
@@ -130,7 +131,7 @@ async function silenceFor(
     byName.cause = error;
     return byName;
   } catch (e) {
-    console.error("silent: couldn't tell who may know:", e);
+    console.error(failureLine("silent: couldn't tell who may know", e));
     return generic;
   }
 }

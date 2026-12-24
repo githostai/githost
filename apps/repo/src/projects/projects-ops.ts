@@ -1,6 +1,7 @@
 // What a Project does (projects.ts): who may, then the change, over the object's own tables. Every
 // call reaches beyond the object only through its ports, each one subrequest: the owner's Tenant for
 // the caller's standing, an item's Repo for its facts, the directory for logins and the index.
+import { failureLine } from "@githost/lib/failure-line";
 import { alarmAt } from "@githost/lib/alarm-at";
 import type { StatusFacts } from "@githost/directory/projects";
 import { HttpError } from "@githost/lib/http-error";
@@ -645,8 +646,10 @@ async function tell(
     return true;
   } catch (error) {
     console.error(
-      "the directory wasn't told of a Project's change; its alarm tells it again:",
-      error,
+      failureLine(
+        "the directory wasn't told of a Project's change; its alarm tells it again",
+        error,
+      ),
     );
     return false;
   } finally {
@@ -3073,7 +3076,7 @@ async function archiveTried(
     await archiveDue(sql, ports, now);
     return false;
   } catch (error) {
-    console.error("project auto-archive:", error);
+    console.error(failureLine("project auto-archive", error));
     ProjectsSql.setArchiveNext(sql, now + ARCHIVE_AGAIN);
     return true;
   }
@@ -4099,8 +4102,10 @@ async function tellStatus(
     })
     .catch((error: unknown) => {
       console.error(
-        "project-items status failed; the Repo learns it at its next change:",
-        error instanceof Error ? error.message : String(error),
+        failureLine(
+          "project-items status failed; the Repo learns it at its next change",
+          error,
+        ),
       );
       return {
         autoClose: close ? "failed" : null,
@@ -4120,8 +4125,10 @@ async function tellStatuses(
     return (await ctx.ports.statuses(repoId, projectOf(ctx).id, items)).told;
   } catch (error) {
     console.error(
-      "project-items statuses failed; the Repo learns them at each issue's next change:",
-      error instanceof Error ? error.message : String(error),
+      failureLine(
+        "project-items statuses failed; the Repo learns them at each issue's next change",
+        error,
+      ),
     );
     return items.map((t) => ({
       autoClose: t.close ? "failed" : null,
@@ -4184,8 +4191,10 @@ async function deleteItem(
       .leave(facts.repoId, facts.number, project.id)
       .catch((error: unknown) => {
         console.error(
-          "project-items leave failed; the Repo forgets it at its next change:",
-          error instanceof Error ? error.message : String(error),
+          failureLine(
+            "project-items leave failed; the Repo forgets it at its next change",
+            error,
+          ),
         );
       });
   if (!ProjectsSql.deleteItem(ctx.sql, itemId)) notFound();

@@ -25,6 +25,7 @@
 // .githost/config), read once as the session starts (goal-repo-ops.ts keptDays) and kept with it
 // (begin): a later change is for later sessions, and deletes nothing already kept. Off (0 days),
 // every append is refused as closed, whatever the runner sends.
+import { failureLine } from "@githost/lib/failure-line";
 import type { R2ObjectBody, R2UploadedPart } from "@cloudflare/workers-types";
 import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
@@ -1315,7 +1316,7 @@ async function retain(
   try {
     if (keys.length > 0) await context.env.transcripts.delete(keys);
   } catch (error) {
-    console.error("transcript/retention: deleting from R2", error);
+    console.error(failureLine("transcript/retention: deleting from R2", error));
     context.storage.transactionSync(() => {
       TranscriptSql.deleteRetention(sql, accountId);
       scheduleAfterChange(context, Date.now() + Transcript.GONE_GRACE_MS, true);

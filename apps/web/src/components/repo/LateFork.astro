@@ -8,6 +8,7 @@
  *
  * @example <LateFork server:defer name={name} parent={parent} at={late} sync={sync} back={back}><ForkCard slot="fallback" … at={late} /></LateFork>
  */
+import { failureLine } from "@githost/lib/failure-line";
 import CouldntRead from "../CouldntRead.astro";
 import ForkCard from "./ForkCard.astro";
 import { standingOf, type StandingLate } from "../../lib/repo/forks";
@@ -23,7 +24,7 @@ const { at: late, ...card } = Astro.props;
 Astro.response.headers.set("cache-control", "private, no-store");
 // An island that throws draws the whole error page in its place, so what fails is said here.
 const at = await standingOf(Astro.locals.services, late.repoId, late.branch).catch((error: unknown) => {
-  console.error(`LateFork: ${card.name}:`, error);
+  console.error(failureLine(`LateFork: ${card.name}`, error));
   return "failed" as const;
 });
 ---

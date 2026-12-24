@@ -13,6 +13,7 @@
 // - codespace/drop: deleting the bytes of the downloads that made.
 // - codespace/look: asking whether a codespace's person may still use it, for what nobody tells this object:
 //   each hour while it's up, each day while it isn't (Codespace.lookAt).
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -359,7 +360,7 @@ async function tellNext(
     try {
       await CodespaceToldOps.tell(context, one, crypto.randomUUID());
     } catch (error) {
-      console.error("codespace/tell: failed", error);
+      console.error(failureLine("codespace/tell: failed", error));
       failed = true;
     }
   const after = one?.id;
@@ -418,7 +419,9 @@ async function receiveCodespaceMessage(
         );
         return;
       } catch (error) {
-        console.error("codespace/keep: asking", message.id, error);
+        console.error(
+          failureLine(`codespace/keep: asking ${message.id}`, error),
+        );
         queueKeep(
           context.sql,
           message.id,
@@ -444,7 +447,7 @@ async function receiveCodespaceMessage(
           console.error("codespace/save-notice: refused", error.status);
           return;
         }
-        console.error("codespace/save-notice: telling", error);
+        console.error(failureLine("codespace/save-notice: telling", error));
         const attempt = message.attempt ?? 0;
         const now = Date.now();
         queueSaveNotice(
@@ -467,7 +470,9 @@ async function receiveCodespaceMessage(
         const next = await CodespaceLastOps.ask(context, message.id, now);
         if (next !== undefined) queueLast(context.sql, message.id, next);
       } catch (error) {
-        console.error("codespace/last: asking", message.id, error);
+        console.error(
+          failureLine(`codespace/last: asking ${message.id}`, error),
+        );
         queueLast(
           context.sql,
           message.id,
@@ -482,7 +487,9 @@ async function receiveCodespaceMessage(
       try {
         await CodespaceLastOps.dropped(context, message.runner);
       } catch (error) {
-        console.error("codespace/drop: failed", message.runner, error);
+        console.error(
+          failureLine(`codespace/drop: failed ${message.runner}`, error),
+        );
         queueDrop(
           context.sql,
           message.runner,

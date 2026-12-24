@@ -14,6 +14,7 @@
 // - await ReachOps.role: one read of an agent's grant version at its home Tenant, after every
 //   local read; the answer is assembled from rows read before the await and the version after.
 // - Every write runs in one transactionSync, so nothing interleaves inside a write.
+import { failureLine } from "@githost/lib/failure-line";
 import { DurableObject } from "cloudflare:workers";
 import { FOUND_RETRIES } from "@githost/directory/read";
 import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
@@ -977,7 +978,7 @@ class TenantDomain extends DurableObject<Env> {
       return await this.route(request, reads(this.env.directory));
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
-        console.error(error);
+        console.error(failureLine("unexpected error", error));
       return toHttpErrorResponse(error);
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());

@@ -6,6 +6,7 @@
 // auto-archive and the filling of open_values (projects-domain.ts schedule), which only bring it forward.
 //
 // Bounded: one call to a Tenant an alarm, and a page of at most AuditSql.MAX_COPIES.
+import { failureLine } from "@githost/lib/failure-line";
 import { alarmAt } from "@githost/lib/alarm-at";
 import type {
   DurableObjectStorage,
@@ -131,9 +132,11 @@ async function sendCopies(
       error.status === 404 &&
       failed >= GIVE_UP_ATTEMPTS;
     console.error(
-      `project audit ${origin}: t${String(home)} ` +
-        (gone ? "is gone; its copies are dropped:" : "didn't take its copies:"),
-      error,
+      failureLine(
+        `project audit ${origin}: t${String(home)} ` +
+          (gone ? "is gone; its copies are dropped" : "didn't take its copies"),
+        error,
+      ),
     );
     if (!gone) {
       ProjectsAuditSql.putSendFailed(sql, failed + 1);

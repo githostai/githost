@@ -8,6 +8,7 @@
 // One message an invocation: Cloudflare allows 32 Worker invocations in one request, and a run's calls
 // use many of them. When githost couldn't run it, the message comes again after BACKOFF, and past that
 // the run says so.
+import { failureLine } from "@githost/lib/failure-line";
 import { UNREAD_AGAIN_S } from "@githost/lib/queue-name";
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
 import {
@@ -184,7 +185,7 @@ async function one(
       message.ack();
       return;
     }
-    console.error("githost-mod-runs:", error);
+    console.error(failureLine("githost-mod-runs", error));
     why =
       error instanceof Unrecorded
         ? "it ran, and githost couldn't record how it went"

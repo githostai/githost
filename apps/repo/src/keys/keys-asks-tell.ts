@@ -19,6 +19,7 @@
 //
 // Subrequests: an ask, `mayGive` for at most MAX_TOLD people, a delivery to each told (1 each) and its home (1). An
 // alarm's: one ask's end, a delivery to each told, at most MAX_LINES (1 each), its home (1), and for a no the decliner's login (1) and a message to the agent (1).
+import { failureLine } from "@githost/lib/failure-line";
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { reads } from "@githost/directory/d1";
 import * as DirectoryRead from "@githost/directory/read";
@@ -176,8 +177,10 @@ async function tellHome(
     });
   } catch (error) {
     console.error(
-      `keys asks ${scope}: the home of ask ${String(ask.id)}'s agent didn't hear:`,
-      error,
+      failureLine(
+        `keys asks ${scope}: the home of ask ${String(ask.id)}'s agent didn't hear`,
+        error,
+      ),
     );
   }
 }
@@ -234,8 +237,10 @@ async function tellOver(
       return true;
     } catch (error) {
       console.error(
-        `keys asks ${scope}: how ask ${String(ask.id)} ended wasn't told to ${who}:`,
-        error,
+        failureLine(
+          `keys asks ${scope}: how ask ${String(ask.id)} ended wasn't told to ${who}`,
+          error,
+        ),
       );
       return false;
     }

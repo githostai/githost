@@ -373,6 +373,24 @@ const claudeSaved = {
   match: [],
 } satisfies Fixture<Inbound.ClaudeSavedMessage, null>;
 
+const limitPassed = {
+  name: "the session-moved consumer tells an agent its Claude limit may have lifted early",
+  method: "POST",
+  route: "/session/limit-passed",
+  path: "/session/limit-passed",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: { kind: "limit/passed", agentId: ACCOUNTS.agent, until: 2, at: 1 },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.LimitPassedMessage, null>;
+
 const keyGiven = {
   name: "the session-moved consumer tells an agent it was given a saved key",
   method: "POST",
@@ -1328,6 +1346,7 @@ const SESSION_FIXTURES = {
   removed,
   back,
   claudeSaved,
+  limitPassed,
   keyDeclined,
   keyGiven,
   runnerKey,

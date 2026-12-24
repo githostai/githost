@@ -13,6 +13,7 @@
 // It joins a terminal that githostd keeps (terminals.rs), so its end isn't the terminal's, and a page left
 // open with nobody using it is nobody in the machine: only what's typed or printed counts.
 
+import { failureLine } from "@githost/lib/failure-line";
 import * as AgentGithost from "./agent-githost.ts";
 import type { Used } from "./codespace-awake.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -191,7 +192,9 @@ async function askDoor(
   } catch (error) {
     // A port's own refusal, as a computer's says it's offline (repo's computer-door.ts), is its to say.
     if (error instanceof HttpError) throw error;
-    console.error("machine-door: the door didn't answer", what, error);
+    console.error(
+      failureLine(`machine-door: the door didn't answer ${what}`, error),
+    );
     throw new HttpError({
       status: 503,
       type: "door-unanswered",
@@ -522,7 +525,7 @@ async function rest(door: Door): Promise<"rested" | "busy" | "unanswered"> {
     if (answer.ok) return "rested";
     return answer.status === 503 ? "busy" : "unanswered";
   } catch (error) {
-    console.error("machine door: rest", error);
+    console.error(failureLine("machine door: rest", error));
     return "unanswered";
   }
 }
@@ -547,7 +550,7 @@ async function used(door: Door, now: () => number): Promise<Used | undefined> {
     if (typeof act !== "number" || typeof sign !== "number") return undefined;
     return { actAt: now() - act * 1000, signAt: now() - sign * 1000 };
   } catch (error) {
-    console.error("machine door: used", error);
+    console.error(failureLine("machine door: used", error));
     return undefined;
   }
 }
@@ -558,7 +561,7 @@ async function rise(door: Door): Promise<void> {
     const answer = await ask(door, "rise");
     await answer.body?.cancel();
   } catch (error) {
-    console.error("machine door: rise", error);
+    console.error(failureLine("machine door: rise", error));
   }
 }
 

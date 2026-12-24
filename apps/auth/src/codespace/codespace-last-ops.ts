@@ -15,6 +15,7 @@
 // agent, a fine-grained token, a repository's or an organization's owner, or an administrator who stepped in. One of a
 // repository's work also takes that they may read that repository now, by its id; where it's deleted, that it was theirs,
 // or that they're still in the organization it was in.
+import { wordsShown } from "@githost/lib/failure-line";
 import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import {
   accountsByLogins,
@@ -154,7 +155,7 @@ function failed(
   why: string,
   now: number,
 ): void {
-  console.error("codespace/last: not saved", c.id, why);
+  console.error("codespace/last: not saved", c.id, wordsShown(why));
   CodespaceLastSql.setFailed(
     context.sql,
     last.id,

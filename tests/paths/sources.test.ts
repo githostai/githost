@@ -93,6 +93,35 @@ void test("refuses a double cast through unknown, and every lint and compiler di
   );
 });
 
+void test("a caught error is logged with failureLine, where a Worker logs it", () => {
+  const LOG = "console" + ".error";
+  const refused = (code: string): string[] =>
+    textRefusals(`try { a(); } catch (e) {\n${code}\n}`, true).map(
+      (r) => r.split(":", 1)[0] ?? "",
+    );
+  for (const code of [
+    `${LOG}(e);`,
+    `${LOG}("a push failed", id, e);`,
+    `${LOG}(\n  "a push failed",\n  e,\n);`,
+    `${LOG}("a push failed: " + String(e));`,
+    `${LOG}(\`a push failed: \${e instanceof Error ? e.message : "?"}\`);`,
+    `${LOG}(JSON.stringify({ event: "failed", why: String(e) }));`,
+    `${LOG}("one of them", settled.reason);`,
+    `${LOG}(failureLine("a push failed", e), e);`,
+  ])
+    assert.deepEqual(refused(code), ["2"], code);
+  for (const code of [
+    `${LOG}(failureLine(\`a push failed (\${id})\`, e));`,
+    `${LOG}(JSON.stringify({ event: "failed", why: errorText(e) }));`,
+    `${LOG}("not read: " + String(e.status), e.type ?? "e");`,
+    `${LOG}("refused: " + wordsShown(why));`,
+    `${LOG}(\`(e) \${name}\`, e instanceof HttpError ? e.type : "");`,
+  ])
+    assert.deepEqual(refused(code), [], code);
+  // A script's log is whoever ran it's to read.
+  assert.deepEqual(textRefusals(`try {} catch (e) { ${LOG}(e); }`), []);
+});
+
 void test("the scan: every tracked file, by path", () => {
   const dir = mkdtempSync(join(tmpdir(), "sources-"));
   const git = (...a: string[]): string =>

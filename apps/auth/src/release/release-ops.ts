@@ -9,6 +9,7 @@
 // The first read waits a day after the instance has its administrator, so there's time to say no. What's
 // known is two rows of the signin database's settings: whether to read, and what was last read and told.
 // A quiet minute costs one read.
+import { failureLine } from "@githost/lib/failure-line";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { query, type Query, type Reads } from "@githost/directory/d1";
 import { siteAdminsBetween } from "@githost/directory/read";
@@ -130,7 +131,7 @@ async function readList(): Promise<readonly Release[] | undefined> {
     const text = await capped(response, LIST_MAX);
     return text === undefined ? undefined : parseReleases(JSON.parse(text));
   } catch (error) {
-    console.warn("releases: the list couldn't be read", error);
+    console.warn(failureLine("releases: the list couldn't be read", error));
     return undefined;
   }
 }

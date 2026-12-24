@@ -14,6 +14,7 @@
 //
 // What ends a yes ends it for good, as it happens: somebody who may answer takes it back, the agent is suspended or
 // retired, or somebody else takes it over (settle). Lifting a suspension doesn't bring one back.
+import { failureLine } from "@githost/lib/failure-line";
 import { mayAllow, partOf, sameStep, stepIn } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -209,7 +210,9 @@ async function send(
     );
   } catch (error) {
     const last = attempt + 1 >= SAY_TRIES;
-    console.error("question/said: " + (last ? "let go" : "failed"), error);
+    console.error(
+      failureLine("question/said: " + (last ? "let go" : "failed"), error),
+    );
     if (last) return;
     QueueSql.enqueue<SaidMessage>(
       context.sql,

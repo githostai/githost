@@ -1,5 +1,6 @@
 // The code aspect's queued work: `code/front`, the front page's answers worked out for the default
 // branch's latest commit (code-front.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Queue from "@githost/lib/queue";
 import { LISTED_MOST } from "../packs/jobs-table.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -30,8 +31,10 @@ async function front(context: Repo.Context): Promise<void> {
       );
   } catch (error) {
     console.warn(
-      `code: r${String(context.entity.repoId)} front page not worked out:`,
-      error,
+      failureLine(
+        `code: r${String(context.entity.repoId)} front page not worked out`,
+        error,
+      ),
     );
   }
 }

@@ -6,6 +6,7 @@
 // push right behind the info/refs that started the engine, must wait for the start in flight, not
 // begin its own: a second `start()` throws "start() cannot be called on a container that is
 // already running", which the push answered as a 502.
+import { failureLine } from "@githost/lib/failure-line";
 import type { ContainerStartupOptions } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 
@@ -87,9 +88,7 @@ export async function resumeContainer(
   try {
     return await Promise.race([resumed(), late.promise]);
   } catch (e) {
-    console.error(
-      `container: not taken up again: ${e instanceof Error ? e.message : String(e)}`,
-    );
+    console.error(failureLine("container: not taken up again", e));
     return { stale: false };
   } finally {
     clearTimeout(timer);

@@ -16,6 +16,7 @@
 //   that made it, as if it had never had one; one a person made has no limit.
 // - Retired, what's left goes to the budget of the agent that made it, even below nothing. One a person
 //   made keeps it.
+import { failureLine } from "@githost/lib/failure-line";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Audit from "@githost/lib/audit";
@@ -150,7 +151,12 @@ async function receiveLand(
     });
     if (removed !== undefined) goOnAbove(context, removed, state);
   } catch (error) {
-    console.error("budget/land:", context.entity.accountId, to, error);
+    console.error(
+      failureLine(
+        `budget/land: ${String(context.entity.accountId)} ${String(to)}`,
+        error,
+      ),
+    );
     const tries = (message.tries ?? 0) + 1;
     QueueSql.enqueue<Budget.LandMessage>(
       context.sql,
@@ -436,7 +442,9 @@ async function stoppedAbove(access: Account.ContextAccess): Promise<boolean> {
     );
     return budgetId !== self && spentAt !== null;
   } catch (error) {
-    console.error("budget: reading the one above", self, error);
+    console.error(
+      failureLine(`budget: reading the one above ${String(self)}`, error),
+    );
     return false;
   }
 }
@@ -916,7 +924,12 @@ async function handOn(
       if (error instanceof HttpError && error.status < 500) throw error;
       // The budget may have written it out, and its answer been lost. The same entry is written once, so asking
       // again says how it stands (githost#858).
-      console.error("budget/children: asked again:", self, childId, error);
+      console.error(
+        failureLine(
+          `budget/children: asked again: ${String(self)} ${String(childId)}`,
+          error,
+        ),
+      );
       return await giveFrom(context, rid, entry, true, GIVE_AGAIN).catch(
         (again: unknown) => {
           if (again instanceof HttpError && again.status < 500) throw again;
@@ -940,7 +953,12 @@ async function handOn(
   }).catch((error: unknown) => {
     // The money is out, and budget/land, queued with it, sends it until it lands. An error here would say
     // nothing had moved, and the funder would pay again (githost#858).
-    console.error("budget/children: on its way:", self, childId, error);
+    console.error(
+      failureLine(
+        `budget/children: on its way: ${String(self)} ${String(childId)}`,
+        error,
+      ),
+    );
     return null;
   });
   return { allotted: true, state: given.state, child };

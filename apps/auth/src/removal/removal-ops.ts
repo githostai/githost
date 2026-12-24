@@ -17,6 +17,7 @@
 // holds nothing but what administrators did to it since is one nobody signed in to. An account whose
 // making isn't logged (from before it was) can't be told either way, so it's refused, and so is one taken
 // back to an earlier moment, whose log went back with it.
+import { failureLine } from "@githost/lib/failure-line";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
@@ -188,7 +189,9 @@ async function runNow(context: Account.Context, act: string): Promise<boolean> {
     // What it holds is the answer; anything else, the queue takes from where it stopped.
     if (error instanceof HttpError && error.type === "account_in_use")
       throw error;
-    console.error("removal: a step failed; the queue finishes it", error);
+    console.error(
+      failureLine("removal: a step failed; the queue finishes it", error),
+    );
     return false;
   }
 }
@@ -216,8 +219,10 @@ async function step(
   } catch (error) {
     if (error instanceof HttpError && error.type === "account_in_use") return;
     console.error(
-      `removal/step a${String(context.entity.accountId)} ${at} (attempt ${String(attempt + 1)}):`,
-      error,
+      failureLine(
+        `removal/step a${String(context.entity.accountId)} ${at} (attempt ${String(attempt + 1)})`,
+        error,
+      ),
     );
     const wait = Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** attempt);
     queue(context, act, Date.now() + wait, attempt + 1);
@@ -412,7 +417,9 @@ async function withdrawInvitations(
     return await withdrawSome(context);
   } catch (error) {
     if (!giveUp) throw error;
-    console.error("removal: its last invitations are left waiting", error);
+    console.error(
+      failureLine("removal: its last invitations are left waiting", error),
+    );
     return true;
   }
 }

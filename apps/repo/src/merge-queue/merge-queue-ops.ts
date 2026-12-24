@@ -1174,6 +1174,7 @@ function landAsks(
       method: METHODS[q.config.method],
       enqueuer: e.enqueuer,
       by: e.by,
+      enqueuedAt: e.enqueuedAt,
     });
   }
   return asks;

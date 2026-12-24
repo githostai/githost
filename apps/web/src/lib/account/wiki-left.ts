@@ -7,6 +7,7 @@
 //
 // Calls: reading 4 (the wiki by name and as the viewer may see it 2, the two branches compared 2). Publishing 2: the
 // wiki by name, then the merge. Discarding 2.
+import { failureLine } from "@githost/lib/failure-line";
 import { repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as WikiClient from "@githost/repo/wiki-client";
@@ -67,7 +68,7 @@ export async function readWikiLeft(
     if (e.status === 404 && writes)
       return { gone: true, repo, wiki: kept.wiki };
     // Worth less than the page it's on, which says where the branch is all the same.
-    if (e.status >= 500) console.error("session: wiki left", e);
+    if (e.status >= 500) console.error(failureLine("session: wiki left", e));
     return null;
   }
 }

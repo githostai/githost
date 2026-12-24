@@ -3,6 +3,7 @@
 // its count reads changes (views 0008); a request or a drain that leaves marks queues one
 // views/agent-reach, which counts a page of them and writes the home's own agents' counts in one
 // batch (the directory 1). A failed write puts its marks back and tries again a minute on.
+import { failureLine } from "@githost/lib/failure-line";
 import { setAgentReach } from "@githost/directory/repos";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as Queue from "@githost/lib/queue";
@@ -65,7 +66,9 @@ async function write(context: Tenant.Context, now: number): Promise<void> {
       counts,
     );
   } catch (error) {
-    console.error("views/agent-reach: the directory write failed", error);
+    console.error(
+      failureLine("views/agent-reach: the directory write failed", error),
+    );
     AgentReachSql.mark(
       sql,
       counts.map((c) => c.id),

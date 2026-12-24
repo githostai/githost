@@ -16,6 +16,7 @@
 // - await sendMachine: a hold that changes meanwhile queues a sweep of its own, whose word is newer.
 // - await sendHelds: requests run meanwhile and may change a reason; told() marks only the rows still
 //   as they were sent, and queues the next page if any is left.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -105,7 +106,9 @@ async function tellPerson(context: Ctx.Context): Promise<void> {
       at: now,
     });
   } catch (error) {
-    console.error("runner " + runnerId + ": telling whom it holds", error);
+    console.error(
+      failureLine("runner " + runnerId + ": telling whom it holds", error),
+    );
     QueueSql.ensure<HeldSweepMessage>(
       context.sql,
       { type: "held/sweep" },
@@ -145,8 +148,10 @@ async function receiveHeldMessage(
     await context.ports.sendHelds(page.map((held) => moveOf(context, held)));
   } catch (error) {
     console.error(
-      "runner " + context.entity.runnerId + ": telling held starts",
-      error,
+      failureLine(
+        "runner " + context.entity.runnerId + ": telling held starts",
+        error,
+      ),
     );
     QueueSql.ensure<HeldSendMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,

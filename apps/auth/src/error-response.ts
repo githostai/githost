@@ -2,6 +2,7 @@
 // a thrown error. A directory or signin D1 write the schema guard refused ("upgrading": D1 has
 // fewer migrations recorded than this code was built against) is a 503 that clears once the
 // migrations run, never a 500: a caller retries it, and an operator sees what it is.
+import { failureLine } from "@githost/lib/failure-line";
 import { Refused } from "@githost/directory/d1";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
@@ -35,7 +36,7 @@ function errorResponse(error: unknown): Response {
     answered.status === 500 ||
     answered.status === 503
   )
-    console.error(error);
+    console.error(failureLine("unexpected error", error));
   return toHttpErrorResponse(answered);
 }
 

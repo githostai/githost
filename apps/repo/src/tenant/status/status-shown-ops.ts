@@ -13,6 +13,7 @@
 //
 // Bounds: SHOWN_LOOKED rows of their own index, so what else is said here costs nothing and pushes nothing off
 // it, then one batch of repositories, and the roles of each agent on it.
+import { failureLine } from "@githost/lib/failure-line";
 import type { Reads } from "@githost/directory/d1";
 import * as SaidNamed from "../../said/said-named.ts";
 import * as DirectoryOps from "../directory/directory-ops.ts";
@@ -52,7 +53,7 @@ async function reposOf(
       ? repos
       : null;
   } catch (error) {
-    console.error("status: what it names", error);
+    console.error(failureLine("status: what it names", error));
     return null;
   }
 }

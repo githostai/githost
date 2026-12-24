@@ -104,6 +104,21 @@ A seal's reader refuses a field it doesn't know, because the field might narrow 
 
 So it takes two releases: the first reads both shapes and writes the old one, and the second writes the new. A seal a Worker can't open yet answers 503 with `Retry-After`, never 401, so nobody is signed out. Every seal a release has made is kept in `packages/lib/test/fixtures/claims`. Add to those fixtures and never remake one, since they're what proves that old seals still open.
 
+## Logging a failure
+
+Whatever a Worker catches and logs goes through one function, `failureLine` (`packages/lib/src/failure-line.ts`), at whichever level it deserves:
+
+```ts
+console.error(failureLine(`git: a push failed (${rid})`, error));
+```
+
+- **It makes one string,** with the kind of error, its status, its reason, its causes and where it was thrown. Workers Logs keeps a string whole. Of an error handed to `console` it keeps only the stack, so the line would say where something failed and never why.
+- **It cleans the reason first,** since an error often quotes what it was reading. What's in quotes goes, and so does everything after the first line, an address's password and query, email addresses, and whatever is named or shaped like a key. Where a pattern can't tell, the reason is lost and the kind, status and stack stay.
+- **For a reason with no error to go with it,** such as one kept in a row, log `wordsShown(reason)`. Inside a line of JSON, use `errorText(error)`.
+- **The words you write around it aren't cleaned.** Name things by their ids there, and never by what somebody wrote.
+
+`scripts/sources.ts` refuses a caught error logged any other way.
+
 ## Making a `gh` command work
 
 A `gh` command works here when githost answers every request it makes, in the shape GitHub would. [The `gh` page](../api/gh.md) lists the commands that work.

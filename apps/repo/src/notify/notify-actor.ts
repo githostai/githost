@@ -2,6 +2,7 @@
 // (notify-teams.ts), one Tenant call a page, so telling a team of any size never grows a request; and
 // notify/participant-page, the next page of an item's earlier commenters, read from DO SQL; and
 // notify/watcher-page, the next page of those who watch the repository, read from DO SQL too.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import type * as Events from "../events/events.ts";
 import * as EventsSql from "../events/events-sql.ts";
@@ -141,14 +142,16 @@ async function readPage(
   } catch (error) {
     const tries = message.tries + 1;
     console.error(
-      tries < MAX_TRIES
-        ? "notify/team-page failed; retrying:"
-        : "notify/team-page failed for good; members after " +
-            String(message.after) +
-            " aren't told:",
-      context.entity.repoId,
-      message.seq,
-      error instanceof Error ? error.message : String(error),
+      failureLine(
+        `${
+          tries < MAX_TRIES
+            ? "notify/team-page failed; retrying"
+            : "notify/team-page failed for good; members after " +
+              String(message.after) +
+              " aren't told"
+        } ${String(context.entity.repoId)} ${String(message.seq)}`,
+        error,
+      ),
     );
     if (tries < MAX_TRIES)
       NotifyRecord.enqueueTeamPage(

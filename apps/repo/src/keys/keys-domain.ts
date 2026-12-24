@@ -4,6 +4,7 @@
 // No explicit construction, as for a fork network's ledger (network-domain.ts): that rule keeps an
 // outsider from making state by guessing names, and nothing outside can here. Repo passes on only what it
 // allowed for its own repository, and the engine asks only about a key this object gave it.
+import { failureLine } from "@githost/lib/failure-line";
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -115,7 +116,7 @@ class KeysDomain extends DurableObject<Env> {
       return await this.route(request);
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
-        console.error(error);
+        console.error(failureLine("unexpected error", error));
       return toHttpErrorResponse(error);
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());

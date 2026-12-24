@@ -10,6 +10,7 @@
 // It writes only while the head and base it asked about still stand, and a comment's `line`, `start_line`
 // and `commit_oid` together: until then `commit_oid` says which commit the line is right for, which is
 // how applying a suggestion knows to ask for itself (pulls-suggest.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import type { CodeActions } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -183,10 +184,12 @@ async function placeDrafts(
     places = await placesOf(context, number, pull.baseOid, head, moved);
   } catch (error) {
     console.error(
-      "pulls: where a reader's drafts on " +
-        String(number) +
-        " are couldn't be read:",
-      error instanceof Error ? error.message : String(error),
+      failureLine(
+        "pulls: where a reader's drafts on " +
+          String(number) +
+          " are couldn't be read",
+        error,
+      ),
     );
     return pending;
   }
@@ -237,10 +240,12 @@ async function placeThreads<T extends Pulls.ReviewThreadVal>(
       );
     } catch (error) {
       console.error(
-        "pulls: where the threads on " +
-          String(number) +
-          " are couldn't be read:",
-        error instanceof Error ? error.message : String(error),
+        failureLine(
+          "pulls: where the threads on " +
+            String(number) +
+            " are couldn't be read",
+          error,
+        ),
       );
     }
   return threads.map((t) => {
@@ -315,10 +320,12 @@ async function linesStep(
       return;
     }
     console.error(
-      "pulls/lines: where pull " +
-        String(number) +
-        "'s comments are couldn't be read; outdating those written before its head:",
-      error instanceof Error ? error.message : String(error),
+      failureLine(
+        "pulls/lines: where pull " +
+          String(number) +
+          "'s comments are couldn't be read; outdating those written before its head",
+        error,
+      ),
     );
     places = null;
   }

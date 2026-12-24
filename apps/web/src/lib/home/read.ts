@@ -16,6 +16,7 @@
 // and the titles of what their goals name (1, only when one does). Somebody
 // with no agents has 4 more, their own pull requests and repositories (./mine.ts), so never with the orders.
 
+import { failureLine } from "@githost/lib/failure-line";
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
@@ -61,7 +62,7 @@ export async function orUnread<T>(p: Promise<T>): Promise<T | Unread> {
     return await p;
   } catch (e) {
     if (e instanceof SubrequestBudgetExceeded) throw e;
-    console.error("home: a read failed", e);
+    console.error(failureLine("home: a read failed", e));
     return UNREAD;
   }
 }

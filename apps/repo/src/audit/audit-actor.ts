@@ -1,5 +1,6 @@
 // audit/deliver: the audit log's copies, to the Tenant each was written for (AuditSql.selectOut), a
 // page for one Tenant a step.
+import { failureLine } from "@githost/lib/failure-line";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -60,9 +61,11 @@ async function receiveAuditMessage(
       error.status === 404 &&
       message.attempt >= GIVE_UP_ATTEMPTS;
     console.error(
-      `audit/deliver r${String(context.entity.repoId)}: t${String(home)} ` +
-        (gone ? "is gone; its copies are dropped:" : "didn't take its copies:"),
-      error,
+      failureLine(
+        `audit/deliver r${String(context.entity.repoId)}: t${String(home)} ` +
+          (gone ? "is gone; its copies are dropped" : "didn't take its copies"),
+        error,
+      ),
     );
     if (!gone) {
       const wait = Math.min(

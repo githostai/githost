@@ -3,6 +3,7 @@
 // words the form can show.
 //
 // Bounds, in subrequests: the repository (2), then one call.
+import { failureLine } from "@githost/lib/failure-line";
 import type { APIContext } from "astro";
 import { HttpError } from "@githost/lib/http-error";
 import type { Env } from "../../cloudflare";
@@ -48,7 +49,7 @@ export async function answerFile(
   } catch (e) {
     if (e instanceof HttpError && e.status < 500)
       return said(e.status, WORDS.get(e.message) ?? e.message);
-    console.error(`release files: ${what} failed`, e);
+    console.error(failureLine(`release files: ${what} failed`, e));
     return said(502, "it didn't upload.");
   }
 }

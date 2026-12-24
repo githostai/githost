@@ -7,6 +7,7 @@
 // drops their rows once the delete answers. Then it arms itself for the next page, at once if one is
 // due, else when the oldest garbage left comes of age. A failed step is retried, doubling from 2 s
 // to 5 min, never thrown.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -102,12 +103,14 @@ async function collect(context: Repo.Context): Promise<void> {
       rearm(sql, Date.now());
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     context.storage.transactionSync(() => {
       const failures = PacksSql.selectCount(sql, "collect-failures") + 1;
       PacksSql.setCount(sql, "collect-failures", failures);
       console.warn(
-        `packs: r${String(repoId)} collect failed (${String(failures)}): ${message}`,
+        failureLine(
+          `packs: r${String(repoId)} collect failed (${String(failures)})`,
+          error,
+        ),
       );
       armAt(
         sql,

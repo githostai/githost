@@ -388,6 +388,17 @@ async function claudeSaved(
   });
 }
 
+/** `POST /session/limit-passed`: its Claude limit may have lifted early (auth `runner-queue/moved`). */
+async function limitPassed(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.LimitPassedMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/limit-passed", {
+    json: body,
+  });
+}
+
 /** `POST /session/key-given`: the agent was given a saved key (auth `runner-queue/moved`). */
 async function keyGiven(
   access: Client.AccountAccess,
@@ -1094,6 +1105,7 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  limitPassed,
   keyDeclined,
   keyGiven,
   runnerKey,

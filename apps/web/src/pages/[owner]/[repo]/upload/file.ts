@@ -1,3 +1,4 @@
+import { failureLine } from "@githost/lib/failure-line";
 import type { APIRoute } from "astro";
 import { HttpError } from "@githost/lib/http-error";
 import { uploadFile } from "@githost/repo/commits-service-client";
@@ -55,7 +56,7 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
   } catch (e) {
     if (e instanceof HttpError && e.status < 500)
       return said(e.status, e.message);
-    console.error("upload: a file didn't store", e);
+    console.error(failureLine("upload: a file didn't store", e));
     return said(502, "That file didn't upload. Try again in a moment.");
   }
 };

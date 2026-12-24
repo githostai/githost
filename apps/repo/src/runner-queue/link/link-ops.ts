@@ -24,6 +24,7 @@
 // Access ends: at once when the computer is removed (`removed`). A person's own computer stays connected when their
 // account is revoked, which is how it hears to stop their agents' sessions. A workflow's job it's sent then is only an
 // id: taking it is a request, and auth refuses every one from there (runner-ops.ts requireLiveRunner).
+import { failureLine } from "@githost/lib/failure-line";
 import type { WebSocket } from "@cloudflare/workers-types";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as JobsOps from "../jobs/jobs-ops.ts";
@@ -147,7 +148,7 @@ function send(ws: WebSocket, frame: RunnerQueue.ChannelFrame): boolean {
     ws.send(JSON.stringify(frame));
     return true;
   } catch (error) {
-    console.error("runner-queue: a socket send failed", error);
+    console.error(failureLine("runner-queue: a socket send failed", error));
     return false;
   }
 }

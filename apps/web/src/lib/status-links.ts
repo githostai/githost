@@ -3,6 +3,7 @@
 //
 // Bounds, in subrequests: 1, or none with no reference. Someone who isn't signed in has what public
 // repositories' point to.
+import { failureLine } from "@githost/lib/failure-line";
 import * as ReadsClient from "@githost/repo/reads";
 import type { Services } from "./services/request";
 import {
@@ -44,7 +45,7 @@ export async function readStatusLinks(
     })
     .catch((e: unknown) => {
       // The words stand without it, every reference linked by name alone.
-      console.error("status links", e);
+      console.error(failureLine("status links", e));
       return null;
     });
   if (answer === null) return new Map();

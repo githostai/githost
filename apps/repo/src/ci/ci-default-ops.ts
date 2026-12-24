@@ -14,6 +14,7 @@
 // never runs (GitHub refuses that push): someone could have a job push one and so run as someone
 // else. A public repository nobody
 // touches for 60 days has its scheduled workflows disabled, and so does a new fork.
+import { wordsShown } from "@githost/lib/failure-line";
 import { isBuiltinBot } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -212,7 +213,7 @@ function again(
   const tries = (message.tried?.tries ?? 0) + 1;
   const last = now - since > RETRY_HORIZON_MS;
   console.warn(
-    `${message.type} in ${String(context.entity.repoId)}, try ${String(tries)}${last ? ", past 6 hours" : ""}: ${error}`,
+    `${message.type} in ${String(context.entity.repoId)}, try ${String(tries)}${last ? ", past 6 hours" : ""}: ${wordsShown(error)}`,
   );
   if (!last)
     enqueue(

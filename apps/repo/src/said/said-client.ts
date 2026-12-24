@@ -1,5 +1,6 @@
 // The said aspect's typed client (backend-client): one function per route in said-routes.ts, each one
 // call to `r<repoId>`, on issues-client.ts's callRepo.
+import { failureLine } from "@githost/lib/failure-line";
 import { pathSegment as seg, queryString as query } from "../client-url.ts";
 import { HttpError } from "@githost/lib/http-error";
 import type { Older } from "@githost/lib/older";
@@ -37,7 +38,7 @@ async function give(
   } catch (error) {
     if (error instanceof HttpError && error.status < 500)
       return { kind: "refused", type: error.type ?? "" };
-    console.error("said: r" + String(repoId), error);
+    console.error(failureLine("said: r" + String(repoId), error));
     return { kind: "unknown" };
   }
 }

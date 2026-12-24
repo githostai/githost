@@ -3,6 +3,7 @@
 // pages that show what it arranged, ask its home (can.ts arrangementEnded) and put down what ended, so
 // a pull request doesn't look as if it will merge, its place in the queue goes to the next, and the
 // agent is told. The merge itself is refused anyway, judged as its agent stands now (can.ts canStill).
+import { failureLine } from "@githost/lib/failure-line";
 import { isAgentId } from "@githost/directory/read";
 import { countItems } from "@githost/lib/row-meter-part";
 import type * as Issues from "../issues/issues.ts";
@@ -114,8 +115,10 @@ async function settleShown(
       stopped = await arrangementEnded(access, was.by, was.at, true);
     } catch (error) {
       console.warn(
-        `pull ${String(was.number)}: couldn't ask whether the agent that arranged its merge was stopped:`,
-        error instanceof Error ? error.message : String(error),
+        failureLine(
+          `pull ${String(was.number)}: couldn't ask whether the agent that arranged its merge was stopped`,
+          error,
+        ),
       );
       continue;
     }

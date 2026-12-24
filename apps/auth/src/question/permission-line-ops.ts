@@ -8,6 +8,7 @@
 //
 // How the line should stand is kept in the same step as what it's about, and the queue holds only the person: `send`
 // reads the row as it runs, so a try that comes late can't bring old news.
+import { failureLine } from "@githost/lib/failure-line";
 import { askedTool } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -317,7 +318,9 @@ async function send(
         ? error instanceof HttpError &&
           (error.status === 404 || error.status === 410)
         : SessionOps.isFinalRefusal(error);
-    console.error("question/line: " + (refused ? "refused" : "failed"), error);
+    console.error(
+      failureLine("question/line: " + (refused ? "refused" : "failed"), error),
+    );
     if (refused) {
       done(false);
       return;
