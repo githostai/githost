@@ -60,7 +60,13 @@ export interface Trouble {
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
     | {
-        readonly kind: "fund" | "restart" | "renew" | "wake" | "write";
+        readonly kind:
+          | "fund"
+          | "restart"
+          | "renew"
+          | "start-fresh"
+          | "wake"
+          | "write";
         readonly agent: string;
       }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
@@ -106,6 +112,10 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
   "no-model": [
     "stopped: its model wasn't found",
     "stopped: their models weren't found",
+  ],
+  "no-plugin": [
+    "can't go on: its session came up without githost's plugin",
+    "can't go on: their sessions came up without githost's plugin",
   ],
   "no-key": [
     "stopped: there's no Claude secret for it to use",
@@ -297,6 +307,14 @@ function troubleOf(
           title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "stopped"}`,
           detail: `Wake, or a message, has ${n > 1 ? "each of them" : one !== null ? shortOf(one) : "the agent"} try again in the same conversation.`,
           act: one !== null ? { kind: "wake", agent: one } : many,
+        };
+      // Its computer won't wake that session, and a message can't either (githost#468).
+      if (i.cause === "no-plugin")
+        return {
+          ...base,
+          title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
+          detail: `The plugin keeps ${n === 1 ? "an agent" : "agents"} to ${n === 1 ? "its" : "their"} budget. Renewed, ${n > 1 ? "each of them" : one !== null ? shortOf(one) : "the agent"} goes on in a fresh session that has it.`,
+          act: one !== null ? { kind: "start-fresh", agent: one } : many,
         };
       return {
         ...base,

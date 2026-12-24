@@ -78,6 +78,7 @@ void test("a spent budget is funded, anything else started again, and one that g
   assert.equal(actOf("budget", null), "fund");
   assert.equal(actOf("runner-lost", null), "start");
   assert.equal(actOf("limit", 99), "wait");
+  assert.equal(actOf("no-plugin", null), "start-fresh");
 });
 
 void test("what stopped several agents is said of them all", () => {

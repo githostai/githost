@@ -819,6 +819,48 @@ void test("a start refused once it was written to isn't Waking: the header says 
   assert.equal(head.state.next, "restart");
 });
 
+void test("a session its computer won't wake is renewed, and a message sent to it isn't waking it (githost#468)", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    wokenAt: null,
+    asleepWhy: Ending.endingOf({
+      state: "asleep",
+      endedWhy: null,
+      wakeRefused: "failed: its session came up twice without githost's plugin",
+      waitsUntil: null,
+      wakeAgainAt: null,
+      exhausted: false,
+      by: null,
+      place: "computer",
+      cause: "no-plugin",
+    }),
+  };
+  const head = headerOf(
+    facts({
+      sessions: {
+        sessions: [asleep],
+        compact: { state: "asleep", since: 1_000, session: "s1" },
+        live: asleep,
+        budget: null,
+        yourLogin: false,
+      },
+    }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 3_000, sentAt: 2_000 },
+    [],
+  );
+  assert.equal(head.state.label, "Failed");
+  assert.equal(
+    head.state.why,
+    "Its session came up without githost's plugin, which keeps it to its budget",
+  );
+  assert.equal(head.state.next, "renew");
+});
+
 void test("its computer offline, it waits: never waking or failed, and an open page reads itself again as it moves", () => {
   const s: AgentSession = {
     ...endedSession,

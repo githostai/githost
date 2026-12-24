@@ -76,6 +76,11 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
     /no secret for its model|no Claude credential for this agent|isn't for this agent\./i,
     "no-key",
   ],
+  // githostd's refusal of a wake (runner.rs), which a release before the cause says in words alone.
+  [
+    /(came up twice without|wasn't started with|doesn't run) githost's plugin/i,
+    "no-plugin",
+  ],
   // githostd's sentence (cause.rs), with the name the agent was started on (failed-turn.ts).
   [NO_MODEL, "no-model"],
   // githostd's sentence (cause.rs): its session never began, and trying again didn't help.
@@ -276,6 +281,8 @@ function sentence(
       return "Claude refused its last turn";
     case "unanswered":
       return "didn't answer after its last start";
+    case "no-plugin":
+      return "its session came up without githost's plugin, which keeps it to its budget";
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "provider-away":
@@ -316,8 +323,15 @@ function causeWords(cause: Cause, place: Place | null): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The one act a failure told to a person asks: start it again, sign in, save the sign-in for Remote Control again, fund it, look at billing, or at its sessions. */
-type Act = "start" | "login" | "saved-login" | "fund" | "billing" | "look";
+/** The one act a failure told to a person asks: start it again, renew it, sign in, save the sign-in for Remote Control again, fund it, look at billing, or at its sessions. */
+type Act =
+  | "start"
+  | "renew"
+  | "login"
+  | "saved-login"
+  | "fund"
+  | "billing"
+  | "look";
 
 /** A failure as a person is told it (a notice to whoever answers for the agent): its words and its act. */
 interface Told {
@@ -426,6 +440,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "stopped: its model wasn't found. Start it again on another",
     act: "start",
   },
+  "no-plugin": {
+    words:
+      "stopped: its session came up without githost's plugin, which keeps it to its budget. Start it again",
+    act: "start",
+  },
   "no-key": {
     words:
       "has no Claude secret it can use. Choose one for it in Settings › Codespaces, then start it again",
@@ -459,8 +478,16 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   ended: { words: null, act: "start" },
 };
 
-/** What's told of an agent asleep for want of what it calls Claude with: given it, it goes on by itself (githost#744). */
+/**
+ * What's told of an agent asleep, where that differs: for want of what it calls Claude with, it goes on by itself once
+ * it's given that (githost#744); its session without githost's plugin, it's renewed (githost#468).
+ */
 const TOLD_ASLEEP: Readonly<Partial<Record<Cause, Told>>> = {
+  "no-plugin": {
+    words:
+      "didn't wake: its session came up without githost's plugin, which keeps it to its budget. Renew it for a fresh session",
+    act: "renew",
+  },
   "sign-in-refused": {
     words:
       "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, and the agent goes on by itself",
@@ -521,6 +548,7 @@ function endingAt(
   waking: boolean,
   asleep: boolean,
 ): Ending {
+  const next = nextOf(cause, waking);
   return {
     cause,
     why: sentence(cause, who, text, waking, place, asleep),
@@ -530,7 +558,8 @@ function endingAt(
       cause === "moved" || (causeRow(cause).asked && text === "")
         ? null
         : detailOf(text),
-    next: nextOf(cause, waking),
+    // An ended session has nothing left to renew: starting the agent begins a fresh one.
+    next: next === "renew" && !asleep ? "restart" : next,
   };
 }
 

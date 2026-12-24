@@ -195,7 +195,7 @@ const meanwhile = state.state === "running" ? " It's still working meanwhile." :
 // Up with its last turn refused by Claude, Wake begins another; one that takes no messages is started again instead, and one
 // whose model isn't there, on another.
 const retries = state.refused === "wake";
-const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.limited !== true && state.trying !== true && live !== undefined && live.state === "asleep" && !closedThere(live);
+const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.next !== "renew" && state.limited !== true && state.trying !== true && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = state.label === "Working" && live !== undefined && !waitsOnGoal && heldHere === null && !reviewBadge ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
@@ -352,6 +352,8 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
         </form>
       )}
+          {/* Its session can't be woken as it is: a fresh one can (githost#468). */}
+          {steer && !halted && state.next === "renew" && <Button data-live-key="fresh" href={`${sessionsPath(login, { confirm: "renew" })}#renew`} icon="history">Renew…</Button>}
           {steer && !halted && state.refused === "model" && <Button data-live-key="model" href={sessionsPath(login, { start: "1" })} icon="play">Choose another model…</Button>}
           {/* Taking nothing in: it ends, and goes on with the same conversation (githost#888). A window is its person's to restart. */}
           {mayRestart && (

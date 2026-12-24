@@ -115,6 +115,8 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
                     <Button size="sm" href={sessionsPath(r.login, { fund: "1" })}>Fund…</Button>
                   ) : r.act === "take" ? (
                     <Button size="sm" href={`${accountPath(r.login, "agent")}?confirm=take#take`} aria-label={`Take over ${short}`}>Take over…</Button>
+                  ) : r.act === "renew" ? (
+                    <Button size="sm" href={`${sessionsPath(r.login, { confirm: "renew" })}#renew`} aria-label={`Renew ${short}`}>Renew…</Button>
                   ) : r.act !== null ? (
                     <form method="post" action={here}>
                       <input type="hidden" name="agent" value={r.login} />

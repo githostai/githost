@@ -32,8 +32,8 @@ export interface AgentState {
   readonly until?: number | null;
   /** The session it's about, for a link; null for none. */
   readonly session: string | null;
-  /** The one act beside it: start it again, fund it, or nothing (githost wakes it itself). */
-  readonly next: "restart" | "fund" | "wait" | "none";
+  /** The one act beside it: start it again, renew it, fund it, or nothing (githost wakes it itself). */
+  readonly next: "restart" | "renew" | "fund" | "wait" | "none";
   /**
    * It stopped the same way several times in a row while it worked (Claude Code crashing, its machine
    * stopping), and githost gave up waking it: a person starts it, by a press.
@@ -318,6 +318,7 @@ const AGAINST: Readonly<
   fund: { state: "exhausted", label: undefined },
   wait: { state: "exhausted", label: "Out of Claude usage" },
   restart: { state: "failed", label: "Failed" },
+  renew: { state: "failed", label: "Failed" },
   none: { state: "failed", label: "Failed" },
 };
 
