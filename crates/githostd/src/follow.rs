@@ -258,10 +258,15 @@ impl Record {
         };
         match (kind, content) {
             ("user", Value::String(s)) if line["isMeta"] != true => say("told", 0, &unwrapped(s)),
-            // What reached it in the middle of a turn, which Claude Code gives it beside a call's result.
+            // What reached it in the middle of a turn, which Claude Code gives it beside a call's result. The turn goes
+            // on, so the pictures it has looked at still go with what it says next.
             ("attachment", _) if line["attachment"]["type"] == "queued_command" => {
-                let prompt = &line["attachment"]["prompt"];
-                say("told", 0, &unwrapped(&words(prompt)));
+                let text = unwrapped(&words(&line["attachment"]["prompt"]));
+                if !text.is_empty() {
+                    out.push(json!({
+                        "step": format!("{id}:0"), "whole": true, "kind": "told", "text": start_of(&text),
+                    }));
+                }
             }
             ("assistant" | "user", Value::Array(blocks)) => {
                 for (i, b) in blocks.iter().enumerate() {
@@ -1278,13 +1283,18 @@ mod tests {
             .map(wide)
             .collect();
         assert_eq!(all, [3, 4, 5, 6]);
+        // A message in the middle of its turn doesn't end that.
+        steps(looked(390));
+        steps(
+            json!({ "type": "attachment", "attachment": { "type": "queued_command", "prompt": "And?" } }),
+        );
+        assert!(!steps(said("There it is."))[0]["pictures"].is_null());
         // Told something else before it spoke, what it says next isn't about it.
         steps(looked(390));
         steps(json!({ "type": "user", "uuid": "m", "message": { "content": "Something else" } }));
         assert!(steps(said("Yes?"))[0]["pictures"].is_null());
     }
 
-    /// One still running says when it began and leaves `at` for `run` to fill, so its time so far isn't nothing.
     #[test]
     fn what_reached_it_in_the_middle_of_a_turn_was_read() {
         let mut r = Record::default();
@@ -1309,6 +1319,7 @@ mod tests {
         assert!(r.steps(&other, Path::new("/w")).is_empty());
     }
 
+    /// One still running says when it began and leaves `at` for `run` to fill, so its time so far isn't nothing.
     #[test]
     fn a_call_read_from_the_conversation_says_when_it_began_and_when_it_was_over() {
         let d = crate::util::TestDir::new("follow-began");
