@@ -4486,6 +4486,8 @@ const OUT_OF_REACH_MS = 2 * 60_000;
 const AGAIN_TRIES = 4;
 /** Tries to reach githost with one word of a question, a second further apart each time. */
 const QUESTION_TRIES = 6;
+/** Tries while githost doesn't have the session at work yet (`notYet`), at most 15 seconds apart: some 8 minutes. */
+const NOT_YET_TRIES = 40;
 
 /** How a question ended: by githost's answer, by the terminal's, answered yes and never run, or only the terminal can answer it now. */
 export type QuestionEnd =
@@ -4762,6 +4764,13 @@ async function twice(call: () => Promise<unknown>): Promise<unknown> {
   }
 }
 
+/**
+ * githost doesn't have the session at work yet, though Claude Code asks in it: an agent can ask before the word that it
+ * has started, or woken, has arrived. That passes by itself, so it's no refusal of the question.
+ */
+const notYet = (e: unknown): boolean =>
+  e instanceof Refused && e.type === "not-running";
+
 /** The questions open in this session, each held by its hook until it's answered here or on githost. */
 export class Questions {
   private readonly steps = new Map<string, AskedStep>();
@@ -4950,7 +4959,7 @@ export class Questions {
       step.about === undefined ? undefined : await this.aboutOf(step.about);
     // Twice at most: the yes may have ended just before it was used, and it's then asked about as new.
     for (let n = 0; n < 2; n++) {
-      const r = await twice(() =>
+      const r = await this.soon(() =>
         this.dock.open({
           ...what,
           digest,
@@ -5219,6 +5228,18 @@ export class Questions {
     );
   }
 
+  /** As `twice`, and for some seconds more where githost doesn't have the session at work yet. */
+  private async soon(call: () => Promise<unknown>): Promise<unknown> {
+    for (let n = 1; ; n++) {
+      try {
+        return await twice(call);
+      } catch (e) {
+        if (!notYet(e) || n === QUESTION_TRIES) throw e;
+        await this.dock.sleep(n * 1000);
+      }
+    }
+  }
+
   /** githost's word on one thing: its no is final, and anything else is tried again. */
   private async reach(
     call: () => Promise<unknown>,
@@ -5228,8 +5249,10 @@ export class Questions {
       try {
         return await call();
       } catch (e) {
-        if (e instanceof Refused || n === QUESTION_TRIES) return undefined;
-        await this.dock.sleep(n * 1000);
+        const soon = notYet(e);
+        if (e instanceof Refused && !soon) return undefined;
+        if (n >= (soon ? NOT_YET_TRIES : QUESTION_TRIES)) return undefined;
+        await this.dock.sleep(Math.min(n, 15) * 1000);
       }
     }
     return undefined;
