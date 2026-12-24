@@ -10,6 +10,7 @@ import { MAX_SECRETS } from "../deployments/deployments-routes.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import type * as Plans from "./ci-plans.ts";
+import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import * as CiReviewsSql from "./ci-reviews-sql.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
 
@@ -83,6 +84,7 @@ async function put(
         message: "at most " + String(MAX_SECRETS) + " secrets per environment",
       });
     CiReviewsSql.putSecret(sql, env, name, sealed, now);
+    if (!had) SavedNamesMark.changed(sql);
     return { created: !had };
   });
 }
@@ -96,9 +98,11 @@ function remove(
   const { context } = access;
   const name = CiSecretsOps.nameOf(rawName, "secret");
   const { environmentId } = environmentOf(context, environment);
-  const gone = AuditActs.byCaller(access, { now }, () =>
-    CiReviewsSql.deleteSecret(context.sql, environmentId, name),
-  );
+  const gone = AuditActs.byCaller(access, { now }, () => {
+    const had = CiReviewsSql.deleteSecret(context.sql, environmentId, name);
+    if (had) SavedNamesMark.changed(context.sql);
+    return had;
+  });
   if (!gone) notFound("secret");
 }
 

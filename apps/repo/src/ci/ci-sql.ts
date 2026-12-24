@@ -23,6 +23,7 @@ import migration0044 from "../../migrations/ci/0044-environment-gate.sql";
 import migration0045 from "../../migrations/ci/0045-ran.sql";
 import migration0046 from "../../migrations/ci/0046-workflow-turned.sql";
 import * as AuditStart from "../audit/audit-start.ts";
+import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -58,6 +59,13 @@ const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 44, name: "environment-gate", sql: migration0044 },
   { aspect: "ci", version: 45, name: "ran", sql: migration0045 },
   { aspect: "ci", version: 46, name: "workflow-turned", sql: migration0046 },
+  {
+    // Its owner's home has heard none of the names saved here (githost#1058).
+    aspect: "ci",
+    version: 47,
+    name: "names-told-start",
+    run: SavedNamesMark.start,
+  },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */

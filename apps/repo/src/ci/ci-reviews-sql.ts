@@ -287,6 +287,18 @@ const countSecrets = (sql: SqlStorage, environmentId: number): number =>
     )
     .one().n;
 
+/** The first `limit` names of every environment's secrets. */
+const selectSecretNames = (
+  sql: SqlStorage,
+  limit: number,
+): { readonly environment: string; readonly name: string }[] =>
+  sql
+    .exec<{ environment: string; name: string }>(
+      "SELECT environment, name FROM ci_environment_secrets ORDER BY environment_id, name LIMIT ?",
+      limit,
+    )
+    .toArray();
+
 /** Every environment's together. */
 const countAllSecrets = (sql: SqlStorage): number =>
   sql
@@ -345,6 +357,7 @@ function deleteSecrets(
 
 export type { AskVal as Ask };
 export {
+  selectSecretNames,
   askAgain,
   countAllSecrets,
   countSecrets,
