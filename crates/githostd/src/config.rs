@@ -28,7 +28,8 @@ pub struct Config {
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
     pub root: Option<PathBuf>,
-    /// Where the credential helpers ask: a Unix socket path (default `<home>/githostd.sock`), or
+    /// Where the credential helpers ask: a Unix socket path (default `<home>/githostd.sock`, or
+    /// `short_socket` when that's too long), or
     /// `tcp:127.0.0.1:<port>` (port 0: chosen once, then reused) where Unix sockets can't be bound.
     pub helper: Option<String>,
     /// The `claude` program: a bare name found on PATH, or an absolute path. Not a relative one:
@@ -237,18 +238,19 @@ impl Config {
         self.helper.clone().unwrap_or_else(|| {
             if cfg!(windows) {
                 "tcp:127.0.0.1:0".into()
-            } else if let Some(person) = person_of(home) {
-                // A project's home can be too deep for a socket's path (104 bytes on a Mac).
-                let name = home.file_name().unwrap_or_default().to_string_lossy();
-                person
-                    .join(format!(
+            } else {
+                let own = if let Some(person) = person_of(home) {
+                    let name = home.file_name().unwrap_or_default().to_string_lossy();
+                    person.join(format!(
                         "p-{}.sock",
                         &crate::util::hex(&fnv(name.as_bytes()))[..8]
                     ))
-                    .display()
-                    .to_string()
-            } else {
-                home.join("githostd.sock").display().to_string()
+                } else {
+                    home.join("githostd.sock")
+                };
+                let fits = own.as_os_str().len() <= SOCKET_PATH_MOST;
+                let at = if fits { own } else { short_socket(home) };
+                at.display().to_string()
             }
         })
     }
@@ -483,6 +485,20 @@ pub fn beside(home: &Path) -> Vec<PathBuf> {
 pub fn joined_too(left: &Path, person: &Path) -> bool {
     let own = default_home(person, false);
     own.join("runner-token").exists() || !beside(&own).is_empty() || !beside(left).is_empty()
+}
+
+/// The longest path a socket gets here. The system's own limit is 107 bytes on Linux and 103 on a Mac.
+pub const SOCKET_PATH_MOST: usize = 100;
+
+/// Where the helpers' socket is when `home` is too deep for one: a folder of this user's in `/tmp`, which no
+/// other user can open (`helper::private_dir`), with a socket for each home.
+pub fn short_socket(home: &Path) -> PathBuf {
+    #[cfg(unix)]
+    let uid = unsafe { libc::geteuid() };
+    #[cfg(windows)]
+    let uid = 0;
+    let of = crate::util::hex(&fnv(home.as_os_str().as_encoded_bytes()));
+    PathBuf::from(format!("/tmp/githost-runner-{uid}/{of}.sock"))
 }
 
 /// A session's temporary folder. All of them are in the person's home, a project's too, under a short
@@ -823,6 +839,18 @@ pub(crate) mod tests {
         }
         let theirs = Config::load(&own).unwrap();
         assert_eq!(theirs.root(&own), PathBuf::from("/elsewhere"));
+        // A home too deep for a socket has it in a short place, the same one each time and no other home's.
+        if cfg!(unix) {
+            let c = Config::default();
+            let deep = |name: &str| PathBuf::from(format!("/srv/{}/{name}", "d".repeat(90)));
+            let at = c.helper(&deep("a"));
+            assert!(at.len() <= SOCKET_PATH_MOST, "{at}");
+            assert_eq!(at, c.helper(&deep("a")));
+            assert_ne!(at, c.helper(&deep("b")));
+            let in_project = project_home(&deep("a"), &harbor);
+            assert!(c.helper(&in_project).len() <= SOCKET_PATH_MOST);
+            assert_eq!(c.helper(Path::new("/srv/r")), "/srv/r/githostd.sock");
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 }
