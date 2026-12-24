@@ -170,11 +170,25 @@ export function wouldHave(
       ...(h.outcome === "refuse"
         ? [{ what: "Refuses the push", text: h.message, markdown: false }]
         : []),
-      ...h.notices.map((n) => ({
-        what: `Notifies ${n.to.map((t) => (t === viewer ? "you" : t)).join(", ")}`,
-        text: n.text,
-        markdown: false,
-      })),
+      ...h.notices.flatMap((n) => {
+        // Whoever set a hook off isn't told of their own act, so a viewer who wouldn't hear is left out.
+        const to = n.to.flatMap((t) =>
+          !n.unheard.includes(t)
+            ? [t === viewer ? "you" : t]
+            : t === viewer
+              ? []
+              : [`${t} (who wouldn't hear)`],
+        );
+        return to.length === 0
+          ? []
+          : [
+              {
+                what: `Notifies ${to.join(", ")}`,
+                text: n.text,
+                markdown: false,
+              },
+            ];
+      }),
       ...h.comments.map((c) => ({
         what: `Comments on #${String("pull" in c.on ? c.on.pull : c.on.issue)}`,
         text: c.body.replace(SIGNED, ""),

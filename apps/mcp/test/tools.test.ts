@@ -1116,7 +1116,8 @@ function repoAnswer(s: Sent): Answer {
   if (s.path === "/keys/asks" && s.method === "POST")
     return { status: 201, body: askedKey(["mona"]) };
   // Whether the caller reads the repository, asked when a call ends in an error: they do here.
-  if (s.path === "/" && s.method === "GET") return { status: 200, body: {} };
+  if (s.path === "/" && s.method === "GET")
+    return { status: 200, body: { repo: {} } };
   if (s.path === "/own" && s.method === "DELETE")
     return { status: 204, body: null };
   if (s.path.startsWith("/refs/kept"))
@@ -2369,7 +2370,8 @@ describe("the tool table", () => {
 
   it("says a wiki has no page yet only to who reads its repository", async () => {
     const w = fakeWorld({
-      repo: (x) => (x.path === "/" ? { status: 200, body: {} } : repoAnswer(x)),
+      repo: (x) =>
+        x.path === "/" ? { status: 200, body: { repo: {} } } : repoAnswer(x),
     });
     const r = await callTool(w, w.accounts.person.token, "wiki_pages", {
       repo: "mona/kiosk",
@@ -2382,7 +2384,7 @@ describe("the tool table", () => {
     const w = fakeWorld({
       repo: (x) =>
         x.path === "/"
-          ? { status: 200, body: {} }
+          ? { status: 200, body: { repo: {} } }
           : { status: 404, body: { type: "not-found", message: "Not Found" } },
     });
     const r = await callTool(w, w.accounts.person.token, "issue", {

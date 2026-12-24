@@ -235,8 +235,8 @@ more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can c
 **What comes back** for each hook:
 
 - **`why_not`** says why a hook didn't run. For the rest, `outcome`, `message` and `logs` are what its run would show.
-- **`comments`** are whole, and `refused` says why githost wouldn't make one. **`notices`** name in `unheard` whoever wouldn't be told,
-  because they can't read the repository or don't exist.
+- **`comments`** are whole, and `refused` says why githost wouldn't make one. **`notices`** name in `unheard` whoever wouldn't be told:
+  somebody who can't read the repository, a login that's nobody's, or whoever set the hook off.
 - **`start`** has the agent, and in `refused` why it wouldn't start now. `checked` is false when githost couldn't find out.
 - **`calls`** are what the hook did with [`$.fetch`](#call-githosts-api-while-it-runs). Reads are real. A hook stops at its first call that would change
   something, with `outcome: "stopped"`, since githost has no true answer to give it from there on. The call's `status` and `message` say whether the mod may make it:
