@@ -90,8 +90,8 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   <dl class="summary panel rv-sum ink-links">
     {r.callsItself !== null && <div><dt>Calls itself</dt><dd>{r.callsItself}</dd></div>}
     <div><dt>Status</dt><dd><StateLabel kind="runner" state={runnerState(r, full)} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
-    {on && <div><dt>Running</dt><dd>{running} of {r.capacity}{full && ". The next one waits for room."}</dd></div>}
-    <div><dt>Agents at once</dt><dd>{r.capacity}{r.kind === "local" && <>. To change it, edit <code>capacity</code> in githost-runner's <code>config.json</code> on that computer. It prints where the file is when it starts.</>}</dd></div>
+    {on && <div><dt>Running</dt><dd><span class="rv-said">{running} of {r.capacity}{full && ". The next one waits for room."}</span></dd></div>}
+    <div><dt>Agents at once</dt><dd><span class="rv-said">{r.capacity}{r.kind === "local" && <>. To change it, edit <code>capacity</code> in githost-runner's <code>config.json</code> on that computer. It prints where the file is when it starts.</>}</span></dd></div>
     {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
     <div><dt>Kind</dt><dd>{RUNNER_KIND[r.kind] ?? r.kind}</dd></div>
     {versions.map((v) => <div><dt>{v.term}</dt><dd>{v.value}</dd></div>)}
@@ -387,6 +387,8 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
 </div>
 <style>
   .rv-sum { padding: var(--pad-sheet); }
+  /* A sentence wraps beside its label: a summary's value lays its parts in a row, where a long one would drop below. */
+  .rv-said { flex: 1 1 0; min-width: 0; }
   .rv-key p + p { margin-top: var(--space-inline); }
   /* What it says can hold a path, longer than a phone is wide. */
   .rv-says { overflow-wrap: anywhere; }

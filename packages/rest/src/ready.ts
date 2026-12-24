@@ -192,8 +192,10 @@ export interface ReadyShape {
 export interface MentionNews {
   readonly title: string;
   readonly author: string;
-  /** Null where all that's unread is that they assigned it to the caller. */
+  /** Null where they only assigned it, or where what they wrote doesn't name the caller. */
   readonly quote: string | null;
+  /** All that's unread is that they assigned it to the caller. */
+  readonly assigned: boolean;
   /** The page the words are on, opened at them. */
   readonly html_url: string;
 }
@@ -379,11 +381,21 @@ export async function readyThrough(
                 r.ownerLogin + "/" + r.name,
                 said,
               );
-              // On what's theirs, words that name nobody are for them too.
+              const [newest] = ask.mentions;
+              // On what's theirs, words that name nobody are for them too. Elsewhere, what's unread may name only
+              // others: then it says who wrote, and nothing they said to the caller.
               const shown =
                 mention ??
                 (wrote === undefined
-                  ? { author: by, quote: null, html_url: subject.html_url }
+                  ? ask.kind === "assigned"
+                    ? { author: by, quote: null, html_url: subject.html_url }
+                    : newest === undefined
+                      ? null
+                      : {
+                          author: names?.accounts.get(newest.by)?.login ?? null,
+                          quote: null,
+                          html_url: subject.html_url + anchorOf(newest.wrote),
+                        }
                   : wrote.words === ""
                     ? null
                     : {
@@ -398,6 +410,7 @@ export async function readyThrough(
                       title: subject.title,
                       author: shown.author,
                       quote: shown.quote,
+                      assigned: ask.kind === "assigned" && wrote === undefined,
                       html_url: shown.html_url,
                     },
                   ];

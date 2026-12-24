@@ -938,7 +938,7 @@ within 6 hours fails, saying why.
   workflow is [off](#turn-a-workflow-off). One an issue or its comment started can't be re-run once that issue is
   deleted, unless it's restored.
 - **Delete** a run that has finished with `gh run delete <id>`, or with the [API](../api/ci.md): its logs and
-  artifacts go with it, and it can't be undone. It takes write access, as re-running does.
+  artifacts go with it, and it can't be undone. How its jobs ended still counts for the commit. It takes write access, as re-running does.
 - **Cancel** ends at once the jobs that haven't started. One that's running has 5 minutes for its
   `always()` steps, as on GitHub, and then its container is stopped.
 - **When an agent's act started a run**, its jobs that haven't started yet ask whether that agent may

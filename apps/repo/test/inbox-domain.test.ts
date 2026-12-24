@@ -9173,6 +9173,12 @@ describe("who's asking", () => {
       // What the person who stopped it sends lets the agent go on there: that waits for nothing.
       await held("codespace-stopped", A.person, 60);
       expect(await message("person")).not.toHaveProperty("waits");
+      // On a Claude limit, it tries once for the person it answers to: that waits for nothing (githost#1049).
+      await waits("limit", 70);
+      expect(await message("person")).not.toHaveProperty("waits");
+      // On another limit it doesn't.
+      await waits("machine-limit", 80);
+      expect(await message("person")).toMatchObject({ waits: "machine-limit" });
     });
 
     it("keeps a stranger's comment on what it's in, a message and a watch's answer too", async () => {

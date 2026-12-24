@@ -203,7 +203,9 @@ export async function budgetActions({
       // Counted by cause, at its costliest run (2026-12-20): 161 R / 39 W, of which what both accounts
       // are told (budget/told and stream/deliver, each ×2: 66 R / 24 W) and the Tenants' delivery
       // (32 / 7) sometimes ran in the next run's window, where the cheapest of three left them out.
-      rows: { read: 195, written: 47 },
+      // A round that finds the agent's account cold adds its ledger up too, as for a call to Claude: 197 R, 54 of
+      // them that, in two runs on GitHub's machines (2026-12-24).
+      rows: { read: 195 + 55, written: 47 },
       act: () =>
         rest("POST", budgetOf(keeper.login), me.token, { amount_usd: 1 }),
     },
