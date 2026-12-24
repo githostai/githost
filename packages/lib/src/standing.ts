@@ -67,7 +67,7 @@ interface StandingHold {
   readonly since: number | null;
   /** When it goes on by itself; null where nothing says. */
   readonly until: number | null;
-  /** It ends as something comes back that nobody has to put right, as a computer that's offline does. */
+  /** It ends as something comes back that nobody has to put right, as a computer that's offline does: never late. */
   readonly passes?: true | undefined;
 }
 
@@ -183,10 +183,11 @@ function heldBy(
   // A usage limit that doesn't say when it lifts goes on by itself as far as anybody knows: not at all.
   const byItself =
     row !== null &&
-    (until === null || now < until + LATE_MS) &&
-    (passes === true || row.move === "nobody"
-      ? cause !== "limit" || until !== null
-      : row.move === "maker" && row.next !== "fund" && until !== null);
+    (passes === true ||
+      ((until === null || now < until + LATE_MS) &&
+        (row.move === "nobody"
+          ? cause !== "limit" || until !== null
+          : row.move === "maker" && row.next !== "fund" && until !== null)));
   return {
     is: byItself ? "goes-on" : "stuck",
     since,

@@ -175,10 +175,9 @@ void test("asleep, it says what's in its way, and what goes on by itself waits",
   );
   const lost = { computer: "studio", since: 400, movesAt: 2_000 };
   assert.deepEqual(asleep({}, { lost }), ["Waiting", 400]);
-  assert.deepEqual(asleep({}, { lost: { ...lost, movesAt: null } }), [
-    "Waiting",
-    400,
-  ]);
+  // Nowhere to move it to, it goes on once its computer is back.
+  const stays = { ...lost, movesAt: null };
+  assert.deepEqual(asleep({}, { lost: stays }), ["Waiting", 400]);
 });
 
 void test("a spent budget, a question open in its session, and a start that waits", () => {

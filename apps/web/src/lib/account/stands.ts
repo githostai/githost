@@ -102,7 +102,6 @@ function holdOf(a: AccountRead): StandingHold | null {
       cause: "machine-lost",
       since: lost.since,
       until: lost.movesAt,
-      // It goes on when its computer is back, whether or not it may move.
       passes: true,
     };
   if (live.asleepWhy !== null)
