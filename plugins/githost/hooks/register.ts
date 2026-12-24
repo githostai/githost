@@ -2759,7 +2759,7 @@ export function renderNudge(
 }
 
 /** Said at a rest whose whole wait is on such a word (unmarkedOf). */
-const UNMARKED =
+export const UNMARKED =
   "githost: you stopped with your goal open, and all it waits on is your last word to a person. It didn't say that you wait for an answer, so it's off their list once they've read it. If you can't go on without one, write to them there again with `asks: true`: a line is enough, since they have what you wrote. If you can, keep going.";
 
 /**
@@ -2817,7 +2817,7 @@ const renderOwed = (asks: readonly Owed[], now: number): string[] =>
   );
 
 /** The one time an agent about to rest is told what still waits on it. */
-const renderAsks = (asks: readonly string[]): string =>
+export const renderAsks = (asks: readonly string[]): string =>
   [
     "githost: before you stop, this still waits on you:",
     ...asks,
