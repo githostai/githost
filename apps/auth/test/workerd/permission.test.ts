@@ -550,6 +550,36 @@ describe("a question nothing holds", () => {
     });
   });
 
+  it("gives way to one command of it asked for by itself, unless it's allowed already or the command is another (githost#1004)", async () => {
+    const input = (command: string) => JSON.stringify({ command });
+    const long = input("npm test && git push origin main 2>&1");
+    const push = input("git push origin main");
+    const open = async () => new Set((await list()).open.map((q) => q["id"]));
+    const whole = await asked({ step: "a", input: long });
+    const elsewhere = await asked({
+      step: "b",
+      input: long,
+      folder: "/srv/dock",
+    });
+    const forced = await asked({
+      step: "c",
+      input: input("git push origin main --force"),
+    });
+    const short = await asked({ step: "d", input: push });
+    expect(await open()).toEqual(new Set([elsewhere, forced, short]));
+    expect(await kept(whole)).toMatchObject({ ended: "left", input: null });
+    // Nobody can say yes to it now.
+    expect(
+      await press(whole, "yes", { digest: await digestOf(long) }),
+    ).toMatchObject({ status: 409 });
+    // Allowed before the agent asks for the push alone, it stands.
+    expect(
+      await press(elsewhere, "yes", { digest: await digestOf(long) }),
+    ).toMatchObject({ status: 200 });
+    await asked({ step: "e", input: push, folder: "/srv/dock" });
+    expect((await open()).has(elsewhere)).toBe(true);
+  });
+
   it("is asked only on githost's own machine, and only for what can be allowed there whole", async () => {
     for (const more of [
       { hidden: "masked" },
