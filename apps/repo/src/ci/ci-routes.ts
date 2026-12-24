@@ -1165,6 +1165,16 @@ const CI_ROUTES: readonly Route[] = [
   },
   {
     aspect: "ci",
+    method: "PUT",
+    path: "/ci/computers/:runnerId/name",
+    accepts: [service(["repo"], "computer-name")],
+    subrequests: 0,
+    summary:
+      "{name}: what a computer offered here is called now, from its own queue, acting for its owner. 204, and nothing changed for one that isn't offered here or is another owner's. 422 without a name.",
+    rows: { read: 10, written: 2 },
+  },
+  {
+    aspect: "ci",
     method: "DELETE",
     path: "/ci/computers/:runnerId",
     accepts: write,

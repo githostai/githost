@@ -12,7 +12,7 @@
 //
 // Subrequests, past the caller's (CALLER_CALLS): an org's id from the directory (1); then list 2
 // (auth's list, the creators' names), register 2 (auth, the queue's construct), show 3 (auth's
-// runner and the queue's view together, the names), remove 2;
+// runner and the queue's view together, the names), rename 2 (auth, the creator's name), remove 2;
 // who may start agents on a computer 2 (auth's list, the names), and a change to it 3 (the account's
 // id from the directory, auth's change, the names); a join's code, look, yes or refusal 1 (auth's);
 // the repositories it runs workflows for 2 (the queue's list, the names), an offer 5 (auth's list for
@@ -101,6 +101,8 @@ function runnerOut(r: AuthRunner.View, owner: string, creator: string | null) {
   return {
     id: r.id,
     name: r.name,
+    // What githost-runner there calls it, where its owner gave it another name; null where that's its name.
+    calls_itself: r.callsItself,
     kind: r.kind,
     capacity: r.capacity,
     owner,
@@ -244,6 +246,31 @@ async function show(
     jobs_truncated: v.jobs.length > JOBS_SHOWN,
     jobs_pruned_before: iso(v.jobsPrunedBefore),
   });
+}
+
+/** PATCH `{name}`: what to call it on githost. auth decides who may and which names do, and tells its queue. */
+async function rename(
+  call: RestCall,
+  owner: Owner,
+  id: string,
+): Promise<Response> {
+  const runnerId = runnerIdOf(id);
+  const o = await resolve(call, owner, true);
+  const { name } = await bodyOf(call.request);
+  if (typeof name !== "string")
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "name: what to call the computer",
+    });
+  const r = await RunnerClient.renameRunner(
+    accountAccess(call, o.seal),
+    { accountId: o.accountId },
+    runnerId,
+    name,
+  );
+  const login = await loginsOf(call, [r.createdBy]);
+  return json(runnerOut(r, o.login, login(r.createdBy)));
 }
 
 async function remove(
@@ -527,9 +554,11 @@ async function workflowsRoute(
 /**
  * @route GET /api/v3/user/runners
  * @route GET /api/v3/user/runners/:runner_id
+ * @route PATCH /api/v3/user/runners/:runner_id
  * @route DELETE /api/v3/user/runners/:runner_id
  * @route GET /api/v3/orgs/:org/runners
  * @route GET /api/v3/orgs/:org/runners/:runner_id
+ * @route PATCH /api/v3/orgs/:org/runners/:runner_id
  * @route DELETE /api/v3/orgs/:org/runners/:runner_id
  */
 async function runnersRoute(
@@ -542,6 +571,7 @@ async function runnersRoute(
     if (m === "GET") return await list(call, owner);
   } else {
     if (m === "GET") return await show(call, owner, id);
+    if (m === "PATCH") return await rename(call, owner, id);
     if (m === "DELETE") return await remove(call, owner, id);
   }
   throw new HttpError({
@@ -614,7 +644,7 @@ async function joinsRoute(
   if (id !== undefined && verb === "add" && m === "POST") {
     const joinId = joinIdOf(id);
     const o = await resolve(call, owner, true);
-    const { words } = await bodyOf(call.request);
+    const { words, name } = await bodyOf(call.request);
     const said = Array.isArray(words)
       ? words.every((w) => typeof w === "string")
         ? words.join(" ")
@@ -635,7 +665,11 @@ async function joinsRoute(
           accountAccess(call, o.seal),
           { accountId: o.accountId },
           joinId,
-          { words: said, others: [] },
+          {
+            words: said,
+            others: [],
+            name: typeof name === "string" ? name : undefined,
+          },
         ),
       ),
     );

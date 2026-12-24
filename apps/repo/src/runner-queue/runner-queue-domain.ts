@@ -92,6 +92,7 @@ import * as RunnerQueue from "./runner-queue.ts";
 import * as SessionsOps from "./sessions/sessions-ops.ts";
 import * as WorkflowsSql from "./workflows/workflows-sql.ts";
 import * as SessionsSql from "./sessions/sessions-sql.ts";
+import * as NameActor from "./workflows/name-actor.ts";
 import * as WorkflowsOps from "./workflows/workflows-ops.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
@@ -129,7 +130,8 @@ type RunnerQueueMessage =
   | LinkActor.Message
   | ToldActor.Message
   | SaidActor.Message
-  | HeldActor.Message;
+  | HeldActor.Message
+  | NameActor.Message;
 
 async function receive(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -161,6 +163,8 @@ async function receive(
       return ToldActor.receive(access, message);
     case "said/tell":
       return SaidActor.receive(access, message);
+    case "workflows/name":
+      return NameActor.receive(access, message);
     case "held/limit":
     case "held/send":
     case "held/sweep":
@@ -183,6 +187,7 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...ToldActor.policies,
   ...SaidActor.policies,
   ...HeldActor.policies,
+  ...NameActor.policies,
 };
 
 /**
@@ -452,6 +457,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
             unwant(context);
             ForgetActor.queueForget(context, now, why);
           }
+        });
+        return noContent();
+      }
+      case "PUT /name": {
+        // auth's seal, from its actor queue after it renamed the computer's row: for this owner only.
+        if (!this.actsForOwner(opened, context.entity)) return notFound();
+        const name = Parse.parseName(await readObject(request));
+        storage.transactionSync(() => {
+          const entity = RunnerSql.setName(context.sql, name);
+          if (entity !== undefined)
+            context.entity = SessionsOps.withHeard(entity, context.heard);
+          NameActor.queueAll(context, now);
         });
         return noContent();
       }

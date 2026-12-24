@@ -7,7 +7,7 @@
 // Bounds, in subrequests: listRunners 1 (the Account's list); withAdders 1 (the directory's names);
 // loadRunner 5 (the Account's runner, who may start agents on it, its RunnerQueue's view and what it does
 // with workflow jobs together, then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
-// Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's remove, then the same on the runner's
+// Account's list; disallow: the list alone; a code: the Account's make, 1; a name: the Account's rename, 1; the others: the Account's remove, then the same on the runner's
 // RunnerQueue: constructed or revoked, so the queue takes no more than
 // the owner allows and a removed runner takes nothing); workflowsPost (githost#463) 5 at most: an offer
 // reads what the queue says of the computer, who added it, and the repository's id by name, then writes the
@@ -134,6 +134,7 @@ function runnerOf(
   return {
     id: v.id,
     name: v.name,
+    callsItself: v.callsItself,
     kind: v.kind,
     capacity: v.capacity,
     owner,
@@ -595,7 +596,7 @@ async function workflowsPost(
 }
 
 /**
- * Settings → Computers' writes: a code to add a computer (`join`), allow, disallow, remove. A redirect
+ * Settings → Computers' writes: a code to add a computer (`join`), a name for one (`rename`), allow, disallow, remove. A redirect
  * back with a flash, or, for a code, the code to show once in this response (never in a URL).
  * auth decides who may: a refusal comes back as the page's flash, a 5xx throws.
  */
@@ -629,6 +630,20 @@ export async function runnersPost(
     if (action.startsWith("workflows-")) {
       const r = await workflowsPost(s, owner, id, action, form);
       return back(`${list}/${encodeURIComponent(id)}`, r);
+    }
+    if (action === "rename") {
+      const { name } = await s.withSeal(async (on) => {
+        s.budget.spend("auth rename runner");
+        return RunnerClient.renameRunner(
+          await accountAccess(s, on),
+          ref,
+          id,
+          field(form, "name"),
+        );
+      });
+      return back(`${list}/${encodeURIComponent(id)}`, {
+        done: `This computer is called ${name} on githost.`,
+      });
     }
     if (action === "stop-sessions") {
       // Said as what was asked, not how it stands: the page below follows the sessions, and this line stays as it is.
@@ -675,6 +690,10 @@ export async function runnersPost(
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (action === "join") return { formError: e.message };
+    if (action === "rename")
+      return back(`${list}/${encodeURIComponent(field(form, "id"))}`, {
+        failed: e.message,
+      });
     const at =
       action === "allow" ||
       action === "disallow" ||

@@ -79,6 +79,8 @@ type RunnerRevokedBy = (typeof REVOKED_BY)[number];
 interface RunnerView {
   readonly id: string;
   readonly name: string;
+  /** What githost-runner there calls it, where its owner gave it another name; null where that's its name. */
+  readonly callsItself: string | null;
   readonly kind: RunnerKind;
   readonly capacity: number;
   readonly createdAt: number;
@@ -160,6 +162,8 @@ interface RunnerVal extends RunnerDef {
   readonly claudeSignedIn: boolean | null;
   readonly conditions: readonly string[];
   readonly cannotStart: CannotStart | null;
+  /** What it called itself as it was added, once its owner gave it a name; null: `name` is that. */
+  readonly callsItself: string | null;
 }
 
 /** The SQL row: its kind as text, checked on the way out. */
@@ -183,6 +187,7 @@ type RunnerRow = {
   readonly claudeSignedIn: number | null;
   readonly conditions: string | null;
   readonly cannotStart: string | null;
+  readonly callsItself: string | null;
 };
 
 function isRunnerKind(value: unknown): value is RunnerKind {
@@ -230,6 +235,7 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
       row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
     conditions: conditionsOf(row.conditions),
     cannotStart: cannotStartOf(row.cannotStart),
+    callsItself: row.callsItself,
   };
 }
 
@@ -257,6 +263,7 @@ function viewOfRunner(runner: RunnerVal, now: number): RunnerView {
   return {
     id: runner.id,
     name: runner.name,
+    callsItself: runner.callsItself === runner.name ? null : runner.callsItself,
     kind: runner.kind,
     capacity: runner.capacity,
     createdAt: runner.createdAt,

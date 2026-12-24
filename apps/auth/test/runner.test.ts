@@ -36,6 +36,7 @@ function load(
       endsAt: null,
       claudeSignedIn: null,
       cannotStart: null,
+      callsItself: null,
       conditions: [],
     },
     live,
@@ -65,6 +66,7 @@ void describe("choose", () => {
       online: true,
       container: null,
       cannotStart: null,
+      callsItself: null,
     });
   });
 
@@ -104,6 +106,7 @@ void describe("choose", () => {
       online: false,
       container: null,
       cannotStart: null,
+      callsItself: null,
     });
   });
 
@@ -150,6 +153,7 @@ const row: Runner.Row = {
   endsAt: null,
   claudeSignedIn: null,
   cannotStart: null,
+  callsItself: null,
   conditions: null,
 };
 
@@ -177,6 +181,7 @@ void describe("fromRow and viewOf", () => {
       endsAt: null,
       claudeSignedIn: null,
       cannotStart: null,
+      callsItself: null,
       conditions: [],
     });
   });

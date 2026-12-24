@@ -1790,9 +1790,10 @@ async function runnerRoutes(
       }),
       201,
     );
-  const joinView = (state: string) =>
+  const joinView = (state: string, givenName: unknown = null) =>
     JSON.stringify({
       id: joinId,
+      givenName,
       state,
       expiresAt: Date.now() + 600_000,
       computer: {
@@ -1813,8 +1814,17 @@ async function runnerRoutes(
     const b = record(await request.json());
     // Auth ends the code for a wrong word on a token. Here the right ones still work after, for the next test.
     joinEnded = b.words !== "apple river stone";
+    if (b.name === "rack")
+      return json(
+        JSON.stringify({
+          type: "invalid",
+          message:
+            "There's already a computer called rack. Choose another name.",
+        }),
+        422,
+      );
     return !joinEnded
-      ? json(joinView("adding"))
+      ? json(joinView("adding", b.name === "Studio" ? "Studio" : null))
       : json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404);
   }
   if (method === "POST" && path === `/joins/${joinId}/refuse`)
@@ -1826,6 +1836,19 @@ async function runnerRoutes(
     );
   if (path === `/runners/${mine.id}`) {
     if (method === "GET") return json(JSON.stringify(mine));
+    if (method === "PATCH") {
+      const { name } = record(await request.json());
+      return name === "rack"
+        ? json(
+            JSON.stringify({
+              type: "invalid",
+              message:
+                "There's already a computer called rack. Choose another name.",
+            }),
+            422,
+          )
+        : json(JSON.stringify({ ...mine, name, callsItself: mine.name }));
+    }
     if (method === "DELETE") return new Response(null, { status: 204 });
   }
   if (method === "PUT" && path === `/runners/${mine.id}/capacity`) {

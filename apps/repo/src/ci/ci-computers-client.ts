@@ -40,6 +40,22 @@ async function offerComputer(
   ).json<Ci.Computer>();
 }
 
+/** `PUT /ci/computers/:runnerId/name` (S(repo, computer-name), for its owner): what its owner calls it now. */
+async function renameComputer(
+  access: CollabAccess,
+  ref: CiComputersRef,
+  runnerId: string,
+  name: string,
+): Promise<void> {
+  await callRepo(
+    access,
+    ref.repoId,
+    "PUT",
+    "/ci/computers/" + seg(runnerId) + "/name",
+    { name },
+  );
+}
+
 /** `DELETE /ci/computers/:runnerId` (any admin): take a computer off. */
 async function withdrawComputer(
   access: CollabAccess,
@@ -77,6 +93,7 @@ export type { CiComputersRef as Ref };
 export {
   listComputers as list,
   offerComputer as offer,
+  renameComputer as rename,
   takeComputerJob as take,
   withdrawComputer as withdraw,
 };

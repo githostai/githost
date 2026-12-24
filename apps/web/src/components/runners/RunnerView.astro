@@ -86,6 +86,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
+    {r.callsItself !== null && <div><dt>Calls itself</dt><dd>{r.callsItself}</dd></div>}
     <div><dt>Status</dt><dd><StateLabel kind="runner" state={runnerState(r, full)} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
     {on && <div><dt>Running</dt><dd>{running} of {r.capacity}{full && ". The next one waits for room."}</dd></div>}
     <div><dt>Agents at once</dt><dd>{r.capacity}{r.kind === "local" && <>. To change it, edit <code>capacity</code> in githost-runner's <code>config.json</code> on that computer. It prints where the file is when it starts.</>}</dd></div>
@@ -233,6 +234,23 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
       </>
     )}
   </section>
+
+  {r.kind === "local" && (
+    <section id="name" class="set-sec" aria-labelledby="rv-name-h">
+      <h2 id="rv-name-h">Name</h2>
+      <div class="set-sheet">
+        <form method="post" action={here} class="set-add">
+          <input type="hidden" name="id" value={r.id} />
+          <div class="field rv-allow-who">
+            <label for="rv-name">What to call it on githost</label>
+            <input id="rv-name" name="name" type="text" value={r.name} required maxlength="100" autocomplete="off" spellcheck="false" aria-describedby="rv-name-hint" />
+          </div>
+          <Button type="submit" name="action" value="rename">Save name</Button>
+          <p class="hint" id="rv-name-hint">githost-runner on the computer goes on calling it {r.callsItself ?? r.name}. An agent can be started on a computer by its name: once you change it, only the new one works.</p>
+        </form>
+      </div>
+    </section>
+  )}
 
   {/* What stopping its sessions changes: the page follows it to the end. */}
   <Follow on={on && (reporting || live.some((s) => s.state === "stopping"))} now={live.length === 0 ? "No sessions are live" : allStopping ? `${plural(live.length, "session")} stopping` : `${plural(live.length, "session")} live`}><div class="stack-lg" data-live-part="stopping">

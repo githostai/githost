@@ -13,6 +13,7 @@ import { ACCOUNTS, type Fixture } from "./fixture.ts";
 const runnerView: Runner.View = {
   id: "r1",
   name: "laptop",
+  callsItself: null,
   kind: "local",
   capacity: 4,
   createdAt: 0,
@@ -206,6 +207,19 @@ const disallow = {
   answer: { createdBy: ACCOUNTS.person, allowed: [] },
   match: ["createdBy", "allowed"],
 } satisfies Fixture<null, Runner.AllowedList>;
+
+const rename = {
+  name: "a person gives their computer a name",
+  method: "PATCH",
+  route: "/runners/:id",
+  path: "/runners/r1",
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: { name: "Studio" },
+  status: 200,
+  answer: { ...runnerView, name: "Studio", callsItself: "laptop" },
+  match: [],
+} satisfies Fixture<{ readonly name: string }, Runner.View>;
 
 const remove = {
   name: "a person removes their runner",
@@ -525,6 +539,7 @@ const RUNNER_FIXTURES = {
   allowedList,
   takes,
   disallow,
+  rename,
   remove,
   link,
   said,

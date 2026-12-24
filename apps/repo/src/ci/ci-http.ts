@@ -910,6 +910,12 @@ async function routeCi(
         await CiComputersOps.offerComputer(access, runnerId, offer, now),
       );
     }
+    case "PUT /ci/computers/:runnerId/name": {
+      const runnerId = CiComputersOps.runnerIdOf(params.runnerId);
+      const name = CiComputersOps.parseName(await readBody(request));
+      CiComputersOps.renameComputer(access, runnerId, name);
+      return new Response(null, { status: 204 });
+    }
     case "DELETE /ci/computers/:runnerId": {
       const runnerId = CiComputersOps.runnerIdOf(params.runnerId);
       await CiComputersOps.withdrawComputer(access, runnerId, now);

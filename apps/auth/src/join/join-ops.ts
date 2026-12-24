@@ -139,12 +139,13 @@ async function look(
   return view(access, row);
 }
 
-/** POST /joins/:id/add's body: the words the page showed, and who else may start agents there. */
+/** POST /joins/:id/add's body: the words the page showed, who else may start agents there, and a name for it. */
 function parseAdd(body: Readonly<Record<string, unknown>>): {
   readonly words: string;
   readonly others: readonly number[];
+  readonly name: string | null;
 } {
-  const { words, others = [] } = body;
+  const { words, others = [], name } = body;
   if (
     !Array.isArray(others) ||
     others.length > Join.MAX_OTHERS ||
@@ -158,7 +159,15 @@ function parseAdd(body: Readonly<Record<string, unknown>>): {
     typeof words === "string"
       ? words.trim().toLowerCase().split(/\s+/).join(" ")
       : "";
-  return { words: said, others };
+  return {
+    words: said,
+    others,
+    // Left out or left empty, it goes by what it calls itself.
+    name:
+      name === undefined || name === null || name === ""
+        ? null
+        : RunnerOps.parseName(name),
+  };
 }
 
 /**
@@ -169,7 +178,11 @@ function parseAdd(body: Readonly<Record<string, unknown>>): {
 async function add(
   access: Account.ContextAccess,
   id: string,
-  yes: { readonly words: string; readonly others: readonly number[] },
+  yes: {
+    readonly words: string;
+    readonly others: readonly number[];
+    readonly name: string | null;
+  },
   now: number,
 ): Promise<Join.View> {
   const by = await RunnerOps.requireRole(access, "owner");
@@ -201,6 +214,8 @@ async function add(
       message:
         "githost-runner on that computer hasn't said yes yet: answer y there, then say yes here.",
     });
+  const name = yes.name === asked.name ? null : yes.name;
+  if (name !== null) RunnerOps.requireNameFree(context, name, null);
   const row = JoinSql.add(
     context.sql,
     { accountId, id },
@@ -209,6 +224,7 @@ async function add(
       now,
       runnerId: RunnerOps.newRunnerId(),
       others: [...new Set(yes.others)].filter((other) => other !== by),
+      name,
       through,
     },
   );
@@ -355,7 +371,7 @@ async function collect(
   if (!(await RunnerOps.ownsNow(access, addedBy))) throw noJoin();
   const { entity } = context;
   const type = entity.type === "Organization" ? "Organization" : "User";
-  const name = before.name ?? "";
+  const name = before.givenName ?? before.name ?? "";
   const capacity = before.capacity ?? Runner.DEFAULT_CAPACITY;
   // Its queue first: a computer with a credential and no queue would be refused its socket.
   await RunnerQueueClient.create(
@@ -426,6 +442,7 @@ async function collect(
         createdAt: now,
         madeWith: before.addedThrough,
         endsAt: end?.endsAt ?? null,
+        callsItself: before.givenName === null ? null : before.name,
       });
       WaitingStartQueue.look(context.sql);
       AuditSql.entry(context.sql, {
