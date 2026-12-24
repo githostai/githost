@@ -107,14 +107,23 @@ function sentences(login: string, theirs: Theirs, online: boolean): string[] {
   return said;
 }
 
-/** After: they're off the list, and `stopped` of the agents they started were asked to stop. */
-function stoppedWords(who: string, stopped: number): string {
-  const off = `${who} can't start agents on this computer anymore.`;
-  if (stopped === 0) return `${off} Nothing they started was left to stop.`;
-  return stopped === 1
-    ? `${off} The agent they started was asked to stop, and pushes its work first. It leaves Sessions, below, once it has stopped.`
-    : `${off} The ${String(stopped)} agents they started were asked to stop, and push their work first. Each leaves Sessions, below, once it has stopped.`;
+/** After: they're off the list; `itself`, an agent at work there still, which can go on starting others beside it. */
+function offWords(who: string, itself: boolean): string {
+  return itself
+    ? `${who} is off the list. It's still at work here, under Sessions, below, and can start others until its own session ends.`
+    : `${who} can't start agents on this computer anymore.`;
 }
 
-export { idsOf, sentences, stoppedWords, theirsOf };
+/** After: they're off the list, and `stopped` of the agents they started were asked to stop. */
+function stoppedWords(who: string, itself: boolean, stopped: number): string {
+  const off = offWords(who, itself);
+  const started = itself ? "it" : "they";
+  if (stopped === 0)
+    return `${off} Nothing ${started} started was left to stop.`;
+  return stopped === 1
+    ? `${off} The agent ${started} started was asked to stop, and pushes its work first. It leaves Sessions once it has stopped.`
+    : `${off} The ${String(stopped)} agents ${started} started were asked to stop, and push their work first. Each leaves Sessions once it has stopped.`;
+}
+
+export { idsOf, offWords, sentences, stoppedWords, theirsOf };
 export type { On, Theirs };

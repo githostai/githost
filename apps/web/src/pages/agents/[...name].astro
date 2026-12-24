@@ -16,6 +16,7 @@ import { HttpError } from "@githost/lib/http-error";
 import WorkWhere from "../../components/agents/WorkWhere.astro";
 import WriteBox from "../../components/agents/WriteBox.astro";
 import { movesOf } from "../../lib/account/moved";
+import { wentOnOf } from "../../lib/account/went-on";
 import OnCard from "../../components/agents/OnCard.astro";
 import AgentStatus from "../../components/agents/AgentStatus.astro";
 import AgentGoal from "../../components/agents/AgentGoal.astro";
@@ -1261,7 +1262,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.role !== null && <RoleLine role={a.role} />}
       {head !== null && <div class="live-bit" data-live-part="runs"><AgentRuns login={login} viewer={head.viewer} creator={head.creator} newest={head.newest} on={head.newest === undefined ? null : ranWhere(head.newest, runners, codespaces)} person={head.person} org={head.org} app={app} tasks={head.tasks} timer={head.timer} uses={head.uses ?? null} setup={head.live?.setup ?? null} timeUsed={a.timeUsed} revoked={head.revoked} retired={head.retired} /></div>}
       </div>
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} above={{ count: on.notes.length, yours: on.notes.every((n) => n.from === me.name) }} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} computers={computers} moves={movesOf(sessions, (x) => ranAt(x, runners, codespaces))} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} above={{ count: on.notes.length, yours: on.notes.every((n) => n.from === me.name) }} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} computers={computers} moves={movesOf(sessions, (x) => ranAt(x, runners, codespaces))} wentOn={wentOnOf(sessions)} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>

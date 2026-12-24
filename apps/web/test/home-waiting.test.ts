@@ -726,12 +726,32 @@ void test("one job is one row: work an agent says is done, or asks about, and as
   // Somebody else's work is a review, as ever.
   assert.equal(alone({ who: "nora" })?.words, "Asks for your review of");
   assert.equal(alone({ who: "nora" })?.act?.label, "Open");
+  assert.equal(alone({ who: "nora/kit" })?.words, "Asks for your review of");
+  // An organization's agent that asks them has one thing for them to do too.
+  const theirs = {
+    who: "harbor/ebb",
+    repo: "harbor/tides",
+    organizations: true,
+  } as const;
+  assert.equal(alone(theirs)?.words, "Asks you to look at");
+  assert.equal(alone(theirs)?.then, "");
   // Beside a question it stopped for, the one review is in its row; two may be two jobs.
   const asked = (...ready: ReadyLine[]) =>
     waitingOf(from({ needs: needs(asks("mara/ebb")), ready }));
   const [question, ...rest] = asked(review());
   assert.deepEqual(rest, []);
   assert.equal(question?.also?.href, "/mara/tides/pull/2");
+  assert.equal(question.done, undefined);
+  // One that has said it's done as well says that with it.
+  const both = waitingOf(
+    from({
+      led: [led("mara/ebb", { saysDone: T0 })],
+      ready: [review()],
+    }),
+  );
+  assert.equal(both.length, 1);
+  assert.equal(both[0]?.also?.href, "/mara/tides/pull/2");
+  assert.equal(both[0].done, true);
   assert.equal(
     asked(review(), review({ href: "/mara/tides/pull/3/files" })).length,
     3,

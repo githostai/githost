@@ -1547,7 +1547,8 @@ void describe("server rendering", () => {
     // What it hasn't heard is on the card, beside each note: the stream doesn't count it again.
     assert.doesNotMatch(stream, /not read yet/);
     // It agrees with its card: s2 runs, after s1 was renewed into it.
-    assert.match(stream, /Renewed: a fresh session took over/);
+    assert.match(stream, /Ended for a fresh session/);
+    assert.match(stream, /Began a new conversation/);
     assert.doesNotMatch(stream, /Stopped/);
     assert.doesNotMatch(stream, /Leave the reload retries/);
     assert.match(
@@ -1559,7 +1560,6 @@ void describe("server rendering", () => {
     assert.doesNotMatch(stream, /Assuming/);
     assert.match(stream, /Waiting for its Claude usage limit to reset/);
     assert.doesNotMatch(stream, /Making the index load faster/);
-    assert.match(stream, /Started a session/);
     // The header (j3-agent): its name, its state in one line; it's ada's own, so no "for ada".
     assert.match(page, /<h1 class="ah-name"[^>]*>Builder/);
     // In the person's terms (githost#145): Working on its goal, never the machine's Running.
@@ -2381,6 +2381,15 @@ void describe("server rendering", () => {
     const page = await (
       await fetch(`${base}/agents/ada/tern`, { headers })
     ).text();
+    // She merged what shows its goal done, which was her Done: said so once, with Not yet for what she finds later
+    // (githost#1038).
+    assert.match(
+      page,
+      /You merged <a href="\/acceptance\/atlas\/pull\/12"[^>]*>Cache the tiles<\/a> <time[\s\S]{0,200}<\/time>, so this is done\./,
+    );
+    assert.doesNotMatch(page, /called it done|tern showed|Merged acceptance/);
+    assert.match(page, /name="verdict" value="not_yet"/);
+    assert.doesNotMatch(page, /name="verdict" value="done"/);
     const card = page.slice(page.indexOf('id="on-h"'));
     const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
     assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
@@ -7604,7 +7613,7 @@ void describe("server rendering", () => {
       new URL(both.headers.get("location") ?? "", base).searchParams.get(
         "done",
       ),
-      "ada/builder-1 can't start agents on this computer anymore. The agent they started was asked to stop, and pushes its work first. It leaves Sessions, below, once it has stopped.",
+      "ada/builder-1 is off the list. It's still at work here, under Sessions, below, and can start others until its own session ends. The agent it started was asked to stop, and pushes its work first. It leaves Sessions once it has stopped.",
     );
     const rack = rackPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(rack, /have sessions on this computer\./);
@@ -9617,6 +9626,12 @@ void describe("server rendering", () => {
     );
     assert.match(part("ledger-bot"), /Two refunds are still missing\./);
     assert.doesNotMatch(part("ledger-bot"), /name="verdict"/);
+    // Ada merged what shows scribe's goal done: it says what she did, and quotes her on nothing (githost#1038).
+    assert.match(
+      part("scribe"),
+      /You merged <a href="\/acceptance\/atlas\/pull\/12"[^>]*>acceptance\/atlas#12<\/a> <time/,
+    );
+    assert.doesNotMatch(part("scribe"), /You said so|Merged acceptance/);
     assert.doesNotMatch(part("quiet"), /class="gl/);
     // "Done" goes to auth with its reason and back to the row, opened; an answer with no reason asks
     // for one; an answer auth refuses says so on the row.

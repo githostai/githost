@@ -176,7 +176,8 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version", "idle_since"}`.
   - `set_by` and `last_call.by` are logins.
   - `claim` is `{"at", "evidence"}`, the agent's word that it's done.
-  - `last_call` is `{"verdict", "by", "at", "reason"}`.
+  - `last_call` is `{"verdict", "by", "at", "reason", "pull"}`. `pull` is `{"repository", "number"}` where whoever set
+    the goal answered by merging that pull request (`done`) or asking for changes on it (`not_yet`), else `null`.
   - `may_call` says whether you may call it done or not yet now: you stand over whoever set it, and
     over a call that still stands, as `GET …/goal`'s `may_call`.
   - `held_goal` is `null` with `spend_withheld`, where you don't read the agent's statuses.

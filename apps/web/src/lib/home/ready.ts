@@ -84,6 +84,8 @@ export interface ReadyLine {
   readonly title: string;
   /** Who asked, by login; null where nobody is known to have, or it was the reader's own act. */
   readonly who: string | null;
+  /** It's an organization's agent that asked. */
+  readonly organizations?: true | undefined;
   /** Since when it has waited; null where that isn't known. */
   readonly since: number | null;
   /** The question, in the words of who asked it, for as long as it waits on them (githost#157, #793). */
@@ -302,6 +304,9 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
             kind === "transcripts" ? titleOf(a.subject.title) : a.subject.title,
           ...(kind === "transcripts" ? { name: nameIn(a.subject.title) } : {}),
           who: by === viewer ? null : by,
+          ...(a.agent_owner?.type === "Organization"
+            ? { organizations: true }
+            : {}),
           since: a.ready_since === null ? null : Date.parse(a.ready_since),
           quote:
             kind !== "mention" || a.mention === null

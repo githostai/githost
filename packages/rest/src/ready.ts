@@ -23,6 +23,7 @@ import {
   subjectLinks,
 } from "@githost/github-shapes/notifications";
 import { iso } from "@githost/github-shapes/time";
+import type { AgentOwner } from "@githost/github-shapes/users";
 import {
   isAskKind,
   ready as inboxReady,
@@ -102,6 +103,8 @@ function askShape(
   readonly ready_since: string | null;
   /** Whose act asked it; null where that isn't known, or their account is gone. */
   readonly by: string | null;
+  /** Where an agent asked it, who has that agent; null for a person, and where that isn't known. */
+  readonly agent_owner: AgentOwner | null;
   /** The newest words there that @mention the caller, until they've read them (a question: until it's answered), and who wrote them. */
   readonly mention: {
     /** Null where their account is gone. */
@@ -121,6 +124,7 @@ function askShape(
 } {
   const { reader, names } = said;
   const links = subjectLinks(origin, fullName, a.subject.type, a.subject.url);
+  const asker = a.by === null ? undefined : names?.accounts.get(a.by);
   const mentions = a.mentions.flatMap((m) => {
     const quote =
       reader === undefined ? undefined : passageFor(m.passages, reader);
@@ -143,7 +147,8 @@ function askShape(
       ...links,
     },
     ready_since: iso(a.at),
-    by: a.by === null ? null : (names?.accounts.get(a.by)?.login ?? null),
+    by: asker?.login ?? null,
+    agent_owner: asker?.owner ?? null,
     mention: mentions[0] ?? null,
     read: a.read,
     asks: a.asks,

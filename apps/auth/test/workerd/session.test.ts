@@ -1911,6 +1911,54 @@ describe("starting", () => {
     expect(await wakeCheck({})).toEqual({ wake: false, why: "waiting" });
   });
 
+  it("tries once when its person writes while it waits for a Claude limit, and never for an agent (#1049)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const until = Date.now() + 3 * 86_400_000;
+    await move(moveOf(first, 2, "asleep", { until }));
+    const waiting = { wake: false, why: "waiting" };
+    const wrote = (by: number, at: number) => wakeCheck({ asked: { by, at } });
+    const { person } = ACCOUNTS;
+    // Written before it slept, or by anybody else: it waits for the date.
+    expect(await wrote(person, Date.now() - 60_000)).toEqual(waiting);
+    expect(await wrote(ACCOUNTS.stranger, Date.now() + 1000)).toEqual(waiting);
+    // Nor for the agent that made it, though it answers to that one too.
+    const maker = 1_073_745_066;
+    await inAccount(AGENT, (c) =>
+      c.sql.exec(
+        "UPDATE AgentTree SET chain = ?",
+        JSON.stringify([maker, person]),
+      ),
+    );
+    expect(await wrote(maker, Date.now() + 1000)).toEqual(waiting);
+    // Its person writes, and then the agent above it, before githost judges either: the person still counts.
+    const both = (by: number, on: { repoId: number; number: number } | null) =>
+      wakeCheck({
+        asked: { by: maker, at: Date.now() + 2000 },
+        wrote: [
+          { by: maker, at: Date.now() + 2000, on: null },
+          { by, at: Date.now() + 1000, on },
+        ],
+      });
+    expect(await both(ACCOUNTS.stranger, null)).toEqual(waiting);
+    expect(await both(person, { repoId: 1, number: 7 })).toEqual(waiting);
+    expect(await both(person, null)).toMatchObject({ wake: true });
+    const at = Date.now() + 1000;
+    expect(await wrote(person, at)).toMatchObject({
+      wake: true,
+      session: first,
+    });
+    // Refused again: it sleeps until the date Claude gives now, and the same words don't wake it again.
+    await move(moveOf(first, 3, "running"));
+    await vi.waitUntil(() => Date.now() > at, { timeout: 5000 });
+    await move(moveOf(first, 4, "asleep", { until: until + 1000 }));
+    expect(await wrote(person, at)).toEqual(waiting);
+    expect(await wrote(person, Date.now() + 1000)).toMatchObject({
+      wake: true,
+    });
+  });
+
   it("renews a session still starting, whose runner never answered, though a plain start over it is busy", async () => {
     await world();
     const first = await started();
@@ -11194,6 +11242,44 @@ describe("an agent whose session was canceled", () => {
     inAccount(AGENT, (c) => {
       c.sql.exec("UPDATE Session SET startedBy = ? WHERE id = ?", by, id);
     });
+
+  it("waiting for a Claude limit as it was canceled, tries once its person writes, though an agent above it wrote since (#1049)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const until = Date.now() + 3 * 86_400_000;
+    await move(moveOf(id, 2, "asleep", { until }));
+    const before = Date.now() - 1;
+    await cancel();
+    // Ended by githost, as when its runner had nothing to stop: a runner's own end would have cleared the wait.
+    await inAccount(AGENT, (c) =>
+      SessionSql.move(c.sql, { accountId: AGENT, id }, "ended", Date.now(), {
+        why: "stopped",
+        cause: "stopped",
+      }),
+    );
+    const maker = 1_073_745_066;
+    await inAccount(AGENT, (c) =>
+      c.sql.exec(
+        "UPDATE AgentTree SET chain = ?",
+        JSON.stringify([maker, ACCOUNTS.person]),
+      ),
+    );
+    const both = (at: number) =>
+      wakeCheck({
+        asked: { by: maker, at: Date.now() + 2000 },
+        wrote: [
+          { by: maker, at: Date.now() + 2000, on: null },
+          { by: ACCOUNTS.person, at, on: null },
+        ],
+      });
+    // Its person's own words came before they canceled it: only the agent above it wants it back.
+    expect(await both(before)).toEqual({ wake: false, why: "waiting" });
+    expect(await both(Date.now() + 1000)).not.toEqual({
+      wake: false,
+      why: "waiting",
+    });
+  });
 
   it("isn't said to keep a message waiting once its stop is lifted, whether or not it ever ran (githost#200)", async () => {
     await world();
