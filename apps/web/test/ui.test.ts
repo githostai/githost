@@ -4099,7 +4099,7 @@ void describe("server rendering", () => {
     // The job's stored log, step by step; a long one says where the page stops reading it.
     const job = await (await get("/acceptance/atlas/actions/jobs/22")).text();
     // A job whose run was deleted is still linked from its commit's checks: it says so, and how it ended.
-    const ofDeleted = await get("/acceptance/atlas/actions/jobs/26");
+    const ofDeleted = await get("/acceptance/atlas/actions/jobs/27");
     assert.equal(ofDeleted.status, 410);
     const deletedSays = await ofDeleted.text();
     assert.match(deletedSays, /<h1[^>]*>This workflow run was deleted<\/h1>/);
