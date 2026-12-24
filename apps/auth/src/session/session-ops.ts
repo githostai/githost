@@ -18,6 +18,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
+import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
 import {
@@ -8596,6 +8597,19 @@ async function runnerRemoved(
 /** Bytes as people read a disk: GB, one decimal place. */
 const gb = (bytes: number): string => (bytes / 1e9).toFixed(1) + " GB";
 
+/** What takes the most of a disk, as a sentence; nothing where that wasn't counted. */
+function largestWords(folders: readonly DiskFolder[] | undefined): string {
+  if (folders === undefined) return "";
+  const named = folders.map((f) => f.path + " (" + gb(f.bytes) + ")");
+  return (
+    (named.length === 1
+      ? "Its largest folder is "
+      : "Its largest folders are ") +
+    new Intl.ListFormat("en").format(named) +
+    ". "
+  );
+}
+
 /**
  * POST /session/disk: what the agent's container's disk came to (repo's disk-ops.ts). The agent hears
  * that it's filling, so it can free space while it still can (1). Whoever made it, who can start it again
@@ -8635,6 +8649,7 @@ async function runnerDisk(
     " (" +
     String(Math.floor((body.free / body.total) * 100)) +
     "%). ";
+  const largest = largestWords(diskLargestOf(body.largest));
   const makerHears = body.says !== "low" || asleep;
   if (body.says !== "still-low")
     await TellingOps.tellAbout(
@@ -8643,6 +8658,7 @@ async function runnerDisk(
       agent.accountId,
       "Your" +
         is +
+        largest +
         "Free space now: remove clones, build output and caches you no longer need. Once it's full, " +
         "nothing can run, rm included, and your work since the last save can't be kept. " +
         (makerHears
@@ -8666,6 +8682,7 @@ async function runnerDisk(
         : asleep
           ? "It's asleep, so it isn't freeing any. "
           : "It has been told to free space. ") +
+      largest +
       "To give it more, stop it and start it again with a larger size. It keeps its files and its " +
       "conversation, but anything it's running is cut off.",
     "disk",
