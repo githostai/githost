@@ -4556,7 +4556,7 @@ fn every_clone_comes_files_first_and_a_sleep_keeps_them() {
 #[test]
 fn an_agent_with_nothing_more_to_do_sleeps_once_its_history_is_here() {
     let fake = Fake::start();
-    let code = a_deep_repository(&fake, &json!({}));
+    let code = a_deep_repository(&fake, &json!({ "stayAlive": true }));
     fake.hold_history("work");
     fake.agent("wren", "x");
     let c = Contained::start_as(&fake, &home(), &[("GITHOSTD_IDLE_SECS", "2")]);
