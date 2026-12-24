@@ -392,12 +392,12 @@ void describe("ending: a session that isn't running", () => {
         cause: "githost-away",
         place: "computer",
         wakeRefused:
-          "failed: Claude Code on its computer couldn't reach githost, 3 times in a row: write to it and it goes on",
+          "failed: Claude Code on its computer couldn't reach githost: write to it and it goes on",
       }),
     );
     assert.equal(
       away?.why,
-      "Claude Code kept failing to reach githost from its computer",
+      "Claude Code couldn't reach githost from its computer",
     );
     assert.equal(causeRow("githost-away").messageWakes, true);
     // A command stopped at its limit, and again once it had been told (githost/program#474).

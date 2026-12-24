@@ -2321,7 +2321,7 @@ describe("a turn its computer stopped under", () => {
     expect(f.sent.at(-1)).toMatchObject({
       state: "asleep",
       cause: "githost-away",
-      why: `failed: ${GITHOST_AWAY}, 3 times in a row: write to it and it goes on`,
+      why: `failed: ${GITHOST_AWAY}: write to it and it goes on`,
     });
     expect(f.sent.at(-1)).not.toHaveProperty("cut");
   });

@@ -147,11 +147,9 @@ function stopped(
               // It wasn't stopped, and nothing it did failed: whoever reads it isn't to look for a crash.
               (cause === "goal-unasked"
                 ? `githost couldn't be reached as its turn ended, ${String(cuts)} times in a row, so its goal was never asked about: write to it and it goes on`
-                : cause === "command-stopped"
+                : cause === "command-stopped" || cause === "githost-away"
                   ? `${how}: write to it and it goes on`
-                  : cause === "githost-away"
-                    ? `${how}, ${String(cuts)} times in a row: write to it and it goes on`
-                    : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
+                  : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
           },
     ),
   };

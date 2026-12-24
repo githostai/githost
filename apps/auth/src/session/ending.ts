@@ -288,7 +288,7 @@ function sentence(
     case "githost-away":
       return waking
         ? "Claude Code couldn't reach githost from " + its + "; trying it again"
-        : "Claude Code kept failing to reach githost from " + its;
+        : "Claude Code couldn't reach githost from " + its;
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "provider-away":
@@ -467,7 +467,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "githost-away": {
     words:
-      "stopped: Claude Code on its computer couldn't reach githost, several times in a row, though the computer itself can. A firewall or a proxy there may be in the way. Once it lets Claude Code through, write to it and it goes on",
+      "stopped: Claude Code on its computer couldn't reach githost, though the computer itself can. A firewall or a proxy there may be in the way. Once that's put right, write to the agent, and it goes on",
     act: "start",
   },
   "goal-unasked": {
