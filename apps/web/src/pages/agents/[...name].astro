@@ -25,7 +25,7 @@ import AgentRuns from "../../components/agents/AgentRuns.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, restoreGives, tokenMaker, waitsFor } from "../../lib/account/agent-header";
-import { REACH, goesAlong, needsAWay, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
+import { REACH, goesAlong, needsAWay, notHeard, type AgentState } from "../../lib/account/agent-state";
 import { askedAt, asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
@@ -1291,8 +1291,7 @@ const haltRunner = live === undefined ? null : (() => {
                 <a class="started-who" href={agentPath(c.login)}><IdentityMark name={c.login} kind="Bot" size={24} />{c.name}</a>
                 <div class="started-said">
                   {c.said !== null ? <WithLinks said={c.said} links={a.links}><div class="started-text"><StatusText text={c.said.text} home={c.said.issue?.repo} links={a.links} /></div></WithLinks> : <p class="started-text"><span class="muted">{c.saidWithheld ? "You can't read what it last said." : "Hasn't said what it's on yet."}</span></p>}
-                  {/* With its statuses withheld, a rest can't be told from never having started: say neither. */}
-                  {!(c.saidWithheld && c.state === "none" && !c.unavailable) && <p class="started-meta">{(() => { const w = stateWords(c.state, { exhausted: c.exhausted, stopped: c.stopped, unavailable: c.unavailable, hadWork: c.said !== null }); return <StateLabel kind="session" state={w.state} label={w.label} size="sm" />; })()}{c.said !== null && <> · <Time at={c.said.at} /></>}</p>}
+                  {c.stands !== null && <p class="started-meta"><StateLabel kind="session" {...c.stands} size="sm" />{c.said !== null && <> · <Time at={c.said.at} /></>}</p>}
                 </div>
                 {c.spent !== null && <span class="started-spend">{usd(c.spent)}{c.budget !== null && <span class="muted"> of {usd(c.budget)}</span>}</span>}
               </li>

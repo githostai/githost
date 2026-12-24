@@ -9,8 +9,6 @@ import {
   offOf,
   offWords,
   restingSince,
-  stateWords,
-  UNHEARD,
   beganFresh,
   notHeard,
   restartWords,
@@ -353,25 +351,6 @@ void test("nothing taking its messages is said beside Working, not instead of it
   assert.equal(s.state, "running");
   assert.equal(s.label, "Working");
   assert.equal(s.unheard, 5);
-  const row = stateWords("unheard", {
-    exhausted: false,
-    stopped: false,
-    unavailable: false,
-    hadWork: true,
-  });
-  assert.equal(row.label, UNHEARD);
-});
-
-void test("one waiting for a place says Waiting in a list, not Working", () => {
-  assert.equal(
-    stateWords("waiting", {
-      exhausted: false,
-      stopped: false,
-      unavailable: false,
-      hadWork: true,
-    }).label,
-    "Waiting",
-  );
 });
 
 void test("a working agent that gets its messages says only that", () => {

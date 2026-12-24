@@ -12,14 +12,14 @@ import { namedByIds } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as Tenant from "@githost/repo/tenant";
 import { reposWith } from "@githost/rest/names";
-import { conditionOf, troubleWords } from "./account/condition";
 import { onTenant } from "./account/on-tenant";
 import { asLeft, askedIn } from "./account/asked-in";
 import { spokeOfListed } from "./account/spoke";
+import { isHeldStart } from "./account/spoke-words";
 import { critter } from "./critters";
 import type { AgentThere, StandIn } from "./machine-view";
 import type { Services } from "./services/request";
-import { doingOf, questionTo } from "./workspace/doing";
+import { questionTo, standsThere } from "./workspace/doing";
 
 /** The viewer's codespace `name`, or undefined when it isn't theirs or isn't there. */
 export async function ownCodespace(
@@ -101,8 +101,8 @@ const inOrder = (a: AgentThere, b: AgentThere): number => {
 
 /**
  * The agents with a session in the viewer's codespace `c`: its queue's list, which hears of a
- * start or a sleep as it happens, and of a session that stops by itself with the machine's next report. With what each
- * is about and what's wrong with it, as the Agents list says it, from its home's rows: one call for each home, that of
+ * start or a sleep as it happens, and of a session that stops by itself with the machine's next report. With how each
+ * is, as the Agents list says it, from its home's rows: one call for each home, that of
  * `placeOf` (the `owner/name` of the agent whose place it is) first and the fullest next. Where one asked them
  * something, up to two more: what it asked, and what they've answered since (askedIn).
  */
@@ -156,6 +156,7 @@ export async function agentsThere(
   );
   // A question they've answered isn't theirs any more, though its row says so until the agent reads the answer.
   const answered = await askedIn(s, [...spoke.values()], person);
+  const now = Date.now();
   return there.map((x) => {
     const row = rows.get(x.agentId);
     const said = spoke.get(x.agentId);
@@ -163,8 +164,20 @@ export async function agentsThere(
     const left = asLeft(said, answered, s.viewerId);
     return {
       ...x.there,
-      trouble: troubleWords(conditionOf(row, null)),
-      doing: doingOf(left, row.run.resting !== null, viewer),
+      stands: standsThere(
+        Tenant.Standing.ofRow(
+          left.asks === null && row.asks !== null
+            ? // They've answered, and its row says it waits for them until it reads that.
+              { ...row, asks: null, run: { ...row.run, rests: undefined } }
+            : left.asks !== null && isHeldStart(left.asks)
+              ? // What a held start waits for is known here, and said, more closely (`needs`).
+                { ...row, asks: null }
+              : row,
+          now,
+        ),
+        viewer.id,
+        now,
+      ),
       question: questionTo(left, answered, viewer.id),
     };
   });
@@ -278,8 +291,7 @@ async function sessionsThere(
             ...(x.state === "starting"
               ? waitsFor(needsOf(c), c.state === "Available" && full, capacity)
               : { needs: null, atATime: null }),
-            trouble: null,
-            doing: null,
+            stands: null,
             question: null,
             mark: critter(login, false, 20, `cr-${x.id}`),
           },
