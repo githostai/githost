@@ -136,6 +136,19 @@ pub fn encode_tree<N: Into<gix_object::bstr::BString>>(entries: impl Iterator<It
     Ok(data)
 }
 
+/// How hard objects are compressed: zlib's level 2. Level 1 can't store what doesn't compress as it is, so a photo or a
+/// ZIP grew by up to 5.5%, and it leaves text and code about a third larger than this does. Level 3 saves 2 or 3 points
+/// more of text's size. As WebAssembly, by processor time, each with the same memory:
+///
+/// | | level 1 | level 2 | level 3 |
+/// | --- | --- | --- | --- |
+/// | 1 MB of Markdown | 37.5%, 6.4 ms | 27.9%, 8.5 ms | 26.1%, 9.9 ms |
+/// | 20 MB of source | 36.3%, 132 ms | 27.8%, 177 ms | 25.3%, 205 ms |
+/// | 20 MB of random bytes | 105.5%, 294 ms | 100.03%, 499 ms | 100.03%, 557 ms |
+fn level() -> Result<gix_zlib::Compression, String> {
+    gix_zlib::Compression::new(2).ok_or_else(|| "no such compression level".into())
+}
+
 /// One pack v2 of whole objects, written by gix-pack's entry writer (no deltas: a commit's
 /// objects are few and small, and a pack served from R2 must stand alone), and its version 2
 /// index: stored beside the pack, so no reader has to index it. → (pack, index).
@@ -145,7 +158,7 @@ pub fn pack(objects: &[Obj]) -> Result<(Vec<u8>, Vec<u8>), String> {
     for o in objects {
         let count = output::Count::from_data(o.id, None);
         let obj = gix_object::Data::new(&o.data, o.kind, HASH);
-        entries.push(output::Entry::from_data(&count, &obj, gix_zlib::Compression::BEST_SPEED).map_err(err)?);
+        entries.push(output::Entry::from_data(&count, &obj, level()?).map_err(err)?);
     }
     let n = u32::try_from(entries.len()).map_err(err)?;
     let mut out = Vec::with_capacity(objects.iter().map(|o| o.data.len()).sum::<usize>() / 2 + 64);
@@ -177,7 +190,7 @@ pub fn pack(objects: &[Obj]) -> Result<(Vec<u8>, Vec<u8>), String> {
 pub fn pack_entry(kind: gix_object::Kind, data: &[u8]) -> Result<Vec<u8>, String> {
     use gix_pack::data::{entry::Header, output};
     let count = output::Count::from_data(HASH.null(), None);
-    let e = output::Entry::from_data(&count, &gix_object::Data::new(data, kind, HASH), gix_zlib::Compression::BEST_SPEED).map_err(err)?;
+    let e = output::Entry::from_data(&count, &gix_object::Data::new(data, kind, HASH), level()?).map_err(err)?;
     let header = match kind {
         gix_object::Kind::Commit => Header::Commit,
         gix_object::Kind::Tree => Header::Tree,
@@ -345,6 +358,23 @@ mod tests {
         }
         assert_eq!(w.finish().unwrap(), pack(&objects).unwrap().0);
         assert!(PackWriter::new(Vec::new(), 1).unwrap().finish().is_err());
+    }
+
+    /// Bytes that don't compress, as a photo's, take no more room than they are, but for a few bytes a block.
+    #[test]
+    fn what_does_not_compress_is_stored_as_it_is() {
+        let mut x = 0x2545_f491_4f6c_dd1d_u64;
+        let noise: Vec<u8> = std::iter::repeat_with(|| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x.to_le_bytes()
+        })
+        .take(300 * 1024 / 8)
+        .flatten()
+        .collect();
+        let entry = pack_entry(gix_object::Kind::Blob, &noise).unwrap();
+        assert!(entry.len() < noise.len() + noise.len() / 1000, "{} bytes for {}", entry.len(), noise.len());
     }
 
     /// Splicing a tree's bytes gives exactly what encoding its full entry list gives, for inserts at

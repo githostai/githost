@@ -74,6 +74,10 @@ const [{ job, run }, read] = data;
 if (at > 0 && read.state !== "stored") return Astro.redirect(Astro.url.pathname);
 // A check that isn't a workflow job has no job page.
 if (run === null) return Astro.rewrite("/404");
+if (run === "deleted") {
+  Astro.locals.runDeleted = { job, repo: { name, tab: "actions", detail: found.detail, openPulls: found.openPulls } };
+  return Astro.rewrite(new Request(new URL("/-/run-deleted", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
+}
 // Its step summary, above the steps; a later range of the log leaves it out, as it does the steps.
 const summary = at === 0 ? await loadFound(Astro, "This job's summary", () => jobSummary(s, { repoId: found.repoId, full: name }, job)) : null;
 if (summary instanceof Response) return summary;

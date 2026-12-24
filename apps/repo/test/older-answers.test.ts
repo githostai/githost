@@ -13,20 +13,18 @@ const answering = (answer: unknown) => ({
 });
 
 describe("a repository on the version before", () => {
-  it("hasn't said whether an approval merges, or what its base changed since it was read", async () => {
+  it("doesn't say whose rule a merge would go past (githost#1047)", async () => {
     const read = (answer: unknown) =>
       MergeClient.readMergeBox(
         { RepoDomain: answering(answer), token: undefined },
         1,
         2,
       );
-    const box = { canMerge: false };
-    expect(await read(box)).toEqual({
-      ...box,
-      approvalMerges: false,
-      baseSince: null,
+    const box = (skip: object) => ({
+      gate: { canMerge: true, bypassed: [{ rule: "reviews", ...skip }] },
     });
-    const said = { ...box, approvalMerges: true, baseSince: null };
+    expect(await read(box({}))).toEqual(box({ patterns: [] }));
+    const said = box({ patterns: ["refs/heads/main"] });
     expect(await read(said)).toEqual(said);
   });
 });
