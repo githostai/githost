@@ -1,7 +1,7 @@
 ---
 title: "See which issues a release has work on"
 date: "2026-12-25"
-order: 2
+order: 4
 added: "2026-12-25T18:00:00Z"
 docs:
   label: "Releases"
