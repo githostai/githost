@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  askedToMergeAt,
   askToMerge,
   changedWords,
   changeWords,
@@ -167,5 +168,34 @@ void test("what saved work changes is said by its pages' titles, a few of them, 
   assert.equal(
     changedWords({ ...files("A.md"), totalFiles: 900 }),
     "900 files",
+  );
+});
+
+void test("the page knows the viewer asked for a merge from what they wrote, for this branch alone, and when last", () => {
+  const left = {
+    wiki: "ada/atlas.wiki",
+    branch: "ended/ada/scout/20261223T200000Z",
+    into: "main",
+  };
+  const words = askToMerge(left, ["Home.md"]);
+  const other = askToMerge(
+    { ...left, branch: "ended/ada/scout/20261222T200000Z" },
+    [],
+  );
+  assert.equal(askedToMergeAt(left, []), null);
+  assert.equal(
+    askedToMergeAt(left, [
+      { text: other, at: 1 },
+      { text: "Please publish the wiki pages you left", at: 2 },
+    ]),
+    null,
+  );
+  assert.equal(
+    askedToMergeAt(left, [
+      { text: words, at: 3 },
+      { text: words, at: 4 },
+      { text: "Thank you", at: 5 },
+    ]),
+    4,
   );
 });
