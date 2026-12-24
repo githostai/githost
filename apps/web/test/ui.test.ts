@@ -9595,6 +9595,7 @@ void describe("server rendering", () => {
       where(
         await post("/ada/notes/settings", {
           action: "visibility",
+          public: "true",
           verify: "ada/notes",
         }),
       ),

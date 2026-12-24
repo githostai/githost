@@ -180,7 +180,7 @@ void describe("strangers' repository pages on serve:system", () => {
         origin: base,
         "content-type": "application/x-www-form-urlencoded",
       },
-      body: new URLSearchParams({ action: "visibility" }),
+      body: new URLSearchParams({ action: "visibility", public: "false" }),
       redirect: "manual",
     });
     await made.text();
