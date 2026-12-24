@@ -355,7 +355,7 @@ fn read_tree(db: impl Find + Copy, id: ObjectId, budget: &mut usize, mut wanted:
         .map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned()))
         .collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
-    // One name twice, which git never writes: whoever reads the folder later may take the other entry.
+    // One name twice (main.rs `listed_twice`): there's no telling which entry is meant.
     if entries.windows(2).any(|two| two[0].0 == two[1].0) {
         return None;
     }
@@ -903,33 +903,12 @@ mod tests {
 
     #[test]
     fn a_folder_that_lists_one_name_twice_is_unknown() {
-        use std::io::Write;
         let r = Repo::new("pathgrant-twice");
         r.write("a", "1");
         r.write("b", "2");
         let main = c(&r, "one");
-        let blob = |name: &str| ObjectId::from_hex(r.git(&["rev-parse", &format!("main:{name}")]).trim().as_bytes()).unwrap();
-        let (one, two) = (blob("a"), blob("b"));
-        // `git mktree` won't make one, so it's written as bytes.
-        let folder = |entries: &[(&str, ObjectId)]| {
-            let mut child = std::process::Command::new("git")
-                .args(["hash-object", "-t", "tree", "-w", "--literally", "--stdin"])
-                .current_dir(&r.dir)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
-            let mut stdin = child.stdin.take().unwrap();
-            for (name, id) in entries {
-                stdin.write_all(format!("100644 {name}\0").as_bytes()).unwrap();
-                stdin.write_all(id.as_bytes()).unwrap();
-            }
-            drop(stdin);
-            let out = child.wait_with_output().unwrap();
-            assert!(out.status.success());
-            ObjectId::from_hex(out.stdout.trim_ascii()).unwrap()
-        };
-        let (sound, twice) = (folder(&[("a", one), ("kept", two)]), folder(&[("a", one), ("kept", one), ("kept", two)]));
+        let (one, two) = (r.blob("1"), r.blob("2"));
+        let (sound, twice) = (r.folder(&[("a", one), ("kept", two)]), r.folder(&[("a", one), ("kept", one), ("kept", two)]));
         for spec in [spec(&[&["docs/"]]), Spec::parse(r#"{"s":[],"n":["kept"]}"#).unwrap()] {
             let got = run(
                 &r,
@@ -944,6 +923,14 @@ mod tests {
         }
     }
 
+    /// This thread's processor time: a machine busy with other work doesn't add to it.
+    fn worked() -> std::time::Duration {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `t` is a timespec of ours, for the call to fill.
+        assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) }, 0);
+        std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+    }
+
     /// Many refs of a repository with a wide root take time by its width, not by its square: compared name by
     /// name against the whole folder, these took minutes.
     #[test]
@@ -956,11 +943,12 @@ mod tests {
         r.write("f7", "2");
         let tip = c(&r, "one file");
         for spec in [spec(&[&["docs/"]]), Spec::parse(r#"{"s":[],"n":["f7"]}"#).unwrap()] {
-            let began = std::time::Instant::now();
+            let began = worked();
             let wants = (0..300).map(|i| want(&format!("refs/tags/v{i}"), None, tip, Some(main)));
             let got = run(&r, &spec, wants.collect());
             assert!(got.iter().all(|c| c.outside == ["f7"]), "{:?}", got[0]);
-            assert!(began.elapsed() < std::time::Duration::from_secs(20), "{:?}", began.elapsed());
+            let took = worked() - began;
+            assert!(took < std::time::Duration::from_secs(20), "{took:?}");
         }
         // The budget counts a wide folder for more than one.
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();

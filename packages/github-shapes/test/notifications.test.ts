@@ -217,6 +217,27 @@ void describe("threads", () => {
       kind: "user",
       your_person: true,
     });
+    // Which of the agent's own messages it answers, where its writer chose one (githost#955).
+    const about = (answers: string | undefined) =>
+      deliveryShape(
+        {
+          deliveryId: "d1",
+          more: 0,
+          threads: [
+            {
+              ...message,
+              subject: { ...message.subject, answers },
+              repo: null,
+              change: null,
+              reach: null,
+              relation: "person",
+            },
+          ],
+        },
+        { origin: ORIGIN, repository: () => undefined, people: lookup },
+      )?.lines[0];
+    assert.equal(about("m-7")?.about_message, "m-7");
+    assert.equal("about_message" in (about(undefined) ?? {}), false);
   });
   void it("answers a build's thread with no API url, as GitHub answers a CheckSuite's", () => {
     const t = threadShape(
