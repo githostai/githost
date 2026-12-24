@@ -747,3 +747,79 @@ void test("a folder that can't be read leaves the step refused as it was", async
   assert.equal(await said, undefined);
   assert.deepEqual(g.opened, []);
 });
+
+void test("any other tool a person is asked about: its question is told, and how it ended", async () => {
+  const g = githost();
+  const at = (id: string, tool: string, input: Record<string, unknown>) => {
+    g.questions.asksOther(id, tool, undefined, input);
+    return g.questions.ask(tool, undefined, input, "/w");
+  };
+  const page = { url: "https://example.com", prompt: "What is it?" };
+  const there = at("t1", "WebFetch", page);
+  await settled();
+  assert.deepEqual(
+    [g.opened[0]?.tool, g.opened[0]?.input],
+    ["WebFetch", JSON.stringify(page)],
+  );
+  // Allowed in the terminal: heard once it has finished.
+  g.questions.finished("t1");
+  assert.equal(await there, undefined);
+  const yes = at("t2", "WebFetch", page);
+  await settled();
+  g.answer("q2", { allow: true });
+  assert.deepEqual(await yes, { behavior: "allow" });
+  g.questions.finished("t2");
+  const no = at("t3", "mcp__linear__create_issue", { title: "x" });
+  await settled();
+  g.answer("q3", { allow: false });
+  assert.match(JSON.stringify(await no), /Your person said no to this/);
+  g.questions.batchOver(["t1", "t3"]);
+  const stopped = at("t4", "WebFetch", page);
+  await settled();
+  g.questions.refusedThere("WebFetch", undefined, page);
+  assert.equal(await stopped, undefined);
+  await settled();
+  assert.deepEqual(g.over, [
+    ["q1", "allowed_there"],
+    ["q2", "allowed"],
+    ["q3", "refused"],
+    ["q4", "refused_there"],
+  ]);
+  // Nothing of them is left to be taken for the next.
+  assert.equal(
+    await g.questions.ask("WebFetch", undefined, page, "/w"),
+    undefined,
+  );
+});
+
+void test("a no that comes as the terminal said yes: another tool ran, and that's what's told", async () => {
+  const g = githost();
+  g.questions.asksOther("t1", "WebSearch", undefined, { query: "tides" });
+  const held = g.questions.ask(
+    "WebSearch",
+    undefined,
+    { query: "tides" },
+    "/w",
+  );
+  await settled();
+  g.answer("q1", { allow: false });
+  await held;
+  g.questions.finished("t1");
+  g.questions.batchOver(["t1"]);
+  await settled();
+  assert.deepEqual(g.over, [["q1", "allowed_there"]]);
+});
+
+void test("what Claude Code gives the hook beyond what it judged is what's asked, and a command's is never guessed at", async () => {
+  const g = githost();
+  g.questions.asksOther("t1", "ExitPlanMode", undefined, {});
+  const held = g.questions.ask("ExitPlanMode", undefined, { plan: "x" }, "/w");
+  assert.equal(await waits(held), true);
+  assert.equal(g.opened[0]?.input, '{"plan":"x"}');
+  g.questions.began("t2", "Bash", undefined, {});
+  g.questions.checked("t2", true, { command: "ls" });
+  assert.equal(
+    await g.questions.ask("Bash", undefined, { command: "rm" }, "/w"),
+    undefined,
+  );
+});

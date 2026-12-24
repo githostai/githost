@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { startModel } from "./made-up-model.ts";
 import { startStub, type Stub } from "./stub.ts";
 import { DRIVER, freeze, plain, withoutRules } from "./terminal.ts";
@@ -55,6 +55,8 @@ interface Case {
   rules?: readonly string[] | "unsaid";
   /** What it does instead of running a command. */
   call?: string;
+  /** Its plan, in the file Claude Code names once it's asked to show one that isn't there. */
+  plan?: string;
   /** The permission mode it's started in. */
   mode?: string;
   /** Its githost is one from before githost#918. */
@@ -70,6 +72,10 @@ const COLOR =
 
 const DATABASE =
   'CALL AskUserQuestion {"questions":[{"question":"Which database?","header":"Database","multiSelect":false,"options":[{"label":"Postgres (Recommended)","description":"we know it"},{"label":"SQLite","description":"one file"}]},{"question":"Which regions?","header":"Regions","multiSelect":true,"options":[{"label":"East","description":"e"},{"label":"North","description":"n"},{"label":"West","description":"w"}]}]}';
+
+const PAGE =
+  'CALL WebFetch {"url":"https://example.com/docs","prompt":"What is it?"}';
+const SEND = 'CALL mcp__githost__send {"to":"owner","text":"hi"}';
 
 /** A repository's settings, whose team wants a person to decide about `touch`. */
 const ASKS_TOUCH = {
@@ -95,7 +101,79 @@ const staysHere =
     );
   };
 
+/** One question was told, of `tool`, and it ended `how`. */
+const toldOf =
+  (tool: string, how: string) =>
+  ({ stub }: Ended): void => {
+    assert.deepEqual(
+      stub.questions.map((q) => [q.args.tool, q.over]),
+      [[tool, how]],
+    );
+  };
+
 const CASES: Case[] = [
+  {
+    // It can't be fetched here, with no network: a failure is a run all the same.
+    name: "a web page, allowed on githost",
+    call: PAGE,
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 30,
+    holds: (e) => {
+      toldOf("WebFetch", "allowed")(e);
+      assert.deepEqual(JSON.parse(String(e.stub.questions[0]?.args.input)), {
+        url: "https://example.com/docs",
+        prompt: "What is it?",
+      });
+    },
+  },
+  {
+    name: "a web page, refused on githost",
+    call: PAGE,
+    answer: (stub, q) => stub.answer(q, false, "Read the file instead."),
+    seconds: 30,
+    holds: (e) => {
+      toldOf("WebFetch", "refused")(e);
+      assert.match(e.read, /Read the file instead\./);
+    },
+  },
+  {
+    name: "a web page, allowed in the terminal",
+    call: PAGE,
+    keys: [[22, "\r"]],
+    seconds: 34,
+    holds: toldOf("WebFetch", "allowed_there"),
+  },
+  {
+    name: "a server's tool, allowed in the terminal",
+    call: SEND,
+    keys: [[22, "\r"]],
+    seconds: 34,
+    holds: toldOf("mcp__githost__send", "allowed_there"),
+  },
+  {
+    name: "a server's tool, refused in the terminal",
+    call: SEND,
+    keys: [[22, "\x1b"]],
+    seconds: 34,
+    holds: toldOf("mcp__githost__send", "refused_there"),
+  },
+  {
+    name: "a plan, approved in the terminal",
+    call: "CALL ExitPlanMode {}",
+    mode: "plan",
+    plan: "Add the harbor table.",
+    keys: [
+      [16, "CALL ExitPlanMode {}"],
+      [18, "\r"],
+      [28, "\r"],
+    ],
+    seconds: 40,
+    holds: (e) => {
+      toldOf("ExitPlanMode", "allowed_there")(e);
+      // Claude Code keeps the plan in a file and doesn't give it to a hook.
+      assert.equal(e.stub.questions[0]?.args.input, "{}");
+    },
+  },
   {
     // Past the 40 seconds a hook has of its own.
     name: "a yes on githost, a minute and a quarter after it was asked",
@@ -444,7 +522,11 @@ async function run(c: Case): Promise<string | undefined> {
   );
   writeFileSync(
     join(config, "settings.json"),
-    JSON.stringify({ permissions: { defaultMode: "default" } }),
+    JSON.stringify({
+      permissions: { defaultMode: "default" },
+      // Claude Code asks its maker about a page's site before it fetches it, and there's no network here.
+      skipWebFetchPreflight: true,
+    }),
   );
   if (c.project !== undefined) {
     mkdirSync(join(work, ".claude"));
@@ -534,8 +616,16 @@ async function run(c: Case): Promise<string | undefined> {
     stub.questions.length === 0 &&
     Date.now() < until &&
     p.exitCode === null
-  )
+  ) {
+    const file = /there is no file at (\S+?\.md)/.exec(
+      model.asked.join("\n"),
+    )?.[1];
+    if (c.plan !== undefined && file !== undefined && !existsSync(file)) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, c.plan);
+    }
     await sleep(100);
+  }
   const q = stub.questions[0]?.id;
   if (q !== undefined) await c.answer?.(stub, q, (ms) => freeze(p.pid, ms));
   await over;

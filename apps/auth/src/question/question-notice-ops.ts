@@ -89,7 +89,8 @@ function titleOf(
   const asks = askTitle(askedTool(q.tool, q.input).asks);
   if (asks !== undefined) return asks;
   const { kind, wants } = askedTool(q.tool, null);
-  const what = kind === "other" ? "use a tool" : wants;
+  const what =
+    kind === "other" && q.tool !== "ExitPlanMode" ? "use a tool" : wants;
   if (!q.held) return "It asks to " + what + DONE_WITHOUT;
   const on =
     live !== undefined && Machine.onMachine(live.runner)

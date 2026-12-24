@@ -27,7 +27,7 @@ interface AskedQuestion {
   readonly several: boolean;
 }
 interface AskedTool {
-  readonly kind: "command" | "edit" | "write" | "question" | "other";
+  readonly kind: "command" | "edit" | "write" | "web" | "question" | "other";
   /** After "wants to": "run a command". */
   readonly wants: string;
   /** The file it changes. */
@@ -59,11 +59,64 @@ const NONE = {
   reason: null,
   asks: [],
 };
-const other = (tool: string): AskedTool => ({
-  kind: "other",
-  wants: `use ${tool}`,
-  ...NONE,
-});
+/** A tool of an MCP server's, as Claude Code names it: `mcp__<server>__<tool>`. */
+const OF_SERVER = /^mcp__(.+?)__(.+)$/;
+/** One no yes is taken to on githost: what it was given is all shown, each field by its name. */
+function other(
+  tool: string,
+  fields: ReadonlyMap<string, unknown> = new Map(),
+): AskedTool {
+  const [, server, name] = OF_SERVER.exec(tool) ?? [];
+  return {
+    kind: "other",
+    ...NONE,
+    wants:
+      tool === "ExitPlanMode"
+        ? "go ahead with its plan"
+        : server === undefined || name === undefined
+          ? `use ${tool}`
+          : `use ${name} from ${server}`,
+    shown: [...fields].map(([field, v]) => ({
+      label: JSON.stringify(field).slice(1, -1),
+      text: typeof v === "string" ? v : JSON.stringify(v),
+    })),
+  };
+}
+
+/** What Claude Code fetches or searches for itself: `field` is what it must be given, and `label` says what that is. */
+const WEB = {
+  WebFetch: { wants: "fetch a web page", field: "url", label: "The address" },
+  WebSearch: { wants: "search the web", field: "query", label: "The search" },
+} as const;
+const isWeb = (tool: string): tool is keyof typeof WEB =>
+  Object.hasOwn(WEB, tool);
+
+/** A page to fetch or a search, whole. */
+function webOf(tool: keyof typeof WEB, input: string | null): AskedTool {
+  const { wants, field, label } = WEB[tool];
+  const base = { ...NONE, kind: "web", wants } as const;
+  if (input === null) return base;
+  const fields = fieldsOf(input);
+  const what = fields?.get(field);
+  if (fields === undefined || typeof what !== "string")
+    return other(tool, fields);
+  const prompt = tool === "WebFetch" ? fields.get("prompt") : undefined;
+  const asksOfIt = typeof prompt === "string";
+  return {
+    ...base,
+    shown: [
+      { label, text: what },
+      ...(asksOfIt
+        ? [{ label: "What it asks of the page", text: prompt }]
+        : []),
+    ],
+    rest: restOf(
+      [...fields].filter(
+        ([name]) => name !== field && !(asksOfIt && name === "prompt"),
+      ),
+    ),
+  };
+}
 
 /** A setting that changes what a yes does, said in a sentence where it's on. */
 const SAYS: Readonly<Record<Known, Readonly<Record<string, string>>>> = {
@@ -85,6 +138,11 @@ function fieldsOf(input: string): ReadonlyMap<string, unknown> | undefined {
     return undefined;
   }
 }
+
+const restOf = (fields: Iterable<readonly [string, unknown]>): string[] =>
+  [...fields].map(
+    ([name, v]) => `${JSON.stringify(name).slice(1, -1)}: ${JSON.stringify(v)}`,
+  );
 
 /** Claude Code's tool for asking its person something. */
 const QUESTION = "AskUserQuestion";
@@ -158,7 +216,9 @@ function askedTool(tool: string, input: string | null): AskedTool {
     const asks = questionsOf(fieldsOf(input) ?? new Map());
     return asks === undefined ? other(tool) : { ...base, asks };
   }
-  if (!isKnown(tool)) return other(tool);
+  if (isWeb(tool)) return webOf(tool, input);
+  if (!isKnown(tool))
+    return other(tool, input === null ? undefined : fieldsOf(input));
   const base = { ...WANTS[tool], ...NONE };
   if (input === null) return base;
   const fields = fieldsOf(input);
@@ -177,14 +237,10 @@ function askedTool(tool: string, input: string | null): AskedTool {
     left.delete(name);
     return v ? [says] : [];
   });
-  const rest = (): string[] =>
-    [...left].map(
-      ([name, v]) =>
-        `${JSON.stringify(name).slice(1, -1)}: ${JSON.stringify(v)}`,
-    );
+  const rest = (): string[] => restOf(left);
   if (tool === "Bash") {
     const command = text("command");
-    if (command === undefined) return other(tool);
+    if (command === undefined) return other(tool, fields);
     const reason = text("description") ?? null;
     return {
       ...base,
@@ -195,10 +251,10 @@ function askedTool(tool: string, input: string | null): AskedTool {
     };
   }
   const path = text("file_path");
-  if (path === undefined) return other(tool);
+  if (path === undefined) return other(tool, fields);
   if (tool === "Write") {
     const content = text("content");
-    if (content === undefined) return other(tool);
+    if (content === undefined) return other(tool, fields);
     return {
       ...base,
       path,
@@ -209,7 +265,7 @@ function askedTool(tool: string, input: string | null): AskedTool {
   }
   const before = text("old_string");
   const after = text("new_string");
-  if (before === undefined || after === undefined) return other(tool);
+  if (before === undefined || after === undefined) return other(tool, fields);
   return {
     ...base,
     path,

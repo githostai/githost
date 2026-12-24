@@ -57,7 +57,10 @@ void test("a field that isn't what's expected is shown as it is, on one line wha
 void test("a yes is for a known tool given what it needs, and for nothing else", () => {
   assert.equal(mayAllow("Bash", '{"command":"ls","new_thing":1}'), true);
   for (const [tool, input] of [
-    ["WebFetch", '{"url":"https://example.com"}'],
+    ["WebFetch", '{"url":["https://example.com"]}'],
+    ["WebSearch", "{}"],
+    ["mcp__linear__create_issue", '{"title":"x"}'],
+    ["ExitPlanMode", '{"plan":"x"}'],
     ["toString", "{}"],
     ["Bash", '{"command":["ls"]}'],
     ["Bash", "not JSON"],
@@ -67,6 +70,47 @@ void test("a yes is for a known tool given what it needs, and for nothing else",
     ["Write", '{"content":"x"}'],
   ] as const)
     assert.equal(mayAllow(tool, input), false, `${tool} ${String(input)}`);
+});
+
+void test("a page to fetch and a search are shown whole, and may be allowed", () => {
+  const page = asked("WebFetch", {
+    url: "https://example.com/?q=notes",
+    prompt: "What is it?",
+    new_thing: 1,
+  });
+  assert.deepEqual(
+    [page.kind, page.wants, page.shown.map((t) => t.text), page.rest],
+    [
+      "web",
+      "fetch a web page",
+      ["https://example.com/?q=notes", "What is it?"],
+      ["new_thing: 1"],
+    ],
+  );
+  const search = asked("WebSearch", {
+    query: "tides",
+    allowed_domains: ["a.example"],
+  });
+  assert.deepEqual(
+    [search.wants, search.shown.map((t) => t.text), search.rest],
+    ["search the web", ["tides"], ['allowed_domains: ["a.example"]']],
+  );
+  assert.equal(mayAllow("WebFetch", '{"url":"https://example.com"}'), true);
+  assert.equal(mayAllow("WebSearch", '{"query":"tides"}'), true);
+});
+
+void test("any other tool says whose it is, and what it was given", () => {
+  const r = asked("mcp__claude_ai_Linear__create_issue", {
+    title: "A\nB",
+    labels: ["bug"],
+  });
+  assert.equal(r.wants, "use create_issue from claude_ai_Linear");
+  assert.deepEqual(r.shown, [
+    { label: "title", text: "A\nB" },
+    { label: "labels", text: '["bug"]' },
+  ]);
+  assert.equal(askedTool("ExitPlanMode", null).wants, "go ahead with its plan");
+  assert.equal(askedTool("Skill", null).wants, "use Skill");
 });
 
 void test("too long to carry, it still says what kind of thing it is", () => {

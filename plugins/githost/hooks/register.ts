@@ -4453,6 +4453,13 @@ export class Desk {
 export const ASKED_TOOLS = FOLLOWED_TOOLS;
 /** Claude Code's tool for a question of the agent's own (githost#948): nothing to allow, so it's replied to. */
 const OWN_QUESTION = "AskUserQuestion";
+/**
+ * Whether a tool's steps are followed from `tool.call` to its end. Any other tool is heard of only once Claude Code
+ * asks a person about it (`tool.check`), and that it ran only once it has finished: a hook around its call or its run
+ * changes how Claude Code runs some of them (githost#948).
+ */
+const isFollowed = (tool: string): boolean =>
+  tool === OWN_QUESTION || ASKED_TOOLS.includes(tool);
 /** The longest question githost takes, in bytes: a longer one is answered in the session. */
 const QUESTION_BYTES = 100_000;
 /** Whether a question's answer is taken from githost here, as its person chose on this computer, and that they've been told. */
@@ -4790,6 +4797,34 @@ export class Questions {
     step.input = sameWhatever(input);
   }
 
+  /** Claude Code asks a person about a step of a tool that isn't followed (isFollowed): it begins here. */
+  asksOther(
+    id: string,
+    tool: string,
+    helper: string | undefined,
+    input: unknown,
+  ): void {
+    if (!this.steps.has(id)) this.began(id, tool, helper, {});
+    this.checked(id, true, input);
+  }
+
+  /** A step of a tool that isn't followed has run to its end, or failed: it was allowed. */
+  finished(id: string): void {
+    const step = this.steps.get(id);
+    if (step === undefined || isFollowed(step.tool)) return;
+    this.ran(id);
+    this.steps.delete(id);
+  }
+
+  /** Every step of a batch has its result. One of a tool that isn't followed and hasn't run by now never will. */
+  batchOver(ids: readonly string[]): void {
+    for (const id of ids) {
+      const step = this.steps.get(id);
+      if (step !== undefined && !isFollowed(step.tool))
+        this.ended(id, undefined);
+    }
+  }
+
   /** It starts (`tool.run`): whoever was asked said yes. */
   ran(id: string): void {
     const step = this.steps.get(id);
@@ -4934,18 +4969,18 @@ export class Questions {
     folder: string | undefined,
   ): Promise<Decision | undefined> {
     const said = sameWhatever(input);
-    // Two steps alike, word for word, are told apart by which is held already: a yes to either allows the same.
-    const step = [...this.steps.values()].find(
-      (s) =>
-        s.asks &&
-        !s.holds &&
-        s.tool === tool &&
-        s.helper === helper &&
-        s.input === said,
+    const asking = [...this.steps.values()].filter(
+      (s) => s.asks && !s.holds && s.tool === tool && s.helper === helper,
     );
+    // Two steps alike, word for word, are told apart by which is held already: a yes to either allows the same.
+    // Claude Code may give the hook more than it judged, as with a plan: what's asked is then what the hook was given.
+    const step =
+      asking.find((s) => s.input === said) ??
+      (isFollowed(tool) || asking.length !== 1 ? undefined : asking[0]);
     const id = [...this.steps].find(([, s]) => s === step)?.[0];
     if (step === undefined || id === undefined) return undefined;
     step.holds = true;
+    step.input = said;
     const may = await this.may(step);
     if (may === "no") return undefined;
     // One string, and the digest is of that string: what's shown, what's answered and what's compared are the same.
@@ -5020,13 +5055,16 @@ export class Questions {
 
   /** Claude Code let go of the hook: the terminal said no, or stopped the turn. `tool.call` may never answer then. */
   refusedThere(tool: string, helper: string | undefined, input: unknown): void {
-    for (const step of this.held(tool, helper, input))
+    for (const [id, step] of this.held(tool, helper, input)) {
       if (!step.ran) this.let(step, "refused_there");
+      // Nothing more is heard of it.
+      if (!isFollowed(tool)) this.steps.delete(id);
+    }
   }
 
   /** The hook couldn't go on holding it, so an answer from githost would reach nobody: it's the terminal's. */
   dropped(tool: string, helper: string | undefined, input: unknown): void {
-    for (const step of this.held(tool, helper, input))
+    for (const [, step] of this.held(tool, helper, input))
       this.let(step, "only_there");
   }
 
@@ -5034,10 +5072,10 @@ export class Questions {
     tool: string,
     helper: string | undefined,
     input: unknown,
-  ): AskedStep[] {
+  ): [string, AskedStep][] {
     const said = sameWhatever(input);
-    return [...this.steps.values()].filter(
-      (s) =>
+    return [...this.steps].filter(
+      ([, s]) =>
         s.holds && s.tool === tool && s.helper === helper && s.input === said,
     );
   }
@@ -10593,6 +10631,41 @@ export function register(on: On): void {
   on("tool.run", { tool: ASKED_TOOLS }, async (_$, e, next) => {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
     if (id !== undefined) questions?.ran(id);
+    return await next(e);
+  });
+  // Any other tool a person is asked about (isFollowed): from the asking to its result.
+  on("tool.check", async (_$, e, next) => {
+    const verdict = await next(e);
+    if (!isObj(e) || e.approver !== "person") return verdict;
+    const id = str(e, "tool_use_id");
+    const tool = str(e, "tool");
+    if (
+      id !== undefined &&
+      tool !== undefined &&
+      !isFollowed(tool) &&
+      isObj(verdict) &&
+      verdict.decision === "ask"
+    )
+      questions?.asksOther(id, tool, str(e, "agentId"), e.input);
+    return verdict;
+  });
+  on("classic.PostToolUse", async (_$, e, next) => {
+    const id = isObj(e) ? str(e, "tool_use_id") : undefined;
+    if (id !== undefined) questions?.finished(id);
+    return await next(e);
+  });
+  on("classic.PostToolUseFailure", async (_$, e, next) => {
+    const id = isObj(e) ? str(e, "tool_use_id") : undefined;
+    if (id !== undefined) questions?.finished(id);
+    return await next(e);
+  });
+  on("classic.PostToolBatch", async (_$, e, next) => {
+    const calls = isObj(e) && Array.isArray(e.tool_calls) ? e.tool_calls : [];
+    questions?.batchOver(
+      calls.flatMap((c: unknown) =>
+        isObj(c) ? (str(c, "tool_use_id") ?? []) : [],
+      ),
+    );
     return await next(e);
   });
   on("classic.PermissionRequest", async ($, e, next) => {
