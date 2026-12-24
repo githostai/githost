@@ -6770,7 +6770,10 @@ void describe("server rendering", () => {
       ["type", "Task"],
     ]);
     const said = await bare.text();
-    assert.match(said, /Name an agent as owner\/name/);
+    assert.match(
+      said,
+      /acceptance has no agent called that. Name anybody else&#39;s agent as owner\/name/,
+    );
     assert.match(said, /name="type" value="Task" checked/);
     // Find (components/collab/SideChoice.astro) opens nothing: the form comes back with its draft,
     // the list searched, and what's ticked still listed and ticked (githost#388).

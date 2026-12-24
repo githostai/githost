@@ -170,7 +170,7 @@ export function repoPullWrites(
       const whom = (names: readonly string[]) =>
         names.map((l) => {
           const found = typed.get(l.toLowerCase());
-          if (found === undefined) throw refused(noOne([l]));
+          if (found === undefined) throw refused(noOne([l], repo.full));
           return found;
         });
       const people = whom(add.people);
