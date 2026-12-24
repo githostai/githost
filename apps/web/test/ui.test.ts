@@ -10476,6 +10476,14 @@ void describe("server rendering", () => {
       ),
       /failed=The rule for spell\/\* is still on: githost is being updated\./,
     );
+    // Auto-merge that could never land says it's off and why, whatever refused it, and names nobody.
+    const samples = said(await get("/-/ui"));
+    assert.match(
+      samples,
+      /[^e] Auto-merge was turned off ?protected: merge commits are not allowed on main/,
+    );
+    assert.doesNotMatch(samples, /refused by a push hook/);
+    assert.match(samples, /There(?:'|&#39;)s no way to merge it here:/);
     // Turning on a rule somebody deleted meanwhile protects nothing, and says so.
     assert.match(
       where(

@@ -430,6 +430,14 @@ export const events = (): IssueEvent[] => [
     }),
     actor: null,
   },
+  // Nobody turned it off: githost did, as it could never land.
+  {
+    ...ev(17, rhea, "auto_merge_refused", {
+      reason:
+        "protected: merge commits are not allowed on main (required_linear_history): squash or rebase instead",
+    }),
+    actor: null,
+  },
   // An owner's merge past the rule: a required check failing and the merge queue skipped.
   ev(10, rhea, "merged", {
     commit_id: sha("4e1f"),
