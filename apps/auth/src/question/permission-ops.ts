@@ -14,7 +14,7 @@
 //
 // What ends a yes ends it for good, as it happens: somebody who may answer takes it back, the agent is suspended or
 // retired, or somebody else takes it over (settle). Lifting a suspension doesn't bring one back.
-import { mayAllow, partOf, sameStep } from "@githost/lib/asked-tool";
+import { mayAllow, partOf, sameStep, stepIn } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -69,10 +69,11 @@ async function sameOf(
   input: string,
   folder: string | null,
 ): Promise<string | undefined> {
-  const step = sameStep(tool, input);
+  const there = stepIn(tool, input, folder);
+  const step = sameStep(tool, there.input);
   return step === undefined
     ? undefined
-    : await QuestionOps.sha256Of(JSON.stringify([folder, step]));
+    : await QuestionOps.sha256Of(JSON.stringify([there.folder, step]));
 }
 
 /** `text` as a message quotes it: on one line, and at most `most` characters. */

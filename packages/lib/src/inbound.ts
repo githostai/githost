@@ -211,7 +211,27 @@ interface InboundCoverMessage {
   readonly at: number;
 }
 
+/**
+ * Somebody else merged a pull request the agent opened, or asked for changes there (githost#1038). It wakes nothing by
+ * itself. So changes are sent only for a review that wakes the agent, by the same test: they may give it back a goal it
+ * said was done, and it would sleep on with nobody asked anything.
+ */
+interface InboundPullMessage {
+  readonly kind: "pull";
+  readonly what: "merged" | "changes";
+  readonly agentId: number;
+  /** Who did. */
+  readonly by: number;
+  readonly repoId: number;
+  /** The repository's full name then, `owner/name`. */
+  readonly repo: string;
+  readonly number: number;
+  /** When they did, or said to: with auto-merge or the merge queue, when they turned that on. */
+  readonly at: number;
+}
+
 type InboundWakeQueueMessage =
+  | InboundPullMessage
   | InboundWakeMessage
   | InboundTookMessage
   | InboundGoneMessage
@@ -883,6 +903,15 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
   if (v["kind"] === "took")
     return v["window"] === undefined || v["window"] === true;
+  if (v["kind"] === "pull")
+    return (
+      (v["what"] === "merged" || v["what"] === "changes") &&
+      isId(v["by"]) &&
+      isId(v["repoId"]) &&
+      isId(v["number"]) &&
+      typeof v["repo"] === "string" &&
+      /^[^/\s]+\/[^/\s]+$/.test(v["repo"])
+    );
   if (v["kind"] === "gone" || v["kind"] === "gave-up" || v["kind"] === "cover")
     return true;
   return (
@@ -1604,6 +1633,7 @@ export type {
   InboundWakeMessage as WakeMessage,
   InboundGoneMessage as GoneMessage,
   InboundTookMessage as TookMessage,
+  InboundPullMessage as PullMessage,
   InboundCoverMessage as CoverMessage,
   InboundWakeQueueMessage as WakeQueueMessage,
   InboundSessionState as SessionState,
