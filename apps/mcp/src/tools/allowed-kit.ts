@@ -31,8 +31,9 @@ export function wholeStep(step: Allowed): string | undefined {
     step.folder === null
       ? undefined
       : fromElsewhere(step.tool, step.input, step.folder);
+  const shown = run ?? command;
   // Longer than any run of backticks in it, so the command can't end its own block.
-  const runs = command.match(/`+/g) ?? [];
+  const runs = shown.match(/`+/g) ?? [];
   const fence = "`".repeat(Math.max(3, ...runs.map((r) => r.length + 1)));
   // What it's for can change, and the yes still fits (sameStep).
   const given = Object.entries(rest).flatMap(([name, v]) =>
@@ -48,7 +49,7 @@ export function wholeStep(step: Allowed): string | undefined {
       : "Run it with this one command, which goes to its folder first:\n\n") +
     fence +
     "\n" +
-    (run ?? command) +
+    shown +
     "\n" +
     fence +
     "\n\n" +

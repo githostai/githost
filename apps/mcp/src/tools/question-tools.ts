@@ -63,7 +63,7 @@ function askedOf(x: unknown) {
         held: of("held") !== false,
         rule: text("rule"),
         uses: of("uses") === true,
-        here: of("here") === true,
+        points: of("points") === true,
       }
     : undefined;
 }
@@ -72,7 +72,7 @@ const carryQuestion: Tool = {
   name: "carry_question",
   title: "A question of Claude Code's, carried to githost",
   description:
-    "For githost's plugin, never for you to call: what Claude Code asks your person before it goes on. `open` sends it, and answers its `id`; with `held` false you went on without waiting, and a yes waits for the same step: `use` (the step) answers it, once, or null; with `uses` true, `open` says `allowed` where one waits already; `take` (an id) answers what they said on githost, or null; `over` (an id) says `how` it ended; `here` whether the token is a runner's session's. `live` as in take_delivery.",
+    "For githost's plugin, never for you to call: what Claude Code asks your person before it goes on. `open` sends it, and answers its `id`; with `held` false you went on without waiting, and a yes waits for the same step: `use` (the step) answers it, once, or null; with `uses` true, `open` says `allowed` where one waits already; with `points` true, `run` is what runs the same command in the folder it was allowed in; `take` (an id) answers what they said on githost, or null; `over` (an id) says `how` it ended; `here` whether the token is a runner's session's. `live` as in take_delivery.",
   inputSchema: object(
     {
       live: { type: "integer" },
@@ -91,7 +91,7 @@ const carryQuestion: Tool = {
           held: { type: "boolean" },
           rule: { type: "string" },
           uses: { type: "boolean" },
-          here: { type: "boolean" },
+          points: { type: "boolean" },
         },
         required: ["step", "tool", "input", "digest"],
       },
@@ -178,7 +178,7 @@ const carryQuestion: Tool = {
     const asked = askedOf(a.open);
     if (asked === undefined)
       return badArguments(
-        "open is {step, tool, input, digest, hidden?, reason?, folder?, helper?, held?, rule?, uses?, here?}, digest input's SHA-256 in hex",
+        "open is {step, tool, input, digest, hidden?, reason?, folder?, helper?, held?, rule?, uses?, points?}, digest input's SHA-256 in hex",
       );
     const opened = await ctx.call("auth", (token) =>
       QuestionClient.openQuestion(accessOf(token), ref, {

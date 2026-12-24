@@ -939,6 +939,7 @@ void test("nobody here to ask: the person is asked on githost, and nothing waits
   assert.deepEqual(g.opened, [
     {
       ...{ step: "t1", tool: "Bash", input, digest: sha(input) },
+      points: true,
       ...{ folder: "/w", held: false, rule: "Bash(make:*)" },
     },
   ]);
@@ -1257,20 +1258,21 @@ void test("a command allowed in another folder is refused with the one that runs
     async () => "/srv",
   );
   assert.equal(said, "asked");
-  assert.equal(g.questions.runsAs("t1"), "cd /srv/harbor && make");
+  const at = { run: "cd /srv/harbor && make", here: "/srv" };
+  assert.deepEqual(g.questions.runsAs("t1"), at);
   assert.deepEqual(g.used, []);
   // Told once: the same again from the same folder is meant for it, and from another it's told again.
   const from = async (id: string, folder: string) => {
     const input = { command: "make", description: `Make, for ${id}` };
     g.questions.began(id, "Bash", undefined, { ...input, tool_use_id: id });
     await g.questions.unheld(id, input, "Bash(make:*)", async () => folder);
-    return g.opened.at(-1)?.["here"];
+    return g.opened.at(-1)?.["points"];
   };
-  assert.equal(g.opened[0]?.["here"], undefined);
-  assert.equal(await from("t2", "/srv"), true);
-  assert.equal(await from("t3", "/opt"), undefined);
+  assert.equal(g.opened[0]?.["points"], true);
+  assert.equal(await from("t2", "/srv"), undefined);
+  assert.equal(await from("t3", "/opt"), true);
   assert.match(
-    elsewhereHint("cd /srv/harbor && make"),
-    /haven't been asked again.*\ncd \/srv\/harbor && make\n/s,
+    elsewhereHint(at),
+    /You're in \/srv,.*haven't been asked again.*\ncd \/srv\/harbor && make\nIf you meant \/srv,/s,
   );
 });

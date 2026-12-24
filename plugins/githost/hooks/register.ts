@@ -4683,6 +4683,12 @@ export const saidNo = (words: string | undefined): string =>
     : `so none of it was done. They wrote:\n${words}`);
 
 /** A step Claude Code has begun, until it ends. */
+/** Where a command is allowed, as the line that runs it there, and the folder it was asked for from. */
+interface Elsewhere {
+  readonly run: string;
+  readonly here: string;
+}
+
 interface AskedStep {
   readonly tool: string;
   readonly helper: string | undefined;
@@ -4715,7 +4721,7 @@ interface AskedStep {
   /** Its person has been asked on githost, and it's refused meanwhile. */
   put: boolean;
   /** They've allowed it already, in another folder: the command that runs it there. */
-  run: string | undefined;
+  run: Elsewhere | undefined;
   /** Its answer is a yes that waited on githost, given to a question this computer slept on (githost#1004). */
   kept: boolean;
   /** What was asked and the folder it's in, as Claude Code gave the hook that holds it. */
@@ -5041,7 +5047,7 @@ export class Questions {
   }
 
   /** The command that runs this step where its person allowed it, which isn't where the agent is. */
-  runsAs(id: string): string | undefined {
+  runsAs(id: string): Elsewhere | undefined {
     return this.steps.get(id)?.run;
   }
 
@@ -5085,7 +5091,7 @@ export class Questions {
           rule: asked.rule,
           ...(about === undefined ? {} : { reason: about }),
           ...(step.helper === undefined ? {} : { helper: step.helper }),
-          ...(this.pointed.has(where) ? { here: true } : {}),
+          ...(this.pointed.has(where) ? {} : { points: true }),
         }),
       );
       const question = isObj(r) ? str(r, "id") : undefined;
@@ -5096,8 +5102,11 @@ export class Questions {
         return undefined;
       }
       if (r.allowed !== true) {
-        step.run = str(r, "run");
-        if (step.run !== undefined) this.pointed.add(where);
+        const run = str(r, "run");
+        if (run !== undefined) {
+          step.run = { run, here: what.folder };
+          this.pointed.add(where);
+        }
         return "asked";
       }
       let used: unknown;
@@ -10191,8 +10200,8 @@ export const askedHint = (rule: string, command?: string): string =>
   " look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.";
 
 /** Said where they've allowed the very same command in another folder, and it hasn't run (githost#1004). */
-export const elsewhereHint = (run: string): string =>
-  `githost: your person has allowed this once, in another folder than the one you're in, so they haven't been asked again. Run it there with exactly this command, on its own:\n${run}\nIf it has to run in the folder you're in as well, do the same again from here, and they're asked about that.`;
+export const elsewhereHint = ({ run, here }: Elsewhere): string =>
+  `githost: your person has allowed this once, in another folder. You're in ${here}, so it was refused, and they haven't been asked again. To run it where they allowed it, use exactly this command, with everything else as you had it:\n${run}\nIf you meant ${here}, do the same again from here, and they're asked about that.`;
 
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 

@@ -9353,7 +9353,7 @@ describe("carry_question", () => {
           held: true,
           rule: null,
           uses: false,
-          here: false,
+          points: false,
         },
       ],
       ["POST", "/questions/" + ID + "/take", { live: 7 }],

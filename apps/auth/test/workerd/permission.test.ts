@@ -730,7 +730,7 @@ describe("a yes that waits", () => {
   it("is pointed to from another folder, with nobody asked again, till it's used (githost#1004)", async () => {
     const id = await allowed();
     const opens = async (step: string, more: object = {}) =>
-      (await asks({ step, folder: "/srv", ...more })).body;
+      (await asks({ step, folder: "/srv", points: true, ...more })).body;
     const pointed = {
       moved: false,
       id,
@@ -740,8 +740,8 @@ describe("a yes that waits", () => {
     };
     expect(await opens("toolu_2")).toEqual(pointed);
     expect(await list()).toMatchObject({ open: [{ id, state: "allowed" }] });
-    // Asked for again from there, once told: its person is asked, about that folder.
-    const again = await opens("toolu_2b", { folder: "/opt", here: true });
+    // Asked for again from there, once told, or by a plugin that can't read where: its person is asked, about that folder.
+    const again = await opens("toolu_2b", { folder: "/opt", points: false });
     expect(again).toMatchObject({ allowed: false });
     expect(again).not.toHaveProperty("run");
     expect((await list()).open).toMatchObject([

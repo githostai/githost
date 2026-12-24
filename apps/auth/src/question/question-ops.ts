@@ -121,7 +121,7 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     held: b.held !== false,
     rule: off ? null : wordsIn(b.rule, "rule", Permission.MAX_RULE),
     uses: b.uses === true,
-    here: b.here === true,
+    points: b.points === true,
   };
 }
 
