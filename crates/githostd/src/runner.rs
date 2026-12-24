@@ -6577,15 +6577,20 @@ impl Runner {
         self.claude.stop(&s.native, env)
     }
 
-    /// Stop what a session whose process is gone left running, noted on the session first: a clone being made for it ends
-    /// here too, and hasn't failed (githost#970).
+    /// Stop what a session whose process is gone left running, noted on the session first: on an agent's own machine a
+    /// clone being made for it ends here too, and hasn't failed (githost#970).
     fn sweep_left(&self, s: &Session) -> Vec<sweep::Swept> {
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.swept = true;
             }
         });
-        sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5))
+        let grace = Duration::from_secs(5);
+        if self.clones_in_parts() {
+            sweep::sweep(&s.nonce, &s.workdir, &[], grace)
+        } else {
+            sweep::sweep_but_clones(&s.nonce, &s.workdir, grace)
+        }
     }
 
     /// Stop a session's process, and see it gone: a conversation resumed while Claude Code still
@@ -8984,7 +8989,10 @@ impl Runner {
                     .sessions
                     .contains_key(session)
         };
-        let env = self.git_as(&s);
+        let mut env = self.git_as(&s);
+        if !self.clones_in_parts() {
+            env.push((sweep::BEHIND.0.into(), sweep::BEHIND.1.into()));
+        }
         std::thread::scope(|scope| {
             let (s, env) = (&s, &env);
             for c in &b.clones {
