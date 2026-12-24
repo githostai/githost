@@ -877,10 +877,10 @@ const leftBy = agentPerson ?? "The person it worked for";
 const halt = a?.halt ?? null;
 // Its codespace (program#394): a person who may steer it looks into its folder and opens a shell there,
 // while it has a session to open: running, or asleep (the codespace page wakes the machine, not the agent).
-// Not where its runner is a computer of someone's, which has no codespace; a runner the viewer can't list
+// Not where its runner is a computer of someone's, or it's in a Claude Code window somebody opened, open or closed: neither has a codespace; a runner the viewer can't list
 // keeps the way in, and the codespace page says which it is.
 // Where it runs on someone else's Claude login, auth refuses and the codespace page says why.
-const codespace = a !== null && canAct && !revoked && asPerson && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !closedThere(live);
+const codespace = a !== null && canAct && !revoked && asPerson && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !onMachine(live.runner);
 // At work in a codespace of the viewer's own: its place there, on its folder and its session, for as long as it's live.
 const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id === live.runner);
 const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login);

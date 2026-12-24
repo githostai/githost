@@ -9442,8 +9442,21 @@ describe("the wake check", () => {
         wrote: [{ by: ACCOUNTS.person, at, on: { repoId: 7, number } }],
       });
 
+    // What a turn's end is told of it: its home may not have heard of a comment by then (githost#1026).
+    const justAsked = async (): Promise<unknown> => {
+      const ended = await call(
+        AGENT,
+        await principalSeal("agent", "session"),
+        "POST",
+        "/goal/turn",
+        { nudged: null, live: null },
+      );
+      return field(ended.body, "asked");
+    };
+
     await turn("working", now - 100);
     await post("/goal/asked", { what: [on(12)], asks: true, at: now - 50 });
+    expect(await justAsked()).toEqual([{ ...on(12), at: now - 50 }]);
     expect(await told()).toMatchObject({
       asks: ACCOUNTS.person,
       asksAt: now - 50,
@@ -9460,6 +9473,8 @@ describe("the wake check", () => {
     await answer(12, now - 40);
     await answer(13, now - 10);
     expect(await told()).toMatchObject({ asks: null });
+    // Answered before its home heard it had asked: nothing is waiting.
+    expect(await justAsked()).toEqual([]);
     expect(await rest()).toMatchObject({
       as: "waiting",
       personOnly: true,
@@ -9493,6 +9508,11 @@ describe("the wake check", () => {
     expect(await told()).toMatchObject({ asksThing: "issue/13" });
     await post("/goal/asked", { what: [on(13)], asks: false, at: now + 50 });
     expect(await told()).toMatchObject({ asks: null });
+    // Its home has heard of one asked two minutes ago, or never will.
+    const before = now - 2 * 60_000;
+    await post("/goal/asked", { what: [on(11)], asks: true, at: before });
+    expect(await justAsked()).toEqual([]);
+    await post("/goal/asked", { what: [on(11)], asks: false, at: now + 60 });
     // Asked in messages, each is answered by itself (githost#955): the one written under, or those a page showed by then.
     const asked = async (id: string, at: number, asks = true) =>
       post("/goal/asked", {

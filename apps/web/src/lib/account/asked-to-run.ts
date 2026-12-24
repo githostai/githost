@@ -480,7 +480,17 @@ function readBefore(
       (last === null || heard.at > last.at)
     )
       last = { at: heard.at, text };
-  return last === null ? null : last.text;
+  return last === null ? null : ownWords(last.text);
+}
+
+/** Their own words in it: what an answer quotes above them (question-reply-ops.ts) is the agent's. All of it, where that's all there is. */
+function ownWords(text: string): string {
+  const own = text
+    .split("\n")
+    .filter((line) => !line.startsWith(">"))
+    .join("\n")
+    .trim();
+  return own === "" ? text : own;
 }
 
 export {
