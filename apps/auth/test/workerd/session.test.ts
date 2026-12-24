@@ -4240,9 +4240,10 @@ describe("an agent revoked or retired while its session runs", () => {
       await inAccount(AGENT, (c) =>
         SessionOps.tellRetire(c, { session: id, again: true }),
       );
-      const after = await jobs();
-      expect(after.length).toBeGreaterThanOrEqual(before);
-      expect(after.at(-1)).toEqual(retireJob(id, "mona"));
+      // By nobody: githost asks it by itself.
+      const asked = (await jobs()).slice(before);
+      expect(asked).toMatchObject([{ spec: { kind: "retire", session: id } }]);
+      expect(asked[0]).not.toHaveProperty("spec.by");
     });
 
     it("says nothing where nothing ever ran in it", async () => {
