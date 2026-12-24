@@ -38,7 +38,7 @@ export function restartFailedOf(d: Session.Detail): RestartFailed | null {
     d.unheardAt === null ||
     ended.at < d.unheardAt
     ? null
-    : { at: ended.at, why: ended.why, place: d.place };
+    : { at: ended.at, why: ended.why, place: d.place, runner: d.runner };
 }
 
 /** Its current session as a list says it: its state, since when, and which. */

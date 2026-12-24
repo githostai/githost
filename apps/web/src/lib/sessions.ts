@@ -77,6 +77,8 @@ export interface RestartFailed {
   /** Its runner's own words, or githost's. */
   readonly why: string;
   readonly place: Ending.Place | null;
+  /** The runner it was to start on, by id: its name is told only to whoever may see that computer. */
+  readonly runner: string;
 }
 
 export interface AgentSession {

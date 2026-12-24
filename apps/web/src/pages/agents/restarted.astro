@@ -18,11 +18,11 @@ const { services, me } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: `${Astro.url.pathname}${Astro.url.search}` })}`, 303);
 const logins = Astro.url.searchParams.getAll("agent").filter((x) => /^[^/\s]+\/[^/\s]+$/.test(x));
 if (logins.length === 0) return Astro.redirect("/agents", 303);
-const { agents: found, unread, links } = await agentsRestarted(services, logins, me.name);
+const { agents: found, unread, links, ownerIds } = await agentsRestarted(services, logins, me.name);
 const pressed = pressedAt(Astro.url);
 const justPressed = pressed !== undefined;
 const agents = notBackFirst(found.map((f) => ({ ...f, since: sinceOf(f, unread.includes(f.owner), pressed) })));
-const failed = await restartsFailed(services, agents.flatMap((f) => f.since === "not" && f.agent.trouble?.kind === "unheard" ? [f.agent] : []));
+const failed = await restartsFailed(services, agents.flatMap((f) => f.since === "not" && f.agent.trouble?.kind === "unheard" ? [f.agent] : []), ownerIds);
 const self = me.name.toLowerCase();
 const words = sinceWords(agents.map((f) => ({ name: f.agent.login.slice(f.agent.login.indexOf("/") + 1), since: f.since })), !justPressed);
 // One that runs again and still gets nothing is known about a minute after, so for a while an answer isn't the last.

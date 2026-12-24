@@ -36,7 +36,7 @@ export default async function walk(w: Walk): Promise<void> {
   const REFUSED = [
     `session ${its} of ${LOGIN} is still running: claude stop exited 1`,
     // Claude Code's background service hung (githost#1014).
-    "Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again. (Claude Code said: Couldn't reach the background service (background service exited before it became reachable (exit code 1, nothing on stderr) and no other background service answered within 45s) — run 'claude daemon status')",
+    "Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again. (Claude Code said: Couldn't reach the background service (background service exited before it became reachable (exit code 1, nothing on stderr) and no other background service answered within 45s) — run 'claude daemon status')",
   ].map((error) => ({ ok: false, error, cause: "start-failed" }));
   const says = (): Promise<string> =>
     page.evaluate<string>(
@@ -60,7 +60,9 @@ export default async function walk(w: Walk): Promise<void> {
     return first;
   };
 
-  const restart = page.getByRole("button", { name: "Restart", exact: true });
+  const restart = page.getByRole("button", {
+    name: /^Restart( routes-tests)?$/,
+  });
   const over = new AbortController();
   const jobs: string[] = [];
   let refused = 0;
@@ -113,7 +115,7 @@ export default async function walk(w: Walk): Promise<void> {
     check(
       "the restart page says why, and what to do",
       after.includes("couldn't stop its current session") &&
-        after.includes("restart that computer first"),
+        after.includes("restart studio first"),
       after,
     );
     const own = await four("page", `/agents/${LOGIN}`);
@@ -144,7 +146,8 @@ export default async function walk(w: Walk): Promise<void> {
       const said = await four(name, at);
       check(
         `${name} says the computer's words, and not Claude Code's own`,
-        said.includes("Restart the computer, then start the agent again.") &&
+        said.includes("Restart that computer, then start the agent again.") &&
+          said.includes("The restart on studio failed") &&
           !said.includes("background service"),
         said,
       );

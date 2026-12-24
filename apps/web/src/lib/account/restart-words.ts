@@ -7,10 +7,15 @@ import { saidThere } from "./agent-state.ts";
 import { isHeldStart, isQuestion, type Spoke } from "./spoke-words.ts";
 
 /**
- * What a page says of a restart that failed: why, after "The restart failed <when>: ", and what to do where the next one
- * would find the same, or null where the reason says that itself.
+ * What a page says of a restart that failed: why, after "The restart on studio failed <when>: ", and what to do where the
+ * next one would find the same, or null where the reason says that itself. `on`: the computer's name, where the reader
+ * may see it, so somebody away from it knows which to go to.
  */
-export function failedWords(f: RestartFailed): {
+export function failedWords(
+  f: Pick<RestartFailed, "why" | "place">,
+  on: string | null,
+): {
+  readonly lead: string;
   readonly why: string;
   readonly next: string | null;
 } {
@@ -18,19 +23,28 @@ export function failedWords(f: RestartFailed): {
   const place =
     f.place === "computer" || f.place === "codespace" ? f.place : "machine";
   const next =
-    f.place !== "computer" || /restart the computer/i.test(text)
+    f.place !== "computer" || /restart (?:the|that) computer/i.test(text)
       ? null
-      : "If the next one fails too, restart that computer first.";
+      : `If the next one fails too, restart ${on ?? "that computer"} first.`;
+  const lead = `The restart${on === null ? "" : ` on ${on}`} failed`;
   // Its runner names the session by its id, and the command it tried: the session's page has them.
   if (/^session \S+ .*is still running\b/s.test(text))
-    return { why: `its ${place} couldn't stop its current session`, next };
+    return {
+      lead,
+      why: `its ${place} couldn't stop its current session`,
+      next,
+    };
   // What Claude Code said is for whoever looks into it, on the session's page.
   const said = saidThere(
     text
       .replace(/\s*\(Claude Code said: .*$/s, "")
       .replace(/^its runner\b/, `its ${place}`),
   );
-  return { why: said === "" ? `its ${place} didn't say why` : said, next };
+  return {
+    lead,
+    why: said === "" ? `its ${place} didn't say why` : said,
+    next,
+  };
 }
 
 /** What a press for several came to, by the names people read. */

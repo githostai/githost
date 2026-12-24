@@ -73,7 +73,7 @@ interface Props {
    */
   restarted?: ReturnType<typeof rowSays>;
   /** With `restarted`: that restart failed, and why. */
-  restartFailed?: RestartFailed | undefined;
+  restartFailed?: (RestartFailed & { readonly on: string | null }) | undefined;
   /** Its goal's line under the words, where the list shows goals: the viewer, lowercase, where its answers post, and what came of one just given. */
   goals?: { readonly viewer: string; readonly action: string; readonly acted: GoalActed | null } | undefined;
   /**
@@ -140,7 +140,7 @@ const heldOther = held !== null && !asksMe;
 // It asked and works on: "working" says so, with its question beneath, and nothing has stopped for the answer (githost#157).
 const goesOn = a.working && !question && held === null;
 const by = trouble?.kind === "chosen" ? trouble : null;
-const failed = restartFailed === undefined ? null : { at: restartFailed.at, ...failedWords(restartFailed) };
+const failed = restartFailed === undefined ? null : { at: restartFailed.at, ...failedWords(restartFailed, restartFailed.on) };
 // Its turn ended with its goal not done and nothing in its way (githost#834): a word brings it back, the reader's first where they
 // set the goal. They've just written to it: that's the word.
 const idle = sent !== null ? null : idleSince(a);
@@ -210,7 +210,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
               ? <><strong>Waiting: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</>
               : <><strong>{trouble.cause === "budget" ? "Out of budget" : `Can't go on: ${fault?.why ?? ""}`}{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</strong>{fault !== null && fault.remedy !== null && <> {fault.remedy}.</>}</>}{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
-          {failed !== null && <p>The restart failed <Time at={failed.at} format="words" />: {failed.why}.{failed.next !== null && ` ${failed.next}`}</p>}
+          {failed !== null && <p>{failed.lead} <Time at={failed.at} format="words" />: {failed.why}.{failed.next !== null && ` ${failed.next}`}</p>}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}
         </div>
@@ -227,7 +227,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           : act === "start-fresh"
           ? <a class="sr-act" href={`${sessionsPath(a.login, { confirm: "renew" })}#renew`}>Renew…<span class="sr-only"> {shown}</span></a>
           : act === "renew"
-          ? <a class="sr-act" href={agentPath(a.login)}>Restart…<span class="sr-only"> {shown}</span></a>
+          ? <a class="sr-act" href={agentPath(a.login)}>{failed === null ? <>Restart…<span class="sr-only"> {shown}</span></> : `Restart ${shown}…`}</a>
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}

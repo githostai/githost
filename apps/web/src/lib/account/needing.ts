@@ -30,6 +30,7 @@ import {
 } from "./find-agents";
 import { isCurrent, restartFailedOf } from "./page-parts";
 import { onAccount } from "./profile";
+import { listRunners } from "./runners";
 import type { Restarted } from "./restart-words.ts";
 
 export interface AgentsNeeding extends Pick<
@@ -103,7 +104,12 @@ export async function agentsRestarted(
   s: Services,
   logins: readonly string[],
   me: string,
-): Promise<Pick<FoundAgents, "agents" | "unread" | "links">> {
+): Promise<
+  Pick<FoundAgents, "agents" | "unread" | "links"> & {
+    /** Whose they are, by login in lower case. */
+    readonly ownerIds: ReadonlyMap<string, number>;
+  }
+> {
   const asked = [...new Set(logins.map((l) => l.toLowerCase()))].slice(
     0,
     RESTART_MOST,
@@ -121,17 +127,24 @@ export async function agentsRestarted(
   });
   const owners = [...Map.groupBy(listed, (a) => a.ownerId).values()];
   const answer = await askOwners(s, "", owners.slice(0, MAX_OWNERS));
-  return agentsShown(s, listed, answer, mine);
+  return {
+    ...(await agentsShown(s, listed, answer, mine)),
+    ownerIds: new Map(listed.map((a) => [a.owner.toLowerCase(), a.ownerId])),
+  };
 }
 
 /**
  * Why those that aren't back aren't, where the restart itself failed: by login, in lower case. One whose sessions the
- * reader may not see is left out. Bounds, in subrequests: 1 for each, at most RESTART_MOST.
+ * reader may not see is left out. `on`: the computer's name, where they may see its owner's computers. Bounds, in
+ * subrequests: 1 for each, at most RESTART_MOST, then their owners' computers (≤ MAX_OWNERS, 4).
  */
 export async function restartsFailed(
   s: Services,
   notBack: readonly { readonly id: number; readonly login: string }[],
-): Promise<ReadonlyMap<string, RestartFailed>> {
+  ownerIds: ReadonlyMap<string, number>,
+): Promise<
+  ReadonlyMap<string, RestartFailed & { readonly on: string | null }>
+> {
   const found = await Promise.all(
     notBack.slice(0, RESTART_MOST).map(async ({ id, login }) => {
       const page = await onAccount(s, "auth session list", (a) =>
@@ -151,7 +164,32 @@ export async function restartsFailed(
       return failed === null ? [] : [[login.toLowerCase(), failed] as const];
     }),
   );
-  return new Map(found.flat());
+  const failed = found.flat();
+  const ownerOf = (login: string): string => login.slice(0, login.indexOf("/"));
+  const owners = [...new Set(failed.map(([login]) => ownerOf(login)))];
+  const runners = await Promise.all(
+    owners.slice(0, MAX_OWNERS).map(async (login) => {
+      const id = ownerIds.get(login);
+      if (id === undefined) return [];
+      return listRunners(s, { id, login }).catch((e: unknown) => {
+        // Not theirs to see: its row says "that computer".
+        if (e instanceof HttpError) return [];
+        throw e;
+      });
+    }),
+  );
+  const names = new Map(
+    runners
+      .flat()
+      .filter((r) => r.kind === "local")
+      .map((r) => [r.id, r.name]),
+  );
+  return new Map(
+    failed.map(([login, f]) => [
+      login,
+      { ...f, on: names.get(f.runner) ?? null },
+    ]),
+  );
 }
 
 /** How many one press restarts: each is a call of its own to that agent's object, so the number is fixed. */
