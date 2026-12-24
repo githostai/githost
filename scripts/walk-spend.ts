@@ -161,6 +161,24 @@ export default async function walk({ page, base, shot, check }: Walk) {
         Number(/^(\d+) agents? (?:is|are) spending now/.exec(line)?.[1]) >= now,
         line,
       );
+      // Everybody it counts is named, by a press where they're many, on a phone and wide.
+      const folded = page.locator(".sp-now details");
+      if ((await folded.count()) > 0) {
+        await folded.locator("summary").click();
+        await shot("spend-now-open", true);
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await shot("spend-now-open-phone-dark", true);
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      check(
+        "today: everybody spending now is named",
+        (await page.locator(".sp-now a:visible").count()) ===
+          Number(/^\d+/.exec(line)?.[0]),
+        await page.locator(".sp-now").innerText(),
+      );
+      if ((await folded.count()) > 0) await folded.locator("summary").click();
       check(
         "today: a usual day costs what Home says it does",
         onHome !== undefined &&

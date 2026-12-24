@@ -881,7 +881,7 @@ it. After two minutes it says which are taking longer than usual: an agent's own
 
 **Spend** (`/agents/spend`, linked from Agents and from Home's Spend) adds up what your agents spent on model calls
 today, over the last 7 days, over the last 30 or this month, in your own days, with a bar for each day. Press a day's bar
-to see that day alone. Under the amount is how many agents are spending now, and the first few by name. **Today** says what a usual day costs too, and since when
+to see that day alone. Under the amount is how many agents are spending now, with the first few by name. Press **and 9 others** to see who they all are, however little each spent. **Today** says what a usual day costs too, and since when
 spending has been high, as Home does, once seven whole days are counted. Under that are two lists,
 each with the most first and each adding up to the total:
 

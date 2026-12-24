@@ -588,6 +588,46 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "stopped: its model wasn't found. Start it again on another",
     );
   });
+  void it("has a session its computer won't wake for want of githost's plugin renewed, and a computer without one put right (githost#468)", () => {
+    const why =
+      "its session came up without githost's plugin, which keeps it to its budget";
+    for (const [said, cause] of [
+      [
+        "mona/scout has a budget, and its session came up twice without githost's plugin, so nothing would count what it spends or stop it. Renew it: a new session starts with the plugin",
+        null,
+      ],
+      [
+        "mona/scout has a budget, and its session wasn't started with githost's plugin, so nothing would count what it spends or stop it. Renew it: a new session starts with the plugin",
+        "wake-refused",
+      ],
+      ["whatever it says", "no-plugin"],
+    ] as const) {
+      const e = endingOf(asleep({ wakeRefused: "failed: " + said, cause }));
+      assert.equal(e?.cause, "no-plugin", said);
+      assert.equal(e.why, why);
+      assert.equal(e.next, "renew");
+      assert.equal(e.detail, said);
+    }
+    assert.deepEqual(toldOf({ cause: "no-plugin", detail: null }, true), {
+      words:
+        "didn't wake: its session came up without githost's plugin, which keeps it to its budget. Renew it for a fresh session",
+      act: "renew",
+    });
+    // Ended, there's no session to renew.
+    const over = endingOf({ ...ended("failed: x"), cause: "no-plugin" });
+    assert.equal(over?.next, "restart");
+    assert.equal(toldOf({ cause: "no-plugin", detail: null }).act, "start");
+    // The computer has no plugin: githost would refuse a fresh session there too.
+    const none = endingOf(
+      asleep({
+        wakeRefused:
+          "failed: mona/scout has a budget, and nothing here would count what it spends or stop it: /srv/harbor/plugin has no plugin in it. Take `plugin_dir` out of config.json, so githost-runner uses the one it carries, and restart githost-runner",
+        cause: "wake-refused",
+      }),
+    );
+    assert.equal(none?.cause, "wake-refused");
+    assert.equal(none.next, "restart");
+  });
   void it("says there's no Claude secret it can use, after a turn, a wake or a start was refused for it", () => {
     for (const why of [
       "its last turn failed: There's no secret for its model that it can use.",

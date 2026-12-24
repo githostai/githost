@@ -50,8 +50,12 @@ interface LfsMissing {
 type LfsAnswer = LfsAsked &
   (
     | { readonly is: "here"; readonly key: string }
-    /** To be sent to `key`. */
-    | { readonly is: "wanted"; readonly key: string }
+    /** To be sent to `key`. `removed`: when an administrator removed it, if one did. */
+    | {
+        readonly is: "wanted";
+        readonly key: string;
+        readonly removed?: number | undefined;
+      }
     /** `removed`: when an administrator removed it, if one did. */
     | { readonly is: "missing"; readonly removed?: number | undefined }
     /** Over the most one file may be here (LfsBatched.most). */
@@ -142,7 +146,11 @@ type LfsAddress =
 type LfsTold = LfsAsked &
   (
     | { readonly is: "here"; readonly from: LfsAddress }
-    | { readonly is: "wanted"; readonly to: LfsAddress }
+    | {
+        readonly is: "wanted";
+        readonly to: LfsAddress;
+        readonly removed?: number | undefined;
+      }
     | { readonly is: "missing"; readonly removed?: number | undefined }
     | { readonly is: "too-large" }
     | { readonly is: "other-size"; readonly held: number }

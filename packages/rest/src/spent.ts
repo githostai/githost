@@ -29,6 +29,8 @@ const MAX_DAYS = 31;
 const DAYS = 7;
 /** Agents, and things most was spent on, over every owner. */
 const SHOWN = 25;
+/** Of those spending now, over every owner. */
+const NAMED = 50;
 
 /** What was spent on, as the answer says it. */
 export type SpentOn =
@@ -152,11 +154,31 @@ export async function spent(
         : Math.max(latest, a.since),
     null,
   );
+  /** Who it is, as each list names it: null once it's deleted. */
+  const agentShape = (
+    owner: number,
+    agent: { readonly accountId: number; readonly login: string | null },
+  ) => {
+    const name = agent.login === null ? null : login(owner) + "/" + agent.login;
+    return {
+      login: name,
+      id: agent.accountId,
+      type: "Bot" as const,
+      html_url: name === null ? null : deps.origin + "/" + name,
+    };
+  };
   const goalShape = (g: Tenant.Spent.Goal) => ({
     on: spentOnOf(g.goal),
     usd: usd(g.microUsd),
     days: g.days.map(usd),
   });
+  const told = r.read.flatMap(({ owner, a }) =>
+    a.spendingNow === null ? [] : [{ owner, now: a.spendingNow }],
+  );
+  const spendingNow = told.length < r.read.length ? null : told;
+  const placed = new Map(agents.map((x, i) => [x.agent.accountId, i]));
+  /** Where it is in `agents`; after them all where it isn't. */
+  const place = (id: number) => placed.get(id) ?? SHOWN;
   const rest = (named: readonly { readonly microUsd: number }[]) =>
     usd(Math.max(0, total - named.reduce((n, x) => n + x.microUsd, 0)));
   return {
@@ -172,42 +194,36 @@ export async function spent(
       date,
       usd: usd(r.read.reduce((n, { a }) => n + (a.team.days[i] ?? 0), 0)),
     })),
-    agents: agents.map(({ owner, agent }) => {
-      const name =
-        agent.login === null ? null : login(owner) + "/" + agent.login;
-      return {
-        // Null once it's deleted.
-        agent: {
-          login: name,
-          id: agent.accountId,
-          type: "Bot" as const,
-          html_url: name === null ? null : deps.origin + "/" + name,
-        },
-        retired: agent.retired,
-        usd: usd(agent.microUsd),
-        // What the agents it started spent in the same days, all the way down: not in its own `usd`.
-        below_usd: usd(agent.below),
-        days: agent.days.map(usd),
-        // When it was last heard to have spent anything itself, whichever days these are.
-        last_spent_at: iso(agent.lastAt),
-        spending_now: agent.now,
-        goals: agent.on.map(goalShape),
-      };
-    }),
-    // How many agents are spending now, those not named included, and whether there may be more; null where nobody said.
-    spending_now: r.read.reduce<{
-      readonly agents_count: number;
-      readonly more: boolean;
-    } | null>(
-      (n, { a }) =>
-        n === null || a.spendingNow === null
-          ? null
-          : {
-              agents_count: n.agents_count + a.spendingNow.agents,
-              more: n.more || a.spendingNow.more,
-            },
-      { agents_count: 0, more: false },
-    ),
+    agents: agents.map(({ owner, agent }) => ({
+      agent: agentShape(owner, agent),
+      retired: agent.retired,
+      usd: usd(agent.microUsd),
+      // What the agents it started spent in the same days, all the way down: not in its own `usd`.
+      below_usd: usd(agent.below),
+      days: agent.days.map(usd),
+      // When it was last heard to have spent anything itself, whichever days these are.
+      last_spent_at: iso(agent.lastAt),
+      spending_now: agent.now,
+      goals: agent.on.map(goalShape),
+    })),
+    // How many agents are spending now, those not in `agents` included, whether there may be more, and who (≤ NAMED);
+    // null where nobody said.
+    spending_now:
+      spendingNow === null
+        ? null
+        : {
+            agents_count: spendingNow.reduce(
+              (n, { now: o }) => n + o.agents,
+              0,
+            ),
+            more: spendingNow.some(({ now: o }) => o.more),
+            agents: spendingNow
+              .flatMap(({ owner, now: o }) =>
+                o.who.map((w) => agentShape(owner, w)),
+              )
+              .toSorted((x, y) => place(x.id) - place(y.id))
+              .slice(0, NAMED),
+          },
     // How many agents spent something, those not named included; null where that isn't counted.
     agents_count: r.read.reduce<number | null>(
       (n, { a }) =>

@@ -3298,6 +3298,8 @@ fn a_session_without_a_sign_of_its_plugin_is_stopped_and_refused_only_after_the_
         said.contains("came up twice without githost's plugin"),
         "{a}"
     );
+    // So githost offers a fresh session (githost#468).
+    assert_eq!(a["cause"], "no-plugin", "{a}");
 }
 
 /// Woken with nothing to be told, as for a message its plugin fetches, on a machine where its process takes

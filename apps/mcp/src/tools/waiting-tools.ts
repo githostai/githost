@@ -132,7 +132,9 @@ function stuckOf(ctx: ToolContext, owner: string, page: Listing.Page): Stuck[] {
         why: cause,
         needs:
           until === null
-            ? "Once that's put right, start it again."
+            ? cause === "no-plugin"
+              ? "A message can't wake it. Renew it, and it goes on in a fresh session."
+              : "Once that's put right, start it again."
             : "It goes on by itself after " + (iso(until) ?? "") + ".",
       });
     } else if (a.run.state === "unheard" && mine)
