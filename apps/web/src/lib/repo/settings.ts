@@ -333,8 +333,8 @@ export interface ReachedAt {
   readonly org: boolean;
   /** What every member of an organization may do in each of its repositories; null for nothing. */
   readonly base: Tenant.Reach.Role | null;
-  /** Its agents with a role on every repository; undefined where the owner's object doesn't say. */
-  readonly agents: number | undefined;
+  /** Its agents with a role on every repository. */
+  readonly agents: number;
 }
 
 /** Who would reach a repository once it's `login`'s, for a move's confirmation: three calls. */
@@ -353,18 +353,12 @@ export async function reachedAt(
     const ref: Tenant.Ref = { tenantId: to.id };
     const [tenant, everywhere] = await Promise.all([
       Tenant.get(t, ref),
-      // An object of the release before 60 has no such list.
-      Tenant.getEverywhere(t, ref, { after: null, limit: 1 }).catch(
-        (x: unknown) => {
-          if (x instanceof HttpError && x.status === 404) return undefined;
-          throw x;
-        },
-      ),
+      Tenant.getEverywhere(t, ref, { after: null, limit: 1 }),
     ]);
     return {
       org: to.type === "Organization",
       base: tenant.base,
-      agents: everywhere?.total,
+      agents: everywhere.total,
     };
   });
 }

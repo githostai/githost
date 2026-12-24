@@ -8876,6 +8876,14 @@ void describe("server rendering", () => {
       /Renewed from<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1\/sessions\/s1"/,
     );
     assert.match(live, /Reported use/);
+    // The pull request it opened is at the top, in the part an open page writes again, and said once there.
+    const pulls = /data-live-part="session-pulls"[\s\S]*?<details/.exec(
+      live,
+    )?.[0];
+    assert.match(pulls ?? "", />Its pull request<\/h2>/);
+    assert.match(pulls ?? "", /href="\/acceptance\/atlas\/pull\/4"/);
+    assert.doesNotMatch(live, /Latest, it opened/);
+    assert.match(live, /data-keeps-up="ada\/builder-1"/);
     assert.match(
       live,
       /\/-\/read\/transcript\?agent=ada%2Fbuilder-1&amp;session=s2/,
@@ -8931,6 +8939,9 @@ void describe("server rendering", () => {
     );
     const ended = await (await get("/agents/ada/builder-1/sessions/s1")).text();
     assert.doesNotMatch(ended, /id="write-h"/);
+    // One that's over neither asks for itself nor lists what another session opened.
+    assert.doesNotMatch(ended, /data-keeps-up=/);
+    assert.doesNotMatch(ended, />Its pull request/);
     assert.match(
       ended,
       /Renewed as<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1\/sessions\/s2"/,

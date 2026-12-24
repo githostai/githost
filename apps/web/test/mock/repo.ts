@@ -1026,7 +1026,9 @@ const reviewEntries = [
     involved: [101],
     // builder-1 asks ada a question in it: Home's Ready for you lists it as mentioning her.
     mentions: [101],
-    updatedAt: now - 4 * H,
+    // Opened in its session s2.
+    createdAt: now - 2.5 * H,
+    updatedAt: now - 2 * H,
     comments: 0,
     role: "admin",
     pull: {

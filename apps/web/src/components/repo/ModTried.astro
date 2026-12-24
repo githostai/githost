@@ -35,7 +35,7 @@ const shown: { title: string | null; items: readonly Would[] } | null =
       <details><summary>What went wrong</summary><p class="trial-text">{failed}</p></details>
     </div>
   ) : past !== null ? (
-    <p>{refuses ? refusedOf(past) : <>It would have done {past.times === 0 ? "nothing" : `this about ${past.times === 1 ? "once" : `${past.times} times`}`}</>} {past.since === null ? `in the past ${PAST_DAYS} days` : <>since <Time at={past.since} format="date" /></>}.</p>
+    <p>{refuses ? refusedOf(past) : <>It would have done {past.times === 0 ? "nothing" : `this about ${past.times === 1 ? "once" : `${past.times} times`}`}</>} {past.since === null ? `in the past ${PAST_DAYS} days` : <>since <Time at={past.since} format="date" /></>}.{refuses && past.of > 0 && " Each commit made on the website counts as a push."}</p>
   ) : did.length === 0 && <p>Nothing today: there's nothing here for it to act on, so it would write nothing.</p>}
   {shown !== null && (
     <div class="trial-items">

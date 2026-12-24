@@ -430,7 +430,7 @@ async function* follow(
     if (events === "cut") {
       if (reopens >= FOLLOW_REOPENS)
         throw new FollowError(
-          `lost the engine's word on this pack ${String(reopens + 1)} times`,
+          `githost's engine stopped answering ${String(reopens + 1)} times while it built the pack`,
         );
       reopens++;
       events = await opened(f, stored + 1);
@@ -438,7 +438,10 @@ async function* follow(
     }
     if (events === "unknown") return await fromR2();
     const read = await within(events.next(), FOLLOW_SILENCE_MS, sleep);
-    if (read === "cut" || read.value === null) {
+    if ("cut" in read || read.value === null) {
+      console.log(
+        `follow ${f.prefix}: its events were cut: ${"cut" in read ? read.cut : "they ended before the pack did"}`,
+      );
       await events.cancel("cut").catch(() => undefined);
       events = "cut";
       return { kind: "quiet" };
@@ -665,21 +668,23 @@ async function opened(
   }
 }
 
-/** `p`'s value, or "cut" when it fails or `ms` passes first. */
+/** `p`'s value, or why it was cut: it failed, or `ms` passed first. */
 async function within<T>(
   p: Promise<T>,
   ms: number,
   sleep: Sleep,
-): Promise<{ value: T } | "cut"> {
+): Promise<{ value: T } | { cut: string }> {
   const value = p.then(
     (v) => ({ value: v }),
-    () => "cut" as const,
+    (e: unknown) => ({ cut: e instanceof Error ? e.message : String(e) }),
   );
   const answered = new AbortController();
   try {
     return await Promise.race([
       value,
-      sleep(ms, answered.signal).then(() => "cut" as const),
+      sleep(ms, answered.signal).then(() => ({
+        cut: `nothing for ${String(ms / 1000)} s`,
+      })),
     ]);
   } finally {
     answered.abort();
