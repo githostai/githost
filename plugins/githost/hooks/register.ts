@@ -1767,6 +1767,10 @@ export class Purse {
  * for time alone, at most once an hour (counted from the status, or from the last question about it),
  * and once when its goal changes, unless it has already said
  * something since. Keeping the status as it is counts as an answer.
+ *
+ * A small job is over before that hour, and may leave nothing on githost (githost#1032). So an agent that never said a
+ * status is asked once it has changed files where it runs. Only in a session githost started whose conversation goes to
+ * githost: anybody may read a status, and it may not say there what was only ever on somebody's own computer.
  */
 
 /** At most one question an hour. */
@@ -1818,8 +1822,8 @@ export function parseSince(x: unknown): Since | undefined {
   return { status, worked };
 }
 
-/** Why it's asked: a new goal, or work done since the status. */
-export type AskWhy = "goal" | "work";
+/** Why it's asked: a new goal, work done since the status, or, with no status, files changed where it runs. */
+export type AskWhy = "goal" | "work" | "files";
 
 const ENDED =
   "If you've finished or stopped, say how it ended, why if it isn't done, and what's left for somebody to do or know.";
@@ -1840,11 +1844,23 @@ export function renderAsk(s: Since, why: AskWhy = "work"): string {
   if (s.status === null)
     return why === "goal"
       ? `githost: your goal changed, and you haven't said what you're on. ${say}`
-      : `githost: there's work under your name on githost, and no status says what you're on. ${say} ${ENDED} ${QUIETLY}`;
+      : `githost: ${why === "files" ? "you've changed files here" : "there's work under your name on githost"}, and no status says what you're on. ${say} ${ENDED} ${QUIETLY}`;
   const quoted = `"${unbroken(s.status.text)}"`;
   return why === "goal"
     ? `githost: your goal changed. Still on this? ${quoted} If not, ${say.charAt(0).toLowerCase()}${say.slice(1)}`
     : `githost: Still on this? ${quoted} If it rests on something you haven't checked, say so in it. ${ENDED} ${QUIETLY}`;
+}
+
+/** Whether a tool that has run left something of the agent's own where it runs: an edit, or a commit. */
+export function changesFiles(ran: unknown): boolean {
+  if (!isObj(ran)) return false;
+  const tool = str(ran, "tool_name");
+  if (tool !== "Bash")
+    return tool === "Edit" || tool === "Write" || tool === "NotebookEdit";
+  const command = isObj(ran.tool_input)
+    ? str(ran.tool_input, "command")
+    : undefined;
+  return command !== undefined && /\bgit\b[^\n;|&]*\scommit\b/.test(command);
 }
 
 /** Which sessions are asked: GITHOST_STATUS_REMINDER is on (the default), off, or half. */
@@ -1862,25 +1878,36 @@ export class Nudge {
   private last: { status: number | null; at: number } | undefined;
   /** When a new goal came, until it's asked about once. */
   private goalAt: number | undefined;
+  /** When it last changed a file where it runs. */
+  private changedAt = -Infinity;
   private busy = false;
 
   private readonly read: () => Promise<unknown>;
   private readonly say: (text: string) => Promise<unknown>;
   private readonly now: () => number;
+  /** Whether what's said here goes to githost, so that work only it has seen may be asked about. */
+  private readonly open: () => Promise<boolean>;
 
   constructor(
     read: () => Promise<unknown>,
     say: (text: string) => Promise<unknown>,
     now: () => number = () => Date.now(),
+    open: () => Promise<boolean> = () => Promise.resolve(true),
   ) {
     this.read = read;
     this.say = say;
     this.now = now;
+    this.open = open;
   }
 
   /** A new goal was said in the session: ask once whether the status still holds. */
   goalSet(): void {
     this.goalAt = this.now();
+  }
+
+  /** It changed a file, or committed, where it runs. */
+  changed(): void {
+    this.changedAt = this.now();
   }
 
   /** At a turn's end: ask githost, at most every ASK_EVERY_MS, and say it when it's due. */
@@ -1891,7 +1918,11 @@ export class Nudge {
     try {
       const s = parseSince(await this.read());
       if (s === undefined) return false;
-      const why = this.due(s);
+      const files =
+        s.status === null &&
+        Number.isFinite(this.changedAt) &&
+        (await this.open());
+      const why = this.due(s, files);
       if (why === undefined) return false;
       await this.say(renderAsk(s, why));
       return true;
@@ -1903,8 +1934,8 @@ export class Nudge {
     }
   }
 
-  /** Why it's due now, or undefined while it isn't. */
-  private due(s: Since): AskWhy | undefined {
+  /** Why it's due now, or undefined while it isn't. `files`: those it changed here count, as it has no status. */
+  private due(s: Since, files: boolean): AskWhy | undefined {
     const now = this.now();
     const id = s.status?.id ?? null;
     const goalAt = this.goalAt;
@@ -1924,9 +1955,13 @@ export class Nudge {
     );
     if (now - from < ASK_HOURLY_MS) return undefined;
     // Real work in that time: never time alone.
-    if (!s.worked.some((at) => Date.parse(at) > from)) return undefined;
-    this.last = { status: id, at: now };
-    return "work";
+    const why = s.worked.some((at) => Date.parse(at) > from)
+      ? "work"
+      : files && this.changedAt > from
+        ? "files"
+        : undefined;
+    if (why !== undefined) this.last = { status: id, at: now };
+    return why;
   }
 }
 
@@ -2129,6 +2164,13 @@ export interface Goes {
   readonly rule: Rules | "unasked";
   /** Its person's yes to sharing it, in a window they opened; undefined until githost has said. */
   readonly shared: boolean | undefined;
+}
+
+/** Whether githost started this session, and nothing keeps what's said in it on the computer. */
+async function saidOnGithost($: Host, kept: KeptHere): Promise<boolean> {
+  if (((await $.env.get("GITHOST_SESSION")) ?? "") === "") return false;
+  const { rule } = await goesOut($, kept);
+  return rule === "clear" || rule === "unasked";
 }
 
 /** What this session has heard of data rules and its person's yes. */
@@ -10687,6 +10729,8 @@ export function register(on: On): void {
         const n = new Nudge(
           () => callWithin($, ANSWER_MS, SINCE, {}),
           (text) => submitOwn($, text),
+          undefined,
+          () => saidOnGithost($, kept),
         );
         nudge = n;
         c.goalSaid = () => n.goalSet();
@@ -11183,6 +11227,7 @@ export function register(on: On): void {
       unsettled.delete(id);
       questions?.finished(id, "finished");
     }
+    if (changesFiles(e)) nudge?.changed();
     return await next(e);
   });
   on("classic.PostToolUseFailure", async (_$, e, next) => {

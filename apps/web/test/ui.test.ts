@@ -1819,6 +1819,11 @@ void describe("server rendering", () => {
       repos,
       /href="\/acceptance\/atlas"[\s\S]*?Reads · <a href="\/acceptance\/atlas\/people"[^>]*>granted/,
     );
+    // Where each is changed, as under "What it may do" (githost#902).
+    assert.match(
+      repos,
+      /href="\/agents\/ada\/builder-1\?confirm=take-away&(?:amp;|#38;)repo=ada%2Fnotes#take-away"[^>]*aria-label="Take away… ada\/notes from builder-1"/,
+    );
     // Its sessions, and its budget's ledger.
     const sessions = await (
       await get("/agents/ada/builder-1?tab=sessions")
@@ -11535,13 +11540,15 @@ void describe("server rendering", () => {
         headers: { cookie },
       })
     ).text();
-    assert.match(stopped, /What your lead said last, <time/);
+    assert.match(stopped, /What your lead said, <time/);
     assert.match(stopped, /the March file has two totals/);
     assert.match(stopped, />See it in its session</);
     assert.match(stopped, /Your lead has stopped\./);
+    // What it then said to githost isn't for its person (githost#1032).
+    assert.doesNotMatch(stopped, /I need to know which March total/);
     assert.match(stopped, />What should your lead do next\?</);
     assert.doesNotMatch(stopped, /hasn't started on what you asked/);
-    assert.doesNotMatch(going, /What your lead said last/);
+    assert.doesNotMatch(going, /What your lead said,/);
     // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
     const tell = (body: string, id: string) =>
       fetch(base + at(9), {
