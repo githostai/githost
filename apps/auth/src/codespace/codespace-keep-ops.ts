@@ -22,7 +22,7 @@ import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as Codespace from "./codespace.ts";
 
-/** A keep's ref's time, as an ended agent's is: `yyyymmddThhmmssZ` (repo's can.ts ENDED_TIME). */
+/** A keep's ref's time, as an ended agent's is: `yyyymmddThhmmssZ` (repo's can.ts ENDED_NAME). */
 function endedTime(now: number): string {
   return new Date(now).toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
 }

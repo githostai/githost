@@ -335,3 +335,13 @@ void test("deleting a conversation says which of its questions and yeses go with
     null,
   );
 });
+
+void test("asked again after its computer slept, it says when it was first asked (githost#936)", () => {
+  const first = NOW - 3_600_000;
+  const of = (firstAskedAt: number | null) =>
+    shownOf(list([open("a", { firstAskedAt })]), null, me, false, NOW)?.ask;
+  assert.equal(of(first)?.firstAsked, first);
+  // Which messages it had read still goes by the last asking.
+  assert.equal(of(first)?.since, NOW - 60_000);
+  assert.equal(of(null)?.firstAsked, NOW - 60_000);
+});
