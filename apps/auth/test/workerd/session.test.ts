@@ -11643,6 +11643,57 @@ describe("the owner's list", () => {
     return (await runsTold()).at(-1);
   };
 
+  it("tells its home that its last session went with its codespace before it began, and not of one that began (githost#981)", async () => {
+    const deleted = {
+      why: "person" as const,
+      at: 9,
+      found: {
+        lookedAt: 7,
+        commits: 0,
+        files: 0,
+        stashes: 0,
+        loose: 1,
+        whole: true,
+      },
+    };
+    const gone = { why: "its codespace was deleted", deleted } as const;
+    await world();
+    const never = await started({ runner: "r1" });
+    await move(
+      moveOf(never, 1, "ended", {
+        ...gone,
+        cause: "codespace-deleted",
+        nativeId: null,
+      }),
+    );
+    expect(await lastRun()).toMatchObject({
+      state: "none",
+      last: never,
+      unbegun: true,
+    });
+    // Ended first, and deleted afterwards: its home hears again.
+    const stopped = await started({ runner: "r1" });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+    await move(
+      moveOf(stopped, 1, "ended", {
+        why: "stopped",
+        cause: "stopped",
+        nativeId: null,
+      }),
+    );
+    expect(await lastRun()).toMatchObject({ state: "none", last: stopped });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+    await move(moveOf(stopped, 2, "ended", { ...gone, nativeId: null }));
+    expect(await lastRun()).toMatchObject({ last: stopped, unbegun: true });
+    const began = await started({ runner: "r1" });
+    await move(moveOf(began, 1, "running"));
+    await move(
+      moveOf(began, 2, "ended", { ...gone, cause: "codespace-deleted" }),
+    );
+    expect(await lastRun()).toMatchObject({ state: "none", last: began });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+  });
+
   it("names an organization's computer that holds its start to all who read its sessions (githost#763)", async () => {
     await world();
     await started();
