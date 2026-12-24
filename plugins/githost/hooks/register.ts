@@ -5027,7 +5027,8 @@ export class Questions {
       () => step.over !== undefined,
     );
     if (on === undefined) return undefined;
-    // A data rule there, or nobody saying whether one applies: that something is asked, and why it's answered there.
+    // A data rule there, nobody saying whether one applies, or a conversation its person hasn't shared: that something
+    // is asked, and why it's answered there.
     const stays = may === "yes" ? undefined : may;
     const { text, hidden } =
       stays !== undefined
@@ -5078,17 +5079,17 @@ export class Questions {
 
   /**
    * Whether what's asked may go to githost: `rule` where a data rule keeps it here, `unsaid` where Claude Code hasn't
-   * said whether one does, and "no" where its person hasn't shared the conversation, so that githost hears nothing at
-   * all. As a session begins, Claude Code may not know its account's data rules yet, nor githost its person's yes:
-   * asked again for a minute, while the question stands.
+   * said whether one does, `unshared` where its person hasn't said that the conversation may go to githost, and "no"
+   * where that isn't known, so that githost hears nothing at all. As a session begins, Claude Code may not know its
+   * account's data rules yet, nor githost its person's yes: asked again for a minute, while the question stands.
    */
   private async may(
     step: AskedStep,
-  ): Promise<"yes" | "no" | "rule" | "unsaid"> {
+  ): Promise<"yes" | "no" | "rule" | "unsaid" | "unshared"> {
     let last: Goes = { rule: "unknown", shared: undefined };
     for (let n = 0; n < 30 && step.over === undefined; n++) {
       last = await this.dock.goes();
-      if (last.shared === false) return "no";
+      if (last.shared === false) return "unshared";
       if (last.shared === true && last.rule !== "unknown")
         return last.rule === "held" ? "rule" : "yes";
       await this.dock.sleep(2000);
@@ -5162,10 +5163,12 @@ export class Questions {
       const { rule, shared } = await this.dock.goes();
       const on = await this.dock.isOn().catch(() => false);
       const may =
-        rule !== "unknown" &&
-        rule !== "held" &&
-        shared === true &&
-        (on || step.sent["hidden"] === "off");
+        // Nothing of what's asked is in it.
+        (step.sent["hidden"] === "unshared" && shared !== undefined) ||
+        (rule !== "unknown" &&
+          rule !== "held" &&
+          shared === true &&
+          (on || step.sent["hidden"] === "off"));
       if (may && (await this.tell(step, step.sent))) return;
       await this.dock.sleep(n * 2000);
     }
@@ -5301,9 +5304,59 @@ async function chooseAnswers($: Host, e: unknown): Promise<string> {
     return typed
       ? `Type /${ANSWERS_COMMAND} on, or /${ANSWERS_COMMAND} off.`
       : "Only you can change this, typed at this computer's terminal.";
-  return (await answersHere($).catch(() => false))
-    ? `On: when Claude Code asks whether your agent may run a command or change a file, or your agent asks you something, you can answer on githost too, such as from your phone. A yes there runs the command here. Off: /${ANSWERS_COMMAND} off.`
-    : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone: /${ANSWERS_COMMAND} on. Your yes there then runs the command here.`;
+  return answersLine(
+    await answersHere($).catch(() => false),
+    await answersStop().catch(() => undefined),
+    await sharedAt($).catch(() => undefined),
+  );
+}
+
+/** Where its person says yes to sharing what's said on this computer: its page on githost. */
+async function sharedAt($: Host): Promise<string | undefined> {
+  if (shipping === undefined) return undefined;
+  const { shipper, id } = shipping;
+  // Whose the conversation is, as begin_session gave it: githost's address, then the agent's id.
+  const [githost] = (await shipper.kept(id))?.who.split(" ") ?? [];
+  if (githost === undefined || !URL.canParse(githost)) return undefined;
+  return `${githost}/settings/runners/computers/${(await machineOf($)).id}`;
+}
+
+/** Why no question asked here can be answered on githost, whatever its person chose; undefined where nothing stops it. */
+type AnswersStop = "person" | "unshared" | "rule" | undefined;
+
+async function answersStop(): Promise<AnswersStop> {
+  if (courier?.forPerson === true) return "person";
+  // A runner's session has no such yes to wait for, and githost knows who may read it.
+  if (courier?.isAgent !== true || shipping === undefined) return undefined;
+  const { shipper, id } = shipping;
+  if (!(await shipper.saidYes(id))) return "unshared";
+  return (await shipper.kept(id))?.rules === "held" ? "rule" : undefined;
+}
+
+/** What `/githost-answers` says: what its person chose, and what that comes to in this window. */
+export function answersLine(
+  on: boolean,
+  stop: AnswersStop,
+  shares?: string,
+): string {
+  const off = `/${ANSWERS_COMMAND} off`;
+  const page =
+    shares ?? "this computer's page on githost (Settings › Computers)";
+  const all = `On: when Claude Code asks whether your agent may run a command or change a file, or your agent asks you something, you can answer on githost too, such as from your phone. A yes there runs the command here.`;
+  switch (stop) {
+    case "person":
+      return `Not in this window: it's signed in to githost as you and not as an agent, so githost isn't told what Claude Code asks here. To be asked on your phone, give the work to an agent. ${on ? `In your agents' windows on this computer it's on. Off: ${off}.` : `In your agents' windows on this computer it's off. On: /${ANSWERS_COMMAND} on.`}`;
+    case "unshared":
+      return on
+        ? `On, once you say yes to sharing this conversation: ${page}. Until then githost tells you that something is asked here, and not what. Off: ${off}.`
+        : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone, type /${ANSWERS_COMMAND} on, and say yes to sharing this conversation: ${page}. Your yes to a command there then runs it here.`;
+    case "rule":
+      return `${on ? "On, but not" : "Off, and not possible"} for this conversation: your Claude account has a data rule that keeps what's said here off githost, so Claude Code's questions are answered here.${on ? ` Off: ${off}.` : ""}`;
+    case undefined:
+      return on
+        ? `${all} Off: ${off}.`
+        : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone: /${ANSWERS_COMMAND} on. Your yes there then runs the command here.`;
+  }
 }
 
 /** Said once on a computer, where Claude Code has just asked in a window whose question could be answered on githost. */

@@ -55,7 +55,7 @@ const server = await startWorkers({
       process.env["LIMIT"] === "minutes" || process.env["LIMIT"] === "cost"
         ? process.env["LIMIT"]
         : "none",
-      // ASK=run, edit, masked, off, rule, unsaid, steps, search, missed, away, there, question, questions, late, went, kept, ran, back or unused: what builder-1 waits on ada for (mock/auth.ts askedList).
+      // ASK=run, edit, masked, off, rule, unsaid, unshared, steps, search, missed, away, there, question, questions, late, went, kept, ran, back or unused: what builder-1 waits on ada for (mock/auth.ts askedList).
       process.env["ASK"] ?? null,
     ),
     mockRepo(),

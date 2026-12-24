@@ -88,18 +88,21 @@ function titleOf(
 ): string {
   const asks = askTitle(askedTool(q.tool, q.input).asks);
   if (asks !== undefined) return asks;
+  const at =
+    live !== undefined && Machine.onMachine(live.runner)
+      ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
+          ?.name
+      : undefined;
+  const on = at === undefined ? "" : " on " + at;
+  // Not even whether it's for a tool came (Question.untold).
+  if (q.tool === "") return "It's asking something" + on;
   const { kind, wants } = askedTool(q.tool, null);
   // A tool's own name, or its server's, isn't for a locked screen.
   const named =
     kind === "server" || (kind === "other" && q.tool !== "ExitPlanMode");
   const what = named ? "use a tool" : wants;
   if (!q.held) return "It asks to " + what + DONE_WITHOUT;
-  const on =
-    live !== undefined && Machine.onMachine(live.runner)
-      ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
-          ?.name
-      : undefined;
-  return "It wants to " + what + (on === undefined ? "" : " on " + on);
+  return "It wants to " + what + on;
 }
 
 /** Whether the agent has ended its turn and rests, asleep and between sessions too. */
