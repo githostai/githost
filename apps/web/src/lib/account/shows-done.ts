@@ -112,7 +112,9 @@ export function showsDone(
         before: null,
         name: cut(
           url.origin === origin
-            ? url.pathname.slice(1) || url.host
+            ? url.pathname === "/"
+              ? url.host
+              : url.pathname.slice(1)
             : url.href.replace(/^https:\/\/(?:www\.)?/, "").replace(/\/$/, ""),
         ),
         href: url.href,
