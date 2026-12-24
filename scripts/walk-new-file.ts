@@ -92,8 +92,8 @@ export default async function walk(w: Walk): Promise<void> {
           await page.goForward();
           await page.waitForTimeout(2_000);
           check(
-            `${said}: and Forward comes back to the file`,
-            page.url().includes("/blob?"),
+            `${said}: and Forward comes back to the file, its notice whole`,
+            page.url().includes("/blob?") && (await files.count()) === 1,
             page.url(),
           );
         }

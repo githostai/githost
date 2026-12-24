@@ -120,7 +120,7 @@ if (posted) {
           const said = `Committed ${path} to ${target.branch}, as ${done.commit.slice(0, 7)}.${done.merged ? " Someone else changed this file while you were editing, in other lines: it has both edits." : ""}`;
           const pull = await pullCommittedTo(s, { repoId: found.repoId, defaultBranch: found.view.repo.defaultBranch }, target);
           const to = target.kind === "branch" ? comparePath(name, branch, target.branch) : blobPath(name, branch, path);
-          return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: said, committed: "1", ...(pull === undefined ? {} : { to_pull: String(pull) }) })}`, 303);
+          return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: said, committed: "1", ...(target.kind === "branch" ? {} : { files: "1" }), ...(pull === undefined ? {} : { to_pull: String(pull) }) })}`, 303);
         }
         if (creating) {
           // Two files by one name: never merged, since neither is an edit of the other.
