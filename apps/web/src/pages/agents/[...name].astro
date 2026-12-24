@@ -1292,7 +1292,12 @@ const haltRunner = live === undefined ? null : (() => {
       <section aria-labelledby="work-h" class="pf-sec">
         <div class="pf-head"><h2 id="work-h">What it did</h2></div>
         {work.length === 0 ? (
-          <p class="pf-quiet">{retired !== null ? "No activity you can see." : "No activity yet that you can see."}</p>
+          feed === null ? <CouldntRead what={`what ${short} did`} />
+          /* Its pull requests and what it said to you are above, and left out here. */
+          : events.length > 0 ? <p class="pf-quiet">Nothing more lately.</p>
+          /* Whoever may act for it reads all it does here: "that you can see", said to them, hints at something hidden (githost#902). */
+          : canAct ? <p class="pf-quiet ink-links">{short} has no pushes, issues, pull requests or comments on githost{retired === null && " yet"}.{sessions.length > 0 && <> Anything else it did is in <a href={sessionsPath(login)}>its sessions</a>.</>}</p>
+          : <p class="pf-quiet">{retired !== null ? "No activity you can see." : "No activity yet that you can see."}</p>
         ) : (
           <ul class="sheet sheet-rows work-list">
             {work.map((w) => (

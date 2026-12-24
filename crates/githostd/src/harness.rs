@@ -23,6 +23,8 @@ pub struct Launch {
     pub name: String,
     pub settings: PathBuf,
     pub mcp: PathBuf,
+    /// The folder all agents work in, where githost-runner trusts it itself and no person has to.
+    pub trusts: Option<PathBuf>,
     /// It begins in a clone whose Claude Code settings are used, so its MCP servers are too (githost#942).
     pub repositorys: bool,
     /// The environment `claude` runs in, built from nothing.
@@ -501,8 +503,9 @@ impl Claude {
 
     /// Runs a launch's command. Every Claude Code here writes the person's `.claude.json` whole, from what it
     /// read earlier, so one that's just starting can take out the trust githost-runner gave this launch's
-    /// folder a moment before (githost#1053). Claude Code then refuses, having started nothing. So the folder
-    /// is trusted again and the command run again, a few times.
+    /// folder, or the one all agents work in, a moment before (githost#1053). Claude Code then refuses, having
+    /// started nothing. So the folder is trusted again and the command run again, a few times. On a person's own
+    /// computer the folder all agents work in is theirs to trust, and it's only looked at again.
     fn launches(&self, args: &[String], l: &Launch) -> Res<(i32, String, String)> {
         let mut tries = 5;
         loop {
@@ -515,7 +518,7 @@ impl Claude {
                 Duration::from_secs(120),
             )?;
             let refused = ran.0 != 0 && [&ran.1, &ran.2].iter().any(|s| s.contains(NOT_TRUSTED));
-            if !refused || tries == 0 || !l.workdir.join(".git").exists() {
+            if !refused || tries == 0 {
                 return Ok(ran);
             }
             eprintln!(
@@ -524,6 +527,9 @@ impl Claude {
             std::thread::sleep(Duration::from_millis(300));
             // Not done, Claude Code refuses again, and says so.
             let _ = crate::trust::trust_if_repository(&l.workdir);
+            if let Some(root) = &l.trusts {
+                let _ = crate::trust::trust_again(root);
+            }
         }
     }
 
