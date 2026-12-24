@@ -338,6 +338,11 @@ someone asked it for and it hasn't answered. It can answer, or stop and leave it
 ask doesn't keep it going again in that session, unless it's asked afresh. Nothing is said while a
 background task or a wake-up of its own will bring its next turn.
 
+A message or a mention only stays on a person's list as a question when the agent sent it with `asks: true`. So
+an agent that stops with its goal open, waiting on nothing but words to a person sent without it, is told so once
+for each: write there again with `asks: true` if it can't go on without an answer (a line is enough), or keep going
+if it can.
+
 When that hour or day runs out, and the agent was waiting on nothing else, githost asks it to look at its
 goal again, waking it if it's asleep. With still nothing pending it gets that one turn then, told whose
 answer never came, to go on with its best guess or other work. That's once for each wait, and nobody else is

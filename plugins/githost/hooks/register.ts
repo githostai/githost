@@ -2716,6 +2716,26 @@ export function renderNudge(
   ].join("\n");
 }
 
+/** Said at a rest whose whole wait is on such a word (unmarkedOf). */
+const UNMARKED =
+  "githost: you stopped with your goal open, and all it waits on is your last word to a person. It didn't say that you wait for an answer, so it's off their list once they've read it. If you can't go on without one, write to them there again with `asks: true`: a line is enough, since they have what you wrote. If you can, keep going.";
+
+/**
+ * The agent's words to a person that are all it waits on, where none was said to be a question (githost#1041): each by
+ * whom and where it was written, and till when it counts, which is new for a new one. Empty where anything else is pending.
+ */
+function unmarkedOf({ goal, waiting }: TurnEnd): string[] {
+  if (goal === undefined || goal.saysDone) return [];
+  const words = waiting.flatMap((w) =>
+    w.person &&
+    (w.on === "message" || w.on === "mention") &&
+    w.what?.asks !== true
+      ? [JSON.stringify([w.what ?? w.on, w.until])]
+      : [],
+  );
+  return words.length === waiting.length ? words : [];
+}
+
 /** Its last word to someone had no answer in the time it counted. It may have been no question at all. */
 const renderUnanswered = (to: string, at: number, now: number): string =>
   `Your last word to ${flat(to, 80)} was ${ago(at, now)}, and they haven't answered. If you needed an answer, go on with your best guess, or with other work.`;
@@ -2872,6 +2892,8 @@ export class GoalCheck {
   onUnasked: ((unasked: boolean) => void) | undefined;
   /** What waits on the agent that this session has been told of here, each by its page and when it was asked. */
   private readonly named = new Set<string>();
+  /** Its words to a person that it has been told don't say it waits for an answer. */
+  private readonly unmarked = new Set<string>();
   /** Its questions open as its last turn ended, and those it has been told of beside a prompt, each by when it asked. */
   private open: readonly Question[] = [];
   private readonly reminded = new Set<string>();
@@ -2946,8 +2968,15 @@ export class GoalCheck {
       machine.wakeAt !== undefined
     )
       return undefined;
-    const asks = this.unnamed(end);
-    return asks.length === 0 ? undefined : renderAsks(asks);
+    const words = unmarkedOf(end).filter((w) => !this.unmarked.has(w));
+    for (const w of words) this.unmarked.add(w);
+    const said = [
+      ...(words.length === 0 ? [] : [UNMARKED]),
+      ...[this.unnamed(end)].flatMap((asks) =>
+        asks.length === 0 ? [] : [renderAsks(asks)],
+      ),
+    ];
+    return said.length === 0 ? undefined : said.join("\n\n");
   }
 
   /**
