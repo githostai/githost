@@ -242,20 +242,53 @@ interface InboundLeftDownload {
   readonly name: string;
   readonly bytes: number;
   readonly files: number;
+  /** What should be in it and isn't. Absent: it's whole, or a runner from before this said nothing of it. */
+  readonly missing?: InboundLeftMissing | undefined;
 }
+
+/** What couldn't be read for a download, which has the rest (githost#1023). */
+interface InboundLeftMissing {
+  readonly files: number;
+  /** The first few of them. Fewer than `files` where there are more, or one has no name to give. */
+  readonly names: readonly string[];
+  /** Some folders couldn't be looked in, so what else is missing isn't known. */
+  readonly folders: boolean;
+}
+
+/** Of what a download lacks, the names kept: kept_zip.rs sends no more. */
+const LEFT_NAMES = 5;
+const LEFT_NAMED_MAX = 400;
 
 /** What a download may be called: also what its object is, beside the agent's saved home. */
 const LEFT_NAME = /^left-[a-z0-9]{1,20}\.zip$/;
+
+/** `v` as what a download lacks, or undefined. */
+function leftMissingOf(v: unknown): InboundLeftMissing | undefined {
+  if (!isRecord(v)) return undefined;
+  const { files, names, folders } = v;
+  if (!isTime(files) || (files === 0 && folders !== true)) return undefined;
+  return {
+    files,
+    names: (Array.isArray(names) ? names : [])
+      .filter(
+        (n): n is string =>
+          typeof n === "string" && n !== "" && n.length <= LEFT_NAMED_MAX,
+      )
+      .slice(0, Math.min(files, LEFT_NAMES)),
+    folders: folders === true,
+  };
+}
 
 /** `v` as a download, or undefined. */
 function leftDownloadOf(v: unknown): InboundLeftDownload | undefined {
   if (!isRecord(v)) return undefined;
   const { name, bytes, files } = v;
+  const missing = leftMissingOf(v["missing"]);
   return typeof name === "string" &&
     LEFT_NAME.test(name) &&
     isTime(bytes) &&
     isTime(files)
-    ? { name, bytes, files }
+    ? { name, bytes, files, ...(missing === undefined ? {} : { missing }) }
     : undefined;
 }
 
@@ -1634,6 +1667,7 @@ export {
   LEFT_NAME,
   NO_REPOSITORY,
   leftDownloadOf,
+  leftMissingOf,
   leftOutCountOf,
   isUnsaved,
   leftOutOf,

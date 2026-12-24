@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   leftDeleting,
   leftLead,
+  leftMissing,
   leftSays,
   leftSize,
   leftTitle,
@@ -19,6 +20,7 @@ const row = (over: Partial<LeftRow> = {}): LeftRow => ({
   why: "githost refused the push to https://githost.test/mona/site.git: ",
   bytes: 3_565_158,
   files: 1200,
+  missing: null,
   goesAt: 0,
   may: true,
   who: null,
@@ -46,6 +48,28 @@ void test("says what it is, its size, and why it wasn't pushed", () => {
   assert.equal(
     leftTitle(row({ folder: ".", repository: null })),
     "Everything in its folder",
+  );
+});
+
+void test("says which files a download lacks", () => {
+  const lacks = (files: number, names: string[], folders = false) =>
+    leftMissing(row({ missing: { files, names, folders } }));
+  assert.equal(leftMissing(row()), null);
+  assert.equal(
+    lacks(1, ["notes/key.pem"]),
+    "This download isn't complete. 1 file couldn't be read, so it's missing or cut short: notes/key.pem.",
+  );
+  assert.equal(
+    lacks(1200, ["a.bin", "b.bin"]),
+    "This download isn't complete. 1,200 files couldn't be read, so they're missing or cut short: a.bin, b.bin and 1,198 more.",
+  );
+  assert.equal(
+    lacks(1, []),
+    "This download isn't complete. 1 file couldn't be read, so it's missing or cut short.",
+  );
+  assert.equal(
+    lacks(0, [], true),
+    "This download isn't complete. Some folders couldn't be looked in, so what was in them isn't here.",
   );
 });
 
