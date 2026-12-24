@@ -3523,6 +3523,7 @@ describe("the issue tools", () => {
                     title: "From 502",
                     isPull: false,
                     state: "open",
+                    closedAt: null,
                   },
                 ],
                 unread: [{ ref: 2, repo: "hubot/till" }],
