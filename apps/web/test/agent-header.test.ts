@@ -734,6 +734,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
   // A review that's in waits for it the same way: it isn't resting (githost#1028).
   const reviewed = {
     said: "changes_requested",
+    byReader: true,
     on: { text: "harbor/host#142", href: "/harbor/host/pull/142" },
   } as const;
   const since = head({ ...rests, reviewed });

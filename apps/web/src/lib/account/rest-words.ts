@@ -31,12 +31,11 @@ export interface RestWhat {
   readonly reviewed?: Reviewed | undefined;
 }
 
-/** What a review the agent asked for said, or that its pull request is merged. */
-export type Reviewed =
-  | "commented"
-  | "approved"
-  | "changes_requested"
-  | "merged";
+/** What a review the agent asked for said, or that its pull request is merged, and whether the reader said it. */
+export interface Reviewed {
+  readonly said: "commented" | "approved" | "changes_requested" | "merged";
+  readonly byReader: boolean;
+}
 
 /** A pull request of the agent's as it is now: whose review it waits for, and what its reviews said. */
 export interface PullNow {
@@ -45,6 +44,8 @@ export interface PullNow {
   readonly state: "open" | "closed" | "merged";
   readonly reviewers: readonly number[];
   readonly review: "none" | "commented" | "approved" | "changes_requested";
+  /** The reader's own verdict on it; null for none. */
+  readonly mine: "approved" | "changes_requested" | "dismissed" | null;
 }
 
 /** What the page reads of a rest. A rest kept before `what` was has none. */
@@ -181,10 +182,16 @@ export function restReviewed(
       return w.account !== null && now.reviewers.includes(w.account)
         ? [w]
         : [{ ...w, account: next }];
-    if (now.state === "merged") return [{ ...w, reviewed: "merged" }];
+    if (now.state === "merged")
+      return [{ ...w, reviewed: { said: "merged", byReader: false } }];
     return now.state === "closed" || now.review === "none"
       ? []
-      : [{ ...w, reviewed: now.review }];
+      : [
+          {
+            ...w,
+            reviewed: { said: now.review, byReader: now.mine === now.review },
+          },
+        ];
   });
   return {
     ...rest,
@@ -248,10 +255,7 @@ export type RestShown =
        * A review it waited for is in, and it hasn't gone on: what the review said, and on which pull request. Null
        * where there's none, or the reader can't be told which.
        */
-      readonly reviewed: {
-        readonly said: Reviewed;
-        readonly on: RestLink;
-      } | null;
+      readonly reviewed: (Reviewed & { readonly on: RestLink }) | null;
     }
   | { readonly kind: "idle" | "stalled"; readonly since: number };
 
@@ -336,7 +340,7 @@ export function restWords(
   >((first, w) => {
     if (first !== null || w.reviewed === undefined) return first;
     const { on } = clauseFor("review", w);
-    return on === null ? null : { said: w.reviewed, on };
+    return on === null ? null : { ...w.reviewed, on };
   }, null);
   return clauses.length === 0 && wroteBack === null && reviewed === null
     ? null

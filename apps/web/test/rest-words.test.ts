@@ -424,6 +424,7 @@ void test("a review that's in is waited for no more, whether or not the agent ha
       state: "open",
       reviewers: [],
       review: "none",
+      mine: null,
       ...o,
     };
     const r = restWords(restReviewed(waits, [pull]) ?? waits, who, repo);
@@ -447,6 +448,22 @@ void test("a review that's in is waited for no more, whether or not the agent ha
     "merged",
     "harbor/host#142",
   ]);
+  // The reader's own is said as theirs; one they gave before somebody else's isn't.
+  const byReader = (mine: PullNow["mine"]) =>
+    restReviewed(waits, [
+      {
+        repoId: 1,
+        number: 142,
+        state: "open",
+        reviewers: [],
+        review: "approved",
+        mine,
+      },
+    ])?.what?.[0]?.reviewed?.byReader;
+  assert.deepEqual(
+    [byReader("approved"), byReader("changes_requested"), byReader(null)],
+    [true, false, false],
+  );
   // Nobody is asked any more, or it's closed: nothing came of it.
   assert.deepEqual(now({}), [checks, undefined, undefined]);
   assert.deepEqual(now({ state: "closed" }), [checks, undefined, undefined]);
@@ -466,6 +483,7 @@ void test("a review that's in is waited for no more, whether or not the agent ha
           state: "open",
           reviewers: [],
           review: "approved",
+          mine: null,
         },
       ]) ?? there,
       who,

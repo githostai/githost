@@ -1650,6 +1650,7 @@ async function profileOf(
                       ? pull.waitingOn.accounts
                       : [],
                   review: pull.reviewState,
+                  mine: pull.myVerdict?.state ?? null,
                 },
               ],
         ),
