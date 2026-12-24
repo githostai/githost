@@ -205,6 +205,19 @@ function parseAskedBody(body: unknown): Goal.AskedBody {
   return { what: asked, asks, at: when };
 }
 
+/** POST /goal/pull's body. */
+function parsePullBody(body: unknown): Goal.OnPull {
+  const message: unknown = isRecord(body)
+    ? { ...body, kind: "pull", agentId: 1 }
+    : body;
+  if (!Inbound.isWakeQueueMessage(message) || message.kind !== "pull")
+    throw invalid(
+      "{what: merged | changes, by, repoId, repo: owner/name, number, at}",
+    );
+  const { what, by, repoId, repo, number, at } = message;
+  return { what, by, repoId, repo, number, at };
+}
+
 /** POST /goal/answered's body. */
 function parseAnsweredBody(body: unknown): Goal.AnsweredBody {
   const { wrote, goalAt } = isRecord(body) ? body : {};
@@ -632,7 +645,9 @@ function claim(
       GoalSql.select(sql, agent.accountId),
       body.version,
     );
-    GoalSql.claim(sql, agent.accountId, body.evidence, now);
+    const claimed = GoalSql.claim(sql, agent.accountId, body.evidence, now);
+    // They merged it before the agent said so: there's nothing left to ask them.
+    if (answerOnPull(context, agent.login, claimed, now)) return;
     GoalToldOps.changed(context, now);
     enqueueNews(
       context,
@@ -669,6 +684,172 @@ function requireVersion(goal: Goal.Val, version: number | null): void {
     );
 }
 
+/** A call on `goal` by whoever may make it, and everyone it concerns told. In the transaction of its act; the session after. */
+function callAs(
+  context: Account.Context,
+  login: string,
+  before: Goal.Val,
+  said: Pick<Goal.Called, "verdict" | "reason" | "pull">,
+  by: number,
+  now: number,
+): Session.Val | undefined {
+  const { sql } = context;
+  const { verdict, reason, pull } = said;
+  const standing = standingCall(before);
+  const after = GoalSql.call(
+    sql,
+    context.entity.accountId,
+    before,
+    {
+      verdict,
+      reason,
+      evidence: before.claim?.evidence ?? standing?.evidence ?? [],
+      overrules: standing?.seq ?? null,
+      ...(pull === undefined ? {} : { pull }),
+    },
+    { by, now },
+  );
+  GoalToldOps.changed(context, now);
+  audit(context, before, after);
+  if (standing !== null && standing.by !== by)
+    enqueueMessage(context, {
+      to: standing.by,
+      from: by,
+      at: now,
+      text:
+        "Your call on " +
+        login +
+        "'s goal was overruled, " +
+        verdictSaid(verdict) +
+        ": " +
+        reason,
+    });
+  const done = verdict === "done";
+  // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
+  // answered what it asked. Whoever answered on the pull request may never have opened that issue: only what they were
+  // told of the goal is read.
+  if (!isAgentId(by))
+    QueueSql.enqueue<GoalActor.GoalAnswered>(
+      sql,
+      {
+        type: "goal/answered",
+        to: by,
+        issue: pull === undefined ? before.issue : null,
+        at: now,
+        ...(done && pull === undefined ? {} : { notYet: true as const }),
+      },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
+  if (done) BudgetLowOps.settleDone(context, now);
+  // Its session has the goal still, and the review that asks for changes reaches it by itself, whole, and wakes it.
+  if (pull !== undefined && before.state === "says_done" && !done)
+    return undefined;
+  return SessionOps.followGoal(context, {
+    goal: done ? null : Goal.toSession(before),
+    message: done ? null : Goal.notYetWords(reason, null),
+    by,
+    now,
+    said: done
+      ? Goal.doneWords(reason, login)
+      : before.sentence + " (called not yet: " + Goal.leadOf(reason) + ")",
+  });
+}
+
+/**
+ * What whoever set the goal did on the pull request that shows it done is the answer they'd be asked for (githost#1038):
+ * merging it is Done, and asking for changes Not yet. Whether it was one. Only a person's: done is a lead's to judge. They
+ * may have handed the agent on since, and nothing of theirs came with what they did, so it's asked that they still have
+ * it: whoever has it now, or a site administrator who set the goal, is asked as ever. In the caller's transaction.
+ */
+function answerOnPull(
+  context: Account.Context,
+  login: string,
+  goal: Goal.Val,
+  now: number,
+): boolean {
+  if (isAgentId(goal.setBy)) return false;
+  const did = Goal.answeredOn(goal, context.env.PUBLIC_ORIGIN);
+  if (did === undefined) return false;
+  const { what, by, repo, number, at } = did;
+  const chain = chainOf(context);
+  if (
+    (context.entity.ownerId !== by && !chain.includes(by)) ||
+    !mayCall(chain, by, goal)
+  )
+    return false;
+  const name = repo + "#" + String(number) + ".";
+  AuditActs.within(
+    context,
+    now,
+    {
+      by: { kind: "user", id: by, owner: null, chain: [] },
+      through: null,
+      login: null,
+    },
+    what === "merged" ? "merged" : "changes-asked",
+    () =>
+      callAs(
+        context,
+        login,
+        goal,
+        {
+          ...(what === "merged"
+            ? { verdict: "done", reason: "Merged " + name }
+            : { verdict: "not_yet", reason: "Asked for changes on " + name }),
+          pull: { what, repo, number, at },
+        },
+        by,
+        now,
+      ),
+  );
+  return true;
+}
+
+/**
+ * POST /goal/pull (the wake consumer): somebody else merged a pull request the agent opened, or asked for changes there.
+ * Merged, it waits for a review of that one no more, whoever did. What whoever set the goal did is kept beside it, since
+ * it may answer the goal now or once the agent says it's done (answerOnPull). A repeat changes nothing. Nobody is woken
+ * for it, a goal given back included: what a merge or a review wakes for is the Inbox's.
+ */
+function onPull(
+  access: Account.ContextAccess,
+  did: Goal.OnPull,
+  now: number,
+): void {
+  const { context } = access;
+  const { accountId } = context.entity;
+  SessionOps.requireActingFor(access, accountId);
+  if (context.entity.type !== "Bot" || did.by === accountId) return;
+  const { login } = SessionOps.refreshAgent(context);
+  context.storage.transactionSync(() => {
+    if (did.what === "merged") SessionOps.takeMerge(context, did);
+    const goal = GoalSql.select(context.sql, accountId);
+    if (
+      goal === undefined ||
+      goal.state === "cleared" ||
+      did.by !== goal.setBy ||
+      did.at <= goal.setAt ||
+      goal.pulls.some(
+        (p) =>
+          p.what === did.what &&
+          p.by === did.by &&
+          p.repoId === did.repoId &&
+          p.number === did.number &&
+          p.at === did.at,
+      )
+    )
+      return;
+    const kept = GoalSql.setPulls(
+      context.sql,
+      accountId,
+      [did, ...goal.pulls]
+        .toSorted((a, b) => b.at - a.at)
+        .slice(0, Goal.MAX_PULLS),
+    );
+    answerOnPull(context, login, kept, now);
+  });
+}
+
 /**
  * POST /goal/calls: its supervisor, or anyone above them, calls it done (the agent has no goal then)
  * or not yet (it keeps it), with a reason the agent hears. Over a call that stands, it overrules it,
@@ -696,62 +877,7 @@ async function call(
         message:
           "Whoever set the goal calls it, or someone above them; a call is overruled only from above it",
       });
-    const standing = standingCall(before);
-    const after = GoalSql.call(
-      sql,
-      accountId,
-      before,
-      {
-        verdict: body.verdict,
-        reason: body.reason,
-        evidence: before.claim?.evidence ?? standing?.evidence ?? [],
-        overrules: standing?.seq ?? null,
-      },
-      { by: by.id, now },
-    );
-    GoalToldOps.changed(context, now);
-    audit(context, before, after);
-    if (standing !== null && standing.by !== by.id)
-      enqueueMessage(context, {
-        to: standing.by,
-        from: by.id,
-        at: now,
-        text:
-          "Your call on " +
-          agent.login +
-          "'s goal was overruled, " +
-          verdictSaid(body.verdict) +
-          ": " +
-          body.reason,
-      });
-    const done = body.verdict === "done";
-    // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
-    // answered what it asked.
-    if (!isAgentId(by.id))
-      QueueSql.enqueue<GoalActor.GoalAnswered>(
-        sql,
-        {
-          type: "goal/answered",
-          to: by.id,
-          issue: before.issue,
-          at: now,
-          ...(done ? {} : { notYet: true as const }),
-        },
-        { priority: Queue.PRIORITY_BACKGROUND },
-      );
-    if (done) BudgetLowOps.settleDone(context, now);
-    return SessionOps.followGoal(context, {
-      goal: done ? null : Goal.toSession(before),
-      message: done ? null : Goal.notYetWords(body.reason, null),
-      by: by.id,
-      now,
-      said: done
-        ? Goal.doneWords(body.reason, agent.login)
-        : before.sentence +
-          " (called not yet: " +
-          Goal.leadOf(body.reason) +
-          ")",
-    });
+    return callAs(context, agent.login, before, body, by.id, now);
   });
   // Called done, it has nothing to wake for.
   if (followed !== undefined && body.verdict === "not_yet")
@@ -1318,6 +1444,8 @@ export {
   answered,
   asked,
   parseAnsweredBody,
+  parsePullBody,
+  onPull,
   parseAskedBody,
   parseRestBody,
   parseSetBody,

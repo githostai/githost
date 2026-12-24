@@ -36,12 +36,16 @@ export async function stamp(outcome: string): Promise<string> {
     .join("");
 }
 
+/** Whether an answer's address names `anchor` as where its outcome is, beside the outcome: the merge box, or a comment. */
+export const saidAt = (anchor: string): boolean =>
+  anchor === "merge" || anchor.startsWith("issuecomment-");
+
 /** `url` without its outcome: where a page opened with an outcome nobody stamped is sent. */
 export function without(url: URL): string {
   const out = new URL(url);
   for (const k of KEYS) out.searchParams.delete(k);
   // Where it was to be said (collab-forms.ts `after`) goes with it.
-  if (out.searchParams.get("at") === "merge") out.searchParams.delete("at");
+  if (saidAt(out.searchParams.get("at") ?? "")) out.searchParams.delete("at");
   return out.pathname + out.search;
 }
 

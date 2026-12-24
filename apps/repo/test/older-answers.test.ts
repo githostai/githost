@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
 import * as MergeClient from "../src/merge/merge-client.ts";
+import * as RepoClient from "../src/repo/repo-client.ts";
 import * as TenantClient from "../src/tenant/tenant-client.ts";
 
 /** An object that answers every call with `answer`. */
@@ -27,6 +28,23 @@ describe("a repository on the version before", () => {
     });
     const said = { ...box, approvalMerges: true, baseSince: null };
     expect(await read(said)).toEqual(said);
+  });
+});
+
+describe("a repository's size, from one on the version before", () => {
+  it("is 0, as it was there, and its own once it says one (githost#44)", async () => {
+    const read = async (repo: object) =>
+      (
+        await RepoClient.get(
+          { RepoDomain: answering({ repo }), token: undefined },
+          1,
+        )
+      ).repo;
+    expect(await read({ repoId: 1 })).toEqual({ repoId: 1, gitBytes: 0 });
+    expect(await read({ repoId: 1, gitBytes: 9 })).toEqual({
+      repoId: 1,
+      gitBytes: 9,
+    });
   });
 });
 

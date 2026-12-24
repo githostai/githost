@@ -331,6 +331,7 @@ async function repository(
         placeholders: () => Promise.resolve(new Map()),
         codeOwners: async () => ({ owner: null, ids: new Map() }),
         // The owner's login, for words that name the repository (a githost credential's refusal).
+        authors: async () => new Map(),
         logins: async (ids) =>
           new Map(
             ids.filter((id) => id === OWNER_ID).map((id) => [id, "acme"]),
@@ -4995,11 +4996,13 @@ describe("push hooks on a push", () => {
         error: "refused by mod triage/no-secrets: a secret in x.env",
       },
     ]);
-    // The hook's logs, then its refusal (main's order).
+    // The hook's logs, then its refusal (main's order), then whom to ask.
     expect(got.report.messages).toEqual([
       "triage.ts: looked at 1 file",
       "mod triage/no-secrets refused refs/heads/topic:",
       "  a secret in x.env",
+      "githost: acme set up the mod triage here, so ask acme if it's wrong about this.",
+      `githost: what mods do here: ${env.PUBLIC_ORIGIN}/acme/${r.name}/mods`,
     ]);
     const after = await sql(r.repoId, (s) => ({
       ref: RefsSql.select(s, "refs/heads/topic"),
@@ -5533,6 +5536,7 @@ describe("a push's hooks", () => {
         },
         directory: {
           ...ports.directory,
+          authors: async () => new Map(),
           logins: async () => new Map([[OWNER_ID, "acme"]]),
           ids: async (logins) =>
             new Map<string, number>(

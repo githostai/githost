@@ -9,12 +9,14 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import migration0001 from "../../migrations/stored/0001-stored.sql";
 import migration0002 from "../../migrations/stored/0002-total.sql";
+import migration0003 from "../../migrations/stored/0003-git-bytes.sql";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Stored from "./stored.ts";
 
 const storedMigrations: readonly Migration[] = [
   { aspect: "stored", version: 1, name: "stored", sql: migration0001 },
   { aspect: "stored", version: 2, name: "total", sql: migration0002 },
+  { aspect: "stored", version: 3, name: "git-bytes", sql: migration0003 },
 ];
 
 /** How long a change waits for others to be told with it. */
@@ -49,7 +51,7 @@ function addStoredBytes(sql: SqlStorage, delta: number): void {
 
 /**
  * The total summed again from everything it counts, in the caller's transaction: after a restore put
- * the rows in. A test holds the running total to the same sum.
+ * the rows in. A test holds the running total to the same sum. The size of its git data is summed again with it.
  */
 function recount(sql: SqlStorage): Stored.Val {
   const { bytes } = sql
@@ -68,6 +70,14 @@ function recount(sql: SqlStorage): Stored.Val {
     )
     .one();
   RepoSql.addStored(sql, bytes - RepoSql.selectStored(sql).bytes);
+  RepoSql.setGitBytes(
+    sql,
+    sql
+      .exec<{ bytes: number }>(
+        "SELECT COALESCE(SUM(bytes), 0) AS bytes FROM packs WHERE hidden = 0",
+      )
+      .one().bytes,
+  );
   return RepoSql.selectStored(sql);
 }
 

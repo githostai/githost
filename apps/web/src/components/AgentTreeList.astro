@@ -118,7 +118,7 @@ const foldSpent = spentIn(folded);
           <p class="at-who">
             <a class:list={["at-name", { "at-gone": a.revoked }]} href={accountPath(a.login, "agent")} title={a.login}>{agentShown(a.login, owner)}</a>
             {/* Waiting on the reader: the pill every list and the agent's page show, in place of its idle word. */}
-            {why(a) === null && a.waits !== null && a.waits.you ? (
+            {why(a) === null && (a.yours || a.waits?.you === true) ? (
               <span class="at-pill"><StateLabel kind="session" state="asking" size="sm" /></span>
             ) : l.word !== null ? <span class:list={["at-state", { "at-alarm": l.alarm === true, "at-attention": l.alarm === "attention" }]}>{l.word}</span> : <span class="sr-only">working</span>}
           </p>

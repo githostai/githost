@@ -1124,6 +1124,26 @@
     flex-basis: 100%;
   }
 }
+.ws-apps {
+  position: relative;
+  padding: 0 var(--space-inline) var(--space-inline);
+}
+.ws-apps .ws-running {
+  flex-wrap: wrap;
+}
+.ws-apps .ws-app {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: var(--control-md);
+  font-size: var(--text-sm);
+}
+.ws-apps .ws-app-what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-apps:has(> .ws-running:empty) {
+  display: none;
+}
 .ws-app {
   display: inline-flex;
   flex: none;

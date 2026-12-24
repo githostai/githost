@@ -273,6 +273,18 @@ function wroteOn(
 const askedIn = (v: unknown): Inbound.WakeAsked | undefined =>
   Inbound.isWakeAsked(v) ? v : undefined;
 
+/** The lines that may wake the agent: asleep with its goal open, a merge of its pull request too (githost#1039). */
+const waitingRows = (
+  context: Ctx.Kept,
+  limit: number,
+): readonly SlotsSql.WaitingRow[] =>
+  SlotsSql.waiting(
+    context.sql,
+    limit,
+    null,
+    WakeSql.sleepsOnGoal(WakeSql.select(context.sql)),
+  );
+
 /** What waits unacked, but for what was only sent: who caused it (≤ WAKE_AUTHORS), and its reasons. */
 function waiting(context: Ctx.Context): {
   readonly authors: number[];
@@ -293,7 +305,7 @@ function waiting(context: Ctx.Context): {
   /** When the newest waiting line's event happened. */
   readonly newest: number;
 } {
-  const rows = SlotsSql.waiting(context.sql, CAUSE_ROWS, null);
+  const rows = waitingRows(context, CAUSE_ROWS);
   const authors = new Set<number>();
   const reasons = new Set<string>();
   const self = context.entity.accountId;
@@ -671,9 +683,9 @@ function listen(context: Ctx.Context, at: number, window: boolean): void {
   if (WakeSql.listened(context.sql, at, row, window)) armJudge(context, at);
 }
 
-/** Whether a line that may wake the agent waits unacked: one row of the partial index, at most. */
+/** Whether a line that may wake the agent waits unacked: one is enough. */
 function anyWaiting(context: Ctx.Kept): boolean {
-  return SlotsSql.waiting(context.sql, 1, null).length > 0;
+  return waitingRows(context, 1).length > 0;
 }
 
 /**
@@ -724,11 +736,16 @@ function letIn(context: Ctx.Context, at: number): void {
 /**
  * The session slept: what it was handed is offered again, and what waits is judged now. `again`: the
  * agent was stopped and is started again, so the wakes that couldn't reach it meanwhile aren't counted.
+ * `goalOpen`: it has a goal it hasn't said is done.
  * In a transaction.
  */
-function asleep(context: Ctx.Context, at: number, again = false): void {
+function asleep(
+  context: Ctx.Context,
+  at: number,
+  { again, goalOpen }: { readonly again: boolean; readonly goalOpen: boolean },
+): void {
   Handed.clear(context);
-  WakeSql.slept(context.sql, again);
+  WakeSql.slept(context.sql, again, goalOpen);
   armJudge(context, at);
 }
 

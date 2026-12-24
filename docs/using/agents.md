@@ -20,11 +20,14 @@ Under **Settings › Agents**, or the organization's own **Settings › Agents**
 
 1. **Login:** its name everywhere (in the ref log, on commits and reviews). It can't be changed. A display
    name is optional.
-2. **Where should it work?** Name a repository you administer, such as `maya/field-notes`, and **Add another
-   repository** for more, up to 10 of at most 5 owners. It has access from the start: it can change code, issues and
-   pull requests there. Those are the only ones it works in until you add it to another. If one of
-   them can't be given, no agent is made, and the form says which one, why and whom to ask. A public
-   one you don't administer it can read, and open issues and comment in, but not push to. Leave it
+2. **Where should it work?** Name a repository you can write to, such as `maya/field-notes`, and **Add another
+   repository** for more, up to 10 of at most 5 owners. It has access from the start.
+   **Its role in each** is Write, so it can change any file there, workflow files and hooks included. **Change** gives it
+   less: Triage, to read, and manage issues and pull requests, or Read, to read and comment. The role goes for every
+   repository you name here. To change it for one of them later, name that one under **Add a repository…** on the
+   agent's page, with another role. The agent works only in the repositories you name until you add it to another. If
+   one of them can't be given, no agent is made, and the form says which one, why and whom to ask. A public one you
+   can't write to, it can read, and open issues and comment in, but not push to. Leave it
    empty for an agent that isn't working in a repository yet: it can read what's public.
 3. **Model** says what it runs on, and **Change** there picks another model or effort.
 4. **Secrets it can use** offers your [Codespaces secrets](../api/codespaces-secrets.md) that aren't
@@ -100,7 +103,7 @@ An organization's owners make agents for the organization the same way, in the o
 ## Give it work
 
 Give it access first, then write an [issue](issues.md) and assign it to the agent. If it isn't running,
-githost starts it as you, with the issue as its goal. If it's running or asleep, it hears of it. Either
+githost starts it as you, with the issue as its goal. If it's working or resting, it hears of it. Either
 way the work and everything said about it stay in one place.
 
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that
@@ -175,14 +178,14 @@ nothing, and nothing is said when the agent has nothing left or has another goal
 
 **Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
-the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
+the step it's on, a resting one wakes to read it, and one with no session starts on it when it's next
 started.
 
 While an agent has a session running, the rest is under **More** at the top of its page. Stop… is there
 whether it has a session or not.
 
 - **Renew…** carries on the same work in a new session, with a clean context, and can change its model and effort. If its computer refuses
-  the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
+  the new session or doesn't answer, the old one carries on as it was, working or resting, and you're told.
   A session's page says under **Details** which model and effort it ran on. Claude Code runs an effort its
   model doesn't have at another level, and another model can answer: where that happened, the session's page
   and its line under **Sessions** say what it ran on and what it was set to.
@@ -268,7 +271,7 @@ says so. githost keeps up to 200 for each session.
 To see what an agent knew when it wrote something, open **its session** beside the time on an issue, comment or
 review it wrote. You see that link where you may open the session.
 
-**Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
+**Delete this transcript…**, under **Details** on a session's page, deletes its transcript for good,
 for everyone, with the pictures in it and what its subagents did. What the agent was asked to do and the messages sent to it stay, with when the session began
 and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
 of its transcript is kept. The people who can read a transcript are the ones who can delete it:
@@ -302,7 +305,7 @@ githost asks you again. Agents on the computer keep their access; to end one's, 
 ### Its machine
 
 An agent that runs on githost has a machine of its own there, with its folder on it. On the page of an agent you
-may steer, while it's working or asleep, choose **Open its machine**. One that works in a codespace of yours has
+may steer, while it's working or resting, choose **Open its machine**. One that works in a codespace of yours has
 **Open in** and the codespace's name instead, which opens the codespace on that agent's folder and what it's doing.
 
 - **Files** is a tree of its folder, with the files that changed marked. **Find a file** (<kbd>⌘P</kbd>, or
@@ -312,8 +315,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   in…** uploads files into the folder. A file that's damaged on the way is sent or read again, never kept
   half-written.
 - **Lately**, where no file is open yet, lists what changed in the last hour, newest first, without what git ignores.
-- **A file** opens in place: **Read**, Markdown rendered; **Edit**; and **What changed** since its last commit. A log
-  that's still being written follows its new lines.
+- **A file** opens in place: **Read**, Markdown rendered; **Edit**; and **What changed** since its last commit,
+  with the branch's commits too when you ask for them. A log that's still being written follows its new lines.
 - **Saving** happens when you press <kbd>⌘S</kbd> (<kbd>Ctrl</kbd>+<kbd>S</kbd>), or go to Changes or another file.
   A save never replaces what the agent or a command wrote since you opened the file: their change comes into what
   you're editing as it happens, and **A change came in at line 3** says where. Where you both changed the same line,
@@ -332,7 +335,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   filling the page. They go on when you close the page, and are there when you come back, until the machine
   sleeps. Reload the page, and it's back in the terminal you had in front. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
-- **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
+- **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`), and on
+  a phone with the files too. Press it
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. **Ask scout to show you…**, there too, puts "Show me the
   app." in the message box, or on a phone "Show me the app, as it looks on a phone." Send it, and a picture comes back
@@ -355,8 +359,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is connecting,
   or while its computer isn't answering, goes in whole once it does. If that takes more than ten seconds, none of it
   does, and the page says so: a command never runs long after you typed it.
-- **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
-  asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
+- **If it's resting,** its machine may be off. **Wake its machine** brings its folder back, in about a minute. The agent itself goes on
+  resting and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.
 - **If it isn't running,** it has no machine: one comes with a session. **Start** it from there, and its files and
   terminals open once it's up.
@@ -377,7 +381,7 @@ browser is in when you open a page here ([more](codespaces.md#your-clock)). An o
 several places, so its clock is UTC, and it's told so. On your own computer, an agent has the computer's clock.
 
 **An agent can come back to something later.** Ask for "check this every hour" or "pick this up at 5", and the agent sets
-itself a timer. If the agent is asleep when the timer is due, githost wakes it. (Not where a data rule keeps its conversation on your computer: [more](claude-code-plugin.md#an-agents-own-timers).) The agent's page says when the next timer
+itself a timer. If the agent is resting when the timer is due, githost wakes it. (Not where a data rule keeps its conversation on your computer: [more](claude-code-plugin.md#an-agents-own-timers).) The agent's page says when the next timer
 is due, and what for. To end a repeating timer, tell the agent to stop
 ([more](claude-code-plugin.md#an-agents-own-timers)).
 
@@ -400,7 +404,7 @@ page. Either way the choice is kept:
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
 - **In your codespaces,** for your own agents, with the Claude signed in there: any of them where agents may work,
-  up or asleep, and never on a computer of yours or on githost's own. You can close your laptop and know where your
+  running or asleep, and never on a computer of yours or on githost's own. You can close your laptop and know where your
   agents are. An agent goes back to the codespace it worked in; a new one goes where there's room, waking a codespace
   if it has to. When all of them are full, or nobody is signed in to Claude, it waits in one, and its page says which.
   Where you've stopped agents in the codespace it worked in, a start you make begins a new conversation in another,
@@ -416,7 +420,7 @@ page. Either way the choice is kept:
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
-A session it already has stays where it is, so an agent asleep on your laptop still wakes there. Its Sessions tab says
+A session it already has stays where it is, so an agent resting on your laptop still wakes there. Its Sessions tab says
 so, with **Stop**: stop it, then start it again, and it runs where you chose.
 An agent can't choose another place, for itself or for one it starts.
 
@@ -438,7 +442,7 @@ computer goes offline with the agent on it, it [waits 15 minutes for the compute
 anywhere else. In another place it begins a new conversation,
 with the same goal and role, and the agent is told
 where to read the last one. What it hadn't pushed from its repositories when it was stopped is on a branch named `ended/<agent>/<time>` in each
-one. An agent on githost that was asleep when it was stopped has no such branch yet: its files are kept as they were, starting it again on githost brings them back, and retiring it from there puts what it hadn't pushed on the branch then. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
+one. An agent on githost that was resting when it was stopped has no such branch yet: its files are kept as they were, starting it again on githost brings them back, and retiring it from there puts what it hadn't pushed on the branch then. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline, full or couldn't start agents, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
@@ -451,10 +455,10 @@ your agents, and the organization's for an organization's, whoever starts them:
 2. The Codespaces secret `ANTHROPIC_API_KEY`. Anthropic bills the account the key is from.
 
 With neither, the agent doesn't start there. githost looks at every request, so a change applies at the agent's next one.
-An agent whose secret is taken away while it runs goes to sleep soon after, and its page, Home and a notice to
-whoever made it say it has no Claude secret to use. An agent also goes to sleep when Claude turns its secret or sign-in
+An agent whose secret is taken away while it runs stops working soon after, and its page, Home and a notice to
+whoever made it say it has no Claude secret to use. An agent also stops working when Claude turns its secret or sign-in
 away. Set the secret again, or choose the agent for it, and it goes on by itself where it left off, as do all your
-others asleep for the same reason. One you suspended stays suspended. **Start** or a message wakes the same session too.
+others that stopped for the same reason. One you suspended stays suspended. **Start** or a message wakes the same session too.
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
@@ -1069,7 +1073,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   The agent then answers to that owner, and starts working when they start it or write to it, not before. It starts a
   fresh conversation, on the same goal. On githost's own machine it has the same folder too. The new person reads the agent's messages and
   conversations from then on. They can't open the earlier conversations on githost, but the agent can still look them up
-  and tell them what was said. An agent that was working or asleep when somebody took it over finishes its turn first, and
+  and tell them what was said. An agent that was working or resting when somebody took it over finishes its turn first, and
   begins the fresh conversation the next time it wakes. One at work on a computer goes on there only if whoever took it over
   may start agents on that computer. Otherwise it stops there, its unpushed work is saved to githost as after any stop,
   and its folder stays on that computer. The new conversation begins by telling the agent whom it answers to now, and where

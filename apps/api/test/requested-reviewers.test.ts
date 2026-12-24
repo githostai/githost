@@ -50,6 +50,35 @@ describe("POST|DELETE /repos/:owner/:repo/pulls/:number/requested_reviewers", ()
     expect(w.sent.length).toBeLessThanOrEqual(bound("POST"));
   });
 
+  // gh takes any reviewer with a slash for a team. tests/gh asks as gh sends it, with the owner left out.
+  it("asks the agent a team slug names where no team has it (#1035)", async () => {
+    const w = fakeWorld({ orgReads: true });
+    await call(w, "POST", PATH, {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { reviewers: [], team_reviewers: ["core", "mona/scout"] },
+    });
+    expect(
+      w.sent
+        .filter((s) => s.path === "/pulls/5/requested_reviewers")
+        .map((s) => s.body),
+    ).toEqual([{ reviewers: [2 ** 40 + 1025], teams: [7] }]);
+    expect(w.sent.length).toBeLessThanOrEqual(bound("POST"));
+  });
+
+  it("finds the agent among who can be asked, when gh leaves out an owner that isn't the repository's (#1035)", async () => {
+    const w = fakeWorld({ orgReads: true });
+    await call(w, "POST", PATH, {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { reviewers: [], team_reviewers: ["scout"] },
+    });
+    expect(
+      w.sent
+        .filter((s) => s.path === "/pulls/5/requested_reviewers")
+        .map((s) => s.body),
+    ).toEqual([{ reviewers: [2 ** 40 + 1025] }]);
+    expect(w.sent.length).toBeLessThanOrEqual(bound("POST"));
+  });
+
   it("refuses a team the org hasn't 422, before the Repo", async () => {
     const w = fakeWorld({ orgReads: true });
     const r = await call(w, "POST", PATH, {

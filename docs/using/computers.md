@@ -220,14 +220,14 @@ Each agent on the computer is a session in your own Claude Code. `claude agents`
 one's conversation to read and to type into, and `claude stop <id>` stops it. What you type there runs with the agent's
 own settings and tools. Esc interrupts it, and Ctrl-Z takes you back to your terminal and leaves the agent as it is.
 
-Attaching to one that's asleep opens its Claude Code again, even while githost-runner is stopped. It stays open when you
+Attaching to one that's resting opens its Claude Code again, even while githost-runner is stopped. It stays open when you
 leave, and githost-runner picks it up when you run it again.
 
 ## When the computer stops or goes offline
 
 If the computer itself stops while an agent is working, the agent is woken once the computer is back, in the same
-conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it stays
-asleep and says why. An agent you stopped, or whose goal is closed or budget is spent, isn't woken. Nor is one whose
+conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it isn't
+woken again, and says why. An agent you stopped, or whose goal is closed or budget is spent, isn't woken. Nor is one whose
 conversation you have open in a terminal there: githost leaves your window alone, and asks you to close it first.
 
 **An agent whose computer has gone offline waits 15 minutes for it,** counted from when the computer went offline. If
@@ -235,7 +235,7 @@ you start the agent or something wakes it meanwhile, and the computer isn't back
 another computer that whoever started it may use, or on githost where you chose that. An agent that was resting as its
 computer went offline does the same: beside the box on its page, githost says the computer is offline, and once the
 computer has been gone 15 minutes, a message starts the agent somewhere else. To start it sooner, press
-**Move it now** on its page, or choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner`
+**Move it now** on its page, or choose where. Woken by nothing, it goes on resting. If you stopped `githost-runner`
 yourself, its agents wait for that computer however long it takes, unless you press **Start it elsewhere** on one's page.
 
 **An agent that moves** starts as whoever started it before, never as whoever wrote to it. It begins a new conversation

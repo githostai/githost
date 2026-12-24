@@ -14,6 +14,8 @@ const MAX_REASON = 10_000;
 /** Most pieces of evidence a claim names, and the characters of each. */
 const MAX_EVIDENCE = 5;
 const MAX_EVIDENCE_REF = 500;
+/** The most of what whoever set a goal did on the agent's pull requests that's kept beside it. */
+const MAX_PULLS = 10;
 /** Most characters of a reason's first line, where only its lead is shown. */
 const MAX_LEAD = 280;
 /** A history page's most acts, and how many when none is asked. */
@@ -67,6 +69,18 @@ interface GoalClaim {
 
 type GoalVerdict = "done" | "not_yet";
 
+/** What somebody else did on a pull request of the agent's: merged it, or asked for changes there. */
+interface GoalOnPull {
+  readonly what: Inbound.PullMessage["what"];
+  readonly by: number;
+  readonly repoId: number;
+  /** `owner/name`, as it was then. */
+  readonly repo: string;
+  readonly number: number;
+  /** When they did, or said to (Inbound.PullMessage). */
+  readonly at: number;
+}
+
 /** A call as its act says it. */
 interface GoalCalled {
   readonly verdict: GoalVerdict;
@@ -75,6 +89,10 @@ interface GoalCalled {
   readonly evidence: readonly GoalEvidence[];
   /** The act it overruled, by its number; null when it overruled none. */
   readonly overrules: number | null;
+  /** Nobody pressed Done or Not yet: this is what they did on the one pull request that shows it (githost#1038). */
+  readonly pull?:
+    | Pick<GoalOnPull, "what" | "repo" | "number" | "at">
+    | undefined;
 }
 
 interface GoalLastCall extends GoalCalled {
@@ -96,6 +114,8 @@ interface GoalVal extends GoalWords {
   readonly acts: number;
   readonly claim: GoalClaim | null;
   readonly lastCall: GoalLastCall | null;
+  /** What whoever set it did on the agent's pull requests since, newest first: at most MAX_PULLS. */
+  readonly pulls: readonly GoalOnPull[];
   /** When the agent read it as it is now; 0: not yet; null: set before githost kept this. */
   readonly heardAt: number | null;
 }
@@ -271,6 +291,10 @@ interface GoalHistory {
 const isHeld = (state: GoalState): boolean =>
   state !== "done" && state !== "cleared";
 
+/** Whether the agent still has its goal and hasn't said it's done; one called not yet is open again. */
+const isOpen = (state: GoalState): boolean =>
+  isHeld(state) && state !== "says_done";
+
 /** The goal as a session holds it, and what a session's goal says as the agent's. */
 function toSession(words: GoalWords): Session.Goal {
   const { sentence, issue } = words;
@@ -318,6 +342,59 @@ function doneWords(reason: string, login: string): string {
         encodeURIComponent(login) +
         "/goal --jq .last_call.reason` has it whole)")
   );
+}
+
+const PULL_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
+const PULL_PATH = /^\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)\/?$/;
+
+/** Whether `ref`, as an agent gives evidence, names this pull request here: `owner/name#12`, or its address on `origin`. */
+function namesPull(
+  ref: string,
+  pull: Pick<GoalOnPull, "repo" | "number">,
+  origin: string,
+): boolean {
+  const url = URL.canParse(ref) ? new URL(ref) : null;
+  // One comment there isn't the pull request.
+  const at =
+    PULL_REF.exec(ref) ??
+    (url?.origin === origin && url.hash === ""
+      ? PULL_PATH.exec(url.pathname)
+      : null);
+  return (
+    at?.[1]?.toLowerCase() === pull.repo.toLowerCase() &&
+    Number(at[2]) === pull.number
+  );
+}
+
+/**
+ * What answers the goal as it stands, of what whoever set it did on the one pull request the agent gave to show it done.
+ * What they did last counts, in whatever order githost heard of it, a Done or Not yet they pressed among them: merged is
+ * their Done, once the agent says it's done, and changes asked for since then, or since that Done, are their Not yet.
+ */
+function answeredOn(goal: GoalVal, origin: string): GoalOnPull | undefined {
+  const { claim, lastCall, setBy, state, version } = goal;
+  const called = lastCall?.version === version ? lastCall : null;
+  const given =
+    state === "says_done"
+      ? claim?.evidence
+      : state === "done"
+        ? called?.evidence
+        : undefined;
+  const [shown, ...more] = given ?? [];
+  if (shown?.kind !== "pull_request" || more.length > 0) return undefined;
+  const last = goal.pulls
+    .filter(
+      (p) =>
+        p.by === setBy &&
+        // Setting a goal empties the list, but not on a release that doesn't know it.
+        p.at > goal.setAt &&
+        namesPull(shown.ref, p, origin),
+    )
+    .toSorted((a, b) => b.at - a.at)[0];
+  if (last === undefined || last.at <= (called?.pull?.at ?? called?.at ?? 0))
+    return undefined;
+  if (last.what === "merged") return state === "says_done" ? last : undefined;
+  return state === "done" || last.at > (claim?.at ?? 0) ? last : undefined;
 }
 
 /** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */
@@ -369,6 +446,7 @@ export type {
   GoalClaim as Claim,
   GoalClaimBody as ClaimBody,
   GoalEvidence as Evidence,
+  GoalOnPull as OnPull,
   GoalHistory as History,
   GoalIssue as Issue,
   GoalLastCall as LastCall,
@@ -398,12 +476,15 @@ export {
   MAX_EVIDENCE,
   MAX_EVIDENCE_REF,
   MAX_HISTORY,
+  MAX_PULLS,
   MAX_REASON,
   MAX_SENTENCE,
   STATES,
+  answeredOn,
   briefOf,
   doneWords,
   isHeld,
+  isOpen,
   leadOf,
   notYetWords,
   ofSession,

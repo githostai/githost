@@ -33,6 +33,11 @@ export interface LeftWork {
   readonly wiki: boolean;
   /** Its codespace was deleted since, and what's known of what went with it; null while it stands. */
   readonly went: DeletedWith | null;
+  /**
+   * It ended asleep on githost's own machine, which isn't started only to end it: nobody looked at its folder, and
+   * that's kept for when it starts there again (githost/githost#1042).
+   */
+  readonly still: boolean;
 }
 
 /**
@@ -62,6 +67,8 @@ const unreadIn = (note: string): number =>
 /** `d`, an ended session as auth lists it, or one still ending in a codespace. */
 export function leftWorkOf(d: {
   readonly id: string;
+  /** Claude's own id for it, once it ran. */
+  readonly nativeId: string | null;
   readonly state: string;
   readonly runner: string;
   readonly place: string | null;
@@ -92,6 +99,13 @@ export function leftWorkOf(d: {
       (k) => k.repository?.toLowerCase().endsWith(".wiki") === true,
     ),
     went: d.deletedWith,
+    still:
+      d.state === "ended" &&
+      d.place === "githost" &&
+      d.nativeId !== null &&
+      d.kept === null &&
+      d.retiredWork === null &&
+      d.deletedWith === null,
   };
 }
 
@@ -151,12 +165,11 @@ export function wentUnbegunWords(short: string, went: DeletedWith): string {
  *
  * And its last session's, where that saved something and the agent goes on in another place: on no page but that
  * session's own would anybody learn there's a branch, and the next end takes its place (githost/githost#237).
+ *
+ * And its newest session's, where that ended asleep on githost's own machine: its folder is still there.
  */
 export function leftElsewhere(
-  sessions: readonly (Parameters<typeof leftWorkOf>[0] & {
-    /** Claude's own id for it, once it ran. */
-    readonly nativeId: string | null;
-  })[],
+  sessions: readonly Parameters<typeof leftWorkOf>[0][],
 ): readonly LeftWork[] {
   const last = sessions.find((d) => d.state === "ended" && d.nativeId !== null);
   return sessions
@@ -167,6 +180,9 @@ export function leftElsewhere(
         d.deletedWith === null &&
         (d.retiredWork === "later" ||
           d.retiredWork === "left" ||
+          (d === last &&
+            leftWorkOf(d).still &&
+            sessions.slice(0, i).every((newer) => newer.state === "ended")) ||
           (d === last && (leftWorkOf(d).saved || leftWorkOf(d).leftOut > 0))) &&
         !sessions
           .slice(0, i)
@@ -183,9 +199,7 @@ export function leftElsewhere(
  * nothing its session said of one to come holds (githost/githost#780). Null where that session's work was saved.
  */
 export function leftByRevoked(
-  sessions: readonly (Parameters<typeof leftWorkOf>[0] & {
-    readonly nativeId: string | null;
-  })[],
+  sessions: readonly Parameters<typeof leftWorkOf>[0][],
 ): LeftWork | null {
   const last = sessions.find((d) => d.nativeId !== null);
   if (last === undefined) return null;
@@ -248,9 +262,9 @@ export function endingWords(how: "stop" | "retire", at: EndingAt): string {
           : "Other files in its folder aren't saved to githost, and stay there.";
   if (at.session === "asleep") {
     if (!at.githosts)
-      return `It's asleep. If its computer or codespace is on, what it hadn't pushed from its repositories is saved to githost; otherwise that stays in its folder there. ${others}`;
+      return `It's resting. If its computer or codespace is on, what it hadn't pushed from its repositories is saved to githost; otherwise that stays in its folder there. ${others}`;
     if (how === "stop")
-      return "It's asleep, so nothing is pushed now. Its folder is kept on githost's machine as it is, and what it hadn't pushed is there when it's started again.";
+      return "It's resting, so nothing is pushed now. Its folder is kept on githost's machine as it is, and what it hadn't pushed is there when it's started again.";
   }
   return `${at.session === "none" ? "Any session it's running" : "Its session"} ends, after saving what it hadn't pushed from its repositories. ${others}`.trimEnd();
 }
@@ -364,6 +378,15 @@ export function leftWorkWords(
       more: why,
       warn: true,
     };
+  // "Anything": nobody has looked. Retired, its page says what became of it from what the retire found.
+  if (left.still)
+    return retired
+      ? null
+      : {
+          line: `Anything ${short} hadn't pushed is still in its folder on githost's own machine, for when ${short} starts there again. If ${short} is retired, that's saved to githost.`,
+          more: null,
+          warn: false,
+        };
   if (left.leftOut === 0) return left.saved ? SAVED(whose, left.wiki) : null;
   // On githost's own machine what's too large can be downloaded, and is no longer counted here: the rest couldn't be read.
   const rest =

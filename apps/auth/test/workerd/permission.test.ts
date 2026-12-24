@@ -682,7 +682,12 @@ describe("a yes that waits", () => {
       { input: "not JSON" },
     ])
       expect(await use(other), JSON.stringify(other)).toBeNull();
-    expect(await use()).toEqual({ id });
+    const from = (command: string) =>
+      use({ folder: "/srv", input: inputOf({ command }) });
+    expect(await from("cd /srv/dock && make deploy")).toBeNull();
+    expect(await from("cd /srv/harbor && make deploy; make")).toBeNull();
+    // Awake again it's in another folder, and goes back to that one first (githost#1004).
+    expect(await from("cd /srv/harbor && make deploy")).toEqual({ id });
     expect(await use()).toEqual({ id });
     expect(await use({ step: "toolu_3" })).toBeNull();
     expect(await press(id, "back")).toMatchObject({ status: 409 });
@@ -773,6 +778,16 @@ describe("a yes that waits", () => {
     expect(await use()).toEqual({ id: quiet });
     await lookIn(6 * 60_000);
     expect(await kept(quiet)).toMatchObject({ ended: "unknown" });
+  });
+
+  it("is the same step whether it was asked with the way to its folder or in it", async () => {
+    const input = inputOf({ command: "cd /srv/harbor && make deploy" });
+    const id = await asked({ folder: "/srv", input });
+    expect(
+      await press(id, "yes", { digest: await digestOf(input) }),
+    ).toMatchObject({ status: 200 });
+    expect(await use({ folder: "/srv" })).toBeNull();
+    expect(await use()).toEqual({ id });
   });
 
   it("can be taken back until it's used, and the agent hears that too", async () => {
