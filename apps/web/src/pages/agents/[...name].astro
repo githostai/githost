@@ -1446,7 +1446,7 @@ const haltRunner = live === undefined ? null : (() => {
               {listed.rows.map((r) => a !== null && takesAway && r.name.toLowerCase() === takingHere?.toLowerCase() ? (
                 <li><TakeRepo {short} repo={r.name} isPublic={r.isPublic} hasBelow={a.started.length > 0} uses={a.uses} ofOrg={a.agent.ownerType === "Organization"} action={here} cancel={tabPath("repositories")} from="repositories" /></li>
               ) : (
-                <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role">{r.effective ? ROLE_NAME[r.role] : <>{ROLE_NAME[r.role]} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span>
+                <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role ink-links">{r.effective ? ROLE_NAME[r.role] : <>{ROLE_NAME[r.role]} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span>
                   {/* As under "What it may do" (githost#902). */}
                   {a !== null && !gone && (r.mayChange || takesAway) && <span class="pf-repo-acts">
                     {r.mayChange && <Button size="sm" href={`${repoSettingsPath(r.name, "access")}?${new URLSearchParams({ edit: login })}#grant`} aria-label={`Change… ${short}'s role in ${r.name}`}>Change…</Button>}
