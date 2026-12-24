@@ -92,10 +92,10 @@ A whole repository, out in bounded pieces. `pnpm data export` drives these, and 
 What **Copy from GitHub** does ([Coming from GitHub](../start/github.md#its-issues-pull-requests-and-releases)).
 
 - `POST …/github-import` `{repository, token?}` (administrators) → `202`, the copy as `GET` answers it.
-  `repository` is `owner/name` on github.com. A private repository needs a `token`, and a public one
-  may too: without one, GitHub's 60 requests an hour from one address may be used up. Posting again has a copy that stopped go on. `409` says why it can't begin (`type`: `has-issues`,
-  `running`, `done`, `other-repository`), `422` what GitHub refused, and `503` that GitHub's limit is used
-  up (`github-limit`) or it can't be reached (`github-down`).
+  `repository` is `owner/name` on github.com. A private repository needs a `token`. Without one,
+  githost asks GitHub as its own app, whose requests every such copy shares. Posting again has a copy that stopped go on. `409` says why it can't begin (`type`: `has-issues`,
+  `running`, `done`, `other-repository`), `422` what GitHub refused, and `503` that githost has asked GitHub for as much as it
+  may for now (`github-limit`, and `message` says how long to wait) or can't ask it (`github-down`).
 - `GET …/github-import` (whoever may read the issues and pull requests) → `{repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, releases, reviewed, elsewhere}`,
   or `null` when nothing was copied. `state` is `running`, `stopped` or `done`; `came` and `missed` count
   things by kind; `waitUntil` is when it asks GitHub again. `pulls` is false for a copy made before pull

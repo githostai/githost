@@ -177,6 +177,8 @@ interface AccountRunEvent extends StreamEventBase {
   readonly session: string | null;
   /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
   readonly resting: number | null;
+  /** With `resting`: what it waits on, as Listing.Run's `rests`; absent where it isn't known. */
+  readonly rests?: Listing.Rests | undefined;
   /** Why its run isn't working, as Listing.Run's `cause`; null for nothing, or nothing named. */
   readonly cause: Cause | null;
   /** With `none`: its newest ended session, as Listing.Run's `last`; null otherwise. */
@@ -256,6 +258,8 @@ interface AccountSpendEvent extends StreamEventBase {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /** When it last used Claude, however late that's told; absent where its account doesn't know. */
+  readonly usedAt?: number | undefined;
   /**
    * What it spent since it last told, by what for, the most first: an issue's `owner/name#12`, a goal's
    * words in double quotes, "" for no goal, or Spent.UNNAMED.

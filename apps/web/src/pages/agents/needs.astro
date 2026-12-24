@@ -10,9 +10,10 @@ import Confirm from "../../components/Confirm.astro";
 import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import { agentsNeeding, RESTART_MOST, restartUnheard } from "../../lib/account/needing";
-import { restartedWords } from "../../lib/account/restart-words";
-import { codespaceSecretsPath, needsPath, plural, runnersPath } from "../../lib/format";
+import { leftWords } from "../../lib/account/restart-words";
+import { codespaceSecretsPath, needsPath, plural, restartedPath, runnersPath } from "../../lib/format";
 import { flash } from "../../lib/page";
+import { pressed } from "../../lib/press";
 import Layout from "../../layouts/Layout.astro";
 
 const { services, me } = Astro.locals;
@@ -29,8 +30,12 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const logins = form.getAll("agent").filter((x): x is string => typeof x === "string" && /^[^/\s]+\/[^/\s]+$/.test(x));
   if (need !== "unheard" || asked.get("why") !== "late" || form.get("action") !== "restart" || logins.length === 0) return Astro.redirect(here, 303);
+  const since = pressed();
   const did = await restartUnheard(services, logins);
-  return Astro.redirect(`${here}&${new URLSearchParams({ [did.refused.length === 0 ? "done" : "failed"]: restartedWords(did) })}`, 303);
+  const left = leftWords(did);
+  const note = left === "" ? "" : new URLSearchParams({ [did.refused.length === 0 ? "done" : "failed"]: left }).toString();
+  // Where they stand is said by a page of theirs: what needs the reader stops counting them at once, back or not.
+  return Astro.redirect([did.restarting.length === 0 ? here : restartedPath(did.restarting, since), note].filter((x) => x !== "").join("&"), 303);
 }
 const found = await agentsNeeding(services, { need, why: asked.get("why") }, me.name);
 const self = me.name.toLowerCase();

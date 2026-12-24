@@ -1,0 +1,71 @@
+---
+/**
+ * What the viewer's codespaces had that was never pushed, saved before githost deleted each because nobody used it
+ * (githost#925, lib/account/codespace-downloads.ts), a row each: what it is, who left it and the day it goes, with Download
+ * and Delete. One that's still there leads with the way to keep it whole. Delete… asks in place, on the same page.
+ *
+ * @example <SavedWork of={saved} me="mona" here="/codespaces" confirm={null} />
+ */
+import { savedSays, savedTitle, type Saved } from "../../lib/account/saved-words";
+import { ownCodespacePath } from "../../lib/format";
+import Confirm from "../Confirm.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  /** At least one. */
+  of: readonly Saved[];
+  me: string;
+  here: string;
+  /** The one being deleted, by its id (`?ask=saved&of=`). */
+  confirm: string | null;
+}
+const { of, me, here, confirm } = Astro.props;
+const there = [...new Map(of.flatMap((d) => (d.there === null ? [] : [[d.there, d.codespace] as const])))];
+const clones = of.some((d) => d.path !== null);
+---
+<section class="set-sec" id="downloads" aria-labelledby="downloads-h">
+  <h2 id="downloads-h">Saved from codespaces nobody used</h2>
+  <div class="set-sheet">
+  <div class="set-row"><div class="set-row-main">
+  {there.map(([name, shown]) => <p class="saved-lead">{shown} isn't deleted yet. <a href={ownCodespacePath(name)}>Open it</a> to keep everything in it, as it is.</p>)}
+  <p class="saved-about">This work was never pushed, so githost saved it before deleting the codespace it was in.{clones && " A repository's ZIP has the files that changed and the commits, with a note inside on how to use them."} Left out: hidden files in your home folder, your Claude sign-in with them, and folders tools fill again, such as <code>node_modules</code>.</p>
+  </div></div>
+  <ul class="set-rows saved-list">
+    {of.map((d) => (
+      <li class="set-row saved-row">
+        {confirm === String(d.id) ? (
+          <Confirm id="saved-delete" title={`Delete this download, ${savedTitle(d)}?`} action={here} value="delete-saved" confirm="Delete download" cancel={`${here}#downloads`}>
+            <input slot="fields" type="hidden" name="of" value={d.id} />
+            {d.there === null ? "githost has the only copy, and nobody can get it back." : `What's in ${d.codespace} stays there until githost deletes the codespace.`}
+          </Confirm>
+        ) : (
+          <>
+            <div class="set-row-main saved-what">
+              <p class="saved-title">{savedTitle(d)}</p>
+              <p class="saved-says">{savedSays(d, me)}{d.goesAt !== null && <>{" "}You can download it until <Time at={d.goesAt} format="date" />.</>}</p>
+            </div>
+            <div class="saved-acts">
+              <a class="btn btn-sm" href={`${here}/downloads?of=${String(d.id)}`} download aria-label={`Download ${savedTitle(d)}, from ${d.codespace}`}>Download</a>
+              <a class="btn btn-sm btn-outline-danger" href={`${here}?ask=saved&of=${String(d.id)}#saved-delete`} aria-label={`Delete ${savedTitle(d)}, from ${d.codespace}…`}>Delete…</a>
+            </div>
+          </>
+        )}
+      </li>
+    ))}
+  </ul>
+  </div>
+</section>
+<style>
+  .saved-lead, .saved-about, .saved-says, .saved-title { margin: 0; overflow-wrap: anywhere; }
+  .saved-lead { font-size: var(--text-sm); }
+  .saved-about, .saved-says { font-size: var(--text-sm); color: var(--fg-muted); }
+  .saved-list { border-top: 1px solid var(--border-muted); }
+  .saved-row { align-items: center; }
+  .saved-row > :global(.confirm) { flex: 1; }
+  .saved-what { flex: 1; }
+  .saved-title { font-weight: var(--fw-semibold); }
+  .saved-acts { display: flex; align-items: center; gap: var(--space-inline); }
+  @media (max-width: 40rem) {
+    .saved-row { flex-direction: column; align-items: stretch; }
+  }
+</style>

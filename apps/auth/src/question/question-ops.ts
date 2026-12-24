@@ -81,7 +81,11 @@ function parseOpenBody(body: unknown): Question.OpenBody {
   const { step, tool, input, digest } = b;
   const said = b.hidden ?? null;
   const hidden = Question.HIDDEN.find((h) => h === said) ?? null;
-  if (!isName(step) || !isName(tool)) throw invalid("step and tool: names");
+  // Under a data rule not even which tool it is comes.
+  const ruled = Question.underRule(hidden);
+  if (!isName(step) || typeof tool !== "string" || ruled !== (tool === ""))
+    throw invalid("step and tool: names, tool empty under a data rule alone");
+  if (!ruled && !isName(tool)) throw invalid("tool: a name");
   if (
     typeof input !== "string" ||
     new TextEncoder().encode(input).length > Question.MAX_INPUT
@@ -91,9 +95,10 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     );
   if (!isDigest(digest)) throw invalid("digest: input's SHA-256, in hex");
   if (hidden !== said) throw invalid("hidden: " + Question.HIDDEN.join(", "));
-  // Its person hasn't turned on answering from here: nothing of what's asked is to be kept.
-  const off = hidden === "off";
-  if (off && input !== "") throw invalid("input: empty where hidden is off");
+  // Its person hasn't turned on answering from here, or a data rule keeps it there: nothing of it is to be kept.
+  const off = Question.staysThere(hidden);
+  if (off && input !== "")
+    throw invalid("input: empty where hidden is off, rule or unsaid");
   const words = (name: "reason" | "folder" | "helper"): string | null => {
     const given = wordsIn(b[name], name, Question.MAX_REASON);
     return off ? null : given;
@@ -346,7 +351,9 @@ async function open(
   if (
     kept.keepDays === 0 ||
     kept.deletedAt !== null ||
-    (live.place !== "githost" && !body.noRule) ||
+    (live.place !== "githost" &&
+      !body.noRule &&
+      !Question.underRule(body.hidden)) ||
     (Machine.onMachine(live.runner) &&
       MachineSql.selectSessionMachine(sql, accountId, live.id)?.transcripts !==
         "githost")
