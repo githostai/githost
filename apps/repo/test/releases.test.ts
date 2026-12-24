@@ -735,6 +735,7 @@ describe("releases", () => {
         { number: 3, title: "Change 3", authorId: OWNER },
       ],
       more: false,
+      issues: { items: [], total: 0 },
     });
     const all = Array.from({ length: 1000 }, (_, i) => merged(i + 1));
     let most: Answer | undefined;
@@ -751,6 +752,49 @@ describe("releases", () => {
     const pulls = await rowsOf(stub, () => ask(all.slice(0, 205)));
     expect(pulls.read).toBeLessThanOrEqual(per.read + 205 * 7);
     expect((await ask([...all, A])).status).toBe(400);
+  });
+
+  it("says which of the numbers a release's commits name are issues, open ones first, with their assignees", async () => {
+    const stub = await repo(nextRepo++, fakes());
+    await sqlOf(stub, (sql) => {
+      for (let n = 1; n <= 130; n++) {
+        const pull = n === 4 ? 1 : 0;
+        sql.exec(
+          "INSERT INTO issue_numbers (number, kind, at) VALUES (?, ?, 1)",
+          n,
+          pull === 1 ? "pull" : "issue",
+        );
+        sql.exec(
+          "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (?, ?, ?, 11, 'none', ?, 1, 1)",
+          n,
+          pull,
+          "Issue " + String(n),
+          n === 3 ? "closed" : "open",
+        );
+      }
+      sql.exec(
+        "INSERT INTO issue_assignees (number, account_id, act) VALUES (2, ?, 0)",
+        OWNER,
+      );
+    });
+    const ask = async (issues: readonly number[]) =>
+      as(stub, OWNER, "POST", "/releases/notes/pulls", { commits: [], issues });
+    expect((await ask([3, 1, 2, 4, 999])).body).toEqual({
+      items: [],
+      more: false,
+      issues: {
+        items: [
+          { number: 2, title: "Issue 2", state: "open", assignees: [OWNER] },
+          { number: 1, title: "Issue 1", state: "open", assignees: [] },
+          { number: 3, title: "Issue 3", state: "closed", assignees: [] },
+        ],
+        total: 3,
+      },
+    });
+    const most = Array.from({ length: 1000 }, (_, i) => i + 1);
+    const { body } = await ask(most);
+    expect(body).toMatchObject({ issues: { total: 129 } });
+    expect((await ask([...most, 1001])).status).toBe(400);
   });
 
   it("a release's target is a commit here", async () => {

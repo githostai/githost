@@ -11,9 +11,9 @@ import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
-import { agentsAction, listOwned, newAgentSecrets, type RefusedAgent, type ShownToken } from "../../lib/account/agents";
+import { agentsAction, agentsAsked, listOwned, newAgentSecrets, rolesEverywhere, type RefusedAgent, type ShownToken } from "../../lib/account/agents";
 import { viewerRef } from "../../lib/account/read";
-import { exactly, keyAt, keyLinks, keyQuery, nameKey } from "../../lib/paging";
+import { keyAt, keyLinks, keyQuery, nameKey } from "../../lib/paging";
 import { myOrgs } from "../../lib/account/orgs";
 import { codespacesPath, orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../lib/format";
 import { repoTyped } from "../../lib/roles";
@@ -25,21 +25,24 @@ const here = settingsPath("agents");
 const owner = { id: viewerRef(services).accountId, login: me?.name ?? "" };
 const tokensFor = (login: string, q: Record<string, string> = {}) => `${settingsPath("tokens")}?${new URLSearchParams({ for: login, ...q })}`;
 
+const at = keyAt(Astro.url, nameKey);
+const q = Astro.url.searchParams;
+const { asked, kept } = agentsAsked(q);
+const stay = { ...kept, ...keyQuery(at) };
+
 let refused: RefusedAgent | null = null;
 let shown: ShownToken | null = null;
 if (Astro.request.method === "POST") {
-  const r = await agentsAction(services, await Astro.request.formData(), { owner, org: false, here });
+  const r = await agentsAction(services, await Astro.request.formData(), { owner, org: false, here, kept: stay });
   if (r !== null && "redirect" in r) return Astro.redirect(r.redirect, 303);
   if (r !== null && "refused" in r) refused = r.refused;
   if (r !== null && "shown" in r) shown = r.shown;
 }
 
-const at = keyAt(Astro.url, nameKey);
-const q = Astro.url.searchParams;
 // A person makes theirs here; an agent makes its own from its session or the API.
 const mayMake = Astro.locals.me?.kind === "user";
 const showForm = mayMake && (q.get("new") === "1" || refused !== null);
-const [agents, orgs, secrets] = await Promise.all([listOwned(services, owner, at.after, { stats: true }), myOrgs(services), showForm ? newAgentSecrets(services, owner) : null]);
+const [agents, everywhere, orgs, secrets] = await Promise.all([listOwned(services, owner, at.after, { stats: true }, asked), rolesEverywhere(services, owner), myOrgs(services), showForm ? newAgentSecrets(services, owner) : null]);
 const links = keyLinks(Astro.url, at, agents.next);
 const note = flash(Astro.url);
 // Where signing out everywhere leads once they're back in (lib/signin.ts CHECK_AGENTS). Anyone can link here, so it
@@ -56,15 +59,17 @@ const checking = q.get("check") === "1";
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {checking && <Flash title="Check your agents.">They keep working after you sign out everywhere, except in your codespaces, which stay stopped until you put them back from <a href={codespacesPath()}>Your codespaces</a>. Revoke any you didn't make, and check the tokens of those you keep.</Flash>}
     <AgentsPanel
-      agents={agents.items}
-      total={exactly(agents.total)}
+      page={agents}
+      asked={asked}
+      everywhere={everywhere}
       previous={links.previous}
       following={links.next}
-      at={keyQuery(at)}
+      at={stay}
       shown={shown}
       here={here}
       tokensFor={tokensFor}
       manage
+      whose="your agents"
       heading="Your agents"
       showForm={showForm}
       refused={refused}

@@ -164,7 +164,8 @@ export function shots(s: Seed): Shot[] {
     },
     {
       id: "settings-agents",
-      title: "Your settings: Agents (one active, one revoked)",
+      title:
+        "Your settings: Agents (the active; the revoked are the other choice)",
       path: "/settings/agents",
     },
     {

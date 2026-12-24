@@ -539,6 +539,12 @@ function over(
       return;
     }
     const q = itsOwn(access, id, body);
+    // Its laptop woke with it on the screen, and somebody answered it there first: nobody is asked for it any more.
+    if (LateOps.isLate(q)) {
+      QuestionSql.endThere(context.sql, id, body.how, now);
+      wrote(context, now);
+      return;
+    }
     if (q.endedAt !== null) {
       QuestionSql.setEnded(context.sql, id, body.how);
       return;

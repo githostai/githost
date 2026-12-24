@@ -12,7 +12,11 @@ import { json, openedOf, readBody } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
-import { MAKE_LATEST, MAX_NOTED_COMMITS } from "./releases.ts";
+import {
+  MAKE_LATEST,
+  MAX_NOTED_COMMITS,
+  MAX_NOTED_NUMBERS,
+} from "./releases.ts";
 import type * as Releases from "./releases.ts";
 import * as ReleasesOps from "./releases-ops.ts";
 import { RELEASES_ROUTES } from "./releases-routes.ts";
@@ -42,8 +46,13 @@ function parseNotesAsk(body: unknown): Releases.NotesAsk {
   };
 }
 
-function parseCommits(body: unknown): readonly string[] {
-  const { commits } = Parse.record(body);
+interface NotedAsk {
+  readonly commits: readonly string[];
+  readonly issues: readonly number[];
+}
+
+function parseNoted(body: unknown): NotedAsk {
+  const { commits, issues: asked } = Parse.record(body);
   if (
     !Array.isArray(commits) ||
     commits.length > MAX_NOTED_COMMITS ||
@@ -52,7 +61,13 @@ function parseCommits(body: unknown): readonly string[] {
     return Parse.contract(
       "commits must be a list of at most " + String(MAX_NOTED_COMMITS),
     );
-  return commits;
+  // Release 61's notes don't ask about issues; none does once 62 is everywhere.
+  const issues = parseIds(asked, "issues") ?? [];
+  if (issues.length > MAX_NOTED_NUMBERS)
+    return Parse.contract(
+      "issues must be a list of at most " + String(MAX_NOTED_NUMBERS),
+    );
+  return { commits, issues };
 }
 
 function parseIds(v: unknown, name: string): readonly number[] | undefined {
@@ -179,7 +194,7 @@ async function routeReleases(
       return json(
         await ReleasesOps.notesPulls(
           access,
-          parseCommits(await readBody(request)),
+          parseNoted(await readBody(request)),
         ),
       );
     case "GET /releases/latest":

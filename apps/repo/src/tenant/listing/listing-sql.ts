@@ -27,6 +27,7 @@ import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingMachineLive0001 from "../../../migrations/listing-machine-live/0001-index.sql";
+import listingMachineLive0002 from "../../../migrations/listing-machine-live/0002-drop.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
 import listingOfflineOf0001 from "../../../migrations/listing-offline-of/0001-of.sql";
@@ -269,6 +270,12 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "index",
     sql: listingMachineLive0001,
+  },
+  {
+    aspect: "listing-machine-live",
+    version: 2,
+    name: "drop",
+    sql: listingMachineLive0002,
   },
 ];
 

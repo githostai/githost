@@ -588,6 +588,13 @@ const CALLS = {
       creator: num(params, "creator"),
     });
   },
+  "GET /tree/named": (f: AnyFixture, sent: Sent[]) => {
+    const params = paramsOf(f);
+    return AgentsClient.listNamed(account(f, sent), refOf(f), {
+      part: params.get("part") ?? "",
+      limit: Number(params.get("limit")),
+    });
+  },
   "POST /revoke": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
