@@ -25,6 +25,7 @@ import { kindOf } from "../../lib/collab";
 import type * as GithubImport from "@githost/repo/github-import";
 import { missingLine } from "../../lib/repo/github-import-words";
 import { branchesPath, describeUpdate, forksPath, githubImportPath, peoplePath, pullPath, refName, repoActivityPath, repoPullsPath, repoSettingsPath, settingsPath, teamPath } from "../../lib/format";
+import { tokenAskQuery } from "../../lib/tokens";
 interface Props {
   name: string;
   repo: RepoDetail;
@@ -86,7 +87,8 @@ const reviews = pulls ? openPulls.items.slice(0, REVIEWS_SHOWN) : [];
 const moreReviews = openPulls.items.length > REVIEWS_SHOWN;
 // How git signs in, for whom it asks: anyone may clone a public repository, so there only a push does.
 const anyoneClones = repo.visibility === "public";
-const asks = Astro.locals.me !== null && (!anyoneClones || viewerCan(repo, "contents:write"));
+const writes = viewerCan(repo, "contents:write");
+const asks = Astro.locals.me !== null && (!anyoneClones || writes);
 // The sidebar names the first few grants; Everyone with access (People) has the rest, so a
 // repository sixty agents work in doesn't fill the side with them.
 const ACCESS_SHOWN = 8;
@@ -101,7 +103,7 @@ const ACCESS_SHOWN = 8;
   {url !== undefined && (
     <div class="about-clone">
       <CloneUrl id="about-clone" url={url} label="Clone" />
-      {asks && <p class="small muted">{anyoneClones ? "To push, git asks for your name and a token:" : "git asks for your name and a token:"} <a href={`${settingsPath("tokens")}?new=1#new`}>make one</a> if you have none.</p>}
+      {asks && <p class="small muted">{anyoneClones ? "To push, git asks for your name and a token:" : "git asks for your name and a token:"} <a href={`${settingsPath("tokens")}?${tokenAskQuery({ repo: name, permissions: writes ? { contents: "write", workflows: "write" } : { contents: "read" } })}#new`}>make one</a> if you have none.</p>}
     </div>
   )}
   {(pushedTo || maker !== undefined) && <dl class="facts">
