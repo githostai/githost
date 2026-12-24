@@ -12423,6 +12423,77 @@ describe("the owner's list", () => {
     expect(await lastRun()).toMatchObject({ state: "running", resting: null });
   });
 
+  it("is told of the rest after a turn that was over before its runner said it's up, at a start and at a wake (#981)", async () => {
+    await world();
+    const id = await started();
+    const turn = async (n: number): Promise<void> => {
+      for (const state of ["working", "idle"]) {
+        const answer = await call(
+          AGENT,
+          await seal("agent"),
+          "POST",
+          "/session/usage",
+          {
+            session: id,
+            turns: [
+              { turn: "t" + String(n), state, at: Date.now(), usage: [] },
+            ],
+          },
+        );
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      }
+    };
+    /** Its rest checks waiting, taken; then the check as if its rest had lasted. */
+    const checked = (): Promise<number> =>
+      inAccount(AGENT, (c) => {
+        const waiting = c.sql
+          .exec(
+            "DELETE FROM actor_queue WHERE type = 'session/resting' RETURNING messageId",
+          )
+          .toArray().length;
+        SessionOps.tellResting(
+          c,
+          { session: id },
+          Date.now() + Session.RESTING_TOLD_MS,
+        );
+        return waiting;
+      });
+
+    // The check its turn's end asked for comes while it's still starting, and finds nothing to tell.
+    await turn(1);
+    expect(await checked()).toBe(1);
+    expect(await lastRun()).toMatchObject({ state: "starting", resting: null });
+    await move(moveOf(id, 1, "running"));
+    expect(await checked()).toBe(1);
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      resting: anyNumber,
+    });
+
+    // Woken for a message it answers at once. Its rest before that sleep isn't taken for this one.
+    await move(moveOf(id, 2, "asleep"));
+    await move(moveOf(id, 3, "running"));
+    expect(await checked()).toBe(0);
+    expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    await move(moveOf(id, 4, "asleep"));
+    await inAccount(AGENT, (c) => {
+      SessionSql.markWoken(
+        c.sql,
+        { accountId: AGENT, id },
+        null,
+        Date.now() + 1,
+      );
+    });
+    await new Promise((go) => setTimeout(go, 5));
+    await turn(2);
+    await move(moveOf(id, 5, "running"));
+    expect(await checked()).toBe(1);
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      resting: anyNumber,
+    });
+  });
+
   it("is told whether its last turn's end waits on something, also once the session has ended (githost#834)", async () => {
     await world();
     const id = await started();
