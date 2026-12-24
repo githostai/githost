@@ -343,10 +343,15 @@ function str(a: ToolArgs, k: string): string | undefined {
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** What a text is called: the issue tools say `markdown`, the pull requests' `body`, as GitHub does. */
+/**
+ * What a text is called: the issue tools say `markdown`, the pull requests' `body`, as GitHub does; `send` says `text`,
+ * and starting an agent `message`. Haiku 5.5 sent a `message` 8 times in 40 sessions, and was refused (githost#1041).
+ */
 const WORDS = [
   ["markdown", "body"],
   ["body", "markdown"],
+  ["text", "message"],
+  ["message", "text"],
 ] as const;
 
 /** How many single-letter edits turn `a` into `b`. */
