@@ -233,6 +233,9 @@
     "Hide whitespace and Split: a reader's choices post, are remembered and come back in the address",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "[owner]/[repo]/delete.astro": [
+    "Delete a file: from its page, straight away or for a pull request; one somebody changed meanwhile stays until its new version was seen"
+  ],
   "[owner]/[repo]/deployments/activity_log.astro": [
     "page /acceptance/atlas/deployments/activity_log renders real data and is axe-clean",
     "page /acceptance/atlas/deployments/activity_log?environments_filter=production renders real data and is axe-clean"

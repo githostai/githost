@@ -1,0 +1,149 @@
+---
+/**
+ * Delete a file (`?ref=<branch>&path=<file>`), as the signed-in person: what goes, and the commit box, on the
+ * branch or on a new branch from it, which goes on to Compare to open the pull request, as an edit does
+ * (edit.astro). Writers only.
+ *
+ * The form carries the version that was shown. If somebody changed the file since, nothing is deleted: the page
+ * says who did and shows the file as it is now, and the next press deletes that.
+ *
+ * The commit box comes before the file's lines, so a long file doesn't put it out of reach.
+ *
+ * Calls: the repository (2), then the branch's tip and the file (2) and, for one kept in Git LFS, whether its contents
+ * are here (1). A post commits (1), then finds the pull
+ * request it went to (1) and whether the folder is still there (1); refused, it reads the tip and the file again
+ * (2), and who changed it (1).
+ */
+import { HttpError } from "@githost/lib/http-error";
+import { lfsPointer } from "@githost/lib/lfs";
+import Diff from "../../../components/Diff.astro";
+import Flash from "../../../components/Flash.astro";
+import PageHeader from "../../../components/PageHeader.astro";
+import Who from "../../../components/Who.astro";
+import CommitBox from "../../../components/repo/CommitBox.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { ApiError } from "../../../lib/api-error";
+import { viewerCan } from "../../../lib/can";
+import { failure } from "../../../lib/collab-forms";
+import { blobPath, bytes, comparePath, plural, refName, repoParam, shortRef, treePath } from "../../../lib/format";
+import { loadFound } from "../../../lib/page";
+import { deletedPatch } from "../../../lib/repo/deleted-patch";
+import { isWorkflow } from "../../../lib/repo/file-names";
+import { commitOffer, deleteFile, freshFields, messageOf, postedFields, pullCommittedTo, targetOf, tipOf } from "../../../lib/repo/file-writes";
+import { repoPage } from "../../../lib/repo/page";
+import { removeFilePath } from "../../../lib/repo/removal";
+
+const name = repoParam(Astro.params);
+const s = Astro.locals.services;
+const { me } = Astro.locals;
+if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`, 303);
+const q = Astro.url.searchParams;
+const posted = Astro.request.method === "POST";
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const repo = found.detail;
+// Someone whose access went while the page was open is told so by the refusal: Repo refuses the commit.
+if (!posted && !viewerCan(repo, "contents:write")) return Astro.rewrite("/404");
+// Without one in the link, the default branch: its name, as the pages read it as a full ref.
+const branch = (q.get("ref") ?? "").replace(/^refs\/heads\//, "") || refName(repo.defaultBranch ?? "");
+const path = (q.get("path") ?? "").replace(/^\/+|\/+$/g, "");
+if (path === "") return Astro.redirect(treePath(name, branch), 303);
+const dir = path.split("/").slice(0, -1).join("/");
+const file = path.split("/").at(-1) ?? path;
+const offer = commitOffer(repo.protected, branch);
+const fallback = `Delete ${path}`;
+const code = await s.code();
+
+let fields = freshFields(me.name, offer.direct);
+let error: string | null = null;
+let changed: { readonly by: { readonly name: string; readonly kind: "agent" | "user" | undefined } | undefined } | undefined;
+/** The folder it was in, or the top where it was the folder's last file: git keeps no empty folder. */
+const folderLeft = async (): Promise<string> => {
+  if (dir === "") return "";
+  return code.tree(name, { ref: branch, path: dir, limit: 1 }).then(() => dir, () => "");
+};
+if (posted) {
+  const form = await Astro.request.formData();
+  fields = postedFields(form);
+  const base = form.get("base");
+  const target = targetOf(fields, branch, offer.direct);
+  if ("refused" in target) error = target.refused;
+  else if (typeof base !== "string" || !/^[0-9a-f]{40}$/.test(base)) error = "This page lost track of which version of the file it showed. Look at the file as it is now, then delete it.";
+  else {
+    try {
+      const done = await deleteFile(s, found.repoId, target, messageOf(fields, fallback), { path, base });
+      const [pull, left] = await Promise.all([
+        pullCommittedTo(s, { repoId: found.repoId, defaultBranch: found.view.repo.defaultBranch }, target),
+        target.kind === "branch" ? "" : folderLeft(),
+      ]);
+      const to = target.kind === "branch" ? comparePath(name, branch, target.branch) : treePath(name, branch, left);
+      const said = `Deleted ${path} from ${target.branch} in ${done.commit.slice(0, 7)}.`;
+      return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: said, ...(pull === undefined ? {} : { to_pull: String(pull) }) })}`, 303);
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 409 && e.type === "changed") {
+        const c = (await code.history(name, { ref: branch, path, limit: 1 }).catch(() => undefined))?.commits[0];
+        const pusher = c?.provenance?.pushed_by ?? undefined;
+        changed = { by: c === undefined ? undefined : { name: pusher?.login ?? c.pushedBy?.agent ?? c.author.name, kind: pusher === undefined ? undefined : pusher.kind === "agent" ? "agent" : "user" } };
+      } else if (!(e instanceof HttpError && e.status === 409 && e.type === "gone")) {
+        // Gone needs no words of its own: the page finds no file, and says so.
+        try {
+          error = failure(e);
+        } catch (fault) {
+          console.error("delete: the commit failed", fault);
+          error = "Something went wrong on our side, and nothing was deleted. Try again in a moment.";
+        }
+      }
+    }
+  }
+}
+const now = await loadFound(Astro, "This file", () => Promise.all([
+  tipOf(s, found.repoId, branch),
+  code.blob(name, { ref: branch, path }).catch((e: unknown) => {
+    if (e instanceof ApiError && e.status === 404) return undefined;
+    throw e;
+  }),
+]));
+if (now instanceof Response) return now;
+const [tip, blob] = now;
+// No such file, and nobody pressed Delete: the page not found, as the editor's is.
+if (tip !== undefined && blob === undefined && !posted) return Astro.rewrite("/404");
+const text = blob !== undefined && !blob.binary && blob.encoding === "utf-8" ? blob.content : null;
+const lfs = text === null ? undefined : lfsPointer(text);
+// Deleting a file kept in Git LFS leaves its contents: said where they're here, with the way to remove them for whoever may.
+const inLfs = lfs !== undefined && (await code.lfsStands(name, lfs).catch(() => null))?.here === true;
+const shown = text === null || lfs !== undefined ? undefined : deletedPatch(text);
+---
+<Layout title={`Delete ${file} · ${name}`} repo={{ name, tab: "code", code: "files", detail: repo, openPulls: found.openPulls }}>
+  <div class="stack">
+    <PageHeader title={`Delete ${file}`}>
+      {blob !== undefined && tip !== undefined && <Fragment slot="description">This takes <a href={blobPath(name, branch, path)}><code>{path}</code></a> off <span class="ref"><span class="ref-t">{branch}</span></span>. Earlier commits still have it, so it can be brought back.</Fragment>}
+    </PageHeader>
+    {tip === undefined ? (
+      <Flash variant="attention" title="Pick a branch to delete it from.">{branch === "" ? "This repository has no branches yet." : <>“{branch}” isn't a branch. Changes are made on a branch: <a href={treePath(name, repo.defaultBranch ?? "")}>open the files on {repo.defaultBranch === null ? "the default branch" : shortRef(repo.defaultBranch)}</a>.</>}</Flash>
+    ) : blob === undefined ? (
+      <Flash variant="default" title="It's already gone." focus><code>{path}</code> isn't on {branch} anymore. Somebody deleted or moved it while this page was open. <a href={treePath(name, branch)}>Open {branch}'s files</a>.</Flash>
+    ) : (
+      <>
+        {error !== null && <Flash variant="danger" title="Not deleted." focus>{error}</Flash>}
+        {changed !== undefined && <Flash variant="attention" title="Not deleted yet." focus>{changed.by === undefined ? "Somebody" : changed.by.name === me.name ? "You" : <Who name={changed.by.name} kind={changed.by.kind} size={16} />} changed this file while this page was open. Below is the file as it is now. Deleting it takes that version.</Flash>}
+        {isWorkflow(path) && <p class="del-note">This is a workflow. Once it's deleted, nothing starts it on {branch} anymore. Its past runs stay.</p>}
+        {lfs !== undefined && <p class="del-note">This file is kept in Git LFS. Deleting it takes only its pointer.{inLfs && ` Its contents (${bytes(lfs.size)}) stay in storage, for the earlier commits.`}{inLfs && viewerCan(repo, "members:admin") && <>{" "}<a href={removeFilePath(name, branch, path, lfs.oid)}>Remove its contents for good</a>.</>}</p>}
+        <form method="post">
+          <input type="hidden" name="base" value={blob.oid} />
+          <CommitBox branch={branch} direct={offer.direct} fields={fields} fallback={fallback} cancel={blobPath(name, branch, path)} deletes />
+        </form>
+        {lfs === undefined && (
+          <section aria-labelledby="goes-h" class="stack">
+            <h2 id="goes-h" class="del-h">What goes</h2>
+            <Diff summary={false} files={[{ path, oldPath: null, status: "deleted", additions: 0, deletions: shown?.lines ?? null, lines: shown?.lines ?? null, binary: blob.binary, patch: shown?.patch ?? null }]} sides={{ before: { repo: name, oid: tip }, after: { repo: name, oid: tip } }} />
+            {shown !== undefined && shown.more > 0 && <p class="del-note">And {plural(shown.more, "more line")}. <a href={blobPath(name, branch, path)}>See the whole file</a>.</p>}
+          </section>
+        )}
+      </>
+    )}
+  </div>
+</Layout>
+<style>
+  .del-note { margin: 0; color: var(--fg-muted); }
+  .del-h { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); }
+</style>

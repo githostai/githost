@@ -135,6 +135,8 @@ Whoever may write can change a branch's files from its pages:
   its name there renames or moves it.
 - **Add:** **Add file** beside a folder's files makes a new one, or uploads ones you choose or drop.
   A file with the same name as one there replaces it, and the page says so first.
+- **Delete:** the trash can on a file's page shows what goes, then deletes it. Earlier commits still have the
+  file. If someone changed it while the page was open, nothing is deleted until you've seen the new version.
 - **Start:** an empty repository offers **Add a README** on its front page. It's the first commit, so there's
   nothing to clone or set up first.
 
