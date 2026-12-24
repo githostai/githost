@@ -1,7 +1,7 @@
 // The Workers' check (`pnpm check:workers`): builds every Worker's cloudflare.config.ts as cf does,
 // locally and as an instance deploys it, and holds what they produced to config/workers.ts:
 // - each Worker binds exactly the Workers and classes its entry says, and nothing that isn't one;
-// - the call graph has no cycle but through hooks → api, the edge against its order, so
+// - the call graph has no cycle but through hooks → api and repo → auth, the edges against its order, so
 //   a deploy from the leaves never names a missing Worker but by that one (config/workers.ts Edge.against);
 // - every Durable Object class has exactly one defining Worker;
 // - every queue has exactly one consumer, and only the Workers QUEUES names send to it;
@@ -369,7 +369,7 @@ for (const c of CASES) {
         );
       });
 
-    void it("the call graph has no cycle but through hooks → api, and each class has one definer", () => {
+    void it("the call graph has no cycle but through hooks → api and repo → auth, and each class has one definer", () => {
       const graph = new Map<Role, Set<Role>>();
       const definer = new Map<string, Role>();
       for (const spec of specs) {

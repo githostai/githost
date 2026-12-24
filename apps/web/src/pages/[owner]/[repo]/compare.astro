@@ -58,7 +58,8 @@ import { repoPage } from "../../../lib/repo/page";
 import { queueRef } from "../../../lib/queueref";
 import { pullSince } from "../../../lib/pull-since";
 import { readRefs } from "../../../lib/repo/read";
-import { isWikiRepo, PUBLISH_GUIDE } from "../../../lib/wiki";
+import { publishBranch } from "../../../lib/account/wiki-left";
+import { isWikiRepo, PUBLISH_GUIDE, wikiRecentPath } from "../../../lib/wiki";
 
 const name = repoParam(Astro.params);
 const s = Astro.locals.services;
@@ -74,8 +75,14 @@ const place = { repoId: found.repoId, full: name };
 // A post opens the pull request, then goes to it; refused, the form shows why and keeps what was typed.
 let posted: { title: string; body: string } | null = null;
 let refused: string | null = null;
-if (Astro.request.method === "POST") {
-  const form = await Astro.request.formData();
+// A wiki's branch is published here instead: merged into the default one, which its readers see.
+let unpublished: string | null = null;
+const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
+if (form !== null && isWikiRepo(name)) {
+  const r = await publishBranch(s, found.repoId, { branch: refName(String(form.get("branch") ?? "")), tip: String(form.get("tip") ?? "") });
+  if ("done" in r) return Astro.redirect(wikiRecentPath(name.replace(/\.wiki$/i, "")), 303);
+  unpublished = "failed" in r ? r.failed : `${new Intl.ListFormat("en-US").format(r.clash)} changed on the wiki since, in the same lines. Merge ${refName(repo.defaultBranch ?? "")} into the branch, then publish it.`;
+} else if (form !== null) {
   posted = { title: String(form.get("title") ?? "").trim(), body: String(form.get("body") ?? "") };
   const base = String(form.get("base") ?? "");
   const from = headOf(String(form.get("head") ?? ""), name, null);
@@ -288,6 +295,14 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
         {propose === "not-branches" && <p class="where-more">Pull requests are between branches: choose a branch on each side to propose one.</p>}
         {propose === "no-access" && <p class="where-more">{from.elsewhere === null ? <>Opening a pull request from a branch here takes write access to {name}.</> : <>Sign in to open a pull request from {from.elsewhere}.</>}</p>}
         {propose === "wiki" && between && proposes && <p class="where-more">Readers of the wiki see <Ref name={repo.defaultBranch ?? base} /> only, and a wiki takes no pull requests. <a href={PUBLISH_GUIDE}>How to publish a branch</a></p>}
+        {unpublished !== null && <Flash variant="danger" title="Not published." focus>{unpublished}</Flash>}
+        {propose === "wiki" && between && proposes && mayPropose && from.elsewhere === null && refName(base) === refName(repo.defaultBranch ?? "") && (
+          <form method="post" action={comparePath(name, base, head)}>
+            <input type="hidden" name="branch" value={refName(from.ref)} />
+            <input type="hidden" name="tip" value={cmp.head} />
+            <Button type="submit" variant="primary">Publish</Button>
+          </form>
+        )}
         {since !== null && <p class="where-more">{since.text}</p>}
         {cmp.status !== "identical" && since === null && <dl class="summary sum">
           <div><dt>Merge base</dt><dd class="ink-links">{cmp.mergeBase ? <Oid oid={cmp.mergeBase} href={commitPath(name, cmp.mergeBase)} /> : <span class="muted">none: no common history</span>}</dd></div>

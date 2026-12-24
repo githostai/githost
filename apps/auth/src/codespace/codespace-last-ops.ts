@@ -137,6 +137,7 @@ async function ask(
     CodespaceLastSql.setClosing(sql, id, now + CLOSING_MS);
     throw error;
   }
+  console.log("codespace/last: began", c.id);
   return until;
 }
 
@@ -438,6 +439,7 @@ async function answer(
       return;
     }
     CodespaceLastSql.setDone(sql, id, now);
+    console.log("codespace/last: saved", c.id, said.downloads.length);
     // What an earlier try sent and this one didn't is in this one's: its bytes go with the rest.
     CodespaceLastSql.removeOthers(sql, c.id, now);
     tell(context, last, c, now);
@@ -509,7 +511,8 @@ function tell(
           (missing === 1 ? " file or folder" : " files or folders") +
           " couldn't be read, and " +
           (missing === 1 ? "isn't" : "aren't") +
-          " in them."),
+          " in them.") +
+      Codespace.unbegunWords(c),
     "/codespaces#downloads",
     now,
   );

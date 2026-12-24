@@ -29,6 +29,7 @@ const PAGES_FORWARD = 3;
 const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
 const STILL_ON_FILE = "../components/agents/StillOn.astro";
+const STILL_HOLDS_FILE = "../components/agents/StillHolds.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
@@ -39,6 +40,7 @@ const ISLANDS = new Map([
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
   ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
   ["/_server-islands/StillOn", STILL_ON_FILE],
+  ["/_server-islands/StillHolds", STILL_HOLDS_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
   ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
@@ -168,7 +170,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/activity/removals/[id].astro": 7, // the shell's 2, the repository (2), then a GET's removal and its commit (2), or a POST's confirm (1)
   "[owner]/[repo]/pull/[n]/[...rest].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/pull/[n]/commits.astro": 12, // +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); 5, +1 the last page (the newest), +1 the slice Load more opened
-  "[owner]/[repo]/pull/[n]/files.astro": 12, // +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); +1 a later page of line comments (comments_page, only then); +1 the head's check-run annotations (…/commits/:sha/check-annotations, ci-runner, collab-lead ok); repo, …/pulls/:n/page (pull, reviews, review comments), …/pulls/:n/files?hl=1, plus the shell's and page's fixed calls (was 8: pull, reviews, review comments each a call)
+  "[owner]/[repo]/pull/[n]/files.astro": 13, // +1 its merge box, for whoever's approval may count (whether approving merges it); +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); +1 a later page of line comments (comments_page, only then); +1 the head's check-run annotations (…/commits/:sha/check-annotations, ci-runner, collab-lead ok); repo, …/pulls/:n/page (pull, reviews, review comments), …/pulls/:n/files?hl=1, plus the shell's and page's fixed calls (was 8: pull, reviews, review comments each a call)
   "[owner]/[repo]/pull/[n]/index.astro": 27, // +1 where the viewer left off (their Inbox's read marker); +1 the names of the teams asked to review it, only where one was; +3 merged by a push at another commit than its head: that commit's checks (2, and 1 their roll-up past 100); +1 which of its images the viewer may delete (one read, only when it shows any); at most, however much it holds: the owner of a fork's head (1, the header's owner:branch); the shell's 2, the repository (2), the pull's page (1), its merge box, GET pull, the other work on its files (4), its head's checks (2, and 1 their roll-up past 100), the people all of it names (1), its bodies as HTML (3), which other repositories it names (1), who may be assigned (1), and what someone said to it (1, left out beside a roll-up unless the viewer just sent it). run.ts's "where the work stands" drives all of it at once
   "[owner]/[repo]/pulls/index.astro": 11, // repo, the page, open and closed counts, the names of the teams asked to review (1, inside the organization), and for "Compare & pull request" refs, the ref log (30) and the open pulls (100), plus the shell's fixed calls
   "[owner]/[repo]/runs/[id].astro": 12, // at most: the shell's 2, the repository (2), the check run (1), then its annotations, the person who reported it and its summary and text rendered (at most 5), and the pull requests holding its commit (1)
@@ -239,7 +241,8 @@ export const CEILINGS: Record<string, number> = {
   // itself (auth's page read) and what it may use (2), for its header, the transcript's first page, the names, the owner's runners,
   // its activity (its acts, 4), what woke it (2) and what it hasn't pushed (1); then its goal's repository and title (2), plus the shell's 2;
   // and, waiting for a place, how many of its owner's agents run at once (1), in place of what it hasn't pushed.
-  "agents/[...name]/sessions/[id].astro": 21,
+  // And where it left wiki pages, the wiki (2) and what they'd change (2).
+  "agents/[...name]/sessions/[id].astro": 25,
   "agents/index.astro": 23, // a message refused because its readers changed: the agent by login, its chain, their names (3) and its issue's repository (1), with no stops; at most, whatever the number of agents: your organizations (2), what each agent last said (its owners, up to four of their lists, the names: 6; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), what stopped by itself (6), the titles of what the page names (1), where a row asked you in a comment, what it asked and which of those repositories you read (2, lib/account/asked-in.ts), what agents asked you and can't go on without (3, lib/home/ready.ts readQuestions), plus the shell's 2 (lib/account/spoke.ts): 23
   "agents/everyone.astro": 17, // a site administrator's every agent (main's /agents, as it was): your organizations (2), the agents and people (3), the latest events (1), each agent's newest words, the decisions and pull requests ready for you (3), who and which repositories they name (2), what the agents' words point to (1), the words of the newest answers (2), plus the shell's 2 (lib/account/at-work.ts)
   "agents/made-by.astro": 6, // auth's word that the viewer administers, the person by login and the agents they made (the directory, 2), and the sealed claim (1), plus the shell's 2
@@ -254,7 +257,7 @@ export const CEILINGS: Record<string, number> = {
   "settings/runners/index.astro": 9, // the runners, whether githost runs containers, the person's computers, who added or used each (1), plus the shell's (a code adds one write)
   "settings/runners/join/[id].astro": 10, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
   "orgs/[org]/settings/runners/join/[id].astro": 13, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the org, the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
-  "settings/runners/computers/[id].astro": 5, // the person's computers, the agents used on it, named together (1), plus the shell's (an answer redirects after its one write)
+  "settings/runners/computers/[id].astro": 7, // the person's computers, the agents used on it, named together (1), once an organization's agent is revoked the organizations they own (2), plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 8, // the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's (a write redirects before it)
   // Home's rows: its calls declare at most 944 read, within a budget of 1,100 (the wiki's "What the main
   // pages read"; what a merge got done, githost#218, is 44 of them, and picking who leads among 20 an owner,
@@ -457,6 +460,7 @@ export const CEILINGS: Record<string, number> = {
   [LATE_FORK_FILE]: 3, // how a fork stands beside its parent, when that came after its page: the shell's 2 and the comparison (1)
   [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
+  [STILL_HOLDS_FILE]: 13, // the shell's 2, the agent by its login (1), its account (1), its open issues and its open pull requests (3 each), its roles (1), its keys (1), and how many are under it (1)
   [STILL_ON_FILE]: 6, // the shell's 2, the agent by its login (1), the issues assigned to it with their repositories and authors (3)
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.

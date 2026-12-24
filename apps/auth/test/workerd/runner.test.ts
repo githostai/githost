@@ -1363,31 +1363,29 @@ describe("pick", () => {
     expect((await pickBy(other, a.id)).body).toMatchObject({ picked: true });
     expect((await pickBy(other, null)).body).toMatchObject({ id: a.id });
 
-    // Off the list, it's refused again; each change is kept.
+    // Off the list, it's refused again; each change is in the person's log, and the one that changed nothing isn't.
     expect((await allowed("person", "DELETE", a.id, other)).status).toBe(200);
     expect((await pickBy(other, a.id)).body).toMatchObject({
       why: "not-allowed",
     });
     const changes = await inAccount("person", (context) =>
       context.sql
-        .exec(
-          "SELECT allowedId, change, changedBy, through FROM RunnerAllowedChange ORDER BY seq",
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-use' ORDER BY seq",
         )
-        .toArray(),
+        .toArray()
+        .map((row): unknown => JSON.parse(row.entry)),
     );
-    expect(changes).toEqual([
-      {
-        allowedId: other,
-        change: "added",
-        changedBy: ACCOUNTS.person,
-        through: "session",
-      },
-      {
-        allowedId: other,
-        change: "removed",
-        changedBy: ACCOUNTS.person,
-        through: "session",
-      },
+    const said = {
+      by: { kind: "user", id: ACCOUNTS.person },
+      through: { kind: "signed-in" },
+      who: { kind: "account", id: other },
+      on: { kind: "computer", id: a.id },
+    };
+    expect(changes).toHaveLength(2);
+    expect(changes).toMatchObject([
+      { ...said, before: null, after: { name: "a" } },
+      { ...said, before: { name: "a" }, after: null },
     ]);
   });
   it("counts only the computers the asker may start on when two share a name", async () => {

@@ -30,8 +30,10 @@ const pageOf = (login: string) => accountPath(login, isAgent(login) ? "agent" : 
 const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
 const shown = rows.slice(0, rows.length > WAITING_SHOWN + 1 ? WAITING_SHOWN : WAITING_SHOWN + 1);
 const rest = rows.slice(shown.length);
-const agents = rest.flatMap((r) => (r.who !== null && isAgent(r.who) ? [r.who] : []));
-const things = rest.length - agents.length;
+const byAgents = rest.flatMap((r) => (r.who !== null && isAgent(r.who) ? [r.who] : []));
+/** Each once, however many things it waits for. */
+const agents = [...new Set(byAgents)];
+const things = rest.length - byAgents.length;
 /** As many of the agents under the rows as are named; the rest are counted. */
 const NAMED = 3;
 const named = agents.slice(0, agents.length > NAMED + 1 ? NAMED : NAMED + 1);
@@ -56,7 +58,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
         const name = r.who === null ? null : nameOf(r.who);
         const about = r.on === null ? "" : `, ${r.on.title}`;
         return (
-          <li class="item-row wt-row" data-live-key={r.key}>
+          <li class="item-row wt-row" data-live-key={r.key} data-live-row={name ?? r.on?.title ?? "Something"} data-live-waits="">
             <span class="wt-mark">{r.who === null ? <span class="wt-tile"><Icon name="inbox" /></span> : <IdentityMark name={r.who} kind={isAgent(r.who) ? "agent" : "user"} size={32} />}</span>
             <div class="item-main">
               <p class="wt-who">
@@ -81,7 +83,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
         );
       })}
       {also.length > 0 && (
-        <li class="item-row wt-also" data-live-key="also">
+        <li class="item-row wt-also" data-live-key="also" data-live-also={JSON.stringify(rest.map((r) => r.key))}>
           <p class="ink-links">Also waiting for you: {also.map((x, k) => <>{joined(k)}<a href={x.href}>{x.words}</a></>)}.</p>
         </li>
       )}

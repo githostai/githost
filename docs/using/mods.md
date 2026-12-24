@@ -103,6 +103,9 @@ The file exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
     omitted?}`. `status` is `A`, `M`, `D` or `R` (a rename of the same content, with `from`). `size` is the file's
     size in bytes after the push, however large it is; a deleted file and a submodule have none. So a change that isn't `D` and has
     neither `size` nor `omitted` leaves a submodule there, at the commit in `newOid`.
+  - `changes` is the difference between `old` and `new`, and says nothing of the commits in between. A file that one commit
+    adds and a later one in the same push deletes isn't in it, though it's in the history from then on, and in every clone. So
+    a hook that keeps something out, such as a key or a large file, should say to change the commit that adds it.
   - Return nothing to pass, or `{refuse: "message"}` to refuse. Say what to do instead: the
     message is all the pusher sees.
   - `next(e)` runs the hooks beneath this one and resolves to their answer: `null` for a pass, or
@@ -544,7 +547,8 @@ secrets or workflows. On any other repository it sees what a signed-out visitor 
 - **What it writes says who wrote it.** An issue or comment starts with the line `$.comment` writes, naming the
   mod and who answers for it.
 - **It sets nothing off, and wakes no agent.** No hook hears a mod's label or issue. Someone it mentions, assigns or
-  asks to review is told, and an agent among them reads it when it next pauses. To start or wake one, use `$.start` or `$.notify`.
+  asks to review is told, and an agent among them reads it when it next pauses. An issue it only names, as
+  `#12` in a list, says so on its timeline, and nobody is told. To start or wake one, use `$.start` or `$.notify`.
 - **A hook with `fetch` runs by itself,** after the others the event set off, and not in any order. Two runs of it
   can overlap, or finish the other way round. So read what you're about to change first, as the example does, and
   don't count on `e`, which says how things were.

@@ -630,7 +630,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
             CodespaceOps.isUp(context, now);
             // What its person's Account asked it to keep goes first, and once: it's cleared as it's handed.
             const keep = CodespaceSql.selectKeep(context.sql);
-            if (keep !== undefined) CodespaceSql.setKeep(context.sql, null);
+            // Its person's own start waits at their Account until a save before a delete is over, so its machine does
+            // only that. One that took a keep never asks again: this is another, whose end before went unheard.
+            if (keep !== undefined)
+              CodespaceSql.setKeeping(context.sql, "downloads" in keep);
+            else CodespaceSql.notKeeping(context.sql);
             const taken =
               keep !== undefined
                 ? { job: keep }
@@ -726,6 +730,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             context,
             report.disk_free,
             report.disk_total,
+            report.disk_largest,
             now,
           );
         // A codespace's go to its person's Account instead (machine-ops.ts foldersMoved).
@@ -761,7 +766,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
           Reflect.get(await readObject(request), "ran"),
         );
         const machine = Minutes.machineOf(context.entity);
-        if (machine !== undefined)
+        if (
+          machine !== undefined &&
+          !CodespaceSql.isUncharged(context.sql, ran.start)
+        )
           await context.ports.chargeMinutes(
             context.entity.ownerId,
             Minutes.minutesCharge(context.entity.runnerId, machine, ran, false),
@@ -792,7 +800,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
         // Its minutes first: a charge that fails answers an error, and the engine tells it again,
         // charged once by its key, before anything here moves.
         const machine = Minutes.machineOf(context.entity);
-        if (ran !== undefined && machine !== undefined)
+        if (
+          ran !== undefined &&
+          machine !== undefined &&
+          !CodespaceSql.isUncharged(context.sql, ran.start)
+        )
           await context.ports.chargeMinutes(
             context.entity.ownerId,
             Minutes.minutesCharge(context.entity.runnerId, machine, ran, true),
@@ -808,6 +820,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             RunnerQueue.isCloud(context.entity.kind) &&
             ran !== undefined &&
             RunnerSql.endedFirst(context.sql, ran.start);
+          if (first) CodespaceSql.endKeeping(context.sql, ran.start);
           if (
             first &&
             // A job it was held back from (another size, jobs-ops.ts `resizing`) was never taken, so
@@ -1263,7 +1276,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
       openJobs: JobsSql.countToDo(sql, Date.now(), JobsOps.endsOnly(context)),
-      limitedAt: BootSql.selectLimitedAt(sql),
+      // What it's to keep isn't lost because a month ran out: nothing stops it for that.
+      limitedAt: CodespaceSql.isKeeping(sql)
+        ? null
+        : BootSql.selectLimitedAt(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
       online,

@@ -2185,7 +2185,6 @@ describe("an agent at work on somebody's computer, as another person takes it ov
             allowedId: ACCOUNTS.person,
             change: "added",
             changedBy: ACCOUNTS.stranger,
-            through: "test",
             at: Date.now(),
           },
         );

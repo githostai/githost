@@ -1,5 +1,5 @@
 import type { AgentSize } from "@githost/lib/agent-size";
-import type { Cause } from "@githost/lib/causes";
+import { causeOfWire, type Cause } from "@githost/lib/causes";
 import { asksNobody, saysToAll } from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as MachineTime from "../machine-time/machine-time.ts";
@@ -32,6 +32,8 @@ interface ListingRests {
   readonly until: number | null;
   /** What it started that still runs; null for nothing. */
   readonly started: ListingStarted | null;
+  /** Whose answer or review it waits for, by account id, where that's one account; absent for several, or none. */
+  readonly who?: number | undefined;
 }
 
 /**
@@ -44,6 +46,13 @@ interface ListingStarted {
   readonly kind: "command" | "helper" | "watch" | null;
   /** When it began, for one alone whose start was seen; null otherwise. */
   readonly since: number | null;
+}
+
+/** What githost tries again by itself to start it past, since when, and when it next does. */
+interface ListingTrying {
+  readonly cause: Cause;
+  readonly since: number;
+  readonly until: number;
 }
 
 interface ListingRun {
@@ -414,6 +423,11 @@ interface ListingRow {
     readonly computer: string;
     readonly since: number;
   } | null;
+  /**
+   * Asleep on something that may pass, which githost tries again by itself at `until`: it hasn't stopped, so
+   * `incident` is null. Absent where it isn't so, or isn't known. Withheld as `incident` is.
+   */
+  readonly trying?: ListingTrying | undefined;
   readonly spend: ListingSpend | null;
   readonly choice: ListingChoice;
   /** Its machine; null while it has none. */
@@ -629,12 +643,15 @@ function restsOf(v: unknown): ListingRests | undefined {
   )
     return undefined;
   const started = field(v, "started") ?? null;
-  if (started === null) return { on, until, started };
+  const by = field(v, "who");
+  const who = isCount(by) ? { who: by } : {};
+  if (started === null) return { on, until, started, ...who };
   const count = field(started, "count");
   const kind = field(started, "kind");
   const since = field(started, "since");
   return isCount(count) && count > 0
     ? {
+        ...who,
         on,
         until,
         started: {
@@ -646,6 +663,16 @@ function restsOf(v: unknown): ListingRests | undefined {
           since: isCount(since) ? since : null,
         },
       }
+    : undefined;
+}
+
+/** What `v` says githost tries again by itself; undefined where it doesn't say, or in a shape or for a cause not known here. */
+function tryingOf(v: unknown): ListingTrying | undefined {
+  const cause = causeOfWire(field(v, "cause"));
+  const since = field(v, "since");
+  const until = field(v, "until");
+  return cause !== null && isCount(since) && isCount(until)
+    ? { cause, since, until }
     : undefined;
 }
 
@@ -674,6 +701,7 @@ export {
   isRunState,
   restsOf,
   runTo,
+  tryingOf,
 };
 export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
@@ -699,6 +727,7 @@ export type {
   ListingRow as Row,
   ListingRows as Rows,
   ListingRests as Rests,
+  ListingTrying as Trying,
   ListingRun as Run,
   ListingRunState as RunState,
   ListingSpend as Spend,

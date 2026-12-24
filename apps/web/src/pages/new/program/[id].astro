@@ -9,6 +9,7 @@ import FileNames from "../../../components/FileNames.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import WaysToRun from "../../../components/sessions/WaysToRun.astro";
+import LeadMade from "../../../components/program/LeadMade.astro";
 import HelpersAtWork from "../../../components/agents/HelpersAtWork.astro";
 import GoalForms from "../../../components/agents/GoalForms.astro";
 import Said from "../../../components/program/Said.astro";
@@ -94,13 +95,14 @@ const stopped = proposal.stopped;
 // One whose pull request was closed may be reopened in another tab.
 const moving = now === null ? stopped === null || (stopped.at === "closed" && pull !== null) : !restsWithPerson(now.is, now.stands);
 const goal = now?.goal ?? null;
-// What it pointed to when it said it's done. A page it made is what they came back for, so it's the first thing to press.
+// What it pointed to when it said it's done. Finished, that's what its person comes back for, so it's before what was
+// said about it, and it's the first thing to press.
 const evidence = stands === "says-done" || stands === "finished" ? (goal?.evidence ?? []) : [];
 const made = evidence.find((e) => e.ref.startsWith("https://"));
 const pointed = evidence.filter((e) => e !== made);
-const shownRef = (ref: string) => ref.replace(/^https:\/\//, "");
 // While it waits for Done or Not yet, those are what's asked: a message would wake it and leave this still asking.
-const telling = unsent !== null || !(stands === "says-done" && goal?.mayCall === true);
+const retired = now?.retired === true;
+const telling = unsent !== null || !(retired || (stands === "says-done" && goal?.mayCall === true));
 const given = now?.spent?.of ?? plan.budget / 1_000_000;
 const limit = amountWords(given);
 const spent = now?.spent == null ? null : `${usd(now.spent.itself)} of ${limit} spent${now.spent.given > 0 ? `, and ${usd(now.spent.given)} given to the agents it started` : ""}`;
@@ -114,6 +116,7 @@ const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   reading: ["Your lead is reading what you said", "Your lead writes here what it understood, and what it's doing first."],
   working: ["Your lead is working", null],
   asleep: ["Your lead is resting", "Your lead goes on when you tell it something."],
+  silent: ["Your lead stopped without writing to you", "Nothing is under way. Tell your lead to go on, and it starts again."],
   waits: ["Your lead is waiting", `${now === null || waitsOn.length === 0 ? "Something your lead started is still going" : `Your lead is waiting for ${waitsOn.join(", and for ")}`}. It goes on by itself after that.`],
   asks: ["Your lead needs your answer", null],
   "works-and-asks": ["Your lead has a question for you", "Your lead goes on meanwhile with what doesn't need your answer."],
@@ -121,7 +124,11 @@ const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   "says-done": ["Your lead says it's done", null],
   finished: ["Finished", `${goal?.calledByMe === true ? "You said it's done" : "Somebody with a say in it said it's done"}. ${now?.is === "working" ? "Your lead is wrapping up. " : ""}To start again, tell your lead what's next.`],
 };
-const standing = stands === null ? undefined : heading[stands];
+const standing: readonly [string, string | null] | undefined =
+  stands === null ? undefined
+  : !retired ? heading[stands]
+  : stands === "finished" ? ["Finished", `${goal?.calledByMe === true ? "You said it's done" : "Somebody with a say in it said it's done"}, and your lead is retired. What it made stays.`]
+  : ["Your lead is retired", "Nothing more happens here. What it made stays."];
 const asking =
   stands === "asks" || stands === "works-and-asks" ? "Your answer"
   : stands === "finished" ? "What's next?"
@@ -218,7 +225,7 @@ const progress =
         </div></section>
       ) : (
         <>
-          {(now.is === "failed" || now.is === "ended") && (
+          {(now.is === "failed" || now.is === "ended") && !retired && (
             <Flash variant="attention" title={newest === -1 ? "Your lead hasn't started on what you asked for." : "Your lead has stopped."}>
               {now.ended}. What you asked for is kept. <a href={again}>Start your lead again</a>{now.session !== null && <>, or <a href={sessionPath(now.lead, now.session)}>see what happened</a></>}.
             </Flash>
@@ -237,13 +244,9 @@ const progress =
               )}
               {now.ways !== null && <WaysToRun ways={now.ways} short="Your lead" within="your lead" waits />}
               {now.question !== null && now.session !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open your lead's session</a></p>}
+              {stands === "finished" && <LeadMade made={made} pointed={pointed} first />}
               {latest.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
-              {made !== undefined && (
-                <div class="fm-open"><Button href={made.href}>Open what your lead made</Button> <span class="fm-by">{shownRef(made.ref)}</span></div>
-              )}
-              {pointed.length > 0 && (
-                <p class="fm-made">{made === undefined ? "Your lead points to" : "Your lead also points to"} {pointed.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{shownRef(e.ref)}</a></>)}</p>
-              )}
+              {stands !== "finished" && <LeadMade made={made} pointed={pointed} />}
               {stands === "says-done" && goal !== null && goal.mayCall && (
                 <GoalForms of="program" reads={reads} closes={doneCloses(now.issueNow)} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
               )}
@@ -274,8 +277,8 @@ const progress =
           <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? "fm-reads" : "fm-why fm-reads"}>{unsent?.text ?? ""}</textarea>
           <p class="fm-by" id="fm-reads">{reads}</p>
         </div>
-        <div><Button type="submit" variant="primary">Tell your lead</Button></div>
-      </div></form>}</div>
+        <div><Button type="submit" variant={stands === "finished" && made !== undefined ? "default" : "primary"}>Tell your lead</Button></div>
+      </div></form>}{retired && <p><a href={`${startProgramPath()}?${new URLSearchParams({ repo: full })}`}>Start another program in {full}</a></p>}</div>
     )}
     {now !== null && (
       <div data-live-part="earlier" class="fm-parts">
@@ -301,8 +304,8 @@ const progress =
       </div>
     ) : (
       <div class="fm-end" data-live-part="end">
-        <p><strong>You can close this.</strong> What your lead says and what you answer stay on <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a>.</p>
-        <p class="hint">Your lead, <a href={agentPath(now.lead)}>{now.lead}</a>, can change only {full}, and stops when {limit} is spent.</p>
+        <p><strong>You can close this.</strong> {retired ? "What your lead said and what you answered stay on" : "What your lead says and what you answer stay on"} <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a>.</p>
+        <p class="hint">{retired ? <>Your lead was <a href={agentPath(now.lead)}>{now.lead}</a>.</> : stands === "finished" && now.mayRetire ? <>Your lead, <a href={agentPath(now.lead)}>{now.lead}</a>, can still change {full}. If you won't need it again, <a href={`${agentPath(now.lead)}?confirm=retire#retire`}>retire it…</a></> : <>Your lead, <a href={agentPath(now.lead)}>{now.lead}</a>, can change only {full}, and stops when {limit} is spent.</>}</p>
       </div>
     )}
     </div>
@@ -360,8 +363,6 @@ const progress =
   .fm .set-sheet { margin: 0; }
   .fm-stands { display: grid; gap: var(--space-pair); }
   .fm-tell, .fm-part { display: contents; }
-  .fm-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); overflow-wrap: anywhere; min-width: 0; }
-  .fm-made { overflow-wrap: anywhere; }
   .fm-by { color: var(--fg-muted); font-size: var(--text-sm); }
   .fm textarea { width: 100%; field-sizing: content; min-height: 3.5rem; }
   .fm-why { color: var(--fg-danger); font-size: var(--text-sm); }
