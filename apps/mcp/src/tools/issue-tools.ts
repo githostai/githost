@@ -12,6 +12,7 @@ import { failureOf } from "../failure.ts";
 import {
   IMAGES_SCHEMA,
   MAX_IMAGES,
+  imagesForEdit,
   imagesOf,
   withImages,
 } from "./image-kit.ts";
@@ -1145,6 +1146,7 @@ const openIssue: Tool = {
       repo: S.repo,
       title: { type: "string" },
       markdown: S.markdown,
+      images: IMAGES_SCHEMA,
       assignees: S.logins("Who works on it"),
       labels: S.labels,
       parent: {
@@ -1183,8 +1185,8 @@ const openIssue: Tool = {
   otherPurposes: [PROJECTS_PURPOSE],
   // The directory batch, the write (twice where it isn't answered), its parent's, its blockers', the open
   // issues with titles like it; with a Project, the directory's Project (1) and the Project's add with
-  // its values (1).
-  bound: 8,
+  // its values (1). One upload an image.
+  bound: 8 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -1200,7 +1202,9 @@ const openIssue: Tool = {
     if (typeof parent === "string") return badArguments(parent);
     const blockedBy = numbersOf(a, "blocked_by");
     if (typeof blockedBy === "string") return badArguments(blockedBy);
-    const body = str(a, "markdown");
+    const text = str(a, "markdown");
+    const images = imagesOf(a);
+    if (typeof images === "string") return badArguments(images);
     const into = projectInto(a);
     if (typeof into === "string") return badArguments(into);
     // The Project before the issue: one that isn't there refuses before anything is written.
@@ -1221,12 +1225,17 @@ const openIssue: Tool = {
     const full = r.owner + "/" + r.name;
     const names = await resolve(ctx, r.owner, r.name, [
       ...(assignees ?? []),
-      ...mentionLogins(body, full),
+      ...mentionLogins(text, full),
     ]);
     if (isResult(names)) return names;
     const ids = idsOf(names, assignees ?? []);
     if (typeof ids === "string") return badArguments(ids);
     const repoId = names.repo.id;
+    // The images go up first, so the text that shows them is written once, whole.
+    const body =
+      images.length === 0
+        ? text
+        : await withImages(ctx, repoId, full, text ?? "", images);
     const opened = await sendOnce(a, { full, what: "the issue" }, (sentId) =>
       ctx.call("repo", (token) =>
         IssuesClient.open(collab(ctx, token), repoId, {
@@ -1240,7 +1249,7 @@ const openIssue: Tool = {
         }),
       ),
     );
-    const again = sentAgain(opened);
+    const again = sentAgain(opened, images.length > 0);
     const url = pageOf(ctx, names, opened.number, false);
     const gone = retiredIn(names, body, full);
     const waiting = waitsIn(names, body, full);
@@ -1409,6 +1418,7 @@ const updateIssue: Tool = {
       number: S.number,
       title: { type: "string" },
       markdown: S.markdown,
+      images: IMAGES_SCHEMA,
       state: { type: "string", enum: ["open", "closed"] },
       state_reason: {
         type: "string",
@@ -1448,8 +1458,8 @@ const updateIssue: Tool = {
   purpose: COLLAB_PURPOSE,
   // The directory batch, the edit, its parent's (a read to find it, and
   // the write), and what blocks it. A blocker elsewhere is a call of its own: the batch, its
-  // repository's (1), and its two ends, the first undone if the second refuses (3).
-  bound: 5,
+  // repository's (1), and its two ends, the first undone if the second refuses (3). One upload an image.
+  bound: 5 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -1475,7 +1485,9 @@ const updateIssue: Tool = {
         "state_reason must be completed, not_planned or reopened",
       );
     const title = str(a, "title");
-    const body = str(a, "markdown");
+    const text = str(a, "markdown");
+    const images = imagesForEdit(a, { named: "markdown", body: text });
+    if (typeof images === "string") return badArguments(images);
     // `parent`: a number to set, null to clear, absent to leave.
     const parentArg = a["parent"];
     const parent =
@@ -1509,7 +1521,7 @@ const updateIssue: Tool = {
       return badArguments(
         "a blocker in another repository is a change of its own: pass it without the others",
       );
-    const edits = [title, body, state, reason, labels, assignees, type].some(
+    const edits = [title, text, state, reason, labels, assignees, type].some(
       (x) => x !== undefined,
     );
     if (
@@ -1523,12 +1535,16 @@ const updateIssue: Tool = {
     const full = r.owner + "/" + r.name;
     const names = await resolve(ctx, r.owner, r.name, [
       ...(assignees ?? []),
-      ...mentionLogins(body, full),
+      ...mentionLogins(text, full),
     ]);
     if (isResult(names)) return names;
     const ids = idsOf(names, assignees ?? []);
     if (typeof ids === "string") return badArguments(ids);
     const repoId = names.repo.id;
+    const body =
+      text === undefined
+        ? undefined
+        : await withImages(ctx, repoId, full, text, images);
     const updated = edits
       ? await ctx.call("repo", (token) =>
           IssuesClient.edit(collab(ctx, token), repoId, number, {
@@ -1891,32 +1907,44 @@ const editComment: Tool = {
   description:
     "Edits or pins a comment as you. `markdown` replaces its text, `pin: true` pins it to the top of its issue or pull request and `pin: false` takes it down from there; give either or both.",
   inputSchema: object(
-    { repo: S.repo, comment: S.comment, markdown: S.markdown, pin: S.pin },
+    {
+      repo: S.repo,
+      comment: S.comment,
+      markdown: S.markdown,
+      images: IMAGES_SCHEMA,
+      pin: S.pin,
+    },
     ["repo", "comment"],
   ),
   annotations: { title: "Edit a comment", ...EDIT },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the text, the pin.
-  bound: 3,
+  // The directory batch, the text, the pin, and one upload an image.
+  bound: 3 + MAX_IMAGES,
   write: true,
   async handler(a, ctx) {
     const r = repoName(a);
     if (typeof r === "string") return badArguments(r);
     const id = positive(a, "comment");
     if (typeof id === "string") return badArguments(id);
-    const body = str(a, "markdown");
+    const text = str(a, "markdown");
+    const images = imagesForEdit(a, { named: "markdown", body: text });
+    if (typeof images === "string") return badArguments(images);
     const pin = typeof a["pin"] === "boolean" ? a["pin"] : undefined;
-    if (body === undefined && pin === undefined)
+    if (text === undefined && pin === undefined)
       return badArguments("markdown or pin is required");
     const full = r.owner + "/" + r.name;
     const names = await resolve(
       ctx,
       r.owner,
       r.name,
-      mentionLogins(body, full),
+      mentionLogins(text, full),
     );
     if (isResult(names)) return names;
     const repoId = names.repo.id;
+    const body =
+      text === undefined
+        ? undefined
+        : await withImages(ctx, repoId, full, text, images);
     const edited =
       body === undefined
         ? undefined
