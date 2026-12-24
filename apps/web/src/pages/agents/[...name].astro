@@ -1136,8 +1136,8 @@ const haltRunner = live === undefined ? null : (() => {
   {/* What an open page takes down by itself: the agent has something to do, or the revoke has finished. */}
   <div class="live-bit" data-live-part="notices">
   {a?.cascade && (
-    <Flash title={a.cascade.kind === "revoke" ? "Revoking." : "Retiring."} class="profile-flash">
-      {a.cascade.kind === "revoke" ? `The agents below ${who} are being revoked, a few at a time.` : `What ${who} held is moving up to its creator, a few at a time.`} This page shows it until it's done.
+    <Flash title={a.cascade.kind === "revoke" ? `Revoking the agents below ${who}.` : `Handing on what ${who} held.`} class="profile-flash">
+      {a.cascade.kind === "revoke" ? "They're revoked a few at a time." : "It goes to its creator, a few things at a time."} This line goes once that's done.
     </Flash>
   )}
   {signIn !== undefined && (
