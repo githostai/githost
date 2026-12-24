@@ -2580,7 +2580,7 @@ function breakfast(): void {
         input,
         digest: createHash("sha256").update(input).digest("hex"),
         reason: "Delete the two oldest years of charts",
-        folder: "/home/agent/harbor/host",
+        folder: "/home/agent/harbor/host", // paths-ok: a made-up machine
         // Claude Code stands still there until it's answered.
         held: true,
       },
