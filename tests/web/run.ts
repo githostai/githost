@@ -12122,6 +12122,9 @@ export function register(on) {
         ask.html.includes("Transfer ada/moving to guild?") &&
           ask.html.includes("Transfer ada/moving</button>") &&
           /<strong[^>]*>Goes with it:<\/strong>/.test(ask.html) &&
+          /Can reach it there at once:<\/strong>\s*guild(?:'|&#39;)s owners/.test(
+            ask.html,
+          ) &&
           // A new repository has nobody to lose and nothing to delete: those lines are left out.
           !ask.html.includes("Loses access:") &&
           !ask.html.includes("Deleted:"),

@@ -377,8 +377,9 @@ before you confirm, and you type its name to confirm. Its code, issues, pull req
 wiki and workflow history go with it, and its old address leads to the new one. What the last
 owner set up stays behind: its collaborators, teams and agents lose access, its webhooks, Actions
 secrets and variables and saved keys are deleted, its workflows are no longer shared with its owner's
-other repositories, and its branch rules no longer let anyone skip them by name. At the new owner it's reached by whoever that owner lets in, including any agent
-it gave all of its repositories, from the moment it moves. A move waits until no workflow run is
+other repositories, and its branch rules no longer let anyone skip them by name. At the new owner it's reached by whoever that owner lets in, from the moment it moves: an
+organization's owners, its members where it has a [base permission](access.md#organizations-and-teams), and any agent
+with a role on all of its repositories. The page says which before you confirm. A move waits until no workflow run is
 unfinished, and it takes your own sign-in or a full-access token, never a fine-grained token. To
 move it back, transfer it again.
 
