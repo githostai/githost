@@ -112,11 +112,15 @@ export interface Tried {
   readonly more: boolean;
   /** Why it failed, for whoever would mend it; null: it didn't. */
   readonly failed: string | null;
+  /** What it wasn't shown of the push it let in, or of the latest such; null: it saw all of it. */
+  readonly unseen: string | null;
   /** In a trial of the past: how many events it would have done something about, of how many tried, and how far
       back the trial looked, where that wasn't the whole of PAST_DAYS. Null: a trial of now. */
   readonly past: {
     readonly of: number;
     readonly times: number;
+    /** Those it let in having seen only part of them. */
+    readonly partly: number;
     readonly since: number | null;
   } | null;
 }
@@ -144,6 +148,12 @@ function written(body: string | null): {
   };
   return { title: of("title"), body: of("body") };
 }
+
+/** What a hook that let a push in wasn't shown of it, such as a photo's text; null: nothing. That's no failure of its. */
+const unseenBy = (h: TriedHook): string | null =>
+  h.outcome === "pass" && h.message?.startsWith(SAW_PART) === true
+    ? (h.message.slice(SAW_PART.length).split("\n")[0] ?? null)
+    : null;
 
 /** Why a hook that failed did: what it threw, and what githost had said of its last call. */
 function failedAs(h: TriedHook): string {
@@ -212,10 +222,12 @@ export function wouldHave(
     (h) =>
       h.message !== null &&
       h.outcome !== "refuse" &&
+      unseenBy(h) === null &&
       !h.calls.some((c) => c.stopped),
   );
   return {
     failed: broke === undefined ? null : failedAs(broke),
+    unseen: trial.hooks.map(unseenBy).find((u) => u !== null) ?? null,
     did,
     more: trial.hooks.some((h) => h.calls.some((c) => c.stopped)),
     past: null,
@@ -288,11 +300,10 @@ export function saysOfMadeUp(hooks: readonly TriedHook[]): MadeUpTried {
   if (ran.length > 0)
     return {
       kind: "in",
-      words: ran.flatMap((h) =>
-        h.message?.startsWith(SAW_PART) === true
-          ? [`It ${h.message.split("\n")[0] ?? ""}.`]
-          : [],
-      ),
+      words: ran.flatMap((h) => {
+        const unseen = unseenBy(h);
+        return unseen === null ? [] : [`It ${SAW_PART}${unseen}.`];
+      }),
     };
   return {
     kind: "unasked",
@@ -321,6 +332,15 @@ export const refusedOf = (past: {
     : past.of === 1
       ? `It ${past.times === 0 ? "wouldn't" : "would"} have refused the one push that went in here`
       : `It would have refused ${past.times === 0 ? "none" : String(past.times)} of the ${String(past.of)} pushes that went in here`;
+
+/** What a trial of the past says of the pushes its mod let in having seen only part of them; "" where there were none. */
+export function partlyOf({ past, unseen }: Tried): string {
+  if (past === null || past.partly === 0 || unseen === null) return "";
+  if (past.of === 1) return `It saw only part of that push: ${unseen}.`;
+  return past.partly === 1
+    ? `It saw only part of one of them: ${unseen}.`
+    : `It saw only part of ${String(past.partly)} of them. In the latest, ${unseen}.`;
+}
 
 /** What a press on one of the repository's own mods tries, and what it has to leave out. */
 export interface TryPlan {
@@ -361,6 +381,7 @@ export function wouldHavePast(
     .flatMap((p) => p.events)
     .map((e) => ({ on: e.on, tried: wouldHave(e, viewer) }));
   const acted = all.filter((e) => e.tried.did.length > 0);
+  const partly = all.filter((e) => e.tried.unseen !== null);
   const shown = acted
     .slice(0, PAST_SHOWN)
     .flatMap(({ on, tried }) =>
@@ -374,9 +395,11 @@ export function wouldHavePast(
     past: {
       of: all.length,
       times: acted.length,
+      partly: partly.length,
       since: last === undefined || last.next === null ? null : last.through,
     },
     more: false,
     failed: all.find((e) => e.tried.failed !== null)?.tried.failed ?? null,
+    unseen: partly[0]?.tried.unseen ?? null,
   };
 }

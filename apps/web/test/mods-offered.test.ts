@@ -12,6 +12,7 @@ import {
   tryPlan,
   unpicked,
   wouldHave,
+  partlyOf,
   refusedOf,
   wouldHavePast,
 } from "../src/lib/repo/mods-offered.ts";
@@ -90,6 +91,7 @@ void test("a trial says whom it would tell, what it would open, and that it foun
     did: [],
     more: false,
     failed: null,
+    unseen: null,
     past: null,
   });
   assert.deepEqual(
@@ -141,6 +143,7 @@ void test("a trial says whom it would tell, what it would open, and that it foun
     ],
     more: true,
     failed: null,
+    unseen: null,
     past: null,
   });
   const failed = tried({
@@ -163,6 +166,7 @@ void test("a trial says whom it would tell, what it would open, and that it foun
     more: false,
     failed:
       "githost answered 422, to GET https://githost.ai/x: since must be an ISO 8601 time",
+    unseen: null,
     past: null,
   });
   // A push refused is what the mod is for, and no failure of the mod's.
@@ -174,6 +178,7 @@ void test("a trial says whom it would tell, what it would open, and that it foun
       ],
       more: false,
       failed: null,
+      unseen: null,
       past: null,
     },
   );
@@ -217,7 +222,7 @@ void test("a trial of the past says how often it would have acted, and shows the
     [page([12, 11, 10], 9, asks), page([8, 6], null, asks)],
     "mona",
   );
-  assert.deepEqual(got.past, { of: 5, times: 4, since: null });
+  assert.deepEqual(got.past, { of: 5, times: 4, partly: 0, since: null });
   assert.deepEqual(
     got.did.map((d) => [d.what, d.text, d.about]),
     [
@@ -360,4 +365,43 @@ void test("a made-up file is refused, let in or not looked at, and a pass never 
     kind: "unasked",
     words: [],
   });
+});
+
+void test("a push with a photo in it is counted, and what the mod wasn't shown is said", () => {
+  const of = (messages: readonly (string | null)[]) =>
+    wouldHavePast(
+      [
+        {
+          file: { name: "a.ts", from: "code", permissions: {} },
+          answers: "mona",
+          hooks: [],
+          events: messages.map((message, n) => {
+            const { on, hooks } = tried({ message });
+            return { on: { ...on, at: n }, hooks };
+          }),
+          gone: 0,
+          next: null,
+          through: 7,
+        },
+      ],
+      "mona",
+    );
+  const saw = (path: string) =>
+    `saw only part of this push: the text of ${path} was left out\nmore`;
+  const one = of([null, saw("beans.jpg"), null]);
+  assert.equal(one.failed, null);
+  assert.deepEqual(one.past, { of: 3, times: 0, partly: 1, since: null });
+  assert.equal(
+    partlyOf(one),
+    "It saw only part of one of them: the text of beans.jpg was left out.",
+  );
+  assert.equal(
+    partlyOf(of([saw("b.jpg"), saw("a.jpg")])),
+    "It saw only part of 2 of them. In the latest, the text of b.jpg was left out.",
+  );
+  assert.equal(
+    partlyOf(of([saw("b.jpg")])),
+    "It saw only part of that push: the text of b.jpg was left out.",
+  );
+  assert.equal(partlyOf(of([null])), "");
 });
