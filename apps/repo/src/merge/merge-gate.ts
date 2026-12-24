@@ -6,8 +6,14 @@
 //
 // The required check source (a context githost's runner must produce) is read by
 // CiSql.checkStates: a report of such a context is "reported", and blocks as required_check_source.
+import {
+  exempts,
+  strictest,
+  type Strictest,
+} from "../protection/protection-held.ts";
 import type * as Protection from "../protection/protection.ts";
 import { approvalsOf } from "../protection/protection.ts";
+import { rulesNamed } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import { isAgentId } from "@githost/directory/read";
 import * as Reach from "../tenant/reach/reach.ts";
@@ -26,7 +32,6 @@ interface Verdict {
   readonly teams: readonly number[];
 }
 
-/** Everything the gate decides from. */
 /** The reviewers' latest verdicts, and whether there were more than the gate weighs. */
 interface GateVerdicts {
   readonly verdicts: readonly Verdict[];
@@ -34,12 +39,16 @@ interface GateVerdicts {
   readonly verdictsCut: boolean;
 }
 
+/** Everything the gate decides from. */
 interface GateInput extends GateVerdicts {
   readonly number: number;
-  /** The rule's pattern and rule for the base, or null when it's unprotected. */
+  /**
+   * What the rules that cover the base ask together, with the most specific one's pattern, or null when it's
+   * unprotected.
+   */
   readonly protection: {
     readonly pattern: string;
-    readonly rule: Protection.Rule;
+    readonly rule: Strictest;
   } | null;
   readonly pull: {
     readonly author: Repo.AccountId;
@@ -442,22 +451,6 @@ function evaluate(input: GateInput): Merge.Gate {
       scope: "you",
     });
 
-  // Bypass: an admin when admins aren't enforced skips everything but what makes the merge
-  // impossible; a listed bypasser (can()'s `bypass`, by account or team) skips the reviews.
-  // Bypass comes only from can() (who.bypass). Its extent is the rule's: a listed bypasser skips
-  // the reviews; an admin it let through skips the rest too only when the rule doesn't enforce
-  // admins (GitHub's enforce_admins).
-  const adminSkips =
-    who.bypass &&
-    rule !== null &&
-    !rule.enforceAdmins &&
-    who.acting?.role === "admin";
-  const skippable = (b: Merge.Blocker): boolean =>
-    !UNSKIPPABLE.has(b.rule) &&
-    (adminSkips || (who.bypass && REVIEW_RULES.has(b.rule)));
-  const bypassed = blockers.filter(skippable);
-  const remaining = blockers.filter((b) => !skippable(b));
-
   const requiredSet = new Set(checks?.contexts ?? []);
   const failing = input.checks
     .filter((c) => c.state === "failure" && !requiredSet.has(c.context))
@@ -497,13 +490,133 @@ function evaluate(input: GateInput): Merge.Gate {
     checked,
     head: pull.head,
     tip: input.tip,
-    bypassed,
-    blockers: remaining,
+    bypassed: [],
+    blockers,
     failing,
     requiredChecks: requiredStates,
     mergeableState,
     methods,
   };
+}
+
+const same = (a: Merge.Blocker, b: Merge.Blocker): boolean =>
+  a.rule === b.rule && a.reason === b.reason;
+
+/**
+ * The gate for somebody who may go past some of the base's rules: `all` is it under every rule, `held` under
+ * those that hold them at all, and `reviewed` under those whose reviews do too. What `all` has that neither
+ * keeps is what they'd bypass, never what makes the merge itself impossible.
+ */
+function skipping(
+  all: Merge.Gate,
+  held: Merge.Gate,
+  reviewed: Merge.Gate,
+  /** The patterns of the rules a skipped blocker comes from. */
+  from: (b: Merge.Blocker) => readonly string[],
+): Merge.Gate {
+  const still = [
+    ...all.blockers.filter((b) => UNSKIPPABLE.has(b.rule)),
+    ...held.blockers.filter(
+      (b) => !UNSKIPPABLE.has(b.rule) && !REVIEW_RULES.has(b.rule),
+    ),
+    ...reviewed.blockers.filter((b) => REVIEW_RULES.has(b.rule)),
+  ];
+  // In the order the whole gate has them, each in the words of what still asks it.
+  const kept = all.blockers.flatMap((b) => {
+    const s = still.find((x) => same(x, b));
+    return s === undefined ? [] : [s];
+  });
+  return {
+    ...all,
+    bypassed: all.blockers
+      .filter((b) => !still.some((s) => same(s, b)))
+      .map((b) => ({ ...b, patterns: from(b) })),
+    blockers: [...kept, ...still.filter((s) => !kept.includes(s))],
+  };
+}
+
+type Covering = Pick<Protection.Val, "pattern" | "rule">;
+
+/** Whether a rule doesn't hold `who` at all: an admin, theirs to go past, where it doesn't enforce admins. */
+const exempt = (
+  v: Covering,
+  who: Pick<Merge.Who, "acting" | "past">,
+): boolean =>
+  who.past.includes(v.pattern) && exempts(v.rule, who.acting?.role === "admin");
+
+/** Which rules ask what a blocker waits for; one that isn't here is no rule's. */
+const ASKS: Readonly<
+  Partial<Record<Merge.BlockerRule, (r: Protection.Rule) => boolean>>
+> = {
+  required_pull_request_reviews: (r) => r.reviews !== null,
+  require_code_owner_reviews: (r) => r.reviews?.codeOwners === true,
+  required_conversation_resolution: (r) => r.conversationResolution,
+  required_status_checks: (r) => (r.checks?.contexts.length ?? 0) > 0,
+  required_check_source: (r) => (r.checks?.runner.length ?? 0) > 0,
+  strict: (r) => r.checks?.strict === true,
+  lock_branch: (r) => r.lock,
+  merge_queue: (r) => r.mergeQueue !== null,
+};
+
+/** `b`, saying which of `rules` ask it: where more than one covers the base, somebody has to know whose it is. */
+function naming(b: Merge.Blocker, rules: readonly Covering[]): Merge.Blocker {
+  const asks = ASKS[b.rule];
+  const by = asks === undefined ? [] : rules.filter((v) => asks(v.rule));
+  return by.length === 0
+    ? b
+    : { ...b, hint: `${b.hint} (asked by the ${rulesNamed(by)})` };
+}
+
+/**
+ * The gate under every rule that covers the base, `over`, the most specific first. Each holds the merge by
+ * itself: an admin is past all of one that doesn't hold admins, somebody it names is past only its reviews,
+ * and neither is past any other's. `checksUnder` reads the head's checks for what some of them require.
+ */
+function judge(
+  input: Omit<GateInput, "protection" | "checks">,
+  over: readonly Covering[],
+  checksUnder: (asked: Protection.RequiredChecks | null) => GateInput["checks"],
+): Merge.Gate {
+  const { who } = input;
+  const under = (rules: readonly Covering[]): Merge.Gate => {
+    const rule = strictest(rules.map((v) => v.rule));
+    const g = evaluate({
+      ...input,
+      protection:
+        rule === null ? null : { pattern: rules[0]?.pattern ?? "", rule },
+      checks: checksUnder(rule?.checks ?? null),
+    });
+    return over.length < 2
+      ? g
+      : { ...g, blockers: g.blockers.map((b) => naming(b, rules)) };
+  };
+  const all = under(over);
+  if (!over.some((v) => who.past.includes(v.pattern))) return all;
+  const held = over.filter((v) => !exempt(v, who));
+  // The rules they're past that hold the merge for it by themselves. Where only the rules together do (one's
+  // approvals, counted as another says), each that asks for it, or else that has a say in which approvals count.
+  const from = (b: Merge.Blocker): readonly string[] => {
+    const reviews = REVIEW_RULES.has(b.rule);
+    const past = over.filter((v) =>
+      reviews ? who.past.includes(v.pattern) : exempt(v, who),
+    );
+    const asked = past.filter((v) => ASKS[b.rule]?.(v.rule) === true);
+    const alone = asked.filter((v) =>
+      under([v]).blockers.some((x) => same(x, b)),
+    );
+    const by = [
+      alone,
+      asked,
+      reviews ? past.filter((v) => v.rule.reviews !== null) : [],
+    ].find((some) => some.length > 0);
+    return (by ?? []).map((v) => v.pattern);
+  };
+  return skipping(
+    all,
+    held.length === over.length ? all : under(held),
+    under(held.filter((v) => !who.past.includes(v.pattern))),
+    from,
+  );
 }
 
 export type { Verdict, GateInput, GateVerdicts };
@@ -517,4 +630,4 @@ function isBehind(g: Pick<Merge.Gate, "tip" | "methods">): boolean {
   );
 }
 
-export { evaluate, isBehind };
+export { exempt, isBehind, judge };

@@ -89,7 +89,7 @@ import type * as Pulls from "../pulls/pulls.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReleasesSql from "../releases/releases-sql.ts";
 import type * as Releases from "../releases/releases.ts";
-import { mostSpecific } from "../repo/patterns.ts";
+import { covers } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 
@@ -906,7 +906,7 @@ async function commitStatus(
   if (status === undefined) return () => null;
   const rules = ProtectionSql.applied(sql);
   const branches = RefsSql.branchesAt(sql, status.oid, AT_COMMIT).map(
-    (name) => ({ name, protected: mostSpecific(name, rules) !== null }),
+    (name) => ({ name, protected: rules.some((r) => covers(name, r)) }),
   );
   const commit = await commitOf(context, status.oid);
   return (s) => statusPayload(s, status, commit, branches);

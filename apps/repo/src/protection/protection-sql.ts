@@ -39,9 +39,11 @@ function fromProtectionRow(r: ProtectionRow): Protection.Val {
     : {
         pattern: r.pattern,
         number: r.number,
-        // Written only by putRule, from a typed Rule; one written before rules could be off has no `off`.
+        // Written only by putRule, from a typed Rule; one written before rules could be off has no `off`, and
+        // before they could leave a branch out no `exclude`.
         rule: {
-          ...(JSON.parse(r.rule) as Omit<Protection.Rule, "off">),
+          exclude: [],
+          ...(JSON.parse(r.rule) as Omit<Protection.Rule, "off" | "exclude">),
           off: r.off === null ? null : (JSON.parse(r.off) as Protection.Off),
         },
         migrated: false,
@@ -109,7 +111,7 @@ function putRule(
   rule: Protection.Rule | null,
   by: Repo.AccountId | null,
   now: number,
-  moved?: Pick<Protection.Val, "number" | "createdAt">,
+  moved?: Pick<Protection.Val, "number" | "createdAt" | "updatedAt">,
 ): void {
   // A new pattern takes the next number and is made now, or keeps both when it's a rule moved from another
   // pattern; one already protected keeps its own.
@@ -121,7 +123,7 @@ function putRule(
     rule === null ? null : JSON.stringify(rule),
     by,
     now,
-    moved === undefined ? now : moved.createdAt,
+    moved === undefined ? now : (moved.createdAt ?? moved.updatedAt),
     moved?.number ?? null,
   );
   sql.exec(

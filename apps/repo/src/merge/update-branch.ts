@@ -22,6 +22,7 @@ import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { visibleAmong } from "../packs/readable-ops.ts";
+import { refusesMerges } from "../protection/protection-held.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
@@ -209,10 +210,10 @@ async function takeIn(
       : (subject.login ??
         (await context.ports.directory.logins([id])).get(id) ??
         fail(403, "forbidden", "a commit needs an account with a login"));
-  const rule = MergeOps.ruleFor(sql, ref)?.rule;
-  const linear =
-    rule?.linearHistory === true &&
-    (rule.enforceAdmins || allowed.role !== "admin");
+  const linear = refusesMerges(
+    MergeOps.rulesOn(sql, ref),
+    allowed.role === "admin",
+  );
   const granted = await grantWith(context, id, "push", borrowed);
 
   const receive = await BranchLand.hold(context);
@@ -306,7 +307,7 @@ async function takeIn(
         verdict: judged.verdict,
         forced: rebase,
         skipped: allowed.skipped,
-        bypasser: allowed.bypasser,
+        past: allowed.past,
         from: take.from,
         conflicts: "merge conflict between base and head",
       }),

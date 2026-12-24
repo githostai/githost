@@ -115,6 +115,11 @@ interface Blocker {
   readonly scope: "pull" | "you";
 }
 
+/** A blocker somebody may go past, with the patterns of the rules they'd go past for it. */
+interface Skip extends Blocker {
+  readonly patterns: readonly string[];
+}
+
 /** GitHub's mergeable_state. */
 type MergeableState =
   | "draft"
@@ -128,8 +133,8 @@ type MergeableState =
 /** Who the gate is asked for: the caller as can() answered, or null for a dry read. */
 interface Who {
   readonly acting: Issues.Acting | null;
-  /** can() set `bypass` for this base (bypass by account, by team, or as a non-enforced admin). */
-  readonly bypass: boolean;
+  /** The patterns of the base's rules they may go past (can's `past`: by account, by team, or as a non-enforced admin). */
+  readonly past: readonly string[];
   /** The pull's reviewers as they are now; null when the Tenant couldn't say, and the gate says so. */
   readonly reviewers: Reviewers | null;
 }
@@ -157,7 +162,7 @@ interface Gate {
   readonly head: Repo.Oid;
   readonly tip: Repo.Oid | null;
   /** Blockers `who` may skip (bypass), shown and not enforced. */
-  readonly bypassed: readonly Blocker[];
+  readonly bypassed: readonly Skip[];
   readonly blockers: readonly Blocker[];
   /** Checks that aren't required failing at the head (GitHub's `unstable`). */
   readonly failing: readonly string[];
@@ -326,6 +331,7 @@ export type {
   Check,
   BlockerRule,
   Blocker,
+  Skip,
   MergeableState,
   Reviewers,
   Walk,

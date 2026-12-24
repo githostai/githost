@@ -15,7 +15,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_CHECKS } from "../protection/protection-routes.ts";
+import { MAX_CHECKS } from "../protection/protection.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");

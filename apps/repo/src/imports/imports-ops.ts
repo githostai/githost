@@ -46,7 +46,7 @@ import * as ReceivesOps from "../packs/receives-ops.ts";
 import * as Protection from "../protection/protection.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import { engineScopes, type PathScope } from "../repo/path-gate.ts";
-import { mostSpecific, normalizePattern } from "../repo/patterns.ts";
+import { covers, normalizePattern } from "../repo/patterns.ts";
 import { can, subjectOf } from "../repo/can.ts";
 import { mintPacksGrant } from "../repo/mint.ts";
 import * as ReleasesActor from "../releases/releases-actor.ts";
@@ -408,7 +408,7 @@ function importChecks(
             .filter(
               (r) =>
                 paths.limited ||
-                mostSpecific(normalizePattern(r.name), rules) !== null,
+                rules.some((rule) => covers(normalizePattern(r.name), rule)),
             )
             .map((r): [string, string] => [r.name, r.oid]),
     head: headOid === undefined ? null : { ref: headRef, oid: headOid },
@@ -438,7 +438,7 @@ async function commit(
   const refused: RefReport[] = [];
   const allowed: EngineCommand[] = [];
   const bypass: string[] = [];
-  const bypassers: string[] = [];
+  const past: Record<string, readonly string[]> = {};
   const seen = new Set<string>();
   // Past the cap nothing is checked: every check is work the cap exists to bound.
   const over = wanted.length > MAX_REF_UPDATES;
@@ -460,7 +460,7 @@ async function commit(
     else {
       allowed.push(c);
       if (checked.bypass) bypass.push(c.ref);
-      if (checked.bypasser) bypassers.push(c.ref);
+      if (checked.past.length > 0) past[c.ref] = checked.past;
     }
   }
   if (wanted.length === 0) refused.push({ ref: "", error: NOTHING });
@@ -484,7 +484,7 @@ async function commit(
             })),
           ],
       bypass,
-      bypassers,
+      past,
       scopes: paths.scopes,
       admin: role === "admin",
       act: answer.act,

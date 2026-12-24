@@ -10,12 +10,15 @@ const rulePath = (pattern: string): string => "/protection/" + seg(pattern);
 
 /**
  * A rule as a repository answers it. One on the release before answers without when a rule was made, and a
- * rule it saved has none: both read as its last change.
+ * rule it saved has none: both read as its last change. Nor does it say what a rule leaves out: nothing, there.
  */
-type OlderVal = Older<Protection.Val, "createdAt">;
+type OlderVal = Omit<Older<Protection.Val, "createdAt">, "rule"> & {
+  readonly rule: Older<Protection.Rule, "exclude">;
+};
 
 const valOf = (v: OlderVal): Protection.Val => ({
   ...v,
+  rule: { ...v.rule, exclude: v.rule.exclude ?? [] },
   createdAt: v.createdAt ?? v.updatedAt,
 });
 

@@ -236,12 +236,17 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
   const viewer = Can.subjectOf(access).accountId;
   const starting = TemplatesOps.startingOf(sql, answer.role);
   const copied = GithubImportOps.standing(access.context);
+  const rules = ProtectionSql.applied(sql);
   return {
     repo: entity,
     permission: answer.role,
     empty: !RefsSql.hasRefs(sql),
     // Bounded: at most Protection.MAX_RULES rows.
-    protectedRefs: ProtectionSql.applied(sql).map((r) => r.pattern),
+    protectedRefs: rules.map((r) => r.pattern),
+    protects: rules.map((r) => ({
+      pattern: r.pattern,
+      exclude: r.rule.exclude,
+    })),
     openPulls: IssuesSql.countOpenPulls(sql),
     openIssues: IssuesListSql.selectStateCounts(sql, "issues").open,
     // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index), or

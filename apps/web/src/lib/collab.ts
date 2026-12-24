@@ -13,6 +13,7 @@ import {
 import type { Kind, Me, RepoDetail } from "./api.ts";
 import { agentNamed } from "./format.ts";
 import type * as Issues from "@githost/repo/issues";
+import { covers } from "@githost/repo/patterns";
 
 export interface User {
   login: string;
@@ -1016,22 +1017,7 @@ function roleRules(
 export const branchProtected = (
   repo: Pick<RepoDetail, "protected">,
   branch: string,
-): boolean =>
-  repo.protected.some(
-    (p) => p === branch || p === `refs/heads/${branch}` || globMatch(p, branch),
-  );
-
-function globMatch(pattern: string, ref: string): boolean {
-  const p = pattern.replace(/^refs\/heads\//, "");
-  if (!p.includes("*")) return false;
-  const re = new RegExp(
-    `^${p
-      .split("*")
-      .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-      .join(".*")}$`,
-  );
-  return re.test(ref);
-}
+): boolean => repo.protected.some((r) => covers(`refs/heads/${branch}`, r));
 
 export const sentence = (s: string): string => {
   const t = s.charAt(0).toUpperCase() + s.slice(1);

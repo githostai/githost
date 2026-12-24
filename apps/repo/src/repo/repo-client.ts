@@ -23,8 +23,17 @@ async function getRepo(
 ): Promise<Repo.View> {
   const view = await (
     await callRepo(access, repoId, "GET", "/")
-  ).json<Omit<Repo.View, "repo"> & { readonly repo: OlderVal }>();
-  return { ...view, repo: valFrom(view.repo) };
+  ).json<
+    Omit<Older<Repo.View, "protects">, "repo"> & { readonly repo: OlderVal }
+  >();
+  return {
+    ...view,
+    repo: valFrom(view.repo),
+    // The release before says no rule leaves anything out: none could.
+    protects:
+      view.protects ??
+      view.protectedRefs.map((pattern) => ({ pattern, exclude: [] })),
+  };
 }
 
 /**

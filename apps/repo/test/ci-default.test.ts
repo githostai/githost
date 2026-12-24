@@ -77,7 +77,7 @@ const ownerAnswer: CanAnswer = {
   through: null,
   byOrg: false,
   bypass: null,
-  bypasser: false,
+  past: [],
   skipped: [],
   act: actOf(OWNER, null, { role: "admin" }),
   teams: [],

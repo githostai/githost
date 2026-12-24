@@ -2209,7 +2209,7 @@ describe("forks", () => {
         });
         const { approvals } = MergeOps.gate(
           { context, claims: undefined, iss: undefined },
-          { acting: null, bypass: false, reviewers: ALL_WRITE },
+          { acting: null, past: [], reviewers: ALL_WRITE },
           number,
         );
         sql.exec("DELETE FROM reviews WHERE review_id = 9000");

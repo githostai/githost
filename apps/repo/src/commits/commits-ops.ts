@@ -453,7 +453,7 @@ async function commitFiles(
   // A commit that isn't made yet has passed no check. A new branch isn't held, as a push of one isn't.
   const pastChecks =
     onto === null && RefsSql.select(sql, branchRef) !== undefined
-      ? requirePassed(sql, branchRef, null, answer.bypasser)
+      ? requirePassed(sql, branchRef, null, answer.past)
       : [];
   // Secret scanning, over the request's own bytes before anything is read or reserved: githost's own tokens
   // in the message or a file refuse the commit, and their holders' Accounts end them (repo/leaked.ts: on a

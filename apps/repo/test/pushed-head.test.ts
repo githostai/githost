@@ -666,7 +666,7 @@ describe("a push to a pull's head", () => {
       const look = () => {
         const gate = MergeOps.gate(
           access,
-          { acting: null, bypass: false, reviewers: ALL_WRITE },
+          { acting: null, past: [], reviewers: ALL_WRITE },
           n,
         );
         return {
@@ -774,7 +774,7 @@ describe("a push to a pull's head", () => {
       });
     const out = await withCollab(async (access) => {
       const { sql } = access.context;
-      const who = { acting: null, bypass: false, reviewers: ALL_WRITE };
+      const who = { acting: null, past: [], reviewers: ALL_WRITE };
       const rule = (lastPush: boolean) =>
         Rules.put(
           sql,

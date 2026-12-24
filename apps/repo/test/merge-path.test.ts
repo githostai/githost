@@ -232,7 +232,7 @@ function openPull(
 
 const asOwner: MergePath.As = {
   acting: acting(OWNER, "admin"),
-  bypass: false,
+  past: [],
   paths: pathGate([]),
 };
 
@@ -1167,7 +1167,7 @@ describe("MergePath", () => {
       // Asked not to skip it, the same person is refused, and nothing lands.
       const kept = await MergePath.merge(
         { ...w.access, claims: caller },
-        { ...asOwner, bypass: true },
+        { ...asOwner, past: ["refs/heads/main"] },
         n,
         { method: "merge", bypass: false },
       );
@@ -1175,7 +1175,7 @@ describe("MergePath", () => {
       expect(mergedEvents(w.access, n)).toEqual([]);
       const done = await MergePath.merge(
         { ...w.access, claims: caller },
-        { ...asOwner, bypass: true },
+        { ...asOwner, past: ["refs/heads/main"] },
         n,
         { method: "merge" },
       );
@@ -1193,7 +1193,13 @@ describe("MergePath", () => {
     });
     const bypass = {
       pattern: "refs/heads/main",
-      skipped: [{ rule: "required_status_checks", reason: "checks pending" }],
+      skipped: [
+        {
+          rule: "required_status_checks",
+          reason: "checks pending",
+          patterns: ["refs/heads/main"],
+        },
+      ],
       checks: [{ context: "ci/test", state: "pending" }],
     };
     expect(out.done).toMatchObject({ ok: true, oid: C, bypass });
@@ -1233,6 +1239,58 @@ describe("MergePath", () => {
     expect(plain.done).toMatchObject({ ok: true, bypass: null });
     expect(plain.skips).toEqual([]);
     expect(plain.events).toEqual([{ event: "merged", commitOid: C }]);
+  });
+
+  it("names the rule a merge skipped, not one over the same branch that it met", async () => {
+    const rule = {
+      ...Protection.MIGRATED,
+      conversationResolution: false,
+      checks: null,
+      reviews: null,
+    };
+    const two = {
+      ...rule,
+      enforceAdmins: false,
+      reviews: {
+        count: 2,
+        dismissStale: false,
+        lastPush: false,
+        codeOwners: false,
+      },
+    };
+    const linear = { ...rule, enforceAdmins: false, linearHistory: true };
+    const landed = (rules: Record<string, Protection.Rule>) =>
+      withCollab(async (base) => {
+        const w = world(base, () => merged());
+        const n = openPull(w.access);
+        const { sql } = w.access.context;
+        for (const [pattern, r] of Object.entries(rules))
+          Rules.put(sql, pattern, r, OWNER, T0);
+        const done = await MergePath.merge(
+          w.access,
+          {
+            ...asOwner,
+            past: Object.keys(rules).map((p) => "refs/heads/" + p),
+          },
+          n,
+          { method: "merge" },
+        );
+        return done.ok ? done.bypass : done;
+      });
+    // main's own rule holds administrators and asks for nothing else, so the merge met it.
+    const met = { ...rule, enforceAdmins: true };
+    expect(await landed({ main: met, "**": two })).toMatchObject({
+      pattern: "refs/heads/**",
+      skipped: [{ reason: "approval required", patterns: ["refs/heads/**"] }],
+    });
+    // Each part names its own.
+    expect(await landed({ main: linear, "**": two })).toMatchObject({
+      pattern: "refs/heads/main",
+      skipped: [
+        { reason: "approval required", patterns: ["refs/heads/**"] },
+        { reason: "no merge commits", patterns: ["refs/heads/main"] },
+      ],
+    });
   });
 
   it("a base moved during the engine's merge is a 409: nothing moves, the pack is garbage, the reservation released", async () => {
@@ -1366,7 +1424,7 @@ describe("MergePath", () => {
         w.access,
         {
           acting: acting(AGENT, "write", OWNER),
-          bypass: false,
+          past: [],
           paths: pathGate(scopes),
         },
         n,

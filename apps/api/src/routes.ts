@@ -3628,7 +3628,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The rules on a branch as GitHub's rule objects, from its most specific protected pattern; [] when none covers it: directory repoByName (1), the Repo's GET /rules (contents:read) (1) (rest branchRules).",
+      "The rules on a branch as GitHub's rule objects, from every rule that covers it; [] when none does: directory repoByName (1), the Repo's GET /rules (contents:read) (1) (rest branchRules).",
   },
   {
     aspect: "rest",

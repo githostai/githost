@@ -4,7 +4,7 @@
 //
 // PUT /pulls/:number/merge is MergePath (merge-path.ts): the engine's merge and the ref update.
 import { MAX_NAMED } from "../lfs/lfs-routes.ts";
-import { MAX_CHECKS } from "../protection/protection-routes.ts";
+import { MAX_CHECKS } from "../protection/protection.ts";
 import {
   anonymous,
   FRONTS,

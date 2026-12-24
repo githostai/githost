@@ -53,6 +53,7 @@ const RULE: Protection.Rule = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  exclude: [],
   off: null,
 };
 const RULES: Protection.Rules = {

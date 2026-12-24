@@ -521,9 +521,10 @@ its author. Anyone who can write may then merge it, its author too.
 A merge past its base's rule (an admin where the rule doesn't hold admins, or someone on its
 bypass list) says so: `message` reads "Pull Request successfully merged, bypassing the rule on
 `main`: failing check `test`, merge queue required", and the answer's `bypass` (ours; `null` when
-nothing was skipped) is `{"pattern", "skipped": [{"rule", "reason"}], "checks": [{"context",
-"state"}]}`: each part of the rule skipped by GitHub's name, and the required checks that hadn't
-passed at the head. The same `bypass` is on the pull request's `merged` event (issue events and
+nothing was skipped) is `{"pattern", "skipped": [{"rule", "reason", "patterns"}], "checks": [{"context",
+"state"}]}`: each part skipped by GitHub's name, with the patterns of the rules that asked for it, and the
+required checks that hadn't passed at the head. `pattern` is the most specific rule skipped; a rule the
+merge met isn't named. The same `bypass` is on the pull request's `merged` event (issue events and
 the timeline), shown on its page, and written to the repository's audit log with the merger.
 
 #### `PUT /api/v3/repos/:owner/:repo/pulls/:number/update-branch`
@@ -586,7 +587,8 @@ ruleset rule parameters, all seven required (`PUT …/branches/{branch}/protecti
 a 422. `min_entries_to_merge` holds the first build until that many entries wait, or
 `min_entries_to_merge_wait_minutes` runs out. GitHub sets
 this in a ruleset; here it belongs to the branch's rule. `GET /rules/branches/{branch}` and the
-branch's ruleset (`GET …/rulesets/{id}`) report it as `{"type": "merge_queue", "parameters"}`.
+branch's ruleset (`GET …/rulesets/{id}`) report it as `{"type": "merge_queue", "parameters"}`. Where several rules with a
+queue cover a branch, it has one queue, set up by the most specific.
 
 **Entering.** On such a branch, a direct merge is blocked for everyone except admins when admins
 aren't enforced. The blocker is `merge_queue`, scope `you`, so `mergeable_state` doesn't change.

@@ -10,7 +10,7 @@ import {
 } from "@githost/lib/route-table";
 import { MAX_NAMED } from "../lfs/lfs-routes.ts";
 import { REBASE_COMMITS } from "../merge/merge-routes.ts";
-import { MAX_CHECKS } from "../protection/protection-routes.ts";
+import { MAX_CHECKS } from "../protection/protection.ts";
 import { MAX_TRACKING } from "../pulls/pulls-routes.ts";
 
 /** Most refs a snapshot or a copy step carries; `forks/copy-refs` pages the rest. */
