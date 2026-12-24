@@ -1941,13 +1941,32 @@ const FRESH_MS = 60_000;
  */
 const COUNTED = 2 * DELIVERY_LINES;
 
-/** How many are ready within the scope and in no session's hands, counted to COUNTED at most. */
-const countReady = (
+/**
+ * How many are ready within the scope and in no session's hands, counted to COUNTED at most: with those
+ * that wait for a turn (`all`), or without.
+ */
+function countReady(
   context: Ctx.Context,
   t: number,
   scope: Inbox.Scope | null,
-): ReturnType<typeof SlotsSql.countReady> =>
-  SlotsSql.countReady(context.sql, t, Handed.names(context, t), scope, COUNTED);
+  all: boolean,
+): number {
+  const handed = Handed.names(context, t);
+  let n = 0;
+  for (const lane of all
+    ? [SlotsSql.LANE.now, SlotsSql.LANE.waits]
+    : [SlotsSql.LANE.now])
+    if (n < COUNTED)
+      n += SlotsSql.countReady(
+        context.sql,
+        t,
+        handed,
+        scope,
+        lane,
+        COUNTED - n,
+      );
+  return n;
+}
 
 /** A waiting line the Tenants were asked about: what it held then, and the answers. */
 interface Cleared {
@@ -1967,22 +1986,38 @@ function going(
   scope: Inbox.Scope | null,
   turn: boolean,
   may: (r: SlotsSql.ReadyRow) => boolean = () => true,
-): { readonly rows: readonly SlotsSql.ReadyRow[]; readonly all: boolean } {
+): {
+  readonly rows: readonly SlotsSql.ReadyRow[];
+  readonly all: boolean;
+  /** How many it read, those that may not go counted: under DELIVERY_LINES, there are no others. */
+  readonly read: number;
+} {
   const { sql } = context;
   const handed = Handed.names(context, t);
-  const read = SlotsSql.ready(sql, t, handed, DELIVERY_LINES, scope, false);
+  const read = SlotsSql.ready(
+    sql,
+    t,
+    handed,
+    DELIVERY_LINES,
+    scope,
+    SlotsSql.LANE.now,
+  );
   const first = read.filter(may);
   const all = turn || first.some(startsTurn);
-  if (!all) return { rows: first, all };
+  if (!all) return { rows: first, all, read: read.length };
   const rest = SlotsSql.ready(
     sql,
     t,
     handed,
     DELIVERY_LINES - read.length,
     scope,
-    true,
+    SlotsSql.LANE.waits,
   );
-  return { rows: [...first, ...rest.filter(may)], all };
+  return {
+    rows: [...first, ...rest.filter(may)],
+    all,
+    read: read.length + rest.length,
+  };
 }
 
 /** The repositories to ask about before the line goes: none for a fresh one, or one about none. */
@@ -2086,18 +2121,21 @@ function hand(
   const lines: Handed.Line[] = [];
   const taken = context.storage.transactionSync(() => {
     // Only what's fresh, or was asked about and hasn't changed since; the rest is the next one's.
-    const { rows, all } = going(context, t, scope, turn, (r) => {
+    const { rows, all, read } = going(context, t, scope, turn, (r) => {
       const c = cleared.get(r.key);
       return (
         (c?.fired === r.fired && c.now === r.now) ||
         askedOf(context, r, t).length === 0
       );
     });
-    countItems(rows.length);
+    // Those in a session's hands are passed over, each a few rows, and there are LINES_MAX at most.
+    countItems(rows.length + Handed.names(context, t).length);
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
-    const count = countReady(context, t, scope);
-    const more = Math.max(0, count.all - (all ? 0 : count.waits) - rows.length);
+    // Fewer than it may carry were all there are; only a full one leaves some to count.
+    const ready =
+      read < DELIVERY_LINES ? read : countReady(context, t, scope, all);
+    const more = Math.max(0, ready - rows.length);
     const leaseUntil = t + LEASE_MS;
     const threads: Inbox.Thread[] = [];
     // The id names only what's said: an acknowledgment of it hears nothing else.
@@ -2375,7 +2413,7 @@ function waiting(
   scope: Inbox.Scope | null,
 ): Inbox.Taken | null {
   const sql = context.sql;
-  const { rows } = going(
+  const { rows, read } = going(
     context,
     t,
     scope,
@@ -2392,11 +2430,12 @@ function waiting(
     threads.push(placed(context, chain, held));
   }
   if (threads.length === 0) return null;
-  const count = countReady(context, t, scope);
+  const ready =
+    read < DELIVERY_LINES ? read : countReady(context, t, scope, true);
   return {
     deliveryId: deliveryIdOf(told),
     threads,
-    more: Math.max(0, count.all - threads.length),
+    more: Math.max(0, ready - threads.length),
     leaseUntil: t,
   };
 }
@@ -2452,8 +2491,7 @@ function pending(
   t: number,
   scope: Inbox.Scope | null,
 ): number {
-  const count = countReady(context, t, scope);
-  return count.all - count.waits;
+  return countReady(context, t, scope, false);
 }
 
 /**
@@ -2482,13 +2520,12 @@ function ack(
       ? remembered
       : [
           ...remembered,
-          ...SlotsSql.unackedRings(sql)
-            .filter(
-              (u) =>
-                named.has(ringId(u)) &&
-                !remembered.some((l) => l.key === u.key),
-            )
-            .map((u) => ({ ...u, said: undefined })),
+          ...SlotsSql.findUnacked(
+            sql,
+            named.size - remembered.length,
+            (u) =>
+              named.has(ringId(u)) && !remembered.some((l) => l.key === u.key),
+          ).map((u) => ({ ...u, said: undefined })),
         ];
   const done = new Set<string>();
   context.storage.transactionSync(() => {
