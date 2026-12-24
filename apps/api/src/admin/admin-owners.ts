@@ -14,6 +14,7 @@
 // Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the person (1, owns-alone only), then
 // BOUNDS.settled.
 
+import { failureLine } from "@githost/lib/failure-line";
 import {
   ownedAlone,
   orgsUntold,
@@ -56,7 +57,9 @@ async function settled(
   );
   for (const t of told)
     if (t.status === "rejected")
-      console.error("admin-owners: an organization's owners", t.reason);
+      console.error(
+        failureLine("admin-owners: an organization's owners", t.reason),
+      );
   return await read();
 }
 

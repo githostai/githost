@@ -626,6 +626,19 @@ interface InboundClaudeSavedMessage {
 }
 
 /**
+ * An agent asleep on a Claude limit may find that it has lifted early: another on the same sign-in got an answer, or this
+ * one is asked to find out (githost#1049). Its Account decides whether it tries.
+ */
+interface InboundLimitPassedMessage {
+  readonly kind: "limit/passed";
+  readonly agentId: number;
+  /** The reset it waits for, ms, as its home lists it: one that waits for another is on another limit. */
+  readonly until: number;
+  /** When Claude gave the answer that says so, ms: one that began to wait since was refused after it. */
+  readonly at: number;
+}
+
+/**
  * An agent was given a saved key (repo's key-given-actor.ts, githost#757). Its Account has the key set in its machine
  * where that's running, and tells an agent that asked for it.
  */
@@ -1437,6 +1450,17 @@ function isClaudeSavedMessage(v: unknown): v is InboundClaudeSavedMessage {
   );
 }
 
+/** Is `v` word that an agent's Claude limit may have lifted, which auth's `githost-session-moved` consumer accepts too? */
+function isLimitPassedMessage(v: unknown): v is InboundLimitPassedMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "limit/passed" &&
+    isId(v["agentId"]) &&
+    isTime(v["until"]) &&
+    isTime(v["at"])
+  );
+}
+
 /** Is `v` a key given to an agent, which auth's `githost-session-moved` consumer accepts too? */
 function isKeyGivenMessage(v: unknown): v is InboundKeyGivenMessage {
   return (
@@ -1657,6 +1681,7 @@ export type {
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundClaudeSavedMessage as ClaudeSavedMessage,
+  InboundLimitPassedMessage as LimitPassedMessage,
   InboundRepoStandsMessage as RepoStandsMessage,
   InboundKeyGivenMessage as KeyGivenMessage,
   InboundKeyDeclinedMessage as KeyDeclinedMessage,
@@ -1744,6 +1769,7 @@ export {
   isRunnerSaidMessage,
   isRunnerBackMessage,
   isClaudeSavedMessage,
+  isLimitPassedMessage,
   isKeyGivenMessage,
   isKeyDeclinedMessage,
   isRunnerKeyMessage,

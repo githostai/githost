@@ -7,6 +7,7 @@
 // is reserved. Another service's key in such a commit is refused too (refuseOutside), as a push's is, under the
 // same bypass: githost can't end one, so nothing is sent anywhere.
 
+import { failureLine } from "@githost/lib/failure-line";
 import type { TokensFound } from "@githost/engine/contract";
 import { credentialHash } from "@githost/lib/claims-cache";
 import { HttpError } from "@githost/lib/http-error";
@@ -150,8 +151,10 @@ async function send(
     return true;
   } catch (error) {
     console.error(
-      `r${String(repo.repoId)}: githost tokens in ${what} not sent to be ended`,
-      error,
+      failureLine(
+        `r${String(repo.repoId)}: githost tokens in ${what} not sent to be ended`,
+        error,
+      ),
     );
     return false;
   }

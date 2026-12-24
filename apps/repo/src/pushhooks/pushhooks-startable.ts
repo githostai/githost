@@ -11,6 +11,7 @@
 // with starts none; else the directory 1 (the agents' and their owners' ids), and each owner's home
 // once (POST /agents/startable), for at most MAX_HOMES owners. Agents of any more aren't checked, and
 // say so.
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Acts from "../acts/acts.ts";
 import type { RegisteredHook, Mod } from "@githost/hooks/types";
 import type * as Listing from "../tenant/listing/listing.ts";
@@ -240,7 +241,7 @@ async function landingLines(
   try {
     return linesOf(await startsOf(access.context, [{ mods, landing }], reader));
   } catch (error) {
-    console.error("pushhooks: starts not checked", error);
+    console.error(failureLine("pushhooks: starts not checked", error));
     return [
       "githost couldn't check whether the mods can start the agents they name; GET …/push-hooks says",
     ];

@@ -7,6 +7,7 @@
 // Bounds: a line keeps the events that mentioned the agent or handed it something since its last
 // acknowledgment; mentions/send makes one call a turn (POST /mentions/heard, at most
 // MAX_MENTIONS_HEARD), and queues its successor while rows are left.
+import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -147,10 +148,14 @@ async function send(
     done();
   } catch (error) {
     if (error instanceof HttpError && DROPPED.includes(error.status)) {
-      console.warn("inbox mentions: a repository refused them", error);
+      console.warn(
+        failureLine("inbox mentions: a repository refused them", error),
+      );
       done();
     } else {
-      console.warn("inbox mentions: a repository didn't answer", error);
+      console.warn(
+        failureLine("inbox mentions: a repository didn't answer", error),
+      );
       next = now + RETRY_MS;
       failing = true;
     }

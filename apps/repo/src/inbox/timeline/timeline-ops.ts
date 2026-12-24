@@ -10,6 +10,7 @@
 // recipient's Inbox, so this Inbox writes at most two rows for any one request. timeline/send makes
 // one call a turn (POST /timeline/messages, at most Timeline.MAX_RECORD messages of at most
 // Timeline.MAX_TEXT bytes each, the message caps), and queues its successor while rows are left.
+import { failureLine } from "@githost/lib/failure-line";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -171,7 +172,9 @@ async function send(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   } catch (error) {
     if (error instanceof HttpError && DROPPED.includes(error.status)) {
       // The home refused them (it's gone, or they don't fit): asking again won't change that.
-      console.warn("inbox timeline: a home refused its copies", error);
+      console.warn(
+        failureLine("inbox timeline: a home refused its copies", error),
+      );
       storage.transactionSync(() =>
         TimelineSql.deleteOut(
           sql,
@@ -179,7 +182,7 @@ async function send(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         ),
       );
     } else {
-      console.warn("inbox timeline: a home didn't answer", error);
+      console.warn(failureLine("inbox timeline: a home didn't answer", error));
       next = now + RETRY_MS;
       failing = true;
     }

@@ -7,6 +7,7 @@
 // It's a notice to them alone, never the pull request's timeline: whether an agent is stopped or out of
 // budget is for whoever could start it by hand (pushhooks-startable.ts), not for everyone who reads the
 // repository. It wakes no agent. Nothing is said when every start could go ahead.
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Inbox from "../inbox/inbox.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -185,7 +186,9 @@ async function receiveLanded(
         );
         QueueSql.finish(sql);
       });
-    console.error("pushhooks: a landing's starts not checked", error);
+    console.error(
+      failureLine("pushhooks: a landing's starts not checked", error),
+    );
     said = notChecked(context.entity.name);
   }
   if (said.length === 0) return finish();

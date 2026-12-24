@@ -1,6 +1,7 @@
 // repo's service scope (backend-service): RepoService, what the fronts call when no Domain is
 // addressed by the path. Each aspect's service routes are dispatched by their first segment;
 // routes.ts's SERVICE_ROUTES lists them with what each accepts and its bound.
+import { failureLine } from "@githost/lib/failure-line";
 import type { MessageBatch } from "@cloudflare/workers-types";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { engineDomain, engineService } from "@githost/engine/client";
@@ -187,7 +188,7 @@ async function handleRepoService(
     );
   } catch (error) {
     if (!(error instanceof HttpError) || error.status === 500)
-      console.error(error);
+      console.error(failureLine("unexpected error", error));
     return toHttpErrorResponse(error);
   } finally {
     if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());

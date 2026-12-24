@@ -12,6 +12,7 @@
 // A limit's number is where warnings start (80%, 100%). `unlimited` never refuses or warns.
 // Recorded for the operator, never limited: engine seconds per push.
 
+import { failureLine } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError, type PlanLimit } from "@githost/lib/http-error";
 import * as PlanConfig from "@githost/lib/plan-config";
@@ -280,8 +281,10 @@ function limitsNow(
     plans = PlanConfig.plansOf(payer.env);
   } catch (e) {
     console.error(
-      "PLANS can't be read, so accounts keep the limits they had: " +
-        (e instanceof Error ? e.message : String(e)),
+      failureLine(
+        "PLANS can't be read, so accounts keep the limits they had",
+        e,
+      ),
     );
     return held;
   }

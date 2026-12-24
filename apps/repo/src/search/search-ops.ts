@@ -16,6 +16,7 @@
 // - A segment that's gone from R2, or whose checksum doesn't match, is "index broken" (search.rs), to
 //   a build that merges it or a query that reads it. The index is thrown away and built from nothing
 //   (startOver), by the same job as a first build. A read that only failed throws nothing away.
+import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { IndexResult } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
@@ -180,7 +181,10 @@ async function index(context: Repo.Context): Promise<void> {
       "not started: " +
       (error instanceof Error ? error.message : String(error));
     console.warn(
-      `search: index of r${String(context.entity.repoId)} ${reason}`,
+      failureLine(
+        `search: index of r${String(context.entity.repoId)} not started`,
+        error,
+      ),
     );
     context.storage.transactionSync(() => {
       const t = Date.now();
@@ -252,7 +256,7 @@ function foundBroken(
   );
   if (!read.every((s) => keys.has(s.key))) return;
   console.warn(
-    `search: r${String(context.entity.repoId)} starts its index over: ${reason}`,
+    `search: r${String(context.entity.repoId)} starts its index over: ${wordsShown(reason)}`,
   );
   startOver(context.sql, now);
 }

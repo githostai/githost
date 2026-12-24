@@ -1,10 +1,10 @@
 // The issues aspect's tables (migrations/issues). Only this module writes them. Every cursor is
 // read (`.one()` / `.toArray()`), so no RETURNING is left unread to break the next transaction.
 // Tables hold no repo_id: the Domain is the repository, so reads fill `repoId` from the caller.
+import { errorText } from "@githost/lib/failure-line";
 import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
-import { errorText } from "@githost/lib/http-error";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";

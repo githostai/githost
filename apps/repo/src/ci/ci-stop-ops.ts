@@ -2,6 +2,7 @@
 // is asked (can.ts cutOffAgent) before the job starts, and each time its runner reports, which a
 // running job does every 30 seconds. So a job ends within one report of the stop, and the pump stops
 // its container at once: it isn't given the minutes a person's cancel gives its `always()` steps.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
@@ -137,7 +138,7 @@ async function endIfCutOff(
   } catch (error) {
     const since = unsure.get(jobId) ?? now;
     unsure.set(jobId, since);
-    console.error(`ci: job ${String(jobId)}: ${messageOf(error)}`);
+    console.error(failureLine(`ci: job ${String(jobId)}`, error));
     if (now - since < UNSURE_MS) return false;
     unsure.delete(jobId);
     why =

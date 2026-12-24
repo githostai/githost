@@ -4,6 +4,7 @@
 //
 // ?write=<login> opens that row's box (&as=comment on its other tab); ?sent=<login>&sent_at=<ms> follows a send
 // (&as=comment, of a comment).
+import { failureLine } from "@githost/lib/failure-line";
 import * as ReadsClient from "@githost/repo/reads";
 import { agentShown } from "../format";
 import { formText } from "../form";
@@ -122,7 +123,7 @@ export async function anyoneReads(
       ? null
       : found[0].repo.visibility === "public";
   } catch (e) {
-    console.error("steer: a repository's visibility", e);
+    console.error(failureLine("steer: a repository's visibility", e));
     return null;
   }
 }

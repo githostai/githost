@@ -2,6 +2,7 @@
 // here, and at its home, whom it wrote to and the agents at work on goals it set. Facts only, each read by an index and bounded, since the
 // plugin asks at every turn's end. What it waits on in another owner's repositories is at that owner's
 // Tenant, so its home says which it last acted in, and the goal check asks them.
+import { failureLine } from "@githost/lib/failure-line";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -67,7 +68,9 @@ function aside<T>(context: Tenant.Context, failed: T, write: () => T): T {
   try {
     return context.storage.transactionSync(write);
   } catch (error) {
-    console.error("waiting: a write failed, and was left out", error);
+    console.error(
+      failureLine("waiting: a write failed, and was left out", error),
+    );
     return failed;
   }
 }

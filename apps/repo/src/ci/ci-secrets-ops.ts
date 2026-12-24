@@ -13,6 +13,7 @@
 //
 // Names are lib's one rule (secret-names.ts), GitHub's for an Actions secret. Without DATA_KEYS nothing
 // is sealed, so a secret is refused with 503.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { nameAt, secretName } from "@githost/lib/secret-names";
 import nacl from "tweetnacl";
@@ -342,7 +343,10 @@ async function orgSecretsFor(
     });
   } catch (error) {
     console.error(
-      `ci: the organization secrets of a${String(entity.ownerId)} for r${String(entity.repoId)} weren't read: ${error instanceof Error ? error.message : String(error)}`,
+      failureLine(
+        `ci: the organization secrets of a${String(entity.ownerId)} for r${String(entity.repoId)} weren't read`,
+        error,
+      ),
     );
     return out;
   }

@@ -10,6 +10,7 @@
 //
 // Every refusal is an answer (`{error}`), never a throw: a rejection that crosses the sandbox is
 // reported as unhandled even when it's awaited.
+import { failureLine } from "@githost/lib/failure-line";
 import { DOOR_CALLS, type ModSecret } from "./contract.ts";
 import type { DoorAnswer, DoorCall, FetchTarget } from "./types.ts";
 
@@ -428,7 +429,9 @@ export function openDoor(access: DoorAccess): Door {
         if (ends) return { stopped: true };
         const who = built.to === "githost" ? "githost" : "the address";
         if (!ended() && !slow && built.to === "githost")
-          console.error("hooks: a mod's call to api failed:", error);
+          console.error(
+            failureLine("hooks: a mod's call to api failed", error),
+          );
         return {
           error: ended()
             ? "this run has ended"

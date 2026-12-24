@@ -6,6 +6,7 @@
 //
 // An organization's own agent is given its roles at its own Tenant as it's made (access-set-ops.ts), on the
 // organization's repositories alone, and one an agent makes gets its maker's there.
+import { failureLine } from "@githost/lib/failure-line";
 import { type DirectoryRepo, reposByIds } from "@githost/directory/read";
 import type { Given, Role } from "@githost/lib/agent-roles";
 import { type FieldError, HttpError } from "@githost/lib/http-error";
@@ -299,7 +300,9 @@ async function giveNamed(
         );
         return refused.map((r) => r.repoId);
       } catch (error) {
-        console.error("named: an owner didn't give", ownerId, error);
+        console.error(
+          failureLine(`named: an owner didn't give ${String(ownerId)}`, error),
+        );
         return repos;
       }
     }),

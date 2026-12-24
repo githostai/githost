@@ -20,6 +20,7 @@
 // directory's mark, for a person), then the children a page at a time, each child's own POST
 // /revoke (which runs its own saga below it). So a subtree of any width stops in about its depth
 // times one alarm hop, and no request or message makes more than a fixed number of calls.
+import { failureLine } from "@githost/lib/failure-line";
 import { isAgentId } from "@githost/directory/read";
 import { setRevoked } from "@githost/directory/accounts";
 import {
@@ -313,7 +314,12 @@ async function leftWithoutOwner(
   try {
     return await ownedAlone(context.directory, entity.accountId);
   } catch (error) {
-    console.error("revoke: the organizations left", entity.accountId, error);
+    console.error(
+      failureLine(
+        `revoke: the organizations left ${String(entity.accountId)}`,
+        error,
+      ),
+    );
     return { organizations: [], more: false, complete: false };
   }
 }
@@ -478,7 +484,7 @@ async function restore(
     await AgentsOps.deliverStanding(access, "The agent is restored").catch(
       (error: unknown) => {
         if (token === null) throw error;
-        console.error("restore: its home hasn't heard", error);
+        console.error(failureLine("restore: its home hasn't heard", error));
       },
     );
   return { agent: { ...AgentsOps.selfKey(agent), revoked: false }, token };
@@ -1067,14 +1073,21 @@ async function adopt(
         String(agent.accountId),
       );
     } catch (error) {
-      console.error("adopt: the old creator kept its child record", was, error);
+      console.error(
+        failureLine(
+          `adopt: the old creator kept its child record ${String(was)}`,
+          error,
+        ),
+      );
     }
   // Its home refuses a seal verified with one of them before, from now (1); from the queue, if this doesn't reach it.
   if (ended.length > 0)
     try {
       await AgentsOps.deliverStanding(access, "The takeover is saved");
     } catch (error) {
-      console.error("adopt: its home hasn't heard its tokens ended", error);
+      console.error(
+        failureLine("adopt: its home hasn't heard its tokens ended", error),
+      );
     }
   if (byAgent) await arrive();
   return adopted(ended);
@@ -2334,7 +2347,9 @@ async function tellNotice(
     );
     below?.done();
   } catch (error) {
-    console.error("tree/notice: telling", notice.to, error);
+    console.error(
+      failureLine(`tree/notice: telling ${String(notice.to)}`, error),
+    );
     if (isFinal(error)) {
       below?.done();
       return;

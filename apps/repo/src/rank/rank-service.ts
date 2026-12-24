@@ -5,6 +5,7 @@
 // subrequests, rows (FANOUT × K) and memory stay fixed whatever the number of stores; only depth,
 // ⌈log₈ stores⌉, grows. The root is /reads/search?rank=bm25's call, and the ranking is its own.
 
+import { failureLine } from "@githost/lib/failure-line";
 import { reads } from "@githost/directory/d1";
 import {
   MAX_RESULTS,
@@ -100,8 +101,10 @@ async function searchStores(
     else {
       failed = true;
       console.error(
-        "rank: stores [" + String(from) + ", " + String(to) + ")",
-        s.reason,
+        failureLine(
+          "rank: stores [" + String(from) + ", " + String(to) + ")",
+          s.reason,
+        ),
       );
     }
   const answer = combine(query, got);

@@ -3,6 +3,7 @@
 // and keeps no copy. The other way round, the directory holds a copy of each organization's owners
 // (org_owners), told from here whenever they change, so a revoke can say which organizations it
 // leaves without one, and an administrator can list them.
+import { failureLine } from "@githost/lib/failure-line";
 import { ownersWhoAct, setOrgOwners } from "@githost/directory/org-owners";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { HttpError } from "@githost/lib/http-error";
@@ -91,7 +92,9 @@ async function tellQueued(context: Tenant.Context, now: number): Promise<void> {
   try {
     await tell(context, now);
   } catch (error) {
-    console.error("reach/owners: the directory write failed", error);
+    console.error(
+      failureLine("reach/owners: the directory write failed", error),
+    );
     queueAt(context, now + RETRY_MS, true);
   }
 }

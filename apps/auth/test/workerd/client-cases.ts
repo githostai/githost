@@ -1014,6 +1014,11 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     call: (sent) =>
       CALLS["POST /session/claude-saved"](SessionF.claudeSaved, sent),
   },
+  limitPassed: {
+    f: SessionF.limitPassed,
+    call: (sent) =>
+      CALLS["POST /session/limit-passed"](SessionF.limitPassed, sent),
+  },
   keyGiven: {
     f: SessionF.keyGiven,
     call: (sent) => CALLS["POST /session/key-given"](SessionF.keyGiven, sent),

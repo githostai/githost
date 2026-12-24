@@ -18,6 +18,7 @@
 // While a job runs the live list is unchanged and the output isn't listed, so reads and pushes see
 // the old packs; a push checked against them stays valid after the swap, since a repack drops only
 // duplicates. A copy a read by id is given nowhere else is kept, and counted (selected in main.rs).
+import { wordsShown } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import type {
   CoverTimes,
@@ -776,7 +777,7 @@ function refuse(
   const job = PacksSql.selectJob(context.sql, jobId);
   if (job === undefined) return;
   console.warn(
-    `packs: job ${jobId} (${job.kind}) of r${String(context.entity.repoId)} refused: ${reason}`,
+    `packs: job ${jobId} (${job.kind}) of r${String(context.entity.repoId)} refused: ${wordsShown(reason)}`,
   );
   PacksSql.endJob(context.sql, jobId, "refused", reason);
   // A rewrite's key stays while reclaim will collect it again (reclaim-collect): the engine keeps

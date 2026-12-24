@@ -13,6 +13,7 @@
 // a client sending a fresh random cookie each time costs auth at most one verify per isolate per
 // period once it's over, and never gets a bucket of its own.
 
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Credential from "@githost/auth/credential";
 import {
   BAD_CREDENTIALS,
@@ -337,10 +338,12 @@ export async function identify(
     // cookie stays for the next: losing it would sign its person out for good over a passing fault.
     if (!endsCookie(e)) {
       console.error(
-        "identity: auth's verify answered 401 " +
-          String(e.type) +
-          " for a session cookie; kept: " +
-          e.message,
+        failureLine(
+          "identity: auth's verify answered 401 " +
+            String(e.type) +
+            " for a session cookie; kept",
+          e,
+        ),
       );
       return { kind: "anonymous", dropCookie: false };
     }

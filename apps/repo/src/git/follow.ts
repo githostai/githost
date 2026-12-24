@@ -17,6 +17,7 @@
 // Every fault ends the stream in an error, which git's Worker says on band 3 ("cut short; fetch
 // again"): a part missing, a length other than planned, a total or trailer that doesn't add up, a
 // failed build, a reader who may no longer read the repository, the follow lost, or past FOLLOW_CAP_MS waiting on the build. Never a short pack that looks whole.
+import { failureLine } from "@githost/lib/failure-line";
 import type {
   R2Bucket,
   R2ObjectBody,
@@ -327,7 +328,7 @@ async function* follow(
     checks = due;
     const may = await f.still().catch((e: unknown) => {
       console.log(
-        `follow ${f.prefix}: its reader couldn't be checked: ${e instanceof Error ? e.message : String(e)}`,
+        failureLine(`follow ${f.prefix}: its reader couldn't be checked`, e),
       );
       return true;
     });
@@ -662,7 +663,7 @@ async function opened(
       : new Lines(events, FOLLOW_LINE_BYTES);
   } catch (e) {
     console.log(
-      `follow ${f.prefix}: open from ${String(from)} failed: ${e instanceof Error ? e.message : String(e)}`,
+      failureLine(`follow ${f.prefix}: open from ${String(from)} failed`, e),
     );
     return "cut";
   }

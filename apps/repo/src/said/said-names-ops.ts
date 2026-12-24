@@ -12,6 +12,7 @@
 //
 // How each stood when it was said is kept too (whenSaid): one that names a repository that wasn't public
 // then is never shown here.
+import { failureLine } from "@githost/lib/failure-line";
 import * as DirectoryRead from "@githost/directory/read";
 import type * as Repo from "../repo/repo.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -92,7 +93,9 @@ async function openAmong(
           held,
         );
       } catch (error) {
-        console.error("said: which are shown, t" + String(tenantId), error);
+        console.error(
+          failureLine("said: which are shown, t" + String(tenantId), error),
+        );
         for (const id of held) untold.add(id);
         return none;
       }

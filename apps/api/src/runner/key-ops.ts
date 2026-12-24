@@ -12,6 +12,7 @@
 //
 // The engine has no binding to repo, so it asks here as its Containers do. api opens the claim only to
 // refuse a stranger before any call; the keys object opens it again and decides.
+import { failureLine } from "@githost/lib/failure-line";
 import {
   getAuthClaims,
   importIssuerKeys,
@@ -119,7 +120,9 @@ async function standingOf(
   } catch (error) {
     if (error instanceof HttpError && error.status === 404)
       return { cut: CUT.agent };
-    console.error("keys/use: agent " + String(agentId) + "'s standing", error);
+    console.error(
+      failureLine("keys/use: agent " + String(agentId) + "'s standing", error),
+    );
     throw new HttpError({
       status: 503,
       type: "unavailable",

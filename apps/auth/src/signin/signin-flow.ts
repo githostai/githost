@@ -22,6 +22,7 @@
 // link, in signin; and the account's session), a join ≤ 7 (the session, when there's a cookie;
 // signin's admission, the directory's claim and its takeover, the identity, the account's POST /,
 // its session), a link's GET 2 (signin, the directory), a sign-out 1.
+import { failureLine } from "@githost/lib/failure-line";
 import * as AccountClient from "../account/account-client.ts";
 import type * as Account from "../account/account.ts";
 import { validLogin } from "../account/names.ts";
@@ -519,7 +520,9 @@ async function standingLink(
   try {
     return (await linkStands(access, link)) ? link : "link";
   } catch (error) {
-    console.error("sign-in link: its maker couldn't be asked", error);
+    console.error(
+      failureLine("sign-in link: its maker couldn't be asked", error),
+    );
     return "later";
   }
 }
@@ -647,7 +650,7 @@ async function start(
     });
   } catch (error) {
     if (!(error instanceof Oidc.SignInError)) throw error;
-    console.warn("signin " + provider.provider + ": " + error.message);
+    console.warn(failureLine("signin " + provider.provider, error));
     return redirect(errorPage(intent, "provider"));
   }
   return redirect(to, [
@@ -714,7 +717,7 @@ async function callback(
     });
   } catch (failure) {
     if (!(failure instanceof Oidc.SignInError)) throw failure;
-    console.warn("signin " + provider.provider + ": " + failure.message);
+    console.warn(failureLine("signin " + provider.provider, failure));
     return redirect(errorPage(intent, failure.code), [done]);
   }
 

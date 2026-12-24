@@ -2,6 +2,7 @@
 // Whether to tell is decided where the session's state changes (session-ops.ts), in the same step as the write, so
 // nothing here changes a session. What somebody has to put right is kept until it's over by owed-ops.ts, which sends it
 // with deliverAbout. A line that didn't arrive is said again from the agent's queue (tellAbout).
+import { failureLine } from "@githost/lib/failure-line";
 import * as Ending from "./ending.ts";
 import { type Cause } from "@githost/lib/causes";
 import { isAgentId } from "@githost/directory/read";
@@ -545,7 +546,7 @@ async function tellAbout(
   try {
     await deliverAbout(access, agent, to, said, kind, now, fold);
   } catch (error) {
-    console.error("session: telling of the agent", kind, error);
+    console.error(failureLine(`session: telling of the agent ${kind}`, error));
     if (SessionOps.isFinalRefusal(error)) return;
     const line =
       typeof said === "string"
@@ -586,7 +587,7 @@ async function tellAboutAgain(
       fold,
     );
   } catch (error) {
-    console.error("session/about: failed", kind, error);
+    console.error(failureLine(`session/about: failed ${kind}`, error));
     if (!SessionOps.isFinalRefusal(error) && Date.now() < at + ABOUT_TRIED_MS)
       sayAgain(context, { ...about, attempt: about.attempt + 1 });
   }
@@ -793,7 +794,9 @@ async function tellMovedSaved(
       { settled: branches === undefined && leftOut === 0 },
     );
   } catch (error) {
-    console.error("session: telling where a moved agent's work is", error);
+    console.error(
+      failureLine("session: telling where a moved agent's work is", error),
+    );
   }
 }
 
@@ -1013,7 +1016,9 @@ async function tellStopUnconfirmed(
         now,
       );
   } catch (error) {
-    console.error("session: telling of a stop nothing confirmed", error);
+    console.error(
+      failureLine("session: telling of a stop nothing confirmed", error),
+    );
   }
 }
 
@@ -1108,8 +1113,10 @@ async function tellLine(
   } catch (error) {
     done = SessionOps.isFinalRefusal(error);
     console.error(
-      done ? "session/line: refused" : "session/line: failed",
-      error,
+      failureLine(
+        done ? "session/line: refused" : "session/line: failed",
+        error,
+      ),
     );
   }
   if (done) return;

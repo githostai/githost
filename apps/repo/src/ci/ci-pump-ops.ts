@@ -22,6 +22,7 @@
 // stop always follows the start it's for.
 //
 // Nothing here throws, as in ci-step-ops.ts: a call that fails is made again later.
+import { failureLine } from "@githost/lib/failure-line";
 import { capPerms } from "@githost/lib/claims";
 import { countItems } from "@githost/lib/row-meter-part";
 import type * as Plan from "@githost/engine/plan";
@@ -346,7 +347,7 @@ async function askForPlaces(
     return true;
   } catch (error) {
     console.error(
-      `ci: places for r${String(entity.repoId)}: ${messageOf(error)}`,
+      failureLine(`ci: places for r${String(entity.repoId)}`, error),
     );
     return false;
   }
@@ -860,7 +861,7 @@ async function endKeys(context: Repo.Context, jobId: number): Promise<void> {
       jobId,
     );
   } catch (error) {
-    console.error(`ci: keys of job ${String(jobId)}: ${messageOf(error)}`);
+    console.error(failureLine(`ci: keys of job ${String(jobId)}`, error));
   }
 }
 

@@ -13,6 +13,7 @@
 // Bounds, in subrequests: 9. The reader's organizations (1), or an agent's owner (1); the names (1); the Tenants
 // (≤ MAX_OWNERS); who started those that never said anything (1); which of their issues' repositories the reader reads (1);
 // and what their words point to (1, readStatusLinks).
+import { failureLine } from "@githost/lib/failure-line";
 import {
   agentsNamed,
   isAgentId,
@@ -149,7 +150,9 @@ export async function askOwners(
         for (const a of answer.agents) told.add(a.id);
         for (const r of answer.rows) rows.set(r.accountId, r);
       } catch (e) {
-        console.error("find agents: owner", found[0]?.ownerId, e);
+        console.error(
+          failureLine(`find agents: owner ${String(found[0]?.ownerId)}`, e),
+        );
         for (const a of found.slice(0, 1)) unread.push(a.owner);
       }
     }),

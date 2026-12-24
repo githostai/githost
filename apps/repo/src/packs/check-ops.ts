@@ -11,6 +11,7 @@
 //    row (pack_jobs.result). GET /packs/check/:id reads it.
 //
 // It writes nothing but its roots object, garbage a grace after the job's deadline (collect).
+import { wordsShown } from "@githost/lib/failure-line";
 import type { Job, PackJobReport } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -161,7 +162,7 @@ async function start(
 function end(context: Repo.Context, jobId: string, reason: string): void {
   const now = Date.now();
   console.warn(
-    `packs: check ${jobId} of r${String(context.entity.repoId)} refused: ${reason}`,
+    `packs: check ${jobId} of r${String(context.entity.repoId)} refused: ${wordsShown(reason)}`,
   );
   PacksSql.endJob(context.sql, jobId, "refused", reason);
   ReclaimOps.afterJob(context.sql, now);

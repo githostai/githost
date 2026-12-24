@@ -1,6 +1,7 @@
 // A start somebody asked for that auth failed on every try (githost-mod-start, over two hours), as githost-dead finds
 // it. Nothing else would say so: the agent stays assigned, or has the message, and doesn't run. So whoever asked is
 // told in Notifications what didn't happen and what they can do, and a hook's start is answered on its run.
+import { failureLine } from "@githost/lib/failure-line";
 import { reads } from "@githost/directory/d1";
 import { agentsByIdsNow, type DirectoryAgent } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -104,7 +105,9 @@ function tellPort(env: Env): Tell {
         starts.map((s) => s.agentId),
       );
     } catch (error) {
-      console.error("githost-dead: the agents of lost starts not read", error);
+      console.error(
+        failureLine("githost-dead: the agents of lost starts not read", error),
+      );
       return starts.map(() => false);
     }
     return Promise.all(
@@ -117,8 +120,10 @@ function tellPort(env: Env): Tell {
           return true;
         } catch (error) {
           console.error(
-            `githost-dead: agent ${String(start.agentId)}'s lost start not told`,
-            error,
+            failureLine(
+              `githost-dead: agent ${String(start.agentId)}'s lost start not told`,
+              error,
+            ),
           );
           return isFinal(error);
         }

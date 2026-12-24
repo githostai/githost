@@ -12,6 +12,7 @@
  * Calls: the repository (2), then the branch's tip and the folder (2). A post reads the folder as it was
  * opened (1) and commits (1); refused, it reads the tip and the folder again, and who changed a file meanwhile (1).
  */
+import { failureLine } from "@githost/lib/failure-line";
 import Flash from "../../../components/Flash.astro";
 import Time from "../../../components/Time.astro";
 import Who from "../../../components/Who.astro";
@@ -122,7 +123,7 @@ if (posted) {
           }
         }
       } catch (fault) {
-        console.error("upload: the commit failed", fault);
+        console.error(failureLine("upload: the commit failed", fault));
         error = "Something went wrong on our side, and nothing was committed. Try again in a moment.";
       }
     }

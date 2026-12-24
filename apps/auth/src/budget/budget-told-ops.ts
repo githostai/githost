@@ -4,6 +4,7 @@
 // most every five minutes, the last of a burst included. So its owner's list never says it spent nothing
 // once it has, and is right as soon as it's done. One budget/told message does it, since what an agent spent from a budget above is in
 // that budget's ledger (1 call each). A spend with a telling already queued writes nothing here.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
@@ -109,7 +110,7 @@ async function tell(context: Account.Context): Promise<void> {
     await BudgetSpendOps.settleAll(context, rid);
     state = await BudgetOps.askShownState(context, rid);
   } catch (error) {
-    console.error("budget/told:", accountId, error);
+    console.error(failureLine(`budget/told: ${String(accountId)}`, error));
     storage.transactionSync(() =>
       queue(context, Date.now() + Ledger.SPEND_EVERY_MS, true),
     );

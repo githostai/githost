@@ -21,6 +21,7 @@
 //   (githost/githost#882).
 // - Anything in the codespace may ask for a save (agent-egress.ts), so one starts no sooner than SAVE_GAP_MS
 //   after the one before it started: asked in a loop, it's a save a minute at most, never one always under way.
+import { errorText } from "@githost/lib/failure-line";
 import type { SyncKvStorage } from "@cloudflare/workers-types";
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 
@@ -149,7 +150,7 @@ class SavedDisk {
       console.error(
         JSON.stringify({
           event: "disk-save-failed",
-          why: error instanceof Error ? error.message : String(error),
+          why: errorText(error),
           took: now() - at,
         }),
       );

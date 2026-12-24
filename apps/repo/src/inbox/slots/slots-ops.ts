@@ -25,6 +25,7 @@
 //
 // Interleaving (settle): the one await is that call, between reading the due slots and firing them;
 // each slot is fired from its row as re-read in the second transaction.
+import { failureLine } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as MentionsOps from "../mentions/mentions-ops.ts";
 import * as Inbound from "@githost/lib/inbound";
@@ -1790,7 +1791,9 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         roles.set(pairKey(x.repoId, x.accountId), x.role);
       turn.roles = roles;
     } catch (error) {
-      console.warn("inbox settle: the Tenant's roles call failed", error);
+      console.warn(
+        failureLine("inbox settle: the Tenant's roles call failed", error),
+      );
       turn.roles = "failed";
     }
   const t = context.ports.now();
@@ -2081,7 +2084,9 @@ async function clear(
     most,
   ).catch((error: unknown) => {
     // The directory didn't say whose they are: none could be asked about.
-    console.warn("inbox delivery: the directory didn't answer", error);
+    console.warn(
+      failureLine("inbox delivery: the directory didn't answer", error),
+    );
     const none = lines.flatMap((l) =>
       l.repos.map((id) => [id, "unchecked"] as const),
     );
@@ -2477,7 +2482,7 @@ async function offer(
     try {
       ws.send(JSON.stringify(frame));
     } catch (error) {
-      console.warn("inbox channel: a send failed", error);
+      console.warn(failureLine("inbox channel: a send failed", error));
     }
   }
   return offered;

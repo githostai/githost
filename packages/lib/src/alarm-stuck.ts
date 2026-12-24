@@ -2,6 +2,7 @@
 // container's), told to the directory as a queue tells what's stuck in it (queue-ops.ts drain, githost/githost#854). Each thing such an
 // alarm sends keeps what it has left and counts its own failures, so after an alarm it says whether it's failing;
 // when it began to is kept here. While nothing fails this writes nothing and calls nothing.
+import { failureLine } from "./failure-line.ts";
 import type { SyncKvStorage } from "@cloudflare/workers-types";
 import type * as Queue from "./queue.ts";
 import {
@@ -81,7 +82,7 @@ async function sayStuck(
     await params.tell(stuck);
     keep(what === "" ? undefined : { what, at: now });
   } catch (error) {
-    console.error(`${entity}: what's stuck wasn't told`, error);
+    console.error(failureLine(`${entity}: what's stuck wasn't told`, error));
     keep(told);
   }
 }

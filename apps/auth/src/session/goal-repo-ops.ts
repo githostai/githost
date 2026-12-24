@@ -1,5 +1,6 @@
 // The repository a goal's issue is in, asked as an agent is given the goal, by a start or without one: whether the
 // agent can open it at all (githost/githost#1002), and how long it keeps its sessions' transcripts.
+import { failureLine } from "@githost/lib/failure-line";
 import { repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as StartsClient from "@githost/repo/starts-client";
@@ -80,7 +81,7 @@ async function keptDays(
   try {
     said = await ask(access, goalRepo);
   } catch (error) {
-    console.error("session/start: the goal's repository", error);
+    console.error(failureLine("session/start: the goal's repository", error));
     throw new HttpError({
       status: 503,
       type: "unavailable",
@@ -112,7 +113,7 @@ async function requireOpens(
   try {
     said = await ask(access, goalRepo);
   } catch (error) {
-    console.error("goal: the goal's repository", error);
+    console.error(failureLine("goal: the goal's repository", error));
     return;
   }
   if (!said.opens) throw unread(access.context.entity.login, goalRepo);

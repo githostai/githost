@@ -8,6 +8,7 @@
 //   on it would never run after an undo.
 // - A container is stopped when its object wakes, and until then everything it sends through the Worker is
 //   refused: a deploy leaves containers running.
+import { failureLine } from "./failure-line.ts";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type {
   Container,
@@ -51,9 +52,7 @@ export async function stopContainer(
   try {
     await container.destroy();
   } catch (e) {
-    console.error(
-      `quiet: a container didn't stop: ${e instanceof Error ? e.message : String(e)}`,
-    );
+    console.error(failureLine("quiet: a container didn't stop", e));
   }
 }
 
@@ -106,9 +105,7 @@ export class QuietService extends WorkerEntrypoint<QuietEnv> {
       try {
         await this.#stop(stop);
       } catch (e) {
-        console.error(
-          `quiet: no object woken: ${e instanceof Error ? e.message : String(e)}`,
-        );
+        console.error(failureLine("quiet: no object woken", e));
       }
     return quietResponse();
   }

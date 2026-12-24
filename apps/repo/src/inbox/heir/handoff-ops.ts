@@ -7,6 +7,7 @@
 // heir by the heir's own role. A message goes by itself, by the way one to a retired agent does: its
 // sender may message the heir, or it stays. What stays behind: what only concerned the agent
 // (inbox-addressed.ts), what it had muted, and what its heir did themselves.
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_BACKGROUND } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -204,13 +205,19 @@ async function handoff(
     } catch (error) {
       if (!HeirOps.isFinal(error)) throw error;
       console.warn(
-        "inbox: what a retired agent hadn't heard was refused",
-        entity.accountId,
-        error,
+        failureLine(
+          `inbox: what a retired agent hadn't heard was refused ${String(entity.accountId)}`,
+          error,
+        ),
       );
     }
   } catch (error) {
-    console.warn("inbox: handing on failed", entity.accountId, error);
+    console.warn(
+      failureLine(
+        `inbox: handing on failed ${String(entity.accountId)}`,
+        error,
+      ),
+    );
     arm(context, message.after, message.failed + 1);
     return;
   }

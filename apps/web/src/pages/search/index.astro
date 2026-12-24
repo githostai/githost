@@ -8,6 +8,7 @@
 // over. `?repo=` (the header's scope chip) goes straight to that repository's search. Wikis: the pages
 // of every wiki the reader may read, by exact words (searchWikis), ten a page to the best 100, with no
 // count; a `repo:` there goes to that wiki's own search, which also finds a word's other forms.
+import { failureLine } from "@githost/lib/failure-line";
 import AgentsFound from "../../components/agents/AgentsFound.astro";
 import CouldntRead from "../../components/CouldntRead.astro";
 import SearchView, { type SearchKind } from "../../components/SearchView.astro";
@@ -115,7 +116,7 @@ if (moved === null && q.length > MAX_QUERY) {
     word === null ? null : ownerNamed(s, word),
     // The repositories stand without them.
     asName === undefined ? NONE_FOUND : findAgents(s, asName, Astro.locals.me?.name, AGENTS).catch((e: unknown) => {
-      console.error("search: agents", e);
+      console.error(failureLine("search: agents", e));
       agentsUnread = true;
       return NONE_FOUND;
     }),

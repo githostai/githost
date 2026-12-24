@@ -12,6 +12,7 @@
 // - images/forget, UPLOADS_WINDOW_MS after a removed image was reserved: its row, kept as gone so
 //   the uploader's daily cap still counts it (deleting an image doesn't give the upload back),
 //   deleted. No call of its own.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -235,7 +236,7 @@ async function receiveImagesMessage(
     if (message.type === "images/count") await count(context, message);
     else await context.env.packs.delete([...message.keys]);
   } catch (error) {
-    console.error(message.type + " failed; queued again", error);
+    console.error(failureLine(message.type + " failed; queued again", error));
     const failures = message.failures + 1;
     QueueSql.enqueue(
       context.sql,

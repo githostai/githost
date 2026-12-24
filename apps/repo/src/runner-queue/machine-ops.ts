@@ -12,6 +12,7 @@
 //
 // Interleaving: requests run during the send. The caller's next word is compared with what's recorded,
 // so two sends of one transition can cross; the second changes nothing at the Account.
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -112,7 +113,9 @@ async function tell(
   try {
     await context.ports.sendMachine(told);
   } catch (error) {
-    console.error("runner " + runnerId + ": telling its machine", error);
+    console.error(
+      failureLine("runner " + runnerId + ": telling its machine", error),
+    );
     sent = false;
   }
   context.storage.transactionSync(() => {
@@ -380,8 +383,10 @@ async function receiveMachineMessage(
     await context.ports.sendMachine(message.told);
   } catch (error) {
     console.error(
-      "runner " + context.entity.runnerId + ": telling its machine",
-      error,
+      failureLine(
+        "runner " + context.entity.runnerId + ": telling its machine",
+        error,
+      ),
     );
     const attempt = message.attempt + 1;
     QueueSql.enqueue<MachineMessage>(

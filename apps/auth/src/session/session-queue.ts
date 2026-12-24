@@ -20,6 +20,7 @@
 // Work that ends somebody's access is tried for days instead (`Kept`).
 //
 // The auth Worker's queue() (src/index.ts) routes each batch here by its queue.
+import { failureLine } from "@githost/lib/failure-line";
 import type { MessageBatch } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -225,6 +226,8 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
     await SessionClient.runnerBack(access, ref, message);
   else if (message.kind === "claude/saved")
     await SessionClient.claudeSaved(access, ref, message);
+  else if (message.kind === "limit/passed")
+    await SessionClient.limitPassed(access, ref, message);
   else if (message.kind === "repo/stands")
     await RepoStandsClient.tell(access, ref, message);
   else if (message.kind === "runner/held")
@@ -232,7 +235,7 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
   else await SessionClient.sessionMoved(access, ref, message);
 }
 
-/** What a runner's queue puts on githost-session-moved, and an agent's home (`claude/saved`, `key/given`), the keys an agent asked for one of (`key/declined`), or a repository's (`repo/stands`). */
+/** What a runner's queue puts on githost-session-moved, and an agent's home (`claude/saved`, `limit/passed`, `key/given`), the keys an agent asked for one of (`key/declined`), or a repository's (`repo/stands`). */
 type RunnerMessage =
   | Inbound.SessionMovedMessage
   | Inbound.RunnerDiskMessage
@@ -245,6 +248,7 @@ type RunnerMessage =
   | Inbound.RunnerRemovedMessage
   | Inbound.RunnerBackMessage
   | Inbound.ClaudeSavedMessage
+  | Inbound.LimitPassedMessage
   | Inbound.KeyGivenMessage
   | Inbound.KeyDeclinedMessage
   | Inbound.RunnerKeyMessage
@@ -263,6 +267,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerRemovedMessage(v) ||
   Inbound.isRunnerBackMessage(v) ||
   Inbound.isClaudeSavedMessage(v) ||
+  Inbound.isLimitPassedMessage(v) ||
   Inbound.isKeyGivenMessage(v) ||
   Inbound.isKeyDeclinedMessage(v) ||
   Inbound.isRunnerKeyMessage(v) ||
@@ -335,20 +340,25 @@ async function consume<M extends object>(
       if (isFinal(error) && (kept === undefined || !isAboutSeal(error))) {
         // The status and type, which an HttpError's message alone leaves out: a refusal names itself.
         console.error(
-          batch.queue + ": refused",
-          error instanceof HttpError
-            ? String(error.status) + " " + (error.type ?? "-")
-            : "",
-          error,
+          failureLine(
+            `${batch.queue}: refused ${
+              error instanceof HttpError
+                ? String(error.status) + " " + (error.type ?? "-")
+                : ""
+            }`,
+            error,
+          ),
         );
         message.ack();
         if (told) await say(undefined);
       } else {
         console.error(
-          kept !== undefined && stuck
-            ? `STUCK ${batch.queue}: ${kept.names(body)} (attempt ${String(attempts)}, tried again within the hour)`
-            : batch.queue + ": failed",
-          error,
+          failureLine(
+            kept !== undefined && stuck
+              ? `STUCK ${batch.queue}: ${kept.names(body)} (attempt ${String(attempts)}, tried again within the hour)`
+              : batch.queue + ": failed",
+            error,
+          ),
         );
         message.retry({ delaySeconds: waits(attempts) });
         if (stuck) await say(Date.now() + waits(attempts) * 1000);

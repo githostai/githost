@@ -3,6 +3,7 @@
 // service with VAPID (RFC 8292), sent as one POST (RFC 8030) with a TTL, an Urgency and a Topic, so
 // the push service keeps only the newest message per subject for a device that's offline. WebCrypto
 // only. Building a request makes no subrequest; sending it is exactly one.
+import { failureLine } from "@githost/lib/failure-line";
 import type {
   CryptoKey,
   CryptoKeyPair,
@@ -304,7 +305,9 @@ async function sendWebPush(
   try {
     res = await fetch(request, { redirect: "manual" });
   } catch (error) {
-    console.warn("push to " + new URL(sub.endpoint).host + " failed", error);
+    console.warn(
+      failureLine("push to " + new URL(sub.endpoint).host + " failed", error),
+    );
     return { kind: "retry", after: now + 60_000 };
   }
   await res.body?.cancel();

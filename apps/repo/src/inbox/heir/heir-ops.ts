@@ -10,6 +10,7 @@
 //
 // The heir hears only what it may: a repository's line settles there by the heir's own role, and a
 // message is put to the same question as one sent to it directly.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { isInt, isObject } from "../../tenant/tenant-parse.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
@@ -105,7 +106,12 @@ async function forward(
     await context.ports.heir.deliver(heir.id, { deliveries: meant });
   } catch (error) {
     if (!isFinal(error)) throw error;
-    console.error("inbox: what was sent to a retired agent", accountId, error);
+    console.error(
+      failureLine(
+        `inbox: what was sent to a retired agent ${String(accountId)}`,
+        error,
+      ),
+    );
   }
 }
 

@@ -18,6 +18,7 @@
 // word. A body with no Content-Length is refused (411), and one past LOG_MAX_BYTES too (413), before
 // any call: the engine's put is fixed-length. A live part, while the job runs: the Repo's grant for
 // the part's key, which counts it (1), and the engine's put (1); 204.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { directR2, presignGet } from "@githost/lib/presign";
 import type { Routing } from "@githost/lib/routing";
@@ -271,7 +272,7 @@ async function buildRunLogs(
       claim.attempt,
       claim.token,
     ).catch((r: unknown) => {
-      console.error(r);
+      console.error(failureLine("ci: a run's logs not let go", r));
     });
     throw e;
   }

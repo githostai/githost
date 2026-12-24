@@ -4,6 +4,7 @@
 //
 // Bounds, in subrequests: everyone's, 6 for the statuses and 6 for the stops (the person's
 // organizations, up to 4 owners, the names); one owner's, 4 for the statuses and no stops.
+import { failureLine } from "@githost/lib/failure-line";
 import type { Named } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Listing } from "@githost/repo/tenant";
@@ -322,7 +323,7 @@ export async function readSpoke(
     );
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) throw e;
-    console.error("agents: statuses", e);
+    console.error(failureLine("agents: statuses", e));
     return null;
   }
 }
@@ -372,7 +373,7 @@ export async function readStopped(
       };
     });
   } catch (e) {
-    console.error("agents: stops", e);
+    console.error(failureLine("agents: stops", e));
     return "unread";
   }
 }

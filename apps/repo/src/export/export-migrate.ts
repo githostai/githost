@@ -1,5 +1,6 @@
 // An object's migrations, run under an open export snapshot where they can be (export-sql.ts). A
 // repository and a Project both take them this way (Schema's `apply`).
+import { failureLine } from "@githost/lib/failure-line";
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import {
   applyAspectMigrations,
@@ -35,8 +36,10 @@ function migrateUnderExport(
     if (!storage.transactionSync(() => ExportSql.hasSnapshot(storage.sql)))
       throw error;
     console.warn(
-      "export: a migration failed under a snapshot; dropping it and migrating again",
-      error,
+      failureLine(
+        "export: a migration failed under a snapshot; dropping it and migrating again",
+        error,
+      ),
     );
     storage.transactionSync(() => {
       ExportSql.drop(storage.sql);

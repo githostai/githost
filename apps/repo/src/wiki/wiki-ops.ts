@@ -6,6 +6,7 @@
 // two first saves at once make one wiki: the directory's claim takes one of them (repos_wiki_of), and
 // the other finds it held. A make that dies between the claim and the settle leaves a pending row,
 // which the directory's sweep finishes or releases; the next make finds it held, ready or not.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -255,7 +256,7 @@ async function follow(context: Repo.Context): Promise<void> {
     s = await portOf(context).state(wikiOf);
   } catch (error) {
     console.error(
-      `wiki follow r${String(context.entity.repoId)}: ${error instanceof Error ? error.message : String(error)}`,
+      failureLine(`wiki follow r${String(context.entity.repoId)}`, error),
     );
     return refuse(
       503,

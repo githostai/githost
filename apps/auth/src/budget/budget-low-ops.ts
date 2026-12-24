@@ -11,6 +11,7 @@
 // Spent is said once until money comes in, and low once until money comes in that leaves it no longer low
 // (`funded`): who hears it knows it by that, so one told twice is heard once. The receivers never throw: a call that
 // fails queues its own successor, and an account that can't be reached is passed over in the end.
+import { failureLine } from "@githost/lib/failure-line";
 import { isAgentId } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -361,7 +362,7 @@ async function tellLow(
         await tellSelf(access, yours, null, { at, once: funded });
     }
   } catch (error) {
-    console.error("budget/low: " + String(to) + ": " + String(error));
+    console.error(failureLine("budget/low: " + String(to), error));
     step = "again";
   }
   if (step === "done") return;

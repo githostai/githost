@@ -1,5 +1,6 @@
 // What the owner of a codespace's repository hears of it, and what they say of its person's access
 // (githost/program#474). Both are asked and told by the person's own object, one codespace at a time.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import type { OrgCodespaces } from "@githost/repo/tenant";
 import * as TenantClient from "@githost/repo/tenant";
@@ -175,7 +176,7 @@ async function goesStill(
   try {
     return !(await askAccess(context, c, crypto.randomUUID()));
   } catch (error) {
-    console.error("codespace/expire: asking", c.id, error);
+    console.error(failureLine(`codespace/expire: asking ${c.id}`, error));
     CodespaceSql.postpone(context.sql, c, Date.now() + LOOK_AGAIN_MS);
     return undefined;
   }
@@ -199,7 +200,7 @@ async function lookNext(
     await askAccess(context, c, crypto.randomUUID());
     return undefined;
   } catch (error) {
-    console.error("codespace/look: asking", c.id, error);
+    console.error(failureLine(`codespace/look: asking ${c.id}`, error));
     return c.id;
   }
 }

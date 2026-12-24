@@ -12,6 +12,7 @@
 // which of those accounts were deleted, since this log has no kept name to mark for somebody it only ever mentioned.
 //
 // Bounds, in subrequests: 1 (the directory, once a page, only when a name is missing).
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import {
@@ -117,7 +118,9 @@ async function named(
       titles = found.projects;
     } catch (e) {
       // A page without some names beats no page: those read as their numbers.
-      console.error("audit: the directory read for names failed", e);
+      console.error(
+        failureLine("audit: the directory read for names failed", e),
+      );
     }
   }
   const slugs = new Map<number, string>();

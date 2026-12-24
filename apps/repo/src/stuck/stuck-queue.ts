@@ -1,5 +1,6 @@
 // repo's githost-stuck consumer (backend-queue): what's stuck in an agent's container's object, which the engine
 // can't write itself (lib stuck-message.ts), put in the directory as every other object puts its own.
+import { failureLine } from "@githost/lib/failure-line";
 import type { D1Database, MessageBatch } from "@cloudflare/workers-types";
 import { tellStuck } from "@githost/directory/stuck";
 import { UNREAD_AGAIN_S } from "@githost/lib/queue-name";
@@ -27,7 +28,7 @@ async function processBatch(
       );
       message.ack();
     } catch (error) {
-      console.error(`${STUCK_QUEUE}:`, error);
+      console.error(failureLine(STUCK_QUEUE, error));
       message.retry({ delaySeconds: 60 });
     }
   }

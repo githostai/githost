@@ -22,6 +22,7 @@
 // Nothing here can meet a restore: a restore reads the clock after its last wait and refuses from `until`
 // on (deletion-ops.ts), and the job begins at `until`. Every call may be made again. A part goes through its
 // list from the start each time, since what's gone leaves it, so a call that failed is simply made again.
+import { failureLine } from "@githost/lib/failure-line";
 import { releaseLogin } from "@githost/directory/accounts";
 import { primaryReads } from "@githost/directory/d1";
 import { projectsOwnedAfter } from "@githost/directory/project-reads";
@@ -205,7 +206,9 @@ async function tell(
   try {
     return await TELL[part](context, mark, after);
   } catch (error) {
-    console.error(`deletion: ${part} of ${context.entity.login}`, error);
+    console.error(
+      failureLine(`deletion: ${part} of ${context.entity.login}`, error),
+    );
     return undefined;
   }
 }
@@ -251,7 +254,9 @@ async function agents(
       } catch (error) {
         // Gone: its answer never got here.
         if (!(error instanceof HttpError) || error.status !== 404) {
-          console.error(`deletion: a${String(accountId)} didn't answer`, error);
+          console.error(
+            failureLine(`deletion: a${String(accountId)} didn't answer`, error),
+          );
           return false;
         }
       }
@@ -293,7 +298,9 @@ async function projects(
         if (answer !== "not-its") return true;
         console.error(`deletion: p${String(id)} isn't ${entity.login}'s`);
       } catch (error) {
-        console.error(`deletion: p${String(id)} didn't answer`, error);
+        console.error(
+          failureLine(`deletion: p${String(id)} didn't answer`, error),
+        );
       }
       return false;
     }),
@@ -354,7 +361,9 @@ async function repositories(
           error.status === 404
         )
           return true;
-        console.error(`deletion: r${String(repoId)} didn't answer`, error);
+        console.error(
+          failureLine(`deletion: r${String(repoId)} didn't answer`, error),
+        );
         return false;
       }
     }),
@@ -391,8 +400,10 @@ async function keys(
           ).answer;
         } catch (error) {
           console.error(
-            `deletion: ${Keys.keysName(home)} didn't answer`,
-            error,
+            failureLine(
+              `deletion: ${Keys.keysName(home)} didn't answer`,
+              error,
+            ),
           );
           return undefined;
         }
@@ -432,7 +443,9 @@ async function computers(
       } catch (error) {
         // Never set up, or gone with an answer that never got here.
         if (!(error instanceof HttpError) || error.status !== 404) {
-          console.error(`deletion: runner ${id} didn't answer`, error);
+          console.error(
+            failureLine(`deletion: runner ${id} didn't answer`, error),
+          );
           return false;
         }
       }

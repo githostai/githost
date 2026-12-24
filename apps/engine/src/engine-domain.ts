@@ -11,6 +11,7 @@
 // Unasked calls: a job's start goes on after its answer, within what POST /jobs declares, and one message says
 // that what's reachable changed. The timers that hold a restart or a stop end the Container, asking whether it's busy at
 // most BUSY_WAITS_MS.length times.
+import { failureLine } from "@githost/lib/failure-line";
 import { alarmAt } from "@githost/lib/alarm-at";
 import { DurableObject } from "cloudflare:workers";
 import type { Container, Fetcher, R2Bucket } from "@cloudflare/workers-types";
@@ -999,7 +1000,10 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         (e.status === 401 || e.type?.startsWith("grant-") === true)
       )
         console.warn(
-          `engine: refused a grant at ${new URL(req.url).pathname}: ${e.type ?? ""} ${e.message}`,
+          failureLine(
+            `engine: refused a grant at ${new URL(req.url).pathname}: ${e.type ?? ""}`,
+            e,
+          ),
         );
       return toHttpErrorResponse(e);
     }
@@ -1041,7 +1045,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         await this.env.packs.resumeMultipartUpload(u.key, u.upload_id).abort();
       } catch (e) {
         // Completed or aborted meanwhile, or unknown to R2: nothing left to abort.
-        console.log(`uploads: ${u.key} (${u.upload_id}): ${String(e)}`);
+        console.log(failureLine(`uploads: ${u.key} (${u.upload_id})`, e));
       }
       Uploads.forgetUpload(sql, u.upload_id);
     }
@@ -1069,9 +1073,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         await this.pollJob(job, now);
       } catch (e) {
         // Its report wasn't sent (the queue refused it): the record stays, and is polled again.
-        console.warn(
-          `jobs: ${job.jobId} of ${job.repo}: ${e instanceof Error ? e.message : String(e)}`,
-        );
+        console.warn(failureLine(`jobs: ${job.jobId} of ${job.repo}`, e));
         if (this.ctx.storage.kv.get<JobRecord>(jobKey(job.jobId)) !== undefined)
           this.ctx.storage.kv.put(jobKey(job.jobId), {
             ...job,
@@ -1667,7 +1669,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       );
     } catch (e) {
       console.error(
-        `mirror: the door to ${door.host} wasn't closed: ${e instanceof Error ? e.message : String(e)}`,
+        failureLine(`mirror: the door to ${door.host} wasn't closed`, e),
       );
     }
   }
@@ -1743,7 +1745,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         };
     } catch (e) {
       console.warn(
-        `jobs: ${record.jobId} of ${record.repo}: poll failed: ${e instanceof Error ? e.message : String(e)}`,
+        failureLine(`jobs: ${record.jobId} of ${record.repo}: poll failed`, e),
       );
     }
     if (collected === undefined) {
@@ -2383,7 +2385,9 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const told: ReachChanged = { repo, reach_changed: key };
     this.ctx.waitUntil(
       this.env.PackJobQueue.send(told).catch((e: unknown) => {
-        console.error(`engine ${repo}: ${key} changed, not told:`, e);
+        console.error(
+          failureLine(`engine ${repo}: ${key} changed, not told`, e),
+        );
         if (this.toldReachChanged === key) this.toldReachChanged = undefined;
       }),
     );

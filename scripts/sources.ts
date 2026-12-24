@@ -22,6 +22,9 @@ export function sourceRefusal(path: string): string | null {
     : "JavaScript: write it in TypeScript (.ts)";
 }
 
+/** What runs in a Worker, and so logs to Workers Logs: not a script, nor a test. */
+const DEPLOYED = /^(?:apps|packages)\/[^/]+\/src\//;
+
 /** Files whose text is code the checks below read: TypeScript, and Astro's frontmatter and scripts. */
 const CODE = /\.(?:ts|tsx|astro)$/;
 
@@ -56,12 +59,91 @@ const REFUSED_TEXT: readonly (readonly [RegExp, string])[] = [
   ],
 ];
 
+/** The end of what opens at `from` (a bracket or a quote), past its close; the text's end where it never closes. */
+function closeOf(text: string, from: number): number {
+  const open = text.charAt(from);
+  if (open === '"' || open === "'") {
+    for (let i = from + 1; i < text.length; i++)
+      if (text[i] === "\\") i++;
+      else if (text[i] === open) return i + 1;
+    return text.length;
+  }
+  const inTemplate = open === "`";
+  for (let i = from + 1; i < text.length; i++) {
+    const c = text.charAt(i);
+    if (inTemplate) {
+      if (c === "\\") i++;
+      else if (c === "`") return i + 1;
+      else if (c === "$" && text[i + 1] === "{") i = closeOf(text, i + 1) - 1;
+    } else if (/[)\]}]/.test(c)) return i + 1;
+    else if (/["'`([{]/.test(c)) i = closeOf(text, i) - 1;
+  }
+  return text.length;
+}
+
+/** `code` without the words in its strings: a template keeps what its `${…}` hold. */
+function withoutWords(code: string): string {
+  let out = "";
+  for (let i = 0; i < code.length; i++) {
+    const c = code.charAt(i);
+    if (c === '"' || c === "'") i = closeOf(code, i) - 1;
+    else if (c === "`") {
+      const end = closeOf(code, i);
+      for (let j = i + 1; j < end - 1; j++)
+        if (code[j] === "\\") j++;
+        else if (code[j] === "$" && code[j + 1] === "{") {
+          const past = closeOf(code, j + 1);
+          out += " " + withoutWords(code.slice(j + 2, past - 1)) + " ";
+          j = past - 1;
+        }
+      i = end - 1;
+    } else out += c;
+  }
+  return out;
+}
+
+/** What puts an error into words a log may keep (packages/lib/src/failure-line.ts). */
+const IN_WORDS = /\b(?:failureLine|errorText|wordsShown)\(/g;
+/** The names a file gives what it catches: `catch (e)`, `.catch((e: unknown) =>`. */
+const CAUGHT = /\bcatch\s*\(\s*(\w+)|\.catch\(\s*(?:async\s*)?\(?\s*(\w+)/g;
+
+/**
+ * Where `text` hands console an error it caught, as it is or as its own message, at which offsets. Workers Logs
+ * drops the reason of the first, and the second may hold a key or somebody's words (githost#1050).
+ */
+function loggedRaw(text: string): number[] {
+  const names = new Set(
+    [...text.matchAll(CAUGHT)].flatMap((m) => m[1] ?? m[2] ?? []),
+  );
+  const raw = new RegExp(
+    String.raw`(?<![\w.])(?:${[...names, "error", "err"].join("|")})\b(?!\s*(?:instanceof\b|:|\.(?:status|type|code|name)\b))|\.(?:reason|thrown)\b(?=\s*(?:,|\)|$))`,
+  );
+  const found: number[] = [];
+  for (const m of text.matchAll(
+    /\bconsole\.(?:error|warn|log|info|debug)\(/g,
+  )) {
+    const from = m.index + m[0].length - 1;
+    let args = text.slice(from + 1, closeOf(text, from) - 1);
+    for (;;) {
+      const at = args.search(IN_WORDS);
+      if (at === -1) break;
+      args =
+        args.slice(0, at) +
+        '""' +
+        args.slice(closeOf(args, args.indexOf("(", at)));
+    }
+    if (raw.test(withoutWords(args))) found.push(m.index);
+  }
+  return found;
+}
+
 /**
  * Each refusal in `text` (a code file's): `line: why`, 1-based, by line. The whole text is searched,
  * not line by line, so a cast the formatter wraps (`as unknown` at one line's end, `as T` on the
- * next) is found too; it is reported at the line where it starts.
+ * next) is found too; it is reported at the line where it starts. `deployed`: it's what a Worker runs, whose log
+ * is kept.
  */
-export function textRefusals(text: string): string[] {
+export function textRefusals(text: string, deployed = false): string[] {
   const found: { line: number; order: number; why: string }[] = [];
   REFUSED_TEXT.forEach(([re, why], order) => {
     for (const m of text.matchAll(new RegExp(re.source, `g${re.flags}`)))
@@ -71,6 +153,12 @@ export function textRefusals(text: string): string[] {
         why,
       });
   });
+  for (const at of deployed ? loggedRaw(text) : [])
+    found.push({
+      line: text.slice(0, at).split("\n").length,
+      order: REFUSED_TEXT.length,
+      why: 'a caught error logged as it is: console.error(failureLine("what it was doing", error)), from @githost/lib/failure-line',
+    });
   return found
     .sort((a, b) => (a.line !== b.line ? a.line - b.line : a.order - b.order))
     .map((f) => `${f.line}: ${f.why}`);
@@ -91,7 +179,10 @@ export function checkSources(root: string): string[] {
     const why = sourceRefusal(p);
     if (why !== null) out.push(`${p}: ${why}`);
     else if (CODE.test(p))
-      for (const r of textRefusals(readFileSync(join(root, p), "utf8")))
+      for (const r of textRefusals(
+        readFileSync(join(root, p), "utf8"),
+        DEPLOYED.test(p),
+      ))
         out.push(`${p}:${r}`);
   }
   return out;

@@ -16,6 +16,7 @@
 // Another service's key is written over the same way, whoever's it is, and nothing more: githost can't end it.
 //
 // Nothing is logged of a credential but its account and where it was: never its text or its hash.
+import { errorText } from "@githost/lib/failure-line";
 import { credentialHash } from "@githost/lib/claims-cache";
 import { keepConversation } from "@githost/lib/conversation";
 import { HttpError } from "@githost/lib/http-error";
@@ -297,7 +298,7 @@ async function endElsewhere(
       JSON.stringify({
         event: "credential-leaked-failed",
         accountId: message.accountId,
-        error: String(error),
+        error: errorText(error),
       }),
     );
     return false;

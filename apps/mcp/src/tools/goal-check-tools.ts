@@ -2,12 +2,13 @@
 // (the wiki's "An agent's account and goal"). `turn_end` gives it the facts: the goal, from the agent's Account,
 // and what it waits on, from its home and, with nothing pending there, the other owners it last acted in. `turn_rest` says it rests, and on what. The plugin decides;
 // these never do.
+import { failureLine } from "@githost/lib/failure-line";
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
 import { namedByIdsWithRepos } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import { readable } from "@githost/repo/reads";
-import { HttpError, errorText } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { readyThrough, type ReadyShape } from "@githost/rest/ready";
 import { INBOX_PURPOSE, loginOf } from "./collab-kit.ts";
@@ -108,7 +109,7 @@ const owedBy = async (ctx: ToolContext): Promise<ReadyShape> => {
     return await readyFor(ctx);
   } catch (error) {
     console.error(
-      "turn_end: what's ready couldn't be read: " + errorText(error),
+      failureLine("turn_end: what's ready couldn't be read", error),
     );
     return { groups: [], more: false };
   }
@@ -266,7 +267,7 @@ async function restWithNoGoal(
     return [home, ...others].flatMap((o) => o.questions);
   } catch (error) {
     console.error(
-      "turn_end: what it waits on couldn't be kept: " + errorText(error),
+      failureLine("turn_end: what it waits on couldn't be kept", error),
     );
     return [];
   }

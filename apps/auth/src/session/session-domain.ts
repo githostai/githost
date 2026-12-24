@@ -399,6 +399,22 @@ async function postClaudeSaved(
   return new Response(null, { status: 204 });
 }
 
+/** POST /session/limit-passed: a limit/passed message, as the githost-session-moved consumer passes it on. */
+async function postLimitPassed(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isLimitPassedMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A limit/passed message",
+    });
+  await SessionOps.limitPassed(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
 /** POST /session/key-given: a key/given message, as the githost-session-moved consumer passes it on. */
 async function postKeyGiven(
   access: Account.ContextAccess,
@@ -604,6 +620,7 @@ export {
   postRemoved,
   postBack,
   postClaudeSaved,
+  postLimitPassed,
   postKeyDeclined,
   postKeyGiven,
   postRunnerKey,
