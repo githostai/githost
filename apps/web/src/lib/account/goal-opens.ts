@@ -6,7 +6,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { agentNamed } from "./sessions";
 
-/** Agent `accountId`; true where the viewer isn't told, so nothing is said of an agent that isn't theirs to steer. */
+/** Agent `accountId`; true where the viewer isn't told, or the repository doesn't answer: the start judges it again. */
 export async function opensFor(
   s: Services,
   accountId: number,
@@ -15,7 +15,7 @@ export async function opensFor(
   try {
     return await s.withSeal(async (on) => {
       s.budget.spend("auth goal opens");
-      return GoalClient.goalOpens(
+      const { opens: does } = await GoalClient.goalOpens(
         {
           AccountDomain: (await s.env()).AccountDomain,
           token: on ?? undefined,
@@ -23,10 +23,10 @@ export async function opensFor(
         { accountId },
         repo,
       );
+      return does;
     });
   } catch (e) {
-    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-      return true;
+    if (e instanceof HttpError) return true;
     throw e;
   }
 }
