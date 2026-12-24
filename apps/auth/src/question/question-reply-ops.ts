@@ -95,14 +95,24 @@ function requireFits(
     );
 }
 
-/** The message: each question quoted, the choices picked by name, and then the person's own words, as they wrote them. */
+/** Said now, while they can still shorten it: a message that's too long is never taken. */
+function requireShort(words: string | null): void {
+  if (bytesOf(words ?? "") > MAX_OWN)
+    throw invalid("words: at most " + String(MAX_OWN) + " bytes");
+}
+
+/**
+ * The message: each question quoted, the choices picked by name, and then the person's own words, as they wrote them.
+ * In at most `room` bytes.
+ */
 function textOf(
   asks: readonly AskedQuestion[],
   replies: readonly Question.Reply[],
+  room: number = MAX_TEXT,
 ): string {
   const own = replies.reduce((n, r) => n + bytesOf(r.words ?? ""), 0);
   // Two parts for each question are the agent's words, and the lines between the parts take a few bytes.
-  const share = Math.floor((MAX_TEXT - own) / (asks.length * 2)) - 8;
+  const share = Math.floor((room - own) / (asks.length * 2)) - 8;
   return asks
     .flatMap((ask, i) => {
       const { picked, words } = replies[i] ?? { picked: [], words: null };
@@ -137,6 +147,8 @@ function keep(
 ): void {
   if (
     how !== "allowed" ||
+    // The agent has it as a message already (late-ops.ts).
+    q.lateAt !== null ||
     q.answer !== "reply" ||
     q.takenAt === null ||
     q.answeredAt === null ||
@@ -201,4 +213,16 @@ async function send(
 }
 
 export type { KeepMessage };
-export { keep, keepPolicy, MAX_OWN, MAX_TEXT, repliesOf, requireFits, send };
+export {
+  cut,
+  keep,
+  keepPolicy,
+  MAX_OWN,
+  MAX_TEXT,
+  quoted,
+  repliesOf,
+  requireFits,
+  requireShort,
+  send,
+  textOf,
+};

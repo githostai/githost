@@ -155,6 +155,7 @@ describe("a person's Inbox on the version before", () => {
       ],
       more: true,
       mentioned: [3],
+      news: [{ repoId: 3, ask: { mentions } }],
     };
     expect(await InboxClient.ready(inbox(ready), ref)).toEqual(ready);
   });

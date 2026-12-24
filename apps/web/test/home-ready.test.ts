@@ -227,17 +227,53 @@ void test("computers with one name are one line that says how many, where the fi
   const { lines, more } = readyOf(answer, "ada");
   assert.deepEqual(
     lines.map((l) => l.title),
-    [named(0), named(1), "About pull/3", "About pull/3"],
+    [
+      "2 computers say they're Ada's laptop. Are they all yours?",
+      named(1),
+      "About pull/3",
+      "About pull/3",
+    ],
   );
-  assert.match(lines[0]!.words, /^2 computers have this name,/);
-  assert.equal(lines[0]!.href, "/acme/shop/c/1");
+  // The list has what tells one from another.
+  assert.equal(lines[0]!.href, "/settings/runners");
+  assert.equal(lines[0]!.several, true);
+  assert.equal(lines[1]!.several, undefined);
   assert.match(lines[1]!.words, /^One of your agents was used/);
   assert.equal(more, false);
   // Not all of them read, there's no number to say.
   assert.match(
-    readyOf({ ...answer, more: true }, "ada").lines[0]!.words,
-    /^Several computers have this name,/,
+    readyOf({ ...answer, more: true }, "ada").lines[0]!.title,
+    /^Several computers say they're Ada's laptop\./,
   );
+  // The second was titled as the second, and it's the same name.
+  const second = "Another computer says it's Ada's laptop. Is it yours?";
+  const [laptop] = answer.groups;
+  const titled = (titles: readonly string[]) =>
+    readyOf(
+      {
+        groups: [
+          {
+            ...laptop!,
+            asks: titles.map((title, i) => ({
+              ...laptop!.asks[i]!,
+              ready_since: `2026-12-2${String(i)}T00:00:00Z`,
+              subject: { ...laptop!.asks[i]!.subject, title },
+            })),
+          },
+        ],
+        more: false,
+      },
+      "ada",
+    ).lines;
+  const both = titled([named(0), second]);
+  assert.equal(both.length, 1);
+  assert.match(both[0]!.title, /^2 computers say they're Ada's laptop\./);
+  // Turned up when the newest did.
+  assert.equal(both[0]!.since, Date.parse("2026-12-21T00:00:00Z"));
+  // The first answered, the other mustn't ask whether the name is theirs (githost#916).
+  const [left] = titled([second]);
+  assert.equal(left!.title, second);
+  assert.match(left!.words, /It can be the one you know/);
 });
 
 void test("the agents that wait for an answer are named from what they asked, shown or not, once each (githost#157)", () => {

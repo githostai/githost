@@ -8,6 +8,7 @@ import migration0015 from "../../../migrations/directory/0015-has-wiki.sql";
 import migration0016 from "../../../migrations/directory/0016-has-issues.sql";
 import migration0017 from "../../../migrations/directory/0017-is-template.sql";
 import migration0018 from "../../../migrations/directory/0018-public-by-pushed.sql";
+import migration0019 from "../../../migrations/directory/0019-failing-by-pushed.sql";
 import topics0001 from "../../../migrations/directory-topics/0001-topics.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
@@ -43,6 +44,12 @@ const directoryMigrations: readonly Migration[] = [
     version: 18,
     name: "public-by-pushed",
     sql: migration0018,
+  },
+  {
+    aspect: "directory",
+    version: 19,
+    name: "failing-by-pushed",
+    sql: migration0019,
   },
   // Its own aspect, starting at 1, so it waits on no other change to the directory aspect's numbers.
   { aspect: "directory-topics", version: 1, name: "topics", sql: topics0001 },
@@ -199,6 +206,27 @@ function setChecks(
     JSON.stringify(checks),
     repoId,
   );
+}
+
+/**
+ * The repositories whose default branch is failing and that were pushed to after `since`, the latest pushed first:
+ * repos_failing_by_pushed, so a row each, at most `limit`.
+ */
+function selectFailing(
+  sql: SqlStorage,
+  since: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ id: number }>(
+      "SELECT repo_id AS id FROM repos " +
+        "WHERE archived = 0 AND json_extract(checks, '$.state') = 'failing' AND pushed_at > ? " +
+        "ORDER BY pushed_at DESC, repo_id DESC LIMIT ?",
+      since,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
 }
 
 function renameRepo(
@@ -855,6 +883,7 @@ export {
   retireAccount,
   unretireAccount,
   setRevoked,
+  selectFailing,
   selectShown,
   selectRepoFull,
   setChain,

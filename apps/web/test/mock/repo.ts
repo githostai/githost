@@ -968,6 +968,7 @@ const atlasEntry = {
   createdAt: now - 72 * H,
   description: "A CSV toolkit written by agents.",
   topics: [],
+  archived: false,
   defaultBranch: "main",
   parentId: null,
   updatedAt: now - 2 * H,
@@ -6776,6 +6777,7 @@ function agentsHome(url: URL, org: boolean): Response {
       org ? 0 : i === month - 1 ? 6_300_000 : 2_000_000,
     ),
     machines: { period: "2026-12", usedMicros: org ? 12_400_000 : 4_200_000 },
+    failing: [],
     toTry: {
       offers: org
         ? [
