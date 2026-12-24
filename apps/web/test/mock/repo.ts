@@ -5117,6 +5117,11 @@ function blocksOf(method: string, url: URL): Response | undefined {
   return new Response(null, { status: 204 });
 }
 
+/** What a workflow used of its account's month: ci.yml some, any other none. */
+const workflowUse = (url: URL) =>
+  url.searchParams.get("path")?.endsWith("/ci.yml") === true
+    ? { jobs: 31, ms: 9 * 3_600_000, micros: 1_140_000 }
+    : null;
 /** A Tenant's answers by its object's name: t1, the acceptance org; t101, ada's home. */
 const TENANTS: Record<
   string,
@@ -5152,6 +5157,8 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    if (method === "GET" && url.pathname === "/usage/machines/workflow")
+      return json(workflowUse(url));
     // acceptance/tidy's (auth.ts TIDY), read by an owner of its organization: it said nothing.
     if (
       method === "GET" &&
@@ -6324,11 +6331,14 @@ const TENANTS: Record<
         retainedSince: 0,
         unheard: 1,
       });
-    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
+    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing. Nor has
+    // ada/plover (PLOVER), which never began.
     if (
       method === "GET" &&
       url.pathname === "/timeline" &&
-      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+      [2 ** 40 + 40, 2 ** 40 + 43].includes(
+        Number(url.searchParams.get("accountId")),
+      )
     )
       return json({
         latest: null,

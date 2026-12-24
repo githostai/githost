@@ -1869,7 +1869,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       asks,
-      /this one too[\s\S]*?Your 10 codespaces stop, and the 4 agents there can(?:'|&#39;)t work until you start them again\. Their files stay\.[\s\S]*?Your agents elsewhere keep working/,
+      /this one too[\s\S]*?Your 10 codespaces stop, and the 5 agents there can(?:'|&#39;)t work until you start them again\. Their files stay\.[\s\S]*?Your agents elsewhere keep working/,
     );
     // Their one linked account can't be unlinked, so nothing asks them to.
     assert.doesNotMatch(asks, /Unlink any account/);
@@ -2235,6 +2235,42 @@ void describe("server rendering", () => {
     const card = page.slice(page.indexOf('id="on-h"'));
     const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
     assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
+  });
+
+  void test("a start whose codespace was deleted before it began says so, keeps what was asked, and starts again on it (githost#983)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const read = async (at: string): Promise<string> =>
+      (await (await fetch(`${base}${at}`, { headers })).text()).replaceAll(
+        "&#39;",
+        "'",
+      );
+    const page = await read("/agents/ada/plover");
+    assert.match(
+      page,
+      /The codespace plover was going to start in was deleted before plover began there\./,
+    );
+    // Nothing was there to lose, and no conversation came before the next.
+    assert.doesNotMatch(page, /hadn't pushed|a new conversation begins/);
+    const card = page.slice(page.indexOf('id="on-h"'));
+    assert.match(
+      card,
+      /You asked<\/strong>[\s\S]{0,200}Read the tide tables, and say when it's lowest\.[\s\S]{0,80}plover never began on this\./,
+    );
+    const form = await read("/agents/ada/plover?tab=sessions&start=1");
+    assert.match(
+      form,
+      /<textarea id="start-message"[^>]*>Read the tide tables, and say when it's lowest\.<\/textarea>/,
+    );
+    assert.match(form, /What plover was asked last time, and never began on\./);
+    // Asked before that codespace is deleted, too: nobody has signed in to Claude there.
+    const asks = await read(
+      `/codespaces?ask=delete&name=harbor-2-${"1".repeat(16)}`,
+    );
+    assert.match(
+      asks,
+      /Not begun yet:<\/strong> 1 agent, waiting for you to sign in to Claude there\. What it was asked stays on its page/,
+    );
+    assert.doesNotMatch(asks, /Any at work will stop/);
   });
 
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
@@ -3443,6 +3479,31 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // What it cost its account this month, to one of its administrators, and the way to the rest of the month.
+    assert.match(
+      byFile.replace(/\s+/g, " "),
+      /\$1\.14 on <a href="\/orgs\/acceptance\/settings\/billing#machines"[^>]*>cloud machines<\/a> this month: 31 jobs, 9 hours</,
+    );
+    // Where the account doesn't answer, the runs are shown all the same.
+    await failRead("t1", "GET", "/usage/machines/workflow", 503);
+    try {
+      const without = await get("/acceptance/atlas/actions?workflow=ci.yml");
+      assert.equal(without.status, 200);
+      const text = await without.text();
+      assert.match(text, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
+      assert.doesNotMatch(text, /billing#machines/);
+    } finally {
+      await failRead("t1", "GET", "/usage/machines/workflow", null);
+    }
+    // Nobody else is shown it, nor asks for it: ada's agent only reads the repository.
+    const reader = await fetch(
+      `${base}/acceptance/atlas/actions?workflow=ci.yml`,
+      { headers: { cookie: `githost_session=${AGENT_SESSION}` } },
+    );
+    assert.equal(reader.status, 200);
+    assert.doesNotMatch(await reader.text(), /billing#machines/);
+    // Not over every run, nor of one that used none.
+    assert.doesNotMatch(runs, /billing#machines/);
     // One nothing starts leaves no run, so the list of every run says so, and its own page says why.
     assert.match(
       runs,
@@ -3453,6 +3514,7 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=2")
     ).text();
     assert.match(idle, /Nothing starts this workflow\./);
+    assert.doesNotMatch(idle, /billing#machines/);
     assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
     // And one that isn't among the workflows listed, with its runs.
     const beyond = await (
