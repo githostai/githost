@@ -393,9 +393,14 @@ exit $s`;
       let url = "";
       await until(`a notice that ${name} waits`, 180, async () => {
         const seen = await api("GET", "/user/notices");
+        // By its whole name: the others' here begin with it.
         url =
-          /https?:[^"\\]*#question/.exec(JSON.stringify(seen.body))?.[0] ?? "";
-        return url.includes(encodeURIComponent(name));
+          JSON.stringify(seen.body)
+            .match(/https?:[^"\\]*#question/g)
+            ?.find((u) =>
+              u.endsWith(`/${encodeURIComponent(name)}#question`),
+            ) ?? "";
+        return url !== "";
       });
       check("a notice links to the question", url !== "", url);
       if (!met) {
@@ -819,7 +824,7 @@ exit $s`;
           `node -e 'const f=require("fs"),p=process.env.HOME+"/.claude.json",c=JSON.parse(f.readFileSync(p));(c.projects??={})[process.env.HOME+"/win"]={hasTrustDialogAccepted:true};f.writeFileSync(p,JSON.stringify(c))'`,
           put(
             "~/win/open.sh",
-            'cd ~/win && exec claude --plugin-dir /opt/githost-plugin --strict-mcp-config --mcp-config servers.json "$(cat first.txt)"',
+            'cd ~/win && exec claude --plugin-dir /opt/githost-plugin --strict-mcp-config --mcp-config servers.json -- "$(cat first.txt)"',
           ),
         ].join(" && "),
       );
