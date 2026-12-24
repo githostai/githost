@@ -118,13 +118,55 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
     expect(StartsConfig.transcriptDaysOf({ error: "line 1" })).toBeNull();
   });
 
+  /** Where the agent that starts has `role`, as the Tenant says. */
+  const withRole = (
+    read: Repo.ContextAccess,
+    role: "read" | null,
+    visibility: "private" | "public" = "private",
+    cappedBy: Reach.CappedBy | null = null,
+  ): Repo.ContextAccess => {
+    const { context } = read;
+    const { ports } = context;
+    return {
+      ...read,
+      context: {
+        ...context,
+        entity: { ...context.entity, visibility },
+        ports: {
+          ...ports,
+          tenant: {
+            ...ports.tenant,
+            role: () =>
+              Promise.resolve({
+                role,
+                inside: true,
+                epoch: 1,
+                refs: [],
+                paths: [],
+                countsAs: null,
+                named: false,
+                blocked: false,
+                cappedBy,
+                version: null,
+                ended: false,
+                stopped: null,
+                teams: [],
+                shutOut: false,
+                org: false,
+              }),
+          },
+        },
+      },
+    };
+  };
+
   it("reads .githost/config at the default branch's tip when asked, in one engine call, and none before a commit", async () => {
     const asked = (config: CodeConfig | null, pushed: boolean) =>
       withCollab(async (plain) => {
         const calls: string[] = [];
         if (pushed) push(plain, ZERO, A, T0);
         const access: Repo.ContextAccess = {
-          ...configured(plain, config, calls),
+          ...withRole(configured(plain, config, calls), "read"),
           claims: {
             kind: "service",
             purpose: "session",
@@ -133,8 +175,8 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
           iss: "auth",
         };
         const r = await routeStarts(access, {
-          request: new Request("https://repo/starts/transcripts"),
-          url: new URL("https://repo/starts/transcripts"),
+          request: new Request("https://repo/starts/transcripts?owner=11"),
+          url: new URL("https://repo/starts/transcripts?owner=11"),
         } as Parameters<typeof routeStarts>[1]);
         return { body: await r.json(), calls };
       });
@@ -169,37 +211,8 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
           { keys: { transcripts_days: "7" }, warnings: [] },
           calls,
         );
-        const { ports } = read.context;
         const access: Repo.ContextAccess = {
-          ...read,
-          context: {
-            ...read.context,
-            entity: { ...read.context.entity, visibility },
-            ports: {
-              ...ports,
-              tenant: {
-                ...ports.tenant,
-                role: () =>
-                  Promise.resolve({
-                    role,
-                    inside: true,
-                    epoch: 1,
-                    refs: [],
-                    paths: [],
-                    countsAs: null,
-                    named: false,
-                    blocked: false,
-                    cappedBy,
-                    version: null,
-                    ended: false,
-                    stopped: null,
-                    teams: [],
-                    shutOut: false,
-                    org: false,
-                  }),
-              },
-            },
-          },
+          ...withRole(read, role, visibility, cappedBy),
           claims: {
             kind: "service",
             purpose: "session",

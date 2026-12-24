@@ -152,3 +152,108 @@ describe("a push whose file's size couldn't be read", () => {
     expect(asked).toHaveLength(2);
   });
 });
+
+describe("a push that a hook passed", () => {
+  it("is recorded with what the hook didn't see of it, for one that takes part of a push (githost#881)", async () => {
+    const ref = "refs/heads/main";
+    const hook = (content: boolean): RegisteredHook => ({
+      name: "sizes/small",
+      event: "pre-receive",
+      ref: null,
+      paths: null,
+      content,
+      partial: true,
+      work: false,
+      catches: false,
+      from: null,
+    });
+    const passed = async (
+      content: boolean,
+      omitted: readonly string[],
+      cut: number[],
+    ) => {
+      const verdict = await judge({
+        leaf: {
+          key: "k",
+          now: 0,
+          hooks: {
+            fetch: () =>
+              Promise.resolve(
+                Response.json([
+                  {
+                    ran: true,
+                    ms: 1,
+                    result: [
+                      {
+                        ref,
+                        verdict: null,
+                        runs: [
+                          {
+                            hook: "small",
+                            outcome: "pass",
+                            message: null,
+                            ms: 1,
+                          },
+                        ],
+                        logs: [],
+                      },
+                    ],
+                  },
+                ]),
+              ),
+          },
+        },
+        mods: [
+          {
+            file: "sizes.ts",
+            bundle: "b",
+            hooks: [hook(content)],
+            permissions: null,
+          },
+        ],
+        codes: { "sizes.ts": "" },
+        engine: {
+          refs: [
+            {
+              ref,
+              cut,
+              changes: ["a.txt", "b.txt", "c.txt"].map((path) => ({
+                path,
+                status: "A" as const,
+                m: [0],
+                size: 5,
+                ...(omitted.includes(path) ? { omitted: "size" as const } : {}),
+              })),
+            },
+          ],
+        },
+        updates: [{ ref, old: "0".repeat(40), new: "1".repeat(40) }],
+        pusher: { name: "cy", kind: "user" },
+        admin: false,
+        skip: false,
+        isPublic: false,
+        registering: { count: 0, limit: 100, resets: 0 },
+      });
+      expect(verdict.refused).toEqual([]);
+      return verdict.runs.map((r) => [r.outcome, r.message]);
+    };
+    expect(await passed(true, [], [])).toEqual([["pass", null]]);
+    // It never asked for the text, so nothing it would have looked at was left out.
+    expect(await passed(false, ["a.txt"], [])).toEqual([["pass", null]]);
+    expect(await passed(true, ["b.txt"], [])).toEqual([
+      ["pass", "saw only part of this push: the text of b.txt was left out"],
+    ]);
+    expect(await passed(true, ["b.txt", "c.txt"], [])).toEqual([
+      [
+        "pass",
+        "saw only part of this push: the text of 2 files was left out, b.txt among them",
+      ],
+    ]);
+    expect(await passed(true, ["b.txt"], [0])).toEqual([
+      [
+        "pass",
+        "saw only part of this push: it changes too much to show all of it",
+      ],
+    ]);
+  });
+});

@@ -994,7 +994,8 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   push past one of the limits above), the push is refused, naming the hook and the limit:
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees
   `omitted` on what was left out and `truncated` on the push, and decides itself. A file githost couldn't read at all
-  refuses the push whatever `partial` says, and can be sent again.
+  refuses the push whatever `partial` says, and can be sent again. When it lets such a push in, its run's `message` says
+  "saw only part of this push", and what was left out.
 - **Size:** a repository has at most 30 mods, each a file of at most 128 KiB that imports nothing, and at most 64 hooks in all of them, of 32 globs each.
 - **Mods that judge pushes:** at most 8 may have a `pre-receive` hook. Each runs in a sandbox of its own while the pusher waits, and
   Cloudflare limits how many one request may start.
