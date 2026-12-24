@@ -97,12 +97,16 @@ type Stands =
     }
   /** Answered, and it didn't get there; still open. */
   | { readonly kind: "unreached" }
-  /** Answered where the agent runs first. `late` when somebody's answer here came after, and so changed nothing. */
+  /**
+   * Answered where the agent runs. `late` when somebody's answer here came after, and so changed nothing; `ends` when a
+   * yes given here was waiting to be used, which that answer ended (githost/githost#1004).
+   */
   | {
       readonly kind: "elsewhere";
       readonly allowed: boolean;
       readonly at: number;
       readonly late: boolean;
+      readonly ends: boolean;
     }
   /** Still waiting where the agent runs, and nowhere else. */
   | { readonly kind: "only-there" }
@@ -288,13 +292,16 @@ function standsOf(
         by: byOf(q, viewerId),
       };
     case "allowed_there":
-    case "refused_there":
+    case "refused_there": {
+      const ends = !q.held && q.answer === "yes";
       return {
         kind: "elsewhere",
         allowed: q.ended === "allowed_there",
         at,
-        late: tried || q.answer !== null,
+        late: !ends && (tried || q.answer !== null),
+        ends,
       };
+    }
     case "only_there":
       return { kind: "only-there" };
     case "not_run":

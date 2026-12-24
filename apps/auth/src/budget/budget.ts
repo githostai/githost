@@ -132,6 +132,8 @@ interface BudgetSpentMessage {
 interface BudgetSpare {
   readonly login: string;
   readonly able: boolean;
+  /** It isn't at work and won't be until somebody starts it, so money doesn't help it hand any on. */
+  readonly stopped: boolean;
   /** Whose budget that comes out of, its own or one above it. */
   readonly budgetId: number;
   /** null: no limit. */

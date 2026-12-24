@@ -169,7 +169,6 @@ function needs(v: unknown, at: string): PathNeeds {
   return {
     accepted: str(v.accepted, at + ".accepted"),
     permission: str(v.permission, at + ".permission"),
-    hint: str(v.hint, at + ".hint"),
     code,
   };
 }

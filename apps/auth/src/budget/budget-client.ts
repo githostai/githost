@@ -4,6 +4,7 @@
 
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
@@ -80,7 +81,8 @@ async function getSpare(
     "/budget/spare",
     null,
   );
-  return response.json<Budget.Spare>();
+  const spare = await response.json<Older<Budget.Spare, "stopped">>();
+  return { ...spare, stopped: spare.stopped ?? false };
 }
 
 /** `GET /budget/above`: the budget this agent spends from with none of its own, for who may set its budget. */

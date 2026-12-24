@@ -220,6 +220,12 @@ export default async function walk(w: Walk): Promise<void> {
             "pulls/comments": lines,
             releases: RELEASES,
           }[list ?? ""];
+    if (url.pathname === "/repos/tides/reader")
+      return send(200, {
+        description: "Reads tide stations along the coast",
+        homepage: "https://tides.example",
+        topics: ["tides", "typescript"],
+      });
     if (list === "releases/latest") return send(200, RELEASES[1]);
     if (all === undefined) return send(404, {});
     const page = Number(url.searchParams.get("page") ?? "1");
@@ -352,6 +358,13 @@ export default async function walk(w: Walk): Promise<void> {
       "the front page says what didn't come",
       await page
         .getByText("1 pull request still open on GitHub and more didn't come.")
+        .isVisible(),
+    );
+    check(
+      "and what the repository says it is",
+      await page
+        .getByText("Reads tide stations along the coast")
+        .first()
         .isVisible(),
     );
     await both("9-front-done");

@@ -13,6 +13,7 @@ import {
   SUPERVISOR_TOOLS,
   VIEW_TOOLS,
 } from "../src/tools/tools.ts";
+import { endsAsking } from "../src/tools/asks-kit.ts";
 import { type Tool, named, object } from "../src/tools/tool.ts";
 import { ASKED } from "./asked.ts";
 import type * as Account from "@githost/auth/account";
@@ -4182,6 +4183,14 @@ describe("the issue tools", () => {
       expect(at(refused.body, "result", "isError")).toBe(true);
     }
     expect(repoWork(w)).toHaveLength(1);
+    // The same words unmarked: only the agent knows whether it's stuck, so it's told while it can say so.
+    const unmarked = await comment({
+      markdown: "@mona, may I have write here?",
+      asks: undefined,
+    });
+    expect(JSON.stringify(at(unmarked.body, "result", "content"))).toContain(
+      "If you can't, ask it again with asks: true",
+    );
   });
 
   it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
@@ -7639,6 +7648,22 @@ describe("send", () => {
         },
       },
     ]);
+    // Left unmarked, a question to a person is said to leave their list (githost#157): not one to an agent.
+    const saysOf = async (to: string, text: string): Promise<string> => {
+      const plain = fakeWorld({ inbox: answerFor });
+      const sent = await callTool(plain, plain.accounts.agent.token, "send", {
+        to,
+        text,
+      });
+      return String(at(sent.body, "result", "structuredContent", "says"));
+    };
+    expect(await saysOf("mona", "Feet or meters?")).toContain(
+      "If you can go on without their answer, there's nothing to do",
+    );
+    expect(await saysOf("mona/scout", "Feet or meters?")).toBe(
+      "sent to mona/scout",
+    );
+    expect(await saysOf("mona", "I used meters.")).toBe("sent to mona");
     // Taken back, the answer says so too (githost#886).
     const gone = fakeWorld({ inbox: answerFor });
     const back = await callTool(gone, gone.accounts.agent.token, "send", {
@@ -11567,5 +11592,26 @@ describe("ask_for_key", () => {
     const r = await callTool(w, w.accounts.agent.token, "ask_for_key", rest);
     expect(at(r.body, "result", "isError")).toBe(true);
     expect(repoWork(w)).toEqual([]);
+  });
+});
+
+describe("whether a text ends in a question", () => {
+  it.each([
+    ["Feet or meters?", true],
+    [
+      "The table is ready.\n\n@mona, **may I delete the old charts?** They're two years old.",
+      true,
+    ],
+    ["Should it read `tides.csv`?", true],
+    ["Is it [this one](https://harbor.example/a?b=1)?", true],
+    ["Feet or meters?\n\nI'm going on with meters.", false],
+    ["> Feet or meters?\n\nMeters.", false],
+    ["Meters.\n\n> Feet or meters?", false],
+    ["See https://harbor.example/tides?", false],
+    ["Run this:\n\n```sh\ncurl 'x?'\nwhat now?\n```", false],
+    ["Done.", false],
+    ["", false],
+  ])("%j: %s", (text, asks) => {
+    expect(endsAsking(text)).toBe(asks);
   });
 });
