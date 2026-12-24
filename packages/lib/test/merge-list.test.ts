@@ -60,8 +60,9 @@ void test("a rewritten description keeps the lists it doesn't speak of, and what
     withMergeLists(was, "Closes #1, and #2.", {}),
     was.replace("Closes #1.", "Closes #1, and #2."),
   );
-  // Written from what the agent read before somebody ticked it.
+  // Written from what the agent read before somebody ticked it, or took a tick back.
   assert.equal(withMergeLists(was, LISTED, {}), was);
+  assert.equal(withMergeLists(LISTED, was, {}), LISTED);
   // One list changes, and the other stays.
   assert.equal(
     withMergeLists(was, undefined, { before: ["Tell Maja", "Ring Bo"] }),
@@ -74,4 +75,31 @@ void test("a rewritten description keeps the lists it doesn't speak of, and what
     withMergeLists(was, undefined, { before: [], after: [] }).trimEnd(),
     "Closes #1.",
   );
+});
+
+void test("a code fence left open doesn't take the lists in", () => {
+  const body = withMergeLists(LISTED, "Run:\n````\nnode x.js", {});
+  assert.deepEqual(
+    mergeListsOf(body).before.map((b) => b.text),
+    ["Set the key", "Tell Maja"],
+  );
+  // Kept by the next edit too.
+  assert.equal(withMergeLists(body, body, {}), body);
+});
+
+void test("a long line anybody may write takes no time to speak of", () => {
+  const wide = " ".repeat(60_000);
+  const body = [
+    `# a${wide}b`,
+    `# ${wide}`,
+    `# a ${"#".repeat(60_000)}b`,
+    "### Before you merge",
+    `- [ ] a${wide}b`,
+    `- [ ] ${wide}`,
+    ...Array.from({ length: 2_000 }, (_, i) => `- [ ] ${String(i)}`),
+  ].join("\n");
+  const from = performance.now();
+  assert.equal(mergeListsOf(body).before.length, 2_001);
+  withMergeLists(body, body, { after: [`a${wide}b`] });
+  assert.ok(performance.now() - from < 1_000);
 });
