@@ -10,6 +10,7 @@ import {
   listRulesets,
   rulesetId,
 } from "../src/branches.ts";
+import type * as Protection from "@githost/repo/protection";
 import { pairId } from "@githost/github-shapes/ids";
 import { KIOSK, mona, within, world } from "./fakes.ts";
 
@@ -49,7 +50,7 @@ void describe("branches and rulesets", () => {
     await assert.rejects(getBranch(deps, "mona", "kiosk", "gone"), status(404));
   });
 
-  void it("answers the rules on a branch from its most specific pattern, [] for none", async () => {
+  void it("answers the rules on a branch, [] for none", async () => {
     const { deps, counts } = world(mona);
     const rules = await branchRules(deps, "mona", "kiosk", "release/1");
     assert.deepEqual(
@@ -73,6 +74,57 @@ void describe("branches and rulesets", () => {
     assert.equal(rules.at(0)?.["pattern"], "release/*");
     within(counts, BOUNDS.branchRules, 2);
     assert.deepEqual(await branchRules(deps, "mona", "kiosk", "main"), []);
+  });
+
+  void it("answers every ruleset's rules on a branch, the most specific first, but none that leaves it out or is off (githost#1047)", async () => {
+    const rule: Protection.Rule = {
+      reviews: null,
+      checks: null,
+      enforceAdmins: true,
+      linearHistory: false,
+      forcePushes: true,
+      deletions: true,
+      blockCreations: false,
+      lock: false,
+      conversationResolution: false,
+      bypass: [],
+      bypassTeams: [],
+      mergeQueue: null,
+      exclude: [],
+      off: null,
+    };
+    const val = (
+      number: number,
+      pattern: string,
+      more: Partial<Protection.Rule>,
+    ): Protection.Val => ({
+      number,
+      pattern: "refs/heads/" + pattern,
+      rule: { ...rule, ...more },
+      migrated: false,
+      updatedBy: null,
+      updatedAt: 0,
+      createdAt: 0,
+    });
+    const { deps } = world(mona, {
+      rules: [
+        val(4, "**", { deletions: false, exclude: ["refs/heads/wip/*"] }),
+        val(3, "release/*", { linearHistory: true }),
+        val(5, "release/1", { lock: true, off: { byId: null, at: 1 } }),
+      ],
+    });
+    const on = async (branch: string) =>
+      (await branchRules(deps, "mona", "kiosk", branch)).map((r) => [
+        r["type"],
+        r["pattern"],
+        r["ruleset_id"],
+      ]);
+    assert.deepEqual(await on("release/1"), [
+      ["required_linear_history", "release/*", pairId(KIOSK, 3)],
+      ["deletion", "**", pairId(KIOSK, 4)],
+    ]);
+    assert.deepEqual(await on("main"), [["deletion", "**", pairId(KIOSK, 4)]]);
+    assert.deepEqual(await on("wip/a"), []);
   });
 
   void it("lists rulesets without actors, and shows one whole with them to who may change it", async () => {

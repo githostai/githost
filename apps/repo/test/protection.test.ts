@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as Protection from "../src/protection/protection.ts";
-import { MAX_CHECKS } from "../src/protection/protection-routes.ts";
 import * as ProtectionActor from "../src/protection/protection-actor.ts";
 import { parseRuleWrite } from "../src/protection/protection-http.ts";
 import * as ProtectionOps from "../src/protection/protection-ops.ts";
@@ -278,7 +277,7 @@ describe("a protection rule's writes", () => {
       expect(await refused("main", {})).toBe(null);
       // One saved before either was refused can still be changed in its other parts.
       const { bypassTeams: _, ...parts } = write;
-      const rule = { ...parts, bypassTeams: [], off: null };
+      const rule = { ...parts, exclude: [], bypassTeams: [], off: null };
       const put = (pattern: string, more: Partial<Protection.Rule>) =>
         Rules.put(
           access.context.sql,
@@ -293,6 +292,79 @@ describe("a protection rule's writes", () => {
         null,
       );
       expect(await refused("refs/tags/old", { lock: true })).toBe(null);
+    }));
+
+  it("refuses a rule that can't stand beside another on the same branches, unless one leaves the other's out (githost#1047)", () =>
+    withCollab(async (access) => {
+      const refused = (pattern: string, w: Partial<Protection.RuleWrite>) =>
+        ProtectionOps.putRule(access, admin, pattern, { ...write, ...w }, T0)
+          .then(() => null)
+          .catch((e: unknown) => (e instanceof HttpError ? e.message : e));
+      const queue: Protection.QueueConfig = {
+        timeout: 60,
+        grouping: "ALLGREEN",
+        maxBuild: 5,
+        maxMerge: 5,
+        minMerge: 1,
+        minWait: 0,
+        method: "MERGE",
+      };
+      expect(await refused("release/*", { mergeQueue: queue })).toBe(null);
+      const linear = { linearHistory: true };
+      expect(await refused("release/1", linear)).toMatch(
+        /the rule for release\/\* covers some of the same branches, and its merge queue/,
+      );
+      expect(await refused("main", linear)).toBe(null);
+      expect(await refused("**", { ...linear, exclude: ["main"] })).toMatch(
+        /the rule for release\/\*/,
+      );
+      const out = { ...linear, exclude: ["refs/heads/release/*"] };
+      expect(await refused("**", out)).toBe(null);
+      // The other way round.
+      expect(await refused("main", { mergeQueue: queue })).toMatch(
+        /the rule for \*\* covers some of the same branches and refuses merge commits/,
+      );
+      // Off, it holds nothing, so it's no trouble to another.
+      expect(await refused("**", { ...out, on: false })).toBe(null);
+      expect(await refused("main", { mergeQueue: queue })).toBe(null);
+      // On again, it is.
+      expect(await refused("**", { ...out, on: true })).toMatch(
+        /the rule for main/,
+      );
+      // Leaving out everything holds nothing.
+      expect(await refused("dev", { exclude: ["refs/heads/*"] })).toMatch(
+        /leaves out every branch/,
+      );
+      // A branch's checks are bounded together.
+      const some = (from: number, n: number) => ({
+        strict: false,
+        contexts: Array.from({ length: n }, (_, i) => "c" + String(from + i)),
+        runner: [],
+      });
+      expect(await refused("x", { checks: some(0, 30) })).toBe(null);
+      expect(await refused("*x", { checks: some(20, 30) })).toBe(null);
+      expect(await refused("x*", { checks: some(40, 30) })).toMatch(
+        /at most 50 required checks/,
+      );
+    }));
+
+  it("keeps what a rule leaves out when a write doesn't say, and says it in the audit log", () =>
+    withCollab(async (access) => {
+      const put = (w: Partial<Protection.RuleWrite>) =>
+        ProtectionOps.putRule(access, admin, "**", { ...write, ...w }, T0);
+      const exclude = ["refs/heads/wip/*"];
+      expect((await put({ exclude })).rule.exclude).toEqual(exclude);
+      expect((await put({ lock: true })).rule.exclude).toEqual(exclude);
+      expect((await put({ exclude: [] })).rule.exclude).toEqual([]);
+      // One stored before a rule could leave any out leaves none out.
+      Rules.inAct(access.context.sql, () => {
+        access.context.sql.exec(
+          "UPDATE protection SET rule = json_remove(rule, '$.exclude')",
+        );
+      });
+      expect(
+        ProtectionSql.applied(access.context.sql)[0]?.rule.exclude,
+      ).toEqual([]);
     }));
 
   it("holds at most 100 patterns, and still edits one at the cap", () =>
@@ -358,6 +430,7 @@ describe("a protection rule's writes", () => {
       ProtectionOps.removeRule(access, admin, "main", T0);
       const rule = {
         ...write,
+        exclude: [],
         blockCreations: false,
         bypassTeams: [7],
         off: null,
@@ -368,6 +441,7 @@ describe("a protection rule's writes", () => {
       });
       const locked = {
         ...write,
+        exclude: [],
         blockCreations: false,
         lock: true,
         off: null,
@@ -597,6 +671,21 @@ describe("protection/changed", () => {
 });
 
 describe("PUT /protection/:pattern's body", () => {
+  it("reads what a rule leaves out as whole refs, each once, and refuses what no ref is named", () => {
+    const read = (exclude: unknown) => parseRuleWrite({ exclude }).exclude;
+    expect(parseRuleWrite({})).not.toHaveProperty("exclude");
+    expect(read(["wip/*", "refs/heads/wip/*", "refs/tags/x"])).toEqual([
+      "refs/heads/wip/*",
+      "refs/tags/x",
+    ]);
+    expect(() => read(["a?"])).toThrow(/no branch or tag has "\?"/);
+    expect(() => read(["a b"])).toThrow(/without spaces/);
+    expect(() => read("main")).toThrow(/exclude/);
+    expect(() =>
+      read(Array.from({ length: 51 }, (_, i) => "b" + String(i))),
+    ).toThrow(/at most 50/);
+  });
+
   it("reads absent flags as off and absent parts as null", () => {
     expect(parseRuleWrite({})).toEqual({
       reviews: null,
@@ -653,7 +742,9 @@ describe("PUT /protection/:pattern's body", () => {
     expect(
       status({
         checks: {
-          contexts: Array.from({ length: MAX_CHECKS + 1 }, (_, i) => String(i)),
+          contexts: Array.from({ length: Protection.MAX_CHECKS + 1 }, (_, i) =>
+            String(i),
+          ),
         },
       }),
     ).toBe(422);

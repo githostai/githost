@@ -14,6 +14,7 @@ import { reads, type D1Like } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Pulls from "@githost/repo/pulls";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
+import type * as Protection from "@githost/repo/protection";
 import type * as Refs from "@githost/repo/refs";
 import type * as Removal from "@githost/repo/removal";
 import type * as Repo from "@githost/repo/repo";
@@ -1201,6 +1202,10 @@ const repoViews = new Map<number, Repo.View>([
       permission: "write",
       empty: false,
       protectedRefs: ["main", "release/*"],
+      protects: [
+        { pattern: "refs/heads/main", exclude: [] },
+        { pattern: "refs/heads/release/*", exclude: [] },
+      ],
       openPulls: 2,
       openIssues: 3,
       inside: true,
@@ -1214,6 +1219,7 @@ const repoViews = new Map<number, Repo.View>([
       permission: "admin",
       empty: true,
       protectedRefs: [],
+      protects: [],
       openPulls: 0,
       inside: true,
       usage: null,
@@ -1227,6 +1233,7 @@ const repoViews = new Map<number, Repo.View>([
       permission: "admin",
       empty: true,
       protectedRefs: [],
+      protects: [],
       openPulls: 0,
       inside: true,
       usage: null,
@@ -1737,6 +1744,7 @@ function ci(
             bypass: [MONA],
             bypassTeams: [{ id: 7, slug: "core" }],
             mergeQueue: null,
+            exclude: [],
             off: null,
           },
           migrated: false,
@@ -1786,6 +1794,7 @@ function ci(
             bypass: [],
             bypassTeams: [],
             mergeQueue: null,
+            exclude: [],
             off: null,
           };
     return {
@@ -1803,8 +1812,11 @@ function ci(
 function collabHandler(
   calls: CollabCall[],
   headRepoId: number | undefined,
+  rules: readonly Protection.Val[] | undefined,
 ): Handler {
   return (object, method, url, body) => {
+    if (method === "GET" && url.pathname === "/rules" && rules !== undefined)
+      return { rules, actors: false };
     calls.push({
       object,
       method,
@@ -2358,6 +2370,8 @@ export interface WorldOptions {
   readonly listing?: ((owner: number, url: URL) => Listing.Page) | undefined;
   /** What stopped an owner's agents, as its Tenant answers GET /agents/incidents. */
   readonly incidents?: ((owner: number) => Listing.Incidents) | undefined;
+  /** The rules every repository answers, in place of `release/*`'s. */
+  readonly rules?: readonly Protection.Val[] | undefined;
   /** Organizations the viewer owns besides ORG. */
   readonly owns?: readonly number[] | undefined;
   /** The repository every pull's head is in, gone where it's Pulls.NEVER_HERE; its own when left out. */
@@ -2447,9 +2461,13 @@ export function world(viewer?: Viewer, options?: WorldOptions): World {
     collab: {
       RepoDomain: {
         getByName: (name) =>
-          stub(name, collabHandler(collabCalls, options?.headRepoId), () => {
-            counts.repo++;
-          }),
+          stub(
+            name,
+            collabHandler(collabCalls, options?.headRepoId, options?.rules),
+            () => {
+              counts.repo++;
+            },
+          ),
       },
       token: "seal-repo",
     },

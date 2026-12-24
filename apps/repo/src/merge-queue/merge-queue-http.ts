@@ -93,7 +93,7 @@ async function routeMergeQueue(
           Path.domainPath,
           {
             acting: actingOf(access, answer),
-            bypass: answer.bypass !== null,
+            past: answer.past,
             reviewers,
           },
           number,

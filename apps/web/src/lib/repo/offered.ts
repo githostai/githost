@@ -1,5 +1,6 @@
 // The offered mods' files (./mods-offered.ts), in their order; and adding one, or taking any mod out: one commit
 // to the default branch, or where a rule protects it, to a new branch for a pull request (githost#881).
+import type { Covers } from "@githost/repo/patterns";
 import type { PastTrial } from "@githost/repo/pushhooks";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import {
@@ -40,11 +41,11 @@ export const OFFERED: readonly Offered[] = Object.entries(files)
 
 /** Where `login`'s change to the mods goes, on default branch `branch`. */
 export function whereTo(
-  protectedPatterns: readonly string[],
+  rules: readonly Covers[],
   branch: string,
   login: string,
 ): Target {
-  return commitOffer(protectedPatterns, branch).direct
+  return commitOffer(rules, branch).direct
     ? { kind: "direct", branch }
     : { kind: "branch", branch: patchBranch(login), from: branch };
 }

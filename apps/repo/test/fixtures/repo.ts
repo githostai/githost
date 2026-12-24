@@ -134,6 +134,7 @@ const REPO_FIXTURES = {
       permission: "admin",
       empty: true,
       protectedRefs: [],
+      protects: [],
       openPulls: 0,
     },
     match: ["permission", "repo.repoId", "empty", "protectedRefs", "openPulls"],

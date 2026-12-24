@@ -586,7 +586,8 @@ ruleset rule parameters, all seven required (`PUT …/branches/{branch}/protecti
 a 422. `min_entries_to_merge` holds the first build until that many entries wait, or
 `min_entries_to_merge_wait_minutes` runs out. GitHub sets
 this in a ruleset; here it belongs to the branch's rule. `GET /rules/branches/{branch}` and the
-branch's ruleset (`GET …/rulesets/{id}`) report it as `{"type": "merge_queue", "parameters"}`.
+branch's ruleset (`GET …/rulesets/{id}`) report it as `{"type": "merge_queue", "parameters"}`. Where several rules with a
+queue cover a branch, it has one queue, set up by the most specific.
 
 **Entering.** On such a branch, a direct merge is blocked for everyone except admins when admins
 aren't enforced. The blocker is `merge_queue`, scope `you`, so `mergeable_state` doesn't change.

@@ -64,21 +64,21 @@ const METHODS: Readonly<
 
 interface QueueRule {
   readonly config: Protection.QueueConfig;
-  /** The rule's required contexts: what a group waits for. */
+  /** Its rules' required contexts: what a group waits for. */
   readonly contexts: readonly string[];
   /** Of those, the ones githost's runner must produce (CiSql.checkStates). */
   readonly runner: readonly string[];
 }
 
-/** The base's merge queue, from its protection rule, or null when it has none. */
+/** The base's merge queue, from its protection rules, or null when it has none. */
 function queueOf(sql: Repo.Context["sql"], base: string): QueueRule | null {
-  const found = MergeOps.ruleFor(sql, base);
-  const config = found?.rule.mergeQueue ?? null;
+  const found = MergeOps.askedAt(sql, base);
+  const config = found?.mergeQueue ?? null;
   if (found === null || config === null) return null;
   return {
     config,
-    contexts: found.rule.checks?.contexts ?? [],
-    runner: found.rule.checks?.runner ?? [],
+    contexts: found.checks?.contexts ?? [],
+    runner: found.checks?.runner ?? [],
   };
 }
 
@@ -329,7 +329,8 @@ function said(
  */
 interface Enterer {
   readonly acting: Issues.Acting;
-  readonly bypass: boolean;
+  /** The base's rules they may go past (can's `past`). */
+  readonly past: readonly string[];
   /** The pull's reviewers, as the Tenant just answered (merge-reviewers.ts). */
   readonly reviewers: Merge.Reviewers;
 }
@@ -386,7 +387,13 @@ function enqueue(
         `${pull.baseRef}'s merge queue groups ${q.config.grouping}, which githost doesn't support: each entry merges on its own group's checks (ALLGREEN). Change the rule's grouping to ALLGREEN.`,
       );
     const jump = ask.jump === true;
-    if (jump && !by.bypass)
+    // Every rule that asks for the queue, since past one they're still held by the other.
+    if (
+      jump &&
+      !MergeOps.covered(sql, pull.baseRef).every(
+        (v) => v.rule.mergeQueue === null || by.past.includes(v.pattern),
+      )
+    )
       fail(
         403,
         "forbidden",
@@ -394,7 +401,7 @@ function enqueue(
       );
     const gate = MergeOps.gate(
       access,
-      { acting: by.acting, bypass: by.bypass, reviewers: by.reviewers },
+      { acting: by.acting, past: by.past, reviewers: by.reviewers },
       number,
     );
     const blockers = gate.blockers.filter((b) => !QUEUE_DECIDES.has(b.rule));
@@ -1275,7 +1282,7 @@ function landOne(
     access,
     {
       acting: verdict.acting,
-      bypass: verdict.bypass,
+      past: verdict.past,
       reviewers: verdict.reviewers,
     },
     e.number,
@@ -1450,8 +1457,7 @@ function pushedHead(
         workflows: push.workflows,
         pastPaths: false,
         keepApprovals:
-          MergeOps.ruleFor(sql, row.baseRef)?.rule.reviews?.dismissStale !==
-          true,
+          MergeOps.askedAt(sql, row.baseRef)?.reviews?.dismissStale !== true,
       },
       now,
     );

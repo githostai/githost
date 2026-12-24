@@ -70,7 +70,8 @@ type LandVerdict =
   | {
       readonly ok: true;
       readonly acting: Issues.Acting;
-      readonly bypass: boolean;
+      /** The base's rules they may go past (can's `past`). */
+      readonly past: readonly string[];
       /** The pull's reviewers, as the Tenant just answered (merge-reviewers.ts). */
       readonly reviewers: Merge.Reviewers;
     }

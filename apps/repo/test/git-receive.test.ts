@@ -6411,6 +6411,7 @@ describe("updateRefusal", () => {
     updateRefusal(...asked)?.error ?? null;
   const rule: Protection.Summary = {
     pattern: "refs/heads/main",
+    exclude: [],
     pr: false,
     bypass: [],
     bypassTeams: [],
@@ -6433,6 +6434,33 @@ describe("updateRefusal", () => {
   });
   const none = () => ({ ok: false, why: "" }) as const;
   const update = { ref: "refs/heads/main", old: A, new: B };
+
+  it("holds a push to every rule that covers its branch, naming each that refuses (githost#1047)", () => {
+    const broad: Protection.Summary = { ...rule, pattern: "refs/heads/**" };
+    const free = { ...broad, linearHistory: false, forcePushes: true };
+    const asked = (
+      rules: Protection.Summary[],
+      forced: boolean,
+      merges: boolean,
+      isAdmin = false,
+    ) => why(update, facts(forced, merges), rules, [], none, isAdmin);
+    const mine = { ...rule, linearHistory: false, forcePushes: true };
+    expect(asked([mine, free], true, true)).toBeNull();
+    expect(asked([mine, broad], false, true)).toMatch(
+      /merge commits are not allowed .*, by the rule for \*\*$/,
+    );
+    expect(asked([broad, rule], true, false)).toMatch(
+      /by the rule for main; .*by the rule for \*\*$/,
+    );
+    // An admin past the one that doesn't hold admins is held by the one that does.
+    const enforced = { ...broad, enforceAdmins: true };
+    expect(asked([rule, broad], true, true, true)).toBeNull();
+    expect(asked([rule, enforced], true, true, true)).toMatch(
+      /^protected: force pushes[^;]*by the rule for \*\*$/,
+    );
+    const left = { ...broad, exclude: ["refs/heads/main"] };
+    expect(asked([mine, left], true, true)).toBeNull();
+  });
 
   it("holds a protected branch's force and linear-history rules, failing closed", () => {
     expect(why(update, facts(false, false), [rule], [], none)).toBeNull();

@@ -26,7 +26,7 @@ async function reviewersNow(
   const verdicts = numbers.flatMap((number) => {
     const pull = PullsSql.selectRow(sql, number);
     return pull === undefined ||
-      (MergeOps.ruleFor(sql, pull.baseRef)?.rule.reviews ?? null) === null
+      (MergeOps.askedAt(sql, pull.baseRef)?.reviews ?? null) === null
       ? []
       : PullsSql.selectVerdicts(sql, number);
   });

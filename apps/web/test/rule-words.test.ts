@@ -3,12 +3,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type * as Protection from "@githost/repo/protection";
 import {
+  besideWords,
   notAllowed,
   onceDeleted,
   ruleAlso,
   ruleInShort,
   ruleWords,
   saysNotAllowed,
+  stillHeld,
   refusedByMod,
 } from "../src/lib/rule-words.ts";
 
@@ -24,6 +26,7 @@ const open = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  exclude: [],
   off: null,
   blockCreations: false,
 };
@@ -118,6 +121,7 @@ void test("a rule in a line says what a change needs to get in", () => {
     bypass: [],
     bypassTeams: [],
     mergeQueue: null,
+    exclude: [],
     off: null,
     ...o,
   });
@@ -263,4 +267,40 @@ void test("a mod's refusal reads as a sentence, by its title, without the branch
   );
   assert.equal(refusedByMod("protected: main needs a pull request"), undefined);
   assert.equal(refusedByMod("The base branch moved."), undefined);
+});
+
+void test("a rule says which branches it leaves out, to everyone and in the administrators' list", () => {
+  const rule = { ...open, exclude: ["refs/heads/wip/**", "refs/heads/main"] };
+  assert.deepEqual(ruleWords(rule), ["It doesn't cover wip/** and main."]);
+  assert.ok(ruleAlso(rule).includes("It doesn't cover wip/** and main."));
+});
+
+void test("a rule's page names the others that hold its branches, and what still does without it (githost#1047)", () => {
+  const whole = (...p: string[]) => ({
+    whole: p.map((x) => "refs/heads/" + x),
+    part: [],
+  });
+  const part = { whole: [], part: ["refs/heads/release/1"] };
+  assert.equal(besideWords("main", whole()), undefined);
+  assert.equal(
+    besideWords("main", whole("**")),
+    "The rule for ** covers main too, and a change there has to meet every one.",
+  );
+  assert.equal(
+    besideWords("main", whole("**", "m*")),
+    "The rules for ** and m* cover main too, and a change there has to meet every one.",
+  );
+  assert.equal(
+    besideWords("release/*", part),
+    "The rule for release/1 covers some of the same branches, and a change to those has to meet every one.",
+  );
+  assert.equal(stillHeld("main", whole(), "Anyone can."), "Anyone can.");
+  assert.equal(
+    stillHeld("main", whole("**"), "Anyone can."),
+    "The rule for ** still covers main.",
+  );
+  assert.equal(
+    stillHeld("release/*", part, "Anyone can."),
+    "Anyone can. The rule for release/1 still covers some of those branches.",
+  );
 });

@@ -229,7 +229,7 @@ function openPull(
 
 const asOwner: MergePath.As = {
   acting: acting(OWNER, "admin"),
-  bypass: false,
+  past: [],
   paths: pathGate([]),
 };
 
@@ -1164,7 +1164,7 @@ describe("MergePath", () => {
       // Asked not to skip it, the same person is refused, and nothing lands.
       const kept = await MergePath.merge(
         { ...w.access, claims: caller },
-        { ...asOwner, bypass: true },
+        { ...asOwner, past: ["refs/heads/main"] },
         n,
         { method: "merge", bypass: false },
       );
@@ -1172,7 +1172,7 @@ describe("MergePath", () => {
       expect(mergedEvents(w.access, n)).toEqual([]);
       const done = await MergePath.merge(
         { ...w.access, claims: caller },
-        { ...asOwner, bypass: true },
+        { ...asOwner, past: ["refs/heads/main"] },
         n,
         { method: "merge" },
       );
@@ -1363,7 +1363,7 @@ describe("MergePath", () => {
         w.access,
         {
           acting: acting(AGENT, "write", OWNER),
-          bypass: false,
+          past: [],
           paths: pathGate(scopes),
         },
         n,

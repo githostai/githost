@@ -154,7 +154,7 @@ async function routeMerge(
           access,
           {
             acting: actingOf(access, answer),
-            bypass: answer.bypass !== null,
+            past: answer.past,
             paths: answer.paths,
           },
           number,

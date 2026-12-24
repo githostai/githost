@@ -71,6 +71,7 @@ import {
 import { fitsReader } from "@githost/engine/admission";
 import { holdUpTo, readerChoices, readerCount } from "./readers.ts";
 import { CHANGED_MAX } from "../watches/watches.ts";
+import type { Older } from "@githost/lib/older";
 import type * as Refs from "../refs/refs.ts";
 import { sessionError, validateSession } from "../provenance/session.ts";
 import { storageKey } from "./git-fetch.ts";
@@ -783,6 +784,21 @@ function waited(
   return readable;
 }
 
+/** What commit is asked, with what the release before reads of it. */
+type CommitAsked = ReceiveCommit & {
+  readonly bypassers: readonly string[];
+};
+
+/** Start's answer, as the release before gives it too. */
+type OlderStarted =
+  | Exclude<ReceiveStarted, { started: unknown }>
+  | {
+      readonly started: Older<
+        Extract<ReceiveStarted, { started: unknown }>["started"],
+        "past"
+      >;
+    };
+
 /**
  * `POST /git/receive`: RepoDomain opens the receive and grants the push; the engine checks and
  * stores the pack, piped from git; RepoDomain commits what it answered. The answer is one line, a
@@ -817,7 +833,7 @@ async function postReceive(
   const repo = env.RepoDomain.getByName(storageKey(named.id));
   const send = (
     path: string,
-    body: ReceiveStart | ReceiveStage | ReceiveCommit,
+    body: ReceiveStart | ReceiveStage | CommitAsked,
   ): Promise<Response> =>
     repo.fetch("https://repo/git/receive/" + path, {
       method: "POST",
@@ -831,7 +847,7 @@ async function postReceive(
     });
   const call = async (
     path: string,
-    body: ReceiveStart | ReceiveStage | ReceiveCommit,
+    body: ReceiveStart | ReceiveStage | CommitAsked,
   ): Promise<Response> => {
     const res = await send(path, body);
     if (!res.ok) throw await fromHttpErrorResponse(res);
@@ -847,7 +863,7 @@ async function postReceive(
     }),
   );
   if (start === undefined) return answer([line(missing(caller))]);
-  const started = await start.json<ReceiveStarted>();
+  const started = await start.json<OlderStarted>();
   if ("refused" in started) return answer([line(started)]);
   if ("report" in started)
     return answer([line({ report: inOrder(head.commands, started.report) })]);
@@ -876,6 +892,9 @@ async function postReceive(
         commands: s.engine.commands,
         refused: s.refused,
         bypass: s.bypass,
+        // One started by the release before doesn't say which rules it may go past, so it's held to them all;
+        // one committed by it reads `bypassers`.
+        past: s.past ?? {},
         bypassers: s.bypassers,
         scopes: s.scopes,
         admin: s.admin,
@@ -1038,7 +1057,10 @@ function hooksOption(options: readonly string[]): string | null {
  */
 async function judgePush(
   leaf: HooksService,
-  s: Extract<ReceiveStarted, { started: unknown }>["started"],
+  s: Pick<
+    Extract<ReceiveStarted, { started: unknown }>["started"],
+    "engine" | "hooks"
+  >,
   a: ReceiveAnswer,
 ): Promise<PushHooks.Verdict | null> {
   if (a.kind !== "received" || a.error !== null) return null;

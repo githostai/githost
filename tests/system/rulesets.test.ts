@@ -274,6 +274,79 @@ void describe("rulesets on serve:system", () => {
     deepStrictEqual(await names(), ["main"]);
   });
 
+  void it("holds a branch to every ruleset that covers it, less what each leaves out", async () => {
+    const tip = await admin.rest.git.getRef({ ...REPO, ref: "heads/main" });
+    for (const name of ["two/1", "wip/a"])
+      await admin.rest.git.createRef({
+        ...REPO,
+        ref: `refs/heads/${name}`,
+        sha: tip.data.object.sha,
+      });
+    const make = (
+      include: string,
+      exclude: string[],
+      rules: { type: "deletion" | "required_linear_history" }[],
+    ) =>
+      admin.rest.repos.createRepoRuleset({
+        ...REPO,
+        name: include,
+        enforcement: "active",
+        conditions: { ref_name: { include: [include], exclude } },
+        rules,
+      });
+    const all = await make(
+      "~ALL",
+      ["wip/**", "~DEFAULT_BRANCH"],
+      [{ type: "deletion" }],
+    );
+    deepStrictEqual(all.data.conditions?.ref_name, {
+      include: ["refs/heads/**"],
+      exclude: ["refs/heads/wip/**", "refs/heads/main"],
+    });
+    const two = await make("two/*", [], [{ type: "required_linear_history" }]);
+    const on = async (branch: string): Promise<unknown[]> =>
+      (await admin.rest.repos.getBranchRules({ ...REPO, branch })).data.map(
+        (r) => [r.type, r.ruleset_id],
+      );
+    deepStrictEqual(await on("two/1"), [
+      ["required_linear_history", two.data.id],
+      ["deletion", all.data.id],
+    ]);
+    deepStrictEqual(await on("wip/a"), []);
+    // The narrower ruleset says nothing of deleting, and the broader one still refuses it.
+    const gone = (name: string): Promise<number> =>
+      refusal(admin.rest.git.deleteRef({ ...REPO, ref: `heads/${name}` }));
+    ok((await gone("two/1")) >= 400, "two/1 isn't deleted");
+    strictEqual(await gone("wip/a"), 0);
+    // Left out now, it's held by its own ruleset alone. What isn't named stays as it was.
+    const change = (more: object) =>
+      admin.request("PUT /repos/{owner}/{repo}/rulesets/{ruleset_id}", {
+        ...REPO,
+        ruleset_id: all.data.id,
+        ...more,
+      });
+    await change({ enforcement: "active" });
+    deepStrictEqual((await on("two/1")).length, 2);
+    // Nothing would be left of it.
+    strictEqual(
+      await refusal(
+        change({
+          conditions: { ref_name: { include: ["~ALL"], exclude: ["~ALL"] } },
+        }),
+      ),
+      422,
+    );
+    await change({
+      conditions: { ref_name: { include: ["~ALL"], exclude: ["two/*"] } },
+    });
+    strictEqual(await gone("two/1"), 0);
+    for (const r of [all, two])
+      await admin.rest.repos.deleteRepoRuleset({
+        ...REPO,
+        ruleset_id: r.data.id,
+      });
+  });
+
   void it("refuses by name what its rules can't hold, rather than answering with less", async () => {
     strictEqual(
       await refusal(

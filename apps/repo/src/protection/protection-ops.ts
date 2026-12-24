@@ -14,11 +14,16 @@ import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeSql from "../merge/merge-sql.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
-import { matchesAny, normalizePattern } from "../repo/patterns.ts";
+import {
+  coversAll,
+  matchesAny,
+  normalizePattern,
+  overlaps,
+} from "../repo/patterns.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
 import type * as Protection from "./protection.ts";
-import { MAX_RULES } from "./protection.ts";
+import { MAX_CHECKS, MAX_RULES } from "./protection.ts";
 import type * as ProtectionActor from "./protection-actor.ts";
 import * as ProtectionSql from "./protection-sql.ts";
 
@@ -68,6 +73,43 @@ function cantLand(s: Repo.Settings, rule: Protection.Rule): string | null {
     : null;
 }
 
+type Placed = { readonly pattern: string; readonly rule: Protection.Rule };
+
+/** Whether some branch could be under both rules. */
+const meet = (a: Placed, b: Placed): boolean =>
+  overlaps(a.pattern, b.pattern) &&
+  !coversAll(a.rule.exclude, b.pattern) &&
+  !coversAll(b.rule.exclude, a.pattern);
+
+/**
+ * Why a rule can't stand beside `others`, each a rule that's on, or null. Every rule that covers a branch holds
+ * it (githost#1047), so one that refuses merge commits and one whose queue makes them would let nothing land,
+ * and a branch's checks are bounded together.
+ */
+function cantStand(it: Placed, others: readonly Placed[]): string | null {
+  const beside = others.filter((o) => meet(it, o));
+  const name = (p: string): string => p.replace(/^refs\/heads\//, "");
+  const merges = (r: Protection.Rule): boolean =>
+    r.mergeQueue?.method === "MERGE";
+  const stuck = beside.find(
+    (o) =>
+      (it.rule.linearHistory && merges(o.rule)) ||
+      (o.rule.linearHistory && merges(it.rule)),
+  );
+  if (stuck !== undefined)
+    return it.rule.linearHistory
+      ? `linearHistory: the rule for ${name(stuck.pattern)} covers some of the same branches, and its merge queue lands pull requests by a merge commit, which this refuses. Set that queue to squash or rebase, or leave its branches out of this rule`
+      : `mergeQueue.method: the rule for ${name(stuck.pattern)} covers some of the same branches and refuses merge commits, which this queue lands by. Set the queue to squash or rebase, or leave its branches out of this rule`;
+  const checks = it.rule.checks?.contexts ?? [];
+  const all = new Set([
+    ...checks,
+    ...beside.flatMap((o) => o.rule.checks?.contexts ?? []),
+  ]);
+  return checks.length > 0 && all.size > MAX_CHECKS
+    ? `checks: a branch has at most ${String(MAX_CHECKS)} required checks, and with the other rules that cover some of the same branches this comes to ${String(all.size)}`
+    : null;
+}
+
 /** Whether a rule on tags asks for what only a pull request meets, which never changes a tag. */
 const asksPull = (
   r: Pick<Protection.Rule, "reviews" | "mergeQueue" | "conversationResolution">,
@@ -112,6 +154,7 @@ function settingsOf(r: Protection.Rule): Events.Json {
     conversationResolution: r.conversationResolution,
     mergeQueue: r.mergeQueue !== null,
     blockCreations: r.blockCreations,
+    exclude: [...r.exclude],
     on: r.off === null,
   };
 }
@@ -174,7 +217,7 @@ async function putRule(
       "a tag isn't changed by a pull request: a rule on tags holds who creates, moves and deletes them, and their checks",
     );
   const bypassTeams = await resolveTeams(access, write.bypassTeams);
-  const rule: Omit<Protection.Rule, "blockCreations" | "off"> = {
+  const rule: Omit<Protection.Rule, "blockCreations" | "exclude" | "off"> = {
     reviews: write.reviews,
     checks: write.checks,
     enforceAdmins: write.enforceAdmins,
@@ -239,16 +282,32 @@ async function putRule(
         : write.on
           ? null
           : (was ?? { byId: acting.actor.accountId, at: now });
-    const whole: Protection.Rule = { ...rule, blockCreations, off };
-    const why = off === null ? cantLand(context.entity.settings, whole) : null;
+    const exclude = write.exclude ?? (had ?? moved)?.rule.exclude ?? [];
+    if (coversAll(exclude, pattern))
+      fail(
+        422,
+        "validation",
+        `exclude: this leaves out every branch ${normalizePattern(pattern)} covers, so the rule would hold nothing`,
+      );
+    const whole: Protection.Rule = { ...rule, blockCreations, exclude, off };
     const before = (had ?? moved)?.rule;
-    if (
-      why !== null &&
-      (before === undefined ||
-        before.off !== null ||
-        cantLand(context.entity.settings, before) !== why)
-    )
-      fail(422, "validation", why);
+    const others = ProtectionSql.applied(sql).filter(
+      (v) =>
+        v.pattern !== normalizePattern(pattern) && v.pattern !== moved?.pattern,
+    );
+    // One that was so already can still be changed in its other parts.
+    for (const asks of [
+      (r: Protection.Rule) => cantLand(context.entity.settings, r),
+      (r: Protection.Rule) =>
+        cantStand({ pattern: normalizePattern(pattern), rule: r }, others),
+    ]) {
+      const why = off === null ? asks(whole) : null;
+      if (
+        why !== null &&
+        (before === undefined || before.off !== null || asks(before) !== why)
+      )
+        fail(422, "validation", why);
+    }
     ProtectionSql.put(sql, pattern, whole, acting.actor.accountId, now, moved);
     record(
       access,

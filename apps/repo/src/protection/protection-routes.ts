@@ -11,9 +11,6 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 
-/** At most this many required checks in a rule: a write held by them looks up each. */
-const MAX_CHECKS = 50;
-
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
 
@@ -61,9 +58,9 @@ const PROTECTION_ROUTES: readonly Route[] = [
       "Write the pattern's rule, protecting it if it wasn't (rules:admin): Protection.RuleWrite, bypass teams by slug. 200 with Protection.Val. Open pulls, auto-merge and merge queues it covers are redone in the background.",
     // A rule moved to a new pattern deletes the old row and writes the new one, each with its audit entry
     // and the number index, then queues the redo of what it covers: 60 R / 34 W past the floor in the
-    // system suite's rulesets test (2026-12-20), and a quarter more. Rules are capped at MAX_RULES and one
-    // write moves at most one, so it doesn't grow.
-    rows: { read: 80, written: 44 },
+    // system suite's rulesets test (2026-12-20), and a quarter more. One write moves at most one, so what's
+    // written doesn't grow. It reads every rule, at most MAX_RULES (100), for what it can't stand beside.
+    rows: { read: 180, written: 44 },
   },
   {
     aspect: "protection",
@@ -80,4 +77,4 @@ const PROTECTION_ROUTES: readonly Route[] = [
   },
 ];
 
-export { MAX_CHECKS, PROTECTION_ROUTES };
+export { PROTECTION_ROUTES };

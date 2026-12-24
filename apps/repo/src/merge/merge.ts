@@ -128,8 +128,8 @@ type MergeableState =
 /** Who the gate is asked for: the caller as can() answered, or null for a dry read. */
 interface Who {
   readonly acting: Issues.Acting | null;
-  /** can() set `bypass` for this base (bypass by account, by team, or as a non-enforced admin). */
-  readonly bypass: boolean;
+  /** The patterns of the base's rules they may go past (can's `past`: by account, by team, or as a non-enforced admin). */
+  readonly past: readonly string[];
   /** The pull's reviewers as they are now; null when the Tenant couldn't say, and the gate says so. */
   readonly reviewers: Reviewers | null;
 }

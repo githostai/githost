@@ -219,7 +219,7 @@ function owner(scopes: PathScope[] = []): CanAnswer {
     through: null,
     byOrg: false,
     bypass: null,
-    bypasser: false,
+    past: [],
     skipped: [],
     act: actOf(OWNER, null, {
       login: "octo",
@@ -547,7 +547,7 @@ describe("POST /commits", () => {
       const held = await refused(commit(owner()));
       const tip = tipOf(w.access) === c.commit;
       const elsewhere = await commit(owner(), "topic");
-      const past = await commit({ ...owner(), bypasser: true });
+      const past = await commit({ ...owner(), past: ["refs/heads/main"] });
       return {
         held,
         tip,

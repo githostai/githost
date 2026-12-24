@@ -3,6 +3,7 @@ import type { CodeCame } from "@githost/engine/contract";
 // and what happened. The reads that fill them go through each service's typed client
 // (lib/services/request.ts).
 import type * as Service from "@githost/auth/service";
+import type { Covers } from "@githost/repo/patterns";
 import type { Starting } from "@githost/repo/templates";
 import { ApiError } from "./api-error";
 import type { CommitProvenance } from "./collab";
@@ -90,7 +91,8 @@ export interface RepoDetail {
   role: Role;
   defaultBranch: string | null;
   createdAt: number;
-  protected: string[];
+  /** The rules in force: each one's pattern, and those it leaves out. */
+  protected: Covers[];
   /** Whether the viewer holds a role here, rather than reading only because it's public. */
   inside: boolean;
   /** Plans: the owner's warnings (past 80% of storage or CI minutes), for administrators only. */

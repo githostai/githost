@@ -100,6 +100,7 @@ describe("a rule skipped", () => {
 describe("skippedRules", () => {
   const rule: Protection.Summary = {
     pattern: "refs/heads/main",
+    exclude: [],
     pr: true,
     bypass: [],
     bypassTeams: [],

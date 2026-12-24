@@ -112,7 +112,7 @@ const ACCESS_SHOWN = 8;
   {(pushedTo || maker !== undefined) && <dl class="facts">
     {maker !== undefined && <><dt>Made by</dt><dd><Who name={maker} kind="agent" /></dd></>}
     {pushedTo && <><dt>Default</dt><dd>{repo.defaultBranch ? <><Ref name={repo.defaultBranch} />{missing !== undefined && <span class="small muted"> not pushed</span>}</> : "none yet"}</dd>
-    {repo.protected.length > 0 && <><dt>Protected</dt><dd>{repo.protected.map((p) => <span class="ref" title={p}><span class="ref-t">{refName(p)}</span></span>)}</dd></>}
+    {repo.protected.length > 0 && <><dt>Protected</dt><dd>{repo.protected.map(({ pattern }) => <span class="ref" title={pattern}><span class="ref-t">{refName(pattern)}</span></span>)}</dd></>}
     <dt>Branches</dt><dd><a href={branchesPath(name)}>{count(branches.length, capped?.branches, capped?.totals?.branches)}</a></dd>
     {tags.length > 0 && <><dt>Tags</dt><dd>{count(tags.length, capped?.tags, capped?.totals?.tags)}</dd></>}
     {(repo.forks_count ?? 0) > 0 && <><dt>Forks</dt><dd><a href={forksPath(name)}>{repo.forks_count}</a></dd></>}</>}

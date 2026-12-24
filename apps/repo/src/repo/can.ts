@@ -68,7 +68,12 @@ import {
   type PathGate,
   type PathScope,
 } from "./path-gate.ts";
-import { matchesAny, mostSpecific, normalizePattern } from "./patterns.ts";
+import {
+  covering,
+  matchesAny,
+  normalizePattern,
+  rulesNamed,
+} from "./patterns.ts";
 import * as RepoSql from "./repo-sql.ts";
 import type * as Repo from "./repo.ts";
 
@@ -93,8 +98,8 @@ interface CanParams {
   /** The write replaces the ref's tip with one that doesn't contain it (allow_force_pushes). */
   readonly force?: boolean | undefined;
   /**
-   * A read for one who may merge into `ref` (the merge box): its `bypass` is whether they'd bypass
-   * the ref's rule as a merger, as pulls:merge answers it, without refusing a locked branch.
+   * A read for one who may merge into `ref` (the merge box): its `past` is the ref's rules they'd go past
+   * as a merger, as pulls:merge answers it, without refusing a locked branch.
    */
   readonly merger?: boolean | undefined;
   /**
@@ -162,19 +167,20 @@ interface CanAnswer {
    */
   readonly inside: boolean;
   readonly subject: CanSubject;
-  /** The protection pattern whose rule this write goes past, if any. */
+  /** The pattern of a rule this write goes past, the most specific of them, if any. */
   readonly bypass: string | null;
   /**
-   * What of that pattern's rule a write to `ref` is let past, by GitHub's rule names
+   * What of `ref`'s rules a write to it is let past, by GitHub's rule names
    * (`pull_request`, `non_fast_forward`, `creation`, `update` for a lock, `deletion`): written to the audit log with the move. [] for none, or
    * without a ref.
    */
   readonly skipped: readonly string[];
   /**
-   * The caller may go past `ref`'s rule (listed, in a listed team, or an admin it doesn't enforce):
-   * the rule's required checks don't hold this write. False without a ref, or for a read.
+   * The patterns of those of `ref`'s rules the caller may go past (listed, in a listed team, or an admin one
+   * doesn't enforce): their required checks don't hold this write, and any other rule's do. [] without a
+   * ref, or for a read.
    */
-  readonly bypasser: boolean;
+  readonly past: readonly string[];
   /** The caller's path limits, for the write's changed paths. */
   readonly paths: PathGate;
   /**
@@ -1228,13 +1234,13 @@ function queueOwns(rules: readonly Protection.Summary[], ref: string): boolean {
     return false;
   const rest = ref.slice(QUEUE_PREFIX.length);
   for (let i = rest.indexOf("/"); i > 0; i = rest.indexOf("/", i + 1))
-    if (mostSpecific(`refs/heads/${rest.slice(0, i)}`, rules)?.queue === true)
+    if (covering(`refs/heads/${rest.slice(0, i)}`, rules).some((p) => p.queue))
       return true;
   return false;
 }
 
 /**
- * What of its rule a write to `ref` that checkRef let through skipped, by GitHub's rule names.
+ * What of its rules a write to `ref` that checkRef let through skipped, by GitHub's rule names.
  */
 function skippedAt(
   rules: readonly ProtectionSummary[],
@@ -1247,8 +1253,9 @@ function skippedAt(
     (params.create !== true || params.delete === true)
   )
     return ["ended_work"];
-  const p = mostSpecific(ref, rules);
-  return p === null ? [] : againstRule(p, params);
+  return [
+    ...new Set(covering(ref, rules).flatMap((p) => againstRule(p, params))),
+  ];
 }
 
 /** What of rule `p` a write goes against, by GitHub's rule names: what lets it past, or refuses it. */
@@ -1370,77 +1377,87 @@ function checkRef(
       "add the pull request to the merge queue instead (gh pr merge --auto)",
       "ref_reserved",
     );
-  // Branch protection, last: it never widens a token's or an agent's ref scope (above).
-  const p = mostSpecific(ref, rules);
-  if (p === null) return endedByAdmin ? ENDED + "*" : null;
-  const short = ref.replace(/^refs\/heads\//, "");
+  // Branch protection, last: it never widens a token's or an agent's ref scope (above). Every rule that covers
+  // the ref holds it by itself, so whoever one lets past, the next may still refuse.
+  const over = covering(ref, rules);
+  if (over.length === 0) return endedByAdmin ? ENDED + "*" : null;
+  const asked = over.map((p) =>
+    checkRule(f, role, p, ref, params, over.length > 1),
+  );
+  // All of them, so that nobody meets one only to be refused by the next.
+  const refused = asked.flatMap((a) =>
+    a !== null && "why" in a ? [a.why] : [],
+  );
+  if (refused.length > 0)
+    refuse(403, "forbidden", refused.join("; "), undefined, "branch_protected");
+  return asked.find((a) => a !== null && "past" in a)?.past ?? null;
+}
+
+/** What one rule says of a write to `ref`: why it refuses, its pattern when they were let past it, or null. */
+type RuleSays =
+  | { readonly why: string; readonly past?: undefined }
+  | { readonly past: string }
+  | null;
+
+/** `among`: other rules cover the ref too, so a refusal names this one. */
+function checkRule(
+  f: CanFacts,
+  role: Role,
+  p: ProtectionSummary,
+  ref: string,
+  params: CanParams,
+  among: boolean,
+): RuleSays {
+  const named = p.pattern.replace(/^refs\/heads\//, "");
+  const no = (message: string, hint: string): RuleSays => ({
+    why: `${message}${among ? `, by the ${rulesNamed([p])}` : ""} (${hint})`,
+  });
+  const past = { past: p.pattern };
   if (exemptAdmin(role, p))
-    return againstRule(p, params).length > 0 ? p.pattern : null;
+    return againstRule(p, params).length > 0 ? past : null;
   if (p.lock)
-    refuse(
-      403,
-      "forbidden",
+    return no(
       BRANCH_LOCKED,
       "a maintainer unlocks it in its protection rule (lock_branch)",
-      "branch_protected",
     );
-  if (params.delete === true) {
-    if (!p.deletions)
-      refuse(
-        403,
-        "forbidden",
-        "protected: deleting it is not allowed",
-        "a maintainer allows it in its protection rule (allow_deletions)",
-        "branch_protected",
-      );
-    return null;
-  }
-  const id = f.subject.accountId;
-  const teams = f.reach?.teams ?? [];
-  const bypass =
-    (id !== null && p.bypass.includes(id)) ||
-    p.bypassTeams.some((t) => teams.includes(t));
+  if (params.delete === true)
+    return p.deletions
+      ? null
+      : no(
+          "protected: deleting it is not allowed",
+          "a maintainer allows it in its protection rule (allow_deletions)",
+        );
   // Whoever the rule names skips its pull request, not what it says of force pushes.
   if (params.force === true && !p.forcePushes)
-    refuse(
-      403,
-      "forbidden",
+    return no(
       "protected: force pushes are not allowed",
       "a maintainer allows them in its protection rule (allow_force_pushes)",
-      "branch_protected",
     );
+  const bypass = bypassesRule(f, role, p);
   // A ref that doesn't exist has nothing to review a change to: creating it is a setting of its own,
   // as on GitHub, and the rule holds from its first change on. The write compares the old tip, so a
   // ref that does exist can't be moved by a caller who says it doesn't.
-  if (params.create === true) {
-    if (!p.blockCreations) return null;
-    if (!bypass)
-      refuse(
-        403,
-        "forbidden",
-        `protected: new branches named ${p.pattern.replace(/^refs\/heads\//, "")} aren't allowed here`,
-        "use another name, or ask an administrator",
-        "branch_protected",
-      );
-    return p.pattern;
-  }
+  if (params.create === true)
+    return !p.blockCreations
+      ? null
+      : bypass
+        ? past
+        : {
+            why: `protected: new branches named ${named} aren't allowed here (use another name, or ask an administrator)`,
+          };
   if (!p.pr) return null;
-  if (!bypass)
-    refuse(
-      403,
-      "forbidden",
-      "protected: merge a pull request instead",
-      `git push origin HEAD:refs/for/${short}`,
-      "branch_protected",
-    );
-  return p.pattern;
+  return bypass
+    ? past
+    : no(
+        "protected: merge a pull request instead",
+        `git push origin HEAD:refs/for/${ref.replace(/^refs\/heads\//, "")}`,
+      );
 }
 
 /**
- * A merge into `ref` (pulls:merge): the branch's rule, when the caller may bypass it (listed, in a
- * listed team, or an admin where admins aren't enforced), so the gate shows its blockers as
- * bypassed; null otherwise, and the gate enforces them. A locked branch takes a merge only from an
- * admin the rule doesn't hold.
+ * A merge into `ref` (pulls:merge): the first of its rules the caller may go past (listed, in a listed team, or
+ * an admin where admins aren't enforced), or null. The gate weighs what each asks (CanAnswer.past). A
+ * locked branch takes a merge only from an admin that rule doesn't hold.
  */
 function mergeBypass(
   f: CanFacts,
@@ -1448,17 +1465,19 @@ function mergeBypass(
   rules: readonly ProtectionSummary[],
   ref: string,
 ): string | null {
-  const p = mostSpecific(ref, rules);
-  if (p === null) return null;
-  if (p.lock && !exemptAdmin(role, p))
+  const over = covering(ref, rules);
+  const locks = over.filter((p) => p.lock && !exemptAdmin(role, p));
+  if (locks.length > 0)
     refuse(
       403,
       "forbidden",
-      BRANCH_LOCKED,
+      over.length === 1
+        ? BRANCH_LOCKED
+        : `${BRANCH_LOCKED}, by the ${rulesNamed(locks)}`,
       "a maintainer unlocks it in its protection rule (lock_branch)",
       "branch_protected",
     );
-  return bypassesRule(f, role, p) ? p.pattern : null;
+  return over.find((p) => bypassesRule(f, role, p))?.pattern ?? null;
 }
 
 /** Whether the caller may bypass rule `p` as a merger: listed, in a listed team, or an unenforced admin. */
@@ -1472,23 +1491,18 @@ function bypassesRule(f: CanFacts, role: Role, p: ProtectionSummary): boolean {
   );
 }
 
-/**
- * CanParams.merger's answer: the pattern a writer would bypass merging into `ref`, read only (a
- * locked branch is the gate's to say), or null.
- */
-function mergerBypass(
+/** Of the rules that cover `ref`, the patterns of those a writer may go past (CanAnswer.past). */
+function pastRules(
   rules: readonly ProtectionSummary[],
   f: CanFacts,
   role: Role,
   ref: string,
-): string | null {
-  if (rank(role) < rank("write")) return null;
-  const p = mostSpecific(ref, rules);
-  return p === null ||
-    (p.lock && !exemptAdmin(role, p)) ||
-    !bypassesRule(f, role, p)
-    ? null
-    : p.pattern;
+): string[] {
+  return rank(role) < rank("write")
+    ? []
+    : covering(ref, rules)
+        .filter((p) => bypassesRule(f, role, p))
+        .map((p) => p.pattern);
 }
 
 /**
@@ -1955,21 +1969,16 @@ async function canAs(
     rule.ref === undefined
       ? null
       : checkRef(access, rules(), f, role, rule, normalizePattern(ref), how);
-  const bypass =
-    params.ref === undefined
-      ? null
-      : (on(params.ref, params) ??
-        (params.merger === true
-          ? mergerBypass(rules(), f, role, normalizePattern(params.ref))
-          : null));
+  const bypass = params.ref === undefined ? null : on(params.ref, params);
   const skipped =
     bypass === null || params.ref === undefined || rule.ref !== "write"
       ? []
       : skippedAt(rules(), normalizePattern(params.ref), params);
-  const bypasser =
+  const past =
     params.ref !== undefined &&
-    rule.ref === "write" &&
-    mergerBypass(rules(), f, role, normalizePattern(params.ref)) !== null;
+    (rule.ref === "write" || rule.ref === "merge" || params.merger === true)
+      ? pastRules(rules(), f, role, normalizePattern(params.ref))
+      : [];
   const push = ACTIONS["contents:write"];
   const holds = (asked: ActionRule): boolean =>
     [
@@ -1996,7 +2005,7 @@ async function canAs(
     subject,
     bypass,
     skipped,
-    bypasser,
+    past,
     pushes,
     withheld,
     act:

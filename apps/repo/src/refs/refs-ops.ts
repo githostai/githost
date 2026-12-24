@@ -41,7 +41,7 @@ import * as ProtectionSql from "../protection/protection-sql.ts";
 import type * as PushHooks from "../pushhooks/pushhooks.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import { summary as protectionSummary } from "../protection/protection.ts";
-import { mostSpecific } from "../repo/patterns.ts";
+import { covering, covers } from "../repo/patterns.ts";
 import * as WatchesOps from "../watches/watches-ops.ts";
 import * as AuditBypass from "../audit/audit-bypass.ts";
 
@@ -86,7 +86,7 @@ function chooseDefault(
   const name = [was, "main", "master"].find((n) => made.includes(n)) ?? made[0];
   if (name === undefined || name === was) return;
   const rules = ProtectionSql.applied(context.sql).map(protectionSummary);
-  if (mostSpecific(HEADS + was, rules) !== null) return;
+  if (rules.some((r) => covers(HEADS + was, r))) return;
   setDefault(context, name, write.act, now);
 }
 
@@ -539,7 +539,7 @@ async function restoreKept(
   const pastChecks =
     current === undefined
       ? []
-      : requirePassed(context.sql, target, kept.oid, answer.bypasser);
+      : requirePassed(context.sql, target, kept.oid, answer.past);
   // Judged by the push hooks as a push of the kept tip would be (main's restore).
   const hooks = await judged(access, {
     ref: target,
@@ -702,8 +702,7 @@ async function deletionAllowed(
   access: Repo.ContextAccess,
   ref: string,
 ): Promise<Awaited<ReturnType<typeof can>>> {
-  const covered = mostSpecific(ref, ProtectionSql.applied(access.context.sql));
-  if (covered === null)
+  if (!protectedOf(access.context.sql)(ref))
     return can(access, "contents:write", { ref, delete: true });
   await can(access, "contents:write");
   try {
@@ -837,11 +836,11 @@ function mergedHead(
   const ref = HEADS + short;
   if (short === entity.defaultBranch) return undefined;
   if (RefsSql.select(sql, ref)?.oid !== head.oid) return undefined;
-  const rule = mostSpecific(
-    ref,
-    ProtectionSql.applied(sql).map(protectionSummary),
-  );
-  return rule !== null && (rule.lock || !rule.deletions) ? undefined : ref;
+  return covering(ref, ProtectionSql.applied(sql).map(protectionSummary)).some(
+    (rule) => rule.lock || !rule.deletions,
+  )
+    ? undefined
+    : ref;
 }
 
 /**
@@ -885,10 +884,10 @@ function deleteMergedHead(
   return true;
 }
 
-/** Whether a rule covers each branch: the most specific pattern matching it, as can() finds it. */
+/** Whether a rule covers each branch, as can() finds it. */
 function protectedOf(sql: SqlStorage): (ref: string) => boolean {
   const rules = ProtectionSql.applied(sql);
-  return (ref) => mostSpecific(ref, rules) !== null;
+  return (ref) => rules.some((r) => covers(ref, r));
 }
 
 /**

@@ -1550,6 +1550,109 @@ describe("can: branch protection", () => {
     });
   });
 
+  it("holds a branch to every rule that covers it: past one isn't past the next, and a refusal names those that hold (githost#1047)", async () => {
+    const plain: Protection.Rule = {
+      ...MIGRATED,
+      reviews: null,
+      enforceAdmins: false,
+      deletions: true,
+      blockCreations: false,
+      forcePushes: true,
+    };
+    const lets: Protection.Rule = { ...MIGRATED, bypass: [PERSON] };
+    const may = async (
+      mine: Protection.Rule,
+      broad: Protection.Rule,
+      reach: Partial<Reach.RoleAnswer> = writer,
+      more: Params = {},
+      action: Action = "contents:write",
+    ) => {
+      let said = "";
+      let past: readonly string[] = [];
+      let skipped: readonly string[] = [];
+      const answer = await decide({
+        claims: person(PERSON),
+        action,
+        params: push("main", more),
+        reach,
+        // The broad one first: which is more specific doesn't matter to whether either holds.
+        patterns: ["*", "main"],
+        rules: [broad, mine],
+        tell: (a) => {
+          past = a.past;
+          skipped = a.skipped;
+        },
+        refusedSaying: (m) => {
+          said = m;
+        },
+      });
+      return answer.ok ? { past, skipped } : said;
+    };
+    // The one for `main` asks nothing, and the broader one still holds it, either way round.
+    expect(await may(plain, MIGRATED)).toMatch(
+      /merge a pull request instead, by the rule for \*/,
+    );
+    expect(await may(MIGRATED, plain)).toMatch(/by the rule for main/);
+    expect(await may(plain, plain)).toEqual({ past: [], skipped: [] });
+    // Named by one of them, or an administrator only one of them holds.
+    expect(await may(lets, MIGRATED)).toMatch(/by the rule for \*/);
+    expect(await may(lets, MIGRATED)).not.toMatch(/by the rule for main/);
+    const loose: Protection.Rule = { ...MIGRATED, enforceAdmins: false };
+    expect(await may(loose, MIGRATED, admin)).toMatch(/by the rule for \*/);
+    // Past both.
+    const both = ["refs/heads/main", "refs/heads/*"];
+    expect(await may(lets, lets)).toEqual({
+      past: both,
+      skipped: ["pull_request"],
+    });
+    expect(await may(loose, lets, admin)).toEqual({
+      past: both,
+      skipped: ["pull_request"],
+    });
+    // One past, one that asks nothing of a push.
+    expect(await may(lets, plain)).toEqual({
+      past: ["refs/heads/main"],
+      skipped: ["pull_request"],
+    });
+    // Each that refuses is named, with its own reason.
+    const locked: Protection.Rule = { ...plain, lock: true };
+    expect(await may(MIGRATED, locked)).toMatch(
+      /pull request instead, by the rule for main .*locked, by the rule for \*/,
+    );
+    const force = { force: true };
+    expect(
+      await may({ ...plain, forcePushes: false }, plain, writer, force),
+    ).toMatch(/force pushes are not allowed, by the rule for main/);
+    expect(await may(plain, MIGRATED, writer, { delete: true })).toMatch(
+      /by the rule for \*/,
+    );
+    expect(await may(plain, MIGRATED, writer, { create: true })).toMatch(
+      /aren't allowed here/,
+    );
+    // A merge: a lock in either stops it.
+    expect(await may(plain, locked, writer, {}, "pulls:merge")).toMatch(
+      /by the rule for \*/,
+    );
+    expect(await may(locked, plain, admin, {}, "pulls:merge")).toMatchObject({
+      past: both,
+    });
+  });
+
+  it("holds nobody on a branch a rule leaves out (githost#1047)", async () => {
+    const pushes = (branch: string) =>
+      decide({
+        claims: person(PERSON),
+        action: "contents:write",
+        params: push(branch),
+        reach: writer,
+        patterns: ["**"],
+        rules: [{ ...MIGRATED, exclude: ["refs/heads/wip/*"] }],
+      });
+    expect(await pushes("wip/a")).toMatchObject({ ok: true, bypass: null });
+    expect(await pushes("wip/a/b")).toMatchObject({ ok: false });
+    expect(await pushes("main")).toMatchObject({ ok: false });
+  });
+
   it("refuses deleting unless allowed, any write to a locked branch, and the merge queue's refs", async () => {
     const owner = person(OWNER);
     expect(

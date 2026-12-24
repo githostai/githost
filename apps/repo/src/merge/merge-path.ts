@@ -76,7 +76,8 @@ const BASE_MOVED = "Base branch was modified. Try the merge again.";
 /** Who merges: the acting account, whether it bypasses the base's rule, and its path limits. */
 interface MergeAs {
   readonly acting: Issues.Acting;
-  readonly bypass: boolean;
+  /** The base's rules they may go past (can's `past`). */
+  readonly past: readonly string[];
   readonly paths: PathGate;
   /** Auto-merge's: it merges only while auto-merge is on, as it still is when the merge is written. */
   readonly auto?: true;
@@ -166,8 +167,8 @@ function prepare(
     });
   if (pull.mergedAt !== null || issue.state !== "open")
     return refused(405, "not-mergeable", "Pull Request is not mergeable");
-  const wrong = MergeOps.methodRefused(access, pull.baseRef, req.method, (r) =>
-    MergeOps.exempt(r, as.acting, as.bypass),
+  const wrong = MergeOps.methodRefused(access, pull.baseRef, req.method, (v) =>
+    MergeOps.exempt(v, as),
   );
   if (wrong !== null) return refused(405, "not-mergeable", wrong);
   if (req.sha !== undefined && req.sha !== pull.headOid)
@@ -222,15 +223,14 @@ function judged(
 ): { refused: Merge.Refused | null; bypass: Issues.Bypass | null } {
   const g = MergeOps.gate(
     access,
-    { acting: as.acting, bypass: as.bypass, reviewers },
+    { acting: as.acting, past: as.past, reviewers },
     number,
   );
   const pull = PullsSql.selectRow(access.context.sql, number);
   const past: readonly Pick<Merge.Blocker, "rule" | "reason">[] =
     method === "merge" &&
     pull !== undefined &&
-    MergeOps.ruleFor(access.context.sql, pull.baseRef)?.rule.linearHistory ===
-      true
+    MergeOps.askedAt(access.context.sql, pull.baseRef)?.linearHistory === true
       ? [
           ...g.bypassed,
           { rule: "required_linear_history", reason: "no merge commits" },
@@ -380,7 +380,7 @@ async function mergePull(
 ): Promise<Merge.Done | Merge.Refused> {
   const { context } = access;
   // Asked not to skip the rule, they're held to it as anyone is, up to the landing itself.
-  const as: MergeAs = req.bypass === false ? { ...may, bypass: false } : may;
+  const as: MergeAs = req.bypass === false ? { ...may, past: [] } : may;
   let pre = prepare(access, as, number, req);
   if ("ok" in pre) return pre;
   const reviewers = await MergeReviewers.reviewersToMerge(access, number);
@@ -391,7 +391,7 @@ async function mergePull(
   // The gate reads mergeability for this head and tip; when it's stale, compute it now.
   const first = MergeOps.gate(
     access,
-    { acting: as.acting, bypass: as.bypass, reviewers },
+    { acting: as.acting, past: as.past, reviewers },
     number,
   );
   if (!first.checked && pre.tip !== null) {
@@ -1109,7 +1109,7 @@ async function queuePrepareLand(
     ) ?? null;
   const reviewers = await MergeReviewers.reviewersToMerge(access, ask.number);
   landing.set(landingKey(ask), { acting, hooks, login });
-  return { ok: true, acting, bypass: answer.bypass !== null, reviewers };
+  return { ok: true, acting, past: answer.past, reviewers };
 }
 
 /** What a landing's prepare kept for `ask`, let go of when it won't apply (QueuePath.forgetLand). */

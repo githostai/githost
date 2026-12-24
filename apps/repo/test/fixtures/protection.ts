@@ -36,6 +36,7 @@ const release: Protection.Val = {
   number: 1,
   rule: {
     ...releaseWrite,
+    exclude: [],
     blockCreations: false,
     bypassTeams: [],
     off: null,

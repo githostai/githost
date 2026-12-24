@@ -182,7 +182,7 @@ function enter(
         by.ownerId === null ? "admin" : "write",
         by.ownerId,
       ),
-      bypass: false,
+      past: [],
       reviewers: ALL_WRITE,
     },
     number,
@@ -256,7 +256,7 @@ function fakePath(calls: Calls, refuses: readonly number[] = []): Path.Path {
           : {
               ok: true,
               acting: acting(OWNER, "admin"),
-              bypass: false,
+              past: [],
               reviewers: ALL_WRITE,
             },
       );

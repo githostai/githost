@@ -8,6 +8,7 @@
 // `totals` 1 more when either is capped (GET /refs/counts).
 
 import { repoByName } from "@githost/directory/read";
+import { covers } from "@githost/repo/patterns";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import * as RepoClient from "@githost/repo/repo-client";
@@ -201,7 +202,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
         ? view.repo.defaultBranch
         : "refs/heads/" + view.repo.defaultBranch,
     createdAt: view.repo.createdAt,
-    protected: [...view.protectedRefs],
+    protected: [...view.protects],
     inside: view.inside,
     // Said to those with a role in it: who made it is about who works in it.
     madeBy: view.inside ? view.repo.madeBy : null,
@@ -224,20 +225,6 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     openPulls: view.openPulls,
     view,
   };
-}
-
-/** Whether a protected pattern (a ref name, or a glob with `*`) covers the ref. */
-export function covers(pattern: string, ref: string): boolean {
-  const short = ref.replace(/^refs\/(heads|tags)\//, "");
-  const re = new RegExp(
-    "^" +
-      pattern
-        .split("*")
-        .map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-        .join("[^/]*") +
-      "$",
-  );
-  return re.test(ref) || re.test(short);
 }
 
 /** Which of a picker's lists stop at REFS_LISTED, with more past them. */
@@ -277,7 +264,7 @@ export async function readRefs(
     name: x.name,
     oid: x.oid,
     peeled: x.peeled,
-    protected: r.detail.protected.some((p) => covers(p, x.name)),
+    protected: r.detail.protected.some((r) => covers(x.name, r)),
   }));
   const capped = { branches: heads!.next !== null, tags: tags!.next !== null };
   if (opts.totals !== true || !(capped.branches || capped.tags))

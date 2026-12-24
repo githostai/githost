@@ -47,8 +47,8 @@ interface Move {
   readonly forced: boolean;
   /** What of the branch's rule can() let the writer past (CanAnswer.skipped). */
   readonly skipped?: readonly string[] | undefined;
-  /** The writer may go past the branch's required checks (CanAnswer.bypasser). */
-  readonly bypasser: boolean;
+  /** The rules whose required checks the writer may go past (CanAnswer.past). */
+  readonly past: readonly string[];
   /** The other repository whose commits it takes in, when they're another's. */
   readonly from?: number | undefined;
   /** What to say when the two conflict. */
@@ -130,12 +130,12 @@ function land(
       "linear history",
     );
   const old = ours ?? ZERO_OID;
-  const unmet =
+  const { unmet, holding } =
     ours === undefined || out.method === "up-to-date"
-      ? []
-      : unmetAt(sql, ref, out.oid);
-  if (unmet.length > 0 && !move.bypasser)
-    return end("protected: " + unmet.join("; "), "required checks");
+      ? { unmet: [], holding: [] }
+      : unmetAt(sql, ref, out.oid, move.past);
+  if (holding.length > 0)
+    return end("protected: " + holding.join("; "), "required checks");
   // Past them, it's a bypass in the ref log and in Activity, as a push past them is.
   const reason = unmet.length > 0 ? "bypass" : write.reason;
   if (out.method !== "up-to-date") {

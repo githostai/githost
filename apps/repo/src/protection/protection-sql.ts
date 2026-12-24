@@ -39,9 +39,11 @@ function fromProtectionRow(r: ProtectionRow): Protection.Val {
     : {
         pattern: r.pattern,
         number: r.number,
-        // Written only by putRule, from a typed Rule; one written before rules could be off has no `off`.
+        // Written only by putRule, from a typed Rule; one written before rules could be off has no `off`, and
+        // before they could leave a branch out no `exclude`.
         rule: {
-          ...(JSON.parse(r.rule) as Omit<Protection.Rule, "off">),
+          exclude: [],
+          ...(JSON.parse(r.rule) as Omit<Protection.Rule, "off" | "exclude">),
           off: r.off === null ? null : (JSON.parse(r.off) as Protection.Off),
         },
         migrated: false,
