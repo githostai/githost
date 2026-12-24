@@ -201,10 +201,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(base + some);
   const each = await page.locator(".sr-since").allInnerTexts();
   check(
-    "each row says first whether that one is back",
-    each.length === 3 &&
-      each.includes("Running again") &&
-      each.includes("Not back"),
+    "each row says first whether that one is back, those that aren't on top",
+    each.join() === "Not back,Running again,Running again",
     each,
   );
   await four("restarted-some", some);

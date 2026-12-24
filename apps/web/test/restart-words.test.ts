@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   leftWords,
+  notBackFirst,
   rowSays,
   sinceOf,
   sinceWords,
@@ -100,17 +101,9 @@ void test("one still starting long after the press isn't said as if it had just 
   );
 });
 
-void test("one is back only once its session is up: not while its start is held, nor when it isn't running", () => {
-  type Row = Parameters<typeof sinceOf>[0];
-  const none: Row = {
-    starting: false,
-    waiting: false,
-    working: false,
-    asleep: false,
-    asks: null,
-    trouble: null,
-  };
-  const asks = (on: string, thing: string | null): Row["asks"] => ({
+void test("one is back only once its session is up: not while its start is held or tried again, nor when it isn't running", () => {
+  type Of = Parameters<typeof sinceOf>[0];
+  const asks = (on: string, thing: string | null): Of["agent"]["asks"] => ({
     id: 7,
     since: 0,
     on,
@@ -118,19 +111,64 @@ void test("one is back only once its session is up: not while its start is held,
     thing,
     machine: null,
   });
-  const as = (row: Partial<Row>, unread = false): Since =>
-    sinceOf({ ...none, ...row }, unread);
-  assert.equal(as({ working: true, starting: true }), "starting");
-  assert.equal(as({ waiting: true }), "starting");
-  assert.equal(as({ working: true }), "back");
-  assert.equal(as({ asleep: true }), "back");
-  assert.equal(as({ asleep: true, asks: asks("message", null) }), "back");
-  assert.equal(as({ asks: asks("session", null) }), "back");
+  const as = (
+    is: NonNullable<Of["stands"]>["is"],
+    row: Partial<Of["agent"]> = {},
+    cause: NonNullable<Of["stands"]>["cause"] = null,
+    unread = false,
+  ): Since =>
+    sinceOf(
+      {
+        agent: { working: false, asleep: false, asks: null, ...row },
+        stands: { is, cause },
+      },
+      unread,
+    );
+  const asleep = { asleep: true };
+  assert.equal(as("starting", { working: true }), "starting");
+  assert.equal(as("goes-on", {}, "no-place"), "starting");
+  assert.equal(as("working", { working: true }), "back");
+  assert.equal(as("resting", asleep), "back");
+  assert.equal(as("goal-not-done", asleep), "back");
+  assert.equal(
+    as("asking", { asleep: true, asks: asks("message", null) }),
+    "back",
+  );
+  assert.equal(as("asking", { asks: asks("session", null) }), "back");
   // Its computer is off: nothing is wrong with the agent, and it isn't running.
-  assert.equal(as({ asks: asks("computer", "offline") }), "not");
-  assert.equal(as({ asleep: true, asks: asks("codespace", "full") }), "not");
-  assert.equal(as({}), "not");
-  assert.equal(as({ working: true }, true), "starting");
+  assert.equal(as("asking", { asks: asks("computer", "offline") }), "not");
+  assert.equal(
+    as("goes-on", { asleep: true, asks: asks("codespace", "full") }),
+    "not",
+  );
+  // It only looks asleep: githost couldn't wake it, and tries again by itself.
+  assert.equal(as("goes-on", asleep, "machine-lost"), "not");
+  assert.equal(as("unheard", { working: true }), "not");
+  // Its goal isn't done and its session has ended: a word to it is what starts it.
+  assert.equal(as("goal-not-done"), "not");
+  assert.equal(as("ended"), "not");
+  assert.equal(as("working", { working: true }, null, true), "starting");
+  assert.equal(
+    sinceOf(
+      { agent: { working: false, asleep: false, asks: null }, stands: null },
+      false,
+    ),
+    "not",
+  );
+});
+
+void test("those that aren't back come first, each kind in the order it was", () => {
+  const of = (name: string, since: Since) => ({ name, since });
+  assert.deepEqual(
+    notBackFirst([
+      of("a", "back"),
+      of("b", "starting"),
+      of("c", "not"),
+      of("d", "back"),
+      of("e", "not"),
+    ]).map((x) => x.name),
+    ["c", "e", "b", "a", "d"],
+  );
 });
 
 void test("each row says first how that one stands, and what's late isn't said as if it were well", () => {
