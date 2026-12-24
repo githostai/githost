@@ -726,6 +726,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             context,
             report.disk_free,
             report.disk_total,
+            report.disk_largest,
             now,
           );
         // A codespace's go to its person's Account instead (machine-ops.ts foldersMoved).

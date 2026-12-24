@@ -55,7 +55,7 @@ const words = budget !== null ? budgetWords(budget) : { spent: "", rest: "", ove
 <section class="sc" aria-labelledby="sc-h">
   <h2 id="sc-h" class="sc-h">Session</h2>
   <p class="sc-state">
-    <StateLabel kind="session" state={none ? "none" : refused ? "failed" : state} label={refused ? "Failed" : undefined} size="sm" />
+    <StateLabel kind="session" state={none ? "none" : refused ? "failed" : state} label={refused ? "Can't go on" : undefined} size="sm" />
     {!none && from !== null && <span class="sc-since">since <Time at={from} /></span>}
   </p>
   {!none && live && (

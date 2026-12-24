@@ -113,11 +113,19 @@ void test("the scan: every tracked file, by path", () => {
       join(dir, "scripts/page.astro"),
       `---\n// ${TS("nocheck")}\n---\n`,
     );
+    writeFileSync(
+      join(dir, "scripts/merged.ts"),
+      `a();\n${"<".repeat(7)} HEAD\nb();\n=======\nc();\n${">".repeat(7)} main\n`,
+    );
     writeFileSync(join(dir, "notes.md"), `Never ${CAST} or ${LINT}.\n`);
     git("add", ".");
     assert.deepEqual(checkSources(dir).sort(), [
       "scripts/cast.ts:2: a double cast through unknown: narrow the value, or change the type",
       "scripts/kind.mts: a .mts or .cts: plain .ts only",
+      ...[2, 6].map(
+        (line) =>
+          `scripts/merged.ts:${line}: a merge left unfinished: keep the lines you want, and take the markers out`,
+      ),
       "scripts/new.js: JavaScript: write it in TypeScript (.ts)",
       "scripts/old.mjs: JavaScript: write it in TypeScript (.ts)",
       "scripts/page.astro:2: a compiler directive: fix the type error",
