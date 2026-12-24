@@ -14147,7 +14147,7 @@ mod tests {
     #[test]
     fn an_agent_is_told_what_no_save_could_read_and_what_went_with_its_last_machine() {
         use crate::memory::Unsaved;
-        let root = Path::new("/home/agent");
+        let root = Path::new("/agent");
         assert_eq!(unsaved_note(root, &BTreeMap::new()), "");
         let one = |older, gone| Unsaved { older, gone };
         let mut all = BTreeMap::from([
@@ -14157,8 +14157,8 @@ mod tests {
         let n = unsaved_note(root, &all);
         assert!(
             n.contains(
-                "machine you had then:\n- /home/agent/plan (an older copy of it came back)\n\n"
-            ) && n.contains("when this machine sleeps:\n- /home/agent/harbor/key.pem\nIf you need"),
+                "machine you had then:\n- /agent/plan (an older copy of it came back)\n\n"
+            ) && n.contains("when this machine sleeps:\n- /agent/harbor/key.pem\nIf you need"),
             "{n}"
         );
         all.clear();

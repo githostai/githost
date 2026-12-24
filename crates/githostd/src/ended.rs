@@ -2653,7 +2653,6 @@ mod tests {
     /// githost/githost#985
     #[test]
     fn a_save_waits_for_a_file_another_try_may_read_and_for_no_other() {
-        let error = std::io::Error::from_raw_os_error;
         // Refused by its mode, and a path too long to open.
         #[cfg(unix)]
         for (no, never) in [
@@ -2664,7 +2663,8 @@ mod tests {
             (libc::EMFILE, false),
             (libc::ESTALE, false),
         ] {
-            assert_eq!(shut(&error(no)), never, "{}", error(no));
+            let error = std::io::Error::from_raw_os_error(no);
+            assert_eq!(shut(&error), never, "{error}");
         }
         let kept = |again: Option<&str>| Kept {
             result: "kept",
