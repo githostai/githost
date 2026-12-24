@@ -4,6 +4,7 @@
 //
 // PUT /pulls/:number/merge is MergePath (merge-path.ts): the engine's merge and the ref update.
 import { MAX_NAMED } from "../lfs/lfs-routes.ts";
+import { MAX_CHECKS } from "../protection/protection-routes.ts";
 import {
   anonymous,
   FRONTS,
@@ -75,11 +76,11 @@ const MERGE_ROUTES: readonly Route[] = [
       "Bring the base's tip into the head branch (UpdateBranch, update-branch.ts): {method?: merge|rebase, expected?}, by the caller and judged as their push of it (contents:write on the head branch, a rebase's as a force push; path grants; linear history; push protection; the push hooks). 200 {oid, method}; 422 a head that isn't `expected`, nothing new on the base, a conflict, a closed pull; 409 the branch moved meanwhile. A head in a fork is the fork's to move: whoever may read the pull is answered {elsewhere: {repoId, update}}, what to ask it for (POST /forks/update-branch) as the same caller, and nothing changes here. can() ≤2, the paths' dry run ≤1, the Tenant's reserve 1, the login ≤1, the engine's merge 1, the hooks ≤3; into a public repository push protection's ≤18.",
     // Rows: 156 R / 58 W merging, 166 R / 73 W rebasing one commit, and 2 R / 2 W more for each
     // commit a rebase replays, its provenance looked up and written (update-branch.test.ts), and a
-    // quarter more.
+    // quarter more. Or a check the head branch's rule requires, looked up at the new commit (4 / 0).
     rows: {
       read: 210,
       written: 100,
-      each: { read: 3, written: 3, most: REBASE_COMMITS },
+      each: { read: 4, written: 3, most: REBASE_COMMITS + MAX_CHECKS },
     },
   },
   {
