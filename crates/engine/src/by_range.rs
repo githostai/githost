@@ -576,7 +576,12 @@ fn contents(store: &Store, o: &Value) -> Res<Option<Out>> {
     if path.is_empty() {
         return Ok(None);
     }
-    let (id, mode) = match at(store, o, &path)? {
+    let tree = match root(store, o)? {
+        None => return Ok(None),
+        Some(Err(out)) => return Ok(Some(out)),
+        Some(Ok(tree)) => tree,
+    };
+    let (id, mode) = match lookup(store, tree, &path)? {
         None => return Ok(None),
         Some(At::Answered(out)) => return Ok(Some(out)),
         Some(At::Nothing) => return Ok(Some(api::not_found("path"))),
@@ -587,7 +592,8 @@ fn contents(store: &Store, o: &Value) -> Res<Option<Out>> {
         return Ok(None);
     }
     if mode.is_commit() {
-        return Ok(Some(Out::Json(200, json!({"type": "submodule", "name": name, "path": path, "oid": id.to_string()}))));
+        let v = json!({"type": "submodule", "name": name, "path": path, "oid": id.to_string()});
+        return Ok(Some(Out::Json(200, crate::code::said_twice(store, tree, &path, v)?)));
     }
     let Some(size) = size_of(store, &id)? else { return Ok(None) };
     let mut v = json!({"type": if mode.is_link() { "symlink" } else { "file" }, "name": name, "path": path,
@@ -599,7 +605,8 @@ fn contents(store: &Store, o: &Value) -> Res<Option<Out>> {
         }
         v["content"] = json!(base64(&data));
     }
-    Ok(Some(Out::Json(200, v)))
+    // The trees on the way are held by now: no more gets.
+    Ok(Some(Out::Json(200, crate::code::said_twice(store, tree, &path, v)?)))
 }
 
 /// code.rs `blobs`. Its `commit` isn't checked for another kind there (a failed read): the fill's.
@@ -847,6 +854,16 @@ mod tests {
         git(&src, &["add", "."]);
         git(&src, &["update-index", "--add", "--cacheinfo", &format!("160000,{},sub", "1".repeat(40))]);
         git(&src, &["commit", "-qm", "last"]);
+        // A folder that lists a name twice, as only `git mktree` makes one.
+        let listed = |lines: String| {
+            std::fs::write(src.join(".git/lines"), lines).unwrap();
+            let out = std::process::Command::new("git").arg("-C").arg(&src).arg("mktree").stdin(std::fs::File::open(src.join(".git/lines")).unwrap()).output().unwrap();
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        let (one, two) = (git(&src, &["rev-parse", "HEAD:top.md"]), git(&src, &["rev-parse", "HEAD~1:top.md"]));
+        let mods = listed(format!("100644 blob {one}\ta.ts\n100644 blob {two}\ta.ts\n100644 blob {two}\tb.ts\n"));
+        let twice = git(&src, &["commit-tree", &listed(format!("040000 tree {mods}\tmods\n")), "-m", "twice"]);
+        git(&src, &["branch", "twice", &twice]);
         git(&src, &["repack", "-adfq"]);
         let tip = git(&src, &["rev-parse", "HEAD"]);
         let first = git(&src, &["rev-list", "--max-parents=0", "HEAD"]);
@@ -895,6 +912,8 @@ mod tests {
             ("readme", at(&tip, json!({"path": "a/big.bin", "file": true}))),
             ("readme", at(&tip, json!({"path": "a/nothing/x"}))),
             ("readme", at(&tip, json!({"path": ""}))),
+            ("contents", at(&twice, json!({"path": "mods/a.ts"}))),
+            ("contents", at(&twice, json!({"path": "mods/b.ts"}))),
         ];
         let answer = |action: &str, o: &serde_json::Value| format!("{:?}", code::handle(&cfg, action, &serde_json::to_vec(o).unwrap(), None));
         // The first read of all by an id the Repo DO couldn't vouch for, in a pack listed since the
@@ -920,6 +939,7 @@ mod tests {
             assert!(cold[19].contains(want), "{want} in {}", cold[19]);
         }
         assert!(cold[22].contains("README not found") && cold[23].contains("Json(422"), "{:?}", &cold[22..]);
+        assert!(cold[26].contains("\"twice\"") && !cold[27].contains("\"twice\""), "{:?}", &cold[26..]);
         std::fs::remove_dir_all(&root).ok();
     }
 }

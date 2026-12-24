@@ -405,6 +405,10 @@ before(async () => {
     name: "offered",
     private: false,
   });
+  await call(ada.token, "POST", "/api/v3/user/repos", {
+    name: "twice",
+    private: true,
+  });
 });
 
 after(async () => {
@@ -463,7 +467,7 @@ void describe("mods on serve:system, from docs/using/mods.md", () => {
     strictEqual(field(comment, "user", "login"), "githost-mods[bot]");
     match(
       String(field(comment, "body")),
-      /^<sub>mod \[migrations\/migrationsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/mods\/migrations\.ts\) in \S+, on push by acceptance-agents\/cy · \S+ answers for it<\/sub>/,
+      /^<sub>\*\*Automatic message, set up by \S+\*\* · mod \[migrations\/migrationsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/mods\/migrations\.ts\)<\/sub>/,
     );
     const notice = await until(
       "notice",
@@ -502,7 +506,7 @@ void describe("mods on serve:system, from docs/using/mods.md", () => {
     strictEqual(field(comment, "user", "login"), "githost-mods[bot]");
     match(
       String(field(comment, "body")),
-      /^<sub>mod \[triage\/needsSteps\]\(\S+\) in \S+, on issues\.labeled by acceptance-agents\/cy · acceptance-agents\/ana answers for it<\/sub>/,
+      /^<sub>\*\*Automatic message, set up by acceptance-agents\/ana\*\* · mod \[triage\/needsSteps\]\(\S+\)<\/sub>/,
     );
 
     const cys = await clone("tracker", cy);
@@ -640,7 +644,7 @@ export function register(on) {
     );
     match(
       String(field(await commentOn("several", issue, /Welcome/), "body")),
-      /^<sub>mod \[triage\/greet\]\(\S+\/\.githost\/mods\/triage\.ts\)[^\n]*acceptance-agents\/cy answers for it<\/sub>/,
+      /^<sub>\*\*Automatic message, set up by acceptance-agents\/cy\*\* · mod \[triage\/greet\]\(\S+\/\.githost\/mods\/triage\.ts\)<\/sub>/,
     );
 
     // A file that doesn't load is refused by its name, and the mods stay.
@@ -703,7 +707,7 @@ export function register(on) {
     strictEqual(field(steps, "outcome"), "pass", JSON.stringify(steps));
     match(
       String(field(list(field(steps, "comments"))[0], "body")),
-      /answers for it<\/sub>\n\nWhat are the steps to reproduce it\?$/,
+      /needsSteps<\/sub>\n\nWhat are the steps to reproduce it\?$/,
     );
 
     // The same from an agent's own tools, which give it no token to send that route.
@@ -941,6 +945,90 @@ export function register(on) {
     );
   });
 
+  void it("keeps out of the default branch a mod whose folder lists its name twice, and says how to mend it", async () => {
+    const adas = await clone("twice", ada, "ada");
+    const says = (what: string): string =>
+      `export const permissions = {};\nexport function register(on) { on("pre-receive", function says($, e) { return { refuse: "${what}" }; }); }\n`;
+    const first = await push(adas, "main", { "README.md": "# Twice\n" });
+    ok(first.ok, first.said);
+    const file = join(adas, ".git", "one-side");
+    const blob = async (text: string): Promise<string> => {
+      writeFileSync(file, text);
+      return (await git(adas, "hash-object", "-w", file)).said.trim();
+    };
+    // `git mktree` makes what `git add` never would: a folder with one name for two files.
+    const tree = async (...entries: string[]): Promise<string> => {
+      writeFileSync(file, entries.map((e) => e + "\n").join(""));
+      const { stdout } = await run(
+        "sh",
+        ["-c", 'exec git mktree < "$1"', "sh", file],
+        { cwd: adas },
+      );
+      return stdout.trim();
+    };
+    const mods = await tree(
+      `100644 blob ${await blob(says("one"))}\ta.ts`,
+      `100644 blob ${await blob(says("two"))}\ta.ts`,
+    );
+    const root = await tree(
+      `040000 tree ${await tree(`040000 tree ${mods}\tmods`)}\t.githost`,
+      `100644 blob ${await blob("# Twice\n")}\tREADME.md`,
+    );
+    const commit = (
+      await git(adas, "commit-tree", root, "-p", "origin/main", "-m", "Twice")
+    ).said.trim();
+    const refused = await git(
+      adas,
+      "push",
+      "origin",
+      `${commit}:refs/heads/main`,
+    );
+    ok(!refused.ok, refused.said);
+    ok(
+      refused.said
+        .replace(/\s*\nremote:\s*/g, " ")
+        .includes(".githost/mods lists a.ts twice"),
+      refused.said,
+    );
+    // Another branch may hold it, and nothing there is run; nor does a trial choose one of the two.
+    const beside = await git(
+      adas,
+      "push",
+      "origin",
+      `${commit}:refs/heads/beside`,
+    );
+    ok(beside.ok, beside.said);
+    // Whoever pushed it is told (githost#1022).
+    match(
+      beside.said.replace(/\s*\nremote:\s*/g, " "),
+      /warning: folder [0-9a-f]{10} lists "a\.ts" twice\. git show gives one/,
+    );
+    const tried = await fetch(`${base}/api/v3/repos/ada/twice/mods/try`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${ada.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        file: "a.ts",
+        ref: "beside",
+        on: { files: [{ path: "a.txt", text: "a" }] },
+      }),
+    });
+    const answer = await tried.text();
+    strictEqual(tried.status, 422, answer);
+    ok(answer.includes("lists a.ts twice"), answer);
+    // What the refusal says to run mends it.
+    await git(adas, "checkout", "-q", "-B", "main", commit);
+    await git(adas, "rm", "-rq", "--cached", ".githost");
+    await git(adas, "add", ".githost");
+    await git(adas, "commit", "-q", "--allow-empty", "-m", "List each once");
+    const mended = await git(adas, "push", "origin", "HEAD:refs/heads/main");
+    ok(mended.ok, mended.said);
+    const now = await push(adas, "main", { "b.txt": "b\n" });
+    ok(!now.ok, now.said);
+  });
+
   void it("runs the mods a repository is offered, as they say on their cards (githost#881)", async () => {
     const V3 = "/api/v3/repos/ada/offered";
     const adas = await clone("offered", ada, "ada");
@@ -968,13 +1056,22 @@ export function register(on) {
     deepStrictEqual(field(none, "notices"), []);
 
     // An issue from somebody outside, one by somebody who works here, and one that's answered.
-    await call(max.token, "POST", `${V3}/issues`, { title: "It stops" });
+    await call(max.token, "POST", `${V3}/issues`, {
+      title: "It stops",
+      body: "After the second step.",
+    });
     await call(ada.token, "POST", `${V3}/issues`, { title: "Our own" });
     await call(max.token, "POST", `${V3}/issues`, { title: "Answered" });
     await call(ada.token, "POST", `${V3}/issues/3/comments`, { body: "Yes." });
     // One that a mod asked about, and whoever opened it answered, still waits for somebody who works here.
     const asks = await push(adas, "main", {
-      ".githost/mods/ask-for-more.ts": offered("ask-for-more"),
+      ".githost/mods/asks.ts": `export const permissions = { issues: "write" };
+export function register(on) {
+  on("issues.opened", { from: "anyone" }, function asks($, e) {
+    if (e.issue.title === "Help") $.comment({ issue: e.issue.number }, "What happened?");
+  });
+}
+`,
     });
     ok(asks.ok, asks.said);
     await call(max.token, "POST", `${V3}/issues`, { title: "Help" });
@@ -994,7 +1091,8 @@ export function register(on) {
         field(n, "to"),
         field(n, "text"),
       ]),
-      [[["ada"], "No answer in 0 days: #4 Help, #1 It stops"]],
+      // The newer one says nothing under its title, so it comes last.
+      [[["ada"], "No answer in 0 days: #1 It stops, #4 Help"]],
       JSON.stringify(told),
     );
     deepStrictEqual(field(list(field(told, "notices"))[0], "unheard"), []);
@@ -1133,6 +1231,37 @@ export function register(on) {
     const home = "cd /Users/zoe\n"; // paths-ok
     const lines = await upload("ada/offered", "up.sh", bytesOf(home));
     ok(lines.includes("up.sh:1 names a folder"), lines);
+    // So is a long page's, such as one with a photo pasted into it (githost#881).
+    const pasted = `<img src="data:image/jpeg;base64,${"QUJD".repeat(20_000)}">\n`;
+    const page = await upload(
+      "ada/offered",
+      "seeds.html",
+      bytesOf(`${pasted}<img src="/Users/zoe/seeds.jpg">\n`), // paths-ok
+    );
+    ok(page.includes("seeds.html:2 names a folder"), page);
+    // A photo has no text to miss, whatever its size, so one goes in past a hook that has to see everything.
+    strictEqual(
+      await upload("ada/offered", "big.txt", new Uint8Array(3_000_000)),
+      "",
+    );
+    const photo = list(
+      field(await call(ada.token, "GET", `${V3}/push-hooks`), "runs"),
+    ).filter((r) =>
+      ["strict/strict", "no-home-paths/noHomePaths"].includes(
+        String(field(r, "hook")),
+      ),
+    );
+    deepStrictEqual(
+      photo.slice(0, 2).map((r) => [field(r, "outcome"), field(r, "message")]),
+      [
+        ["pass", null],
+        ["pass", null],
+      ],
+      JSON.stringify(photo.slice(0, 2)),
+    );
+    // Text put in a photo's place is read like any other.
+    const instead = await upload("ada/offered", "big.txt", bytesOf(home));
+    ok(instead.includes("big.txt:1 names a folder"), instead);
     const plan = await upload(
       "ada/offered",
       "a.txt",
@@ -1193,10 +1322,8 @@ export function register(on) {
     await git(adas, "checkout", "-q", "-B", "main", "origin/main");
     writeFileSync(join(adas, "work.txt"), "Done.\n");
     await git(adas, "add", "-A");
-    const id = String(
-      field(await call(max.token, "GET", "/api/v3/user"), "id"),
-    );
-    const by = `Max <${id}+max@noreply.${new URL(base).host}>`;
+    // The address with no id in it, which the pages read as max's too (githost#881).
+    const by = `Max <max@noreply.${new URL(base).host}>`;
     const words = "Keep going (#1)\n\nPart of ada/offered#2. Not other#3.";
     const wrote = await git(adas, "commit", "-qm", words, "--author", by);
     ok(wrote.ok, wrote.said);
@@ -1229,15 +1356,19 @@ export function register(on) {
       list(field(out, "notices")).map((n) => [
         field(n, "to"),
         field(n, "text"),
+        field(n, "unheard"),
       ]),
+      // Whoever published it wouldn't be told.
       [
         [
           ["ada"],
           "v1 is out, with work on #2. Look at it, and close it if it's done.",
+          ["ada"],
         ],
         [
           ["max"],
           "v1 is out, with work on #1. Look at it, and close it if it's done.",
+          [],
         ],
       ],
       JSON.stringify(out),

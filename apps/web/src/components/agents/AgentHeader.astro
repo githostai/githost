@@ -161,13 +161,15 @@ const steer = canAct && !gone;
 // came back for. Nothing needed is said only while it's in a turn, never between turns or once it's gone quiet,
 // which may be stuck without saying.
 const waitsOnGoal = goalWaits !== null && steer && !halted && state.live;
+const reviewWaits = steer && !halted && reviews.length > 0;
 // The state says whose answer it waits for, with its words under it, and a goal that waits on them has its own line:
-// the rest says neither again, except a key it asked for: no words of its own say that, or where it's answered.
+// the rest says neither again, except a key it asked for: no words of its own say that, or where it's answered. Nor the
+// viewer's review, which the line above names by its pull request.
 const waits: RestShown | null = (() => {
   if (resting === null || resting.kind !== "waiting") return resting;
   const { asking } = resting;
   // Its timer has a line of its own, with when and what for, and so has what it started (`whyLine`).
-  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && !(timer !== null && c.kind === "wake") && c.kind !== "background" && (asking !== viewer || c.from?.text !== asking || c.answerAt !== null));
+  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && !(timer !== null && c.kind === "wake") && c.kind !== "background" && (asking !== viewer || c.from?.text !== asking || c.answerAt !== null) && !(reviewWaits && c.kind === "review" && c.from?.text === viewer));
   return clauses.length === 0 ? null : { ...resting, clauses };
 })();
 // A start held on a computer that's off or full, or one that gave up waiting: said in place of Working, with
@@ -188,7 +190,6 @@ const reviewSaid = reviewed === null ? null
   : reviewed.said === "changes_requested" ? { before: reviewed.byReader ? "You asked for changes on " : "Changes were requested on ", after: "" }
   : reviewed.said === "approved" ? (reviewed.byReader ? { before: "You approved ", after: "" } : { before: "", after: " was approved" })
   : { before: "", after: reviewed.said === "merged" ? " was merged" : " was reviewed" };
-const reviewWaits = steer && !halted && reviews.length > 0;
 // The word for how it is, as everywhere else (lib's standing.ts). The lines under it say what else there is to know.
 const mark = stands === null ? null : standsLabel(stands, viewer);
 /** Something of it waits for the viewer, at work or not: "Nothing new" isn't said above that (SinceLooked, githost/githost#936). */

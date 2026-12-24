@@ -246,6 +246,8 @@ export interface AgentStateFacts {
    * where it's online, githost's, or not among them.
    */
   readonly off?: string | null;
+  /** The name of the computer its newest session was on, where the page's own runners have it. */
+  readonly lastOn?: string | null;
   /** It has a goal and has never had a session. */
   readonly unstarted?: boolean;
   /** That computer is the viewer's own: a stop of it was theirs. */
@@ -494,9 +496,22 @@ export function workingSince(
 /** The most of a runner's own words in the header's sentence; the session's page has them whole. */
 const SAID_THERE = 400;
 
-/** A runner's own words as the end of a sentence: one line, with no period of their own. */
-export function saidThere(detail: string): string {
-  const line = detail.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+/**
+ * A runner's own words as the end of a sentence: one line, with no period of their own. `on`: its computer's name, where
+ * the reader may see it, since "this computer" read on a phone is the phone. What Claude Code said there is for whoever
+ * looks into it, on the session's page.
+ */
+export function saidThere(detail: string, on: string | null): string {
+  const line = detail
+    .replace(/\s+/g, " ")
+    .replace(/ ?\(Claude Code said: .*$/, "")
+    .replace(/\b(?:this|the agent's) computer\b/g, on ?? "its computer")
+    .replace(
+      /\bRestart (?:the|that) computer\b/g,
+      `Restart ${on ?? "that computer"}`,
+    )
+    .trim()
+    .replace(/\.$/, "");
   return line.length <= SAID_THERE ? line : `${line.slice(0, SAID_THERE)}…`;
 }
 
@@ -703,7 +718,7 @@ export function agentState(f: AgentStateFacts): AgentState {
           ? {
               keptFailing: true as const,
               first:
-                "Start it again. If this happens again, update githost-runner on that computer.",
+                "Wake it. If this happens again, update githost-runner on that computer.",
             }
           : {}),
         ...(against.cause === "key-refused"
@@ -838,7 +853,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     // What its computer said is what to put right: without it, starting it again fails the same way.
     why:
       e.cause === "start-failed" && e.detail !== null
-        ? `${sentence(e.why)}: ${saidThere(e.detail)}`
+        ? `${sentence(e.why)}: ${saidThere(e.detail, f.lastOn ?? null)}`
         : sentence(e.why),
     session: newest.id,
     next: e.next,

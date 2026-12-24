@@ -157,7 +157,7 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
     cursor={type === "wikis" ? { newest: wikisPage > 1 ? wikisHref(wikisPage - 1) : undefined, older: more ? wikisHref(wikisPage + 1) : undefined, counted } : { newest: cursor === null ? undefined : ranked && offset > SEARCH_LISTED ? pageHref(`r${offset - SEARCH_LISTED}`, of) : pageHref(null), older: next !== null ? pageHref(next, ranked ? of : undefined) : undefined, counted }}
     ranked={ranked ? { from: offset + 1, of } : type === "wikis" ? { from: (wikisPage - 1) * WIKIS_LISTED + 1, of: wikisTotal } : undefined}
     pages={pages}
-    answered={agents.agents.length > 0}
+    answered={agents.agents.length > 0 || owner !== null}
     repos={repos}
     issues={issues}
     error={error}

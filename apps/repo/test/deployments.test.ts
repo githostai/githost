@@ -170,6 +170,7 @@ function fakes(
         release: async () => undefined,
         placeholders: () => Promise.resolve(new Map()),
         codeOwners: async () => ({ owner: null, ids: new Map() }),
+        authors: async () => new Map(),
         logins: async () => new Map(),
         move: async () => "moved" as const,
         siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),

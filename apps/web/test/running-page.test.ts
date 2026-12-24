@@ -280,6 +280,7 @@ void test("backTo: the page of githost they came from, and nowhere that sends th
     "https://elsewhere.example/x",
     `${HERE}/signin?next=%2Fada`,
     `${HERE}/ada/trip/open?path=b.html`,
+    `${HERE}/ada/trip/edit?new=1`,
   ])
     assert.equal(backTo(from, here), undefined);
 });

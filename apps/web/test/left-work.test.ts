@@ -38,6 +38,7 @@ const said = (
   leftWorkWords(
     leftWorkOf({
       id: "s1",
+      nativeId: "n1",
       state,
       runner: "r1",
       place,
@@ -232,6 +233,7 @@ void test("what a live agent left in a codespace it no longer runs in: only what
 void test("a retired agent's folder on githost's own machine isn't said to be there: it goes with its last download", () => {
   const work = leftWorkOf({
     id: "s1",
+    nativeId: "n1",
     state: "ended",
     runner: "r1",
     place: "githost",
@@ -260,6 +262,7 @@ void test("a retired agent's folder on githost's own machine isn't said to be th
 void test("files that couldn't be read are counted apart from the rest that couldn't be saved", () => {
   const { unread, leftOut } = leftWorkOf({
     id: "s1",
+    nativeId: "n1",
     state: "ended",
     runner: "r1",
     place: "githost",
@@ -309,6 +312,7 @@ void test("retiring a revoked agent says it isn't pushed, and where its person g
   const left = (place: string) =>
     leftWorkOf({
       id: "s1",
+      nativeId: "n1",
       runner: "r1",
       place,
       state: "ended",
@@ -478,4 +482,40 @@ void test("which files weren't saved, from the runner's notes, where the reader 
     "1 file couldn't be saved. It couldn't be read, and goes with the machine: key.pem",
   );
   assert.equal(leftOutWords({ notes: k.notes }, "laptop", true), null);
+});
+
+// Stopped asleep, no machine is started only to end it, so nobody looked in its folder (githost/githost#1042).
+void test("stopped asleep on githost's own machine: its page says the folder is still there, until it starts again or is retired", () => {
+  const ended = {
+    id: "s2",
+    nativeId: "n2",
+    state: "ended",
+    runner: "r2",
+    place: "githost",
+    retiredWork: null,
+    kept: null,
+    deletedWith: null,
+  };
+  const words = (d: Parameters<typeof leftWorkOf>[0], retired = false) =>
+    leftWorkWords(leftWorkOf(d), null, "it", retired, "scribe");
+  assert.deepEqual(words(ended), {
+    line: "Anything scribe hadn't pushed is still in its folder on githost's own machine, for when scribe starts there again. If scribe is retired, that's saved to githost.",
+    more: null,
+    warn: false,
+  });
+  assert.equal(words(ended, true), null);
+  // An end that said what it kept, one that never ran, and one anywhere else.
+  assert.equal(words({ ...ended, kept: [] }), null);
+  assert.equal(words({ ...ended, nativeId: null }), null);
+  assert.equal(words({ ...ended, place: "codespace" }), null);
+
+  const left = (...sessions: Parameters<typeof leftElsewhere>[0]) =>
+    leftElsewhere(sessions).map((w) => w.session);
+  assert.deepEqual(left(ended), ["s2"]);
+  assert.deepEqual(
+    left({ ...ended, id: "s3", runner: "r3", state: "starting" }, ended),
+    [],
+  );
+  // A start that ended before it ran changes nothing.
+  assert.deepEqual(left({ ...ended, id: "s3", nativeId: null }, ended), ["s2"]);
 });

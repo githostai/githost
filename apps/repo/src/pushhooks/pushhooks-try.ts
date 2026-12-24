@@ -204,6 +204,13 @@ async function sourceAt(
     commit,
     path,
   );
+  // A push of it to the default branch is refused too (pushhooks.rs twice_in).
+  if (got?.twice !== undefined) {
+    const { folder, name: listed } = got.twice;
+    return invalid(
+      `${folder === "" ? "the root folder" : folder} lists ${listed} twice on ${ref.slice(0, 200)}, so githost can't tell which one to try. Check that .githost/ in your checkout of that branch holds what you want, then run: git rm -r --cached .githost && git add .githost && git commit --allow-empty -m "List each file in .githost once", and push again`,
+    );
+  }
   return got === null
     ? invalid(`ref: there's no ${path} on ${ref.slice(0, 200)}`)
     : (got.content ?? invalid(`${path} isn't text, or is too large to read`));
@@ -831,7 +838,9 @@ async function followed(
             text: e.text,
             key: e.key,
             unheard: e.to.filter(
-              (l) => looked.includes(low(l)) && !readers.has(low(l)),
+              (l) =>
+                low(l) === quiet?.toLowerCase() ||
+                (looked.includes(low(l)) && !readers.has(low(l))),
             ),
             unchecked: e.to.filter(
               (l) => wanted.includes(low(l)) && !looked.includes(low(l)),
@@ -1005,12 +1014,7 @@ async function onEvent(
     payload: t.body,
     sender,
     about: aboutOf(w, t.body, hiddenDraft(ev)),
-    mod: modOf(
-      name,
-      t.body,
-      ev.subject.kind === "member" ? null : sender,
-      b.landed,
-    ),
+    mod: modOf(t.body, b.landed),
   };
   const after = (_: number, act: Acts.Id | null): After => ({
     ...afterEvent(
@@ -1068,7 +1072,7 @@ async function onEvent(
 /** A commit nobody has: what a made-up push would leave its branch at. */
 const NO_COMMIT = "1".repeat(40);
 /** A file's text, at most, that a hook is given (pushhooks.rs SIDE). */
-const TEXT_MAX = 64 * 1024;
+const TEXT_MAX = 512 * 1024;
 
 /**
  * The hooks that judge pushes, on one that adds the files somebody made up. The engine isn't asked: there's no commit,

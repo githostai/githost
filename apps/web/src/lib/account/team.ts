@@ -21,6 +21,7 @@ import {
 } from "./asked-there.ts";
 import { heldAsk, machineOf } from "./spoke-words";
 import { conditionOf, type Condition } from "./condition.ts";
+import { standsMark } from "./stands-mark.ts";
 
 /** Agents the page reads of the tree: auth's most. */
 export const TEAM_READ = 100;
@@ -59,6 +60,8 @@ export interface TeamAgent {
   readonly condition: Condition;
   /** How it is, as every page says it (lib's standing.ts). */
   readonly stands: Tenant.Standing.Stands<number>;
+  /** It waits for the viewer: their answer, or their review of its work. */
+  readonly yours: boolean;
   readonly said: Said | null;
   /** The viewer may not read its newest status, so `said` null says nothing. */
   readonly wordsWithheld: boolean;
@@ -297,14 +300,18 @@ export async function readMembers(
       const st = a.status;
       const condition = conditionOf(a, viewer);
       const left = answeredOf(a, s.viewerId, there) ? onceAnswered(a) : a;
+      // The row still says it asks until the agent reads the answer: the viewer's own Inbox knows sooner.
+      const stands = Tenant.Standing.ofRow(left, now);
       return {
         id: a.accountId,
         login: `${owner.login}/${a.login}`,
         depth: a.depth,
         started: a.created,
         condition,
-        // The row still says it asks until the agent reads the answer: the viewer's own Inbox knows sooner.
-        stands: Tenant.Standing.ofRow(left, now),
+        stands,
+        yours:
+          s.viewerId !== null &&
+          standsMark(stands, stands.who === s.viewerId) === "asking",
         said:
           st === null || st.text === ""
             ? null
