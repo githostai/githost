@@ -30,24 +30,22 @@ describe("a repository on the version before", () => {
 });
 
 describe("an owner's agents, from a Tenant on the version before", () => {
-  it("doesn't say what one that has said nothing opened (githost/program#474)", async () => {
+  it("doesn't say whether those are all of them, nor whether their teams work (githost#157)", async () => {
     const read = (led: object) =>
       TenantClient.agentsSaid(
         { TenantDomain: answering({ said: {}, led }), token: undefined },
         { tenantId: 1 },
         { creatorId: null, limit: 1 },
       );
-    const led = { agents: [], more: false, quiet: 0, away: [] };
+    const led = { agents: [], more: false, quiet: 0, away: [], opened: [] };
     expect((await read(led)).led).toEqual({
       ...led,
-      opened: [],
       quietIds: [],
       whole: false,
       teams: [],
     });
     const said = {
       ...led,
-      opened: [{ accountId: 5, number: 2 }],
       quietIds: [6],
       whole: true,
       teams: [{ accountId: 5, working: null }],

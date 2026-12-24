@@ -1,7 +1,7 @@
 ---
 title: "Keep large files out"
 does: "Refuses a push that adds a file over 10 MB, or makes one that big, before everybody who clones has to download it."
-writes: "Which files are too large, and how to take them out of the push."
+writes: "Which files are too large, and how to take them out of the push. In a push that changes over 1,000 files, only the first 1,000 are checked."
 skip: "When your work is large files, such as video or data that belongs beside the code."
 example_what: "Refuses a push that adds demo/walkthrough.mov"
 example: "demo/walkthrough.mov is 48.2 MB, and files here stay under 10 MB. Leave it out, or attach it to a release, on the repository's Releases page. If you're pushing with git, take it out of the commit that adds it, since every clone downloads what any commit holds."
