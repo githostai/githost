@@ -7455,10 +7455,10 @@ void describe("server rendering", () => {
     assert.match(mine, /ada\/builder-1/);
     assert.match(mine, /Builder/);
     assert.match(mine, /ada\/old-bot/);
-    // Each one's repositories and latest act, from ada's Tenant (GET /feed/agents).
+    // The most each may do, leading to where that's changed, and its latest act, from ada's Tenant (GET /feed/agents).
     assert.match(
       mine,
-      /Added to<\/dt><dd[^>]*><a[^>]*>2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
+      /Role<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1#may-h"[^>]*>Up to Write in 2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
     );
     // Revoked last, saying when it was created: its roles stay while it's
     // revoked, so no count reads as none.
@@ -7478,10 +7478,18 @@ void describe("server rendering", () => {
       /Your organizations' agents[\s\S]*href="\/orgs\/acceptance\/settings\/agents"[^>]*>acceptance's settings</,
     );
     // An org's agents, for its owner: the same panel, on the org's Account, in its settings.
+    const theirs = pathsAsText(await get("/orgs/acceptance/settings/agents"));
+    assert.match(theirs, /acceptance\/scout/);
+    // One with a role on every repository was added to none: it's the one that says the most, never nothing (#404).
     assert.match(
-      await get("/orgs/acceptance/settings/agents"),
-      /acceptance\/scout/,
+      theirs,
+      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*class="ap-every"[^>]*>Admin in every repository<\/a>/,
     );
+    assert.match(
+      theirs,
+      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*>scout<\/a>\s*has Admin in every repository\./,
+    );
+    assert.doesNotMatch(mine, /in every repository/);
     const orgMade = await post("/orgs/acceptance/settings/agents", {
       action: "create",
       login: "triage",

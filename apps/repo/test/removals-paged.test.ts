@@ -15,7 +15,6 @@ import { segment } from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import placesStand from "../migrations/access-set/0003-places-stand.sql";
 import teamRanks from "../migrations/reach/0033-team-ranks.sql";
-import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import type * as ReachAgentToldOps from "../src/tenant/reach/reach-agent-told-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -769,13 +768,6 @@ describe("the best role someone's teams give them", () => {
     expect((await ranked()).read).toBe(rank.read);
     // The answer also lists their teams, for branch protection and code owners: a row each, to 100.
     expect((await asked()).read).toBe(few.read + more.length);
-    expect(
-      await runInDurableObject(
-        stub(),
-        (_: TenantDomain, state: DurableObjectState) =>
-          FeedSql.grantedRepos(state.storage.sql, MEMBER, 100),
-      ),
-    ).toBe(1);
   });
 
   it("is worked out again a page of someone's places at a time, however many teams they're on (githost#685)", async () => {
