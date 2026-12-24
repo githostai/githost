@@ -27,6 +27,7 @@ const open = (
   folder: null,
   helper: null,
   askedAt: NOW - 60_000,
+  firstAskedAt: null,
   answer: null,
   answeredBy: null,
   through: null,

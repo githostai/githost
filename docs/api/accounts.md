@@ -486,6 +486,9 @@ what they haven't read. Where part of it was kept back (`hidden`: `masked` or `l
 answered where the agent runs: answering from githost is `off` there, a data `rule` covers its Claude account, or Claude
 Code left it `unsaid` whether one does.
 
+`asked_at` is when it was last asked. A question can be asked again, as when the agent's computer slept for so long that
+githost gave the question up. Then `first_asked_at` is when it was first asked; otherwise it's `null`.
+
 **A question of the agent's own** (`tool` is `AskUserQuestion`), such as which database to use, takes a `reply` in place
 of a yes. Its `input` holds one or more `questions`, each with its `options` and whether several may be picked
 (`multiSelect`). `replies` has one entry for each, in the same order: `picked`, the options by their place from 0, the
