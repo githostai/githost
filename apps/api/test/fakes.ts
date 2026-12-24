@@ -4466,6 +4466,8 @@ function fakeCi(s: Sent): Answer | undefined {
           bypassTeams: [],
           mergeQueue: null,
           exclude: [],
+          checksOnCreate: true,
+          name: null,
           off: null,
         },
         number: 1,
