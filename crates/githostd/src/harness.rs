@@ -815,7 +815,9 @@ pub(crate) enum Begun {
 }
 
 /// How far the conversation got since `at`. A request left last by a turn that was cut off is that
-/// turn's: its own time says so, or, where it has none, what comes before it in the file.
+/// turn's: its own time says so, or, where it has none, what comes before it in the file. githost's plugin
+/// answering in the model's place counts as asked, though runner.rs `answered_since` passes over it: a session
+/// that can't reach githost isn't stuck, and starting it again and again wouldn't help.
 pub(crate) fn begun_since(conversation: &Path, at: i64) -> Begun {
     // Enough to reach past one request's own records, which can hold all it sent.
     let most = 4 << 20;

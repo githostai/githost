@@ -18659,6 +18659,8 @@ mod tests {
         assert!(answered_since(&p, told));
         assert!(!answered_since(&p, told + 1));
         assert!(crate::harness::kept_from_model(&p));
+        // It had its turn all the same: it isn't stopped and started again for not having begun.
+        assert_eq!(crate::harness::begun_since(&p, told + 1), Begun::Asked);
         // Told to go on once githost answered, it isn't kept from its model any more.
         std::fs::write(&p, [kept, said].join("\n")).unwrap();
         assert!(!crate::harness::kept_from_model(&p));
