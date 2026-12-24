@@ -18,6 +18,14 @@ export interface ChangedFile {
   /** Null for one that isn't text. */
   readonly added: number | null;
   readonly deleted: number | null;
+  /**
+   * Of those lines, the ones no commit has yet; null for none of them, and for one that isn't text. Absent from a
+   * machine that doesn't say.
+   */
+  readonly loose?:
+    | { readonly added: number; readonly deleted: number }
+    | null
+    | undefined;
   readonly gone: boolean;
   readonly new: boolean;
   /** A commit holds it as it is now. */

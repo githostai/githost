@@ -1307,17 +1307,31 @@ tr.ch-del {
   .mc-strip {
     flex-wrap: wrap;
   }
-  /* One row, moved sideways, so several agents don't push the files down; its place has a long name whole. */
+  /* Two across, each with how it is under its name: in one row moved sideways, the third was out of sight, and nothing
+     said it was there. Many move under one another, so they don't push the files down. */
   .mc-who {
     flex: 1 0 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-block-size: 9.5rem;
+    overflow-y: auto;
   }
-  .mc-who li {
-    flex: none;
+  .mc-who a {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    gap: 0 var(--space-inline);
+    min-block-size: 2.75rem;
   }
-  /* Two names fit across, and whoever waits for its person mustn't be the one out of sight. */
+  .mc-who .mark {
+    grid-row: 1 / span 2;
+  }
+  .mc-who a > :not(.mark) {
+    grid-column: 2;
+    justify-self: start;
+    max-inline-size: 100%;
+  }
+  /* Whoever waits for its person comes first. */
   .mc-who li:has(.state) {
     order: -1;
   }
@@ -1325,7 +1339,6 @@ tr.ch-del {
     order: -2;
   }
   .mc-who-n {
-    max-inline-size: 12ch;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1337,7 +1350,7 @@ tr.ch-del {
   }
   /* But for whoever waits for its person, who would otherwise find out only by going back. */
   .mc-others:has(.label-attention) {
-    display: flex;
+    display: grid;
   }
   .mc-strip > .fl:not(:has(.fl-w:empty)),
   .mc-strip > .fl:has(> :is(.fl-write, .fl-said)) {

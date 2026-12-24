@@ -3953,17 +3953,16 @@ impl Runner {
         })
     }
 
-    /// Where a page that follows the agent looks (follow.rs). Asleep, it does nothing there's to see.
+    /// Where a page that follows the agent looks (follow.rs). Asleep, it does nothing there's to see, and what it last
+    /// said is still there.
     fn door_following(&self, session: Option<&str>) -> Res<crate::machine_door::Following> {
         let s = match session {
             None => self.door_session(),
             Some(id) => self.sessions().into_iter().find(|s| s.session == id),
         }
         .ok_or("no agent has a session here")?;
-        if s.state != "running" {
-            return Err("the agent is asleep".into());
-        }
         Ok(crate::machine_door::Following {
+            away: (s.state != "running").then(|| "the agent is asleep".into()),
             record: self.transcript_path(&s),
             now: self.files_dir(&s).join(crate::follow::NOW),
             asking: s.asking.as_ref().map(|a| json!(a)),
