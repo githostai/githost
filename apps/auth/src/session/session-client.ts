@@ -4,7 +4,6 @@
 
 import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import type { ModelChoice } from "@githost/lib/agent-model";
-import type { Older } from "@githost/lib/older";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
@@ -146,14 +145,6 @@ async function getReach(
   return await response.json<Session.Reach>();
 }
 
-/** A page of sessions as deploy 61 answers it: it says of no window. This, and listFrom, go in 63 (githost#931). */
-type OlderList = Older<Session.List, "window">;
-
-const listFrom = (list: OlderList): Session.List => ({
-  ...list,
-  window: list.window ?? null,
-});
-
 /** `GET /session/list`: a page of the agent's sessions, newest first. */
 async function listSessions(
   access: Client.AccountAccess,
@@ -167,7 +158,7 @@ async function listSessions(
     "/session/list" + query(q),
     null,
   );
-  return listFrom(await response.json<OlderList>());
+  return await response.json<Session.List>();
 }
 
 /** `GET /session/:id`: one of the agent's sessions, with its usage, what renewed it and who deleted its transcript. */
@@ -1090,8 +1081,6 @@ export {
   getSession,
   getReach,
   listSessions,
-  listFrom,
-  type OlderList,
   getSessionToken,
   getEnds,
   machineLimited,
