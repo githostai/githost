@@ -6,6 +6,7 @@
   "exports": {
     "./held-words": "./src/held-words.ts",
     "./unheard": "./src/unheard.ts",
+    "./standing": "./src/standing.ts",
     "./lfs": "./src/lfs.ts",
     "./reason": "./src/reason.ts",
     "./cannot-start": "./src/cannot-start.ts",

@@ -70,9 +70,9 @@ While your lead has helpers at work in its own session, the page lists what each
 - **Your lead is waiting:** something else has to happen first, such as a check finishing. Your lead goes on by itself.
 - **Your lead stopped without writing to you:** its turn ended before it wrote what it understood. Tell your lead to go on, and it starts again.
 - **Your lead is resting:** nothing is under way. Tell your lead something, and it goes on.
-- **Finished:** as soon as you press Done, though your lead may take a minute to wrap up. What your lead made is still linked. Tell your lead what's next, and that's its new goal: it starts again, your issue opens again, and Done and Not yet come back when it says that's done too.
-  If you won't need your lead again, the page says what it still has, such as open issues or saved keys, and leads to the question
-  that [retires it](../using/agents.md#revoke-restore-retire). Then nothing is left running or waiting, and this page stays as the record.
+- **Finished:** as soon as you press Done, though your lead may take a minute to wrap up. What your lead made comes first. Tell your lead what's next, and that's its new goal: it starts again, your issue opens again, and Done and Not yet come back when it says that's done too.
+  If you won't need your lead again, **retire it…** beside its name leads to the question that says what it still has, and
+  [retires it](../using/agents.md#revoke-restore-retire). Then nothing is left running or waiting, and this page stays as the record.
 
 ### Where changes go in by pull request
 

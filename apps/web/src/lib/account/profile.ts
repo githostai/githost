@@ -563,6 +563,8 @@ export interface AgentProfile {
     readonly setAt: number;
     /** Where it stands: working on it, says it's done, or nothing pending. */
     readonly state: "working" | "says_done" | "idle";
+    /** Since when it has stood so. */
+    readonly stateAt: number;
     /** Which setting of it this is: an answer names it. */
     readonly version: number;
     /** The viewer may answer it (Done…, Not yet…) now. */
@@ -572,6 +574,8 @@ export interface AgentProfile {
     /** Whether it has read the goal as it is now, and when; null: not known, or not the viewer's to know. */
     readonly heard: { readonly at: number | null } | null;
   } | null;
+  /** Whether the viewer is told of its goal: false, `goal` is null and says nothing of whether it has one. */
+  readonly goalKnown: boolean;
   /**
    * The last time someone called its goal done or not yet, and who, and why: for its goal as it is
    * now (a not yet), or, with no goal now, the done that ended it. Null when there's none to say;
@@ -1542,12 +1546,14 @@ async function profileOf(
             setBy: loginOf(goal.setBy),
             setAt: goal.setAt,
             state: goal.state,
+            stateAt: goal.stateAt,
             version: goal.version,
             mayCall: goalView?.mayCall ?? false,
             claimedAt:
               shown?.state === "says_done" ? (shown.claim?.at ?? null) : null,
             heard: shown?.heard ?? null,
           },
+    goalKnown: goalView !== null,
     goalCall:
       call === null
         ? null
