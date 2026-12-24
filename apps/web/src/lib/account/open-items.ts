@@ -52,12 +52,12 @@ export function reachWords(p: Principal): string | null {
       ? n.toLocaleString("en-US")
       : `${n.toLocaleString("en-US")} ${n === 1 ? "repository" : "repositories"}`;
   const every = VERBS.find(([role]) => role === p.every)?.[1];
+  // The directory counts the repositories it was added to. A role on every repository isn't among them, so none
+  // counted isn't none to work in: nothing is said.
   if (p.repos === undefined)
-    return p.reposCount === undefined
+    return p.reposCount === undefined || p.reposCount === 0
       ? null
-      : p.reposCount === 0
-        ? "In no repositories"
-        : `In ${count(p.reposCount, 0)}`;
+      : `In ${count(p.reposCount, 0)}`;
   const parts = VERBS.flatMap(([role, verb]): [string, number][] => {
     const n = (p.repos ?? []).filter((r) => r.role === role).length;
     return n === 0 ? [] : [[verb, n]];

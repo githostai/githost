@@ -59,7 +59,7 @@ void test("reach is counted by what it allows, strongest first, and says when th
       { repos: repos(0, 2, 0), every: "reader" },
       "Reads every repository, writes to 2 more",
     ],
-    [{ reposCount: 0 }, "In no repositories"],
+    [{ reposCount: 0 }, null],
     [{ reposCount: 1 }, "In 1 repository"],
   ];
   for (const [p, words] of cases) assert.equal(reachWords(agent(p)), words);
