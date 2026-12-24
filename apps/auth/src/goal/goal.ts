@@ -379,7 +379,13 @@ function answeredOn(goal: GoalVal, origin: string): GoalOnPull | undefined {
   const [shown, ...more] = given ?? [];
   if (shown?.kind !== "pull_request" || more.length > 0) return undefined;
   const last = goal.pulls
-    .filter((p) => p.by === setBy && namesPull(shown.ref, p, origin))
+    .filter(
+      (p) =>
+        p.by === setBy &&
+        // Setting a goal empties the list, but not on a release that doesn't know it.
+        p.at > goal.setAt &&
+        namesPull(shown.ref, p, origin),
+    )
     .toSorted((a, b) => b.at - a.at)[0];
   if (last === undefined || last.at <= (called?.pull?.at ?? called?.at ?? 0))
     return undefined;

@@ -1158,6 +1158,18 @@ describe("an agent's goal", () => {
       await claim([PULL]);
       expect(await goalState()).toBe("says_done");
       await judge("done");
+      const kept = (await inAgent((c) =>
+        c.sql.exec("SELECT pulls FROM Goal").one(),
+      )) as { readonly pulls: string };
+      await set({ ...WORDS, sentence: "Harbors have names" });
+      // As a release that doesn't know the list leaves it.
+      await inAgent((c) =>
+        c.sql
+          .exec("UPDATE Goal SET pulls = ?, setAt = setAt + 60000", kept.pulls)
+          .toArray(),
+      );
+      await claim([PULL]);
+      expect(await goalState()).toBe("says_done");
       await set({ ...WORDS, sentence: "Harbors have names" });
       await merge({ what: "changes", at });
       expect(await goalState()).toBe("working");
