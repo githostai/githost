@@ -1725,6 +1725,9 @@ fn a_repositorys_settings_hold_wherever_its_agent_works() {
         }
         assert!(acked, "the codespace never answered the start");
         let a = fake.calls("/api/runner/jobs/start-spaced/ack")[0].2.clone();
+        if a["ok"] != true {
+            last_of(&b.base.join("codespace.log"), 30);
+        }
         assert_eq!(a["ok"], true, "{a}");
     });
     assert_eq!(there.servers, BTreeSet::from(["notes".to_string()]));
