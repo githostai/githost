@@ -901,8 +901,9 @@ fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
             .spawn()
             .unwrap();
         let call = json!({ "tool_name": "Read", "tool_input": { "file_path": r.home.join("agents/ivy/notes.md") }, "cwd": r.home.join("agents/ivy") });
-        std::io::Write::write_all(&mut c.stdin.take().unwrap(), call.to_string().as_bytes())
-            .unwrap();
+        // It answers without reading this where it has nothing to pass on, and may be gone by now.
+        let _ =
+            std::io::Write::write_all(&mut c.stdin.take().unwrap(), call.to_string().as_bytes());
         c.wait().unwrap().code()
     };
     let log = || std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default();
