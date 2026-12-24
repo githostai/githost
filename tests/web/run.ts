@@ -8616,7 +8616,7 @@ export function register(on) {
         }),
       );
       expect(
-        said(r, "done").endsWith("to editing: 2 files."),
+        said(r, "done").startsWith("Committed 2 files to editing, as "),
         `upload: ${r.status} ${r.location}`,
       );
       expect((await now("notes/hello.md")) === "Hello again.", "not replaced");
