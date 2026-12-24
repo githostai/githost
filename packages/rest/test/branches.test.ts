@@ -87,9 +87,9 @@ void describe("branches and rulesets", () => {
     assert.equal(id, pairId(KIOSK, 3));
     const one = await getRuleset(deps, "mona", "kiosk", id);
     assert.equal(collabCalls.at(-1)?.search, "?actors=1");
+    // Its team skips the pull request alone, so only that rule names it.
     assert.deepEqual(one.bypass_actors, [
       { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
-      { actor_id: 7, actor_type: "Team", bypass_mode: "always" },
     ]);
     assert.deepEqual(one.conditions, {
       ref_name: { include: ["refs/heads/release/*"], exclude: [] },

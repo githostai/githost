@@ -904,7 +904,7 @@ async function commitStatus(
   const { sql, entity } = context;
   const status = CiSql.selectStatus(sql, entity.repoId, Number(ev.subject.id));
   if (status === undefined) return () => null;
-  const rules = ProtectionSql.list(sql);
+  const rules = ProtectionSql.applied(sql);
   const branches = RefsSql.branchesAt(sql, status.oid, AT_COMMIT).map(
     (name) => ({ name, protected: mostSpecific(name, rules) !== null }),
   );
@@ -1178,6 +1178,8 @@ function eventRule(
     conversationResolution,
     mergeQueue,
     blockCreations,
+    // An event from before rules could be off has no `on`: it was.
+    on: p["on"] !== false,
   };
 }
 

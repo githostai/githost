@@ -62,13 +62,13 @@ const tenant = (ctx: ToolContext, token: string) => ({
 });
 
 /**
- * The repository a `#12` alone is in: the agent's goal's, from its session (1 call). Undefined for
- * no live session with a goal in a repository, or one that can't be read now: the status stands
- * without an issue.
+ * The repository a `#12` alone is in: the agent's goal's, from its session (1 call). "none" only where
+ * it has no session, or one whose goal names no repository. A session that can't be read, or that ended
+ * on a goal in one, is "unknown": the status stands without an issue.
  */
-async function goalRepo(ctx: ToolContext): Promise<string | undefined> {
+async function goalRepo(ctx: ToolContext): Promise<SaidAbout.GoalRepo> {
   try {
-    const s = await ctx.call(
+    const { goal, endedAt } = await ctx.call(
       "auth",
       (token) =>
         SessionClient.getSession(
@@ -77,13 +77,24 @@ async function goalRepo(ctx: ToolContext): Promise<string | undefined> {
         ),
       SESSION_PURPOSE,
     );
-    return s.endedAt === null && s.goal !== null && "repo" in s.goal
-      ? s.goal.repo
-      : undefined;
-  } catch {
-    return undefined;
+    if (goal === null || !("repo" in goal)) return { kind: "none" };
+    return endedAt === null
+      ? { kind: "repo", repo: goal.repo }
+      : { kind: "unknown" };
+  } catch (error) {
+    return error instanceof HttpError &&
+      error.status === 404 &&
+      error.type === "no-session"
+      ? { kind: "none" }
+      : { kind: "unknown" };
   }
 }
+
+/** Which issue a number alone was taken as, so an agent that meant another can put it right. */
+const inferredSays = ({ issue, inferred }: SaidAbout.About): string =>
+  issue !== null && inferred
+    ? ` Your #${String(issue.number)} was taken as ${issue.repo}#${String(issue.number)}, the one repository you named that you can read. If you meant another, remove_status takes this back.`
+    : "";
 
 /** What the words are about, as the agent reads it (said-about.ts): at most 2 calls. */
 const aboutOf = (ctx: ToolContext, text: string): Promise<SaidAbout.About> =>
@@ -130,7 +141,8 @@ const status: Tool = {
     if (p.kind !== "agent" || p.owner === null)
       return badArguments("only an agent says what it's on");
     const home = { tenantId: p.owner };
-    const { issue, copies } = await aboutOf(ctx, text);
+    const about = await aboutOf(ctx, text);
+    const { issue, copies } = about;
     const said = await ctx.call("repo", (token) =>
       TenantClient.sayStatus(tenant(ctx, token), home, {
         text,
@@ -138,7 +150,7 @@ const status: Tool = {
         copies: copies.map((c) => c.repoId),
       }),
     );
-    const readers = await ctx.call(
+    const shared = await ctx.call(
       "repo",
       (token) =>
         SaidClient.share(
@@ -150,6 +162,7 @@ const status: Tool = {
         ),
       COLLAB_PURPOSE,
     );
+    const readers = shared + inferredSays(about);
     return toolResult(
       false,
       { id: said.id, at: iso(said.at), readers },

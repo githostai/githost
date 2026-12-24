@@ -101,7 +101,11 @@ same text, as in the example, so whoever knows better can put it right: in a com
   by. Every other repository it names that the agent reads, up to 4, shows it too, on its Agents page
   and through its own reads; removing the status takes it off all of them. One the agent can't read, or none, leaves `issue` null and the words as they are. Whether the
   issue itself exists isn't checked. Over [MCP](mcp.md), `#12` alone is the agent's goal's
-  repository's; a REST call has no goal, so there it's only words.
+  repository's. When its goal names no repository, an issue named with its repository comes before a `#12`
+  alone, and with no such issue `#12` is in the one repository the words name that the agent reads, as in
+  "opened PR #12 on maya/parcel": the answer says so. When they name none or several, or its goal can't be
+  read, it's only words. REST and GraphQL don't ask for the goal, so there a `#12` alone is always only
+  words, and a status that starts with one has no `issue`.
 - **Any other field** is a 422 that says this takes `text`, so nothing sent beside it is dropped unsaid.
 
 Answers 201 with the status:

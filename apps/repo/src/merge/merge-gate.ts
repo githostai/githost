@@ -7,6 +7,7 @@
 // The required check source (a context githost's runner must produce) is read by
 // CiSql.checkStates: a report of such a context is "reported", and blocks as required_check_source.
 import type * as Protection from "../protection/protection.ts";
+import { approvalsOf } from "../protection/protection.ts";
 import type * as Repo from "../repo/repo.ts";
 import { isAgentId } from "@githost/directory/read";
 import * as Reach from "../tenant/reach/reach.ts";
@@ -87,7 +88,6 @@ const UNSKIPPABLE: ReadonlySet<Merge.BlockerRule> = new Set([
   "draft",
   "unknown",
   "conflict",
-  "lock_branch",
 ]);
 
 /** What a listed bypasser (by account or team) skips: the review requirements. */
@@ -307,7 +307,7 @@ function evaluate(input: GateInput): Merge.Gate {
   for (const [side, { login, n }] of sides)
     if (login === "" || (!authors.has(side) && !pushers.has(side) && n < 2))
       sides.delete(side);
-  const required = reviews?.count ?? 0;
+  const required = approvalsOf(reviews);
   if (reviews !== null) {
     if (input.verdictsCut)
       add({

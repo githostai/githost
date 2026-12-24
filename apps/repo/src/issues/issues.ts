@@ -745,7 +745,7 @@ type IssueEventData =
       readonly stopped?: IssueStoppedAgent;
     }
   | {
-      /** A push hook refused auto-merge; the page shows the hook's reason. */
+      /** Auto-merge couldn't land it (a push hook, its enabler's path grants, its method) and is off; the page shows why. */
       readonly event: "auto_merge_refused";
       readonly reason: string | null;
     }

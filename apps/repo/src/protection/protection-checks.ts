@@ -19,7 +19,7 @@ function unmetAt(
   ref: string,
   oid: Repo.Oid | null,
 ): string[] {
-  const checks = mostSpecific(ref, ProtectionSql.list(sql))?.rule.checks;
+  const checks = mostSpecific(ref, ProtectionSql.applied(sql))?.rule.checks;
   if (checks == null || checks.contexts.length === 0) return [];
   if (oid === null) return unmetChecks(checks.contexts, []);
   countItems(checks.contexts.length);
@@ -30,8 +30,8 @@ function unmetAt(
 }
 
 /**
- * What a write that moves the branch `ref` to `oid` (null: a commit it's about to make) goes past, by GitHub's rule name, when its writer
- * may (can's `bypasser`); a 403 when they may not.
+ * What a write that moves the branch `ref` to `oid` (null: a commit it's about to make) goes past, by
+ * GitHub's rule name, when its writer may (can's `bypasser`); a 403 when they may not.
  */
 function requirePassed(
   sql: Repo.Context["sql"],

@@ -347,7 +347,7 @@ export function useFollowing({
         });
       }
       if (heard.now !== undefined) onNow(heard.now);
-      if (heard.changed.length > 0) workspace.current?.changed();
+      if (heard.changed.length > 0) workspace.current?.changed(heard.changed);
       const at = performance.now();
       for (const s of heard.sights) pace.add(s, at);
       if (heard.sights.length > 0) step();
@@ -536,6 +536,7 @@ export function useFollowing({
           state={
             doing.kind === "asking" ? "waits for your answer" : (how ?? "")
           }
+          inCommand={doing.kind === "running"}
           later={
             doing.kind === "asking"
               ? `${short} reads this once you've answered its question.`
@@ -702,6 +703,7 @@ function WordsSaid({
   as,
   short,
   state,
+  inCommand,
   later,
   question,
   before,
@@ -719,6 +721,8 @@ function WordsSaid({
   short: string;
   /** How it is, in a word: on a phone this covers the line that says it. */
   state: string;
+  /** It's in the middle of a command, and reads nothing until that's over, which may take minutes. */
+  inCommand: boolean;
   /** What keeps it from reading a message now, and when it will. */
   later: string | undefined;
   question: AskedHere | undefined;
@@ -731,6 +735,7 @@ function WordsSaid({
   onClose: () => void;
 }): ReactNode {
   const list = useRef<HTMLOListElement>(null);
+  const [opened] = useState(() => Date.now());
   /** Sent from here and not yet heard: one asleep hears it once it's up, and it's shown as said then. */
   const [sent, setSent] = useState<
     readonly {
@@ -753,6 +758,8 @@ function WordsSaid({
               <p className="fw-t">{m.text.trim()}</p>
               <p className="fw-who" role="status">
                 {m.words}
+                {inCommand &&
+                  " It's in the middle of a command, and reads this when that ends."}
               </p>
             </li>,
           ]
@@ -765,6 +772,37 @@ function WordsSaid({
         (text) => text !== "" && text.trim().startsWith(b.text.trim()),
       ),
   );
+  /** Among what the machine tells, by when each was said: what it last said may be from before the reader's last words. */
+  const earlierAt = (at: number): ReactNode =>
+    earlier
+      .filter((b) => {
+        const i = said.findIndex((w) => b.at === null || w.at >= b.at);
+        return (i === -1 ? said.length : i) === at;
+      })
+      .map((b) => (
+        <li key={b.id} className={b.by === "agent" ? "fw-its" : "fw-to"}>
+          <p className="fw-who">
+            {b.by === "agent" ? short : `You wrote to ${short}`}
+            {b.at !== null && (
+              <>
+                , <Ago at={b.at} />
+              </>
+            )}
+          </p>
+          {b.by === "agent" ? (
+            <Its text={b.text} />
+          ) : (
+            <p className="fw-t">{b.text.trim()}</p>
+          )}
+          {b.rest !== null && (
+            <p className="fw-who">
+              <a className="link" href={b.rest}>
+                Read the rest in its session
+              </a>
+            </p>
+          )}
+        </li>
+      ));
   /** The reader is at its newest words, so what makes the list longer keeps them in view. */
   const atEnd = useRef(true);
   const toEnd = useCallback((): void => {
@@ -802,36 +840,19 @@ function WordsSaid({
             </a>
           </li>
         )}
-        {earlier.map((b) => (
-          <li key={b.id} className={b.by === "agent" ? "fw-its" : "fw-to"}>
-            <p className="fw-who">
-              {b.by === "agent" ? short : `You wrote to ${short}`}
-              {b.at !== null && (
-                <>
-                  , <Ago at={b.at} />
-                </>
-              )}
-            </p>
-            {b.by === "agent" ? (
-              <Its text={b.text} />
-            ) : (
-              <p className="fw-t">{b.text.trim()}</p>
-            )}
-            {b.rest !== null && (
-              <p className="fw-who">
-                <a className="link" href={b.rest}>
-                  Read the rest in its session
-                </a>
-              </p>
-            )}
-          </li>
-        ))}
-        {sentAfter(undefined)}
-        {said.map((w) => (
+        {said.map((w, i) => (
           <Fragment key={w.id}>
+            {earlierAt(i)}
+            {i === 0 && sentAfter(undefined)}
             <li className={w.by === "agent" ? "fw-its" : "fw-to"}>
               <p className="fw-who">
                 {w.by === "agent" ? short : `Written to ${short}`}
+                {/* What's from before says when: what comes while the page is open is of now. */}
+                {w.at < opened && (
+                  <>
+                    , <Ago at={w.at} />
+                  </>
+                )}
               </p>
               {to !== undefined && w.session !== undefined && (
                 <Looked
@@ -862,6 +883,8 @@ function WordsSaid({
             {sentAfter(w.id)}
           </Fragment>
         ))}
+        {earlierAt(said.length)}
+        {said.length === 0 && sentAfter(undefined)}
         {said.length === 0 &&
           before === undefined &&
           waiting.length === 0 &&

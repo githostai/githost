@@ -165,6 +165,11 @@ interface ForkStanding {
   readonly parentId: number;
   readonly branch: string;
   readonly counts: { readonly ahead: number; readonly behind: number } | null;
+  /**
+   * The branch's rule refuses the caller what a sync adds: it's locked, takes pull requests alone, or asks for
+   * checks a commit made by the sync can't have passed. Absent where it doesn't.
+   */
+  readonly held?: true | undefined;
 }
 
 /** POST /forks/synchronized's body, from a head repository whose branch moved, to a base. */

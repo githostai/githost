@@ -5202,6 +5202,12 @@ function insertMentioned(
 type Handed = "assigned" | "review";
 
 /**
+ * What tells agents something they're then known to have heard, as `mention_heard`'s subject_kind has it: a
+ * comment, or a finished review ("review" is the request for one, above). Its subject_id is its own id.
+ */
+type Telling = "issue-comment" | "review-given";
+
+/**
  * Agent `agentId` was handed issue or pull request `number` by the event `toldSeq`, and hasn't heard it. One
  * row for each `kind`: handed it again, it's the newest that counts.
  */
@@ -5271,13 +5277,14 @@ function insertMentionsHeard(
   return kept;
 }
 
-/** When each mentioned account heard each of `commentIds`, by comment id: one query. */
+/** When each agent told by each of `ids`, all comments or all reviews, heard it, by its id: one query. */
 function selectMentionsHeard(
   sql: SqlStorage,
-  commentIds: readonly number[],
+  kind: Telling,
+  ids: readonly number[],
 ): ReadonlyMap<number, readonly Issues.MentionHeard[]> {
   const out = new Map<number, Issues.MentionHeard[]>();
-  if (commentIds.length === 0) return out;
+  if (ids.length === 0) return out;
   for (const r of sql
     .exec<{
       readonly id: string;
@@ -5286,10 +5293,11 @@ function selectMentionsHeard(
       readonly session: string | null;
     }>(
       "SELECT subject_id AS id, account_id AS accountId, heard_at AS at, heard_in AS session " +
-        "FROM mention_heard WHERE subject_kind = 'issue-comment' " +
+        "FROM mention_heard WHERE subject_kind = ? " +
         "AND subject_id IN (SELECT CAST(value AS TEXT) FROM json_each(?)) " +
         "ORDER BY rowid",
-      JSON.stringify(commentIds),
+      kind,
+      JSON.stringify(ids),
     )
     .toArray()) {
     const id = Number(r.id);
@@ -5322,6 +5330,7 @@ function withMentioned<T extends Issues.CommentVal>(
 ): T[] {
   const heard = selectMentionsHeard(
     sql,
+    "issue-comment",
     comments.map((c) => c.commentId),
   );
   return comments.map((c) => {
@@ -5338,6 +5347,7 @@ function withMentionedPage<
   const all = [...t.head, ...(t.middle?.items ?? []), ...t.tail];
   const heard = selectMentionsHeard(
     sql,
+    "issue-comment",
     all.flatMap((i) => (i.kind === "comment" ? [i.comment.commentId] : [])),
   );
   if (heard.size === 0) return page;
