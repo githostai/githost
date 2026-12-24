@@ -8,7 +8,7 @@
 //   (pushhooks-stop.ts, apps/hooks door.ts): githost has no true answer to give it from there on.
 // - Its isolates are its own (`try:`), so nothing a tried file leaves in one is met by a run.
 // - A hook that judges a push before it goes in is tried on one that went in, or on a branch as it would be pushed,
-//   by judge() itself with only this mod. Nobody's push skips it there, an admin's included.
+//   by judge() itself with only this mod; or on files somebody makes up, for which the engine isn't asked. Nobody's push skips it there, an admin's included.
 // - A file that isn't on the default branch has nobody who landed it: whoever tries it answers for it, and
 //   may be told only what they could find out themselves.
 //
@@ -47,12 +47,14 @@ import type {
   Mod,
 } from "@githost/hooks/types";
 import { HttpError } from "@githost/lib/http-error";
+import type { HookChanges } from "@githost/engine/contract";
 import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import { codeGrant } from "../code/code-ops.ts";
 import { fileNow } from "../commits/commits-save.ts";
 import type * as Events from "../events/events.ts";
 import { storageKey } from "../git/git-fetch.ts";
+import { ZERO_OID } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { askingOnce } from "../releases/releases-ops.ts";
 import { ACTIONS, type Action } from "../repo/actions.ts";
@@ -80,6 +82,7 @@ import {
   inputOf,
   sandboxInput,
   type Facts,
+  type Moved,
 } from "./pushhooks-events.ts";
 import * as PushHooksJudge from "./pushhooks-judge.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
@@ -100,6 +103,9 @@ import {
   pastEvent,
   pastPage,
   readsOfAll,
+  TEXT_MAX,
+  wholeRef,
+  type FilesAsk,
   type Heading,
   type PastAsk,
   type Tried,
@@ -304,12 +310,7 @@ function deafTo(
   if (h.event === "pre-receive") {
     if (ref === null)
       return `it judges pushes, and this is ${name}: try it on {"event": "push"}`;
-    if (!PushHooksJudge.judged(ref, isPublic))
-      return `githost asks no mod about a push to ${ref}`;
-    return h.ref === null ||
-      h.ref.some((p) => PushHooksJudge.refMatches(p, ref))
-      ? null
-      : `it covers ${h.ref.join(", ")}, and this moved ${ref}`;
+    return whyNotJudged(h, ref, isPublic);
   }
   if (h.event === "schedule")
     return 'it runs on its schedule: try it on {"schedule": true}';
@@ -320,6 +321,19 @@ function deafTo(
   if (!hears(t.standing, h))
     return `${sender} can't write here, or this runs code from somebody who can't: add from: "anyone" to hear of what anyone does`;
   return hiddenFrom(t.ev, mod);
+}
+
+/** Why `h`, which judges pushes, isn't asked about one to `ref`; null: it is. */
+function whyNotJudged(
+  h: RegisteredHook,
+  ref: string,
+  isPublic: boolean,
+): string | null {
+  if (!PushHooksJudge.judged(ref, isPublic))
+    return `githost asks no mod about a push to ${ref}`;
+  return h.ref === null || h.ref.some((p) => PushHooksJudge.refMatches(p, ref))
+    ? null
+    : `it covers ${h.ref.join(", ")}, and this moved ${ref}`;
 }
 
 /** Keeps `chosen` to what one trial runs: `only`, and one hook that calls out. */
@@ -525,20 +539,9 @@ async function judged(
   asked: readonly number[],
   t: Pick<Tried, "moved" | "body" | "past">,
 ): Promise<ReadonlyMap<number, TriedHook>> {
-  const { context } = b.access;
-  const { mod, code } = b.file;
   const { moved } = t;
   if (asked.length === 0 || moved === null) return new Map();
-  const mods = [
-    {
-      ...mod,
-      hooks: mod.hooks.map((h, i) =>
-        h.event !== "pre-receive" || asked.includes(i)
-          ? h
-          : { ...h, ref: [NO_REF] },
-      ),
-    },
-  ];
+  const mods = [onlyJudges(b.file.mod, asked)];
   const answer = await PushHooksWrite.engineAnswer(
     b.access,
     { ...moved, packs: [] },
@@ -550,13 +553,36 @@ async function judged(
     return invalid(`on: githost couldn't read this push (${answer})`);
   }
   if (answer.refs?.some((r) => r.gone === true) === true) throw new PushGone();
+  return verdictOf(b, asked, moved, pusherOf(t.body), answer.refs);
+}
+
+/** `mod` with only its hooks in `asked` judging anything. */
+const onlyJudges = (mod: Mod, asked: readonly number[]): Mod => ({
+  ...mod,
+  hooks: mod.hooks.map((h, i) =>
+    h.event !== "pre-receive" || asked.includes(i)
+      ? h
+      : { ...h, ref: [NO_REF] },
+  ),
+});
+
+/** What the hooks in `asked` say of a push that `changes` what it does. The leaf 1. */
+async function verdictOf(
+  b: Bench,
+  asked: readonly number[],
+  moved: Moved,
+  pusher: { readonly name: string; readonly kind: string },
+  changes: HookChanges["refs"],
+): Promise<ReadonlyMap<number, TriedHook>> {
+  const { context } = b.access;
+  const { mod, code } = b.file;
   const { runs, lines } = await PushHooksJudge.judge({
     leaf: { hooks: b.leaf, key: b.key, now: Date.now() },
-    mods,
+    mods: [onlyJudges(mod, asked)],
     codes: { [mod.file]: code },
-    engine: PushHooksJudge.engineHooksOf({ refs: answer.refs }),
+    engine: PushHooksJudge.engineHooksOf({ refs: changes }),
     updates: [moved],
-    pusher: pusherOf(t.body),
+    pusher,
     admin: false,
     skip: false,
     isPublic: context.entity.visibility === "public",
@@ -1040,6 +1066,102 @@ async function onEvent(
   };
 }
 
+/** A commit nobody has: what a made-up push would leave its branch at. */
+const NO_COMMIT = "1".repeat(40);
+
+/**
+ * The hooks that judge pushes, on one that adds the files somebody made up. The engine isn't asked: there's no commit,
+ * so each file reads as new here, whatever the branch has at its path. The leaf 1.
+ */
+async function onFiles(
+  b: Bench,
+  on: FilesAsk,
+  pusher: { readonly name: string; readonly kind: string },
+  only: string | undefined,
+): Promise<Pick<Trial, "on" | "payload" | "hooks">> {
+  const { context } = b.access;
+  const { mod } = b.file;
+  const isPublic = context.entity.visibility === "public";
+  const ref = on.ref ?? wholeRef(context.entity.defaultBranch);
+  const moved: Moved = {
+    ref,
+    old: RefsSql.select(context.sql, ref)?.oid ?? ZERO_OID,
+    new: NO_COMMIT,
+  };
+  // The judge numbers the hooks that judge pushes alone, by their place in the file.
+  const judges = mod.hooks.flatMap((h, i) =>
+    h.event === "pre-receive" ? [{ h, i }] : [],
+  );
+  const covering = (path: string) =>
+    judges.flatMap(({ h }, m) =>
+      PushHooksJudge.mayCover(h.paths, [path]) ? [m] : [],
+    );
+  const changes = on.files.map((f) => {
+    const m = covering(f.path);
+    const read = m.some((k) => judges[k]?.h.content === true);
+    return {
+      path: f.path,
+      status: "A" as const,
+      size: f.size,
+      m,
+      ...(!read
+        ? {}
+        : f.text === undefined || f.size > TEXT_MAX
+          ? { omitted: "size" as const }
+          : { new: f.text }),
+    };
+  });
+  const chosen = atOnce(
+    mod,
+    mod.hooks.map((h, i) => {
+      const at = judges.findIndex((j) => j.i === i);
+      if (at === -1)
+        return {
+          i,
+          why: `it hears ${h.event}: files that are made up try only what judges a push before it goes in`,
+        };
+      const why = whyNotJudged(h, ref, isPublic);
+      return {
+        i,
+        why: why ?? (changes.some((c) => c.m.includes(at)) ? null : missed(h)),
+      };
+    }),
+    only,
+  );
+  const asked = toRun(chosen);
+  const did =
+    asked.length === 0
+      ? new Map<number, TriedHook>()
+      : await verdictOf(b, asked, moved, pusher, [
+          { ref, changes: changes.filter((c) => c.m.length > 0) },
+        ]);
+  return {
+    on: {
+      event: "push",
+      id: null,
+      from: "made-up",
+      at: Date.now(),
+      by: pusher.name,
+      writes: true,
+      number: null,
+      title: null,
+    },
+    payload: {
+      event: "pre-receive",
+      ...moved,
+      pusher,
+      truncated: false,
+      changes: on.files.map((f) => ({
+        path: f.path,
+        status: "A",
+        size: f.size,
+        ...(f.text === undefined ? {} : { new: f.text }),
+      })),
+    },
+    hooks: inOrder(mod, chosen, did),
+  };
+}
+
 /** Why a hook whose `paths` a push misses didn't run. */
 const missed = (h: RegisteredHook | undefined): string =>
   `it covers ${(h?.paths ?? []).join(", ")}, and this push changed none of them`;
@@ -1208,6 +1330,11 @@ async function tryMod(
         mayRead,
       )),
     };
+  if ("files" in ask.on) {
+    await mayRead(readsOfAll(["push"]));
+    const pusher = { name: answer.act.login ?? "", kind };
+    return { ...head, ...(await onFiles(b, ask.on, pusher, ask.hook)) };
+  }
   const got =
     "schedule" in ask.on
       ? await onSchedule(b, ask.hook)

@@ -32,6 +32,7 @@ import { movedBy, type Moved } from "./pushhooks-events.ts";
 /** What a trial is on, as it's asked for. */
 type TryOn =
   | { readonly schedule: true }
+  | FilesAsk
   | { readonly past: PastAsk }
   | {
       /** An event in the log, by its place there, as an earlier trial's answer named it. */
@@ -50,6 +51,20 @@ type TryOn =
       readonly payload?: Body | undefined;
     };
 
+/** A push to `ref` (the default branch, unless it says) that adds these files, made up whole: nothing of it is stored. */
+interface FilesAsk {
+  readonly files: readonly MadeFile[];
+  readonly ref: string | undefined;
+}
+
+/** A file somebody made up: its text, or only how big it is. */
+interface MadeFile {
+  readonly path: string;
+  readonly text: string | undefined;
+  /** Bytes. */
+  readonly size: number;
+}
+
 /** Every event of the last `days`, a few at each request: those before the event `before`, the last answer's `next`. */
 interface PastAsk {
   readonly days: number;
@@ -57,7 +72,10 @@ interface PastAsk {
 }
 
 /** An event asked for by name, or by its place in the log. */
-type OneEvent = Exclude<TryOn, { schedule: true } | { past: PastAsk }>;
+type OneEvent = Exclude<
+  TryOn,
+  { schedule: true } | { past: PastAsk } | FilesAsk
+>;
 
 type Body = Readonly<Record<string, unknown>>;
 
@@ -77,6 +95,11 @@ const OID = /^[0-9a-f]{40}$/;
 
 /** Events read back over, newest first, to find one by its name. */
 const LOOK_BACK = 1000;
+/** Files one made-up push adds, and what their text comes to, at most. */
+const FILES_MAX = 20;
+const FILES_BYTES = 256 * 1024;
+/** A file's text, at most, that a hook is given (pushhooks.rs SIDE). */
+const TEXT_MAX = 64 * 1024;
 /** Days the log keeps an event. */
 const KEPT = 90;
 /** Whom one page of past events asks the Tenant about, at most. */
@@ -104,6 +127,7 @@ function parseOn(v: unknown): TryOn {
     );
   if (v.schedule === true) return { schedule: true };
   if (v.past !== undefined) return { past: parsePast(v.past) };
+  if (v.files !== undefined) return parseFiles(v);
   const { id, number, ref, head, by, payload } = v;
   // The hooks that judge a push before it goes in are tried on the same push as those that hear of it after.
   const event =
@@ -156,6 +180,61 @@ function parseOn(v: unknown): TryOn {
     ...(typeof by === "string" ? { by } : {}),
     ...(payload === undefined ? {} : { payload }),
   };
+}
+
+/** `on` with `files`: a push of its own, which nothing else in `on` but `ref` says more of. */
+function parseFiles(v: Body): FilesAsk {
+  const { files, ref } = v;
+  const other = Object.keys(v).find(
+    (k) => k !== "files" && k !== "ref" && k !== "event",
+  );
+  if (
+    other !== undefined ||
+    (v.event !== undefined && v.event !== "pre-receive" && v.event !== "push")
+  )
+    return invalid(
+      'on.files: a push that adds them, with `ref` and nothing else, as {"files": [{"path": "notes.md", "text": "Hello"}]}',
+    );
+  if (
+    ref !== undefined &&
+    (typeof ref !== "string" || !isRefName(wholeRef(ref)))
+  )
+    return invalid("on.ref: the branch to push to, as main");
+  if (!Array.isArray(files) || files.length === 0 || files.length > FILES_MAX)
+    return invalid(`on.files: a list of 1 to ${String(FILES_MAX)} files`);
+  const made = files.map(madeFile);
+  if (new Set(made.map((f) => f.path)).size < made.length)
+    return invalid("on.files: each path once");
+  if (
+    made.reduce((n, f) => n + (f.text === undefined ? 0 : f.size), 0) >
+    FILES_BYTES
+  )
+    return invalid(
+      `on.files: ${String(FILES_BYTES / 1024)} KiB of text at most. For a big file, say its size in bytes in place of its text: {"path": "video.mov", "size": 50000000}`,
+    );
+  return { files: made, ref: ref === undefined ? undefined : wholeRef(ref) };
+}
+
+function madeFile(v: unknown): MadeFile {
+  const { path, text, size }: Body = isObject(v) ? v : {};
+  if (
+    typeof path !== "string" ||
+    path.length > 1024 ||
+    path.split("/").some((s) => s === "" || s === "." || s === "..")
+  )
+    return invalid("on.files: each has a path, as docs/notes.md");
+  if (typeof text === "string" && size === undefined)
+    return { path, text, size: new TextEncoder().encode(text).length };
+  if (
+    text === undefined &&
+    typeof size === "number" &&
+    Number.isSafeInteger(size) &&
+    size > TEXT_MAX
+  )
+    return { path, text: undefined, size };
+  return invalid(
+    `on.files: ${path.slice(0, 200)} has its text, or, where it's over ${String(TEXT_MAX / 1024)} KiB, its size in bytes in place of it`,
+  );
 }
 
 function parsePast(v: unknown): PastAsk {
@@ -768,7 +847,7 @@ const readsOfAll = (events: readonly string[]): readonly Action[] => [
   ...new Set(events.flatMap((e) => READS[baseOf(e)])),
 ];
 
-export type { Heading, OneEvent, PastAsk, Tried, TryOn };
+export type { FilesAsk, Heading, OneEvent, PastAsk, Tried, TryOn };
 export {
   eventFor,
   happens,
@@ -777,4 +856,6 @@ export {
   pastEvent,
   pastPage,
   readsOfAll,
+  TEXT_MAX,
+  wholeRef,
 };
