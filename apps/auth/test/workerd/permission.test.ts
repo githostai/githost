@@ -292,7 +292,8 @@ describe("a question nothing holds", () => {
   it("is asked only on githost's own machine, and only for what can be allowed there whole", async () => {
     for (const more of [
       { hidden: "masked" },
-      { tool: "mcp__bank__pay" },
+      // No yes is taken to a tool whose question can't show all it does.
+      { tool: "Skill" },
       { input: '{"command":7}' },
       { tool: "AskUserQuestion", input: '{"questions":[]}' },
     ])
@@ -306,6 +307,15 @@ describe("a question nothing holds", () => {
     expect(await asks({ noRule: true })).toMatchObject({
       status: 409,
       body: { type: "held-there" },
+    });
+  });
+
+  it("can be about a connected server's tool, with what the server says it does (githost#918)", async () => {
+    const input = '{"amount":7}';
+    const reason = "Pays a bill.";
+    await asked({ tool: "mcp__bank__pay", input, reason });
+    expect(await list()).toMatchObject({
+      open: [{ tool: "mcp__bank__pay", input, reason, held: false }],
     });
   });
 
