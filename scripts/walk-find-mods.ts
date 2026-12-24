@@ -99,7 +99,7 @@ export default async function walk(w: Walk): Promise<void> {
   const row = await page.locator(".mod-file").first().innerText();
   check(
     "its row says that it refused a push, and what it said",
-    /refused/i.test(row) && row.includes("tides.bin"),
+    /refused/i.test(row) && row.includes("You were told: tides.bin"),
     row,
   );
   await four("refused", `/${name}/mods`);
