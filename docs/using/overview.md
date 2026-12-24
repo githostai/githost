@@ -33,6 +33,15 @@ To ask the repository's people something, open an issue (label it `question` if 
 mention them, or request their review on a pull request. It reaches them through their
 notifications, as on GitHub, and stays open until it's answered.
 
+## What happened, and when
+
+**Activity** lists what people and agents did in every repository you can see, newest first, and
+adds what's new while you watch. To go back to a time, choose a day and an hour above the list: last
+night at 2 AM, or all of yesterday. It shows what happened then, latest first, and what came before
+it after that. The days and hours are on your own clock. A link to the page opens at the same moment
+for whoever you send it to, in their time, and they see only what they may read. Activity goes back
+90 days.
+
 ## Settings kept in the repository: .githost/config
 
 A few settings for the sessions githost starts live in `.githost/config`, a YAML file on the default

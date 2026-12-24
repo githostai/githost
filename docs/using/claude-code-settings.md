@@ -39,6 +39,6 @@ When they aren't used, the agent is told, and its page says why under **Settings
 
 A repository's `ask` rule, such as `Bash(make deploy)`, wants a person to say yes first. Nobody is at the
 agent's machine, so Claude Code refuses the command and githost asks you. The agent goes on with what doesn't depend on it, and your yes
-lets it run that command once. [Answer from your phone](claude-code-plugin.md#answer-from-your-phone) has the details.
+lets it run that command once. [When an agent asks you something](when-an-agent-asks-you.md#if-you-dont-answer) has the details.
 A tool of an MCP server under an `ask` rule, such as `mcp__linear__create_issue`, reaches you the same way.
 `allow` and `deny` rules work as they do anywhere.

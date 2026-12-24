@@ -5,6 +5,7 @@
 import IdentityMark from "../components/IdentityMark.astro";
 import PageHeader from "../components/PageHeader.astro";
 import Pagination from "../components/Pagination.astro";
+import Button from "../components/Button.astro";
 import ActivityFeed from "../islands/ActivityFeed.tsx";
 import Layout from "../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
@@ -12,29 +13,59 @@ import type { Kind } from "../lib/api";
 import { eventsPage, type EventsPage } from "../lib/events/read";
 import { feedRows, ownersIn } from "../lib/feedrows";
 import { leftOut } from "../lib/reviews/read";
-import { accountPath, agentNamed, orgPath, pageWhere, plural, repoActivityPath, currentZone } from "../lib/format";
+import { accountPath, agentNamed, orgPath, pageWhere, plural, repoActivityPath, currentZone, dateValue } from "../lib/format";
+import { beside, chosen, choiceOf, dayChoices, hourChoices, lengthWord, momentWords, stretchOf, stretchPath, stretchWords } from "../lib/events/stretch";
 
 // The newest 50, live; `?before=<cursor>` the page older than one (on the merged reads: 3 calls
 // either way, lib/events/read.ts), not live: Older pages back through the feed's 90 days, Newest
 // returns to the live page. A cursor the reads didn't give shows the newest page.
+//
+// `?from=…&to=…` starts at a stretch of time instead (lib/events/stretch.ts): what happened in it,
+// latest first, then what came before. The form asks by day and hour, on the reader's clock.
 const PER = 50;
-const asked = Astro.url.searchParams.get("before") ?? "";
-const read = (cursor: string | null) => eventsPage(Astro.locals.services, { cursor, after: null, wait: 0, limit: PER });
+const q = Astro.url.searchParams;
+const now = Date.now();
+if (q.has("day")) {
+  const s = chosen(q.get("day") ?? "", q.get("hour") ?? "", now);
+  // Today at any time is the newest there is, live.
+  return Astro.redirect(s === undefined || ((q.get("hour") ?? "") === "" && s.from <= now && now < s.to) ? "/activity" : stretchPath(s), 303);
+}
+const asked = q.get("before") ?? "";
+const read = (cursor: string | null, until?: number) => eventsPage(Astro.locals.services, { cursor, after: null, wait: 0, limit: PER, until });
 let before = /^c1\.[A-Za-z0-9_-]+$/.test(asked) ? asked : null;
+const named = before === null ? stretchOf(q) : undefined;
+// One that hasn't come yet shows the newest, and offers the same hours the day before.
+const ahead = named !== undefined && named.from > now ? named : undefined;
+let stretch = ahead === undefined ? named : undefined;
 let page: EventsPage;
 try {
-  page = await read(before);
+  page = await read(before, stretch?.to);
 } catch (e) {
   // A cursor the reads refused: not one they gave (400), or past the feed's window (410).
-  if (!(e instanceof HttpError && (e.status === 400 || e.status === 410)) || before === null) throw e;
+  if (!(e instanceof HttpError && (e.status === 400 || e.status === 410)) || (before === null && stretch === undefined)) throw e;
   before = null;
+  stretch = undefined;
   page = await read(null);
 }
+const viewer = Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind };
+const live = before === null && stretch === undefined;
+const picked = named === undefined ? { day: dateValue(now), hour: "" } : choiceOf(named);
 const olderHref = page.older !== null ? `/activity?before=${encodeURIComponent(page.older)}` : undefined;
 const owners = ownersIn(page.events);
 // What the feed shows: a pull request's own ref and a merge's push fold into their acts
 // (lib/feedrows.ts), so the side counts them once.
-const shownEvents = feedRows(page.events).flatMap((r) => ("one" in r ? [r.one] : r.run));
+const foldedOf = (events: EventsPage["events"]) => feedRows(events).flatMap((r) => ("one" in r ? [r.one] : r.run));
+// A stretch's own events and what came before them are two lists, so where it began shows.
+const start = stretch?.from ?? 0;
+const then = page.events.filter((e) => e.at >= start);
+const earlier = page.events.filter((e) => e.at < start);
+const inside = foldedOf(then);
+// The side counts the stretch where anything happened in it, so it says who did what then.
+const shownEvents = inside.length > 0 ? inside : foldedOf(earlier);
+// The newest thing before the stretch.
+const prior = earlier.reduce<number | undefined>((m, e) => (m === undefined || e.at > m ? e.at : m), undefined);
+// The page ended before the stretch did: more of it is on the next.
+const more = prior === undefined && page.older !== null;
 const who = new Map<string, { kind: Kind; n: number; at: number; repos: Set<string> }>();
 const where = new Map<string, number>();
 for (const e of shownEvents) {
@@ -55,15 +86,51 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   {leftOut(page.omitted) !== null && <p class="hint act-left">{leftOut(page.omitted)}</p>}
   <div class="act">
     <section aria-labelledby="feed-h" class="act-feed">
-      <h2 id="feed-h" class="sr-only">Events</h2>
-      <Pagination label="Activity pages" newest={before !== null ? "/activity" : undefined} older={olderHref}>
-        <ActivityFeed zone={currentZone()} client:load viewer={Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind }} live={before === null} src="/-/read/events" initial={page.events} cursor={page.tail ?? ""} />
+      <form method="get" action="/activity" class="act-go" aria-label="Go to a time">
+        <label for="act-day">Go to</label>
+        <select id="act-day" name="day">
+          {dayChoices(now).map((d) => <option value={d.value} selected={d.value === picked.day}>{d.text}</option>)}
+        </select>
+        <select name="hour" aria-label="Hour">
+          {hourChoices().map((h) => <option value={h.value} selected={h.value === picked.hour}>{h.text}</option>)}
+        </select>
+        <Button type="submit">Go</Button>
+      </form>
+      {stretch === undefined ? <h2 id="feed-h" class="sr-only">Events</h2> : (
+        <div class="act-when">
+          <h2 id="feed-h">{stretchWords(stretch, now)}</h2>
+          <p>
+            {inside.length > 0
+              ? more
+                ? `The latest ${plural(inside.length, "event")} of it. Older has the rest.`
+                : `${plural(inside.length, "event")}, latest first.`
+              : prior !== undefined
+                ? `Nothing you can see happened then. The last thing before it was ${momentWords(prior, now)}.`
+                : more
+                  ? "Nothing to show from the end of it. Older looks further back."
+                  : "Nothing you can see happened then, or before it."}
+          </p>
+          <p class="act-steps">
+            <a href={stretchPath(beside(stretch, -1))}>The {lengthWord(stretch)} before</a>
+            {stretch.to <= now && <a href={stretchPath(beside(stretch, 1))}>The {lengthWord(stretch)} after</a>}
+          </p>
+        </div>
+      )}
+      {ahead !== undefined && <p class="act-when">{stretchWords(ahead, now)} hasn't come yet, so this is the newest. <a href={stretchPath({ from: ahead.from - 86_400_000, to: ahead.to - 86_400_000 })}>See the same time a day earlier</a></p>}
+      <Pagination label="Activity pages" newest={live ? undefined : "/activity"} older={olderHref}>
+        {(live || then.length > 0 || (before !== null && page.events.length === 0)) && <ActivityFeed zone={currentZone()} client:load viewer={viewer} live={live} src="/-/read/events" initial={then} cursor={page.tail ?? ""} />}
+        {earlier.length > 0 && (
+          <>
+            {inside.length > 0 && <h2 class="act-before">Before that</h2>}
+            <ActivityFeed zone={currentZone()} client:load viewer={viewer} label="Before that" initial={earlier} cursor="" />
+          </>
+        )}
       </Pagination>
     </section>
     {people.length > 0 && (
       <aside class="act-side" aria-labelledby="who-h">
         <h2 id="who-h" class="act-h">People and agents</h2>
-        <p class="act-sub">{before !== null ? `In these ${plural(shownEvents.length, "event")}` : `In the latest ${plural(shownEvents.length, "event")}`}</p>
+        <p class="act-sub">{!live ? `In these ${plural(shownEvents.length, "event")}` : `In the latest ${plural(shownEvents.length, "event")}`}</p>
         <ul class="act-who">
           {people.map(([name, w]) => (
             <li>
@@ -101,6 +168,43 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     flex-direction: column;
     gap: var(--gap-rows);
     min-width: 0;
+  }
+  .act-go {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-inline);
+    margin: 0;
+  }
+  .act-go label {
+    font-size: var(--text-sm);
+    color: var(--fg-muted);
+  }
+  .act-go select {
+    width: auto;
+    min-width: 0;
+  }
+  .act-when {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--fg-muted);
+  }
+  .act-when h2 {
+    margin: 0;
+    font-size: var(--text-md);
+    color: var(--fg-default);
+  }
+  .act-when p {
+    margin: var(--space-line) 0 0;
+  }
+  .act-before {
+    margin: var(--gap-rows) 0 0; /* the pager's stack adds its gap on both sides: nearer the list it names */
+    font-size: var(--text-md);
+  }
+  .act-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-parts);
   }
   .act-side {
     position: sticky;
