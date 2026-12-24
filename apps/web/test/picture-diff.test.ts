@@ -85,6 +85,12 @@ void describe("the pictures a diff draws", () => {
       before: undefined,
       after: at(oid),
     });
+    // An open pull request's page is its newest version, by its own name.
+    const open = { ...here, after: { ...here.after, newestOf: 7 } };
+    assert.deepEqual(pagesOf(page, open), {
+      before: at(A),
+      after: at("refs%2Fpull%2F7%2Fhead"),
+    });
     // These sides are a fork's pull request's.
     assert.deepEqual(pagesOf(page, sides), {
       before: at(A),

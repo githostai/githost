@@ -149,4 +149,103 @@ export default async function walk(w: Walk): Promise<void> {
     reviewers,
   );
   await everywhere("merged", ".merge-box.merged");
+
+  // Where it changes one web page, the page itself is what they look at first; with two, each has its own link.
+  const web = async (
+    branch: string,
+    title: string,
+    paths: readonly string[],
+  ): Promise<string> => {
+    const token = await sessionToken(team, AGENT);
+    await tool(team, token, "commit_files", {
+      repo: "harbor/host",
+      branch,
+      from: "main",
+      message: title,
+      edits: paths.map((path) => ({
+        path,
+        base: null,
+        content: `<!doctype html><title>Tides</title><h1>${path}</h1><p>High water at noon.</p>\n`,
+      })),
+    });
+    const made = await tool(team, token, "open_pull_request", {
+      repo: "harbor/host",
+      head: branch,
+      base: "main",
+      title,
+      body: "High water, on a page to print.",
+      reviewers: ["mara"],
+    });
+    return `${base}/harbor/host/pull/${String(made["number"])}/files`;
+  };
+  const one = await web("agents/tide-page", "A page of high water", [
+    "high-water.html",
+    "high-water-notes.md",
+  ]);
+  await page.goto(one);
+  const see = next.getByRole("link", { name: "See the page with its changes" });
+  const says = (await next.innerText()).replace(/\s+/g, " ");
+  check(
+    "one web page: the line leads to it, names the other file, and still says what to do",
+    (await see.count()) === 1 &&
+      says.includes(
+        "See the page with its changes, and look at the other file that changed.",
+      ) &&
+      says.includes(
+        "If it's right, merge it. If it isn't, say what to change.",
+      ),
+    says,
+  );
+  await everywhere("one-page", ".next-line");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await see.click();
+  const heading = page.frameLocator("iframe").locator("h1");
+  await heading.waitFor();
+  check(
+    "it runs, with its changes",
+    (await heading.innerText()) === "high-water.html",
+    await heading.innerText(),
+  );
+  const strip = (await page.locator(".rp-who").innerText()).replace(
+    /\s+/g,
+    " ",
+  );
+  check(
+    "the line over it says which pull request it's from",
+    /^Not a githost page From pull request #\d+, not part of harbor\/host\. Put here by /.test(
+      strip,
+    ),
+    strip,
+  );
+  await shot("one-page-running");
+  await page.locator("[data-back]").click();
+  await page.waitForURL(/\/files$/);
+  check("its arrow comes back to the changes", page.url() === one, page.url());
+
+  await page.goto(
+    await web("agents/tide-page-alone", "Only a page of high water", [
+      "high-water-alone.html",
+    ]),
+  );
+  const alone = (await next.innerText()).replace(/\s+/g, " ");
+  check(
+    "a page alone: nothing else to look at",
+    alone.includes("See the page with its changes. If it's right, merge it."),
+    alone,
+  );
+
+  await page.goto(
+    await web("agents/tide-pages", "Two pages of high water", [
+      "high-water-a.html",
+      "high-water-b.html",
+    ]),
+  );
+  const both = (await next.innerText()).replace(/\s+/g, " ");
+  check(
+    "two web pages: the line is as it was, and each has its link",
+    both.includes("Look at what changed.") &&
+      (await see.count()) === 0 &&
+      (await page.getByRole("link", { name: /^See the page, / }).count()) === 2,
+    both,
+  );
 }

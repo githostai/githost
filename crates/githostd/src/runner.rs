@@ -15137,7 +15137,7 @@ mod tests {
     #[test]
     fn an_agent_whose_conversation_came_back_older_is_told_so_however_its_woken() {
         use crate::memory::Unsaved;
-        let (r, _, _dir) = with_storage_away("older-conversation", 0);
+        let (r, _, dir) = with_storage_away("older-conversation", 0);
         std::fs::create_dir_all(&r.home).unwrap();
         r.with_state(|st| {
             st.sessions.insert("s1".into(), a_session("s1", "n1"));
@@ -15150,13 +15150,12 @@ mod tests {
             (".claude/projects/-w/n1.jsonl".into(), gone()),
             ("plan".into(), gone()),
         ]);
+        // As this system writes a path: `\plan` on Windows (githost#1034).
+        let plan = format!("{} (an older", dir.join("plan").display());
         let right = |told: &str| {
             let (own, rest) = told.split_once(OLDER_CONVERSATION).unwrap();
             assert!(own.trim().is_empty() || own == "Go\n\n", "{told}");
-            assert!(
-                rest.contains("/plan (an older") && !rest.contains("n1"),
-                "{told}"
-            );
+            assert!(rest.contains(&plan) && !rest.contains("n1"), "{told}");
         };
         let to_tell = r.unsaved.as_ref().unwrap();
         *to_tell.lock().unwrap() = all.clone();

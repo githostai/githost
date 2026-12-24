@@ -45,7 +45,8 @@ const thoseIn = (t: Trouble) => t.incident.need === null ? "/agents" : needsPath
 const actOf = (t: Trouble) =>
   t.act === null ? null
   : t.act.kind === "fund" ? { text: `Fund ${nameOf(t.act.agent)}`, verb: "Fund", href: sessionsPath(t.act.agent, { fund: "1" }) }
-  : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
+  // Its session has ended: Restart is for one that still runs, here and on its page (githost#981).
+  : t.act.kind === "restart" ? { text: `Start ${nameOf(t.act.agent)} again`, verb: "Start", href: sessionsPath(t.act.agent, { start: "1" }) }
   // Running, with nothing taking its messages: Restart is on its page (githost#888).
   : t.act.kind === "renew" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: agentPath(t.act.agent) }
   // Nothing wakes its session as it is: a fresh one goes on (githost#468).
