@@ -43,7 +43,8 @@ through one. If you turn hooks off yourself in your codespace, they're off for t
 When they aren't used, the repository's `ask` and `deny` rules hold all the same, since they can only hold an agent back.
 The agent is told that the rest isn't used, and its page says why under **Settings**. Rules about githost's own tools
 (`mcp__githost…`) are left out, so that the agent can always reach you. With several repositories, though, none of
-their settings are used, those rules included, and nothing says so.
+their settings are used, those rules included, because one repository's rules aren't for the others. The agent is told, and
+where any of them keeps some, its page names those. On a computer of yours, that takes a githost-runner later than 0.9.4.
 
 In your codespace, your own Claude Code settings there count too, as they do for you. Your own MCP servers don't come along:
 the agent has githost's and the repository's.
