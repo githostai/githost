@@ -1896,7 +1896,7 @@ const comment: Tool = {
         again.words +
         gone.words +
         waiting.words +
-        standsWords(ctx, asks, mentioned.mentions ?? []),
+        standsWords(ctx, asks, mentioned.mentions ?? [], said),
     );
   },
 };

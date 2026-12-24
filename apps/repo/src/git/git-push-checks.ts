@@ -153,11 +153,17 @@ function pathRefusal(
   wasTip: (oid: string) => { readonly ok: boolean },
 ): UpdateRefusal | null {
   if (check === undefined || check.unknown === true) {
-    const r = pathsAllowed(scopes, [], false);
-    return r.ok ? null : { error: r.reason, code: r.code ?? "path_limit" };
+    const r = pathsAllowed(scopes, [], false, FEWER);
+    return r.ok
+      ? null
+      : {
+          error: r.reason,
+          code: r.code ?? "path_limit",
+          cause: { missing: r.missing ?? [], checked: false, shared: r.reason },
+        };
   }
-  const first = check.outside?.[0];
-  if (first === undefined) {
+  const outside = check.outside ?? [];
+  if (outside.length === 0) {
     const { excused } = check;
     if (
       excused === undefined ||
@@ -175,9 +181,11 @@ function pathRefusal(
       code: "path_limit",
     };
   }
-  const r = pathsAllowed(scopes, [first], true);
+  // The engine names its first few in order, `.githost/config` before any workflow or mod: so when two
+  // permissions are missing, both show in them.
+  const r = pathsAllowed(scopes, outside, true);
   if (r.ok) return null;
-  const more = (check.count ?? 1) - 1;
+  const more = (check.count ?? 1) - (r.missing?.length ?? 1);
   const error = more > 0 ? `${r.reason} (and ${String(more)} more)` : r.reason;
   return {
     // After a criss-cross merge the engine excuses nothing, so those paths may be the default branch's.
@@ -186,7 +194,79 @@ function pathRefusal(
         ? `${error}. This branch and the default branch have each been merged into the other, so githost can't tell which of these you changed: merge the default branch's latest commit into it and push again`
         : error,
     code: r.code ?? "path_limit",
+    ...(r.missing === undefined ||
+    r.shared === undefined ||
+    check.crissCross === true
+      ? {}
+      : { cause: { missing: r.missing, checked: true, shared: r.shared } }),
   };
+}
+
+/** What to do about a push with more to check than githost reads at once. */
+const FEWER = "push fewer branches and tags at a time";
+
+/** Refs refused for one cause that each still say it whole; more of them say it once, above. */
+const SAID_WHOLE = 3;
+
+/** A push's refusal of one ref, before it's told. */
+interface RefRefusal extends UpdateRefusal {
+  readonly ref: string;
+}
+
+/**
+ * The refs a push's token kept back, told once for each cause: past SAID_WHOLE of them, a line for
+ * the pusher says why in full, with how many, and each ref's own report only what it lacks. So a
+ * repository brought here with a hundred tags reads one refusal, not a hundred (githost#1011).
+ */
+function toldOnce(refusals: readonly RefRefusal[]): {
+  readonly refs: {
+    ref: string;
+    error: string;
+    code?: RefusalCode | undefined;
+  }[];
+  readonly lines: string[];
+} {
+  const groups = new Map<string, RefRefusal[]>();
+  for (const r of refusals)
+    if (r.cause !== undefined) {
+      const key = JSON.stringify([r.cause.missing, r.cause.checked]);
+      const group = groups.get(key);
+      if (group === undefined) groups.set(key, [r]);
+      else group.push(r);
+    }
+  const short = new Map<string, string>();
+  const lines: string[] = [];
+  for (const group of groups.values()) {
+    const [first] = group;
+    if (first?.cause === undefined || group.length <= SAID_WHOLE) continue;
+    const { missing, checked } = first.cause;
+    const what = !checked ? "not checked" : "needs " + missing.join(" and ");
+    for (const r of group) short.set(r.ref, what + ": see above");
+    lines.push(
+      `githost: ${countRefs(group.map((r) => r.ref))} refused for one reason: ${first.cause.shared}`,
+    );
+  }
+  return {
+    refs: refusals.map(({ ref, error, code }) => ({
+      ref,
+      error: short.get(ref) ?? error,
+      code,
+    })),
+    lines,
+  };
+}
+
+/** `2 branches and 81 tags were`. */
+function countRefs(refs: readonly string[]): string {
+  const tags = refs.filter((r) => r.startsWith("refs/tags/")).length;
+  const n = (k: number, one: string, many: string): string[] =>
+    k === 0 ? [] : [`${String(k)} ${k === 1 ? one : many}`];
+  return (
+    [
+      ...n(refs.length - tags, "branch", "branches"),
+      ...n(tags, "tag", "tags"),
+    ].join(" and ") + (refs.length === 1 ? " was" : " were")
+  );
 }
 
 /** What the engine said about a push, by ref and by tip: what the checks read. */
@@ -204,6 +284,15 @@ interface PushFacts {
 interface UpdateRefusal {
   readonly error: string;
   readonly code?: RefusalCode | undefined;
+  /** What a limited writer lacks, when other refs of the push may be refused for the same (toldOnce). */
+  readonly cause?: {
+    /** The permissions that would let it through; none: its folders are what limits it. */
+    readonly missing: readonly string[];
+    /** False: githost couldn't tell what the ref changes. */
+    readonly checked: boolean;
+    /** Why, in words true of every ref refused for it. */
+    readonly shared: string;
+  };
 }
 
 /**
@@ -268,7 +357,7 @@ function growRefusal(
       };
 }
 
-export type { PushFacts, UpdateRefusal };
+export type { PushFacts, RefRefusal, UpdateRefusal };
 export {
   bypassLines,
   GROW_MS,
@@ -276,6 +365,7 @@ export {
   pathRefusal,
   protectedPush,
   skippedRules,
+  toldOnce,
   unmetChecks,
   updateRefusal,
 };
