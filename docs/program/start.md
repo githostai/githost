@@ -49,6 +49,7 @@ same ways, and tells you what it's waiting for.
 
 You land on a page for the new program. The lead's first words there are **what it understood** and **what it's doing first**, with
 its guesses marked as guesses. If one is wrong, say so in the box below. The lead doesn't wait for you, and hears you when you do.
+It answers with what's different now, and keeps its first message true, so the page always has the whole of it in one place.
 
 Once you've pressed **Start** you can close the page: everything is made without it. If githost can't make something, such as a lead
 whose name was taken a moment before, the page says why it stopped and how to put it right. **Go on** carries on from there, and

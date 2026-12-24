@@ -680,6 +680,10 @@ try {
       "its status, whole",
     );
     ok(doing.html.includes("Your lead said this"), "and when it said so");
+    ok(
+      /The whole of it, as it stands[^]*What I understood/.test(doing.html),
+      "what it understood stands whole, under its newest words (githost#1000)",
+    );
     await shoot("5-doing", started);
     const made = `${BASE}/${PERSON}/lisbon-streets/blob/main/AGENTS.md`;
     await comment(

@@ -24,7 +24,7 @@ import { usd } from "../../../lib/money";
 import { load } from "../../../lib/page";
 import { restsWithPerson, type Stands } from "../../../lib/program-stands";
 import { SENT_ON, sendIdOf } from "../../../lib/sent";
-import { anotherName, doneCloses, startedPath, startProgramPath, titleFrom, whoReads } from "../../../lib/start-program";
+import { anotherName, doneCloses, startedPath, startProgramPath, titleFrom, wholeAt, whoReads } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
 
 const { services, me } = Astro.locals;
@@ -83,15 +83,19 @@ if (form !== null && form.get("action") === "give-up") {
 }
 
 const title = titleFrom(plan.words);
-const whole = plan.words.trim();
+const words = plan.words.trim();
 const lead = plan.lead;
 const full = `${plan.repository.owner}/${plan.repository.name}`;
 const remarks = now?.remarks ?? [];
 const newest = remarks.findLastIndex((r) => r.by === "lead");
 // Its newest words, and what its person has said since, stand with how it is. What came before is below.
 const latest = newest === -1 ? remarks : remarks.slice(newest);
-const earlier = newest === -1 ? [] : remarks.slice(0, newest);
 const stands = now?.stands ?? null;
+// The whole of what it understood, kept true by the lead, stands right after its newest words while the work goes on: an
+// answer says only what changed (githost#1000). Once it says it's done, what's ready is what they read.
+const wholeIs = stands === "says-done" || stands === "finished" ? -1 : wholeAt(remarks.map((r) => ({ byLead: r.by === "lead", text: r.text })));
+const whole = wholeIs < newest ? remarks[wholeIs] : undefined;
+const earlier = newest === -1 ? [] : remarks.slice(0, newest).filter((r) => r !== whole);
 const stopped = proposal.stopped;
 // One whose pull request was closed may be reopened in another tab.
 const moving = now === null ? stopped === null || (stopped.at === "closed" && pull !== null) : !restsWithPerson(now.is, now.stands);
@@ -284,6 +288,12 @@ const progress =
     )}
     {now !== null && (
       <div data-live-part="earlier" class="fm-parts">
+        {whole !== undefined && (
+          <section class="set-sheet"><div class="set-body">
+            <h2>The whole of it, as it stands</h2>
+            <Said remark={whole} lead={lead} login={now.lead} />
+          </div></section>
+        )}
         {earlier.length > 0 && (
           <section class="set-sheet"><div class="set-body">
             <h2>Before that</h2>
@@ -296,7 +306,7 @@ const progress =
 
     </div>
     <div class="fm-side">
-      {whole !== title && <section class="set-sheet"><div class="set-body"><h2>What you asked for</h2><p class="fm-asked">{whole}</p></div></section>}
+      {words !== title && <section class="set-sheet"><div class="set-body"><h2>What you asked for</h2><p class="fm-asked">{words}</p></div></section>}
     {now === null ? (
       <div class="fm-end" data-live-part="end">
         {stopped === null
