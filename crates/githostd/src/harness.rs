@@ -484,10 +484,7 @@ impl Claude {
             Duration::from_secs(120),
         )?;
         if code != 0 {
-            return Err(format!(
-                "claude --bg exited {code}: {}",
-                last_lines(&err, &out)
-            ));
+            return Err(not_launched("claude --bg", code, &last_lines(&err, &out)));
         }
         let short = out
             .lines()
@@ -615,9 +612,10 @@ impl Claude {
             Duration::from_secs(120),
         )?;
         if code != 0 {
-            return Err(format!(
-                "claude --resume exited {code}: {}",
-                last_lines(&err, &out)
+            return Err(not_launched(
+                "claude --resume",
+                code,
+                &last_lines(&err, &out),
             ));
         }
         let mut next = n.clone();
@@ -747,6 +745,17 @@ impl Claude {
         }
         serde_json::from_str(out.trim()).map_err(|e| format!("claude agents --json: {e}"))
     }
+}
+
+/// Why a session couldn't be launched, for whoever runs the computer. With Claude Code's background service hung,
+/// nothing starts until it's gone. The person's own sessions run in it too, so ending it is theirs to do.
+fn not_launched(ran: &str, code: i32, said: &str) -> String {
+    if said.contains("reach the background service") {
+        return format!(
+            "Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again. (Claude Code said: {said})"
+        );
+    }
+    format!("{ran} exited {code}: {said}")
 }
 
 fn last_lines(a: &str, b: &str) -> String {
