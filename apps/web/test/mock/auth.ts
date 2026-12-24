@@ -1662,10 +1662,10 @@ async function runnerRoutes(
   // A start in each state its page has before the lead is there, by its id's one digit repeated: 1 nothing made
   // yet, 2 its repository made, 3 stopped on its files, 4 stopped on the lead's name. Its files in a pull request
   // (mock/repo.ts has them): 5 waiting and can't be merged yet, 6 merged a moment ago, 7 closed, 8 theirs to merge.
-  // 9 is under way in acceptance/atlas, led by builder-1.
-  const start = /^\/proposals\/([1-9])\1{31}$/.exec(path);
+  // 9 is under way in acceptance/atlas, led by builder-1, and a (10) is led there by plover, whose session ended.
+  const start = /^\/proposals\/([1-9a])\1{31}$/.exec(path);
   if (method === "GET" && start !== null) {
-    const which = Number(start[1]);
+    const which = parseInt(start[1] ?? "", 16);
     const had = which === 3 || which > 4;
     const pull = { 5: 3, 6: 1, 7: 3, 8: 77 }[which];
     const why =
@@ -1693,8 +1693,8 @@ async function runnerRoutes(
           understood: null,
           repository: {
             ownerId: 101,
-            owner: which === 9 ? "acceptance" : "ada",
-            name: which === 9 ? "atlas" : had ? "field-guide" : "valley-birds",
+            owner: which > 8 ? "acceptance" : "ada",
+            name: which > 8 ? "atlas" : had ? "field-guide" : "valley-birds",
             visibility: "private",
             repoId: had ? 7 : null,
           },
@@ -1704,18 +1704,18 @@ async function runnerRoutes(
             "roles/worker.md",
             "roles/project-lead.md",
           ],
-          lead: which === 9 ? "builder-1" : "lead",
+          lead: which === 9 ? "builder-1" : which === 10 ? "plover" : "lead",
           budget: 20_000_000,
           place: { place: "githost", runner: null },
         },
         pressedAt: Date.now(),
         made:
-          which === 9
+          which > 8
             ? {
                 repoId: 7,
                 commit: "none",
                 issue: 1,
-                agentId: 2 ** 40 + 1,
+                agentId: which === 9 ? 2 ** 40 + 1 : PLOVER,
                 sessionId: "s2",
               }
             : pull !== undefined
@@ -2871,12 +2871,13 @@ async function sessionRoutes(
           : [];
       }),
     };
-    // The last thing ledger-bot said in its session, where the page asks: once it has stopped.
+    // The last thing ledger-bot or plover said in its session, where the page asks: once it has stopped.
     const last = new URL(request.url).searchParams.get("last");
     return json(
       JSON.stringify({
         ...answers,
-        ...(last === null || at.name !== `a${String(2 ** 40 + 5)}`
+        ...(last === null ||
+        ![2 ** 40 + 5, PLOVER].some((id) => at.name === `a${String(id)}`)
           ? {}
           : {
               last: {

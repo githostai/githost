@@ -11330,6 +11330,18 @@ void describe("server rendering", () => {
       going,
       /Large files stream now\.[^]*href="\/acceptance\/atlas\/issues\/3"[^>]*>#3<[^]*Your lead said this/,
     );
+    // One that stopped without writing to them: what it said last in its session says why (githost#157).
+    const stopped = await (
+      await fetch(`${base}/new/program/${"a".repeat(32)}`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(stopped, /The last thing your lead said, <time/);
+    assert.match(stopped, /the March file has two totals/);
+    assert.match(stopped, />See it in its session</);
+    assert.match(stopped, /Your lead has stopped\./);
+    assert.doesNotMatch(stopped, /hasn't started on what you asked/);
+    assert.doesNotMatch(going, /The last thing your lead said/);
     // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
     const tell = (body: string, id: string) =>
       fetch(base + at(9), {

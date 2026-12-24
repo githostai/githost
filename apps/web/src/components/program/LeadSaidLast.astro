@@ -1,0 +1,32 @@
+---
+/**
+ * What a program's lead said last in its session, where it stopped without writing to its person: why it stopped may be
+ * said there and nowhere else (githost#157). All that's kept of it is shown, since what matters often comes late in it.
+ *
+ * @example <LeadSaidLast said={now.last} login="ada/lead" within="ada/birds" />
+ */
+import StatusText from "../StatusText.astro";
+import Time from "../Time.astro";
+import type { LeadSaid } from "../../lib/account/program-started";
+import { sessionAtPath } from "../../lib/format";
+
+interface Props {
+  said: LeadSaid;
+  /** The lead, `owner/name`. */
+  login: string;
+  /** The program's repository, `owner/name`: its own issues are `#12` alone. */
+  within: string;
+}
+const { said, login, within } = Astro.props;
+---
+<div class="lsl" data-live-key={`last-${said.session}-${String(said.from)}`}>
+  <p>The last thing your lead said, <Time at={said.at} />:</p>
+  <div class="lsl-words"><StatusText text={said.cut ? `${said.text}…` : said.text} home={within} within={within} /></div>
+  <p class="lsl-at"><a href={sessionAtPath(login, said.session, said.at, "answer")}>{said.cut ? "Read the rest in its session" : "See it in its session"}</a></p>
+</div>
+<style>
+  .lsl { display: grid; gap: var(--space-pair); min-width: 0; overflow-wrap: anywhere; }
+  .lsl p { margin: 0; }
+  .lsl-words { padding-inline-start: var(--space-inline); border-inline-start: 3px solid var(--border-default); }
+  .lsl-at { font-size: var(--text-sm); }
+</style>
