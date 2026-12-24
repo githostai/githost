@@ -228,3 +228,20 @@ export const stoppedUnsaid = (
     stands === "failed" ||
     stands === "ended") &&
   remarks.at(-1)?.by !== "lead";
+
+/**
+ * What the lead pointed to as it said it's done, without what only leads back to the program's own issue (`issue`, a
+ * path) or a comment there: the page shows what was said on it already. `here` is the page's own address.
+ */
+export const pointsElsewhere = <E extends { readonly href: string }>(
+  evidence: readonly E[],
+  issue: string,
+  here: URL,
+): readonly E[] =>
+  evidence.filter(({ href }) => {
+    const to = new URL(href, here);
+    return (
+      to.origin !== here.origin ||
+      to.pathname.toLowerCase() !== issue.toLowerCase()
+    );
+  });

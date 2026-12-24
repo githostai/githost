@@ -2,6 +2,7 @@
 // each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import { pathSegment as seg } from "../client-url.ts";
 import * as ForksClient from "../forks/forks-client.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
@@ -12,9 +13,10 @@ function pullPath(number: number): string {
   return "/pulls/" + seg(number);
 }
 
-/** As 59 answers it too, without these. */
-type OlderBox = Omit<Merge.MergeBox, "approvalMerges" | "baseSince"> &
-  Partial<Pick<Merge.MergeBox, "approvalMerges" | "baseSince">>;
+/** As 63 answers it too: what a merge would go past doesn't say whose rule each part is. */
+type OlderGate = Omit<Merge.MergeBox["gate"], "bypassed"> & {
+  readonly bypassed: readonly Older<Merge.Skip, "patterns">[];
+};
 
 /** `GET /pulls/:n/merge`: the merge box for the caller. */
 async function readMergeBox(
@@ -24,8 +26,14 @@ async function readMergeBox(
 ): Promise<Merge.MergeBox> {
   const box = await (
     await callRepo(access, repoId, "GET", pullPath(number) + "/merge")
-  ).json<OlderBox>();
-  return { approvalMerges: false, baseSince: null, ...box };
+  ).json<Omit<Merge.MergeBox, "gate"> & { readonly gate: OlderGate }>();
+  return {
+    ...box,
+    gate: {
+      ...box.gate,
+      bypassed: box.gate.bypassed.map((b) => ({ patterns: [], ...b })),
+    },
+  };
 }
 
 /**

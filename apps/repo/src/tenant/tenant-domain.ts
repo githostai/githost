@@ -105,6 +105,7 @@ import * as AgentTimeOps from "./agent-time/agent-time-ops.ts";
 import * as AgentTimeSql from "./agent-time/agent-time-sql.ts";
 import * as Listing from "./listing/listing.ts";
 import * as ListingOps from "./listing/listing-ops.ts";
+import * as LimitLiftedSql from "./limit-lifted/limit-lifted-sql.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
@@ -225,6 +226,7 @@ const MIGRATIONS: readonly Migration[] = [
   // Before the listing's own: filling what its rows need queues a telling, which reads these.
   ...NeedsSql.migrations,
   ...ListingSql.migrations,
+  ...LimitLiftedSql.migrations,
   // After the listing's: whether there are agents already says from when it counts.
   ...AgentTimeSql.migrations,
   // After the listing's own: listing-run-cause/0002 reads the table it drops.

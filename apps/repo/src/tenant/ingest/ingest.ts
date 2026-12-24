@@ -219,6 +219,22 @@ interface AccountRunEvent extends StreamEventBase {
   readonly window?: Listing.WindowKept | undefined;
 }
 
+/**
+ * Claude answered an agent's first turn since its session started or woke: a limit on that sign-in that others of the
+ * account's sleep on may have lifted (githost#1049). A moment, once each time it comes up.
+ */
+interface AccountAnsweredEvent extends StreamEventBase {
+  readonly type: "account/answered";
+  /** The agent. */
+  readonly accountId: number;
+  /** Whose Claude sign-in it's on, as a limit's `stopped.about` says it. */
+  readonly about: AgentStopped["about"];
+  /** The reset it had slept on until it came up, where that hadn't passed; null: it wasn't waiting for one. */
+  readonly waited: number | null;
+  /** When Claude answered, ms: told late, it's older than the event. */
+  readonly answeredAt: number;
+}
+
 /** A computer that's offline, whose, by name, and since when: the agent asleep on it goes on when it's back. */
 interface AgentOffline {
   /** Whose it is, by account id: a person's, or an organization's. Null in one said before that was told. */
@@ -317,6 +333,7 @@ interface AccountMachineEvent extends StreamEventBase {
 }
 
 type AccountEvent =
+  | AccountAnsweredEvent
   | AccountMachineEvent
   | AccountGoalEvent
   | AccountModelEvent
@@ -663,6 +680,7 @@ type DeliverAnswer =
   | { readonly resendFrom: number };
 
 export type {
+  AccountAnsweredEvent,
   RepoHooksEvent,
   StreamKind,
   StreamRef,
