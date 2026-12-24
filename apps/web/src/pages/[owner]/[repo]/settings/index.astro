@@ -256,8 +256,8 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
 ---
 <SettingsLayout title="General" repo={{ name, detail: repo, openPulls: found.openPulls }} current="general">
   <PageHeader title="General" description="Name, visibility, default branch, how pull requests merge, whether it's a template, the wiki, and who reads what agents say." />
-  {maybe && <Flash variant="attention" title="Not sure yet." focus class="settings-flash">{maybe}</Flash>}
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus={confirm !== "delete"} class="settings-flash">{note.text}</Flash>}
+  {maybe && <Flash variant="attention" title="Not sure yet." focus>{maybe}</Flash>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus={confirm !== "delete"}>{note.text}</Flash>}
   <div class="stack-lg">
     <section class="set-sec" aria-labelledby="repo-h">
       <h2 id="repo-h">Repository</h2>
@@ -535,7 +535,6 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
 <style>
   /* Arrived at from About's "Add a description": its label stays in view above it. */
   #about-description { scroll-margin-block-start: 6rem; }
-  :global(.settings-flash) { margin-bottom: var(--gap-rows); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   .gen-facts { font-size: var(--text-sm); align-items: baseline; }
   .gen-rename { border-bottom: 1px solid var(--border-muted); }
   .gen-rename-row { display: flex; gap: var(--space-inline); align-items: center; }

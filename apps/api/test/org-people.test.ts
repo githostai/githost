@@ -126,6 +126,18 @@ describe("an org's audit log (GET /api/v3/orgs/:org/audit-log)", () => {
     expect(tenantCalls(w).at(-1)).toBe("GET /audit?before=9&limit=1");
   });
 
+  it("asks for one person's or agent's acts by id, whatever the case of their login, and refuses a name nobody has", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.admin.token;
+    expect((await call(w, "GET", LOG + "?by=MONA", { auth })).status).toBe(200);
+    expect(tenantCalls(w).at(-1)).toBe("GET /audit?limit=30&by=101");
+    expect(w.subrequests()).toBeLessThanOrEqual(
+      bound("GET", "/api/v3/orgs/:org/audit-log"),
+    );
+    const r = await call(w, "GET", LOG + "?by=no-such-person", { auth });
+    expect(r.status).toBe(400);
+  });
+
   it("refuses a member and anyone outside 403 in GitHub's words, signed out 401, an org that isn't there 404, and a filter that isn't a word 400", async () => {
     const w = fakeWorld();
     for (const who of [w.accounts.person, w.accounts.agent]) {
