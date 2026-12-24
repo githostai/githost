@@ -6393,6 +6393,20 @@ function afterAnswer(
 }
 
 describe("moves", () => {
+  it("tells the agent's Inbox no open goal once the agent has said it's done (githost#1039)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const said = await call(AGENT, await seal("agent"), "POST", "/goal/claim", {
+      evidence: [],
+    });
+    expect(said.status, JSON.stringify(said.body)).toBeLessThan(300);
+    await move(moveOf(id, 2, "asleep"));
+    const asleep = await asleepSent();
+    expect(asleep).toHaveLength(1);
+    expect(asleep[0]?.body).not.toHaveProperty("goalOpen");
+  });
+
   it("apply in seq order, from the session's runner only; asleep tells the agent's Inbox", async () => {
     await world();
     const id = await started();
@@ -6409,7 +6423,7 @@ describe("moves", () => {
     });
     const asleep = await asleepSent();
     expect(asleep).toHaveLength(1);
-    expect(asleep[0]?.body).toMatchObject({ sessionId: id });
+    expect(asleep[0]?.body).toMatchObject({ sessionId: id, goalOpen: true });
     await move(
       moveOf(id, 4, "ended", {
         why: "stopped",
