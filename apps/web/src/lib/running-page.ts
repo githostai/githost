@@ -241,8 +241,8 @@ function keepInSight(section: HTMLElement, line: HTMLElement): void {
 
 /**
  * Where Back goes: the page of githost somebody came here from, where the browser says which. Undefined where it was
- * somewhere else, or a page that would only send them here again (signing in, or this one), and Back is then the
- * repository's files.
+ * somewhere else, a page that would only send them here again (signing in, or this one), or a file's editor, which is
+ * empty once it has saved this one. Back is then the repository's files.
  */
 export function backTo(referrer: string, here: string): string | undefined {
   if (!URL.canParse(referrer)) return undefined;
@@ -251,7 +251,7 @@ export function backTo(referrer: string, here: string): string | undefined {
   const again =
     from.pathname === at.pathname ||
     /^\/signin(?:\/|$)/.test(from.pathname) ||
-    from.pathname.endsWith("/open");
+    /\/(?:open|edit)$/.test(from.pathname);
   return from.origin !== at.origin || again ? undefined : from.href;
 }
 
@@ -436,6 +436,13 @@ function run(section: HTMLElement): void {
     back.href = from;
     back.setAttribute("aria-label", "Back");
   }
+  // Where it shows, a keyboard and a screen reader start at it, as on any page a form leads to (Flash.astro).
+  const done = section.querySelector<HTMLElement>("[data-done]");
+  done?.focus();
+  done?.querySelector("[data-done-close]")?.addEventListener("click", () => {
+    done.hidden = true;
+    back?.focus();
+  });
   const line = section.querySelector<HTMLElement>("[data-line]");
   if (line !== null) keepInSight(section, line);
   start();
