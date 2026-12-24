@@ -4936,7 +4936,7 @@ jobs:
       );
       expect(
         home.includes("give your name and a token") &&
-          home.includes("/settings/tokens?new=1#new"),
+          /href="\/settings\/tokens\?[^"]*#new"/.test(home),
         "no word of a token",
       );
       expect(
@@ -14204,7 +14204,7 @@ export function register(on) {
         rv.status === 303 && rv.location!.includes("done="),
         `revoke: ${rv.status} ${rv.location}`,
       );
-      const revoked = row((await b.get(manage)).html);
+      const revoked = row((await b.get(`${manage}?state=revoked`)).html);
       expect(
         revoked.includes(">Revoked<") &&
           revoked.includes("until it's restored") &&
