@@ -87,13 +87,15 @@ interface CodespaceLeft {
 
 /**
  * Why a clone's work couldn't be saved, where somebody can do something about it: its owner's storage is used up, or
- * it holds keys push protection refuses. `parts`: nothing is wrong, and it's so large that the next try goes on with it.
+ * it holds keys push protection refuses. `slow`: a file kept in Git LFS had all the time one its size is given, and
+ * didn't arrive. `parts`: nothing is wrong, and it's so large that the next try goes on with it.
  */
-type CodespaceUnsavedFor = "storage" | "secrets" | "parts";
+type CodespaceUnsavedFor = "storage" | "secrets" | "slow" | "parts";
 
 const UNSAVED_FOR: readonly CodespaceUnsavedFor[] = [
   "storage",
   "secrets",
+  "slow",
   "parts",
 ];
 

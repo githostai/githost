@@ -388,16 +388,19 @@ function codespaceSave(
             ? ", because " + entity.login + "'s storage is used up"
             : n.because === "secrets"
               ? ", because it has keys in it that push protection refuses"
-              : "") +
+              : n.because === "slow"
+                ? ", because a large file in it took too long to send"
+                : "") +
           ". githost tries again each day until the codespace is deleted with that work, " +
           inDays(n.at, now) +
           ". " +
           (n.because === "storage"
-            ? "Freeing some storage"
+            ? "Freeing some storage, or giving "
             : n.because === "secrets"
-              ? "Turning push protection off there until then"
-              : "Letting the push through") +
-          ", or giving " +
+              ? "Turning push protection off there until then, or giving "
+              : n.because === "slow"
+                ? "Giving "
+                : "Letting the push through, or giving ") +
           n.login +
           " access again, keeps it.",
     ownersPage(entity),
