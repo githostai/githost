@@ -639,6 +639,7 @@ const listed = {
     generation: 1,
     compact: { state: "asleep", since: 0, session: "s1" },
     runner: "r1",
+    startedBy: ACCOUNTS.person,
   },
   status: 204,
   answer: null,

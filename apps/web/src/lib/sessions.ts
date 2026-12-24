@@ -411,6 +411,7 @@ export interface Runner {
   claudeCodeVersion: string | null;
   sessions: {
     id: string;
+    agentId: number;
     agent: string;
     state: string;
     since: number | null;

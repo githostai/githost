@@ -739,6 +739,8 @@ describe("a repository's devcontainer.json (GET /starts/unasked)", () => {
       readonly made?: { readonly by: number; readonly own: boolean };
       /** What it holds, in place of a devcontainer.json that asks for something. */
       readonly files?: Readonly<Record<string, string>>;
+      /** For a session in its person's codespace. */
+      readonly inCodespace?: true;
     } = {},
   ) =>
     await withCollab(async (plain) => {
@@ -836,6 +838,7 @@ describe("a repository's devcontainer.json (GET /starts/unasked)", () => {
           { accountId: 44, ownerId },
           chain,
           null,
+          world.inCodespace === true,
         );
         return {
           got: unasked.devcontainer,
@@ -989,6 +992,19 @@ describe("a repository's devcontainer.json (GET /starts/unasked)", () => {
     expect(await got(7, false, [])).toMatchObject(applied);
     expect(await got(44, true, [])).toMatchObject(applied);
     expect(await got(7, true, [7, 8])).toMatchObject(applied);
+  });
+
+  it("is nobody's yes in a person's codespace while it's an agent's own, whoever starts there (#1034)", async () => {
+    const whose = async (by: number, own: boolean, chain: readonly number[]) =>
+      (
+        await readFor(OWNER, "write", null, chain, {
+          made: { by, own },
+          inCodespace: true,
+        })
+      ).stranger;
+    expect(await whose(44, true, [])).toBe("agent");
+    expect(await whose(7, true, [7, 8])).toBe("agent");
+    expect(await whose(44, false, [])).toBeNull();
   });
 
   it("asks the Tenant for the agent with its chain, so an organization's own agent is judged as its seal would be", async () => {

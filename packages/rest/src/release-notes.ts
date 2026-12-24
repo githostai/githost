@@ -192,7 +192,7 @@ export async function notesFor(
     [],
     [
       ...items.map((p) => p.authorId),
-      ...(issues?.items ?? []).flatMap((i) => i.assignees),
+      ...issues.items.flatMap((i) => i.assignees),
     ],
   );
   const login = (id: number): string =>
@@ -203,15 +203,14 @@ export async function notesFor(
     (p) =>
       `* ${p.title} by @${login(p.authorId)} in ${at}/pull/${String(p.number)}`,
   );
-  const about =
-    issues === undefined ? undefined : issuesSection(issues, named, at, login);
+  const about = issuesSection(issues, named, at, login);
   const changes =
     span.previous === null
       ? `${at}/commits/${tag}`
       : `${at}/compare/${encodeURIComponent(span.previous.tag).replaceAll("%2F", "/")}...${tag}`;
   return {
     pulls: items.length,
-    issues: issues?.total ?? 0,
+    issues: issues.total,
     since: span.previous?.tag ?? null,
     name: ask.tag,
     body: [

@@ -172,8 +172,6 @@ async function routeSecrets(
     return json(
       {
         secrets: PushHooksSecrets.selectGrants(access.context.sql),
-        // 60's and 61's clients ask for this before they give a secret. Goes in the deploy after 62 (githost#931).
-        eachMod: true,
       },
       200,
     );

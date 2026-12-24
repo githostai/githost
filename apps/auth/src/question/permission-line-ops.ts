@@ -34,6 +34,8 @@ const SAID_WAITS = ["0", "1", "held"] as const;
 
 /** The most of a step their Inbox keeps, in characters. The agent's page shows all of it. */
 const STEP_MOST = 300;
+/** The most of what the agent says it's for: its page has all of it. */
+const WHY_MOST = 160;
 
 /** Whose Inbox is to hear. */
 interface Send {
@@ -78,6 +80,14 @@ function stepOf(q: Pick<Asked, "tool" | "input">): string {
   return whole.length > STEP_MOST
     ? whole.slice(0, STEP_MOST).toWellFormed() + "…"
     : whole;
+}
+
+/** What the agent says a command is for, on one line: its own claim, and said as that. "" where it says nothing. */
+function whyOf(q: Pick<Asked, "tool" | "input">): string {
+  const why = (askedTool(q.tool, q.input).reason ?? "").replace(/\s+/g, " ");
+  return why.length > WHY_MOST
+    ? why.slice(0, WHY_MOST).toWellFormed().trimEnd() + "…"
+    : why.trim();
 }
 
 /** What `person`'s line is to be about, and how much the agent waits for it; undefined for nothing. */
@@ -286,6 +296,7 @@ async function send(
                 ? ""
                 : askedTool(q.tool, null).wants,
             step: q === undefined ? "" : stepOf(q),
+            why: q === undefined ? "" : whyOf(q),
             waits: q === undefined ? "0" : SAID_WAITS[line.waits],
           },
           was: {},

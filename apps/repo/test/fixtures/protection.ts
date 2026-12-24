@@ -43,6 +43,7 @@ const release: Protection.Val = {
   migrated: false,
   updatedBy: ACCOUNTS.person,
   updatedAt: AT,
+  createdAt: AT,
 };
 
 const PROTECTION_FIXTURES = {

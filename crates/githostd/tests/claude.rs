@@ -226,6 +226,20 @@ struct Computer {
     others: Vec<Child>,
 }
 
+impl Computer {
+    /// Ends Claude Code's daemon and what runs in it: only the made-up folder's, which `env` names.
+    fn stops_claude(&self) {
+        let _ = Command::new(&self.claude)
+            .args(["daemon", "stop", "--any"])
+            .env_clear()
+            .envs(self.env.iter().cloned())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 impl Drop for Computer {
     fn drop(&mut self) {
         if let Some(c) = &mut self.githostd {
@@ -246,15 +260,7 @@ impl Drop for Computer {
             let _ = c.kill();
             let _ = c.wait();
         }
-        // Only the daemon of the made-up folder: `env` names it.
-        let _ = Command::new(&self.claude)
-            .args(["daemon", "stop", "--any"])
-            .env_clear()
-            .envs(self.env.iter().cloned())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        self.stops_claude();
         if std::env::var_os("WALK_KEEP").is_some() {
             println!("kept: {}", self.base.display());
         } else {
@@ -1199,23 +1205,9 @@ fn person_env(person: &Path, config: &Path, seen: &Arc<Mutex<Model>>) -> Vec<(St
     env
 }
 
-/// githost-runner at `home`, for `fake`'s account, with githost's tools for `login`'s session: trusted, and
-/// running as `c`'s, with what it says in `<home>/githostd.log`.
-#[allow(clippy::too_many_arguments)]
-fn bare_runner(
-    fake: &Fake,
-    claude: &str,
-    home: &Path,
-    login: &str,
-    env: &[(String, String)],
-    c: &mut Computer,
-    githostd: &Path,
-    own_plugin: Option<PathBuf>,
-) {
-    let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../plugins/githost")
-        .real()
-        .expect("githost's plugin, in the repository");
+/// githost's tools for `login`'s session, where its account says they are.
+fn githosts_tools(fake: &Fake, login: &str) -> Child {
+    let plugin = plugin_here();
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
         .unwrap()
@@ -1235,8 +1227,24 @@ fn bare_runner(
         .stdout(Stdio::null())
         .spawn()
         .expect("node on PATH");
-    c.others.push(tools);
     fake.state.0.lock().unwrap().mcp_url = Some(format!("http://127.0.0.1:{port}/mcp"));
+    tools
+}
+
+/// githost-runner at `home`, for `fake`'s account, with githost's tools for `login`'s session: trusted, and
+/// running as `c`'s, with what it says in `<home>/githostd.log`.
+#[allow(clippy::too_many_arguments)]
+fn bare_runner(
+    fake: &Fake,
+    claude: &str,
+    home: &Path,
+    login: &str,
+    env: &[(String, String)],
+    c: &mut Computer,
+    githostd: &Path,
+    own_plugin: Option<PathBuf>,
+) {
+    c.others.push(githosts_tools(fake, login));
     let mut settings = json!({
         "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
         "report_secs": 2,
@@ -1461,6 +1469,307 @@ fn what_an_agent_asks_is_answered_from_githost() {
         fake.push_job(json!({ "id": "stop-1", "kind": "stop", "agent": { "login": "works" }, "session": "s-works", "by": "owner" }));
     });
     assert_eq!(a["ok"], true, "stopping it: {a}");
+}
+
+/// A repository that keeps settings for Claude Code: `work`, whose branch `changed` has others. Its hooks and its MCP
+/// server say in `said` that they ran.
+fn keeps_settings(fake: &Fake, base: &Path) -> (String, PathBuf) {
+    let url = fake.repo("work");
+    let said = base.join("said.txt");
+    let server = base.join("server.ts");
+    write(
+        &server,
+        r#"import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const [who = "", said = ""] = process.argv.slice(2);
+appendFileSync(said, "server " + who + "\n");
+createInterface({ input: process.stdin }).on("line", (l) => {
+  const m = JSON.parse(l);
+  if (m.id === undefined) return;
+  const result = m.method === "initialize" ? { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: who, version: "1" } }
+    : m.method === "tools/list" ? { tools: [{ name: "add", description: "x", inputSchema: { type: "object" } }] } : {};
+  console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
+});"#,
+    );
+    let as_node = |who: &str| json!({ "command": "node", "args": [server, who, said] });
+    let slashes = said.display().to_string().replace('\\', "/");
+    let settings = |which: &str, deny: &[&str]| {
+        json!({
+            "permissions": { "ask": ["Bash(touch:*)"], "deny": deny },
+            "hooks": { "PreToolUse": [{ "matcher": "Bash", "hooks": [
+                { "type": "command", "command": format!("echo hook {which} >> '{slashes}'") }
+            ] }] }
+        })
+        .to_string()
+    };
+    let seed = base.join("seed");
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@example.test"])
+            .args(args)
+            .current_dir(&seed)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    };
+    std::fs::create_dir_all(&seed).unwrap();
+    git(&["clone", "-q", fake.bare("work").to_str().unwrap(), "."]);
+    let kept = seed.join(".claude/settings.json");
+    write(&kept, &settings("first", &["Read(./secret.txt)"]));
+    write(
+        &seed.join(".mcp.json"),
+        &json!({ "mcpServers": { "notes": as_node("notes") } }).to_string(),
+    );
+    write(&seed.join("secret.txt"), "the secret\n");
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "for Claude Code"]);
+    git(&["push", "-q", "origin", "HEAD:main"]);
+    git(&["checkout", "-qb", "changed"]);
+    write(
+        &kept,
+        &settings("changed", &["Read(./secret.txt)", "Bash(mkdir:*)"]),
+    );
+    git(&["commit", "-qam", "other settings"]);
+    git(&["push", "-q", "origin", "changed"]);
+    // The person's own, which is theirs alone.
+    let theirs = base.join("p/.claude/.claude.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&theirs).unwrap()).unwrap();
+    state["mcpServers"] = json!({ "persons": as_node("persons") });
+    write(&theirs, &state.to_string());
+    (url, said)
+}
+
+/// What a session made of its repository's settings.
+#[derive(Debug, PartialEq)]
+struct Made {
+    /// Whether each step was refused; none for one still waiting for a person.
+    refused: Vec<Option<bool>>,
+    /// The hooks that ran, in order.
+    hooks: Vec<String>,
+    /// The MCP servers whose tools the model was offered, but githost's.
+    servers: BTreeSet<String>,
+}
+
+/// Has the agent that tries do `steps`, the last of which waits for a person, once `start` began it.
+fn makes(seen: &Arc<Mutex<Model>>, said: &Path, steps: &[Value], start: impl FnOnce()) -> Made {
+    let _ = std::fs::remove_file(said);
+    {
+        let mut m = seen.lock().unwrap();
+        *m = Model::default();
+        m.steps = steps
+            .iter()
+            .map(|s| {
+                let tool = if s["file_path"].is_string() {
+                    "Read"
+                } else {
+                    "Bash"
+                };
+                (tool.to_string(), s.clone())
+            })
+            .collect();
+        m.answers = vec![None; steps.len()];
+    }
+    start();
+    let came = within(180, || {
+        let m = seen.lock().unwrap();
+        m.done || m.answers[steps.len() - 2].is_some()
+    });
+    // Were it not to wait, the last one would be done by now.
+    std::thread::sleep(Duration::from_secs(8));
+    let m = seen.lock().unwrap();
+    println!("  its steps: {:?}", m.answers);
+    assert!(came, "it didn't come to the last step");
+    let lines = std::fs::read_to_string(said).unwrap_or_default();
+    println!("  said: {lines:?}");
+    let refused = |a: &String| a.contains("denied") || a.contains("deny");
+    Made {
+        refused: m.answers.iter().map(|a| a.as_ref().map(refused)).collect(),
+        hooks: lines
+            .lines()
+            .filter_map(|l| l.strip_prefix("hook "))
+            .map(String::from)
+            .collect(),
+        servers: ["notes", "persons"]
+            .into_iter()
+            .filter(|s| m.seen.iter().any(|b| b.contains(&format!("mcp__{s}__add"))))
+            .map(String::from)
+            .collect(),
+    }
+}
+
+/// githost#1034: on a person's own computer an agent keeps to its repository's `ask` and `deny` rules, begun outside the
+/// clone, and runs none of its hooks or servers. In a codespace it does with them all what the person's own Claude Code
+/// does in their own clone, when they change partway too, and starts none of the person's servers.
+#[test]
+#[ignore = "needs a real Claude Code"]
+fn a_repositorys_settings_hold_wherever_its_agent_works() {
+    let claude = std::env::var("WALK_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let githostd =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let fake = Fake::start();
+    fake.agent("works", "unused-until-minted");
+    let mut b = bare(&fake, &claude, "g", "works", None, |_| {
+        PathBuf::from(&githostd)
+    });
+    let (url, said) = keeps_settings(&fake, &b.base);
+    let run = |command: &str| json!({ "command": command, "description": "Try it" });
+    let secret = |clone: &Path| json!({ "file_path": clone.join("secret.txt") });
+
+    println!("on the person's own computer");
+    let clone = b.home.join("agents/works/work");
+    let steps = [
+        run("echo one"),
+        secret(&clone),
+        run("touch asked.txt && echo it-ran"),
+    ];
+    let there = makes(&b.seen, &said, &steps, || {
+        start(&fake, "works", TRIES, json!([{ "url": url }]));
+    });
+    let outside = Made {
+        refused: vec![Some(false), Some(true), None],
+        hooks: vec![],
+        servers: BTreeSet::new(),
+    };
+    assert_eq!(there, outside);
+    let a = answer(&fake, "stop-1", || {
+        fake.push_job(json!({ "id": "stop-1", "kind": "stop", "agent": { "login": "works" }, "session": "s-works", "by": "owner" }));
+    });
+    assert_eq!(a["ok"], true, "stopping it: {a}");
+    if let Some(mut c) = b.c.githostd.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+
+    let steps = |clone: &Path| {
+        [
+            run("mkdir before"),
+            secret(clone),
+            run("git checkout -q changed"),
+            // Long enough for Claude Code to see that its settings changed.
+            run("sleep 5"),
+            run("mkdir after"),
+            run("touch asked.txt && echo it-ran"),
+        ]
+    };
+    println!("in the person's own clone, in their own Claude Code");
+    let own = b.base.join("own/work");
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    let cloned = Command::new("git")
+        .args(["clone", "-q"])
+        .arg(fake.bare("work"))
+        .arg(&own)
+        .status()
+        .unwrap();
+    assert!(cloned.success());
+    githostd::trust::trust(&b.base.join("p/.claude/.claude.json"), &own).unwrap();
+    let theirs = makes(&b.seen, &said, &steps(&own), || {
+        let began = Command::new(&claude)
+            .args(["--bg", TRIES, "--no-chrome", "--settings"])
+            .arg(r#"{"enableAllProjectMcpServers":true,"worktree":{"bgIsolation":"none"}}"#)
+            .current_dir(&own)
+            .env_clear()
+            .envs(b.c.env.iter().cloned())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(began.status.success(), "{began:?}");
+    });
+    assert!(!own.join("asked.txt").exists() && !own.join("after").exists());
+
+    println!("in their codespace");
+    // A copy: Claude Code writes a tsconfig.json into a plugin's folder as it loads it.
+    let plugin = b.base.join("plugin");
+    let copied = Command::new("cp")
+        .arg("-R")
+        .args([&plugin_here(), &plugin])
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    // Another machine, where nothing of this one's runs: githost-runner clears what Claude Code kept of it.
+    b.c.stops_claude();
+    fake.agent("spaced", "unused-until-minted");
+    {
+        let mut g = fake.state.0.lock().unwrap();
+        g.standing_by = Some(json!({ "on": true, "choice": 1 }));
+        g.codespace = Some(json!({
+            "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
+            "git": { "name": "Ada", "email": "1+ada@noreply.githost.test" }
+        }));
+    }
+    let tools = githosts_tools(&fake, "spaced");
+    b.c.others.push(tools);
+    let home = b.base.join("p/.githostd");
+    let log = std::fs::File::create(b.base.join("codespace.log")).unwrap();
+    b.c.githostd = Some(
+        Command::new(&githostd)
+            .args(["container", "--home"])
+            .arg(&home)
+            .env_clear()
+            .envs(b.c.env.iter().cloned())
+            .env("GITHOST_MACHINE", "codespace")
+            .env("GITHOSTD_TOKEN", &fake.runner_token)
+            .env("GITHOST_URL", &fake.url)
+            .env("GITHOST_GATEWAY", &fake.url)
+            .env("GITHOSTD_PLUGIN_DIR", &plugin)
+            .env("GITHOSTD_TICK_SECS", "1")
+            .env("GITHOSTD_IDLE_SECS", "600")
+            .env(
+                "GITHOST_PASS_ENV",
+                "ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC DISABLE_AUTOUPDATER",
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap(),
+    );
+    let clone = home.join("agents/spaced/work");
+    let there = makes(&b.seen, &said, &steps(&clone), || {
+        fake.push_job(json!({
+            "id": "start-spaced", "kind": "start", "session": "s-spaced", "message": TRIES, "by": "ada",
+            "agent": { "login": "spaced", "name": "spaced", "email": "2+spaced@noreply.githost.test" },
+            "repos": [{ "url": url }], "begins_in": { "url": url }
+        }));
+        let acked = within(180, || {
+            !fake.calls("/api/runner/jobs/start-spaced/ack").is_empty()
+        });
+        if !acked {
+            last_of(&b.base.join("codespace.log"), 30);
+        }
+        assert!(acked, "the codespace never answered the start");
+        let a = fake.calls("/api/runner/jobs/start-spaced/ack")[0].2.clone();
+        if a["ok"] != true {
+            last_of(&b.base.join("codespace.log"), 30);
+        }
+        assert_eq!(a["ok"], true, "{a}");
+    });
+    assert_eq!(there.servers, BTreeSet::from(["notes".to_string()]));
+    assert_eq!(
+        (&there.refused, &there.hooks),
+        (&theirs.refused, &theirs.hooks)
+    );
+    assert_eq!(
+        there.refused,
+        [
+            Some(false),
+            Some(true),
+            Some(false),
+            Some(false),
+            Some(true),
+            None
+        ]
+    );
+    assert!(there.hooks.contains(&"first".into()) && there.hooks.contains(&"changed".into()));
+}
+
+fn plugin_here() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins/githost")
+        .real()
+        .expect("githost's plugin, in the repository")
 }
 
 /// A computer that upgrades while its agent works: `WALK_NEXT` is githost-runner stamped another version, put

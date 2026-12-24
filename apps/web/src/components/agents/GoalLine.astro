@@ -8,7 +8,8 @@
  *
  * Where it stands, in words: "Says it's done" before the sentence while the agent says so, and under
  * it who said not yet, when, and why, until it's answered again. With no goal now, the goal that was met,
- * and who called it done: "done" is never said without who called it.
+ * and who called it done: "done" is never said without who called it. Where merging the pull request that shows it was
+ * the answer, or asking for changes there (githost#1038), it says that, since nobody pressed Done or Not yet.
  *
  * The brief is Markdown, rendered here with no call (lib/projects/readme.ts: raw HTML shown as
  * written, links only to the web or this site, pictures as links). A reader outside its chain is told
@@ -19,7 +20,7 @@
 import Time from "../Time.astro";
 import type { AgentProfile } from "../../lib/account/profile";
 import type { GoalActed } from "../../lib/account/goal-row";
-import { issuePath, profilePath } from "../../lib/format";
+import { issuePath, profilePath, pullPath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
 import ShownDone from "./ShownDone.astro";
 import { showsDone } from "../../lib/account/shows-done";
@@ -89,10 +90,15 @@ const leftOpen = goal === null && issue !== null && issueHref !== null && named?
 const asked = goal === null ? "Asked for" : goal.setBy === viewer ? "You asked for" : `${goal.setBy} asked for`;
 // Where it stands, after what was asked: done (with who called it on the line below), or that it says so.
 const stop = (text: string): string => (/[.!?…]$/.test(text.trim()) ? "" : ".");
-const standsAfter = (text: string): string => (goal === null ? `${stop(text)} It's done.` : claims ? `${stop(text)} ${short} says it's done.` : "");
+// Merging was the answer: the line under it says so, and that it's done.
+const onlyMerged = goal === null && call?.pull != null;
+const standsAfter = (text: string): string => (goal === null ? (onlyMerged ? stop(text) : `${stop(text)} It's done.`) : claims ? `${stop(text)} ${short} says it's done.` : "");
 const stands = standsAfter(sentence);
 // What to look at before Done or Not yet is pressed, so it stands right above them (githost/githost#157).
-const toCheck = shows === null ? null : showsDone(shows, links, Astro.url.origin);
+// Merging it was the answer: the line that says so has just named it.
+const toCheck = shows === null || (goal === null && call?.pull != null) ? null : showsDone(shows, links, Astro.url.origin);
+// The pull request that was the answer, by its title. One this viewer can't read isn't named.
+const onPull = call?.pull == null ? null : links.get(refKey(call.pull)) ?? null;
 // Whoever changed it wants to know the agent has it: said while it hasn't, and for a while after it has.
 const heard = goal === null || claims ? null : goal.heard;
 const READ_SHOWN = 15 * 60_000;
@@ -128,9 +134,11 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 </details>}
 {heard !== null && heard.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
 {justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read this goal <Time at={heard.at} format="words" />.</p>}
-{of !== null && call !== null && (
+{of !== null && call !== null && (call.pull !== null ? (
+  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "merged" : "asked for changes on"} {onPull === null ? "the pull request that shows it" : <a href={pullPath(onPull.repo ?? call.pull.repo, call.pull.number)}>{onPull.title}</a>} <Time at={call.at} format="words" />, so this {call.verdict === "done" ? "is done" : "isn't done yet"}.{leftOpen !== null && <> <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
+) : (
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}{leftOpen !== null && <>{stop(callLead)} <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
-)}
+))}
 {toCheck !== null && toCheck.length > 0 && (
   <p class="goal-line goal-call goal-shows">{claims ? "To check it, see" : `${short} showed`} <ShownDone shows={toCheck} />.</p>
 )}
