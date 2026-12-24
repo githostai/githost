@@ -78,11 +78,14 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
                 {r.since !== null && <span class="wt-since">{r.computer === "several" ? "the newest first used " : r.computer === "one" ? "first used " : r.going ? "working, asked " : "waiting "}<Time at={r.since} format={r.going || r.computer !== undefined ? "words" : "lasting"} /></span>}
               </p>
               {r.quote !== null && <p class="wt-quote">“{askShown(statusWords(r.quote))}”</p>}
-              {r.step !== undefined && <p class="wt-quote"><code>{r.step}</code></p>}
               {(r.words !== "" || (r.who !== null && r.on !== null)) && (
-                <p class:list={["ink-links", r.quote !== null || r.step !== undefined ? "wt-on" : "wt-words"]}>{r.who === null && r.computer === undefined ? r.words.replace(/^./, (c) => c.toUpperCase()) : r.words}{r.who !== null && r.on !== null && <>{" "}<a href={r.on.href}>{r.on.title}</a></>}{r.repo !== null && !(r.on?.title ?? "").startsWith(`${r.repo}#`) && <>{(r.who !== null && r.on !== null) || /[^.]$/.test(r.words) ? " in " : " In "}<a href={repoPath(r.repo)}>{r.repo}</a></>}{(r.who !== null && r.on !== null) || r.repo !== null ? "." : ""}{r.others > 0 && ` ${plural(r.others, "more question")} waiting.`}</p>
+                <p class:list={["ink-links", r.quote !== null ? "wt-on" : "wt-words"]}>{r.who === null && r.computer === undefined ? r.words.replace(/^./, (c) => c.toUpperCase()) : r.words}{r.who !== null && r.on !== null && <>{" "}<a href={r.on.href}>{r.on.title}</a></>}{r.repo !== null && !(r.on?.title ?? "").startsWith(`${r.repo}#`) && <>{(r.who !== null && r.on !== null) || /[^.]$/.test(r.words) ? " in " : " In "}<a href={repoPath(r.repo)}>{r.repo}</a></>}{(r.then ?? "") !== "" && `, ${r.then}`}{(r.who !== null && r.on !== null) || r.repo !== null ? "." : ""}{r.others > 0 && ` ${plural(r.others, "more question")} waiting.`}</p>
               )}
+              {r.why !== undefined && <p class="wt-on">{name ?? "It"} says it's for: <q>{r.why}</q></p>}
+              {r.step !== undefined && <p class="wt-quote"><code>{r.step}</code></p>}
+              {r.rest !== undefined && <p class="wt-on">{r.rest}</p>}
               {r.shows !== undefined && r.shows.length > 0 && <p class="wt-words ink-links">To check it, see <ShownDone shows={r.shows} />.</p>}
+              {r.also !== undefined && <p class="wt-words ink-links">It also asks you to look at <a href={r.also.href}>{r.also.title}</a>{r.also.then !== "" && `, ${r.also.then}`}.</p>}
               {r.act !== null && (
                 <div class="wt-act">
                   {r.closes !== undefined && r.who !== null && name !== null
@@ -115,6 +118,8 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
   .wt-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-name { font-weight: var(--fw-semibold); color: var(--fg-default); }
   .wt-name:not(:hover, :focus-visible) { text-decoration-line: none; }
+  /* What would run is what a yes is about: larger than the agent's own word for it, above. */
+  .wt .wt-quote code { font-size: inherit; }
   /* The question is what a person comes for: in ink, at reading size. What it was asked on is under it, quieter. */
   .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); }
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
