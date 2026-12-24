@@ -12,6 +12,7 @@ import migration0013 from "../../../migrations/slots/0013-written-at.sql";
 import migration0014 from "../../../migrations/slots/0014-assigned-read.sql";
 import migration0015 from "../../../migrations/slots/0015-newest-asked.sql";
 import migration0016 from "../../../migrations/slots/0016-answered-at.sql";
+import migration0017 from "../../../migrations/slots/0017-lane.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -30,17 +31,26 @@ const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 14, name: "assigned-read", sql: migration0014 },
   { aspect: "slots", version: 15, name: "newest-asked", sql: migration0015 },
   { aspect: "slots", version: 16, name: "answered-at", sql: migration0016 },
+  { aspect: "slots", version: 17, name: "lane", sql: migration0017 },
 ];
 
 /**
- * What fired and isn't acknowledged, read through its partial index (slots-unacked/0001) and driven
+ * An unacknowledged line's lane (slots/0017), which slots_unacked begins with: the agent's now, waiting for
+ * a turn something else starts (only others asked for it, asks-sql.ts), or already read. The triggers
+ * in asks/0002 keep it.
+ */
+const LANE = { now: 0, waits: 1, read: 2 } as const;
+type Lane = (typeof LANE)["now" | "waits"];
+
+/**
+ * What fired and isn't acknowledged in one lane, bound first, oldest first as it stands: read through its partial index (slots-unacked/0001) and driven
  * from it (CROSS JOIN fixes the order; `+` keeps the thread's flags from choosing a threads index),
- * so a read's rows follow live state: the threads kept for months, read or not, are never walked.
+ * so a read's rows follow what may go: the lines of other lanes, and the threads kept for months, are never
+ * walked.
  */
 const UNACKED =
   " FROM slots s INDEXED BY slots_unacked CROSS JOIN threads th ON th.key = s.key" +
-  " LEFT JOIN asks a ON a.key = s.key" +
-  " WHERE s.fired IS NOT NULL AND (s.delivered IS NULL OR s.delivered != s.fired)" +
+  " WHERE s.lane = ? AND s.fired IS NOT NULL AND (s.delivered IS NULL OR s.delivered != s.fired)" +
   " AND +th.unread = 1 AND +th.done = 0";
 
 /** facet → [value, version, tag]. In `now` the tag is the reason that set it; in `seen`, "w" (the state before the first change told) or "r" (read). What an ask is read from says whose act set it, last (asks.ts asks). */
@@ -410,8 +420,8 @@ interface UnheardAfter {
 /**
  * The slots past `after` holding something not yet heard, oldest first, at most `limit`. Each either
  * rang and isn't acknowledged or is still settling, so two indexes the slots have anyway find them:
- * slots_unacked is in this order, and what's settling, a few minutes' worth and the lines held, is put
- * among them here.
+ * slots_unacked has each lane in this order, and what's settling, a few minutes' worth and the lines held,
+ * is put among them here. A line already read holds nothing unheard until it's settling again.
  */
 function unheardSlots(
   sql: SqlStorage,
@@ -423,21 +433,25 @@ function unheardSlots(
     "retired_mention_id AS retiredMentionId, retired_mention_at AS retiredMentionAt, reach, at, hex(key) AS keyBytes FROM slots INDEXED BY ";
   const past = " AND seen_facets != now_facets AND (at, key) > (?, ?)";
   const from = [after?.at ?? -1, after?.key ?? ""] as const;
-  const unacked = sql
-    .exec<UnheardRow>(
-      select +
-        "slots_unacked WHERE fired IS NOT NULL AND (delivered IS NULL OR delivered != fired)" +
-        past +
-        " ORDER BY at, key LIMIT ?",
-      ...from,
-      limit,
-    )
-    .toArray();
+  const unacked = [LANE.now, LANE.waits].flatMap((lane) =>
+    sql
+      .exec<UnheardRow>(
+        select +
+          "slots_unacked WHERE lane = ? AND fired IS NOT NULL AND (delivered IS NULL OR delivered != fired)" +
+          past +
+          " ORDER BY at, key LIMIT ?",
+        lane,
+        ...from,
+        limit,
+      )
+      .toArray(),
+  );
   const settling = sql
     .exec<UnheardRow>(
       select +
-        "slots_due WHERE due IS NOT NULL AND (fired IS NULL OR delivered = fired)" +
+        "slots_due WHERE due IS NOT NULL AND (fired IS NULL OR delivered = fired OR lane = ?)" +
         past,
+      LANE.read,
       ...from,
     )
     .toArray();
@@ -606,10 +620,7 @@ function settleRing(
 
 // ---- the agents' channel ----
 
-/** A line that waits for a turn something else starts: only others asked for it (asks-sql.ts). */
-const WAITS_TURN = "COALESCE(a.outside, 0) > 0";
-
-/** Not kept back (waitSlot), and not in a session's hands already: bound to the time and Handed.names. */
+/** Not kept back (waitSlot), and not in a session's hands already: bound to the lane, the time and Handed.names. */
 const READY =
   UNACKED +
   " AND (s.wait_until IS NULL OR s.wait_until <= ?)" +
@@ -633,22 +644,8 @@ type ReadyRow = {
 };
 
 /**
- * READY's lines that wait for a turn, found from asks_outside: the slots they're the asks of, never
- * the rest of what's unacknowledged. Each was asked for by others, and an acknowledgment forgets it.
- */
-const READY_WAITING =
-  " FROM asks a INDEXED BY asks_outside CROSS JOIN slots s ON s.key = a.key CROSS JOIN threads th ON th.key = s.key" +
-  " WHERE a.outside > 0 AND s.fired IS NOT NULL AND (s.delivered IS NULL OR s.delivered != s.fired)" +
-  " AND +th.unread = 1 AND +th.done = 0" +
-  " AND (s.wait_until IS NULL OR s.wait_until <= ?)" +
-  " AND (s.key || char(9) || s.fired) NOT IN (SELECT value FROM json_each(?))";
-
-/**
- * The ready slots within the scope that wait for a turn (`waits`), or those that don't: oldest first
- * (by the slot's newest event), at most `limit`. Those that don't are read through slots_unacked, in
- * its order, so nothing sorts. Those that do are read from their asks and sorted, so the read is as
- * long as the lines that wait, never the Inbox's other lines. The caller reads the waiting ones only
- * when they'd go.
+ * One lane's ready slots within the scope, oldest first (by the slot's newest event), at most `limit`:
+ * in slots_unacked's order, so nothing sorts. The caller reads the waiting ones only when they'd go.
  */
 function readySlots(
   sql: SqlStorage,
@@ -656,77 +653,53 @@ function readySlots(
   handed: readonly string[],
   limit: number,
   scope: Inbox.Scope | null,
-  waits: boolean,
+  lane: Lane,
 ): ReadyRow[] {
   if (limit <= 0) return [];
   const scoped = scopeTerm(scope, "th");
-  const columns =
-    "SELECT s.key, s.fired, s.now_facets AS now, " +
-    SAID +
-    " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
-    WAITS_TURN +
-    " AS waits";
-  if (!waits)
-    return sql
-      .exec<ReadyRow>(
-        columns +
-          READY +
-          " AND NOT " +
-          WAITS_TURN +
-          " AND " +
-          scoped.sql +
-          " ORDER BY s.at, s.key LIMIT ?",
-        t,
-        JSON.stringify(handed),
-        ...scoped.args,
-        limit,
-      )
-      .toArray();
-  // asks_outside has no order of its own: these few are sorted here, as slots_unacked would have them.
   return sql
-    .exec<ReadyRow & AgeOrder>(
-      columns +
-        ", s.at, hex(s.key) AS keyBytes" +
-        READY_WAITING +
+    .exec<ReadyRow>(
+      "SELECT s.key, s.fired, s.now_facets AS now, " +
+        SAID +
+        " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
+        "s.lane AS waits" +
+        READY +
         " AND " +
-        scoped.sql,
+        scoped.sql +
+        " ORDER BY s.at, s.key LIMIT ?",
+      lane,
       t,
       JSON.stringify(handed),
       ...scoped.args,
+      limit,
     )
-    .toArray()
-    .toSorted(byAge)
-    .slice(0, limit)
-    .map(({ at: _at, keyBytes: _keyBytes, ...row }) => row);
+    .toArray();
 }
 
-/**
- * How many are ready within the scope, and how many of them wait for a turn, counted to `most` at
- * most: a count of all of them would read the whole backlog on every take.
- */
+/** How many of one lane are ready within the scope, counted to `most` at most: counting them all would read the whole backlog. */
 function countReady(
   sql: SqlStorage,
   t: number,
   handed: readonly string[],
   scope: Inbox.Scope | null,
+  lane: Lane,
   most: number,
-): { readonly all: number; readonly waits: number } {
+): number {
   const scoped = scopeTerm(scope, "th");
   return sql
-    .exec<{ all: number; waits: number }>(
-      "SELECT COUNT(*) AS 'all', COALESCE(SUM(w), 0) AS waits FROM (SELECT " +
-        WAITS_TURN +
-        " AS w" +
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM (SELECT 1" +
         READY +
         " AND " +
         scoped.sql +
         " LIMIT ?)",
+      lane,
       t,
       JSON.stringify(handed),
       ...scoped.args,
       most,
     )
-    .one();
+    .one().n;
 }
 
 /** The unheard lines only others asked for, that their budget hasn't been asked about: marked asked. */
@@ -777,20 +750,46 @@ type HeardRow = {
   readonly ask: string | null;
 };
 
-/** The most unacknowledged lines an acknowledgment looks among: the oldest, as they're handed over. */
+/** The most of a lane's unacknowledged lines an acknowledgment looks among. */
 const UNACKED_MAX = 1_000;
+/** How many of a lane it looks at first: two deliveries' worth, where a delivery's lines nearly always are. */
+const UNACKED_FIRST = 40;
 
-/** What rang and isn't acknowledged: each line's key and ring. */
-function unackedRings(
+interface Ring {
+  readonly key: string;
+  readonly fired: string;
+}
+
+/**
+ * The unacknowledged lines among `named` (how many a delivery named), lane by lane in the order they're
+ * handed over, and those read since the newest first; it stops once it has them all.
+ */
+function findUnacked(
   sql: SqlStorage,
-): { readonly key: string; readonly fired: string }[] {
-  return sql
-    .exec<{ key: string; fired: string }>(
-      "SELECT key, fired FROM slots INDEXED BY slots_unacked WHERE fired IS NOT NULL " +
-        "AND (delivered IS NULL OR delivered != fired) ORDER BY at, key LIMIT ?",
-      UNACKED_MAX,
-    )
-    .toArray();
+  named: number,
+  isNamed: (r: Ring) => boolean,
+): readonly Ring[] {
+  const found: Ring[] = [];
+  for (const lane of [LANE.now, LANE.waits, LANE.read]) {
+    const down = lane === LANE.read ? " DESC" : "";
+    for (const limit of [UNACKED_FIRST, UNACKED_MAX]) {
+      const rings = sql
+        .exec<{ key: string; fired: string }>(
+          "SELECT key, fired FROM slots INDEXED BY slots_unacked WHERE lane = ? AND fired IS NOT NULL " +
+            `AND (delivered IS NULL OR delivered != fired) ORDER BY at${down}, key${down} LIMIT ?`,
+          lane,
+          limit,
+        )
+        .toArray();
+      const here = rings.filter(isNamed);
+      if (found.length + here.length >= named) return [...found, ...here];
+      if (rings.length < limit || limit === UNACKED_MAX) {
+        found.push(...here);
+        break;
+      }
+    }
+  }
+  return found;
 }
 
 /** The slots under `prefix` that one account rang and that wait to be handed over or acknowledged: their keys. */
@@ -948,13 +947,15 @@ function selectAsked(
 
 /** When the first line kept back (waitSlot) may go, or null. */
 function nextWaitEnd(sql: SqlStorage, t: number): number | null {
-  return sql
-    .exec<{ u: number | null }>(
-      "SELECT MIN(wait_until) AS u FROM slots INDEXED BY slots_unacked WHERE wait_until > ? AND fired IS NOT NULL " +
-        "AND (delivered IS NULL OR delivered != fired)",
-      t,
-    )
-    .one().u;
+  return (
+    sql
+      .exec<{ u: number }>(
+        "SELECT wait_until AS u FROM slots INDEXED BY slots_wait WHERE wait_until > ? AND fired IS NOT NULL " +
+          "AND (delivered IS NULL OR delivered != fired) ORDER BY wait_until LIMIT 1",
+        t,
+      )
+      .toArray()[0]?.u ?? null
+  );
 }
 
 type WaitingRow = {
@@ -989,14 +990,13 @@ function waitingSlots(
       "SELECT th.actor, s.by, th.reason, s.repo_id AS repoId, s.subject, s.seen_facets AS seen, " +
         "s.now_facets AS now, s.asked, s.at AS newestAt" +
         UNACKED +
-        " AND (s.reach IS NULL OR s.reach != 'send') AND NOT " +
-        WAITS_TURN +
-        " " +
+        " AND (s.reach IS NULL OR s.reach != 'send') " +
         // Only what's ready for the agent wakes it, or a comment that asks it to look now, told with
         // something it's only in: that alone waits for its next turn (githost#96).
         "AND (s.reach = 'now' OR th.reason IN (SELECT value FROM json_each(?))) AND " +
         scoped.sql +
         " ORDER BY s.at, s.key LIMIT ?",
+      LANE.now,
       JSON.stringify(READY_FOR_YOU),
       ...scoped.args,
       limit,
@@ -1056,6 +1056,7 @@ function unreadBetween(
 }
 
 export type {
+  Lane,
   AskAt,
   HeardRow,
   DueRow,
@@ -1076,13 +1077,14 @@ export {
   pageSlots as page,
   countHeld,
   countReady,
+  LANE,
   dropRepoSlots as dropRepo,
   dropSlot as drop,
   dueSlots as due,
   holdSlot as hold,
   holdAgain,
   hearSlot as hear,
-  unackedRings,
+  findUnacked,
   selectHeard,
   askChange,
   newestAsks,

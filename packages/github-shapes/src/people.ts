@@ -57,6 +57,14 @@ export const authorIds = (a: AuthorFacts | null): number[] =>
 export const outsideName = (o: OutsiderFacts["outside"]): string =>
   o.login + " on GitHub";
 
+/**
+ * Their `login` in an API, which programs take for one word: their page's address, as nobody's here can be, since
+ * a login has no `.` before a `/`. Their login alone, as GitHub's importer has it, could be somebody else's
+ * here, whom an `@` before it would reach.
+ */
+export const outsideLogin = (o: OutsiderFacts["outside"]): string =>
+  o.host + "/" + o.login;
+
 /** Their page, there. */
 export const outsideUrl = (o: OutsiderFacts["outside"]): string =>
   "https://" + o.host + "/" + encodeURIComponent(o.login);
@@ -80,7 +88,7 @@ function outsideUser(origin: string, o: OutsiderFacts["outside"]): Mannequin {
   return {
     ...simpleUser(origin, {
       id: outsideId(o),
-      login: outsideName(o),
+      login: outsideLogin(o),
       type: "User",
     }),
     node_id: outsideNodeId(o),
