@@ -89,6 +89,7 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   off: { hidden: "off", input: "", can: [] },
   rule: { hidden: "rule", tool: "", input: "", folder: null, can: [] },
   unsaid: { hidden: "unsaid", tool: "", input: "", folder: null, can: [] },
+  unshared: { hidden: "unshared", tool: "", input: "", folder: null, can: [] },
   question: {
     tool: "AskUserQuestion",
     input: JSON.stringify({

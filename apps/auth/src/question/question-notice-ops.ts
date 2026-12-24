@@ -81,14 +81,16 @@ function titleOf(
 ): string {
   const asks = askTitle(askedTool(q.tool, q.input).asks);
   if (asks !== undefined) return asks;
-  const on =
+  const at =
     live !== undefined && Machine.onMachine(live.runner)
       ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
           ?.name
       : undefined;
-  return (
-    "It wants to " + kindOfStep(q.tool) + (on === undefined ? "" : " on " + on)
-  );
+  const on = at === undefined ? "" : " on " + at;
+  // Not even whether it's for a tool came (Question.untold).
+  return q.tool === ""
+    ? "It's asking something" + on
+    : "It wants to " + kindOfStep(q.tool) + on;
 }
 
 /** When a question nobody has answered is to be told of, if it still stands. */
