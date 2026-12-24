@@ -153,3 +153,25 @@ void test("ended with files that couldn't be saved: never said to be kept, nor o
     "When it ended, 1 file wasn't pushed, and couldn't be saved.",
   );
 });
+
+void test("ended asleep on githost's own machine: they're in its folder, which it goes on in (githost#1042)", () => {
+  assert.deepEqual(notPushedWhere(false, null, true, true), { kind: "folder" });
+  // Live, on somebody's own computer, or no longer the agent's to go on from.
+  assert.deepEqual(notPushedWhere(true, null, true, true), {
+    kind: "computer",
+  });
+  assert.deepEqual(notPushedWhere(false, null, false, true), {
+    kind: "computer",
+  });
+  assert.deepEqual(notPushedWhere(false, null, true, false), {
+    kind: "computer",
+  });
+  assert.equal(
+    say({ files: 2, at: 1, where: { kind: "folder" } }),
+    "As of an hour ago, 2 files weren't pushed. They're still in its folder on githost's own machine, for when it starts there again. If it's retired, they're saved to githost.",
+  );
+  assert.equal(
+    say({ files: 1, at: 1, where: { kind: "folder" } }),
+    "As of an hour ago, 1 file wasn't pushed. It's still in its folder on githost's own machine, for when it starts there again. If it's retired, that's saved to githost.",
+  );
+});

@@ -14,7 +14,7 @@
 //
 // What ends a yes ends it for good, as it happens: somebody who may answer takes it back, the agent is suspended or
 // retired, or somebody else takes it over (settle). Lifting a suspension doesn't bring one back.
-import { mayAllow, sameStep } from "@githost/lib/asked-tool";
+import { mayAllow, partOf, sameStep } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -332,6 +332,16 @@ function open(
         held: false,
         allowed: before.answer === "yes",
       };
+    // Told to ask for one command by itself, the agent does: a person is asked once, not for the longer one as well.
+    // One they've already allowed stands.
+    for (const q of PermissionSql.selectOpen(sql))
+      if (
+        q.answer === null &&
+        q.folder === body.folder &&
+        runsOn(q, live) &&
+        partOf(body, q)
+      )
+        PermissionSql.end(sql, q.id, "left", now);
     if (PermissionSql.selectOpen(sql).length >= Permission.MAX_OPEN)
       throw tooMany();
     const id = SessionOps.newSessionId();

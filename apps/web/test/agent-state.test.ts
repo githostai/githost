@@ -804,8 +804,9 @@ void test("Restart says what it keeps, and a session that couldn't go on with it
 });
 
 void test("a start that failed before Claude Code ran says what was wrong, so it isn't only pressed again", () => {
-  const failed = (said: string) =>
+  const failed = (said: string, lastOn?: string) =>
     agentState({
+      ...(lastOn === undefined ? {} : { lastOn }),
       compact: { state: "none", since: null, session: null },
       newest: Object.assign(session(null), {
         state: "ended",
@@ -826,4 +827,12 @@ void test("a start that failed before Claude Code ran says what was wrong, so it
     "Couldn't start: the key isn't in the form of Anthropic's keys",
   );
   assert.ok((failed(`failed: ${"x".repeat(900)}`).why ?? "").length < 430);
+  // Its computer by name, and none of Claude Code's own error.
+  assert.equal(
+    failed(
+      "failed: Claude Code has stopped answering on this computer. Restart the computer, then start the agent again. (Claude Code said: exit code 1",
+      "studio",
+    ).why,
+    "Couldn't start: Claude Code has stopped answering on studio. Restart studio, then start the agent again",
+  );
 });
