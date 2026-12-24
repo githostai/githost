@@ -411,6 +411,10 @@ void test("a computer's question is the computer's, though it says which agent w
   );
   // scout is named in the words, and has no row of its own for it: it isn't what waits.
   assert.equal(row?.who, null);
-  assert.equal(row.computer, true);
+  assert.equal(row.computer, "one");
+  const [many] = waitingOf(
+    from({ ready: [line("transcripts", { several: true, since: 5 })] }),
+  );
+  assert.equal(many?.computer, "several");
   assert.equal(row.since, 5);
 });
