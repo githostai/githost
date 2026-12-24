@@ -76,6 +76,8 @@ export function standsThere(
     lasts:
       KINDS[s.is] !== "session" &&
       (s.is !== "waiting" || (s.waits !== null && s.waits.started === null)),
+    review:
+      yours && s.is === "waiting" && s.waits?.on.includes("review") === true,
   };
 }
 

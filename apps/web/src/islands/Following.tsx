@@ -13,7 +13,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { sessionPath, sessionsPath } from "../lib/format";
+import { accountPath, sessionPath, sessionsPath } from "../lib/format";
 import {
   type AgentStands,
   type AskedHere,
@@ -537,6 +537,7 @@ export function useFollowing({
             doing.kind === "asking" ? "waits for your answer" : (how ?? "")
           }
           inCommand={doing.kind === "running"}
+          review={about?.review === true && doing.kind !== "asking"}
           later={
             doing.kind === "asking"
               ? `${short} reads this once you've answered its question.`
@@ -704,6 +705,7 @@ function WordsSaid({
   short,
   state,
   inCommand,
+  review,
   later,
   question,
   before,
@@ -723,6 +725,8 @@ function WordsSaid({
   state: string;
   /** It's in the middle of a command, and reads nothing until that's over, which may take minutes. */
   inCommand: boolean;
+  /** It waits for the reader's review. */
+  review: boolean;
   /** What keeps it from reading a message now, and when it will. */
   later: string | undefined;
   question: AskedHere | undefined;
@@ -749,6 +753,9 @@ function WordsSaid({
     (m) =>
       !said.some((w) => w.by !== "agent" && w.text.trim() === m.text.trim()),
   );
+  const untilOver =
+    inCommand &&
+    " It's in the middle of a command, and reads this when that ends.";
   const sentAfter = (id: string | undefined): ReactNode =>
     waiting.flatMap((m, i) =>
       // Its words are kept to the newest: under one that's gone, it was written before all that's left.
@@ -758,8 +765,7 @@ function WordsSaid({
               <p className="fw-t">{m.text.trim()}</p>
               <p className="fw-who" role="status">
                 {m.words}
-                {inCommand &&
-                  " It's in the middle of a command, and reads this when that ends."}
+                {untilOver}
               </p>
             </li>,
           ]
@@ -793,6 +799,12 @@ function WordsSaid({
             <Its text={b.text} />
           ) : (
             <p className="fw-t">{b.text.trim()}</p>
+          )}
+          {b.unread && (
+            <p className="fw-who">
+              {short} hasn't read this yet.
+              {untilOver}
+            </p>
           )}
           {b.rest !== null && (
             <p className="fw-who">
@@ -846,11 +858,13 @@ function WordsSaid({
             {i === 0 && sentAfter(undefined)}
             <li className={w.by === "agent" ? "fw-its" : "fw-to"}>
               <p className="fw-who">
-                {w.by === "agent" ? short : `Written to ${short}`}
+                {/* The machine tells of a message as the agent reads it. */}
+                {w.by === "agent" ? short : `Written to ${short}, and read`}
                 {/* What's from before says when: what comes while the page is open is of now. */}
                 {w.at < opened && (
                   <>
-                    , <Ago at={w.at} />
+                    {w.by === "agent" ? ", " : " "}
+                    <Ago at={w.at} />
                   </>
                 )}
               </p>
@@ -894,6 +908,17 @@ function WordsSaid({
             </li>
           )}
       </ol>
+      {to !== undefined && review && question === undefined && (
+        <section className="fw-ask" aria-label={`What ${short} waits for`}>
+          <p>
+            <b>{short} waits for your review.</b>{" "}
+            <a className="link" href={accountPath(to, "agent")}>
+              Its page
+            </a>{" "}
+            has the pull request.
+          </p>
+        </section>
+      )}
       {question !== undefined && (
         // Beside the box, and not among its words, which scroll on: it's what the reader is here for.
         <section className="fw-ask" aria-label={`What ${short} asked you`}>

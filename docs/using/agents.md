@@ -312,8 +312,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   in…** uploads files into the folder. A file that's damaged on the way is sent or read again, never kept
   half-written.
 - **Lately**, where no file is open yet, lists what changed in the last hour, newest first, without what git ignores.
-- **A file** opens in place: **Read**, Markdown rendered; **Edit**; and **What changed** since its last commit. A log
-  that's still being written follows its new lines.
+- **A file** opens in place: **Read**, Markdown rendered; **Edit**; and **What changed** since its last commit,
+  with the branch's commits too when you ask for them. A log that's still being written follows its new lines.
 - **Saving** happens when you press <kbd>⌘S</kbd> (<kbd>Ctrl</kbd>+<kbd>S</kbd>), or go to Changes or another file.
   A save never replaces what the agent or a command wrote since you opened the file: their change comes into what
   you're editing as it happens, and **A change came in at line 3** says where. Where you both changed the same line,

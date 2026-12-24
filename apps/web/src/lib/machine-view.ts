@@ -372,6 +372,8 @@ export interface AgentStands {
   readonly trouble: boolean;
   /** It's as true while its session sleeps. */
   readonly lasts: boolean;
+  /** It waits for the viewer's review: "Waiting for you" doesn't say what for. */
+  readonly review: boolean;
 }
 
 /** What an agent asked the viewer: a message's words, or a comment's and where to answer it. */
@@ -394,6 +396,8 @@ export interface SaidBefore {
     readonly at: number | null;
     /** Where the rest of it is, for one that's cut short. */
     readonly rest: string | null;
+    /** A message of theirs the agent hasn't read, as the page was made. */
+    readonly unread: boolean;
   }[];
 }
 

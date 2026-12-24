@@ -258,6 +258,11 @@ impl Record {
         };
         match (kind, content) {
             ("user", Value::String(s)) if line["isMeta"] != true => say("told", 0, &unwrapped(s)),
+            // What reached it in the middle of a turn, which Claude Code gives it beside a call's result.
+            ("attachment", _) if line["attachment"]["type"] == "queued_command" => {
+                let prompt = &line["attachment"]["prompt"];
+                say("told", 0, &unwrapped(&words(prompt)));
+            }
             ("assistant" | "user", Value::Array(blocks)) => {
                 for (i, b) in blocks.iter().enumerate() {
                     match b["type"].as_str().unwrap_or_default() {
@@ -1280,6 +1285,30 @@ mod tests {
     }
 
     /// One still running says when it began and leaves `at` for `run` to fill, so its time so far isn't nothing.
+    #[test]
+    fn what_reached_it_in_the_middle_of_a_turn_was_read() {
+        let mut r = Record::default();
+        let mut steps = |prompt: Value| {
+            let line = json!({ "type": "attachment", "uuid": "q",
+                "attachment": { "type": "queued_command", "prompt": prompt } });
+            r.steps(&line, Path::new("/w"))
+        };
+        let v = steps(json!("githost delivery 1a: a message for you."));
+        assert_eq!(
+            (&v[0]["kind"], &v[0]["text"]),
+            (
+                &json!("told"),
+                &json!("githost delivery 1a: a message for you.")
+            )
+        );
+        let v = steps(json!([{ "type": "text", "text": "When is it done?" }]));
+        assert_eq!(v[0]["text"], "When is it done?");
+        let mut r = Record::default();
+        let other =
+            json!({ "type": "attachment", "attachment": { "type": "todo", "prompt": "x" } });
+        assert!(r.steps(&other, Path::new("/w")).is_empty());
+    }
+
     #[test]
     fn a_call_read_from_the_conversation_says_when_it_began_and_when_it_was_over() {
         let d = crate::util::TestDir::new("follow-began");

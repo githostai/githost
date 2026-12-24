@@ -75,6 +75,17 @@ const review = {
   until: null,
 } as const;
 
+void test("what waits for its person's review says that's what it waits for", () => {
+  const waits = { waits: review, who: ADA.id };
+  assert.equal(stands("waiting", waits).review, true);
+  assert.equal(stands("waiting", { waits: review }).review, false);
+  assert.equal(
+    stands("waiting", { waits: started, who: ADA.id }).review,
+    false,
+  );
+  assert.equal(stands("asking", waits).review, false);
+});
+
 const there: AgentThere = {
   session: "s1",
   login: "ada/scout",

@@ -60,7 +60,14 @@ export async function lastExchange(
     return {
       all: messagesPath(login),
       said: [
-        { id: wrote.id, by: "you", text: wrote.text, at: wrote.at, rest: null },
+        {
+          id: wrote.id,
+          by: "you",
+          text: wrote.text,
+          at: wrote.at,
+          rest: null,
+          unread: wrote.heard === null,
+        },
         ...(answer === undefined || under?.kind !== "said"
           ? []
           : [
@@ -74,6 +81,7 @@ export async function lastExchange(
                   : answer.at === null
                     ? sessionPath(login, under.session)
                     : sessionAtPath(login, under.session, answer.at, "answer"),
+                unread: false,
               },
             ]),
         ...(since === undefined
@@ -85,6 +93,7 @@ export async function lastExchange(
                 text: since.text,
                 at: since.at,
                 rest: null,
+                unread: false,
               },
             ]),
       ],
