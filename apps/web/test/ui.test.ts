@@ -6243,6 +6243,26 @@ void describe("server rendering", () => {
       /Merging is on .{0,40}builder-1.{0,20} turned it on\. It merges by itself once nothing holds it\. Turn off/,
     );
     assert.doesNotMatch(await box(2), /Merging is on/);
+    // Whoever's approval is the last thing missing reads that it merges, beside Approve, on both pages that have it.
+    const approve = async (path: string) => {
+      const page = await (
+        await fetch(`${base}/acceptance/atlas/pull/${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      const from = page.indexOf('value="APPROVE"');
+      assert.notEqual(from, -1, path);
+      return page
+        .slice(from, page.indexOf("</label>", from))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ");
+    };
+    const merges = /Merging is on: once you approve, this merges by itself\./;
+    assert.match(await approve("7"), merges);
+    assert.match(await approve("7/files"), merges);
+    // Otherwise it's the reviewer's own view, never githost's word that nothing holds it.
+    assert.match(await approve("2"), /You think it('|&#39;)s ready as it is\./);
+    assert.doesNotMatch(await approve("2/files"), /Merging is on/);
   });
 
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
@@ -8560,7 +8580,7 @@ void describe("server rendering", () => {
     );
     // Nothing has come, so there's nothing to delete.
     assert.doesNotMatch(there, /Delete this transcript/);
-    // Just funded and resumed (the Fund form's redirect says when), scout reads Working, in its
+    // Just funded and resumed (the Fund form's redirect says when), scout reads Starting, in its
     // header and its session's row, never Out of budget beside a Wake; an old one doesn't.
     const stateOf = (html: string): string =>
       html.split('class="ah-state"')[1]?.split("</span></span>")[0] ?? "";
@@ -8569,7 +8589,7 @@ void describe("server rendering", () => {
         `/agents/acceptance/scout?tab=sessions&funded=${String(Date.now())}`,
       )
     ).text();
-    assert.match(stateOf(funded), />Working</);
+    assert.match(stateOf(funded), />Starting</);
     assert.doesNotMatch(funded, />Out of budget</);
     assert.doesNotMatch(funded, /value="wake"/);
     const stale = await (
@@ -11462,10 +11482,13 @@ void describe("server rendering", () => {
         /can(?:'|&#39;)t start until this month(?:'|&#39;)s limit lifts\./,
       );
       assert.doesNotMatch(settings, /name="action" value="(?:start|stand-by)"/);
-      // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
+      // Her agent is out of minutes until the month turns: whose ran out, until when, and where to get more. Nothing
       // says it failed, or is waking.
       const waits = await (await ask("/agents/ada/builder-1")).text();
-      assert.match(waits, /id="ah-state"[\s\S]{0,1500}?Waiting</);
+      assert.match(
+        waits,
+        /id="ah-state"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Out of machine minutes</,
+      );
       assert.match(
         waits,
         /<p class="ah-need[^>]*>\s*You(?:'|&#39;)ve used December(?:'|&#39;)s machine minutes\. It carries on by itself on <time[^>]*>Dec 31 at 4:00.PM<\/time>, or as soon as there are more minutes\.\s*<a href="\/settings\/billing\/plan"[^>]*>Get more minutes<\/a>/,
