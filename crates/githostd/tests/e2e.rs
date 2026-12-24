@@ -4308,7 +4308,7 @@ fn a_wake_on_another_machine_goes_on_in_the_clone_and_brings_its_history() {
     let code = a_deep_repository(&fake, &json!({ "once": true, "idleMs": 500 }));
     fake.hold_history("work");
     fake.agent("wren", "x");
-    let c = Contained::start(&fake, &home());
+    let c = Contained::start_as(&fake, &home(), &[("GITHOSTD_BRING_SECS", "0")]);
     let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
     fake.push_job(
         json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
@@ -4486,7 +4486,12 @@ fn every_clone_comes_files_first_and_a_sleep_keeps_them() {
     }
     let release = Release(&fake);
     fake.agent("wren", "x");
-    let c = Contained::start_as(&fake, &home(), &[("GITHOSTD_IDLE_SECS", "8")]);
+    // Asleep in the middle of it, as one is whose history takes longer than it may stay up for.
+    let c = Contained::start_as(
+        &fake,
+        &home(),
+        &[("GITHOSTD_IDLE_SECS", "8"), ("GITHOSTD_BRING_SECS", "0")],
+    );
     let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
     fake.push_job(
         json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
@@ -4544,6 +4549,39 @@ fn every_clone_comes_files_first_and_a_sleep_keeps_them() {
         1,
         "{told}"
     );
+}
+
+/// githost#1013: an agent on its own machine stays up past its quiet time while a history is still coming, so one asked
+/// only short things has it from then on.
+#[test]
+fn an_agent_with_nothing_more_to_do_sleeps_once_its_history_is_here() {
+    let fake = Fake::start();
+    let code = a_deep_repository(&fake, &json!({ "stayAlive": true }));
+    fake.hold_history("work");
+    fake.agent("wren", "x");
+    let c = Contained::start_as(&fake, &home(), &[("GITHOSTD_IDLE_SECS", "2")]);
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_held(60);
+    std::thread::sleep(Duration::from_secs(12));
+    let asleep = || {
+        fake.calls("/api/runner/sessions/s-wren/state")
+            .iter()
+            .any(|c| c.2["state"] == "asleep")
+    };
+    assert!(!asleep(), "asleep before its history came");
+    fake.release_history("work");
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
+    });
+    let work = c.folder("wren").join("work");
+    assert!(!work.join(".git/githost-history").exists());
+    assert!(!work.join(".git/shallow").exists());
 }
 
 /// `work`'s history made large, and its files left as small as they were.

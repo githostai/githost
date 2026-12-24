@@ -334,28 +334,32 @@ function laterCount<T>(
   };
 }
 
+/** A node id in GitHub's older form, base64 of `<kind>_<number>`, as text; undefined when it isn't base64. */
+function decodedId(id: string): string | undefined {
+  try {
+    return atob(id);
+  } catch {
+    return undefined;
+  }
+}
+
 /** An owner's node id (GitHub's REST node_id, `U_<id>` or `O_<id>` in base64) as its id. */
 function ownerIdOf(id: string): number {
-  let decoded: string | undefined;
-  try {
-    decoded = atob(id);
-  } catch {
-    decoded = undefined;
-  }
-  const n = /^(?:U|O)_(\d{1,15})$/.exec(decoded ?? "")?.[1];
+  const n = /^(?:U|O)_(\d{1,15})$/.exec(decodedId(id) ?? "")?.[1];
   if (n === undefined) throw notFoundNode(id);
   return Number(n);
 }
 
 /** An account's node id (GitHub's REST node_id, `U_<id>` or `BOT_<id>` in base64) as its id. */
-function assigneeIdOf(id: string): number {
-  let decoded: string | undefined;
-  try {
-    decoded = atob(id);
-  } catch {
-    decoded = undefined;
-  }
-  const n = /^(?:U|BOT)_(\d{1,15})$/.exec(decoded ?? "")?.[1];
+function accountIdOf(id: string): number {
+  const n = /^(?:U|BOT)_(\d{1,15})$/.exec(decodedId(id) ?? "")?.[1];
+  if (n === undefined) throw notFoundNode(id);
+  return Number(n);
+}
+
+/** A Team's number, from its node id. */
+function teamIdOf(id: string): number {
+  const n = /^T_(\d{1,15})$/.exec(decodedId(id) ?? "")?.[1];
   if (n === undefined) throw notFoundNode(id);
   return Number(n);
 }
@@ -375,6 +379,13 @@ function issueTypeOf(
     color: (t.color ?? "gray").toUpperCase(),
     isEnabled: t.isEnabled,
   };
+}
+
+interface TeamsArgs extends PageArgs {
+  readonly orderBy:
+    | { readonly field: "NAME"; readonly direction: "ASC" | "DESC" }
+    | null
+    | undefined;
 }
 
 interface IssueTypesArgs extends PageArgs {
@@ -431,6 +442,20 @@ class OutsiderNode {
   }
 }
 
+/** A team, in the organization `organization`. */
+function teamNode(
+  t: { readonly id: number; readonly slug: string; readonly name: string },
+  organization: ActorNode,
+) {
+  return {
+    __typename: "Team",
+    id: btoa("T_" + String(t.id)),
+    name: t.name,
+    slug: t.slug,
+    organization,
+  };
+}
+
 class ActorNode {
   readonly __typename: AccountType;
   private readonly ctx: GraphqlContext;
@@ -477,6 +502,34 @@ class ActorNode {
   /** An organization's issue types (`issueTypeList`). */
   issueTypes(a: IssueTypesArgs) {
     return issueTypesOf(this.ctx, this.a.id, this.a.login, a);
+  }
+  /**
+   * An organization's teams (`teamList`), by the slug each one's name makes. gh finds a team's id here
+   * before it asks for its review.
+   */
+  async teams(a: TeamsArgs) {
+    if (a.orderBy?.direction === "DESC")
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "`teams` are ordered by name, A to Z: leave `direction` out or say ASC",
+      );
+    const at = cursorAfter(a.after);
+    const n = wanted(a);
+    const { teams, next, total } = await this.ctx.data.teams(
+      this.a.id,
+      at.from,
+      Math.min(100, at.skip + Math.max(1, n)),
+    );
+    return pageConnection(
+      {
+        items: teams,
+        next: next === null ? null : (teams.at(-1)?.slug ?? null),
+      },
+      at,
+      n,
+      total,
+      (t) => teamNode({ id: t.teamId, slug: t.slug, name: t.name }, this),
+    );
   }
   name(): string | null {
     const n = this.a.name;
@@ -2872,6 +2925,10 @@ class PullRequestNode extends Conversation {
         requestedReviewer: new ActorNode(this.ctx, u),
       };
     });
+    const names = await this.ctx.data.teamsAsked(
+      this.scope,
+      p.value.requestedTeams,
+    );
     const teams = p.value.requestedTeams.map((t) => ({
       id: nodeId(
         "PullRequestReview",
@@ -2879,17 +2936,15 @@ class PullRequestNode extends Conversation {
         "rqt:" + String(this.number) + ":" + String(t),
       ),
       asCodeOwner: false,
-      requestedReviewer: {
-        __typename: "Team",
-        id: btoa("T_" + String(t)),
-        name: String(t),
-        slug: String(t),
-        organization: new ActorNode(this.ctx, {
+      // Somebody outside the organization isn't told what its teams are called: its number stands for one.
+      requestedReviewer: teamNode(
+        names.get(t) ?? { id: t, slug: String(t), name: String(t) },
+        new ActorNode(this.ctx, {
           id: this.scope.dir.ownerId,
           login: this.scope.dir.owner,
           type: "Organization",
         }),
-      },
+      ),
     }));
     return sliceConnection([...people, ...teams], a);
   }
@@ -4589,6 +4644,14 @@ interface UpdatePullRequestArgs {
   readonly labelIds: readonly string[] | null | undefined;
   readonly projectIds: readonly string[] | null | undefined;
 }
+interface RequestReviewsByIdArgs {
+  readonly pullRequestId: string;
+  readonly userIds: readonly string[] | null | undefined;
+  readonly botIds: readonly string[] | null | undefined;
+  readonly teamIds: readonly string[] | null | undefined;
+  readonly union: boolean | null | undefined;
+}
+
 interface RequestReviewsArgs {
   readonly pullRequestId: string;
   readonly userLogins: readonly string[] | null | undefined;
@@ -5072,7 +5135,7 @@ const rootValue = {
     const { scope } = scopeOfNode(ctx, i.repositoryId, ["Repository"]);
     unsupportedIssueFields(i);
     const labels = (i.labelIds ?? []).map((id) => labelNameOf(ctx, scope, id));
-    const assignees = (i.assigneeIds ?? []).map(assigneeIdOf);
+    const assignees = (i.assigneeIds ?? []).map(accountIdOf);
     const milestoneId = given(i.milestoneId);
     const issueTypeId = given(i.issueTypeId);
     const parentId = given(i.parentIssueId);
@@ -5233,7 +5296,7 @@ const rootValue = {
           : { labels: labelIds.map((id) => labelNameOf(ctx, s.scope, id)) }),
         ...(assigneeIds === undefined
           ? {}
-          : { assignees: assigneeIds.map(assigneeIdOf) }),
+          : { assignees: assigneeIds.map(accountIdOf) }),
         ...(milestoneId === undefined
           ? {}
           : {
@@ -5731,7 +5794,7 @@ const rootValue = {
     ctx: GraphqlContext,
   ) {
     const s = conversationOf(ctx, i.assignableId, ["Issue", "PullRequest"]);
-    const byId = (i.actorIds ?? []).map(assigneeIdOf);
+    const byId = (i.actorIds ?? []).map(accountIdOf);
     const byLogin = await accountIdsOf(ctx, i.actorLogins ?? []);
     const j = await ctx.data
       .editIssue(s.scope, s.number, {
@@ -5805,7 +5868,7 @@ const rootValue = {
         : { labels: labelIds.map((id) => labelNameOf(ctx, s.scope, id)) }),
       ...(assigneeIds === undefined
         ? {}
-        : { assignees: assigneeIds.map(assigneeIdOf) }),
+        : { assignees: assigneeIds.map(accountIdOf) }),
       ...(milestoneId === undefined
         ? {}
         : {
@@ -5831,6 +5894,31 @@ const rootValue = {
         pull: Object.keys(pull).length === 0 ? undefined : pull,
       })
       .catch(mutationFail("update the pull request"));
+    return {
+      clientMutationId: mutationId(i),
+      pullRequest: pullAfter(ctx, s, j),
+    };
+  },
+  /**
+   * Reviewers by id: how gh asks as it opens a pull request on any host but GitHub's own, with the ids it
+   * read from `assignableUsers` and an organization's `teams` (githost#1035). union adds, otherwise
+   * replaces.
+   */
+  async requestReviews(
+    { input: i }: Input<RequestReviewsByIdArgs>,
+    ctx: GraphqlContext,
+  ) {
+    const s = pullOf(ctx, i.pullRequestId);
+    const people = [...(i.userIds ?? []), ...(i.botIds ?? [])].map(accountIdOf);
+    const j = await ctx.data
+      .requestReviews(
+        s.scope,
+        s.number,
+        [...new Set(people)],
+        { ids: [...new Set((i.teamIds ?? []).map(teamIdOf))] },
+        i.union === true,
+      )
+      .catch(mutationFail("request the reviews"));
     return {
       clientMutationId: mutationId(i),
       pullRequest: pullAfter(ctx, s, j),
@@ -5867,7 +5955,7 @@ const rootValue = {
         s.scope,
         s.number,
         [...new Set(ids)],
-        slugs.filter((t) => !isAgent(t)),
+        { slugs: slugs.filter((t) => !isAgent(t)) },
         i.union === true,
       )
       .catch(mutationFail("request the reviews"));

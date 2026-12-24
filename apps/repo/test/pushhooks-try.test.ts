@@ -407,7 +407,7 @@ describe("a trial of an event", () => {
     expect(h.comments).toHaveLength(1);
     expect(h.comments[0]).toMatchObject({ on: { issue: 2 }, refused: null });
     expect(h.comments[0]?.body).toMatch(
-      /^<sub>mod new\/greet in \S+, on issues\.opened by \S+ · octo answers for it<\/sub>\n\nHello\.$/,
+      /^<sub>\*\*Automatic message, set up by octo\*\* · mod new\/greet<\/sub>\n\nHello\.$/,
     );
     // An earlier one, by the issue it's about; and the same again, by the id a trial gave.
     const first = await w.tried(one("issues.opened", "greet", sayHello), {
@@ -583,8 +583,8 @@ describe("a trial of an event", () => {
       [{ files: [{ path: "a", text, size: 99_999 }] }, "a has its text, or"],
       [{ files: ["a", "a"].map((path) => ({ path, text })) }, "each path once"],
       [
-        { files: [{ path: "a", text: "x".repeat(262_145) }] },
-        "256 KiB of text",
+        { files: [{ path: "a", text: "x".repeat(524_289) }] },
+        "512 KiB of text",
       ],
       [{ files: [{ path: "a", text }], number: 1 }, "and nothing else"],
       [{ files: [{ path: "a", text }], ref: "a..b" }, "on.ref"],
