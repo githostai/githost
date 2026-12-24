@@ -6,5 +6,6 @@
 -- when the next line that did come was written. A null `keptBackTo` with a `keptBackFrom`: it stays still.
 ALTER TABLE Transcript ADD COLUMN keptBackFrom INTEGER;
 ALTER TABLE Transcript ADD COLUMN keptBackTo INTEGER;
--- 1 where some of what the agent said in the turn that read the message stayed there.
+-- 1 where the conversation began to stay there after the message, before another turn was seen to begin: anything
+-- more the agent said in that turn is there.
 ALTER TABLE TranscriptAnswer ADD COLUMN keptBack INTEGER NOT NULL DEFAULT 0;

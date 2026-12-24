@@ -39,7 +39,7 @@ const at = (w: { readonly at: number | null }): string =>
         {w.cut && <p class="an-more"><a href={at(w)}>Read the rest</a></p>}
       </article>
     ))}
-    {under.more && <p class="an-none">The rest of what {short} said stays on {computer}. <a href={sessionPath(login, under.session)}>Why it stays there</a></p>}
+    {under.more && <p class="an-none">Anything more {short} said stays on {computer}. <a href={sessionPath(login, under.session)}>Why it stays there</a></p>}
   </div>
 ) : under.kind === "with" ? (
   <p class="an-none"><a href={`#answer-${under.by}`}>Answered with the next message</a></p>

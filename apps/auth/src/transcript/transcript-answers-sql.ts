@@ -17,7 +17,7 @@ interface Answer {
   readonly last: Place | null;
   readonly worked: boolean;
   readonly open: boolean;
-  /** Some of what the agent said in its turn stayed on its computer. */
+  /** The conversation began to stay on its computer after it, before another turn was seen to begin. */
   readonly keptBack: boolean;
 }
 

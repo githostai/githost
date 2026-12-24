@@ -207,8 +207,11 @@ void test("where the conversation stays on its computer, that, for what was read
   assert.deepEqual(one(held(0, null), null), stays(false));
   assert.deepEqual(one(held(0, null, true), null), stays(true));
   // Read before any of it stayed, or since it comes again: nothing's known of it.
-  assert.equal(one(held(91, null), RESTS), undefined);
-  assert.equal(one(held(0, 89), RESTS), undefined);
+  assert.equal(one(held(1e5, null), RESTS), undefined);
+  assert.equal(one(held(-1e5, -5e4), RESTS), undefined);
+  // The computer's clock may be a few seconds off githost's.
+  assert.deepEqual(one(held(5_000, null), RESTS), stays(true));
+  assert.deepEqual(one(held(-1e5, -5_000), RESTS), stays(true));
   assert.deepEqual(one(held(80, 95), RESTS), stays(true));
 });
 

@@ -1402,7 +1402,10 @@ interface AnswerView extends AnswerAsk {
   readonly last?: AnswerWords | undefined;
   /** The turn that read it, or its session, has ended, and what it said has had time to arrive: no more comes. */
   readonly over: boolean;
-  /** Some of what it said in that turn stayed on the computer it runs on (githost/githost#987). */
+  /**
+   * After what's here, the conversation stayed on the computer it runs on (githost/githost#987): anything more it said
+   * in that turn is there. What stayed may begin with the next message, so there may be no more.
+   */
   readonly keptBack?: true | undefined;
   /**
    * githost has no line of the message, and between these times the conversation stayed on its computer, still

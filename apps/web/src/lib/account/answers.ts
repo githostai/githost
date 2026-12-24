@@ -28,7 +28,10 @@ export type Under =
       readonly kind: "said";
       readonly session: string;
       readonly words: readonly Words[];
-      /** More of it stayed on the computer the session runs on. */
+      /**
+       * From some place after them the conversation stayed on the computer its session runs on. Whether the agent said
+       * more in that turn isn't known: what stayed may begin with the next message.
+       */
       readonly more: boolean;
     }
   /** Its answer is under a newer message of theirs, `by`, that it took in with this one or right after. */
@@ -145,7 +148,12 @@ function answerTo(
   const going = beforeAny(m, doing, now);
   if (a?.keptBackIn === undefined || m.heard === null) return going;
   const { from, to } = a.keptBackIn;
-  if (m.heard.at < from || (to !== null && m.heard.at > to)) return going;
+  // By two clocks, githost's and the computer's.
+  if (
+    m.heard.at < from - BEGINS_MS ||
+    (to !== null && m.heard.at > to + BEGINS_MS)
+  )
+    return going;
   const { session, delivery } = a;
   if (!a.over && going !== undefined && doing?.working === true) return going;
   const over = a.over || doing?.session === session;
