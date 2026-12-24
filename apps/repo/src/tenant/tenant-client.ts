@@ -1155,6 +1155,22 @@ async function listTenantTeams(
   ).json<Reach.TeamsAnswer>();
 }
 
+/** `GET /reach/teams?slug=` (a principal): a page by slug, after `after` ("" for the first). */
+async function listTenantTeamsBySlug(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: { readonly after: string; readonly limit: number },
+): Promise<Reach.TeamsAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/teams" + query({ slug: q.after, limit: q.limit }),
+    )
+  ).json<Reach.TeamsAnswer>();
+}
+
 /** `PUT /reach/teams/:teamId` (an org owner, or the team's maintainer). */
 async function putTenantTeam(
   access: Tenant.DomainAccess,
@@ -3208,6 +3224,7 @@ export {
   tenantKeyNames as keyNames,
   accountKeys,
   tenantMembersWhich as membersWhich,
+  listTenantTeamsBySlug as teamsBySlug,
   tenantTeamsWhich as teamsWhich,
   tenantStartable as startable,
   tenantApprovers as approvers,
