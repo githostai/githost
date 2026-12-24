@@ -367,6 +367,8 @@ struct Changed {
     committed: bool,
     pushed: bool,
     mtime: serde_json::Value,
+    /// What the last commit has of it.
+    head: Option<ObjectId>,
 }
 
 fn one(root: &Path, dir: &Path, reader: &mut Reader) -> Res<serde_json::Value> {
@@ -414,6 +416,7 @@ fn one(root: &Path, dir: &Path, reader: &mut Reader) -> Res<serde_json::Value> {
             committed: h.is_some() && head.get(path).copied() == *h,
             pushed: h.is_some() && pushed(path, *h),
             mtime: mtime(&dir.join(path)),
+            head: head.get(path).copied(),
             path: path.clone(),
         });
     }
@@ -427,6 +430,7 @@ fn one(root: &Path, dir: &Path, reader: &mut Reader) -> Res<serde_json::Value> {
                 committed: !head.contains_key(path),
                 pushed: pushed(path, None),
                 mtime: serde_json::Value::Null,
+                head: head.get(path).copied(),
                 path: path.clone(),
             });
         }
@@ -456,8 +460,17 @@ fn one(root: &Path, dir: &Path, reader: &mut Reader) -> Res<serde_json::Value> {
             } else {
                 lines(&c, f.base, (!f.gone).then_some(at.as_path()))
             };
+            // Beside what's committed since the branch began, what isn't yet: the same lines where nothing was.
+            let loose = if f.committed {
+                None
+            } else if f.was.is_none() && f.head == f.base {
+                count
+            } else {
+                lines(&c, f.head, (!f.gone).then_some(at.as_path()))
+            };
             serde_json::json!({
                 "path": f.path, "was": f.was, "added": count.map(|n| n.0), "deleted": count.map(|n| n.1),
+                "loose": loose.map(|n| serde_json::json!({ "added": n.0, "deleted": n.1 })),
                 "gone": f.gone, "new": f.new, "committed": f.committed, "pushed": f.pushed, "mtime": f.mtime,
             })
         })
@@ -697,6 +710,57 @@ pub(crate) fn unified(a: &str, b: &str) -> (String, bool) {
         out.truncate(out[..end].rfind('\n').map_or(0, |i| i + 1));
     }
     (out, cut)
+}
+
+/// Which of `paths`, files in `folder` by their names from it, git is told to ignore in the clone each is in. One
+/// that git has all the same isn't, and nor is one outside every clone, or in a clone that can't be read.
+pub(crate) fn ignored_in(folder: &Path, paths: &[String]) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for dir in find_repos(folder).iter().take(MAX_CLONES) {
+        let Ok(rel) = dir.strip_prefix(folder) else {
+            continue;
+        };
+        let theirs: Vec<(&String, String)> = paths
+            .iter()
+            .filter_map(|p| {
+                let inside = Path::new(p).strip_prefix(rel).ok()?;
+                let parts: Vec<_> = inside
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect();
+                Some((p, parts.join("/")))
+            })
+            .collect();
+        if theirs.is_empty() {
+            continue;
+        }
+        let found = crate::pages::read(|| {
+            contained(folder, dir).ok()?;
+            let repo = gix::open_opts(dir, gix::open::Options::isolated()).ok()?;
+            let index = repo.index_or_empty().ok()?;
+            let mut ignored = repo
+                .excludes(
+                    &index,
+                    None,
+                    gix::worktree::stack::state::ignore::Source::WorktreeThenIdMappingIfNotSkipped,
+                )
+                .ok()?;
+            Some(
+                theirs
+                    .iter()
+                    .filter(|(_, at)| {
+                        index.entry_by_path(at.as_str().into()).is_none()
+                            && ignored
+                                .at_entry(at.as_str(), None)
+                                .is_ok_and(|p| p.is_excluded())
+                    })
+                    .map(|(p, _)| (*p).clone())
+                    .collect::<Vec<_>>(),
+            )
+        });
+        out.extend(found.flatten().unwrap_or_default());
+    }
+    out
 }
 
 /// A clone followed while its agent works (follow.rs): which of its files count, and what git has of them.
@@ -991,6 +1055,49 @@ mod tests {
         assert_eq!(c["commits"][0]["subject"], "Rename it");
         assert_eq!(c["commits"][0]["pushed"], false);
         assert_eq!(c["commits"][0]["by"], "a");
+    }
+
+    /// One line changed after a commit that changed another: the page says one line isn't committed, not two.
+    #[test]
+    fn a_file_with_more_than_its_commit_says_what_the_commit_lacks() {
+        let t = made("loose");
+        let app = t.join("acme/app");
+        let a = || {
+            let v = changes(&t);
+            let files = v["clones"][0]["files"].as_array().unwrap().clone();
+            files.into_iter().find(|f| f["path"] == "a.txt").unwrap()
+        };
+        assert_eq!(
+            a()["loose"],
+            serde_json::json!({ "added": 1, "deleted": 1 })
+        );
+        run(&app, &["commit", "-qam", "Shout"]);
+        assert_eq!(a()["loose"], serde_json::Value::Null);
+        std::fs::write(app.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+        let v = a();
+        assert_eq!(v["loose"], serde_json::json!({ "added": 1, "deleted": 0 }));
+        assert_eq!((&v["added"], &v["deleted"]), (&2.into(), &1.into()));
+    }
+
+    #[test]
+    fn what_git_ignores_is_told_apart_from_the_work() {
+        let t = made("ignored");
+        let app = t.join("acme/app");
+        std::fs::write(app.join(".gitignore"), "coverage\n*.log\n").unwrap();
+        std::fs::write(app.join("kept.log"), "x").unwrap();
+        run(&app, &["add", "-f", "kept.log"]);
+        let root = t.canonicalize().unwrap();
+        let paths = [
+            "acme/app/coverage/raw/one.json",
+            "acme/app/run.log",
+            "acme/app/kept.log",
+            "acme/app/a.txt",
+            "notes.log",
+        ]
+        .map(String::from);
+        let mut got: Vec<_> = ignored_in(&root, &paths).into_iter().collect();
+        got.sort();
+        assert_eq!(got, &paths[..2]);
     }
 
     #[test]

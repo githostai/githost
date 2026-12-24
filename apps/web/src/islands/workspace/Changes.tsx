@@ -42,6 +42,8 @@ function Files({
       {files.map((f) => {
         const path = joinPath(clone.path, f.path);
         const { dir, name } = splitPath(f.path);
+        // Among what isn't committed, only the lines that aren't: the rest are in a commit already.
+        const lines = ticked === undefined ? f : (f.loose ?? f);
         return (
           <li key={f.path}>
             {ticked !== undefined && (
@@ -69,14 +71,16 @@ function Files({
               <span className="ws-ch-c">
                 {f.gone ? (
                   "deleted"
-                ) : f.added === null || f.deleted === null ? (
+                ) : lines.added === null || lines.deleted === null ? (
                   "not text"
                 ) : (
                   <>
                     {f.new && <span className="sr-only">new, </span>}
-                    {f.added > 0 && <span className="ch-add">+{f.added}</span>}
-                    {f.deleted > 0 && (
-                      <span className="ch-del">−{f.deleted}</span>
+                    {lines.added > 0 && (
+                      <span className="ch-add">+{lines.added}</span>
+                    )}
+                    {lines.deleted > 0 && (
+                      <span className="ch-del">−{lines.deleted}</span>
                     )}
                   </>
                 )}

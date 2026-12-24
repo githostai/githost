@@ -311,7 +311,7 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   beside it, renames or moves it, takes it out (downloads it, a folder as a `.tar.gz`), or deletes it. **Put a file
   in…** uploads files into the folder. A file that's damaged on the way is sent or read again, never kept
   half-written.
-- **Lately**, where no file is open yet, lists what changed in the last hour, newest first.
+- **Lately**, where no file is open yet, lists what changed in the last hour, newest first, without what git ignores.
 - **A file** opens in place: **Read**, Markdown rendered; **Edit**; and **What changed** since its last commit. A log
   that's still being written follows its new lines.
 - **Saving** happens when you press <kbd>⌘S</kbd> (<kbd>Ctrl</kbd>+<kbd>S</kbd>), or go to Changes or another file.
@@ -321,10 +321,10 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
 - **Words you've typed and not saved** are kept on the machine as you type, so closing the tab loses nothing. Open
   the file again, in this window or another, and it offers to **Bring them in** or **Leave them out**.
 - **While the agent works,** its face shows on the file it's in, and its command on a tab of the terminals. The page
-  goes where it goes until you open something yourself; then **Follow** brings you back to it. What it said shows
-  beside the files.
+  goes where it goes until you open something yourself; then **Follow** brings you back to it. What it says shows
+  beside the files, from the last thing it said before you came.
 - **Changes** lists each file changed since its branch left the default one, with the lines, and its commits, and
-  says which commits aren't pushed. Tick the files, say what you changed, and **Commit**: the commit is yours, with
+  says which commits aren't pushed. Under **Not committed**, the lines counted are those no commit has yet. Tick the files, say what you changed, and **Commit**: the commit is yours, with
   your name, not the agent's. An agent's machine commits and doesn't push, since git there is signed in as the
   agent; the agent pushes it with its own work.
 - **Terminal** runs commands as the agent, with its keys and secrets. None opens until you press **Open a terminal**,
