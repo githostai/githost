@@ -160,6 +160,11 @@ interface RepoVal extends RepoDef, RepoVersioned {
   readonly wikiId: number | null;
   /** The agent that made it; null for a person, and in one made before this was kept. */
   readonly madeBy: number | null;
+  /**
+   * The size of its git data, in bytes: every pack it lists that isn't hidden, a fork's borrowed ones with them. What
+   * its owner pays for is stored_bytes (stored/stored.ts). A push changes it without a new version, as it does pushedAt.
+   */
+  readonly gitBytes: number;
 }
 
 interface RepoSettings {
