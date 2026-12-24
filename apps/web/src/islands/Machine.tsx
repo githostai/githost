@@ -106,6 +106,8 @@ interface Props {
   limited?: LimitSeen | undefined;
   /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
   crashes?: readonly MachineCrash[] | undefined;
+  /** One's own codespace has never been up: it was just made. */
+  unused?: boolean | undefined;
   /** Their own codespace's disk can't be saved now; null: it can. */
   unsaved?: MachineUnsaved | null | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
@@ -508,7 +510,9 @@ export default function Machine(props: Props): ReactNode {
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
   // After a crash they're as of its last save, which the page says once it's open (workspace/DiskLines.tsx).
-  const asLeft = (props.crashes ?? []).length === 0;
+  const crashed = (props.crashes ?? []).length > 0;
+  // One just made has none that anybody left.
+  const asLeft = !crashed && props.unused !== true;
   const backTo = props.backTo ?? (own ? "your codespaces" : short);
   const mark = (
     <span
@@ -701,9 +705,9 @@ export default function Machine(props: Props): ReactNode {
           </h1>
           <p>
             {own
-              ? asLeft
-                ? "Its files are as you left them."
-                : "It stopped unexpectedly. Once it's running, it says what time its files are from."
+              ? crashed
+                ? "It stopped unexpectedly. Once it's running, it says what time its files are from."
+                : "Its files are as you left them."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
