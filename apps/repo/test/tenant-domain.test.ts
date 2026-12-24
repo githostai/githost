@@ -19478,7 +19478,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         [below, [0, { every: null, highest: null }]],
       ]),
     );
-    // Elsewhere the one above's role isn't its own, and its own may not have been heard of here: it isn't told.
+    // Elsewhere too, the one above's role isn't its own, nor is its repository counted (githost#1003).
     await runInDurableObject(
       env.TenantDomain.getByName(home),
       (_: TenantDomain, state: DurableObjectState) => {
@@ -19492,7 +19492,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await stands()).toEqual(
       new Map([
         [A.agent, [2, { every: null, highest: "admin" }]],
-        [below, [1, { every: null, highest: null }]],
+        [below, [0, { every: null, highest: null }]],
       ]),
     );
     await runInDurableObject(
@@ -19519,7 +19519,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await stands()).toEqual(
       new Map([
         [A.agent, [Feed.REPOS_COUNTED, { every: null, highest: null }]],
-        [below, [Feed.REPOS_COUNTED, { every: null, highest: null }]],
+        [below, [0, { every: null, highest: null }]],
       ]),
     );
   });
@@ -22050,6 +22050,71 @@ describe("an agent an agent made", () => {
     // What its maker is given after it was made isn't its own.
     await give(home, REPOS.personRepo, A.agent, "write");
     expect(await role(home, REPOS.personRepo)).toBe(null);
+  });
+
+  it("shows its own roles at another owner's, as that owner tells its home, and not its maker's (githost#1003)", async () => {
+    const drainOrg = (): Promise<void> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(org),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await instance.alarm();
+        },
+      );
+    // person's agents, which org's Tenant holds no row for: their owner from the directory's id blocks.
+    await env.directory
+      .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+      .bind(blockOf(A.agent), A.person)
+      .run();
+    const elsewhere = async (id: number): Promise<unknown> => {
+      const answer = await ok(
+        home,
+        "GET",
+        "/views/repos?accountId=" + String(id),
+        as("person"),
+      );
+      const rows: unknown = Reflect.get(Object(answer), "repos");
+      return (Array.isArray(rows) ? rows : [])
+        .filter((r) => Reflect.get(Object(r), "tenantId") === A.org)
+        .map((r) => [
+          Reflect.get(Object(r), "repoId"),
+          Reflect.get(Object(r), "role"),
+        ]);
+    };
+    const sources = async (
+      id: number,
+      chain: readonly number[],
+    ): Promise<unknown> =>
+      (await asWorker(home, "/views/sources", id, chain)).body;
+    await give(org, REPOS.orgRepo, A.agent, "write");
+    await drainOrg();
+    // A lead that writes there makes a helper that reads.
+    await made(WORKER, chainOf(WORKER), { role: "read", repos: "all" });
+    expect(await elsewhere(WORKER)).toEqual([]);
+    expect(await sources(WORKER, chainOf(WORKER))).toMatchObject({ total: 0 });
+    await drainHome();
+    await drainOrg();
+    expect(await elsewhere(A.agent)).toEqual([[REPOS.orgRepo, "write"]]);
+    expect(await elsewhere(WORKER)).toEqual([[REPOS.orgRepo, "read"]]);
+    expect(await sources(WORKER, chainOf(WORKER))).toMatchObject({
+      sources: [{ sourceId: A.org, role: null }],
+      total: 1,
+    });
+    // One the helper makes has the helper's there: its home knows where the helper has any.
+    await made(CHILD, chainOf(CHILD));
+    await drainHome();
+    await drainOrg();
+    expect(await elsewhere(CHILD)).toEqual([[REPOS.orgRepo, "read"]]);
+    // Raised by hand there, past its lead's own.
+    await give(org, REPOS.orgRepo, WORKER, "admin");
+    await drainOrg();
+    expect(await elsewhere(WORKER)).toEqual([[REPOS.orgRepo, "admin"]]);
+    // Where it was given nothing, or is taken off, its lead's role isn't shown as its own.
+    await takeOff(org, REPOS.orgRepo, WORKER);
+    await drainOrg();
+    expect(await elsewhere(WORKER)).toEqual([]);
+    expect(await elsewhere(A.agent)).toEqual([[REPOS.orgRepo, "write"]]);
+    expect(await sources(WORKER, chainOf(WORKER))).toMatchObject({ total: 0 });
   });
 
   it("gives an agent a person made nothing through that person", async () => {
