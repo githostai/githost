@@ -143,7 +143,7 @@ void test("says a machine that never answered may still have it, and claims no m
   assert.equal(leftWhy(silent), null);
   assert.equal(
     leftSays(silent),
-    "githost asks its machine again each day for a week. The folder is kept until you delete it.",
+    "githost asks its machine again each day for a week after it's retired. The folder is kept until you delete it.",
   );
 });
 

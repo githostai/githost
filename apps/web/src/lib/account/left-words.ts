@@ -82,7 +82,7 @@ function leftMissing(l: LeftRow): string | null {
 function leftSays(l: LeftRow): string | null {
   if (isUnanswered(l) && l.bytes === null)
     return (
-      "githost asks its machine again each day for a week." +
+      "githost asks its machine again each day for a week after it's retired." +
       (l.may ? " The folder is kept until you delete it." : "")
     );
   if (l.bytes === null)
