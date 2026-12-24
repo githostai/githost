@@ -172,8 +172,9 @@ pub struct Kept {
     /// The files and folders in it that couldn't be read, by where each is in the clone as [`name_of`] writes it.
     #[serde(skip)]
     pub unread: Vec<String>,
-    /// What of those another try may read, and why not now: the save isn't done until they are.
-    #[serde(skip)]
+    /// What of those another try may read, and why not now: the save isn't done until they are, though all the rest is
+    /// saved. An answer says it, so that the next try looks at this clone again.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub again: Option<String>,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
@@ -191,11 +192,7 @@ pub struct Kept {
 pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
     if all {
         "saved"
-    } else if !kept.is_empty()
-        && kept
-            .iter()
-            .all(|k| k.elsewhere || matches!(k.result, "kept" | "nothing"))
-    {
+    } else if !kept.is_empty() && kept.iter().all(|k| k.elsewhere || k.is_done()) {
         "left"
     } else {
         "later"
@@ -206,6 +203,11 @@ pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
 pub const TOO_MANY: &str = "there are too many folders to look in all of them for clones";
 
 impl Kept {
+    /// Whether another try has nothing to add.
+    pub fn is_done(&self) -> bool {
+        matches!(self.result, "kept" | "nothing") && self.again.is_none()
+    }
+
     /// Whether it's to be named once its folder is asked about again: it's on a branch, or some of it isn't saved.
     pub fn stays_named(&self) -> bool {
         self.result == "kept"
@@ -786,13 +788,8 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
         Ok(()) => {
-            if let Some(why) = k.again.take() {
-                let rest = match &k.ref_name {
-                    Some(on) => format!("; all the rest is saved on {on}"),
-                    None => String::new(),
-                };
-                k.result = "failed";
-                k.notes.insert(0, format!("{why}{rest}"));
+            if let Some(why) = &k.again {
+                k.notes.insert(0, why.clone());
             }
         }
         Err(m) => {
@@ -1284,6 +1281,7 @@ fn keep_inner(
                 next: &next,
                 branch: &mut branch,
                 parts: &mut parts,
+                again: k.again.is_some(),
             },
             ready,
             &advertised,
@@ -1600,6 +1598,8 @@ struct Sending<'a, N> {
     branch: &'a mut String,
     /// The parts of it on githost once this ends.
     parts: &'a mut usize,
+    /// Whether the same is to be saved again, for a file that couldn't be read ([`Kept::again`]).
+    again: bool,
 }
 
 /// Why a try at sending ended.
@@ -1626,10 +1626,10 @@ fn send<N: Fn(&[(String, ObjectId)]) -> String>(
 ) -> Res<ObjectId> {
     let what = ready.what();
     if let Some(half) = Halfway::read(to.git_dir, to.url) {
-        // Asked again for another clone's sake, a codespace's keep has this one saved. A public repository doesn't say
-        // so to a push, and it would go to a branch of its own each time. One deleted since stays deleted.
-        if !to.ctx.bundle
-            && half.whole.as_deref() == Some(&what)
+        // Asked again for another clone's sake, or for a file that couldn't be read, a save has this saved. A public
+        // repository doesn't say so to a push, and it would go to a branch of its own each time. One deleted since
+        // stays deleted.
+        if half.whole.as_deref() == Some(&what)
             && let Ok(at) = ObjectId::from_hex(half.sent.as_bytes())
         {
             *to.branch = half.branch;
@@ -1751,7 +1751,7 @@ fn one_try<N>(
             Ok(())
         },
     )?;
-    if to.ctx.bundle {
+    if to.ctx.bundle && !to.again {
         Halfway::done(to.git_dir);
     } else {
         Halfway {
@@ -2642,6 +2642,32 @@ fn build_tree<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// githost/githost#985
+    #[test]
+    fn a_save_waits_for_a_file_another_try_may_read_and_for_no_other() {
+        let error = std::io::Error::from_raw_os_error;
+        // Refused by its mode, and a path too long to open.
+        #[cfg(unix)]
+        for (no, never) in [
+            (libc::EACCES, true),
+            (libc::EPERM, true),
+            (libc::ENAMETOOLONG, true),
+            (libc::EIO, false),
+            (libc::EMFILE, false),
+            (libc::ESTALE, false),
+        ] {
+            assert_eq!(shut(&error(no)), never, "{}", error(no));
+        }
+        let kept = |again: Option<&str>| Kept {
+            result: "kept",
+            again: again.map(str::to_string),
+            ..Kept::folder_failed(String::new())
+        };
+        let (done, waits) = (kept(None), kept(Some("a.bin couldn't be read just now")));
+        assert!(done.is_done() && !waits.is_done());
+        assert_eq!(work_of(&[done, waits], false), "later");
+    }
 
     #[test]
     fn work_waits_only_for_what_githost_could_still_take() {

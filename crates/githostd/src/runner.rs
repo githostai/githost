@@ -484,7 +484,7 @@ fn too_large(files: &[PathBuf]) -> String {
 
 /// What each clone just saved held, by `repo`.
 fn holds_of(kept: &[ended::Kept]) -> impl Iterator<Item = (String, String)> {
-    let saved = kept.iter().filter(|k| k.result == "kept");
+    let saved = kept.iter().filter(|k| k.result == "kept" && k.is_done());
     saved.filter_map(|k| Some((k.repo.clone(), k.holds.clone()?)))
 }
 
@@ -1170,6 +1170,13 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
         }
     };
     match (k.result, &k.ref_name, &k.sha) {
+        // Asked again, it says so of a branch that has all the rest already.
+        (_, on, _) if k.again.is_some() => {
+            let rest = on
+                .as_ref()
+                .map(|on| format!("; all the rest is saved on {on}"));
+            v["failed"] = json!(why() + &rest.unwrap_or_default());
+        }
         ("kept", Some(r), Some(sha)) => {
             v["kept"] = json!({ "ref": format!("refs/heads/{r}"), "sha": sha });
             left_beside(&mut v);
@@ -9312,7 +9319,7 @@ impl Runner {
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
-                    .find(|n| ended::says_left_out(n))
+                    .find(|n| ended::says_left_out(n) && ended::unread_in([*n]) == 0)
                     .unwrap_or_default()
                     .to_string(),
             };
@@ -10024,7 +10031,7 @@ impl Runner {
                 continue;
             }
             let k = ended::keep(workdir, repo, &ctx, &self.git_http);
-            all &= k.result == "kept" || k.result == "nothing";
+            all &= k.is_done();
             kept.push(k);
         }
         // What wasn't looked in may hold work: the folder stays, and its person hears.
@@ -10095,7 +10102,9 @@ impl Runner {
     ) -> Option<(EndedFolder, Vec<Value>, &'static str)> {
         let login = &job.agent.login;
         let missing = self.clones_back_to_end(&folder.workdir)?;
-        let mut kept: Vec<Value> = folder.saved.clone();
+        // One with a file that another try may read is looked at again.
+        let done = folder.saved.iter().filter(|k| k["again"].is_null());
+        let mut kept: Vec<Value> = done.cloned().collect();
         let done: Vec<String> = kept
             .iter()
             .filter_map(|k| k["repo"].as_str().map(str::to_string))
@@ -10278,7 +10287,7 @@ impl Runner {
         // githost was away as its work was saved, and is back: what wasn't is tried once more, with a token asked for
         // now. On a person's computer nothing else would.
         if waited && unsent.is_empty() && !all_kept {
-            kept.retain(|k| k.result == "kept");
+            kept.retain(|k| k.result == "kept" && k.is_done());
             let done: Vec<String> = kept.iter().map(|k| k.repo.clone()).collect();
             let (again, all) = self.save_or_bundle(
                 &s.agent,
@@ -16529,6 +16538,24 @@ mod tests {
         let (r, manifests, _dir) = with_storage_away("last-save", 3);
         assert!(r.save_last(Duration::from_secs(60), Duration::from_millis(1)));
         assert_eq!(*manifests.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn a_keep_that_waits_for_one_file_says_where_the_rest_is() {
+        let k = ended::Kept {
+            result: "kept",
+            ref_name: Some("ended/ada/1".into()),
+            sha: Some("ab".into()),
+            notes: vec!["a.bin couldn't be read just now".into()],
+            again: Some("a.bin couldn't be read just now".into()),
+            ..ended::Kept::folder_failed(String::new())
+        };
+        let v = keep_answer("https://githost.example", None, Path::new("/w/atlas"), &k);
+        assert_eq!(
+            v["failed"],
+            "a.bin couldn't be read just now; all the rest is saved on ended/ada/1"
+        );
+        assert!(v.get("kept").is_none(), "{v}");
     }
 
     #[test]
