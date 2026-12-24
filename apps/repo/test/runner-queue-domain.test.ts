@@ -1379,9 +1379,10 @@ describe("jobs", () => {
     { results: ["nothing", undefined], said: false },
     { results: [undefined, "failed"], said: true },
     { results: ["skipped"], said: true },
+    { results: [undefined], said: true, left_out: 1 },
   ])(
     "says a folder that couldn't be saved only when some of the work is only there: $results",
-    async ({ results, said }) => {
+    async ({ results, said, left_out }) => {
       const f = await fresh(RN1);
       await register(RN1, 2);
       await send(start("a-1", 901, "ann"));
@@ -1395,6 +1396,7 @@ describe("jobs", () => {
       const kept = results.map((result, i) => ({
         repo: "r" + String(i),
         ...(result === undefined ? {} : { result }),
+        ...(left_out === undefined ? {} : { left_out }),
       }));
       await ok(RN1, "POST", `/jobs/${stop?.id ?? ""}/ack`, runnerSeal, {
         ok: true,
@@ -9165,6 +9167,7 @@ describe("a container runner", () => {
           ref: "ended/ann/1",
           sha: "a".repeat(40),
           left_out: 2,
+          again: true,
         },
         { repo: "odd", repository: "../etc", result: "failed" },
       ],
@@ -9190,6 +9193,7 @@ describe("a container runner", () => {
           result: null,
           notes: [],
           leftOut: 2,
+          again: true,
         },
         // A name that isn't a repository's shape is dropped, not passed on as a link.
         { repo: "odd", repository: null, result: "failed" },
