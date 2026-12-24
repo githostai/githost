@@ -91,6 +91,10 @@ const OPEN: u64 = 3;
 const TYPES: u64 = 4;
 const COPY: u64 = 5;
 const TELLS: u64 = 6;
+/// A caret that blinks changes the picture twice a second, which costs its viewer's connection and reads as the app
+/// changing. It stands still instead.
+const STILL_CARET: &str = "{ const s = new CSSStyleSheet(); \
+    s.replaceSync('*{caret-animation:manual}'); document.adoptedStyleSheets.push(s); }";
 /// What's selected in the app, as its own Copy would take it: never what's in a password's field.
 const SELECTED: &str = "(() => { const e = document.activeElement; \
     if (e && e.type === 'password') return ''; \
@@ -594,6 +598,11 @@ impl View {
             Some(ATTACH) => {
                 self.tab = Some(v["result"]["sessionId"].as_str().ok_or(())?.to_string());
                 self.call_as(&mut out, TELLS, "Page.enable", json!({}));
+                self.call(
+                    &mut out,
+                    "Page.addScriptToEvaluateOnNewDocument",
+                    json!({ "source": STILL_CARET }),
+                );
                 self.call(
                     &mut out,
                     "Emulation.setEmulatedMedia",

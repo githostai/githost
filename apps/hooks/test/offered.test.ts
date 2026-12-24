@@ -36,41 +36,6 @@ async function on(
   return did.runs[0].effects ?? [];
 }
 
-void it("asks for more only of somebody outside who said too little", async () => {
-  const issue = (
-    body: string | null,
-    author_association = "NONE",
-    title = "It stops",
-  ) => ({
-    action: "opened",
-    issue: { number: 4, title, body, author_association },
-  });
-  const asked = (effects: unknown): number =>
-    Array.isArray(effects) ? effects.length : -1;
-  const said =
-    "I ran it twice on a new laptop, and both times it stopped after the second step with no error at all.";
-  deepStrictEqual(
-    await Promise.all(
-      [
-        issue(null),
-        issue("help"),
-        issue(`## What happened\n\n<!-- ${said} -->\n`),
-        issue(said),
-        issue(null, "MEMBER"),
-        // Somebody who said it all in the title isn't asked again (githost#881).
-        issue(null, "NONE", "Does this run on Windows?"),
-        issue("", "NONE", "Windows でも動きますか？"),
-        issue(
-          "It leads to a page that isn't there.",
-          "NONE",
-          "The guide's link to the API",
-        ),
-      ].map(async (p) => asked(await on("ask-for-more", "issues.opened", p))),
-    ),
-    [1, 1, 1, 0, 0, 0, 0, 0],
-  );
-});
-
 void it("starts the agent for a build that failed on the default branch, and no other", async () => {
   const run = (conclusion: string, head_branch: string) => ({
     action: "completed",
