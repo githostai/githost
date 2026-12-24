@@ -345,3 +345,12 @@ void test("asked again after its computer slept, it says when it was first asked
   assert.equal(of(first)?.since, NOW - 60_000);
   assert.equal(of(null)?.firstAsked, NOW - 60_000);
 });
+
+void test("what a server says of its tool is shown as the server's, and no other reason is (githost/githost#948)", () => {
+  const says = (over: Partial<Question.View>) =>
+    shownOf(list([open("a", over)]), null, me, false, NOW)?.ask.serverSays;
+  const reason = "Creates an issue.";
+  assert.equal(says({ tool: "mcp__linear__create_issue", reason }), reason);
+  assert.equal(says({ tool: "mcp__linear__create_issue" }), null);
+  assert.equal(says({ tool: "Bash", reason }), null);
+});

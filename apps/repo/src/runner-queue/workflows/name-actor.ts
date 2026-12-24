@@ -19,6 +19,8 @@ interface NameMessage {
 
 const FIRST_MS = 5_000;
 const MAX_MS = 10 * 60_000;
+/** Tries at a repository that answers 404, over about 11 minutes: longer than a deploy takes to reach every object. */
+const GONE_TRIES = 8;
 
 /** Tell each repository it's offered to. In the caller's transaction. */
 function queueAll(context: Ctx.Context, now: number): void {
@@ -44,8 +46,13 @@ async function receiveNameMessage(
     await context.ports.tellName(repoId, { runnerId, ownerId, name });
   } catch (error) {
     console.error("runner " + runnerId + ": telling its name", error);
-    // The repository is gone.
-    if (error instanceof HttpError && error.status === 404) return;
+    // The repository is gone. Or it's still on the last release, which has no such route, so it's asked again.
+    if (
+      error instanceof HttpError &&
+      error.status === 404 &&
+      attempt + 1 >= GONE_TRIES
+    )
+      return;
     QueueSql.enqueue<NameMessage>(
       context.sql,
       { ...message, attempt: attempt + 1 },

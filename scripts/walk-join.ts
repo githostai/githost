@@ -155,7 +155,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await says(
     "a name that's taken adds nothing",
-    /Not added yet\. githost already means/,
+    /Not added yet\. The name "githost" already means/,
   );
   await four("join-name-refused");
   await page.getByLabel("Name", { exact: true }).fill(NAME);
@@ -303,7 +303,7 @@ export default async function walk(w: Walk): Promise<void> {
   const stops = [
     {
       why: "claude-missing",
-      word: /Status Needs Claude Code/i,
+      word: /Status Claude Code can't start/i,
       says: [
         "Claude Code isn't installed on this computer, so no agent can start. Install it and sign in: https://code.claude.com/docs/en/setup",
       ],

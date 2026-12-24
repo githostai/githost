@@ -4453,6 +4453,24 @@ export class Desk {
 export const ASKED_TOOLS = FOLLOWED_TOOLS;
 /** Claude Code's tool for a question of the agent's own (githost#948): nothing to allow, so it's replied to. */
 const OWN_QUESTION = "AskUserQuestion";
+/**
+ * Whether a yes from githost is taken for a tool, whatever githost says: one whose question shows all of what it does.
+ * A plan isn't, for one: Claude Code gives a hook nothing of it, so a yes would be to a plan nobody saw.
+ */
+const takesYes = (tool: string): boolean =>
+  ASKED_TOOLS.includes(tool) ||
+  tool === "WebFetch" ||
+  tool === "WebSearch" ||
+  /^mcp__.+?__./.test(tool);
+/** The most of what a server says about its tool that goes with a question. */
+const ABOUT_MAX = 2000;
+/**
+ * Whether a tool's steps are followed from `tool.call` to its end. Any other tool is heard of only once Claude Code
+ * asks a person about it (`tool.check`), and that it ran only once it has finished: a hook around its call or its run
+ * changes how Claude Code runs some of them (githost#948).
+ */
+const isFollowed = (tool: string): boolean =>
+  tool === OWN_QUESTION || ASKED_TOOLS.includes(tool);
 /** The longest question githost takes, in bytes: a longer one is answered in the session. */
 const QUESTION_BYTES = 100_000;
 /** Whether a question's answer is taken from githost here, as its person chose on this computer, and that they've been told. */
@@ -4606,6 +4624,8 @@ export const saidNo = (words: string | undefined): string =>
 interface AskedStep {
   readonly tool: string;
   readonly helper: string | undefined;
+  /** What a server says its tool does, as Claude Code's own question shows it. */
+  readonly about: string | undefined;
   input: string;
   /** Claude Code will ask a person about it. */
   asks: boolean;
@@ -4679,6 +4699,7 @@ export function hidOnlyNames(text: string, masked: string): boolean {
 
 /** What Claude Code hears of an answer to a step it asked about; undefined where it's for the terminal alone. */
 function stepDecision(
+  tool: string,
   answer: PersonsAnswer,
   hidden: string | undefined,
 ): Decision | undefined {
@@ -4687,7 +4708,7 @@ function stepDecision(
       behavior: "deny",
       message: saidNo(answer.words),
     };
-  return answer.says === "yes" && hidden === undefined
+  return answer.says === "yes" && hidden === undefined && takesYes(tool)
     ? { behavior: "allow" }
     : undefined;
 }
@@ -4756,6 +4777,7 @@ export class Questions {
     tool: string,
     helper: string | undefined,
     input: Obj,
+    about?: string,
   ): void {
     let settle: AskedStep["settle"] = () => undefined;
     const settled = new Promise<PersonsAnswer | undefined>((ok) => {
@@ -4764,6 +4786,7 @@ export class Questions {
     this.steps.set(id, {
       tool,
       helper,
+      about,
       input: sameWhatever(input),
       asks: false,
       holds: false,
@@ -4788,6 +4811,47 @@ export class Questions {
     if (step === undefined) return;
     step.asks = asks;
     step.input = sameWhatever(input);
+  }
+
+  /** Claude Code asks a person about a step of a tool that isn't followed (isFollowed): it begins here. */
+  asksOther(
+    id: string,
+    tool: string,
+    helper: string | undefined,
+    input: unknown,
+    about?: string,
+  ): void {
+    if (!this.steps.has(id)) this.began(id, tool, helper, {}, about);
+    this.checked(id, true, input);
+  }
+
+  /** The same, where a rule asks and nobody can be asked here (unheld). */
+  unasked(
+    id: string,
+    tool: string,
+    helper: string | undefined,
+    input: unknown,
+    about?: string,
+  ): void {
+    if (!this.steps.has(id)) this.began(id, tool, helper, {}, about);
+    this.checked(id, false, input);
+  }
+
+  /** A step of a tool that isn't followed has run to its end, or failed: it was allowed. */
+  finished(id: string): void {
+    const step = this.steps.get(id);
+    if (step === undefined || isFollowed(step.tool)) return;
+    this.ran(id);
+    this.steps.delete(id);
+  }
+
+  /** Every step of a batch has its result. One of a tool that isn't followed and hasn't run by now never will. */
+  batchOver(ids: readonly string[]): void {
+    for (const id of ids) {
+      const step = this.steps.get(id);
+      if (step !== undefined && !isFollowed(step.tool))
+        this.ended(id, undefined);
+    }
   }
 
   /** It starts (`tool.run`): whoever was asked said yes. */
@@ -4848,6 +4912,12 @@ export class Questions {
     return said;
   }
 
+  /** A server's words on its tool, masked, and cut to what githost takes. */
+  private async aboutOf(words: string): Promise<string> {
+    const said = await this.dock.redact(maskKeys(words));
+    return said.length > ABOUT_MAX ? `${said.slice(0, ABOUT_MAX)}…` : said;
+  }
+
   /** Whether its person has been asked about this step on githost, while it's refused here. */
   isPut(id: string): boolean {
     return this.steps.get(id)?.put === true;
@@ -4876,6 +4946,8 @@ export class Questions {
       folder: await asked.folder(),
     };
     const digest = await digestOf(text);
+    const about =
+      step.about === undefined ? undefined : await this.aboutOf(step.about);
     // Twice at most: the yes may have ended just before it was used, and it's then asked about as new.
     for (let n = 0; n < 2; n++) {
       const r = await twice(() =>
@@ -4884,6 +4956,7 @@ export class Questions {
           digest,
           held: false,
           rule: asked.rule,
+          ...(about === undefined ? {} : { reason: about }),
           ...(step.helper === undefined ? {} : { helper: step.helper }),
         }),
       );
@@ -4934,18 +5007,18 @@ export class Questions {
     folder: string | undefined,
   ): Promise<Decision | undefined> {
     const said = sameWhatever(input);
-    // Two steps alike, word for word, are told apart by which is held already: a yes to either allows the same.
-    const step = [...this.steps.values()].find(
-      (s) =>
-        s.asks &&
-        !s.holds &&
-        s.tool === tool &&
-        s.helper === helper &&
-        s.input === said,
+    const asking = [...this.steps.values()].filter(
+      (s) => s.asks && !s.holds && s.tool === tool && s.helper === helper,
     );
+    // Two steps alike, word for word, are told apart by which is held already: a yes to either allows the same.
+    // Claude Code may give the hook more than it judged, as with a plan: what's asked is then what the hook was given.
+    const step =
+      asking.find((s) => s.input === said) ??
+      (isFollowed(tool) || asking.length !== 1 ? undefined : asking[0]);
     const id = [...this.steps].find(([, s]) => s === step)?.[0];
     if (step === undefined || id === undefined) return undefined;
     step.holds = true;
+    step.input = said;
     const may = await this.may(step);
     if (may === "no") return undefined;
     // One string, and the digest is of that string: what's shown, what's answered and what's compared are the same.
@@ -4963,12 +5036,17 @@ export class Questions {
           ? await this.shown(tool, input)
           : { text: "", hidden: "off" as const };
     const digest = await digestOf(text);
+    const about =
+      step.about === undefined || text === ""
+        ? undefined
+        : await this.aboutOf(step.about);
     void this.tell(step, {
       step: id,
       tool: stays === undefined ? tool : "",
       input: text,
       digest,
       ...(hidden === undefined ? {} : { hidden }),
+      ...(about === undefined ? {} : { reason: about }),
       ...(folder === undefined || stays !== undefined ? {} : { folder }),
       ...(helper === undefined || stays !== undefined ? {} : { helper }),
     });
@@ -4988,7 +5066,7 @@ export class Questions {
     const decision =
       tool === OWN_QUESTION
         ? ownDecision(answer, hidden, input)
-        : stepDecision(answer, hidden);
+        : stepDecision(tool, answer, hidden);
     if (decision === undefined) this.let(step, "only_there");
     else if (tool === OWN_QUESTION)
       step.gave =
@@ -5020,13 +5098,16 @@ export class Questions {
 
   /** Claude Code let go of the hook: the terminal said no, or stopped the turn. `tool.call` may never answer then. */
   refusedThere(tool: string, helper: string | undefined, input: unknown): void {
-    for (const step of this.held(tool, helper, input))
+    for (const [id, step] of this.held(tool, helper, input)) {
       if (!step.ran) this.let(step, "refused_there");
+      // Nothing more is heard of it.
+      if (!isFollowed(tool)) this.steps.delete(id);
+    }
   }
 
   /** The hook couldn't go on holding it, so an answer from githost would reach nobody: it's the terminal's. */
   dropped(tool: string, helper: string | undefined, input: unknown): void {
-    for (const step of this.held(tool, helper, input))
+    for (const [, step] of this.held(tool, helper, input))
       this.let(step, "only_there");
   }
 
@@ -5034,10 +5115,10 @@ export class Questions {
     tool: string,
     helper: string | undefined,
     input: unknown,
-  ): AskedStep[] {
+  ): [string, AskedStep][] {
     const said = sameWhatever(input);
-    return [...this.steps.values()].filter(
-      (s) =>
+    return [...this.steps].filter(
+      ([, s]) =>
         s.holds && s.tool === tool && s.helper === helper && s.input === said,
     );
   }
@@ -9714,6 +9795,8 @@ export const askRuleHint = (rule: string): string =>
 export const askedHint = (rule: string): string =>
   `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. Don't look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.`;
 
+const ALLOWED_ONCE = "Your person allowed this once, on githost.";
+
 /** The rules that asked for a person where none can be asked, by the step's id: the latest few. */
 const askRules = new Map<string, string>();
 const ASK_RULES_KEPT = 50;
@@ -10583,7 +10666,7 @@ export function register(on: On): void {
           if ((await questions.unheld(id, e.input, rule, folder)) === "yes")
             return {
               decision: "allow",
-              reason: "Your person allowed this once, on githost.",
+              reason: ALLOWED_ONCE,
             };
         }
         questions?.checked(
@@ -10601,6 +10684,107 @@ export function register(on: On): void {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
     if (id !== undefined) questions?.ran(id);
     return await next(e);
+  });
+  // What a server says its tool does, kept for when a person is asked about it. Nothing about it changes.
+  const abouts = new Map<string, string>();
+  on("tool.describe", async (_$, e, next) => {
+    const said = await next(e);
+    if (isObj(e) && isObj(said)) {
+      const tool = str(e, "tool");
+      const about = str(said, "description");
+      if (tool?.startsWith("mcp__") === true && about !== undefined)
+        abouts.set(tool, about);
+    }
+    return said;
+  });
+  /** The rules that asked about a tool that isn't followed, where githost couldn't ask, by step, until it has run or not. */
+  const unsettled = new Map<string, string>();
+  // Any other tool a person is asked about (isFollowed): from the asking to its result. Where a rule asks and nobody
+  // can be asked here, its person is asked on githost (githost#918), and it's refused with that said, in the verdict
+  // itself: a hook around the call would change how it runs.
+  on("tool.check", async ($, e, next) => {
+    const verdict = await next(e);
+    if (!isObj(e)) return verdict;
+    const id = str(e, "tool_use_id");
+    const tool = str(e, "tool");
+    if (e.approver !== "person") {
+      if (
+        id === undefined ||
+        tool === undefined ||
+        isFollowed(tool) ||
+        !takesYes(tool) ||
+        runs !== true ||
+        questions === undefined
+      )
+        return verdict;
+      const rule = keepAskRule(id, e.approver, verdict);
+      if (rule === undefined) return verdict;
+      const helper = str(e, "agentId");
+      questions.unasked(id, tool, helper, e.input, abouts.get(tool));
+      const said = await questions.unheld(
+        id,
+        e.input,
+        rule,
+        async () => await $.session.cwd(),
+      );
+      if (said === "yes") return { decision: "allow", reason: ALLOWED_ONCE };
+      if (said === "asked")
+        return { decision: "deny", reason: askedHint(rule) };
+      // Not githost's to settle: auto mode, or a hook of the person's own, may still allow it. Where it's refused,
+      // what to do is said once the step's batch is over.
+      unsettled.set(id, rule);
+      return verdict;
+    }
+    if (
+      id !== undefined &&
+      tool !== undefined &&
+      !isFollowed(tool) &&
+      isObj(verdict) &&
+      verdict.decision === "ask"
+    )
+      questions?.asksOther(
+        id,
+        tool,
+        str(e, "agentId"),
+        e.input,
+        abouts.get(tool),
+      );
+    return verdict;
+  });
+  on("classic.PostToolUse", async (_$, e, next) => {
+    const id = isObj(e) ? str(e, "tool_use_id") : undefined;
+    if (id !== undefined) {
+      unsettled.delete(id);
+      questions?.finished(id);
+    }
+    return await next(e);
+  });
+  on("classic.PostToolUseFailure", async (_$, e, next) => {
+    const id = isObj(e) ? str(e, "tool_use_id") : undefined;
+    if (id !== undefined) {
+      unsettled.delete(id);
+      questions?.finished(id);
+    }
+    return await next(e);
+  });
+  on("classic.PostToolBatch", async (_$, e, next) => {
+    const calls = isObj(e) && Array.isArray(e.tool_calls) ? e.tool_calls : [];
+    const ids = calls.flatMap((c: unknown) =>
+      isObj(c) ? (str(c, "tool_use_id") ?? []) : [],
+    );
+    questions?.batchOver(ids);
+    const rules = new Set(ids.flatMap((id) => unsettled.get(id) ?? []));
+    for (const id of ids) unsettled.delete(id);
+    const said = await next(e);
+    if (rules.size === 0) return said;
+    const theirs: unknown[] =
+      isObj(said) && Array.isArray(said.additionalContext)
+        ? said.additionalContext
+        : [];
+    return {
+      ...(isObj(said) ? said : {}),
+      additionalContext: [...theirs, ...[...rules].map(askRuleHint)],
+    };
   });
   on("classic.PermissionRequest", async ($, e, next) => {
     const below = next(e);

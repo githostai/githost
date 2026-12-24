@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Principal, Sub } from "@githost/lib/claims";
+import { HttpError } from "@githost/lib/http-error";
 import * as LinkActor from "../src/runner-queue/link/link-actor.ts";
 import type * as Ctx from "../src/runner-queue/runner-queue-context.ts";
 import * as RunnerQueueClient from "../src/runner-queue/runner-queue-client.ts";
@@ -561,7 +562,13 @@ describe("who offers a computer for workflows (githost#463)", () => {
       instance.ports = {
         ...ports(),
         tellName: async (repoId, computer) => {
-          if (repoId === 502 && down) throw new Error("not now");
+          // As one still on the last release answers, which has no such route.
+          if (repoId === 502 && down)
+            throw new HttpError({
+              status: 404,
+              type: "not_found",
+              message: "Not Found",
+            });
           told.push([repoId, computer]);
         },
       };
