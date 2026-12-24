@@ -1921,7 +1921,8 @@ impl Memory {
         self.sent_packs.clear();
         {
             let mut unsaved = self.unsaved.lock().unwrap_or_else(|e| e.into_inner());
-            unsaved.retain(|rel, u| u.gone || next.unread.contains_key(rel));
+            // Of what's gone, all but what isn't missing any more: `next.unread` has those until they're told.
+            unsaved.retain(|rel, _| next.unread.contains_key(rel));
             for rel in next.unread.keys() {
                 if !self.last.unread.contains_key(rel) {
                     let older = next.has_of(rel);
@@ -2732,6 +2733,7 @@ mod tests {
     #[test]
     fn what_no_save_can_read_is_to_be_told_once_here_and_once_when_it_didnt_come_back() {
         let (a, b, c, d) = (dir("a"), dir("b"), dir("c"), dir("d"));
+        let (e, f) = (dir("e"), dir("f"));
         let store = Fake::default();
         fs::write(a.join("notes"), b"kept").unwrap();
         fs::write(a.join("key"), b"only here").unwrap();
@@ -2776,11 +2778,24 @@ mod tests {
         assert!(m.restore().unwrap());
         assert_eq!(taken(&m), BTreeMap::new());
 
-        // Opened before anybody was told: it's saved, and there's nothing to say.
-        fs::write(c.join("late"), b"soon").unwrap();
-        set_mode(&c.join("late"), 0).unwrap();
+        // Gone with its machine, and made again before anybody was told.
+        fs::write(c.join("left"), b"only there").unwrap();
+        set_mode(&c.join("left"), 0).unwrap();
         m.save().unwrap();
-        set_mode(&c.join("late"), 0o600).unwrap();
+        let mut n = mem(&e, &store);
+        assert!(n.restore().unwrap());
+        assert_eq!(*n.unsaved().lock().unwrap(), one("left", false, true));
+        fs::write(e.join("left"), b"here").unwrap();
+        n.save().unwrap();
+        assert_eq!(taken(&n), BTreeMap::new());
+
+        // Opened before anybody was told: it's saved, and there's nothing to say.
+        let mut m = mem(&f, &store);
+        assert!(m.restore().unwrap());
+        fs::write(f.join("late"), b"soon").unwrap();
+        set_mode(&f.join("late"), 0).unwrap();
+        m.save().unwrap();
+        set_mode(&f.join("late"), 0o600).unwrap();
         m.save().unwrap();
         assert_eq!(taken(&m), BTreeMap::new());
     }
