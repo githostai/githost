@@ -1,7 +1,7 @@
 ---
 title: "See what one person or agent changed"
 date: "2026-12-24"
-order: 32
+order: 36
 added: "2026-12-24T18:00:00Z"
 docs:
   label: "If an agent's token leaks"
