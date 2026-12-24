@@ -7,6 +7,7 @@ import {
   answeredFor,
   goesWith,
   looksAgainAt,
+  mayHaveAsked,
   readBefore,
   shownOf,
 } from "../src/lib/account/asked-to-run.ts";
@@ -207,6 +208,14 @@ void test("what the reader wrote stands by a question only if the agent had read
   assert.equal(about(note("waits", null)), null);
   assert.equal(about(note("another's", NOW - 5, "ines")), null);
   assert.equal(about(), null);
+  // An answer quotes what was asked: the agent's words, not theirs.
+  assert.equal(
+    about(
+      note('> Which database?\n\nChose: "SQLite"\n\nKeep it small.', NOW - 5),
+    ),
+    'Chose: "SQLite"\n\nKeep it small.',
+  );
+  assert.equal(about(note("> only a quote", NOW - 5)), "> only a quote");
 });
 
 const waits = (id: string, more: Partial<Question.View> = {}): Question.View =>
@@ -472,5 +481,44 @@ void test("a question it fell asleep on can still be answered, and then says whe
   assert.equal(
     after({ ...closed, takenAt: NOW - 1_500 }, undefined).stands.kind,
     "refused",
+  );
+});
+
+void test("an agent asleep is looked up for a question, whatever its session says it waits on", () => {
+  const asleep = {
+    question: null,
+    canAct: true,
+    newest: { state: "asleep", place: "computer" },
+    named: false,
+  } as const;
+  // Its computer went before it could say that something was asked.
+  assert.equal(mayHaveAsked(asleep), true);
+  // Its computer said so: one of the agent's own is no permission.
+  const own = { mine: true, permission: false };
+  assert.equal(mayHaveAsked({ ...asleep, question: own }), true);
+  // Nobody else may answer it.
+  assert.equal(mayHaveAsked({ ...asleep, canAct: false }), false);
+});
+
+void test("an agent at work is looked up where its session says so, on githost's own machine, or by the address", () => {
+  const working = {
+    question: null,
+    canAct: true,
+    newest: { state: "running", place: "computer" },
+    named: false,
+  } as const;
+  assert.equal(mayHaveAsked(working), false);
+  const permission = { mine: true, permission: true };
+  assert.equal(mayHaveAsked({ ...working, question: permission }), true);
+  assert.equal(
+    mayHaveAsked({
+      ...working,
+      newest: { state: "running", place: "githost" },
+    }),
+    true,
+  );
+  assert.equal(
+    mayHaveAsked({ ...working, newest: undefined, named: true }),
+    true,
   );
 });

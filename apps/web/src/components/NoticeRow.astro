@@ -14,6 +14,7 @@ import type { IconName } from "./icons";
 import Time from "./Time.astro";
 import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
+import { quotedOf, type Asked, type Writer } from "../lib/inbox/writer";
 import { notificationsPath } from "../lib/format";
 import { askOf, isPeopleNews } from "../lib/inbox/subject";
 import { NOT_STARTED } from "@githost/repo/ci-rerun";
@@ -32,13 +33,13 @@ interface Props {
   /** The reader's own agents by their short names, in words githost wrote ("scout", not "ines/scout"). */
   short?: (text: string) => string;
   /** What asked something of the reader there, where they've read it and the thread holds its words no more. */
-  asked?: string | undefined;
+  asked?: readonly Asked[] | undefined;
   /** The time it says, in ms, where its place in a list goes by something other than its newest news. */
   since?: number | undefined;
   /** Its repository has since been archived: it says so, and asks nothing. */
   archived?: boolean;
 }
-const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false, asked, since } = Astro.props;
+const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false, asked = [], since } = Astro.props;
 /** Done takes this many of a folded line's threads at once, newest first: a fixed number of calls. */
 const DONE_AT_ONCE = 6;
 const times = also.length + 1;
@@ -129,10 +130,8 @@ const unsigned = (text: string): string => (t.subject.type === "Message" ? Inbox
  * last sentence, which a cut line drops). Where githost kept only part of a long comment, the rest
  * is a link away.
  */
-function quoted(): { line: string; whole: string; rest: string | undefined } {
-  const said = t.said ?? [];
-  const item = said.find((w) => w.mentions_you) ?? said.at(-1);
-  const words = item?.quote ?? asked ?? "";
+function quoted(): { line: string; whole: string; rest: string | undefined; writer: Writer | undefined } {
+  const { said: item, words, writer } = quotedOf(t.said ?? [], asked, t.answer_awaited ? t.actor?.login : undefined);
   const text = words !== "" ? words : (() => {
     const m = (t.message?.text ?? "").trim();
     const first = m.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
@@ -147,7 +146,7 @@ function quoted(): { line: string; whole: string; rest: string | undefined } {
   const one = whole.replace(/\s+/g, " ");
   const line = one.length > 200 ? `${one.slice(0, 199).trimEnd()}…` : one;
   // Nowhere to read the rest, for someone who can't read the repository.
-  return { line, whole, rest: words !== "" && item?.more === true && hidden === undefined ? item.url : undefined };
+  return { line, whole, rest: words !== "" && item?.more === true && hidden === undefined ? item.url : undefined, writer: words !== "" && line !== "" ? writer : undefined };
 }
 const quote = quoted();
 /**
@@ -177,8 +176,15 @@ const at = since ?? (t.updated_at === null ? 0 : Date.parse(t.updated_at));
  */
 const waiting = actorWaits(t);
 const by = stands === undefined && (forYou(t) || waiting) && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(waiting ? "mention" : t.reason) : undefined;
+/**
+ * Whom the line names. A mention is whoever wrote the words under it: the thread's actor did something there last,
+ * and may have mentioned nobody (githost#157).
+ */
+const named = by === "mention" && quote.writer !== undefined && quote.writer.login !== t.actor?.login ? quote.writer : t.actor;
+/** Under a line that names somebody else (who asked for the review), the words say whose they are. */
+const quoteBy = quote.writer !== undefined && quote.writer.login !== named?.login ? quote.writer : undefined;
 /** A person who mentions them waits on an answer too, but may only be saying thanks: an agent said it can't go on. */
-const kind = by === "mention" && t.answer_awaited && t.actor?.type === "Bot" ? "answer" : by;
+const kind = by === "mention" && t.answer_awaited && named === t.actor && named?.type === "Bot" ? "answer" : by;
 /** An issue template's assignment is the template's, on an issue its sender only filed (githost#711). */
 const template = kind === "assign" ? t.actor?.template : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
@@ -189,15 +195,15 @@ const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? u
   <div class="n-body">
     {template !== undefined ? (
       <p class="n-said-by">{t.unread && <span class="sr-only">Unread: </span>}The <strong class="n-template">{template}</strong> template assigned you to <a class="n-title" href={href}>{label}</a></p>
-    ) : kind !== undefined && t.actor !== null ? (
-      <p class="n-said-by">{t.unread && <span class="sr-only">Unread: </span>}<Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /> {READY_WORDS[kind]} <a class="n-title" href={href}>{label}</a></p>
+    ) : kind !== undefined && named !== null ? (
+      <p class="n-said-by">{t.unread && <span class="sr-only">Unread: </span>}<Who name={named.login} kind={named.type === "Bot" ? "Bot" : "User"} size={16} {...whose(named)} via={named === t.actor ? t.actor.via : undefined} /> {READY_WORDS[kind]} <a class="n-title" href={href}>{label}</a></p>
     ) : (
       <a class="n-title" href={href}>{t.unread && <span class="sr-only">Unread: </span>}{label}</a>
     )}
-    {quote.line !== "" && !opens && <p class="n-quote n-whole-line">{quote.line}</p>}
+    {quote.line !== "" && !opens && <p class="n-quote n-whole-line">{quoteBy !== undefined && <><Who name={quoteBy.login} kind={quoteBy.type} link={false} mark={false} {...whose(quoteBy)} />: </>}{quote.line}</p>}
     {quote.line !== "" && opens && (
       <details class="n-said">
-        <summary><span class="n-quote">{quote.line}</span><span class="n-toggle n-all">Show all</span><span class="n-toggle n-less">Show less</span></summary>
+        <summary><span class="n-quote">{quoteBy !== undefined && <><Who name={quoteBy.login} kind={quoteBy.type} link={false} mark={false} {...whose(quoteBy)} />: </>}{quote.line}</span><span class="n-toggle n-all">Show all</span><span class="n-toggle n-less">Show less</span></summary>
         <p class="n-whole">{quote.whole}{quote.rest !== undefined && <> <a href={quote.rest}>Read the rest</a></>}</p>
       </details>
     )}

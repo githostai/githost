@@ -21,7 +21,6 @@ import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
-import type * as Outcomes from "./outcomes/outcomes.ts";
 import type * as Spent from "./spent/spent.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as Blocks from "./blocks/blocks.ts";
@@ -1541,13 +1540,6 @@ async function keepTenantAnswer(
   await callTenant(access, ref, "POST", "/timeline/answers", body);
 }
 
-type OlderPage = Omit<Timeline.Page, "events"> & {
-  readonly events: readonly (
-    | Exclude<Timeline.Event, Timeline.Message>
-    | Older<Timeline.Message, "question">
-  )[];
-};
-
 /** An agent's timeline read, or one account's agents' together (`creatorId`). */
 type TenantTimelineAsk = Omit<Timeline.Query, "of" | "what"> & {
   /** Acts only of these `what`s; absent or empty for every act. */
@@ -1587,7 +1579,7 @@ async function tenantAgentTimeline(
   ref: Tenant.Ref,
   q: TenantTimelineAsk,
 ): Promise<Timeline.Page> {
-  const page = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -1609,13 +1601,7 @@ async function tenantAgentTimeline(
           limit: q.limit,
         }),
     )
-  ).json<OlderPage>();
-  return {
-    ...page,
-    events: page.events.map((e) =>
-      e.kind === "message" ? { ...e, question: e.question ?? null } : e,
-    ),
-  };
+  ).json<Timeline.Page>();
 }
 
 /**
@@ -2356,7 +2342,7 @@ async function tenantHome(
   month: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
-  const home = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -2368,27 +2354,7 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<
-    Omit<Older<Listing.Home, "failing">, "toTry"> & {
-      readonly toTry: Omit<Outcomes.ToTry, "offers"> & {
-        readonly offers: readonly Older<Outcomes.Offer, "comment" | "pull">[];
-      };
-    }
-  >();
-  // 60 doesn't say: Home then shows those that agents' words name, as it did, and an offer has no way to the rest of
-  // what its agent wrote.
-  return {
-    ...home,
-    failing: home.failing ?? [],
-    toTry: {
-      ...home.toTry,
-      offers: home.toTry.offers.map((o) => ({
-        ...o,
-        comment: o.comment ?? null,
-        pull: o.pull ?? null,
-      })),
-    },
-  };
+  ).json<Listing.Home>();
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -2409,10 +2375,8 @@ async function tenantAgentsSaid(
       readonly led: Older<Listing.Led, "opened">;
     }
   >();
-  return {
-    ...said,
-    led: { ...said.led, opened: said.led.opened ?? [] },
-  };
+  // 61 doesn't say what one that has said nothing opened.
+  return { ...said, led: { ...said.led, opened: said.led.opened ?? [] } };
 }
 
 /** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */

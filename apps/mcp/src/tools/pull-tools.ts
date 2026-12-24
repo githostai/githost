@@ -844,15 +844,24 @@ const reviewPullRequest: Tool = {
     const full = r.owner + "/" + r.name;
     // An approval says "I read this", so it names what was read. The newest commit isn't said here: it would be
     // sent straight back, unread.
-    if (event === "APPROVE" && commit === undefined)
-      return badArguments(
-        "APPROVE needs commit_id, the commit you read: read the pull request with pull_request, and send the head.sha it answers with",
-      );
     const base = str(a, "base");
-    if (event === "APPROVE" && base === undefined)
-      return badArguments(
-        "APPROVE needs base, the branch it goes into as you read it: send the base.ref pull_request answered with beside that head.sha",
-      );
+    if (event === "APPROVE") {
+      // Both at once: told of one, an agent sends that and is refused again for the other.
+      const missing = [
+        ...(commit === undefined
+          ? ["commit_id, the commit you read (its head.sha)"]
+          : []),
+        ...(base === undefined
+          ? ["base, the branch it goes into as you read it (its base.ref)"]
+          : []),
+      ];
+      if (missing.length > 0)
+        return badArguments(
+          "APPROVE needs " +
+            missing.join(", and ") +
+            ": read the pull request with pull_request, and send what it answers with",
+        );
+    }
     if (a.review !== undefined) {
       const reviewId = positive(a, "review");
       if (typeof reviewId === "string") return badArguments(reviewId);

@@ -493,6 +493,16 @@ interface ReadBody {
   readonly repoId: number | null;
 }
 
+/** What `POST /threads/read` did: when, which names it to undo it. */
+interface ReadAnswer {
+  readonly at: number;
+}
+
+/** Undo the last `POST /threads/read`, the one that answered `at`. */
+interface UnreadBody {
+  readonly at: number;
+}
+
 interface SubjectsReadBody {
   readonly subjects: readonly {
     readonly repoId: number;
@@ -1287,8 +1297,10 @@ export type {
   ThreadsAnswer,
   CountAnswer,
   SubjectsReadAnswer,
+  ReadAnswer,
   ReadBody,
   SubjectsReadBody,
+  UnreadBody,
   Taken,
   ChannelFrame,
   Scope,
