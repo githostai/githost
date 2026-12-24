@@ -20,7 +20,7 @@ import { isEnded } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as PullsOps from "./pulls-ops.ts";
 import * as PullsSql from "./pulls-sql.ts";
-import type * as Pulls from "./pulls.ts";
+import * as Pulls from "./pulls.ts";
 
 /**
  * How one went: as an issue does; open there with a branch that isn't here; or here, and open at a commit
@@ -91,7 +91,7 @@ function putPull(
     head.ref,
     at.head,
     // A fork's branch may share a name with one here: it's a fork that isn't on githost, never this repository's.
-    head.here ? repoId : 0,
+    head.here ? repoId : Pulls.NEVER_HERE,
     head.here ? null : now,
     base.ref,
     at.base,

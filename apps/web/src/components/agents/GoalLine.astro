@@ -78,6 +78,9 @@ const cut = sentence.length > CUT ? `${sentence.slice(0, CUT - 1).trimEnd()}…`
 const issueHref = issue === null ? null : issuePath(issue.repository, issue.number);
 const brief = goal === null || goal.body === null ? null : readmeHtml(goal.body);
 const claims = goal?.state === "says_done";
+// Done ends the goal alone. The issue it was set on says the work goes on until somebody closes it, and whoever has just
+// called it done may not think of it again.
+const leftOpen = goal === null && issue !== null && issueHref !== null && named?.state === "open" ? { href: issueHref, text: issueText } : null;
 // Who asked for it, as the person coming back reads it (githost#666): "You asked for", or whoever set it.
 const asked = goal === null ? "Asked for" : goal.setBy === viewer ? "You asked for" : `${goal.setBy} asked for`;
 // Where it stands, after what was asked: done (with who called it on the line below), or that it says so.
@@ -120,7 +123,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 {heard !== null && heard.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
 {justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read this goal <Time at={heard.at} format="words" />.</p>}
 {of !== null && call !== null && (
-  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
+  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}{leftOpen !== null && <>{stop(callLead)} <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
 )}
 <style>
   .goal-line { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }

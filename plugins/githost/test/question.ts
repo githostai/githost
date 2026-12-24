@@ -63,6 +63,8 @@ interface Case {
   mode?: string;
   /** Its githost is one from before githost#918. */
   older?: boolean;
+  /** Its githost refuses the first so many questions, not having heard yet that the session is at work (githost#948). */
+  early?: number;
   /** Its folder's own `.claude/settings.json`. */
   project?: Record<string, unknown>;
   seconds: number;
@@ -557,6 +559,23 @@ const CASES: Case[] = [
     },
   },
   {
+    // An agent that asks in its first seconds (githost#948).
+    name: "the agent's own question, asked before githost has its session at work: told a little later, and answered",
+    early: 3,
+    call: DATABASE,
+    answer: (stub, q) =>
+      stub.reply(q, [
+        { picked: [0], words: null },
+        { picked: [0], words: null },
+      ]),
+    seconds: 40,
+    holds: ({ stub, read }) => {
+      assert.equal(stub.carried.filter((a) => a.open !== undefined).length, 4);
+      assert.equal(stub.questions[0]?.over, "allowed");
+      assert.match(read, /Which regions\?[\\"]+=[\\"]+East/);
+    },
+  },
+  {
     name: "a reply to the agent's own questions, in the person's words alone",
     call: COLOR,
     answer: (stub, q) =>
@@ -657,6 +676,7 @@ async function run(c: Case): Promise<string | undefined> {
     runner: c.window !== true,
     computer: c.window === true,
     older: c.older === true,
+    early: c.early ?? 0,
   });
   // As a runner starts one: githost knows the session, and what's said in it goes there.
   if (c.window !== true || c.project !== undefined)
