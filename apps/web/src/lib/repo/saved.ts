@@ -24,7 +24,29 @@ export function onlySaved(
     !heads.every((r) => r.name.startsWith("refs/heads/ended/"))
   )
     return [];
-  return heads
+  return latestFirst(heads);
+}
+
+/**
+ * The saved work among `branches` that the default branch doesn't have, latest first. Work that was published, or that
+ * its agent pushed itself later, has nothing ahead of it, though its branch is still there.
+ */
+export const unpublishedOf = (
+  branches: readonly { readonly name: string; readonly ahead: number | null }[],
+): readonly SavedWork[] =>
+  latestFirst(
+    branches.filter(
+      (b) =>
+        b.name.startsWith("refs/heads/ended/") &&
+        b.ahead !== null &&
+        b.ahead > 0,
+    ),
+  );
+
+const latestFirst = (
+  refs: readonly { readonly name: string }[],
+): readonly SavedWork[] =>
+  refs
     .map((r) => {
       const branch = r.name.slice("refs/heads/".length);
       return {
@@ -34,4 +56,3 @@ export function onlySaved(
       };
     })
     .toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0));
-}

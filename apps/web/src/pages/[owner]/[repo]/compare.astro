@@ -30,6 +30,7 @@
 import MarkdownBox from "../../../components/MarkdownBox.astro";
 import { withLeftOut } from "../../../lib/mentions";
 import Button from "../../../components/Button.astro";
+import Confirm from "../../../components/Confirm.astro";
 import CloneUrl from "../../../components/CloneUrl.astro";
 import CommitTable from "../../../components/CommitTable.astro";
 import Diff from "../../../components/Diff.astro";
@@ -58,7 +59,7 @@ import { repoPage } from "../../../lib/repo/page";
 import { queueRef } from "../../../lib/queueref";
 import { pullSince } from "../../../lib/pull-since";
 import { readRefs } from "../../../lib/repo/read";
-import { publishBranch } from "../../../lib/account/wiki-left";
+import { discardLeft, isLeft, publishBranch } from "../../../lib/account/wiki-left";
 import { isWikiRepo, PUBLISH_GUIDE, wikiRecentPath } from "../../../lib/wiki";
 
 const name = repoParam(Astro.params);
@@ -77,8 +78,14 @@ let posted: { title: string; body: string } | null = null;
 let refused: string | null = null;
 // A wiki's branch is published here instead: merged into the default one, which its readers see.
 let unpublished: string | null = null;
+// Or what an agent left there is discarded, by an administrator.
+let undiscarded: string | null = null;
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
-if (form !== null && isWikiRepo(name)) {
+if (form !== null && isWikiRepo(name) && form.get("action") === "discard-wiki") {
+  const r = await discardLeft(s, found.repoId, String(form.get("branch") ?? ""));
+  if ("done" in r) return Astro.redirect(wikiRecentPath(name.replace(/\.wiki$/i, "")), 303);
+  undiscarded = r.failed;
+} else if (form !== null && isWikiRepo(name)) {
   const r = await publishBranch(s, found.repoId, { branch: refName(String(form.get("branch") ?? "")), tip: String(form.get("tip") ?? "") });
   if ("done" in r) return Astro.redirect(wikiRecentPath(name.replace(/\.wiki$/i, "")), 303);
   unpublished = "failed" in r ? r.failed : `${new Intl.ListFormat("en-US").format(r.clash)} changed on the wiki since, in the same lines. Merge ${refName(repo.defaultBranch ?? "")} into the branch, then publish it.`;
@@ -162,6 +169,9 @@ const headName = from.elsewhere ?? name;
 // A wiki's own repository takes no pull requests (repo refuses them).
 const wiki = isWikiRepo(name);
 const mayPropose = from.elsewhere === null ? viewerCan(repo, "contents:write") : s.viewerId !== null && viewerCan(repo, "pulls:write");
+/** What an agent left in a wiki, which an administrator may discard (repo's can.ts keeps saved work to them). */
+const mayDiscard = wiki && from.elsewhere === null && between && isLeft(refName(from.ref)) && viewerCan(repo, "administration:write");
+const discarding = q.get("confirm") === "discard-wiki";
 let cmp: Compare | null = null;
 let existing: { number: number; title: string } | null = null;
 let error: string | null = null;
@@ -303,6 +313,13 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
             <Button type="submit" variant="primary">Publish</Button>
           </form>
         )}
+        {undiscarded !== null && <Flash variant="danger" title="Not discarded." focus>{undiscarded}</Flash>}
+        {mayDiscard && (discarding ? (
+          <Confirm neutral level={3} title="Discard these changes?" action={comparePath(name, base, head)} value="discard-wiki" confirm="Discard" cancel={comparePath(name, base, head)}>
+            <input slot="fields" type="hidden" name="branch" value={refName(from.ref)} />
+            The wiki stays as it is. For 90 days, its Branches page can restore them.
+          </Confirm>
+        ) : <p class="where-more"><a href={`${comparePath(name, base, head)}&confirm=discard-wiki`}>Discard…</a></p>)}
         {since !== null && <p class="where-more">{since.text}</p>}
         {cmp.status !== "identical" && since === null && <dl class="summary sum">
           <div><dt>Merge base</dt><dd class="ink-links">{cmp.mergeBase ? <Oid oid={cmp.mergeBase} href={commitPath(name, cmp.mergeBase)} /> : <span class="muted">none: no common history</span>}</dd></div>

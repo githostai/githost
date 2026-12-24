@@ -1339,7 +1339,8 @@ describe("RepoService /code", () => {
     expect(await tips(nobody)).not.toContain(saved);
     expect(await tips(nobody)).toContain("refs/heads/main");
     expect(await tips(owner, "ended")).toEqual([saved]);
-    expect(await tips(nobody, "ended")).toEqual([]);
+    // None to show: the engine isn't asked.
+    expect(await tips(nobody, "ended")).toBeUndefined();
   });
 
   it("pages branches with the default first and protection, and tags peeled", async () => {

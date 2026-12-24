@@ -1372,6 +1372,15 @@ jobs:
   await git(ww, "add", ".");
   await git(ww, "commit", "-qm", "A draft");
   await git(ww, "push", "-q", "origin", "draft");
+  // Saved as an agent's session does it: by the agent, under its own name in ended/.
+  const wikiSaved = "ended/acceptance-agents/builder/20261223T200000Z";
+  await api("POST", "/api/v3/repos/acceptance/atlas.wiki/git/refs", {
+    auth: `Bearer ${builder.token}`,
+    body: {
+      ref: `refs/heads/${wikiSaved}`,
+      sha: await git(ww, "rev-parse", "HEAD"),
+    },
+  });
   // And one to publish.
   await git(ww, "checkout", "-qb", "ready", "main");
   writeFileSync(join(ww, "Ready.md"), "Ready to read.\n");
@@ -2132,6 +2141,65 @@ jobs:
         after.status === 200 && !after.html.includes('name="tip"'),
         "nothing is left to publish",
       );
+    },
+  );
+  await check(
+    "wiki: whoever can publish what an agent left is told on Home and Recent edits, and nobody else; discarded, it isn't there",
+    async () => {
+      const home = "/acceptance/atlas/wiki";
+      const recent = `${home}/_history`;
+      const changes = `/acceptance/atlas.wiki/compare?${new URLSearchParams({ base: "main", head: wikiSaved })}`;
+      const linked = changes.replaceAll("&", "&#38;");
+      const links = (html: string): boolean =>
+        html.includes(changes) ||
+        html.includes(linked) ||
+        html.includes(changes.replaceAll("&", "&amp;"));
+      const told = await b.get(home);
+      expect(
+        links(told.html) &&
+          plain(told.html).includes("left changes to this wiki unpublished"),
+        "Home doesn't say what builder left",
+      );
+      const list = await b.get(recent);
+      expect(
+        links(list.html) && list.html.includes('id="unpublished"'),
+        "Recent edits doesn't list what builder left",
+      );
+      for (const at of [home, recent]) {
+        const stranger = await browser().get(at);
+        expect(
+          stranger.status === 200 && !stranger.html.includes("unpublished"),
+          `${at}, signed out: ${stranger.status}, or it says what an agent left`,
+        );
+      }
+      const at = await b.get(changes);
+      expect(
+        at.html.includes('name="tip"') && at.html.includes("Discard…"),
+        "its comparison offers Publish and Discard",
+      );
+      const asks = await b.get(`${changes}&confirm=discard-wiki`);
+      const v = [
+        ...(await audit(home, told.html)),
+        ...(await audit(recent, list.html)),
+        ...(await audit(`${changes}, asking`, asks.html)),
+      ];
+      expect(
+        v.length === 0 && plain(asks.html).includes("Discard these changes?"),
+        `asking first: ${v.join("\n    ")}`,
+      );
+      const gone = await b.post(changes, {
+        action: "discard-wiki",
+        branch: wikiSaved,
+      });
+      expect(
+        gone.status === 303 && gone.location === recent,
+        `discarding: ${gone.status} ${gone.location ?? ""}`,
+      );
+      for (const page of [home, recent])
+        expect(
+          !(await b.get(page)).html.includes("unpublished"),
+          `${page} still says it`,
+        );
     },
   );
   await check(
