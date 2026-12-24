@@ -147,7 +147,7 @@ function noteHeard(sql: SqlStorage, accountId: number, at: number): void {
     .toArray();
 }
 
-/** What others did on the agent's pull requests since its goal was set. */
+/** What whoever set the goal did on the agent's pull requests since. */
 function setPulls(
   sql: SqlStorage,
   accountId: number,

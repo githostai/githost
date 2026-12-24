@@ -211,7 +211,11 @@ interface InboundCoverMessage {
   readonly at: number;
 }
 
-/** Somebody else merged a pull request the agent opened, or asked for changes there: it wakes nothing by itself (githost#1038). */
+/**
+ * Somebody else merged a pull request the agent opened, or asked for changes there (githost#1038). It wakes nothing by
+ * itself. So changes are sent only for a review that wakes the agent, by the same test: they may give it back a goal it
+ * said was done, and it would sleep on with nobody asked anything.
+ */
 interface InboundPullMessage {
   readonly kind: "pull";
   readonly what: "merged" | "changes";

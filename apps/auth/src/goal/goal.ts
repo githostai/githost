@@ -14,7 +14,7 @@ const MAX_REASON = 10_000;
 /** Most pieces of evidence a claim names, and the characters of each. */
 const MAX_EVIDENCE = 5;
 const MAX_EVIDENCE_REF = 500;
-/** The most of what others did on an agent's pull requests that's kept beside its goal. */
+/** The most of what whoever set a goal did on the agent's pull requests that's kept beside it. */
 const MAX_PULLS = 10;
 /** Most characters of a reason's first line, where only its lead is shown. */
 const MAX_LEAD = 280;
@@ -114,7 +114,7 @@ interface GoalVal extends GoalWords {
   readonly acts: number;
   readonly claim: GoalClaim | null;
   readonly lastCall: GoalLastCall | null;
-  /** What others did on its pull requests since the goal was set, newest first: at most MAX_PULLS. */
+  /** What whoever set it did on the agent's pull requests since, newest first: at most MAX_PULLS. */
   readonly pulls: readonly GoalOnPull[];
   /** When the agent read it as it is now; 0: not yet; null: set before githost kept this. */
   readonly heardAt: number | null;

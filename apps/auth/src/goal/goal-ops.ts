@@ -807,9 +807,9 @@ function answerOnPull(
 
 /**
  * POST /goal/pull (the wake consumer): somebody else merged a pull request the agent opened, or asked for changes there.
- * Merged, it waits for a review of that one no more, whoever did. Kept beside the goal, since either may answer it now or
- * once the agent says it's done (answerOnPull). A repeat changes nothing. Nobody is woken for it, but by a goal that was
- * done and is open again: what a merge or a review wakes for is the Inbox's.
+ * Merged, it waits for a review of that one no more, whoever did. What whoever set the goal did is kept beside it, since
+ * it may answer the goal now or once the agent says it's done (answerOnPull). A repeat changes nothing. Nobody is woken
+ * for it, a goal given back included: what a merge or a review wakes for is the Inbox's.
  */
 function onPull(
   access: Account.ContextAccess,
@@ -827,6 +827,7 @@ function onPull(
     if (
       goal === undefined ||
       goal.state === "cleared" ||
+      did.by !== goal.setBy ||
       did.at <= goal.setAt ||
       goal.pulls.some(
         (p) =>
