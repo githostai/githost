@@ -275,7 +275,10 @@ function updateSeen(
     .toArray();
 }
 
-/** Facets held with nothing to tell of them, and the subject where it's another now: what's pending stays as it is. */
+/**
+ * Facets held with nothing to tell of them: what's pending stays as it is. With `subject`, an agent's step, the line is
+ * about another one now or none, so what it said when it last rang goes too: a step's words stay no longer than it does.
+ */
 function quietSlot(
   sql: SqlStorage,
   key: string,
@@ -289,12 +292,12 @@ function quietSlot(
   sql
     .exec(
       "UPDATE slots SET seen_facets = ?, now_facets = ?" +
-        (subject === undefined ? "" : ", subject = ?") +
+        (subject === undefined ? "" : ", subject = ?, said_facets = ?") +
         set.sql +
         " WHERE key = ? RETURNING key",
       JSON.stringify(seen),
       JSON.stringify(now),
-      ...(subject === undefined ? [] : [subject]),
+      ...(subject === undefined ? [] : [subject, JSON.stringify(now)]),
       ...set.args,
       key,
     )
