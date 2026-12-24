@@ -660,6 +660,31 @@ void test("only a failing branch is news: passing and not known yet show nothing
   );
 });
 
+void test("one that its lead left stopped says whose it was, and one that's anybody else's doesn't", () => {
+  const left = (why: string, by: string | null) =>
+    troublesOf(
+      needs(
+        [group(why, 1)],
+        [
+          agent("harbor/scout", why, {
+            started_by: by === null ? null : bot(by),
+          }),
+        ],
+      ),
+      "mara",
+      when,
+    )[0];
+  assert.equal(
+    left("machine-lost", "harbor/lead")?.detail,
+    "The computer stopped answering. lead, which started it, hasn't put it right.",
+  );
+  for (const said of [
+    left("machine-lost", null),
+    left("no-key", "harbor/lead"),
+  ])
+    assert.doesNotMatch(said?.detail ?? "", /hasn't put it right/);
+});
+
 void test("a refused key says what's true of the agents it stopped, and where a new one is saved", () => {
   const [t] = troublesOf(one("harbor/scout", "key-refused"), "mara", when);
   assert.equal(t!.title, "Claude refused the key or sign-in of scout");

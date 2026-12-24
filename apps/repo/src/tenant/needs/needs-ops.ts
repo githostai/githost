@@ -12,6 +12,7 @@ import * as WaitingOps from "../waiting/waiting-ops.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as NeedsSql from "./needs-sql.ts";
 import * as Listing from "../listing/listing.ts";
+import * as ListingSql from "../listing/listing-sql.ts";
 import * as Needs from "./needs.ts";
 
 /** The person an agent answers to: the head of its chain; before its chain is known, a person's own Tenant's. */
@@ -178,12 +179,37 @@ const alone = (
   };
 };
 
-/** How things stand here for `person`: at most two pages of rows, and the agents whose move it might be. */
+/**
+ * How long an agent that can't go on is left to the agent that made it, which was told and can start it again. Past
+ * this nobody has, and it's their person's to know of (githost#981).
+ */
+const LEFT_MS = 3_600_000;
+
+/**
+ * From when `agent`, whose lead can act, is its person's to hear of all the same; null: never. At once where they wrote
+ * to it since it stopped: they believe that what they wrote is under way, and nobody reads it.
+ */
+function leftUntil(
+  sql: SqlStorage,
+  agent: Needs.Agent,
+  person: number,
+): number | null {
+  if (agent.need !== "stuck") return null;
+  return TimelineSql.heardFrom(sql, agent.agentId, person, agent.since)
+    ? agent.since
+    : agent.since + LEFT_MS;
+}
+
+/**
+ * How things stand here for `person`: at most two pages of rows, and the agents whose move it might be. `later`: when
+ * the next of those left to its lead is theirs to hear of.
+ */
 function standing(
   sql: SqlStorage,
   entity: Tenant.Context["entity"],
   person: number,
-): Needs.Standing {
+  now: number,
+): { readonly stands: Needs.Standing; readonly later: number | null } {
   const most = Needs.MAX_COUNTED + 1;
   const below = NeedsSql.selectBelow(sql, person, most);
   // The chain of one made a moment ago isn't here yet: in a person's own Tenant it's theirs all the same.
@@ -210,11 +236,21 @@ function standing(
   );
   const groups: Needs.Group[] = [];
   const theirs: Needs.Agent[] = [];
+  let later: number | null = null;
   for (const row of rows.values()) {
     if (!Needs.isNeed(row.needs)) continue;
-    const agent = agentOf(row, row.needs, person);
-    if (agent.lead !== null && acting.has(agent.lead)) continue;
-    if (personOf(entity, row) !== person) continue;
+    let agent = agentOf(row, row.needs, person);
+    if (agent.lead !== null && acting.has(agent.lead)) {
+      if (personOf(entity, row) !== person) continue;
+      const from = leftUntil(sql, agent, person);
+      if (from === null) continue;
+      if (from > now) {
+        later = Math.min(later ?? from, from);
+        continue;
+      }
+      // It no longer waits for its lead: it's theirs, beside whatever else they have to put right.
+      agent = { ...agent, lead: null };
+    } else if (personOf(entity, row) !== person) continue;
     groups.push(alone(entity, row, agent, person));
     theirs.push(agent);
   }
@@ -222,7 +258,7 @@ function standing(
   const before = (a: Needs.Agent, b: Needs.Agent): number =>
     a.since === b.since ? a.agentId - b.agentId : a.since - b.since;
   theirs.sort((a, b) => (a.need === b.need ? before(a, b) : rank(a) - rank(b)));
-  return {
+  const stands: Needs.Standing = {
     agents: Needs.NEEDS.flatMap((need) =>
       theirs.filter((a) => a.need === need).slice(0, Needs.MAX_NAMED),
     ).map((a) => {
@@ -246,13 +282,15 @@ function standing(
       unplaced.length === most ||
       asking.length === most,
   };
+  return { stands, later };
 }
 
 /** needs/tell: tell `person` how things stand here, unless that's what they were last told. No calls. */
 function tell(context: Tenant.Context, person: number, now: number): void {
   const { sql, entity, storage } = context;
   storage.transactionSync(() => {
-    const stands = standing(sql, entity, person);
+    const { stands, later } = standing(sql, entity, person, now);
+    if (later !== null) ListingSql.tellPerson(sql, person, later);
     const body = Needs.isNone(stands) ? null : JSON.stringify(stands);
     if (body === NeedsSql.selectSent(sql, person)) return;
     NeedsSql.putSent(sql, person, body);
