@@ -36,6 +36,9 @@ enum Was {
 
 impl Before {
     pub fn of(repo: &gix::Repository, bad: &[Bad]) -> Before {
+        // gix looks for an object's own file before any pack it hasn't opened, and stops where that can't be read. Asked for
+        // one that's nowhere, it opens them all, and looks there first from then on.
+        let _ = repo.has_object(ObjectId::null(repo.object_hash()));
         let bad = bad
             .iter()
             .filter_map(|b| {

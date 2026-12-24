@@ -938,7 +938,7 @@ fn an_object_that_is_in_a_pack_as_well_isnt_lost_with_its_file() {
     let files =
         [&ids[0], &ids[1]].map(|id| repo.join(format!(".git/objects/{}/{}", &id[..2], &id[2..])));
     for f in &files {
-        std::fs::set_permissions(f, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o0)).unwrap();
     }
     if std::fs::File::open(&files[0]).is_ok() {
         // Root reads it whatever its mode.
