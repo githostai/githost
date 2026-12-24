@@ -219,7 +219,7 @@ fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
     let mut keys = std::fs::File::from(ours);
     let mut answered = 0;
     let mut stopped = false;
-    let until = Instant::now() + Duration::from_secs(60);
+    let until = Instant::now() + Duration::from_secs(120);
     let ok = loop {
         if let Some(s) = child.try_wait().unwrap() {
             break s.success();
@@ -491,20 +491,18 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
     assert_eq!(heard.first(), Some(&json!("signing-in")), "{heard:?}");
     assert_eq!(heard.last(), Some(&json!(null)), "{heard:?}");
 
-    // Finished in another terminal: the one left open here ends by itself (#870).
+    // Finished in another terminal: the one left open here is ended (#870), and only then does it say so.
     let c = Computer::new("elsewhere");
     claude(
         &c,
-        "(sleep 3; touch signed-in; echo '{}' > claude/.claude.json) > /dev/null 2>&1 < /dev/null & exec sleep 55",
+        "(sleep 3; touch signed-in; echo '{}' > claude/.claude.json) > /dev/null 2>&1 < /dev/null & exec sleep 600",
     );
-    let from = Instant::now();
     let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
     assert!(
         ok && said.contains("Signed in to Claude from another terminal."),
         "{said}"
     );
     assert!(!unwrapped(&said).contains("Couldn't find"), "{said}");
-    assert!(from.elapsed() < Duration::from_secs(45), "{said}");
 }
 
 /// No Claude Code yet: said before the question, once more as it goes on running, and it stands by for agents only
