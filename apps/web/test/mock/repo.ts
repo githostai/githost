@@ -2040,6 +2040,7 @@ async function notesRepo(request: Request): Promise<Response> {
     return json({
       branch: url.searchParams.get("branch"),
       counts: { ahead: 2, behind: 1 },
+      ...(url.searchParams.get("branch") === "ruled" ? { held: true } : {}),
     });
   }
   const row = {

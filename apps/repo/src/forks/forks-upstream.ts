@@ -38,6 +38,7 @@ import * as BranchLand from "../merge/branch-land.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import type * as Protection from "../protection/protection.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import type { Verdict } from "../pushhooks/pushhooks.ts";
 import { ZERO_OID } from "../refs/refs.ts";
@@ -70,6 +71,31 @@ const conflict = (message: string): never => {
 };
 
 /**
+ * Whether `rule` refuses what a sync adds to its branch, to `who`. Whoever it names goes past all but a
+ * lock. `teams` are those can() had to ask about, so where the rule names teams and none of `who`'s is
+ * known, it isn't said to hold them.
+ */
+function holdsSync(
+  rule: Protection.Rule | undefined,
+  who: {
+    readonly accountId: number | null;
+    readonly admin: boolean;
+    readonly teams: readonly number[];
+  },
+): boolean {
+  if (rule === undefined || (who.admin && !rule.enforceAdmins)) return false;
+  if (rule.lock) return true;
+  const named =
+    (who.accountId !== null && rule.bypass.includes(who.accountId)) ||
+    (rule.bypassTeams.length > 0 &&
+      (who.teams.length === 0 ||
+        rule.bypassTeams.some((t) => who.teams.includes(t.id))));
+  return (
+    !named && (rule.reviews !== null || (rule.checks?.contexts.length ?? 0) > 0)
+  );
+}
+
+/**
  * GET /forks/upstream, in a fork: how many commits `branch` is ahead of and behind its parent's.
  * The parent is read for the caller, as for merge-upstream, and its packs are borrowed for this
  * one read. Subrequests: can() ≤2, the parent's loan 1, the engine's compare 1 (none when the
@@ -80,7 +106,7 @@ async function standing(
   branch: string,
 ): Promise<Forks.Standing> {
   const { context } = access;
-  const { subject, act } = await can(access, "contents:read");
+  const { subject, act, role, teams } = await can(access, "contents:read");
   const parentId = context.entity.parentId;
   const networkId = ForksSql.selectNetwork(context.sql);
   if (parentId === null || networkId === undefined)
@@ -89,6 +115,15 @@ async function standing(
     parentId,
     branch,
     counts,
+    ...(counts !== null &&
+    counts.behind > 0 &&
+    holdsSync(MergeOps.ruleFor(context.sql, HEADS + branch)?.rule, {
+      accountId: subject.accountId,
+      admin: role === "admin",
+      teams,
+    })
+      ? { held: true as const }
+      : {}),
   });
   const ours = RefsSql.select(context.sql, HEADS + branch)?.oid;
   if (ours === undefined || subject.accountId === null) return answer(null);

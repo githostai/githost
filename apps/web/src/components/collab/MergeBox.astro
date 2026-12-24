@@ -69,8 +69,10 @@ interface Props {
   archived?: boolean;
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
   canUpdate?: boolean;
+  /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
+  headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
@@ -137,7 +139,7 @@ const rowOf = (b: Blocker): Row =>
     : b.rule === "required_status_checks"
     ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: unreported(b) && !held && unstarted === undefined ? "Nothing has reported it at this head yet." : "" }
     : b.rule === "strict"
-      ? { cls: "wait", icon: "alert", lead: "", names: [], tail: pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
+      ? { cls: "wait", icon: "alert", lead: "", names: [], tail: headRuled ? `The rule for ${headBranch(pull) ?? "its branch"} doesn't let it be updated from here: bring ${REF} into it by a pull request, so checks run on what will merge.` : pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
       : b.rule === "unknown" && checkingMerge(pull)
         ? { cls: "wait", icon: "clock", lead: "Looking for conflicts", names: [], tail: `githost is working out whether it merges cleanly into ${REF}.` }
       : { cls: "wait", icon: "alert", lead: "", names: [], tail: `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}: ${b.hint}.` };

@@ -26,6 +26,8 @@ export interface Standing {
   readonly branch: string;
   readonly ahead: number;
   readonly behind: number;
+  /** The branch's rule refuses the viewer a sync: what the parent has comes in by a pull request. */
+  readonly held: boolean;
 }
 
 /** Still being worked out when its page went out, which can take an engine's start: what to ask it with. */
@@ -131,7 +133,11 @@ export async function standingOf(
   );
   return standing.counts === null
     ? null
-    : { branch: standing.branch, ...standing.counts };
+    : {
+        branch: standing.branch,
+        ...standing.counts,
+        held: standing.held === true,
+      };
 }
 
 /** Whether a fork's card (components/repo/ForkStanding.astro) is on the page as it's sent: a fork whose parent the viewer reads. */

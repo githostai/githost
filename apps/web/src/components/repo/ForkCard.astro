@@ -47,11 +47,12 @@ const roomy = sync && (came || "late" in at);
         {" "}
       </>}
       <a href={repoPath(parent)}>{parent}</a>.
-      {sync && at.behind > 0 && at.ahead > 0 && <span class="muted"> Syncing merges the two.</span>}
+      {sync && at.behind > 0 && at.held && <span class="muted"> Its rule doesn't let a sync change it: <a class="link" href={comparePath(name, at.branch, headSpec({ ref: at.branch, elsewhere: parent }, name))}>open a pull request</a> instead.</span>}
+      {sync && !at.held && at.behind > 0 && at.ahead > 0 && <span class="muted"> Syncing merges the two.</span>}
     </p>
   )}
   {note !== null && <p class:list={["fork-note", note.kind === "bad" ? "fork-bad" : "fork-ok"]} role={note.kind === "bad" ? "alert" : "status"}>{note.text}</p>}
-  {!("late" in at) && sync && at.behind > 0 && (
+  {!("late" in at) && sync && !at.held && at.behind > 0 && (
     <form method="post" action={syncForkPath(name)}>
       <input type="hidden" name="branch" value={at.branch} />
       <input type="hidden" name="back" value={back} />
