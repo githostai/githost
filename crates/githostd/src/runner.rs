@@ -9056,8 +9056,45 @@ impl Runner {
             .unwrap_or_default()
     }
 
+    /// Once a session's clones are there. The agent's folder is read on a copy of the session, since it's the agent's to
+    /// fill and every other session waits for the state. One launched with clones to come (`told`) heard of it then
+    /// (`SEVERAL`); any other hears of it at its next launch.
+    fn look_again_at_several(&self, session: &str, told: bool) {
+        let began_in_none = |x: &Session| x.begins_in.is_none() && x.rules.is_none();
+        let Some(mut s) = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sessions
+            .get(session)
+            .cloned()
+        else {
+            return;
+        };
+        if !began_in_none(&s) {
+            return;
+        }
+        let before = s.not_in_clone.take().map(|n| n.said);
+        self.look_at_several(&mut s);
+        if told && let Some(n) = &mut s.not_in_clone {
+            n.tell = None;
+        }
+        if s.not_in_clone.as_ref().map(|n| &n.said) == before.as_ref() {
+            return;
+        }
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(session)
+                && began_in_none(x)
+                && x.not_in_clone.as_ref().map(|n| &n.said) == before.as_ref()
+            {
+                x.not_in_clone = s.not_in_clone;
+            }
+        });
+    }
+
     fn look_at_several(&self, s: &mut Session) {
-        const NAMED: usize = 5;
+        // githost keeps 500 characters of what's said, and a repository's name may have 100.
+        const NAMED: usize = 3;
         let all = crate::clones::all_in(&s.workdir);
         let keep: Vec<String> = all
             .iter()
@@ -9329,20 +9366,7 @@ impl Runner {
             // What it says is in the clone's own files (clones::AGAIN, LOST), and the record.
             let _ = self.wake_clones(s);
         });
-        // One launched with clones to come was told then (`SEVERAL`); any other hears of it at its next launch.
-        self.with_state(|st| {
-            if let Some(x) = st.sessions.get_mut(session)
-                && x.begins_in.is_none()
-                && x.rules.is_none()
-            {
-                self.look_at_several(x);
-                if !b.clones.is_empty()
-                    && let Some(n) = &mut x.not_in_clone
-                {
-                    n.tell = None;
-                }
-            }
-        });
+        self.look_again_at_several(session, !b.clones.is_empty());
         // The files of every clone before the history of any: the agent can work without that, and on half a processor
         // each would slow the others. One at a time for the same reason.
         let parts = self.in_parts(&s);
