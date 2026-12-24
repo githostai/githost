@@ -4,7 +4,7 @@ does: "Every Monday, opens one issue listing the pull requests merged and the is
 writes: "One issue a week, and none after a week when nothing landed. It closes the one from the week before."
 skip: "When changes are pushed straight to the default branch: it lists pull requests and issues, not commits."
 example_what: "Opens the issue “What landed in the week of March 2”"
-example: "Merged\n#41 Faster search in long lists\n#38 Fix the sign-in loop on phones\n\nFinished\n#36 Say which file is too large"
+example: "Pull requests merged\n#41 Faster search in long lists\n#38 Fix the sign-in loop on phones\n\nIssues closed as done\n#36 Say which file is too large"
 order: 2
 ---
 
@@ -54,8 +54,8 @@ export function register(on) {
         ? []
         : [`### ${heading}`, "", ...items.map((i) => `- #${i.number} ${plain(i.title)}`), ""];
     const body = [
-      ...list("Merged", merged),
-      ...list("Finished", finished),
+      ...list("Pull requests merged", merged),
+      ...list("Issues closed as done", finished),
       ...(closed.length === 100 ? ["More changed that week than this could read, so some may be missing."] : []),
     ].join("\n");
     const week = new Date(since).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });

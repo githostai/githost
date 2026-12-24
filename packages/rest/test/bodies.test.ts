@@ -2,6 +2,7 @@
 // at most that render a page of them, with the engine's own fixture as the render's answer.
 
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import type { CodeActions } from "@githost/engine/contract";
 import MARKDOWN from "../../../apps/repo/test/fixtures/packs/code-markdown.json" with { type: "json" };
@@ -14,6 +15,8 @@ import {
   suggestionSegments,
   type BodyPorts,
 } from "../src/bodies.ts";
+import { reads } from "@githost/directory/d1";
+import { SqliteD1 } from "../../directory/test/sqlite-d1.ts";
 import { world } from "./fakes.ts";
 
 type Params = CodeActions["markdown"]["params"];
@@ -146,6 +149,8 @@ void describe("a page of bodies", () => {
               mona: "User",
               "octo-org": "Organization",
               "mona/helper": "Bot",
+              // Retired: its page is still there.
+              "mona/old": "Bot",
             },
           },
           ["abcdef1"],
@@ -178,6 +183,26 @@ void describe("a page of bodies", () => {
       [{ "mona/helper": "Bot" }],
     );
     assert.equal(w.counts.d1, 1);
+  });
+
+  void test("a retired agent's name stays its link, and a person called the same keeps theirs", async () => {
+    const d1 = new SqliteD1();
+    d1.migrate(
+      join(import.meta.dirname, "../../directory/migrations/directory"),
+    );
+    d1.db.exec(
+      "INSERT INTO accounts (id, login, login_lc, type, created_at) VALUES (101, 'mona', 'mona', 'User', 1), (102, 'hubot', 'hubot', 'User', 1);" +
+        "INSERT INTO agents (id, owner_id, name, name_lc, retired_at) VALUES (1073741901, 101, 'old', 'old', 1), (1073741902, 101, 'hubot', 'hubot', 1);",
+    );
+    const w = ports();
+    const p = { ...w.p, directory: reads(d1) };
+    const kiosk = { full: "mona/kiosk" };
+    await bodiesHtml(p, kiosk, ["@mona/old did this, and so did @old"]);
+    await bodiesHtml(p, kiosk, ["ask @hubot"]);
+    assert.deepEqual(
+      w.calls.markdown.map((m) => m.refs?.accounts),
+      [{ "mona/old": "Bot" }, { hubot: "User" }],
+    );
   });
 
   void test("suggestion segments render in the one call and come back joined by the mark", async () => {
