@@ -492,7 +492,7 @@ const openPullRequest: Tool = {
   name: "open_pull_request",
   title: "Open a pull request",
   description:
-    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name. Opening it asks only the code owners for a review: when it's to be looked at, or merged because you can't, name who in `reviewers`, and it waits on their list until they do. When merging it makes something somebody can use, start `body` with “You can” and link to the thing in that sentence, where it will be once it's merged: “You can now [see tomorrow's tides](https://…).” Once the merge closes an issue, the owner's Home offers it to them.",
+    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name. Opening it asks only the code owners for a review: when it's to be looked at, or merged because you can't, name who in `reviewers`. When merging it closes an issue and makes something to use, start `body` with “You can” and link to the thing in that sentence, where it is once merged: “You can now [see the tides](https://…).” The owner's Home then offers it.",
   inputSchema: object(
     {
       repo: S.repo,
