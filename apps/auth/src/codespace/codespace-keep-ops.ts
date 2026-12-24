@@ -488,7 +488,7 @@ function answer(
             (left.files === 1
               ? "A file was"
               : String(left.files) + " files were") +
-            " too large to save, and " +
+            " too large to save or couldn't be read, and " +
             (left.files === 1 ? "goes" : "go") +
             " with the codespace: " +
             Codespace.leftNames(left) +

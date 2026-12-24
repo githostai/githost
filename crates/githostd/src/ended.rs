@@ -55,8 +55,9 @@ pub struct Limits {
     pub ignored: usize,
     /// How much goes in one push.
     pub sizes: Sizes,
-    /// Go on past a file that can't be read, and say so in [`Kept::unread`]. Otherwise nothing is saved, and the folder
-    /// is there to try again.
+    /// This is the last try, so what can't be read now isn't waited for. Otherwise a disk that failed to read a file
+    /// makes this a failed save, though all the rest is saved: the folder stays, to try that file again. One that
+    /// nobody but its owner may read holds up nothing either way.
     pub past_unread: bool,
 }
 
@@ -164,13 +165,16 @@ pub struct Kept {
     /// Why it failed, where somebody can do something about it (auth's codespace.ts CodespaceUnsavedFor).
     #[serde(skip)]
     pub because: Option<&'static str>,
-    /// The files left out for their size, or past the caps, as people read them. An answer says how many, and its
-    /// notes name the first few.
+    /// The files left out, as people read them: for their size, past the caps, or as they couldn't be read. An answer
+    /// says how many, and its notes name the first few.
     #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "counted")]
     pub left_out: Vec<String>,
     /// The files and folders in it that couldn't be read, by where each is in the clone as [`name_of`] writes it.
     #[serde(skip)]
     pub unread: Vec<String>,
+    /// What of those another try may read, and why not now: the save isn't done until they are.
+    #[serde(skip)]
+    pub again: Option<String>,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
@@ -224,6 +228,7 @@ impl Kept {
             because: None,
             left_out: Vec::new(),
             unread: Vec::new(),
+            again: None,
             remote: None,
             commits: 0,
             holds: None,
@@ -580,6 +585,29 @@ pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
 /// How a note says files of a repository weren't saved with the rest of its work.
 const LEFT_OUT: &str = "file(s) left out";
 
+/// The same of files that couldn't be read, after how many. The person's page reads it (left-work.ts `leftOutWords`).
+const UNREAD: &str = "file(s) left out, or folder(s), as they couldn't be read";
+
+/// How many files and folders one of `notes` says couldn't be read.
+pub fn unread_in<'a>(notes: impl IntoIterator<Item = &'a str>) -> u64 {
+    notes
+        .into_iter()
+        .filter_map(|n| {
+            n.split_once(' ')
+                .filter(|(_, rest)| rest.starts_with(UNREAD))
+        })
+        .filter_map(|(count, _)| count.parse::<u64>().ok())
+        .sum()
+}
+
+/// Whether no other try will read it, while it is as it is: somebody closed it to this user, or its path is too long.
+/// githost-runner never opens one for itself, with `sudo` or a change of its mode: who may read it is somebody's word,
+/// and a save goes where many can (githost#985).
+fn shut(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{InvalidFilename, PermissionDenied};
+    matches!(e.kind(), PermissionDenied | InvalidFilename)
+}
+
 /// Whether a repository's note says some of its files weren't saved, though the rest was.
 pub fn says_left_out(note: &str) -> bool {
     note.contains(LEFT_OUT)
@@ -748,6 +776,7 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         because: None,
         left_out: Vec::new(),
         unread: Vec::new(),
+        again: None,
         remote: None,
         commits: 0,
         // Before anything is read to save: what changes meanwhile then differs from it.
@@ -756,7 +785,16 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
             .and_then(|until| crate::clone_state::digest(workdir, repo_dir, until)),
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
-        Ok(()) => {}
+        Ok(()) => {
+            if let Some(why) = k.again.take() {
+                let rest = match &k.ref_name {
+                    Some(on) => format!("; all the rest is saved on {on}"),
+                    None => String::new(),
+                };
+                k.result = "failed";
+                k.notes.insert(0, format!("{why}{rest}"));
+            }
+        }
         Err(m) => {
             if k.result != "skipped" {
                 k.result = "failed";
@@ -1103,8 +1141,23 @@ fn keep_inner(
         &mut k.notes,
     )?;
     let left_out = std::mem::take(&mut snap.left_out);
-    k.left_out = left_out.iter().map(|n| said_path(n)).collect();
     k.unread = std::mem::take(&mut snap.unread);
+    if !k.unread.is_empty() {
+        let goes = if ctx.agents_own {
+            ", and go with the machine"
+        } else {
+            ""
+        };
+        let names: Vec<String> = k.unread.iter().map(|n| said_path(n)).collect();
+        k.notes
+            .push(format!("{} {UNREAD}{goes}: {}", names.len(), named(&names)));
+    }
+    k.left_out = left_out
+        .iter()
+        .chain(&k.unread)
+        .map(|n| said_path(n))
+        .collect();
+    k.again = snap.again.take().filter(|_| !ctx.limits.past_unread);
     let left = Beside {
         changed: snap
             .files
@@ -2133,8 +2186,10 @@ struct Snap {
     ignored: Vec<String>,
     /// Files past the [`Limits`], by where each is in the clone as [`name_of`] writes it.
     left_out: Vec<String>,
-    /// As in [`Kept::unread`].
+    /// As in [`Kept::unread`], outermost only.
     unread: Vec<String>,
+    /// As in [`Kept::again`].
+    again: Option<String>,
 }
 
 /// Read the worktree: tracked paths from the index, plus untracked paths that aren't ignored.
@@ -2228,6 +2283,7 @@ fn snapshot(
         ignored: Vec::new(),
         left_out: Vec::new(),
         unread: Vec::new(),
+        again: None,
     };
     let mut total: u64 = 0;
     let mut tracked: HashSet<String> = HashSet::new();
@@ -2252,12 +2308,23 @@ fn snapshot(
     let mut skipped_cap = Vec::new();
     // Files and folders that are there and can't be read: said, as what they hold is only on this disk.
     let unread = std::cell::RefCell::new(Vec::new());
+    let again = std::cell::RefCell::new(None);
     // Whether it's there.
     let missed = |rel: &str, e: &std::io::Error| {
         use std::io::ErrorKind::{NotADirectory, NotFound};
-        let there = !matches!(e.kind(), NotFound | NotADirectory);
+        // A link in its path that leads round to itself is no file either.
+        #[cfg(unix)]
+        let round = e.raw_os_error() == Some(libc::ELOOP);
+        #[cfg(windows)]
+        let round = false;
+        let there = !round && !matches!(e.kind(), NotFound | NotADirectory);
         if there {
             unread.borrow_mut().push(rel.to_string());
+            if !shut(e) {
+                again.borrow_mut().get_or_insert_with(|| {
+                    format!("{} couldn't be read just now: {e}", said_path(rel))
+                });
+            }
         }
         there
     };
@@ -2266,20 +2333,29 @@ fn snapshot(
 
     let mut read_file = |rel: &str, snap: &mut Snap, total: &mut u64| -> Res<()> {
         let path = root.join(path_of(rel));
+        // One that's there and can't be read stays as it was last committed: nobody deleted it.
+        let as_it_was = |snap: &mut Snap, e: &std::io::Error| {
+            if missed(rel, e)
+                && let Some(before) = was.get(rel)
+            {
+                snap.files.insert(rel.to_string(), *before);
+            }
+        };
         let md = match std::fs::symlink_metadata(&path) {
             Ok(md) => md,
             Err(e) => {
-                if missed(rel, &e)
-                    && let Some(as_it_was) = was.get(rel)
-                {
-                    snap.files.insert(rel.to_string(), *as_it_was);
-                }
+                as_it_was(snap, &e);
                 return Ok(());
             }
         };
         let (mode, data) = if md.file_type().is_symlink() {
-            let t = std::fs::read_link(&path).map_err(e)?;
-            (0o120000, t.as_os_str().as_encoded_bytes().to_vec())
+            match std::fs::read_link(&path) {
+                Ok(t) => (0o120000, t.as_os_str().as_encoded_bytes().to_vec()),
+                Err(e) => {
+                    as_it_was(snap, &e);
+                    return Ok(());
+                }
+            }
         } else if md.is_file() {
             // Windows keeps no executable bit: every file there is a plain one.
             #[cfg(unix)]
@@ -2300,6 +2376,14 @@ fn snapshot(
                 snap.files.insert(rel.to_string(), (mode, *id));
                 return Ok(());
             }
+            // Before its size: one that can't be opened can't be downloaded either.
+            let mut file = match open_itself(&path) {
+                Ok(f) => f,
+                Err(e) => {
+                    as_it_was(snap, &e);
+                    return Ok(());
+                }
+            };
             let big = md.len() > lim.file_bytes;
             if big || *total + md.len() > lim.total_bytes || snap.files.len() >= lim.files {
                 if big {
@@ -2321,17 +2405,9 @@ fn snapshot(
                 return Ok(());
             }
             let mut data = Vec::new();
-            match open_itself(&path).and_then(|mut f| f.read_to_end(&mut data)) {
-                Ok(_) => {}
-                Err(x) if lim.past_unread => {
-                    if missed(rel, &x)
-                        && let Some(as_it_was) = was.get(rel)
-                    {
-                        snap.files.insert(rel.to_string(), *as_it_was);
-                    }
-                    return Ok(());
-                }
-                Err(x) => return Err(e(x)),
+            if let Err(e) = file.read_to_end(&mut data) {
+                as_it_was(snap, &e);
+                return Ok(());
             }
             (mode, data)
         } else {
@@ -2467,13 +2543,19 @@ fn snapshot(
             names(&skipped_cap)
         ));
     }
-    snap.unread = unread.into_inner();
-    if !snap.unread.is_empty() {
-        notes.push(format!(
-            "{} {LEFT_OUT}, or folder(s), as they couldn't be read",
-            snap.unread.len()
-        ));
-    }
+    let mut unread: Vec<String> = unread.into_inner();
+    unread.sort();
+    unread.dedup();
+    // A folder says it for all that's in it.
+    snap.unread = unread
+        .iter()
+        .filter(|n| {
+            !n.match_indices('/')
+                .any(|(at, _)| unread.iter().any(|u| *u == n[..at]))
+        })
+        .cloned()
+        .collect();
+    snap.again = again.into_inner();
     if !nested.is_empty() {
         let shown: Vec<String> = nested
             .iter()

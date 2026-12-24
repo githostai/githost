@@ -9173,6 +9173,12 @@ impl Runner {
             let repo = k["repo"].as_str().unwrap_or(".").to_string();
             let found =
                 ended::left_out(&f.workdir, &f.workdir.join(&repo), ended::Limits::default());
+            let notes = k["notes"].as_array().into_iter().flatten();
+            let unread = ended::unread_in(notes.filter_map(Value::as_str));
+            // What couldn't be read to save can't be downloaded either: its entry says so, and nothing more comes of it.
+            if unread > 0 && k["bundle"].is_null() && found.as_ref().is_ok_and(Vec::is_empty) {
+                continue;
+            }
             let why = match &found {
                 Ok(files) if !files.is_empty() => too_large(files),
                 // Said already: what couldn't be read.
@@ -9208,6 +9214,9 @@ impl Runner {
                 // The entry beside it says these now.
                 if let Some(saved) = k.as_object_mut() {
                     saved.remove("left_out");
+                    if unread > 0 {
+                        saved.insert("left_out".into(), json!(unread));
+                    }
                 }
                 beside.push(left_out);
             } else {

@@ -243,6 +243,16 @@ void test("a retired agent's folder on githost's own machine isn't said to be th
     more: "See what, and why",
     warn: false,
   });
+  // Nor is a file that couldn't be read, which nobody can download (githost/githost#985).
+  assert.equal(
+    leftWorkWords(
+      { ...work, work: "saved", failed: false, saved: true, leftOut: 1 },
+      null,
+      "it",
+      true,
+    )?.line,
+    "What it hadn't pushed is saved. 1 file couldn't be read, and went with its machine.",
+  );
 });
 
 void test("what a revoked agent left where it last ran: said whatever a save was to do, and not once it was saved", () => {
@@ -422,6 +432,20 @@ void test("which files weren't saved, from the runner's notes, where the reader 
       true,
     ),
     "2 files couldn't be saved, and are only in its folder on laptop. They couldn't be read",
+  );
+  // githost's own machine, whose saved folder has no more of them than the branch does (githost/githost#985).
+  assert.equal(
+    leftOutWords(
+      {
+        leftOut: 1,
+        notes: [
+          "1 file(s) left out, or folder(s), as they couldn't be read, and go with the machine: key.pem",
+        ],
+      },
+      null,
+      true,
+    ),
+    "1 file couldn't be saved. It couldn't be read, and goes with the machine: key.pem",
   );
   assert.equal(leftOutWords({ notes: k.notes }, "laptop", true), null);
 });
