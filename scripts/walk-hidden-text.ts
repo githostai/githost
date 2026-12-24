@@ -137,9 +137,9 @@ export default async function walk(w: Walk): Promise<void> {
     await page.emulateMedia({ colorScheme: "light" });
   }
   await page.goto(`${base}/${REPO}/issues/${String(issue.number)}`);
-  const marks = await page
-    .locator(".body-md .un[data-un]")
-    .evaluateAll<string[]>("(es) => es.map((e) => e.dataset.un)");
+  const marks = await page.evaluate<string[]>(
+    `[...document.querySelectorAll(".body-md .un[data-un]")].map((e) => e.dataset.un)`,
+  );
   check(
     "letters nobody sees are drawn in a comment, and only there",
     JSON.stringify(marks) === JSON.stringify(["hidden: “ring at noon”"]),
