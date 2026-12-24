@@ -8335,7 +8335,9 @@ export function register(on) {
       // And it offers the workflow's own page, which turns it off without deleting it.
       const off = `/${full_name}/actions?workflow=once.yml`;
       expect(
-        page.html.includes(`<a href="${off}">turn it off</a>`),
+        new RegExp(
+          `<a href="${off.replace(/[?.]/g, "\\$&")}"[^>]*>turn it off</a>`,
+        ).test(page.html),
         "the page doesn't offer to turn it off",
       );
       await api("POST", `${R}/git/refs`, {
