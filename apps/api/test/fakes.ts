@@ -1935,6 +1935,12 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
   // reads it.
   if (s.method === "POST" && s.path === "/reads/readable") {
     const ids = field(s.body, "ids");
+    // As ReadsService does (readableBodyOf): one that can't be a repository's refuses them all.
+    if (
+      Array.isArray(ids) &&
+      ids.some((id) => typeof id !== "number" || id < 1)
+    )
+      return { status: 400, body: { message: "each id is a repository id" } };
     const pin: Reads.ReadableAnswer["found"][number]["repo"] = {
       repoId: 501,
       name: "pin",
