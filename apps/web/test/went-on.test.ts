@@ -52,4 +52,13 @@ void test("one that was to go on and couldn't says why", () => {
     said.get("s2")?.why,
     "It couldn't go on with the last one: its conversation is gone",
   );
+  // githost-runner names the conversation by its id, which is nothing to a reader.
+  const gone =
+    "no conversation ddc27513-dcf3-4559-815c-ac8bb8c8a085 in its folder";
+  assert.equal(
+    wentOnOf([s("s2", { resumes: "s1", resumed: false, freshWhy: gone })]).get(
+      "s2",
+    )?.why,
+    "It couldn't go on with the last one: that conversation is no longer on its computer",
+  );
 });
