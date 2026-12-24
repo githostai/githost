@@ -2870,12 +2870,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/answers",
     accepts: [principal, service(FRONTS, "session")],
     // Whether the reader is still in the organization (1, once for all of them), and two lines from R2 for each
-    // of MAX_ANSWERS messages.
-    subrequests: 17,
+    // of MAX_ANSWERS messages; one more for the last words.
+    subrequests: 18,
     // Measured (answers.test.ts): each message's session, who may read it, its conversation, its row and two parts.
     rows: { read: 20, written: 0, each: { read: 16, written: 0, most: 8 } },
     summary:
-      "?of=<session>.<delivery>,…, at most 8: what the agent answered to messages people sent it, each by the session that took it in and the delivery it came in (a message's `heard`): what it said first, what it said last once that turn is over, cut to 1,200 characters, and where in the transcript. Read from the transcript, by whoever may read that session's (as GET /transcripts/:session): one they may not is left out, as is one that isn't kept. Where the conversation has stayed on its computer, one with no answer here says so (`keptBack`, or `keptBackIn` with from when to when).",
+      "?of=<session>.<delivery>,…, at most 8: what the agent answered to messages people sent it, each by the session that took it in and the delivery it came in (a message's `heard`): what it said first, what it said last once that turn is over, cut to 1,200 characters, and where in the transcript. Read from the transcript, by whoever may read that session's (as GET /transcripts/:session): one they may not is left out, as is one that isn't kept. Where the conversation has stayed on its computer, one with no answer here says so (`keptBack`, or `keptBackIn` with from when to when). With `last=<session>`, also the last thing it said there, to whomever, read and cut the same way; absent where there's none, or where it may have said more that stayed on its computer.",
   },
   {
     aspect: "transcript",

@@ -2224,11 +2224,14 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     of: readonly string[],
     as: As = "person",
     token: "session" | "fine-grained" = "session",
+    last?: string,
   ) =>
     await call(
       await principalSeal(as, token),
       "GET",
-      "/answers?of=" + of.join(","),
+      "/answers?of=" +
+        of.join(",") +
+        (last === undefined ? "" : "&last=" + last),
       null,
     );
   const answersTo = async (
@@ -2627,6 +2630,7 @@ describe("what an agent answered to a person's message (githost#874)", () => {
           AT,
           undefined,
           undefined,
+          TranscriptAnswers.lastWordsIn(0, text),
         );
         const spent = await spentBy(c, ({ sql }) => {
           TranscriptAnswers.note(sql, ref, 0, text);
@@ -2644,9 +2648,10 @@ describe("what an agent answered to a person's message (githost#874)", () => {
       async (a) => {
         const response = await TranscriptDomain.getAnswers(
           a,
-          new URL("https://auth/answers?of=" + of),
+          new URL("https://auth/answers?of=" + of + "&last=s1"),
         );
-        const { answers } = await response.json<Session.Answers>();
+        const { answers, last } = await response.json<Session.Answers>();
+        expect(last?.session).toBe("s1");
         expect(answers).toHaveLength(Session.MAX_ANSWERS);
         expect(
           answers.every((x) => x.first !== undefined && x.last !== undefined),
@@ -2655,7 +2660,49 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     );
     expect(calls).toHaveLength(ceiling("GET /answers"));
     const rows = await countRowsAt("agent");
-    expect((await ask(of.split(","), "admin")).status).toBe(200);
+    expect((await ask(of.split(","), "admin", "session", "s1")).status).toBe(
+      200,
+    );
     expectWithinRoute("GET /answers", rows(), Session.MAX_ANSWERS);
+  });
+
+  it("has the last thing it said in a session, answered to anybody or not, for the same readers", async () => {
+    await world();
+    await doing("working");
+    const last = async (as: As = "person") => {
+      const { status, body } = await ask([], as, "session", "s1");
+      expect(status, JSON.stringify(body)).toBe(200);
+      const answered = body as Session.Answers;
+      expect(answered.answers).toEqual([]);
+      return answered.last;
+    };
+    expect(await last()).toBeUndefined();
+    const write = writer();
+    // Started on a goal: nobody wrote to it.
+    await write(line("user", 0, { message: { content: "Do #3." } }) + uses(1));
+    expect(await last()).toBeUndefined();
+    await write(says(2, "I'll look.") + uses(3) + toolSaid(4, "assistant"));
+    expect(await last()).toMatchObject({ text: "I'll look.", cut: false });
+    await write(uses(5) + toolSaid(6, "ok") + says(7, "I've stopped there."));
+    // What came after with nothing said leaves it.
+    await write(uses(8));
+    const words = await last();
+    expect(words).toMatchObject({
+      session: "s1",
+      text: "I've stopped there.",
+      at: AT + 7_000,
+    });
+    expect((await read(words?.from ?? -1)).body).toMatchObject({
+      text: expect.stringContaining("I've stopped there.") as unknown,
+    });
+    expect(await last("agent")).toMatchObject({ text: "I've stopped there." });
+    // Whoever may not read the conversation isn't told that there's anything.
+    expect(await last("stranger")).toBeUndefined();
+    expect(await last("admin")).toBeUndefined();
+    // From here on it stays on its computer: this may not be the last any more.
+    await write(JSON.stringify({ type: "githost", kept: "data-rule" }) + "\n");
+    expect(await last()).toBeUndefined();
+    await write(says(90, "Back again."));
+    expect(await last()).toMatchObject({ text: "Back again." });
   });
 });

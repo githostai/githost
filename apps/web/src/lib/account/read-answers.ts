@@ -16,9 +16,19 @@ export async function readAnswers(
   accountId: number,
   of: readonly string[],
 ): Promise<Session.Answers["answers"]> {
-  if (of.length === 0) return [];
+  return (await readSaid(s, accountId, of, undefined)).answers;
+}
+
+/** The same, with the last thing it said in session `last`, to anybody, in the one call. */
+export async function readSaid(
+  s: Services,
+  accountId: number,
+  of: readonly string[],
+  last: string | undefined,
+): Promise<Session.Answers> {
+  if (of.length === 0 && last === undefined) return { answers: [] };
   try {
-    const { answers } = await onAccount(s, "auth answers", (a) =>
+    return await onAccount(s, "auth answers", (a) =>
       SessionClient.getAnswers(
         a,
         { accountId },
@@ -26,11 +36,11 @@ export async function readAnswers(
           const [session = "", delivery = ""] = key.split(".");
           return { session, delivery };
         }),
+        last,
       ),
     );
-    return answers;
   } catch (e) {
-    if (e instanceof HttpError) return [];
+    if (e instanceof HttpError) return { answers: [] };
     throw e;
   }
 }

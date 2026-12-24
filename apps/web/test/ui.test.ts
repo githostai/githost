@@ -1382,6 +1382,9 @@ void describe("server rendering", () => {
     );
     // Where its goal stands, in words: who said not yet to it, when, and why (its reason's first line).
     const ledger = await (await get("/agents/ada/ledger-bot")).text();
+    // It has stopped, and what it said as it did is newer than any status: that leads its card (githost#157).
+    assert.match(ledger, /What ledger-bot said last/);
+    assert.match(ledger, /the March file has two totals/);
     assert.match(
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,

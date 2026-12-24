@@ -281,6 +281,27 @@ function note(
   for (const a of changed.values()) AnswersSql.put(sql, ref, a);
 }
 
+/** The last thing the agent said in `stored`, appended at `start`; undefined where it said nothing. Read from its end. */
+function lastWordsIn(
+  start: number,
+  stored: Uint8Array,
+): AnswersSql.Place | undefined {
+  let end = stored.lastIndexOf(NEWLINE);
+  while (end > 0) {
+    const from = stored.lastIndexOf(NEWLINE, end - 1) + 1;
+    const text = new TextDecoder().decode(stored.subarray(from, end));
+    const line = text.includes('"assistant"') ? parsed(text) : undefined;
+    if (line !== undefined && wordsIn(line) !== "")
+      return {
+        at: writtenAt(line) ?? null,
+        start: start + from,
+        length: end - from,
+      };
+    end = from - 1;
+  }
+  return undefined;
+}
+
 /**
  * What of the conversation has stayed on its computer once `stored` is appended at `start`; undefined where that
  * says nothing new. Call it before the append is recorded: what stays begins after the newest line githost had.
@@ -349,4 +370,4 @@ async function wordsAt(
   return words === "" ? undefined : { ...cutTo(words), at, from: start };
 }
 
-export { deliveryOfCall, keptBackBy, MAX_WORDS, note, wordsAt };
+export { deliveryOfCall, keptBackBy, lastWordsIn, MAX_WORDS, note, wordsAt };

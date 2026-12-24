@@ -15,6 +15,7 @@ import migration0012 from "../../migrations/transcript/0012-subagents.sql";
 import migration0013 from "../../migrations/transcript/0013-answers.sql";
 import migration0014 from "../../migrations/transcript/0014-tasks.sql";
 import migration0015 from "../../migrations/transcript/0015-kept-back.sql";
+import migration0016 from "../../migrations/transcript/0016-last-words.sql";
 import goes0001 from "../../migrations/transcript-goes/0001-goes-at.sql";
 import * as Transcript from "./transcript.ts";
 import * as AnswersSql from "./transcript-answers-sql.ts";
@@ -41,6 +42,7 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 13, name: "answers", sql: migration0013 },
   { aspect: "transcript", version: 14, name: "tasks", sql: migration0014 },
   { aspect: "transcript", version: 15, name: "kept-back", sql: migration0015 },
+  { aspect: "transcript", version: 16, name: "last-words", sql: migration0016 },
   // When one is let go, if ever (githost#765): a column of Transcript, an aspect of its own.
   { aspect: "transcript-goes", version: 1, name: "goes-at", sql: goes0001 },
 ];
@@ -109,6 +111,28 @@ function selectLastSaid(
   );
 }
 
+/** Where the last thing its agent said is; undefined where nothing here says. */
+function selectLastWords(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+): AnswersSql.Place | undefined {
+  const row = sql
+    .exec<{
+      at: number | null;
+      start: number | null;
+      length: number | null;
+    }>(
+      "SELECT wordsAt AS at, wordsStart AS start, wordsLength AS length FROM Transcript " +
+        "WHERE accountId = ? AND session = ? AND deletedAt IS NULL",
+      ref.accountId,
+      ref.session,
+    )
+    .toArray()[0];
+  return row === undefined || row.start === null || row.length === null
+    ? undefined
+    : { at: row.at, start: row.start, length: row.length };
+}
+
 /** What stayed on the session's computer: from when, and until; `to` null while it stays still. */
 interface KeptBack {
   readonly from: number;
@@ -169,6 +193,8 @@ function appendPart(
   tail: Uint8Array | undefined,
   /** When its newest line was written; undefined where none in it says. */
   lastSaidAt: number | undefined,
+  /** The last thing the agent said in it; undefined where it said nothing. */
+  words: AnswersSql.Place | undefined,
 ): number {
   if (part.length > 0)
     sql
@@ -187,11 +213,13 @@ function appendPart(
     .exec<Transcript.Val>(
       "INSERT INTO Transcript (" +
         COLUMNS +
-        ", tail, tailAt, lastSaidAt) VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?, ?) " +
+        ", tail, tailAt, lastSaidAt, wordsAt, wordsStart, wordsLength) VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (accountId, session) DO UPDATE SET " +
         "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = coalesce(finalAt, excluded.finalAt), " +
         "tail = CASE WHEN excluded.tailAt IS NULL THEN tail ELSE excluded.tail END, " +
-        "tailAt = coalesce(excluded.tailAt, tailAt), lastSaidAt = coalesce(excluded.lastSaidAt, lastSaidAt) " +
+        "tailAt = coalesce(excluded.tailAt, tailAt), lastSaidAt = coalesce(excluded.lastSaidAt, lastSaidAt), " +
+        "wordsAt = CASE WHEN excluded.wordsStart IS NULL THEN wordsAt ELSE excluded.wordsAt END, " +
+        "wordsStart = coalesce(excluded.wordsStart, wordsStart), wordsLength = coalesce(excluded.wordsLength, wordsLength) " +
         "RETURNING " +
         COLUMNS,
       ref.accountId,
@@ -202,6 +230,9 @@ function appendPart(
       tail ?? null,
       tail === undefined ? null : part.start + part.length,
       lastSaidAt ?? null,
+      words?.at ?? null,
+      words?.start ?? null,
+      words?.length ?? null,
     )
     .one();
   // Keep the newest MAX_BYTES: the oldest parts go, their keys to the gone list.
@@ -1042,6 +1073,7 @@ export {
   selectPartAt,
   selectRetention,
   selectLastSaid,
+  selectLastWords,
   selectTranscript as select,
   upsertRetention,
 };

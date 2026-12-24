@@ -460,6 +460,9 @@ async function appendTranscript(
       now,
       scanned?.tail,
       saidAt === undefined ? undefined : Math.min(saidAt, now),
+      scanned === null
+        ? undefined
+        : TranscriptAnswers.lastWordsIn(start, scanned.stored),
     );
     if (dropped > 0) scheduleGone(context);
     if (keptBack !== undefined)
@@ -1017,7 +1020,9 @@ async function readTranscript(
 
 /** GET /answers's `of`: at most MAX_ANSWERS, each once. */
 function parseAsks(params: URLSearchParams): readonly Session.AnswerAsk[] {
-  const of = [...new Set((params.get("of") ?? "").split(","))];
+  const asked = params.get("of") ?? "";
+  if (asked === "" && params.has("last")) return [];
+  const of = [...new Set(asked.split(","))];
   if (of.length > Session.MAX_ANSWERS)
     throw invalid("of: at most " + String(Session.MAX_ANSWERS));
   return of.map((o) => {
@@ -1029,11 +1034,47 @@ function parseAsks(params: URLSearchParams): readonly Session.AnswerAsk[] {
   });
 }
 
+/** GET /answers's `last`: the session whose last words are asked for; undefined for none. */
+function parseLast(params: URLSearchParams): string | undefined {
+  const last = params.get("last");
+  if (last === null) return undefined;
+  if (!/^[\w-]{1,64}$/.test(last)) throw invalid("last: a session");
+  return last;
+}
+
 /**
- * GET /answers?of=: what the agent answered to messages people sent it (transcript-answers.ts), read from the
+ * The last thing the agent said in a session: undefined for nothing here, or where it may since have said more that
+ * stayed on its computer. One R2 read.
+ */
+async function lastWords(
+  context: Account.Context,
+  session: string,
+): Promise<Session.LastWords | undefined> {
+  const { sql, env, entity } = context;
+  const ref = { accountId: entity.accountId, session };
+  const place = TranscriptSql.selectLastWords(sql, ref);
+  if (place === undefined) return undefined;
+  const { keptBack } = TranscriptSql.selectKeptBack(sql, ref);
+  if (
+    keptBack !== undefined &&
+    (keptBack.to === null || place.at === null || place.at < keptBack.to)
+  )
+    return undefined;
+  const words = await TranscriptAnswers.wordsAt(
+    sql,
+    env.transcripts,
+    transcriptOf(context, session),
+    place,
+  );
+  return words === undefined ? undefined : { session, ...words };
+}
+
+/**
+ * GET /answers?of=&last=: what the agent answered to messages people sent it (transcript-answers.ts), read from the
  * transcripts of the sessions that took them in, by whoever may read each: requireReader for each session, whose
  * one call is the same for all of them. One that can't be read, or isn't kept, is left out, so nothing says it's
  * there. One in a conversation that has stayed on its computer says from when to when. Two R2 reads for each message at most.
+ * With `last`, the last thing it said in that session, by the same rule.
  */
 async function readAnswers(
   access: Account.ContextAccess,
@@ -1041,11 +1082,15 @@ async function readAnswers(
   now: number,
 ): Promise<Session.Answers> {
   const asks = parseAsks(params);
+  const last = parseLast(params);
   const { context } = access;
   const { sql, env } = context;
   const { accountId } = context.entity;
   const readable = new Set<string>();
-  for (const session of new Set(asks.map((a) => a.session)))
+  for (const session of new Set([
+    ...asks.map((a) => a.session),
+    ...(last === undefined ? [] : [last]),
+  ]))
     try {
       await requireReader(access, session);
       readable.add(session);
@@ -1093,7 +1138,14 @@ async function readAnswers(
       ];
     }),
   );
-  return { answers: answers.flat() };
+  const words =
+    last === undefined || !readable.has(last)
+      ? undefined
+      : await lastWords(context, last);
+  return {
+    answers: answers.flat(),
+    ...(words === undefined ? {} : { last: words }),
+  };
 }
 
 // ---- Retention
