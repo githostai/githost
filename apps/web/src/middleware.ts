@@ -1,5 +1,6 @@
 // Unasked calls: one, after the answer: a page kept in the cache for signed-out readers, or an asset, each counted in
 // the page's budget before it's made.
+import { forAstrosLog } from "./lib/page-failure";
 import { failureLine } from "@githost/lib/failure-line";
 import { defineMiddleware } from "astro:middleware";
 import { verifiable } from "@githost/auth/credential";
@@ -239,7 +240,9 @@ export const onRequest = defineMiddleware((ctx, next) => {
   };
   return runInZone(slot, async () =>
     nothingFound(
-      await keepingWords(ctx, next, slot),
+      await keepingWords(ctx, next, slot).catch((e: unknown) => {
+        throw forAstrosLog(ctx.routePattern, e);
+      }),
       ctx.locals.me === null,
       ctx.locals.unsaid === true,
     ),
@@ -1109,7 +1112,7 @@ function timedToTheEnd(
       // A page that fails while it streams is one to time too: logged, then failed as before.
       const { done, value } = await reader.read().catch((e: unknown) => {
         log(false, true);
-        throw e;
+        throw forAstrosLog(ctx.routePattern, e);
       });
       if (done) {
         log(false);
