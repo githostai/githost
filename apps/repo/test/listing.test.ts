@@ -922,6 +922,62 @@ describe("the owner's listing row", () => {
         period: new Date().toISOString().slice(0, 7),
         usedMicros: 0,
       },
+      failing: [],
+    });
+    // Its repositories that fail their checks, whoever has said so: the latest pushed first, and none that's archived,
+    // passes, or has had no push for weeks (githost#157).
+    const failing = await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_, state) => {
+        const { sql } = state.storage;
+        const add = (
+          id: number,
+          checks: string,
+          days: number,
+          archived = 0,
+        ): void => {
+          sql.exec(
+            "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at, archived, checks) " +
+              "VALUES (?, ?, ?, 'public', 1, 1, ?, ?, ?)",
+            id,
+            "failing-" + String(id),
+            1,
+            now - days * 86_400_000,
+            archived,
+            JSON.stringify({ state: checks }),
+          );
+        };
+        add(901, "failing", 2);
+        add(902, "failing", 1);
+        add(903, "failing", 1, 1);
+        add(904, "passing", 1);
+        add(905, "failing", 20);
+        const plan = sql
+          .exec<{ detail: string }>(
+            "EXPLAIN QUERY PLAN SELECT repo_id AS id FROM repos " +
+              "WHERE archived = 0 AND json_extract(checks, '$.state') = 'failing' AND pushed_at > ? " +
+              "ORDER BY pushed_at DESC, repo_id DESC LIMIT ?",
+            1,
+            1,
+          )
+          .toArray()
+          .map((r) => r.detail)
+          .join();
+        const found = DirectorySql.selectFailing(
+          sql,
+          now - 14 * 86_400_000,
+          10,
+        );
+        const first = DirectorySql.selectFailing(sql, now - 14 * 86_400_000, 1);
+        return { plan, found, first };
+      },
+    );
+    expect(failing.found).toEqual([902, 901]);
+    expect(failing.first).toEqual([902]);
+    expect(failing.plan).toContain("repos_failing_by_pushed");
+    expect(failing.plan).not.toContain("TEMP B-TREE");
+    expect(await ok("GET", "/agents/home" + both, seal)).toMatchObject({
+      failing: [902, 901],
     });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>

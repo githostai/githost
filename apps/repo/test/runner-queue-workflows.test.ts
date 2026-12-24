@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Principal, Sub } from "@githost/lib/claims";
+import { HttpError } from "@githost/lib/http-error";
 import * as LinkActor from "../src/runner-queue/link/link-actor.ts";
 import type * as Ctx from "../src/runner-queue/runner-queue-context.ts";
 import * as RunnerQueueClient from "../src/runner-queue/runner-queue-client.ts";
@@ -38,6 +39,7 @@ function ports(orgOwners: readonly number[] = []): Ctx.Ports {
     sendAnswer: async () => {},
     keyThere: async () => {},
     sendSaid: async () => {},
+    tellName: async () => {},
     sendHelds: async () => {},
     orgOwners: async (_orgId, ids) =>
       ids.filter((id) => orgOwners.includes(id)),
@@ -543,6 +545,71 @@ describe("who offers a computer for workflows (githost#463)", () => {
     await expect(
       RunnerQueueClient.offerWorkflows(await as(person(A.person)), REF, REPO),
     ).resolves.toMatchObject({ repoId: 501 });
+  });
+
+  it("goes by the name its owner gives it, and tells each repository it's offered to", async () => {
+    await fresh();
+    await register();
+    const owner = await as(person(A.person));
+    await RunnerQueueClient.offerWorkflows(owner, REF, REPO);
+    await RunnerQueueClient.offerWorkflows(owner, REF, {
+      repoId: 502,
+      fullName: "mona/lib",
+    });
+    const told: unknown[] = [];
+    let down = true;
+    await inside((instance) => {
+      instance.ports = {
+        ...ports(),
+        tellName: async (repoId, computer) => {
+          // As one still on the last release answers, which has no such route.
+          if (repoId === 502 && down)
+            throw new HttpError({
+              status: 404,
+              type: "not_found",
+              message: "Not Found",
+            });
+          told.push([repoId, computer]);
+        },
+      };
+      // Its next call takes them up.
+      instance.context = undefined;
+    });
+    const auth = async (who: number): Promise<RunnerQueue.DomainAccess> => ({
+      RunnerQueueDomain: env.RunnerQueueDomain,
+      token: await sealOf({
+        kind: "service",
+        purpose: "runner-renamed",
+        for: who,
+      }),
+    });
+    await expect(
+      RunnerQueueClient.rename(await auth(A.stranger), REF, "Mine"),
+    ).rejects.toMatchObject({ status: 404 });
+    await RunnerQueueClient.rename(await auth(A.person), REF, "Studio");
+    expect((await RunnerQueueClient.workflowsOf(owner, REF)).name).toBe(
+      "Studio",
+    );
+    await inside(async (instance) => {
+      await instance.alarm();
+    });
+    const is = { runnerId: "wf1", ownerId: A.person, name: "Studio" };
+    expect(told).toEqual([[501, is]]);
+    // The one that couldn't be told is tried again.
+    down = false;
+    await inside((_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = ? WHERE type = 'workflows/name'",
+        Date.now() - 1,
+      );
+    });
+    await inside(async (instance) => {
+      await instance.alarm();
+    });
+    expect(told).toEqual([
+      [501, is],
+      [502, is],
+    ]);
   });
 
   it("takes at most 50 repositories", async () => {

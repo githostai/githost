@@ -15,14 +15,14 @@
  * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
 import { isWrong, moreWords, type Trouble } from "../../lib/home/answer";
-import { FAILING_SHOWN, failingTitle, type Failing } from "../../lib/home/failing";
+import { FAILING_SHOWN, failingTitle, issueAbout, type Failing } from "../../lib/home/failing";
 import { agentPath, codespaceSecretsPath, commitPath, issuePath, needsPath, pullPath, repoActionsPath, runPath, runnersPath, sessionsPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
 interface Props {
   troubles: readonly Trouble[];
-  /** The repositories the work is in whose default branch is failing, the longest first. */
+  /** The repositories whose default branch is failing, in the order to show them. */
   failing?: readonly Failing[];
   /** What each agent last said, by login: its words alone (lib/status-html.ts statusWords). */
   said: ReadonlyMap<string, string>;
@@ -56,6 +56,8 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "write" ? { text: `Write to ${nameOf(t.act.agent)}`, verb: "Write", href: `${agentPath(t.act.agent)}#write-text` }
   : t.act.kind === "key" ? { text: "Save a new key or sign-in", verb: "Save a new one", href: codespaceSecretsPath(t.act.org) }
   : t.act.kind === "sign-in" ? { text: "Save a new sign-in", verb: "Save a new one", href: codespaceSecretsPath(null) }
+  // Not signed in to Claude, which the computer's page can't know: the list of its agents says so, and has the computer.
+  : t.act.kind === "computer" && t.incident.cause === "credential" ? { text: "See the agents", verb: "See", href: thoseIn(t) }
   : t.act.kind === "computer" ? { text: "See the computer", verb: "See", href: runnersPath(t.act.org, t.act.id) }
   : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
   : { text: t.incident.agents_count === 1 ? "See which it is" : "See which they are", verb: "See", href: thoseIn(t) };
@@ -80,23 +82,23 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
   {branchesShown.length > 0 && (
     <ul class:list={["sheet", "tr-list", `n${branchesShown.length}`]}>
       {branchesShown.map((f) => (
-        <li class="tr-one">
+        <li class:list={["tr-one", f.on === null && "tr-two"]}>
           <span class="tr-tile"><Icon name="x-circle" /></span>
           <div class="tr-main">
             <h3>{failingTitle(f)}</h3>
             <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={checkHref(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
             <p class="tr-said ink-links">{f.on !== null
               ? <>On it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
-              : "No open issue or pull request names the commit that failed, or its run."}</p>
+              : "No open issue or pull request is about it."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
-              : <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={checkHref(f)}>See why</a>}</p>
+              : <><a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={issueAbout(f, new URL(checkHref(f), Astro.url).href)}>Put somebody on it</a> <a class="btn btn-sm btn-invisible" href={checkHref(f)}>See why</a></>}</p>
           </div>
         </li>
       ))}
     </ul>
   )}
-  {branchesMore > 0 && <p class="hint">And {branchesMore} more {branchesMore === 1 ? "branch" : "branches"} failing in the repositories your work is in.</p>}
+  {branchesMore > 0 && <p class="hint">And {branchesMore} more {branchesMore === 1 ? "branch" : "branches"} failing.</p>}
   {groups.map((list, g) => {
     if (list.length === 0) return null;
     const entries = (
@@ -145,6 +147,9 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
     .tr:not(.tr-alone) .tr-main { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-parts); }
     .tr:not(.tr-alone) .tr-main :is(.tr-why, .tr-said) { display: none; }
     .tr:not(.tr-alone) .tr-main .tr-act { margin-top: 0; flex: none; }
+    /* Two buttons leave no room for a title beside them. */
+    .tr:not(.tr-alone) .tr-two { align-items: flex-start; }
+    .tr:not(.tr-alone) .tr-two .tr-main { flex-direction: column; align-items: flex-start; gap: var(--space-inline); }
     .tr:not(.tr-alone) .tr-act-whole { display: none; }
     .tr:not(.tr-alone) .tr-act-verb { display: inline; }
   }

@@ -45,6 +45,17 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner-queue",
+    method: "PUT",
+    path: "/name",
+    accepts: [service(["auth"], "runner-renamed")],
+    subrequests: 0,
+    summary:
+      "{name}: what its owner calls it now, from auth's actor queue after the computer's row was renamed there, for the owner on this row. The repositories whose workflows it runs are told, each by a queued workflows/name. Idempotent.",
+    // The repositories it's offered to (MAX_WORKFLOW_REPOS, 50), a message queued for each.
+    rows: { read: 340, written: 110 },
+  },
+  {
+    aspect: "runner-queue",
     method: "POST",
     path: "/revoke",
     accepts: [principal, runner, service(["auth"], "runner-removed")],

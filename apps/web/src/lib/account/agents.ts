@@ -83,6 +83,7 @@ function owned(
     revoked: a.key.revoked,
     // Its home's count and latest acts, where the owner's Tenant answered (its owners only).
     reposCount: stats?.repos ?? null,
+    roles: stats?.roles ?? null,
     pushedAt: stats?.lastPushAt ?? null,
     activeAt: stats?.lastAt ?? null,
   };
