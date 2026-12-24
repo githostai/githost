@@ -30,7 +30,7 @@ const [only] = left;
 {only !== undefined && (brief ? (
   <Flash>
     {left.length === 1 ? (
-      <>Changes from {only.whose} aren't published{only.at !== undefined && <>, saved <Time at={only.at} /></>}. <a href={changes(only)}>See what changed</a></>
+      <>Changes from {only.whose}{only.at !== undefined && <>, saved <Time at={only.at} />,</>} aren't published. <a href={changes(only)}>See what changed</a></>
     ) : (
       <>Changes to this wiki were saved {String(left.length)} times and aren't published. <a href={`${wikiRecentPath(repo)}#unpublished`}>See what they are</a></>
     )}
@@ -48,7 +48,7 @@ const [only] = left;
         </li>
       ))}
     </ul>
-    <p class="wk-before">{left.length > SHOWN && `And ${String(left.length - SHOWN)} more. `}githost saved these when an agent's session or somebody's access ended. Only people who can write this wiki see them.</p>
+    <p class="wk-before">{left.length > SHOWN && `And ${String(left.length - SHOWN)} more. `}githost saved these when an agent's session or somebody's access ended. Only people who can write this wiki are told.</p>
   </section>
 ))}
 <style>

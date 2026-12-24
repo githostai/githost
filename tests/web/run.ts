@@ -2151,7 +2151,7 @@ jobs:
       const told = await b.get(home);
       expect(
         links(told.html) &&
-          told.html.includes("Changes from acceptance-agents/builder aren"),
+          told.html.includes("Changes from acceptance-agents/builder"),
         "Home doesn't say what builder left",
       );
       const list = await b.get(recent);
