@@ -528,6 +528,10 @@ impl<D: Db> Walk<'_, D> {
         }
         let o = self.tree(old)?;
         let n = self.tree(new)?;
+        // One name twice: there's no telling which entry is meant.
+        if crate::listed_twice(n.iter().map(|e| e.0.as_bstr())).is_some() {
+            return None;
+        }
         let mut names: Vec<&BString> = o.iter().chain(n.iter()).map(|e| &e.0).collect();
         names.sort();
         names.dedup();
@@ -536,7 +540,8 @@ impl<D: Db> Walk<'_, D> {
             if self.done() {
                 return Some(());
             }
-            let (oe, ne) = (find(&o, name), find(&n, name));
+            let ne = find(&n, name);
+            let oe = crate::held_before(&o, name, ne);
             if oe == ne {
                 continue;
             }
@@ -834,6 +839,26 @@ mod tests {
         let objects: HashSet<ObjectId> = ids(&["rev-list", "--objects", &tip, &not]).into_iter().collect();
         let brought = Brought { commits: &commits, is_new: &|id| objects.contains(id) };
         walk(Both { live: &live, new: None }, s, vec![Want { name: "refs/heads/main".into(), old: Some(old), new }], Some(brought))
+    }
+
+    #[test]
+    fn a_folder_that_lists_one_name_twice_cuts_every_matcher_and_putting_it_right_is_a_change() {
+        let r = Repo::new("pushhooks-twice");
+        let base = r.commit("ci/a.yml", "one\n", "base");
+        let (one, two) = (r.blob("one\n"), r.blob("two\n"));
+        let twice = r.commit_of(&[("ci", r.folder(&[("a.yml", one), ("a.yml", two)]))], base);
+        let s = spec(&[(&["ci/**"], true), (&["docs/**"], true)]);
+        for got in [run(&r, &s, "refs/heads/main", Some(base), twice), push(&r, &s, base, twice).0] {
+            assert_eq!(got[0].cut, [0, 1]);
+        }
+        // Whichever entry stays.
+        for left in [one, two] {
+            let sound = r.commit_of(&[("ci", r.folder(&[("a.yml", left)]))], twice);
+            let got = run(&r, &s, "refs/heads/main", Some(twice), sound);
+            assert_eq!((brief(&got[0].changes), got[0].cut.len()), (vec!["M ci/a.yml".to_owned()], 0));
+        }
+        // A folder no matcher covers is never read.
+        assert!(run(&r, &spec(&[(&["docs/**"], true)]), "refs/heads/main", Some(base), twice).is_empty());
     }
 
     #[test]

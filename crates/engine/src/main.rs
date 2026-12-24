@@ -2622,6 +2622,32 @@ fn look_made(
     Ok((out, found.lfs.told()))
 }
 
+/// A name listed twice in one folder, given all its names: git's own check calls such a tree broken.
+pub(crate) fn listed_twice<'a>(names: impl Iterator<Item = &'a gix::bstr::BStr>) -> Option<&'a gix::bstr::BStr> {
+    let mut names: Vec<&gix::bstr::BStr> = names.collect();
+    // In git's order, but for a folder beside a name it begins, each is past the one before: nothing to sort.
+    if names.windows(2).all(|two| two[0] < two[1]) {
+        return None;
+    }
+    names.sort_unstable();
+    names.windows(2).find(|two| two[0] == two[1]).map(|two| two[0])
+}
+
+/// A folder's entry: its name, mode and object.
+pub(crate) type FolderEntry = (gix::bstr::BString, gix::objs::tree::EntryMode, ObjectId);
+
+/// What `folder` held at `name`, where `now` is there. Of a name it listed twice, an entry that isn't `now`: putting
+/// such a folder right is a change.
+pub(crate) fn held_before(
+    folder: &[FolderEntry],
+    name: &gix::bstr::BString,
+    now: Option<(gix::objs::tree::EntryMode, ObjectId)>,
+) -> Option<(gix::objs::tree::EntryMode, ObjectId)> {
+    let mut there = folder.iter().filter(|e| &e.0 == name).map(|e| (e.1, e.2));
+    let first = there.next();
+    if first != now { first } else { there.find(|e| Some(*e) != now).or(first) }
+}
+
 /// Decode every object of a pack once, in parallel, walking its delta trees (each base is
 /// inflated once and each delta applied once, however deep the chains), and collect what the
 /// commits, trees and tags reference. Blobs reference nothing. Cost grows with the pack, not

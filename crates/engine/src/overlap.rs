@@ -207,6 +207,10 @@ impl<D: Find + Copy> Walk<'_, D> {
             return Some(());
         }
         let n = self.tree(new)?;
+        // One name twice: there's no telling which entry is meant.
+        if crate::listed_twice(n.iter().map(|e| e.0.as_bstr())).is_some() {
+            return None;
+        }
         let os = others.iter().map(|o| self.tree(*o)).collect::<Option<Vec<_>>>()?;
         let mut names: Vec<&BString> = n.iter().map(|e| &e.0).chain(os.iter().flatten().map(|e| &e.0)).collect();
         names.sort();
@@ -220,7 +224,7 @@ impl<D: Find + Copy> Walk<'_, D> {
                 return Some(());
             }
             let ne = find(&n, name);
-            let oe: Vec<E> = os.iter().map(|t| find(t, name)).collect();
+            let oe: Vec<E> = os.iter().map(|t| crate::held_before(t, name, ne)).collect();
             let at = prefix.len();
             if oe[0] == ne {
                 continue; // unchanged by this push (or, with one side, the same as it)
@@ -398,6 +402,20 @@ mod tests {
     }
     fn list(t: &TipPaths) -> Vec<&str> {
         t.paths.as_ref().unwrap().iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn a_folder_that_lists_one_name_twice_is_unknown_and_putting_it_right_is_a_change() {
+        let r = Repo::new("overlap-twice");
+        let base = r.commit("ci/a.yml", "one\n", "base");
+        let (one, two) = (r.blob("one\n"), r.blob("two\n"));
+        let twice = r.commit_of(&[("ci", r.folder(&[("a.yml", one), ("a.yml", two)]))], base);
+        let got = paths(&r, vec![want("refs/heads/fix", twice, &[base]), want("refs/heads/fix", twice, &[base, base])]);
+        assert!(got.iter().all(|t| t.paths.is_none()));
+        for left in [one, two] {
+            let sound = r.commit_of(&[("ci", r.folder(&[("a.yml", left)]))], twice);
+            assert_eq!(list(&paths(&r, vec![want("refs/heads/main", sound, &[twice])])[0]), ["ci/a.yml"]);
+        }
     }
 
     #[test]
