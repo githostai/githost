@@ -3479,6 +3479,31 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // What it cost its account this month, to one of its administrators, and the way to the rest of the month.
+    assert.match(
+      byFile.replace(/\s+/g, " "),
+      /\$1\.14 on <a href="\/orgs\/acceptance\/settings\/billing#machines"[^>]*>cloud machines<\/a> this month: 31 jobs, 9 hours</,
+    );
+    // Where the account doesn't answer, the runs are shown all the same.
+    await failRead("t1", "GET", "/usage/machines/workflow", 503);
+    try {
+      const without = await get("/acceptance/atlas/actions?workflow=ci.yml");
+      assert.equal(without.status, 200);
+      const text = await without.text();
+      assert.match(text, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
+      assert.doesNotMatch(text, /billing#machines/);
+    } finally {
+      await failRead("t1", "GET", "/usage/machines/workflow", null);
+    }
+    // Nobody else is shown it, nor asks for it: ada's agent only reads the repository.
+    const reader = await fetch(
+      `${base}/acceptance/atlas/actions?workflow=ci.yml`,
+      { headers: { cookie: `githost_session=${AGENT_SESSION}` } },
+    );
+    assert.equal(reader.status, 200);
+    assert.doesNotMatch(await reader.text(), /billing#machines/);
+    // Not over every run, nor of one that used none.
+    assert.doesNotMatch(runs, /billing#machines/);
     // One nothing starts leaves no run, so the list of every run says so, and its own page says why.
     assert.match(
       runs,
@@ -3489,6 +3514,7 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=2")
     ).text();
     assert.match(idle, /Nothing starts this workflow\./);
+    assert.doesNotMatch(idle, /billing#machines/);
     assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
     // And one that isn't among the workflows listed, with its runs.
     const beyond = await (

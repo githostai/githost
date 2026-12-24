@@ -520,6 +520,7 @@ describe("rate limits", () => {
       await call(w, "GET", "/api/v3/nothing/here", { auth });
       await call(w, "GET", PIN, { auth });
       await graphql("{ viewer { login shoeSize } }");
+      await graphql("query ShoeStore { viewer { shoeSize } }");
       await graphql('{ node(id: "x", hush: "s3cret") { id } }');
       await graphql(
         "mutation($i: AddCommentInput!) { addComment(input: $i) { clientMutationId } }",
@@ -539,6 +540,8 @@ describe("rate limits", () => {
       ["no route"],
       null,
       ['Cannot query field "shoeSize" on type "User"'],
+      // Which of a program's queries it was.
+      ['Cannot query field "shoeSize" on type "User"', "in ShoeStore"],
       ['Unknown argument "hush" on field "Query.node"'],
       ['type "AddCommentInput" not to include unknown field "tone"'],
       ["invalid"],
