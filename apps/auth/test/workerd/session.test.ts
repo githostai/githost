@@ -1473,7 +1473,17 @@ describe("starting", () => {
     );
     expect(field(list.body, "sessions")).toMatchObject([
       // The one it's back on leads: open, though the renewal's began after it.
-      { id: first, state: "running" },
+      {
+        id: first,
+        state: "running",
+        // What a page says of the restart that failed (#981).
+        renewedBy: {
+          id: second,
+          ended: {
+            why: "failed: its runner took it and never answered",
+          },
+        },
+      },
       { id: second, state: "ended" },
     ]);
     // It's the agent's session again: what acts on "its session" by id finds it.
@@ -9240,8 +9250,9 @@ describe("what a move writes (#373)", () => {
     // and the session's own row doesn't say there is one.
     // And for one that nothing holds, which stands after its session has gone (githost#918): 1 more.
     // And for one its session fell asleep on, which starts and ends with just these moves (githost#1004): 1 more.
+    // Asleep, its home is told whether that one can still be answered, and 1 more says so.
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 21, written: 5 },
+      { read: 22, written: 5 },
       { read: 21, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session

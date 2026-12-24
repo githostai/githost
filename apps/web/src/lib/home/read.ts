@@ -18,7 +18,12 @@
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
-import { ledAsLeft, type AwayComputer, type LedAgent } from "./led";
+import {
+  ledAsLeft,
+  openedReadable,
+  type AwayComputer,
+  type LedAgent,
+} from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
@@ -274,6 +279,8 @@ export async function readHome(
               ? []
               : totals.failing.repository_ids),
             ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
+            // What one that has said nothing opened: its row says so in place of words.
+            ...saying.led.agents.flatMap((a) => a.opened?.repoId ?? []),
             // Where an agent asked them in a comment: its row says where.
             ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
             ...places.map((on) => on.repoId),
@@ -310,9 +317,11 @@ export async function readHome(
           return at === null ? [] : [[a.agent.id, at] as const];
         }),
   );
-  const led = issuesReadable(saying.led.agents, names).map((a) =>
-    ledAsLeft(a, asked, s.viewerId, inMessage.get(a.agentId) ?? null),
-  );
+  const led = issuesReadable(saying.led.agents, names)
+    .map((a) =>
+      ledAsLeft(a, asked, s.viewerId, inMessage.get(a.agentId) ?? null),
+    )
+    .map((a) => ({ ...a, opened: openedReadable(a.opened, names) }));
   return {
     totals,
     needs,

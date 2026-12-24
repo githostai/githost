@@ -2473,6 +2473,8 @@ if (NIGHT) night();
 //   dock-cards  is lead's. mara wrote to it yesterday afternoon, which starts it, and it couldn't start: its secrets couldn't
 //               be read. So her message is unread, and nothing has come of it.
 //   chart-tidy  wants to delete two folders of old charts, which its settings ask about, and stands still until she says.
+//   berth-list  with SEED_BREAKFAST=2: she asked for a change to its pull request yesterday evening. It answered in the
+//               night with a choice for her, and pushed nothing, so the review is back with her because it replied.
 interface Finished {
   readonly name: string;
   /** What mara asked for, yesterday afternoon. */
@@ -2543,6 +2545,93 @@ export const boatAt = (path) =>
   told: "You can now [open a boat's page at its name](https://boats.harbor.example/marigold), and people can say it over the phone. Every boat has one.\n\nThe page finds its boat by name alone now, which let me take out the lookup by number, `/b/12` and the like. Nothing in the repository links to those.",
   done: "Every boat's page has an address with its name",
 };
+/** mara's own agent, whose pull request she asked a change of: it replied, and pushed nothing. */
+function berthList(
+  two: number,
+  says: (name: string, text: string) => Promise<J>,
+  rests: (name: string) => Promise<void>,
+): void {
+  const name = "berth-list";
+  const branch = "boats/berth-list";
+  const member = mate(name, P, "running");
+  crewLive.push(member);
+  let number = 0;
+  at(two + 588, `make ${name}`, () => makeCrewmate(name, P, 10, false));
+  at(two + 578, `start ${name}`, () => start(member));
+  at(two + 540, `${name} opens its pull request`, async () => {
+    const author = { login: login(name), token: tok(name) };
+    git("remote", "set-url", "origin", authed(author));
+    git("fetch", "-q", "origin");
+    git("checkout", "-q", "-B", branch, "origin/main");
+    const title = "One page that lists every boat and its berth";
+    commit(
+      author,
+      title,
+      {
+        "boats/berths.html": `<!doctype html>
+<title>Boats and berths</title>
+<h1>Boats and berths</h1>
+<table>
+  <tr><th>Boat</th><th>Berth</th></tr>
+  <tr><td>Kittiwake</td><td>A3</td></tr>
+  <tr><td>Marigold</td><td>B1</td></tr>
+  <tr><td>Second Wind</td><td>B4</td></tr>
+</table>
+`,
+      },
+      ago(two + 545),
+    );
+    push(author, branch);
+    const r = (await call("POST", `/api/v3/repos/${HOST}/pulls`, author.token, {
+      title,
+      head: branch,
+      base: "main",
+      body: "Every boat with its berth, on one page that prints on one sheet. It's in order of the boats' names.",
+    })) as J & { head: { sha: string } };
+    number = Number(r.number);
+    await call("POST", `/api/v3/repos/${HOST}/check-runs`, author.token, {
+      name: "gate",
+      head_sha: r.head.sha,
+      status: "completed",
+      conclusion: "success",
+      output: {
+        title: "All green",
+        summary: "The page opens and prints on one sheet",
+      },
+    });
+    await call(
+      "POST",
+      `/api/v3/repos/${HOST}/pulls/${String(number)}/requested_reviewers`,
+      author.token,
+      { reviewers: [P] },
+    );
+  });
+  at(two + 500, `mara asks ${name} for a change`, async () => {
+    await call(
+      "POST",
+      `/api/v3/repos/${HOST}/pulls/${String(number)}/reviews`,
+      maraToken,
+      {
+        event: "REQUEST_CHANGES",
+        body: "Sam reads this from the launch, going along the dock. Put it in order of the berths, and the berth first.",
+      },
+    );
+  });
+  at(two + 50, `${name} replies to her review`, async () => {
+    await mcp(await asAgent(name), "comment", {
+      repo: HOST,
+      number,
+      markdown:
+        "I can put it in order of the berths. Before I do: the harbor office asked for this list too, and they look boats up by name. One page can't be in both orders on paper.\n\nEither I put the berths first and the office gets used to it, or I make two pages, one for Sam and one for the office. I'd make two. I've changed nothing until you say.",
+    });
+    await says(
+      name,
+      `Waiting to hear which order the list of berths goes in (${HOST}#${String(number)}).`,
+    );
+    await crewSpend(name, 1.9, two + 50);
+  });
+  at(two + 48, `${name}'s turn ends`, () => rests(name));
+}
 function breakfast(it: Finished): void {
   const two = minutesSinceTwo(T0, process.env.LOOK_ZONE ?? "America/Chicago");
   const live = [it.name, "chart-tidy"];
@@ -2556,13 +2645,13 @@ function breakfast(it: Finished): void {
     asAgent(name).then((t) =>
       call("POST", "/api/v3/user/statuses", t, { text }),
     );
-  const rests = async (): Promise<void> => {
-    const t = await asAgent(it.name);
+  const rests = async (name: string): Promise<void> => {
+    const t = await asAgent(name);
     await mcp(t, "report_usage", {
-      session: String(sessions.get(it.name)),
+      session: String(sessions.get(name)),
       turns: [
         {
-          turn: `${it.name}-end`,
+          turn: `${name}-end`,
           state: "idle",
           at: new Date().toISOString(),
           usage: [],
@@ -2571,6 +2660,7 @@ function breakfast(it: Finished): void {
     });
     await mcp(t, "turn_end", {});
   };
+  if (it === BOAT_PAGES) berthList(two, says, rests);
   let number = 1;
   at(two + 595, `mara asks ${it.name} for it`, async () => {
     const r = await call(
@@ -2604,7 +2694,7 @@ function breakfast(it: Finished): void {
     });
     await says(it.name, `${it.done} (${HOST}#${String(number)}).`);
   });
-  at(two + 43, `${it.name}'s turn ends`, rests);
+  at(two + 43, `${it.name}'s turn ends`, () => rests(it.name));
   at(two + 540, "make dock-cards", () =>
     makeCrewmate(DOCK_CARDS, "lead", 10, false),
   );

@@ -195,7 +195,7 @@ const lines = async (who?: number) =>
   (await heard(who)).map((d) => [
     d.subject.title,
     d.state?.now["ask"] === "1" ? d.state.now["step"] : null,
-    d.state?.now["waits"] === "1" ? "waits" : "goes on",
+    { "0": "goes on", "1": "waits", held: "held" }[d.state?.now["waits"] ?? ""],
     d.quiet === true ? "quiet" : "rings",
   ]);
 const RUN = "mona/scout asks to run a command";
@@ -287,15 +287,25 @@ describe("a question nothing holds", () => {
     await rest(true);
     await lookIn(32_000);
     expect(await notices()).toEqual([]);
-    // One that Claude Code stands still for is a notice, as any is.
-    expect(await asks({ step: "toolu_7", held: true })).toMatchObject({
+    expect((await lines()).at(-1)).toEqual([
+      RUN,
+      "make deploy",
+      "waits",
+      "rings",
+    ]);
+    // Claude Code stands still for one: the same line is about that now, which is news.
+    expect(
+      await asks({
+        step: "toolu_7",
+        held: true,
+        input: inputOf({ command: "make test" }),
+      }),
+    ).toMatchObject({
       status: 200,
       body: { held: true },
     });
     await lookIn(40_000);
-    expect(await notices()).toMatchObject([
-      { title: "It wants to run a command", sent: false, over: false },
-    ]);
+    expect((await lines()).at(-1)).toEqual([RUN, "make test", "held", "rings"]);
     await lookIn(24 * 30 * HOUR);
     await moveTo("asleep");
     await moveTo("ended");
@@ -384,6 +394,21 @@ describe("a question nothing holds", () => {
     expect(await lines()).toEqual([rings, OVER, rings]);
   });
 
+  it("names no computer, though the agent has gone on to one: only githost's own machine runs the step", async () => {
+    await asked();
+    await inAgent((c) => {
+      c.sql.exec(
+        "UPDATE Session SET place = 'computer', runner = 'machine:m1'",
+      );
+      c.sql.exec(
+        "INSERT INTO SessionMachine (accountId, session, machineId, name, transcripts, askedId) " +
+          "SELECT accountId, id, 'm1', 'studio', 'githost', ? FROM Session",
+        ACCOUNTS.stranger,
+      );
+    });
+    expect((await heard())[0]?.subject.title).toBe(RUN);
+  });
+
   it("keeps the command off a locked screen, and cuts a long one", async () => {
     await asked({ input: inputOf({ command: "x".repeat(400) }) });
     const [one] = await heard();
@@ -470,7 +495,7 @@ describe("a question nothing holds", () => {
     await rest(true);
     await lookIn(31_000);
     expect(await heard()).toHaveLength(2);
-    expect(await stands()).toMatchObject([{ sent: true, rung: false }]);
+    expect(await stands()).toMatchObject([{ sent: true, rung: 0 }]);
     await inboxAnswers(403);
     expect((await press(id, "no")).status).toBe(200);
     expect(await heard()).toHaveLength(3);
@@ -495,13 +520,13 @@ describe("a question nothing holds", () => {
     const [failed] = await heard();
     expect(
       await inAgent((c) => PermissionSql.selectLines(c.sql)),
-    ).toMatchObject([{ rung: false, sent: false }]);
+    ).toMatchObject([{ rung: 0, sent: false }]);
     const all = await heard();
     expect(all).toHaveLength(2);
     expect(all[1]).toEqual(failed);
     expect(
       await inAgent((c) => PermissionSql.selectLines(c.sql)),
-    ).toMatchObject([{ rung: true, sent: true }]);
+    ).toMatchObject([{ rung: 1, sent: true }]);
     expect(await heard()).toHaveLength(2);
   });
 
