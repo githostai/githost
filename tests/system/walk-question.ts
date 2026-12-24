@@ -266,11 +266,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       }
       return said.includes("Standing by for your agents.");
     });
-    // The made-up sign-in and model go on to its sessions; githost-runner reads that as it starts.
+    // The made-up sign-in and model go on to its sessions; githost-runner reads that as it starts. An agent there has
+    // its person's own connected servers only with `strict_mcp` off.
     inside("pkill -INT -fx 'githost-runner join.*' || true");
     await until("it stops", 60, () => joining.of.exitCode !== null);
     inside(
-      `cd ~/.githost-runner && node -e 'const f=require("fs"),c=JSON.parse(f.readFileSync("config.json"));c.plugin_dir="/opt/githost-plugin";c.pass_env=["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","DISABLE_AUTOUPDATER"];f.writeFileSync("config.json",JSON.stringify(c))'`,
+      `cd ~/.githost-runner && node -e 'const f=require("fs"),c=JSON.parse(f.readFileSync("config.json"));c.plugin_dir="/opt/githost-plugin";c.strict_mcp=false;c.pass_env=["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","DISABLE_AUTOUPDATER"];f.writeFileSync("config.json",JSON.stringify(c))'`,
     );
     const running = types("githost-runner");
     await until("githost-runner runs", 90, () =>
