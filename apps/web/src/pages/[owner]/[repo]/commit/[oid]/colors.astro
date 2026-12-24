@@ -1,7 +1,7 @@
 ---
 /**
  * A commit's changes alone, once their syntax colors are ready or five seconds have passed, for its page
- * to color the lines it already shows (lib/late-colors.ts). The page asks only when some weren't ready.
+ * to color the lines it already shows (lib/late-colors.ts). The page asks only when some weren't ready, and again while some still aren't.
  * Whoever may read the commit may read this.
  *
  * Subrequests: the commit (1), which checks the reader too, and what it needs to know who they are.
@@ -28,5 +28,8 @@ const commit = await code
     throw e;
   });
 if (typeof commit === "number") return nothing(commit);
+// Some still aren't ready: the page asks here again, and a stranger's kept copy of this one would be all it got.
+const again = commit.hlLate === true ? Astro.url.pathname + Astro.url.search : undefined;
+if (again !== undefined) Astro.response.headers.set("cache-control", "private, no-store");
 ---
-<Diff files={commit.files} split={q.get("diff") === "split"} spacesHidden={q.get("w") === "1"} summary={false} />
+<Diff files={commit.files} split={q.get("diff") === "split"} spacesHidden={q.get("w") === "1"} summary={false} colors={again} />

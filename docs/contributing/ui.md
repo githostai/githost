@@ -283,7 +283,7 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
   then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
   is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.
   A commit's and a comparison's syntax colors aren't waited for at all: the diff goes out with those that are ready, and when some aren't, the page asks
-  once for the same diff with the rest (`commit/[oid]/colors.astro`, `compare-colors.astro`) and colors the lines where they are (`lib/late-colors.ts`).
+  for the same diff with the rest, again while some still aren't, (`commit/[oid]/colors.astro`, `compare-colors.astro`) and colors the lines where they are (`lib/late-colors.ts`).
   That's a request of its own, because holding the page's answer open would hold back every script on it.
 
 A form's post isn't cut short, because what it asked for may have been done. The exception is **what's posted once however
