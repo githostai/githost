@@ -60,7 +60,7 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
                 {issue !== null && <> · <a href={issue.href}>{issue.label}</a></>}
               </p>
               {g.answers.map((a) => (
-                <p class="gh-answer">{a.by === viewer ? "You" : <a href={profilePath(nameOf(a.by))}>{nameOf(a.by)}</a>} {a.pull !== null ? <>{a.verdict === "done" ? "merged" : "asked for changes on"} <a href={pullPath(a.pull.repo, a.pull.number)}>{`${a.pull.repo}#${String(a.pull.number)}`}</a>, so it {a.verdict === "done" ? "was done" : "wasn't done yet"}</> : a.verdict === "done" ? "called it done" : "said not yet"} <Time at={a.at} />{a.pull === null && a.reason.trim() !== "" && <>: <q>{a.reason.trim()}</q></>}</p>
+                <p class="gh-answer">{a.by === viewer ? "You" : <a href={profilePath(nameOf(a.by))}>{nameOf(a.by)}</a>} {a.pull !== null ? <>{a.verdict === "done" ? "merged" : "asked for changes on"} <a href={pullPath(a.pull.repo, a.pull.number)}>{`${a.pull.repo}#${String(a.pull.number)}`}</a></> : a.verdict === "done" ? "called it done" : "said not yet"} <Time at={a.at} />{a.pull !== null && `, so it ${a.verdict === "done" ? "was done" : "wasn't done yet"}.`}{a.pull === null && a.reason.trim() !== "" && <>: <q>{a.reason.trim()}</q></>}</p>
               ))}
               {g.answers.length === 0 && g.claimedAt !== null && <p class="gh-answer">{short} said it was done <Time at={g.claimedAt} />.{g.ended !== null && " Nobody answered."}</p>}
               {g.body !== null && g.body.trim() !== "" && (
