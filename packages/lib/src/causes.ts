@@ -160,6 +160,11 @@ const CAUSE_TABLE = {
    * A computer with no plugin at all says so in its own words, as `wake-refused`: a fresh session there is refused too.
    */
   "no-plugin": { ...waits, next: "renew" },
+  /**
+   * Its session never got to githost's tools there, though its runner launched it again (githost#1009): it can't work, and
+   * another session there would be the same until somebody puts that machine right. No message wakes it.
+   */
+  "no-githost": { ...waits, move: "person" },
   /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */
   "no-key": { ...waits, move: "person", onceGiven: true },
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
