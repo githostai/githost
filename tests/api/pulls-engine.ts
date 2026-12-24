@@ -579,7 +579,7 @@ export async function pullsEngine(t: Helpers, c: CollabRepo) {
       eq(first.status, 422, `refused once ${first.text}`);
       expect(
         first.json.message?.includes(
-          "Its commits are the same, but merging it now does something else in 1 file: under.txt.",
+          "Nothing was pushed since, but merging it now also adds under.txt.",
         ) === true,
         `which file: ${first.text}`,
       );

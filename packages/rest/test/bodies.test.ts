@@ -15,7 +15,7 @@ import {
   suggestionSegments,
   type BodyPorts,
 } from "../src/bodies.ts";
-import { reads } from "@githost/directory/d1";
+import { reads } from "@githost/directory/read";
 import { SqliteD1 } from "../../directory/test/sqlite-d1.ts";
 import { world } from "./fakes.ts";
 

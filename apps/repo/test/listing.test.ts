@@ -1244,9 +1244,9 @@ describe("the owner's listing row", () => {
       expect(used.written).toBeLessThanOrEqual(most.written);
     }
     // The wiki's What-the-main-pages-read: Home's budgets.
-    // A step takes 100 of these 300, so each agent that spent writes about 11 rows: 4 to add it to Home's days, and 7 for
-    // where its money went, by agent and by what for (githost#388; 1.34 here without them).
-    expect(measured.step.written).toBeLessThanOrEqual(3.8);
+    // A step takes 100 of these 300, so each agent that spent writes about 12 rows: 4 to add it to Home's days, and 8 for
+    // where its money went, by agent, by what for and when it last did (githost#388; 1.34 here without them).
+    expect(measured.step.written).toBeLessThanOrEqual(4.1);
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
       // Into agent_listing_stopped (sort=stopped) is one of them: 5 without it, 6 with (githost#675).
