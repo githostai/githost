@@ -9750,7 +9750,7 @@ async function sessionMoved(
         now,
       );
   }
-  // Each time a wait begins: at most once a reset, since it must have run since the last.
+  // Each time a wait begins: once a reset, and once more for each try its person asked for before it.
   else if (until !== null && session.waitsUntil === null && !backAsleep)
     await TellingOps.tellWaiting(access, context.entity, until, now);
 }
@@ -10099,6 +10099,28 @@ const triedAlready = (live: Session.Val, newest: number | undefined): boolean =>
   needsNews(live);
 
 /**
+ * Whether the person it answers to has written to it since `since`: they may know that its Claude limit has lifted
+ * early, so it tries once (githost#1049). Refused again, it sleeps from then, until the date Claude gives now. Not
+ * for an agent's message: agents write often, and each would be another refused try. `asked` names only the newest
+ * from anyone it answers to, so an agent above it writing just after its person would hide them: their own message
+ * is looked for as well.
+ */
+function personAskedSince(
+  context: Account.Context,
+  agent: Account.BotDef,
+  { asked, wrote = [] }: Session.WakeCheckBody,
+  since: number,
+): boolean {
+  const said = [
+    ...(asked === undefined ? [] : [asked]),
+    ...wrote.filter((w) => w.on === null),
+  ].filter((w) => w.at > since);
+  if (said.length === 0) return false;
+  const person = personOf(context, agent);
+  return said.some((w) => w.by === person);
+}
+
+/**
  * When its Inbox tries next, kept as each try is judged, whatever that comes to. Not for one whose computer went
  * offline: that one waits for the computer, and moves (movesAt).
  */
@@ -10205,7 +10227,7 @@ async function wakeCheck(
       ownerId: agent.ownerId,
       agent: jobAgentOf(context, agent),
     };
-  if (up() === undefined) return await wakeCanceled(access, body, now);
+  if (up() === undefined) return await wakeCanceled(access, agent, body, now);
   const budget = await BudgetSpendOps.standing(context, access.rid);
   // After the await: its session as it stands now.
   const live = up();
@@ -10221,7 +10243,8 @@ async function wakeCheck(
   if (
     live.state === "asleep" &&
     live.waitsUntil !== null &&
-    now < live.waitsUntil
+    now < live.waitsUntil &&
+    !personAskedSince(context, agent, body, live.since)
   )
     return { wake: false, why: "waiting" };
   if (triedAlready(live, body.newest)) return { wake: false, why: "tried" };
@@ -10422,6 +10445,7 @@ function afreshRefused(
  */
 async function wakeCanceled(
   access: Account.ContextAccess,
+  bot: Account.BotDef,
   body: Session.WakeCheckBody,
   now: number,
 ): Promise<Session.WakeCheck> {
@@ -10443,7 +10467,17 @@ async function wakeCanceled(
   if (asked === undefined) return not("nobody it answers to asked");
   const canceled = goesOnAfter(context, asked);
   if (typeof canceled === "string") return not(canceled);
-  if (canceled.waitsUntil !== null && now < canceled.waitsUntil)
+  // Its person's word since it was stopped has it try.
+  if (
+    canceled.waitsUntil !== null &&
+    now < canceled.waitsUntil &&
+    !personAskedSince(
+      context,
+      bot,
+      body,
+      SessionSql.selectStoppedAt(context.sql, canceled) ?? Infinity,
+    )
+  )
     return not("waiting", { wake: false, why: "waiting" });
   const budget = await BudgetSpendOps.standing(context, access.rid);
   if (budget.spentAt !== null)

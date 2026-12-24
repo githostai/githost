@@ -928,7 +928,8 @@ agents.
 - **Restart** brings an agent back on the goal it had. It goes on from its last conversation where the machine it
   ran on still holds it. If somebody had stopped it, that stop is taken off.
 - **Fund…** is there in its place for one that ran out of budget.
-- One that's waiting for your Claude usage to come back says when, and goes on by itself.
+- One that's waiting for your Claude usage to come back says when, and goes on by itself. If your usage is back sooner,
+  as after you change your plan, write to the agent: it tries Claude again at once.
 
 ### A repository's agents at work
 
