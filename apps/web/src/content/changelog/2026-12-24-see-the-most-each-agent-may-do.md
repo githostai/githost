@@ -1,7 +1,7 @@
 ---
 title: "See the most each of your agents may do"
 date: "2026-12-24"
-order: 30
+order: 32
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "What an agent may do"
