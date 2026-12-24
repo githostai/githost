@@ -101,6 +101,28 @@ export function withMessages(
   return { ...rest, what };
 }
 
+/** What an agent with no session waits on: the question in a message that its home says nobody has answered (githost#1017). */
+export const restOfQuestion = (q: {
+  readonly id: string;
+  readonly otherId: number;
+  readonly at: number;
+}): RestRead => ({
+  as: "waiting",
+  on: ["message"],
+  at: q.at,
+  wakeAt: null,
+  what: [
+    {
+      on: "message",
+      account: q.otherId,
+      repoId: null,
+      thing: MESSAGE + q.id,
+      asks: true,
+      at: q.at,
+    },
+  ],
+});
+
 const messageNamed = (thing: string | null): string | null =>
   thing?.startsWith(MESSAGE) === true ? thing.slice(MESSAGE.length) : null;
 

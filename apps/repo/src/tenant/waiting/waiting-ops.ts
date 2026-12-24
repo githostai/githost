@@ -333,12 +333,7 @@ function openTo(
   readonly count: number;
   readonly message: { readonly id: string; readonly at: number } | null;
 } {
-  const messages = WaitingSql.selectQuestionsTo(
-    sql,
-    agentId,
-    person,
-    MAX_MESSAGES,
-  );
+  const messages = ListingSql.selectAskedOf(sql, agentId, person, MAX_MESSAGES);
   const comments = WaitingSql.selectQuestionsOf(sql, agentId, MAX_ASKED).filter(
     (q) => q.accountId === person,
   );
