@@ -3981,6 +3981,35 @@ describe("the owner's listing row", () => {
       accountId: id,
       machine: m,
     });
+    const run = (
+      id: number,
+      seq: number,
+      state: "asleep" | "none",
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: 20,
+      accountId: id,
+      state,
+      since: 20,
+      session: state === "none" ? null : "s" + String(id),
+      resting: null,
+      cause: null,
+      last: state === "none" ? "s" + String(id) : null,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      answered: null,
+      answeredAt: null,
+      waits: true,
+      goal: null,
+      stopped: null,
+      offline: null,
+    });
     const up: Listing.Machine = {
       size: "standard-2",
       state: "Available",
@@ -4005,12 +4034,14 @@ describe("the owner's listing row", () => {
     await deliver(CHILD, [
       created(CHILD, "child", 1),
       machine(CHILD, 2, { ...up, repoId: 78, loginOf: A.stranger }),
+      run(CHILD, 3, "asleep"),
     ]);
     await deliver(THIRD, [created(THIRD, "third", 1)]);
     expect(await within((sql) => ListingSql.select(sql, AGENT))).toMatchObject({
       machine: up,
       changedAt: 10,
     });
+    await deliver(AGENT, [run(AGENT, 3, "asleep")]);
     const page = async (query: string) =>
       (await ok(
         "GET",
@@ -4036,9 +4067,19 @@ describe("the owner's listing row", () => {
         (a) => a.accountId,
       ),
     ).toEqual([CHILD]);
+    // Its session ended: nobody could start its machine, so it's off both lists until it's started again (githost#1012).
+    const ids = async (query: string) =>
+      (await page(query)).agents.map((a) => a.accountId);
+    await deliver(AGENT, [run(AGENT, 4, "none")]);
+    expect([await ids(""), await ids("&repo=77")]).toEqual([[CHILD], []]);
+    await deliver(AGENT, [run(AGENT, 5, "asleep")]);
+    expect([await ids(""), await ids("&repo=77")]).toEqual([
+      [AGENT, CHILD],
+      [AGENT],
+    ]);
     // Its machine gone: off the list, the row kept.
-    await deliver(AGENT, [machine(AGENT, 3, null)]);
-    expect((await page("")).agents.map((a) => a.accountId)).toEqual([CHILD]);
+    await deliver(AGENT, [machine(AGENT, 6, null)]);
+    expect(await ids("")).toEqual([CHILD]);
     expect(
       (
         await call(
@@ -4057,7 +4098,7 @@ describe("the owner's listing row", () => {
         for (let i = 0; i < team; i++)
           raw.exec(
             "INSERT INTO agent_listing (account_id, login, name, created_at, path, changed_at, said_at, " +
-              "machine_size, machine_state, machine_repo_id) VALUES (?, ?, '', 0, ?, 0, 0, ?, ?, ?)",
+              "machine_size, machine_state, machine_repo_id, run_state) VALUES (?, ?, '', 0, ?, 0, 0, ?, ?, ?, ?)",
             2 ** 40 + 20_000 + i,
             "m" + String(i),
             CreatorPath.segment(A.person) +
@@ -4065,6 +4106,8 @@ describe("the owner's listing row", () => {
             i % (team / machines) === 0 ? "standard-1" : null,
             i % (team / machines) === 0 ? "Available" : null,
             i % 2 === 0 ? 77 : 78,
+            // Half of those with a machine have no live session: neither listed, nor read on the way (githost#1012).
+            i % 4 < 2 ? "asleep" : "none",
           );
         const read = (repo: number | null) => {
           const m = metered(raw);

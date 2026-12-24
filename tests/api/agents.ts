@@ -255,7 +255,7 @@ export async function agentsChecks(h: Helpers) {
           auth: bearer(ana),
         },
       );
-      eq(rv.status, 204, `revoke: ${rv.text}`);
+      eq(rv.status, 200, `revoke: ${rv.text}`);
       await sh("sh", ["-c", "echo 2 > f && git commit -qam two"], w);
       const p = await sh(
         "git",

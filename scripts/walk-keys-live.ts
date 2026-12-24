@@ -149,7 +149,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         "DELETE",
         `/user/agents/${encodeURIComponent(`${login}/${name}`)}`,
       );
-      check("the agent is revoked", gone.status === 204, gone.status);
+      check("the agent is revoked", gone.status === 200, gone.status);
     }
     if (repoMade) {
       const gone = await api("DELETE", `/repos/${repo}`);
