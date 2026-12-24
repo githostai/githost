@@ -43,6 +43,17 @@ export default async function walk(w: LiveWalk): Promise<void> {
         "document.documentElement.scrollWidth - innerWidth",
       );
       check(`${mod}'s page fits a phone`, wide <= 0, wide);
+      await page.getByText("Try it on a file you make up").click();
+      await page.getByRole("button", { name: "Try it on this file" }).click();
+      const says = page.locator(".made-says");
+      await says.waitFor({ timeout: 60_000 });
+      const said = await says.innerText();
+      check(
+        `${mod} would refuse the file it comes filled in with`,
+        said.startsWith("It would refuse this"),
+        said,
+      );
+      await shot(`${mod}-made-up`, true);
       await page.locator(".offer-add button:visible").first().click();
       await page.waitForURL(
         (u) => u.pathname.includes("/compare/") || u.searchParams.has("did"),
@@ -134,6 +145,19 @@ export default async function walk(w: LiveWalk): Promise<void> {
     step("looks at what the Mods page says of it");
     await page.goto(`${base}/${repo}/mods`);
     await shot("mods-after", true);
+    for (const [mod, file] of [
+      ["no-large-files", "map.bin"],
+      ["no-home-paths", "setup.md:1"],
+    ] as const) {
+      const row = await page.locator(`[id="mod-${mod}.ts"]`).innerText();
+      check(
+        `${mod}'s row keeps what it refused, after a push that went in`,
+        /last let a push through/.test(row) &&
+          row.includes("Refused a push") &&
+          row.includes(`You were told: ${file}`),
+        row,
+      );
+    }
     console.log(
       `mods says: ${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 1500)}`,
     );
@@ -151,6 +175,16 @@ export default async function walk(w: LiveWalk): Promise<void> {
       (await page.locator(".mod-file-try .trial-failed").count()) === 0,
     );
     await shot("tried", true);
+    await page.getByLabel("How big it is, in MB").fill("2");
+    await page.getByRole("button", { name: "Try it on this file" }).click();
+    const small = page.locator(".made-says");
+    await small.waitFor({ timeout: 60_000 });
+    check(
+      "a small file would go in",
+      (await small.innerText()).trim() === "It would let this in",
+      await small.innerText(),
+    );
+    await shot("made-up-row", true);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto(`${base}/${repo}/mods`);
