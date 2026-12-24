@@ -5,6 +5,8 @@
  *
  * Below them, the repositories that keep keys of their own (KeysInRepositories), which this list hasn't.
  *
+ * The `also` slot, under what was just removed, is where else its name is saved (AlsoSavedIn).
+ *
  * The `asks` slot comes first: agents waiting for a key (KeyAsks). The `claude` slot, above the keys, is what the agents themselves run on (ClaudeKept).
  *
  * @example <AccountKeys here="/settings/keys" keys={keys} elsewhere={{ repositories: [], more: 0 }} canSave whose="your" />
@@ -12,6 +14,7 @@
 import { type AccountKeyRow, type KeysElsewhere, whoHas } from "../../lib/keys-held";
 import { orgSettingsPath, plural } from "../../lib/format";
 import { removedText } from "../../lib/keys-removed";
+import { filled } from "../../lib/slots";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
@@ -38,6 +41,7 @@ interface Props {
   did?: { readonly what: "removed" | "gone" | "ask-gone"; readonly key: string | undefined } | undefined;
 }
 const { here, keys, elsewhere, canSave, whose, owns = [], did } = Astro.props;
+const also = await filled(Astro.slots, "also");
 const now = Date.now();
 /** How many agents a row names; its own page has them all. */
 const FEW = 3;
@@ -49,6 +53,7 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
 <div class="stack-lg">
   {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
   {did?.what === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url)}</Flash>}
+  {also !== "" && <section class="set-sheet set-body" aria-label="Other places that save it"><Fragment set:html={also} /></section>}
   {did?.what === "ask-gone" && <Flash title="That ask isn't here anymore." focus>It was answered a while ago, or a newer ask took its place. To let the agent use a key now, save it here.</Flash>}
   {did?.what === "gone" && <Flash title={did.key === undefined ? "That key isn't here anymore." : `Someone removed ${did.key}.`} focus />}
   <slot name="asks" />

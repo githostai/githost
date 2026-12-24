@@ -11,11 +11,32 @@ export const keyNamed = (url: URL): string | undefined =>
 /** The list, once `key` is removed from it. */
 export function removedPath(
   list: string,
-  key: { readonly name: string; readonly hosts: readonly string[] },
+  key: {
+    readonly name: string;
+    readonly number: number;
+    readonly hosts: readonly string[];
+  },
 ): string {
-  const q = new URLSearchParams({ did: "removed", key: key.name });
+  const q = new URLSearchParams({
+    did: "removed",
+    key: key.name,
+    was: String(key.number),
+  });
   for (const host of key.hosts) q.append("worksat", host);
   return `${list}?${q.toString()}`;
+}
+
+/** The name and the number of the key `url` says was removed; undefined where it doesn't say, or says no key's name. */
+export function removedKey(
+  url: URL,
+): { readonly name: string; readonly number: number } | undefined {
+  const name = keyNamed(url);
+  const number = /^[1-9]\d{0,8}$/.exec(url.searchParams.get("was") ?? "")?.[0];
+  return url.searchParams.get("did") !== "removed" ||
+    name === undefined ||
+    number === undefined
+    ? undefined
+    : { name, number: Number(number) };
 }
 
 /** What the list says of the key `url` says was removed. */

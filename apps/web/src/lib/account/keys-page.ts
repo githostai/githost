@@ -15,7 +15,9 @@ import {
   type AccountKeyRow,
   type KeysElsewhere,
 } from "../keys-held";
-import { keyNamed, removedPath } from "../keys-removed";
+import type { AlsoSaved } from "./also-saved";
+import { alsoSaved } from "./also-saved-read";
+import { keyNamed, removedKey, removedPath } from "../keys-removed";
 import {
   accountRefusal,
   EMPTY_KEY,
@@ -89,6 +91,8 @@ export interface ListView {
   readonly claude: Awaited<ReturnType<typeof claudeKept>>;
   /** The organizations whose keys the viewer keeps too, by login: on their own list alone. */
   readonly owns: readonly string[];
+  /** Where else the name of a key just removed is saved. */
+  readonly also: AlsoSaved | "unread" | undefined;
   readonly did:
     | {
         readonly what: "removed" | "gone" | "ask-gone";
@@ -120,6 +124,8 @@ export interface KeyView {
   readonly key: AccountKey;
   readonly uses: KeyUses | null;
   readonly open: "where" | "key" | "about" | "give" | undefined;
+  /** Where else its name is saved, once it's asked whether to remove it. */
+  readonly also: AlsoSaved | "unread" | undefined;
   readonly asking: Asking;
   readonly typed: KeyTyped;
   readonly about: string;
@@ -183,12 +189,20 @@ export async function keysPage(
 
 async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
   const { services, me } = Astro.locals;
-  const [{ keys, canSave, elsewhere }, asks, claude, orgs] = await Promise.all([
-    accountKeys(services, p),
-    accountAsks(services, p),
-    claudeKept(services, p, me?.admin === true),
-    p.kind === "user" ? myOrgs(services) : [],
-  ]);
+  const gone = removedKey(Astro.url);
+  const [{ keys, canSave, elsewhere }, asks, claude, orgs, also] =
+    await Promise.all([
+      accountKeys(services, p),
+      accountAsks(services, p),
+      claudeKept(services, p, me?.admin === true),
+      p.kind === "user" ? myOrgs(services) : [],
+      gone === undefined
+        ? undefined
+        : alsoSaved(services, p, gone.name, {
+            scope: `a${String(p.id)}`,
+            number: gone.number,
+          }),
+    ]);
   const q = Astro.url.searchParams;
   const what = q.get("did");
   return {
@@ -199,6 +213,7 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
     canSave,
     claude,
     owns: orgs.filter((o) => o.role === "owner").map((o) => o.org),
+    also,
     did:
       what === "removed" || what === "gone" || what === "ask-gone"
         ? { what, key: keyNamed(Astro.url) }
@@ -462,7 +477,7 @@ async function keyView(
     if (action === "remove") {
       await removeAccountKey(services, p, number);
       return Astro.redirect(
-        removedPath(list, { name: held.name, hosts: held.where.hosts }),
+        removedPath(list, { name: held.name, number, hosts: held.where.hosts }),
         303,
       );
     }
@@ -562,6 +577,7 @@ async function keyView(
   }
 
   const now = Date.now();
+  const asking = posted === undefined ? askingOf(q) : undefined;
   const give = open !== "give" ? undefined : await giving();
   async function giving(): Promise<KeyView["give"]> {
     const held = key;
@@ -597,7 +613,14 @@ async function keyView(
         ? await accountKeyUses(services, p, number, q.get("after"))
         : null,
     open,
-    asking: posted === undefined ? askingOf(q) : undefined,
+    asking,
+    also:
+      asking === "remove"
+        ? await alsoSaved(services, p, key.name, {
+            scope: `a${String(p.id)}`,
+            number,
+          })
+        : undefined,
     typed,
     about,
     problems,

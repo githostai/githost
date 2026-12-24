@@ -1,12 +1,17 @@
 // What a list of keys says once one was removed (src/lib/keys-removed.ts): never that nothing can use it, since it
 // still works at its service.
-import { strictEqual } from "node:assert/strict";
+import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
-import { keyNamed, removedPath, removedText } from "../src/lib/keys-removed.ts";
+import {
+  keyNamed,
+  removedKey,
+  removedPath,
+  removedText,
+} from "../src/lib/keys-removed.ts";
 
 const at = (path: string): URL => new URL(path, "https://githost.test");
 const said = (name: string, hosts: readonly string[]): string =>
-  removedText(at(removedPath("/settings/keys", { name, hosts })));
+  removedText(at(removedPath("/settings/keys", { name, number: 3, hosts })));
 
 void test("names where the key still works: one place, or each of several", () => {
   strictEqual(
@@ -35,4 +40,19 @@ void test("only a key's name is said back from the address", () => {
     ),
     true,
   );
+});
+
+void test("which key was removed, for where else its name is saved: only from the list's own address", () => {
+  const path = removedPath("/settings/keys", {
+    name: "NPM",
+    number: 12,
+    hosts: ["a.example.com"],
+  });
+  deepStrictEqual(removedKey(at(path)), { name: "NPM", number: 12 });
+  for (const other of [
+    "/x?did=gone&key=NPM&was=12",
+    "/x?did=removed&key=NPM&was=1.2",
+    "/x?did=removed&was=12",
+  ])
+    strictEqual(removedKey(at(other)), undefined, other);
 });

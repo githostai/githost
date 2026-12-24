@@ -20,7 +20,7 @@ import type * as KeyPlace from "@githost/lib/key-place";
 import type * as Keys from "@githost/repo/keys";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
-import { orgSettingsPath, repoSettingsPath, settingsPath } from "../format";
+import { orgSettingsPath, repoSettingsPath } from "../format";
 import { KEEPING_SHOWN } from "../keys-held";
 import type {
   AccountKey,
@@ -42,18 +42,10 @@ import {
   repoChoices,
 } from "../secrets/secrets";
 import type { Services } from "../services/request";
+import { keysPath, type KeysPlace } from "./keys-place";
 import { claudeKeyPath } from "../ways";
 
-/** Whose keys: the viewer's own, or those of an organization they own. */
-export interface KeysPlace {
-  readonly kind: "user" | "organization";
-  readonly id: number;
-  readonly login: string;
-}
-
-/** The list's page. */
-export const keysPath = (p: KeysPlace): string =>
-  p.kind === "user" ? settingsPath("keys") : `${orgSettingsPath(p.login)}/keys`;
+export { keysPath, type KeysPlace };
 
 type Client = typeof Tenant.accountKeys;
 type View = Awaited<ReturnType<Client["view"]>>;
