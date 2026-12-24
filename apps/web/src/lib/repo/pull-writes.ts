@@ -10,6 +10,7 @@ import { pushedSince } from "../earlier-review";
 import { short } from "../format";
 import { leftOutNotice } from "@githost/rest/bodies";
 import { mentionsOf, noOne, repoIssueWrites } from "./collab-writes";
+import { idTyped, namesToAsk } from "./typed-names";
 import { HttpError } from "@githost/lib/http-error";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as MergeQueueClient from "@githost/repo/merge-queue-client";
@@ -162,10 +163,13 @@ export function repoPullWrites(
     requestReviewers: async (add, remove) => {
       // One directory read for every name, then a request and a withdrawal (repo's 422 for one
       // who can't review: the author, or someone without read).
-      const ids = await accountIds(s, [...add.people, ...remove.people]);
+      const ids = await accountIds(
+        s,
+        namesToAsk([...add.people, ...remove.people], repo.full),
+      );
       const idsOf = (logins: readonly string[]) =>
         logins.map((l) => {
-          const id = ids.get(l.toLowerCase());
+          const id = idTyped(l, repo.full, ids);
           if (id === undefined) throw refused(noOne([l]));
           return id;
         });
