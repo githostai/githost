@@ -2816,7 +2816,7 @@ fn image_runs_docker() {
         200
     );
     for (i, (job, want)) in [
-        ("plain", &["no-docker-yet", "pull-run-ok"][..]),
+        ("plain", &["no-docker-yet", "pull-run-ok", "limit=67108864"][..]),
         (
             "services",
             &[
