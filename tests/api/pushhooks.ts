@@ -934,10 +934,10 @@ export async function pushHooks(t: Helpers) {
         "the comment's body",
       );
       eq(
-        /^<sub>mod \[rules\/docsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/mods\/rules\.ts\) in \S+, on push by (\S+) · (\S+) answers for it<\/sub>$/
+        /^<sub>\*\*Automatic message, set up by (\S+)\*\* · mod \[rules\/docsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/mods\/rules\.ts\)<\/sub>$/
           .exec(line[0] ?? "")
           ?.slice(1),
-        [writer.name, admin.name],
+        [admin.name],
         `the comment's mod line: ${line[0] ?? ""}`,
       );
       // The notice: the admin's inbox, reason hook, titled with what the hook said.

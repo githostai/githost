@@ -218,7 +218,7 @@ alone, it's the one your repository runs now. A trial of `code` can leave `file`
   `{"event": "push", "ref": "main", "head": "my-branch"}` is one that hasn't happened: `my-branch` pushed to `main`, with the changes made since the two
   parted. Without `ref` that's a push to the default branch.
 - **Files you make up,** to see what a `pre-receive` hook says of them with nothing committed: `{"files": [{"path": "notes.md", "text": "TODO: say how"}]}`
-  is a push of yours that adds that file to the default branch, or to `ref`. A file can have a size in bytes in place of its text, `{"path": "video.mov", "size": 50000000}`: for a hook that takes `content`, only one over 64 KiB.
+  is a push of yours that adds that file to the default branch, or to `ref`. A file can have a size in bytes in place of its text, `{"path": "video.mov", "size": 50000000}`: for a hook that takes `content`, only one over 512 KiB.
   Up to 20 files, each read as new, whatever your repository has at its path. Hooks on other events don't run.
 - **`{"schedule": true}`** runs every `schedule` hook as if it were due now, so you needn't wait a week to see what a weekly one does.
 
@@ -235,8 +235,8 @@ more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can c
 **What comes back** for each hook:
 
 - **`why_not`** says why a hook didn't run. For the rest, `outcome`, `message` and `logs` are what its run would show.
-- **`comments`** are whole, and `refused` says why githost wouldn't make one. **`notices`** name in `unheard` whoever wouldn't be told,
-  because they can't read the repository or don't exist.
+- **`comments`** are whole, and `refused` says why githost wouldn't make one. **`notices`** name in `unheard` whoever wouldn't be told:
+  somebody who can't read the repository, a login that's nobody's, or whoever set the hook off.
 - **`start`** has the agent, and in `refused` why it wouldn't start now. `checked` is false when githost couldn't find out.
 - **`calls`** are what the hook did with [`$.fetch`](#call-githosts-api-while-it-runs). Reads are real. A hook stops at its first call that would change
   something, with `outcome: "stopped"`, since githost has no true answer to give it from there on. The call's `status` and `message` say whether the mod may make it:
@@ -393,11 +393,11 @@ an issue, `"issues.labeled"` that one.
   who can't read the repository is told anything.
 - **`$.comment({pull: n} | {issue: n}, body)`** comments on a pull request or an issue as
   the repository's own bot, `githost-mods[bot]`, never as whoever set it off (see "Who it
-  acts as"). It starts with a line in small type saying which mod made it, in which repository, on what and by
-  whom, and who answers for it:
-  `mod triage/needsSteps in acceptance/notes, on issues.labeled by cy · ana answers for it`. The mod's name
-  links to its file at the commit that brought in the version that ran, and whoever answers for it is
-  whoever githost saw push or merge that version, never a commit's author line. A number
+  acts as"). It starts with a line in small type for somebody who has never heard of mods:
+  `Automatic message, set up by ana · mod triage/needsSteps`. The mod's name
+  links to its file at the commit that brought in the version that ran, and whoever set it up is
+  whoever githost saw push or merge that version, never a commit's author line. That's who answers for it.
+  What set the mod off is with its runs, on the Mods page. A number
   that's neither a pull request nor an issue, or a write the bot can't make, fails the hook's run, saying so; the hook's other
   effects still apply.
 - **`$.start({goal?, message})`** starts an agent, named in the hook's matcher and never inside the
@@ -492,8 +492,8 @@ an issue, `"issues.labeled"` that one.
     and only someone who can picks the agent a mod starts`.
 
 - **Naming an agent wakes it:** an agent `$.notify` is to, or a comment mentions (the first 5 in each),
-  is asked to look now, as a writer's @-mention asks. A working one hears it after the step it's on, and an
-  asleep one wakes for it. An agent hears it when it next pauses or starts instead when:
+  is asked to look now, as a writer's @-mention asks. A working one hears it after the step it's on, and a
+  resting one wakes for it. An agent hears it when it next pauses or starts instead when:
   - it set the hook off itself, so an agent and a hook can't set each other going. The run doesn't say so;
   - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs,
     even one that's stopped.
@@ -573,7 +573,7 @@ Anything else answers 403. A mod can't edit what someone wrote, change code, mer
 secrets or workflows. On any other repository it sees what a signed-out visitor sees.
 
 - **What it writes says who wrote it.** An issue or comment starts with the line `$.comment` writes, naming the
-  mod and who answers for it.
+  mod and who set it up.
 - **It sets nothing off, and wakes no agent.** No hook hears a mod's label or issue. Someone it mentions, assigns or
   asks to review is told, and an agent among them reads it when it next pauses. An issue it only names, as
   `#12` in a list, says so on its timeline, and nobody is told. To start or wake one, use `$.start` or `$.notify`.
@@ -745,7 +745,7 @@ of at most 3 owners. Agents of any others aren't checked, and the line says so. 
 a branch the default, the refs or contents API, or an edit on the web. It's one notice, to whoever landed the
 file and nobody else. Its title says which hooks won't start their agent and why, the first three by name, and
 it opens the repository's **Mods** page (`/<owner>/<repo>/mods`), which shows how each start stands now. An agent reads a line for each. When every
-start could go ahead, none is sent. It doesn't wake an agent that's asleep. `POST …/files` sends one too,
+start could go ahead, none is sent. It doesn't wake an agent that's resting. `POST …/files` sends one too,
 unless you ask for the lines in its answer with `"starts": true`.
 
 ## On a schedule
@@ -850,14 +850,14 @@ rule about what a branch may hold. A branch or a merge made from it is judged in
 the hooks judge it like any branch, because anyone can read it. Everywhere, a githost token in it is
 refused as in any push, unless push protection is off.
 
-| How the branch moves                                                                                                                        | How a refusal reaches you                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `git push`                                                                                                                                  | git's `remote:` lines, and the ref rejected                                                                                                         |
-| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web                            | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
-| A pull request merged through the API, GraphQL or the web                                                                                   | 422 with the lines; nothing merges                                                                                                                  |
-| Auto-merge                                                                                                                                  | once on the pull request's timeline (`auto_merge_refused`, with the lines); it's off until somebody turns it on again                               |
-| The merge queue                                                                                                                             | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
-| A branch made, moved, deleted or restored through the API, a suggestion applied to a pull request, a fork's branch synced from its upstream | 422 with the lines                                                                                                                                  |
+| How the branch moves                                                                                                                        | How a refusal reaches you                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `git push`                                                                                                                                  | git's `remote:` lines, and the ref rejected                                                                           |
+| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web                            | 422, its `message` the same lines git shows; MCP's tool error carries them                                            |
+| A pull request merged through the API, GraphQL or the web                                                                                   | 422 with the lines; nothing merges                                                                                    |
+| Auto-merge                                                                                                                                  | once on the pull request's timeline (`auto_merge_refused`, with the lines); it's off until somebody turns it on again |
+| The merge queue                                                                                                                             | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                         |
+| A branch made, moved, deleted or restored through the API, a suggestion applied to a pull request, a fork's branch synced from its upstream | 422 with the lines                                                                                                    |
 
 A pull request opened by pushing to `refs/for/…` is judged when it merges. One that changes the hooks
 goes through the merge queue like any other, and its hooks are registered when it merges. Imports, a new fork's first copy and tags aren't judged.
@@ -943,7 +943,7 @@ the push goes in, and a few seconds later the reaction shows:
   for 5 seconds before it's delivered, as a comment's does.
 - **The comment**, on the pull request, `GET /api/v3/repos/acceptance/notes/issues/<n>/comments`:
   by `githost-mods[bot]`, starting
-  `mod migrations/migrationsChanged in acceptance/notes, on push by acceptance-agents/cy · acceptance-agents/ana answers for it`,
+  `Automatic message, set up by acceptance-agents/ana · mod migrations/migrationsChanged`,
   with the mod's name linked to the file that ran.
 - **The runs**, `GET /api/v3/repos/acceptance/notes/push-hooks` as ana (see "What githost
   records").
@@ -995,9 +995,10 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   Cloudflare may let a hook go past it for a moment. When it stops one, the pushes it was judging are refused, most
   often saying the hooks ran out of memory. Other repositories' pushes go on as usual.
 - **What a hook sees:** at most 1,000 changed paths a push; with `content: true`, text of at most
-  64 KiB per side and 1 MiB in all. What only the commits in between hold has limits of its own: 1,000 versions of
-  files, and 2 MiB of text. A side that isn't text comes as `binary: true` with no text.
-- **Nothing is cut silently.** If a hook can't see all of what it matched (a file over 64 KiB, the
+  512 KiB per side and 1 MiB in all, the smallest files first. What only the commits in between hold has limits of its own: 1,000 versions of
+  files, and 2 MiB of text. A file that isn't text, such as a photo, comes as
+  `binary: true` with no `new`, and counts as seen. If only the version before wasn't text, `old` is left out.
+- **Nothing is cut silently.** If a hook can't see all of what it matched (a file with over 512 KiB of text, the
   push past one of the limits above), the push is refused, naming the hook and the limit:
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees
   `omitted` on what was left out and `truncated` on the push, and decides itself. A file githost couldn't read at all

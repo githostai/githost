@@ -1,7 +1,7 @@
 ---
 title: "Keep your computer's paths out"
 does: "Refuses a push that adds a line with somebody's home folder in it, such as /Users/ and their name, before it's published."
-writes: "Which file and line each is in, and what to write there instead. It reads every commit a push brings, so a path that a later commit takes out again is refused too."
+writes: "Which file and line each is in, and what to write there instead. It reads every commit a push brings, so a path that a later commit takes out again is refused too. A file over 500 KB isn't read, and goes in."
 skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
 example_what: "Refuses a push that adds notes/setup.md"
 example: "notes/setup.md:12 names a folder on somebody's computer. Write ~/ there, or a path from the top of the repository. If you're pushing with git, do it in the commit that adds it: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line."
@@ -30,21 +30,34 @@ const WEB = /\bhttps?:\/\/[\w.-]+\.[a-z]{2,}(?:\/(?!home\/)[\w.~%-]+)*\/home\//g
 export const permissions = {};
 
 export function register(on) {
-  // partial: what a push is too big to show, such as an image or a file over 64 KB, isn't read, and passes.
+  // partial: what a push is too big to show, such as a file over 500 KB, isn't read, and passes.
   on("pre-receive", { paths: ["**"], content: true, partial: true }, function noHomePaths($, e, next) {
+    const nobodys = (name: string) => PASS.has(name.toLowerCase().replace(/[.-]+$/, ""));
     const names = (line: string) =>
       !line.includes("paths-ok") &&
-      [...line.replace(WEB, "/").matchAll(HOME)].some((m) => !PASS.has(m[1].toLowerCase().replace(/[.-]+$/, "")));
+      [...line.replace(WEB, "/").matchAll(HOME)].some((m) => !nobodys(m[1]));
     const found = new Map();
     // A change with a commit is what that commit holds and a later one changed again. Those first: each file is named
     // once, by the first commit to change.
     for (const c of [...e.changes.filter((c) => c.commit), ...e.changes.filter((c) => !c.commit)]) {
-      // Most files name none, and that's quicker to see of a file whole than line by line.
-      if (c.new === undefined || c.binary || found.has(c.path) || c.new.search(HOME) === -1) continue;
+      if (c.new === undefined || found.has(c.path)) continue;
       // Only what the push adds: a file that already had one can still be changed.
-      const had = new Set((c.old ?? "").split("\n"));
-      const at = c.new.split("\n").findIndex((line) => names(line) && !had.has(line));
-      if (at !== -1) found.set(c.path, `${c.path}:${at + 1}${c.commit ? ` in ${c.commit.slice(0, 7)}` : ""}`);
+      let had: Set<string> | undefined;
+      // From one folder to the next, since a long file is slow to go through line by line.
+      const find = new RegExp(HOME);
+      for (let m = find.exec(c.new); m !== null; m = find.exec(c.new)) {
+        if (nobodys(m[1])) continue;
+        const start = c.new.lastIndexOf("\n", m.index) + 1;
+        const end = c.new.indexOf("\n", m.index);
+        const line = c.new.slice(start, end === -1 ? undefined : end);
+        if (names(line) && !(had ??= new Set((c.old ?? "").split("\n"))).has(line)) {
+          const at = c.new.slice(0, start).split("\n").length;
+          found.set(c.path, `${c.path}:${at}${c.commit ? ` in ${c.commit.slice(0, 7)}` : ""}`);
+          break;
+        }
+        if (end === -1) break;
+        find.lastIndex = end;
+      }
     }
     if (found.size === 0) return next(e);
     // The file and the line, never the words: a refusal is kept with the repository's runs.

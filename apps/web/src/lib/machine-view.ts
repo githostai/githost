@@ -372,6 +372,8 @@ export interface AgentStands {
   readonly trouble: boolean;
   /** It's as true while its session sleeps. */
   readonly lasts: boolean;
+  /** It waits for the viewer's review: "Waiting for you" doesn't say what for. */
+  readonly review: boolean;
 }
 
 /** What an agent asked the viewer: a message's words, or a comment's and where to answer it. */
@@ -381,9 +383,10 @@ export interface AskedHere {
   readonly on: { readonly href: string; readonly name: string } | null;
 }
 
-/** An agent at work in a person's own codespace, as its page shows it. */
-/** What a person and an agent last said to each other, before the page was opened. */
+/** What an agent was started with, and what a person and it last said to each other, before the page was opened. */
 export interface SaidBefore {
+  /** The message it was started with, or its goal in words; null for neither. */
+  readonly started: string | null;
   /** Where all of their messages are. */
   readonly all: string;
   /** Oldest first. */
@@ -394,9 +397,12 @@ export interface SaidBefore {
     readonly at: number | null;
     /** Where the rest of it is, for one that's cut short. */
     readonly rest: string | null;
+    /** A message of theirs the agent hasn't read, as the page was made. */
+    readonly unread: boolean;
   }[];
 }
 
+/** An agent at work in a person's own codespace, as its page shows it. */
 export interface AgentThere {
   readonly session: string;
   readonly login: string;

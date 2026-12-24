@@ -78,6 +78,7 @@ const repo: HookRepoFacts = {
   createdAt: T0,
   updatedAt: T0,
   pushedAt: T0,
+  gitBytes: 5_000,
 };
 
 const webhook: HookFacts = {

@@ -90,44 +90,11 @@ const ON_PURPOSE: readonly {
   readonly declared: string;
   readonly why: string;
 }[] = [
-  // The mods' code for deploy 59, taken out for 62.
-  ...["key", "pusher", "mods", "codes", "registering", "admin", "skip"].map(
-    (field) => ({
-      field,
-      declared: "apps/repo/src/pushhooks/pushhooks.ts",
-      why: "61's objects send this in every answer; its type also lists 59's form, which lacks it, and that's all the comparison sees. Goes in the deploy after 62 (githost#931)",
-    }),
-  ),
-  {
-    field: "away",
-    declared: "apps/repo/src/tenant/listing/listing.ts",
-    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
-  },
-  {
-    field: "offline",
-    declared: "apps/repo/src/tenant/listing/listing.ts",
-    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
-  },
-  {
-    field: "registration",
-    declared: "apps/repo/src/pushhooks/pushhooks.ts",
-    why: "61's git asks first whether an answer has it, and takes one without it as this version's form. Goes in the deploy after 62 (githost#931)",
-  },
-  ...["registration", "permissions", "landed"].map((field) => ({
+  ...["event", "by"].map((field) => ({
     field,
-    declared: "apps/repo/src/pushhooks/pushhooks-client.ts",
-    why: "61 reads this only from an answer in 59's form, without `mods`, and every answer has had `mods` since 60. Goes in the deploy after 62 (githost#931)",
+    declared: "apps/repo/src/pushhooks/pushhooks-about.ts",
+    why: "What 62 wrote in a mod's first line, read only from a message the same object queued seconds before. Taking 63 back with one waiting is the only way 62 meets it without them: that hook's comment then fails, and its run says so. Goes in the deploy after 63 (githost#881)",
   })),
-  {
-    field: "offline",
-    declared: "apps/repo/src/tenant/listing/listing.ts",
-    why: "deploy 61 always sends it: only its own read of GET /agents/said lets it be missing, for the release before that (githost#931)",
-  },
-  {
-    field: "away",
-    declared: "apps/repo/src/tenant/listing/listing.ts",
-    why: "deploy 61 always sends it: only its own read of GET /agents/said lets it be missing, for the release before that (githost#931)",
-  },
 ];
 
 const GROUPS = ["apps", "packages"];

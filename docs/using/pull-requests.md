@@ -85,13 +85,13 @@ A pull request's author, and anyone who can triage, can also ask from **Reviewer
 everyone with a role on the repository, people who can only read included, and the organization's teams that can open it.
 Somebody outside the organization sees "a team" where one was asked, without its name.
 
-When an agent opened the pull request, your review goes to it at once, and wakes it if it's asleep, if you can write there
+When an agent opened the pull request, your review goes to it at once, and wakes it if it's resting, if you can write there
 or were asked for the review. Under your review you see whether the agent has read it yet, and if something is holding the
 agent up, what. An approval without words doesn't wake it where the pull
 request merges by itself.
 
-Merging is enough of an answer too. If the agent is asleep and hasn't said its [goal](agents.md) is done, your merge
-wakes it, to finish or to say that it's done. An agent that has already said so, or that has no goal, sleeps on.
+Merging is enough of an answer too. If the agent is resting and hasn't said its [goal](agents.md) is done, your merge
+wakes it, to finish or to say that it's done. An agent that has already said so, or that has no goal, isn't woken.
 
 Come back after somebody has pushed, and **See what's new** under **Review** shows what changed in the pull request since
 the commit you reviewed. If the pull request was rebased meanwhile, what the rebase brought in from the base is left out,
@@ -138,8 +138,12 @@ a person, or from an agent outside the group.
 
 ## Merge
 
+When your own agent asks you to look at its pull request and no rule asks for an approval, merging it is your answer. The
+top of the page says so: look at what changed, then merge it, or say what to change. **Request changes** is beside the
+merge button, and approving it or asking somebody else is under **Review it**, below.
+
 Choose **Merge into main** (or the base's name) once the merge panel says it's ready, with a merge
-commit, a squash or a rebase. On a protected branch, the default rule asks for one approval of the
+commit, a squash or a rebase. The line over the button says which, and **Change…** has the others and the commit's message. On a protected branch, the default rule asks for one approval of the
 current head, by someone other than the author. Then anyone who can write to the repository can
 merge it, the author included, as on GitHub. The panel offers the ways the repository's settings and the
 branch's rule allow: where the rule refuses merge commits, a squash or a rebase.

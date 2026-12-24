@@ -550,6 +550,36 @@ describe("a question nothing holds", () => {
     });
   });
 
+  it("gives way to one command of it asked for by itself, unless it's allowed already or the command is another (githost#1004)", async () => {
+    const input = (command: string) => JSON.stringify({ command });
+    const long = input("npm test && git push origin main 2>&1");
+    const push = input("git push origin main");
+    const open = async () => new Set((await list()).open.map((q) => q["id"]));
+    const whole = await asked({ step: "a", input: long });
+    const elsewhere = await asked({
+      step: "b",
+      input: long,
+      folder: "/srv/dock",
+    });
+    const forced = await asked({
+      step: "c",
+      input: input("git push origin main --force"),
+    });
+    const short = await asked({ step: "d", input: push });
+    expect(await open()).toEqual(new Set([elsewhere, forced, short]));
+    expect(await kept(whole)).toMatchObject({ ended: "left", input: null });
+    // Nobody can say yes to it now.
+    expect(
+      await press(whole, "yes", { digest: await digestOf(long) }),
+    ).toMatchObject({ status: 409 });
+    // Allowed before the agent asks for the push alone, it stands.
+    expect(
+      await press(elsewhere, "yes", { digest: await digestOf(long) }),
+    ).toMatchObject({ status: 200 });
+    await asked({ step: "e", input: push, folder: "/srv/dock" });
+    expect((await open()).has(elsewhere)).toBe(true);
+  });
+
   it("is asked only on githost's own machine, and only for what can be allowed there whole", async () => {
     for (const more of [
       { hidden: "masked" },
@@ -650,7 +680,12 @@ describe("a yes that waits", () => {
       { input: "not JSON" },
     ])
       expect(await use(other), JSON.stringify(other)).toBeNull();
-    expect(await use()).toEqual({ id });
+    const from = (command: string) =>
+      use({ folder: "/srv", input: inputOf({ command }) });
+    expect(await from("cd /srv/dock && make deploy")).toBeNull();
+    expect(await from("cd /srv/harbor && make deploy; make")).toBeNull();
+    // Awake again it's in another folder, and goes back to that one first (githost#1004).
+    expect(await from("cd /srv/harbor && make deploy")).toEqual({ id });
     expect(await use()).toEqual({ id });
     expect(await use({ step: "toolu_3" })).toBeNull();
     expect(await press(id, "back")).toMatchObject({ status: 409 });
@@ -741,6 +776,16 @@ describe("a yes that waits", () => {
     expect(await use()).toEqual({ id: quiet });
     await lookIn(6 * 60_000);
     expect(await kept(quiet)).toMatchObject({ ended: "unknown" });
+  });
+
+  it("is the same step whether it was asked with the way to its folder or in it", async () => {
+    const input = inputOf({ command: "cd /srv/harbor && make deploy" });
+    const id = await asked({ folder: "/srv", input });
+    expect(
+      await press(id, "yes", { digest: await digestOf(input) }),
+    ).toMatchObject({ status: 200 });
+    expect(await use({ folder: "/srv" })).toBeNull();
+    expect(await use()).toEqual({ id });
   });
 
   it("can be taken back until it's used, and the agent hears that too", async () => {

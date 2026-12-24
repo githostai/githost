@@ -258,6 +258,16 @@ impl Record {
         };
         match (kind, content) {
             ("user", Value::String(s)) if line["isMeta"] != true => say("told", 0, &unwrapped(s)),
+            // What reached it in the middle of a turn, which Claude Code gives it beside a call's result. The turn goes
+            // on, so the pictures it has looked at still go with what it says next.
+            ("attachment", _) if line["attachment"]["type"] == "queued_command" => {
+                let text = unwrapped(&words(&line["attachment"]["prompt"]));
+                if !text.is_empty() {
+                    out.push(json!({
+                        "step": format!("{id}:0"), "whole": true, "kind": "told", "text": start_of(&text),
+                    }));
+                }
+            }
             ("assistant" | "user", Value::Array(blocks)) => {
                 for (i, b) in blocks.iter().enumerate() {
                     match b["type"].as_str().unwrap_or_default() {
@@ -544,11 +554,48 @@ impl Told {
     }
 }
 
+/// How githost's plugin begins when it asks an agent for a status (plugins/githost/hooks/register.ts).
+const REMINDS: [&str; 3] = [
+    "githost: there's work under your name on githost, and no status",
+    "githost: Still on this?",
+    "githost: your goal changed",
+];
+
+/// The last thing the agent said of its work. Reminded to write a status once it had answered, an agent ends that turn
+/// by saying that it wrote one, which isn't its answer (githost/githost#1032). Where it went on working there, it is.
+fn last_said(steps: &[Value]) -> Option<usize> {
+    let last = steps.iter().rposition(|s| s["kind"] == "said")?;
+    let turn = steps[..last].iter().rposition(|s| s["kind"] == "told");
+    let Some(turn) = turn.filter(|at| {
+        let text = steps[*at]["text"].as_str().unwrap_or_default();
+        // Claude Code's own line, that a plugin sent it, comes first.
+        text.lines()
+            .take(2)
+            .any(|l| REMINDS.iter().any(|r| l.starts_with(r)))
+    }) else {
+        return Some(last);
+    };
+    let worked = steps[turn..last].iter().any(|s| {
+        let name = s["name"].as_str().unwrap_or_default();
+        match s["kind"].as_str().unwrap_or_default() {
+            "command" | "edit" | "read" => true,
+            "tool" => name != "ToolSearch" && !name.ends_with("__status"),
+            _ => false,
+        }
+    });
+    let before = || steps[..turn].iter().rposition(|s| s["kind"] == "said");
+    if worked {
+        Some(last)
+    } else {
+        before().or(Some(last))
+    }
+}
+
 /// Of what happened before the page came, what it's told: what the agent last said, the last thing that was over, and
 /// what has begun since.
 fn past(steps: Vec<Value>) -> Vec<Value> {
     let last = steps.iter().rposition(|s| s["whole"] == true).unwrap_or(0);
-    let said = steps.iter().rposition(|s| s["kind"] == "said");
+    let said = last_said(&steps);
     let mut out: Vec<_> = (steps.into_iter().enumerate())
         .filter(|(i, _)| *i >= last || Some(*i) == said)
         .map(|(_, s)| s)
@@ -1236,10 +1283,40 @@ mod tests {
             .map(wide)
             .collect();
         assert_eq!(all, [3, 4, 5, 6]);
+        // A message in the middle of its turn doesn't end that.
+        steps(looked(390));
+        steps(
+            json!({ "type": "attachment", "attachment": { "type": "queued_command", "prompt": "And?" } }),
+        );
+        assert!(!steps(said("There it is."))[0]["pictures"].is_null());
         // Told something else before it spoke, what it says next isn't about it.
         steps(looked(390));
         steps(json!({ "type": "user", "uuid": "m", "message": { "content": "Something else" } }));
         assert!(steps(said("Yes?"))[0]["pictures"].is_null());
+    }
+
+    #[test]
+    fn what_reached_it_in_the_middle_of_a_turn_was_read() {
+        let mut r = Record::default();
+        let mut steps = |prompt: Value| {
+            let line = json!({ "type": "attachment", "uuid": "q",
+                "attachment": { "type": "queued_command", "prompt": prompt } });
+            r.steps(&line, Path::new("/w"))
+        };
+        let v = steps(json!("githost delivery 1a: a message for you."));
+        assert_eq!(
+            (&v[0]["kind"], &v[0]["text"]),
+            (
+                &json!("told"),
+                &json!("githost delivery 1a: a message for you.")
+            )
+        );
+        let v = steps(json!([{ "type": "text", "text": "When is it done?" }]));
+        assert_eq!(v[0]["text"], "When is it done?");
+        let mut r = Record::default();
+        let other =
+            json!({ "type": "attachment", "attachment": { "type": "todo", "prompt": "x" } });
+        assert!(r.steps(&other, Path::new("/w")).is_empty());
     }
 
     /// One still running says when it began and leaves `at` for `run` to fill, so its time so far isn't nothing.
@@ -1278,6 +1355,30 @@ mod tests {
         ] {
             assert_eq!(names(script, "index.ts"), is, "{script}");
         }
+    }
+
+    #[test]
+    fn that_it_wrote_a_status_isnt_what_an_agent_last_said() {
+        let said = |text: &str| json!({ "kind": "said", "text": text });
+        let told = |text: &str| json!({ "kind": "told", "text": text });
+        let tool = |name: &str| json!({ "kind": "tool", "name": name });
+        let reminder = "The githost plugin sent a message:\ngithost: there's work under your name on githost, and no status says what you're on.";
+        let mut steps = vec![
+            said("The guide is up."),
+            told(reminder),
+            tool("ToolSearch"),
+            tool("mcp__githost__status"),
+            said("I've set my githost status."),
+        ];
+        assert_eq!(last_said(&steps), Some(0));
+        // It went on working, so its last words are of that.
+        steps.insert(4, json!({ "kind": "edit", "path": "guide.md" }));
+        assert_eq!(last_said(&steps), Some(5));
+        // Nothing before it: a receipt is better than nothing.
+        assert_eq!(last_said(&[told(reminder), said("Set.")]), Some(1));
+        let delivery =
+            "The githost plugin sent a message:\ngithost delivery 1a: 1 subject settled for you.";
+        assert_eq!(last_said(&[said("a"), told(delivery), said("b")]), Some(2));
     }
 
     /// Somebody who opens an agent's place finds its answer there, though it ran something after, or sleeps.
