@@ -120,7 +120,7 @@ void test("one is back only once its session is up: not while its start is held 
     sinceOf(
       {
         agent: { working: false, asleep: false, asks: null, ...row },
-        stands: { is, cause },
+        stands: { is, cause, since: null },
       },
       unread,
     );
@@ -160,6 +160,24 @@ void test("one is back only once its session is up: not while its start is held 
     ),
     "not",
   );
+});
+
+void test("just pressed, one the list still says hears nothing is on its way; after that, or marked since, it isn't back", () => {
+  const at = 1_000_000;
+  const as = (since: number, after: number): Since =>
+    sinceOf(
+      {
+        agent: { working: true, asleep: false, asks: null },
+        stands: { is: "unheard", cause: null, since },
+      },
+      false,
+      at,
+      at + after,
+    );
+  assert.equal(as(at - 60_000, 500), "starting");
+  // Its restart failed, and it's put back as it was.
+  assert.equal(as(at - 60_000, 20_000), "not");
+  assert.equal(as(at + 100, 500), "not");
 });
 
 void test("those that aren't back come first, each kind in the order it was", () => {

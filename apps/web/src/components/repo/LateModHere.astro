@@ -1,0 +1,68 @@
+---
+/**
+ * What one of the repository's own mods would do (githost#881), under its row once somebody presses Try it: githost
+ * runs the file it has now on what happened here in the past month, and as if its schedule were due, and does nothing
+ * it asks for. It says which of its hooks it left out. Always `server:defer`, since it takes as long as the mod does.
+ *
+ * Subrequests, at most 11: the shell's two, the trials (PAST_ASKS + 1), and their words rendered (3).
+ *
+ * @example <LateModHere server:defer repoId={repoId} name={name} file="triage.ts" plan={plan} page={here}><p slot="fallback">…</p></LateModHere>
+ */
+import CouldntRead from "../CouldntRead.astro";
+import { failure } from "../../lib/collab-forms";
+import { bodies } from "../../lib/repo/collab";
+import type { TryPlan } from "../../lib/repo/mods-offered";
+import { tryHere } from "../../lib/repo/offered";
+import ModTried from "./ModTried.astro";
+
+interface Props {
+  repoId: number;
+  /** owner/name. */
+  name: string;
+  /** The mod's: `triage.ts`. */
+  file: string;
+  plan: TryPlan;
+  /** The page this is part of. */
+  page: string;
+}
+const { repoId, name, file, plan, page } = Astro.props;
+const { me, services } = Astro.locals;
+Astro.response.headers.set("cache-control", "private, no-store");
+type Answer = Awaited<ReturnType<typeof tryHere>> | { readonly refused: string } | null;
+// An island that throws draws the whole error page in its place, so what fails is said here.
+const got: Answer = me === null ? null : await tryHere(services, repoId, file, plan, me.name).catch((e: unknown) => {
+  try {
+    return { refused: failure(e) };
+  } catch (fault) {
+    console.error(`LateModHere: ${file}:`, fault);
+    return null;
+  }
+});
+const { past, now } = got === null || "refused" in got ? { past: null, now: null } : got;
+const did = [...(past?.did ?? []), ...(now?.did ?? [])];
+const html = await bodies(services, { repoId, full: name }, did.map((d) => (d.markdown ? d.text : null))).catch((): undefined[] => []);
+const fails = "githost couldn't try it.";
+const { left } = plan;
+const all = !plan.past && !plan.schedule;
+---
+{got === null ? <CouldntRead what="what it would do" href={page} /> : (
+  <div class="tried">
+    {"refused" in got ? <ModTried tried={got} html={[]} refuses={false} fails={fails} /> : (
+      <>
+        {past !== null && <ModTried tried={past} html={html} refuses={plan.refuses} fails={fails} />}
+        {now !== null && (
+          <div class="tried-now">
+            {past !== null && <p class="tried-when">If its schedule came now</p>}
+            <ModTried tried={now} html={html.slice(past?.did.length ?? 0)} refuses={false} fails={fails} />
+          </div>
+        )}
+      </>
+    )}
+    {left.length > 0 && <p class="tried-left ink-links">{all ? "githost can't try this mod" : <>This leaves out {left.map((h, i) => <>{i > 0 && (i === left.length - 1 ? " and " : ", ")}<code>{h}</code></>)}, which githost can't try</>} on a month at once: {all || left.length === 1 ? "it makes calls as it runs" : "they make calls as they run"}. <a href="/docs/using/mods#try-it-before-it-runs">Try {all || left.length === 1 ? "it" : "one"} on one event</a></p>}
+  </div>
+)}
+<style>
+  .tried, .tried-now { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .tried-when { margin: 0; font-weight: var(--fw-medium); }
+  .tried-left { margin: 0; max-width: var(--measure); font-size: var(--text-sm); color: var(--fg-muted); }
+</style>

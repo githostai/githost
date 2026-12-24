@@ -20,6 +20,7 @@ import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
 import * as ReleasesSql from "../src/releases/releases-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { acting } from "./fixtures/collab-world.ts";
@@ -117,6 +118,8 @@ interface World {
   readonly releases?: readonly object[];
   /** The tag of the one GitHub calls the latest. */
   readonly latest?: string;
+  /** What the repository says it is. */
+  readonly about?: object;
 }
 
 const oid = (n: number): string => n.toString(16).padStart(40, "0");
@@ -308,6 +311,12 @@ function githubOf(world: World, size = 2): Github {
             ? new Response(null, { status: 404 })
             : Response.json({ tag_name: world.latest }),
         );
+      if (url.pathname === "/repos/mona/hello")
+        return Promise.resolve(
+          world.about === undefined
+            ? new Response(null, { status: 404 })
+            : Response.json(world.about),
+        );
       const list = listOf(world, url.pathname);
       if (url.searchParams.get("direction") === "desc")
         return Promise.resolve(Response.json(list.slice(-1)));
@@ -491,6 +500,43 @@ describe("copying a GitHub repository's issues", () => {
         },
       ]);
     });
+  });
+
+  it("brings what the repository says it is, where this one says nothing yet", async () => {
+    const about = {
+      description: "Says hello",
+      homepage: "https://hello.example",
+      topics: ["greeting", "rust"],
+    };
+    const copied = (over: object, before?: (context: Repo.Context) => void) =>
+      inNew(async (context) => {
+        before?.(context);
+        const github = githubOf({ ...HELLO, about: { ...about, ...over } });
+        await start(context, github);
+        await finish(context, github);
+        expect(viewOf(context).state).toBe("done");
+        const { description, homepage, topics } = context.entity;
+        expect(RepoSql.select(context.sql)).toMatchObject({
+          description,
+          homepage,
+          topics,
+        });
+        return { description, homepage, topics };
+      });
+    expect(await copied({})).toEqual(about);
+    // GitHub keeps whatever was typed as its website.
+    expect((await copied({ homepage: "javascript:0" })).homepage).toBeNull();
+    // What somebody said here stands.
+    expect(
+      await copied({}, (context) => {
+        context.entity = RepoSql.update(
+          context.sql,
+          context.entity,
+          { description: "Ours" },
+          1,
+        );
+      }),
+    ).toEqual({ ...about, description: "Ours" });
   });
 
   it("tells nobody: no event, mention, subscription, webhook or run", async () => {
@@ -1608,7 +1654,8 @@ describe("a copy that was given no token", () => {
           { context, claims: undefined, iss: undefined },
           queued.message,
         );
-        expect(sent.auth).toHaveLength(2);
+        // The first page, and the repository itself.
+        expect(sent.auth).toHaveLength(3);
         expect(sent.github).toEqual([]);
       },
     );

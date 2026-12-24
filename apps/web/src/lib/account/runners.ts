@@ -642,7 +642,7 @@ export async function runnersPost(
         );
       });
       return back(`${list}/${encodeURIComponent(id)}`, {
-        done: `This computer is called ${name} on githost.`,
+        done: `This computer is called “${name}” on githost.`,
       });
     }
     if (action === "stop-sessions") {

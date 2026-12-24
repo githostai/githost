@@ -13,7 +13,6 @@ import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import type * as Directory from "../directory/directory.ts";
-import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
 import * as WikiTextOps from "../wiki-text/wiki-text-ops.ts";
@@ -497,11 +496,8 @@ function latestOf(...times: readonly (number | null)[]): number | null {
  * `GET /feed/agents`: the owner's agents this Tenant holds (≤ MAX_AGENTS), or those among `ids`
  * (≤ MAX_AGENTS; any other account is left out), each with its latest event's and latest push's
  * times at any Tenant (its home's actor_feed, a row each), and how many repositories it was added to,
- * counted to REPOS_COUNTED: its own rows here, and its grants at other Tenants. One an agent made is counted by those
- * of the agent above it that a person made (as in ViewsOps.agentRepos), or its own if more. A fixed number of rows an
- * agent. Its roles too for whoever `manages` them: one an agent made has only its own rows at other Tenants, and this
- * home may not have heard of them all, so its highest is told only where neither it nor the agent above has any,
- * or where one it was given is already the highest there is.
+ * counted to REPOS_COUNTED: its own rows here, and its grants at other Tenants. A fixed number of rows an agent.
+ * Its roles too for whoever `manages` them.
  * Where its newest session stands, and what it did that left nothing on githost, only for one whose
  * statuses the caller `reads`.
  */
@@ -520,31 +516,28 @@ function agents(
         );
   return {
     agents: rows.map((a) => {
-      const made = MadeOps.of(context, a.accountId);
       const here = FeedSql.ownRoles(context.sql, a.accountId, REPOS_COUNTED);
-      const own = ViewsSql.countGrants(context.sql, a.accountId, REPOS_COUNTED);
-      const above =
-        made === undefined
-          ? 0
-          : ViewsSql.countGrants(context.sql, made.anchorId, REPOS_COUNTED).n;
-      const elsewhere = Math.max(own.n, above);
-      const highest = Math.max(here.rank, own.rank);
+      const elsewhere = ViewsSql.countGrants(
+        context.sql,
+        a.accountId,
+        REPOS_COUNTED,
+      );
+      const highest = Math.max(here.rank, elsewhere.rank);
       // Past the cap, one of those not counted may be higher.
       const known =
-        highest === ReachSql.rankOf("admin") ||
-        (made === undefined ? elsewhere < REPOS_COUNTED : elsewhere === 0);
+        highest === ReachSql.rankOf("admin") || elsewhere.n < REPOS_COUNTED;
       const told = reads(a.accountId);
       const acted = ViewsSql.latestActed(context.sql, a.accountId);
+      const listed = told
+        ? ListingSql.selectActed(context.sql, a.accountId)
+        : undefined;
       return {
         agentId: a.accountId,
         ...acted,
         lastAt: told
-          ? latestOf(
-              acted.lastAt,
-              ListingSql.selectActed(context.sql, a.accountId)?.actedAt ?? null,
-            )
+          ? latestOf(acted.lastAt, listed?.actedAt ?? null)
           : acted.lastAt,
-        repos: Math.min(REPOS_COUNTED, here.n + elsewhere),
+        repos: Math.min(REPOS_COUNTED, here.n + elsewhere.n),
         ...(manages
           ? {
               roles: {
@@ -555,7 +548,13 @@ function agents(
               },
             }
           : {}),
-        now: told ? TimelineSql.selectAgentNow(context.sql, a.accountId) : null,
+        now: told
+          ? TimelineSql.selectAgentNow(
+              context.sql,
+              a.accountId,
+              listed?.row.run,
+            )
+          : null,
       };
     }),
   };
@@ -588,7 +587,7 @@ function agentNow(
   const held = row?.held ?? null;
   return {
     agentId,
-    now: TimelineSql.selectAgentNow(sql, agentId),
+    now: TimelineSql.selectAgentNow(sql, agentId, row?.run),
     waitsForPlace:
       row !== undefined &&
       waitsForPlace(row.run.state, row.machine?.state ?? null),
