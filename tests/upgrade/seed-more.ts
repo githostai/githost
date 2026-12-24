@@ -57,6 +57,7 @@ const PARTS: readonly string[] = [
   "pull request",
   "fork",
   "mod",
+  "rule",
   "watches",
   "granted",
   "granted-all",
@@ -225,6 +226,7 @@ export async function seedMore({
     reads.set("key", async () => await asAda.json("GET", KEY));
     // ---- Agents that write, uporg's own: one in a repository and one in all of them. Made by a version that
     // granted permissions, with every one it could: what the next version makes of the grant must leave each working.
+    const writers: Record<string, Client> = {};
     const portPath = `/api/v3/repos/uporg/svc/issues/${String(port)}`;
     for (const [name, repositories] of [
       ["granted", ["uporg/svc"]],
@@ -254,6 +256,7 @@ export async function seedMore({
         },
       );
       const as = client(base, made.token);
+      writers[name] = as;
       // What it's given reaches the agent's home a moment after it's made: until then the agent may do nothing.
       for (let i = 0; ; i++) {
         try {
@@ -454,6 +457,97 @@ export async function seedMore({
         ? []
         : ["the fork isn't at its parent's main after taking it in"];
     });
+
+    // ---- A branch rule that names an agent and a team who may skip its approval, and what it does: each of them
+    // pushes past it, and an agent it doesn't name is refused ----
+    const RULED = "ruled";
+    await asHal.json("POST", `${svc}/git/refs`, {
+      body: {
+        ref: `refs/heads/${RULED}`,
+        sha: field(
+          await asHal.json("GET", `${svc}/git/ref/heads/main`),
+          ...["object", "sha"],
+        ),
+      },
+    });
+    const protection = `${svc}/branches/${RULED}/protection`;
+    await asHal.json("PUT", protection, {
+      body: {
+        required_status_checks: null,
+        enforce_admins: true,
+        required_pull_request_reviews: {
+          required_approving_review_count: 1,
+          bypass_pull_request_allowances: {
+            users: ["uporg/granted-all"],
+            teams: ["core"],
+          },
+        },
+        restrictions: null,
+      },
+    });
+    const ruled = async (when: string): Promise<string[]> => {
+      const problems: string[] = [];
+      for (const [who, as, goesPast] of [
+        ["granted-all, whom the rule names,", writers["granted-all"], true],
+        ["ada, whose team the rule names,", asAda, true],
+        ["granted, whom the rule doesn't name,", writers["granted"], false],
+      ] as const) {
+        if (as === undefined) throw new Error(`seed-more: no ${who}`);
+        const file = `${who.split(",")[0] ?? ""}-${when}.txt`;
+        const pushed = await as
+          .json("PUT", `${svc}/contents/${file}`, {
+            body: {
+              message: "Past the rule, or not [skip ci]",
+              branch: RULED,
+              content: Buffer.from(`${when}\n`).toString("base64"),
+            },
+          })
+          .then(
+            () => "",
+            (e: unknown) => (e instanceof Error ? e.message : String(e)),
+          );
+        const right = goesPast
+          ? pushed === ""
+          : pushed.includes("→ 403") && pushed.includes("protected");
+        if (!right)
+          problems.push(
+            `${who} ${pushed === "" ? "pushed" : "was refused"} ${when}: ${pushed}`,
+          );
+      }
+      return problems;
+    };
+    const wrong = await ruled("before");
+    if (wrong.length > 0) throw new Error(`seed-more: ${wrong.join("; ")}`);
+    reads.set("rule", async () => {
+      const sets = await asHal.json<{ id: number; name: string }[]>(
+        "GET",
+        `${svc}/rulesets`,
+      );
+      const set = await asHal.json<{
+        rules: { type: string; parameters?: Record<string, unknown> }[];
+      }>(
+        "GET",
+        `${svc}/rulesets/${String(sets.find((r) => r.name === RULED)?.id)}`,
+      );
+      const asks = set.rules.find((r) => r.type === "pull_request")?.parameters;
+      const named = field(
+        await asHal.json("GET", protection),
+        ...["required_pull_request_reviews", "bypass_pull_request_allowances"],
+      );
+      const [actors, teams] = [asks?.["bypass_actors"], asks?.["bypass_teams"]];
+      // Nobody named, on both versions, would compare the same and show nothing.
+      if (
+        !JSON.stringify(named).includes("granted-all") ||
+        !JSON.stringify(teams).includes("core") ||
+        !Array.isArray(actors) ||
+        actors.length !== 1
+      )
+        throw new Error(
+          `the rule names ${JSON.stringify(named)}, and its ruleset ${JSON.stringify([actors, teams])}`,
+        );
+      return { named, actors, teams };
+    });
+    next.push(async () => await ruled("after"));
 
     // ---- A repository with a mod, which carry-on.ts pushes to ----
     const modded = `/api/v3/repos/${MODDED}`;

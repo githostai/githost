@@ -134,6 +134,7 @@ function parseRuleWrite(body: unknown): Protection.RuleWrite {
     ...(b["blockCreations"] === undefined
       ? {}
       : { blockCreations: optFlag(b, "blockCreations") }),
+    ...(b["on"] === undefined ? {} : { on: optFlag(b, "on") }),
     lock: optFlag(b, "lock"),
     conversationResolution: optFlag(b, "conversationResolution"),
     bypass,
@@ -193,15 +194,16 @@ async function routeProtection(
     case "GET /protection/:pattern": {
       const pattern = patternOf(params);
       await can(access, "rules:admin");
+      const own = ProtectionSql.select(sql, pattern);
       return json(
-        ProtectionSql.select(sql, pattern) ??
+        (own?.rule.off === null ? own : undefined) ??
           // A branch's protection, as GitHub reads it: the most specific rule that applies to it,
           // a wildcard's (release/*) when that's the only one.
           (/[*?[]/.test(pattern)
             ? null
             : mostSpecific(
                 "refs/heads/" + pattern.replace(/^refs\/heads\//, ""),
-                ProtectionSql.list(sql),
+                ProtectionSql.applied(sql),
               )) ??
           (() => {
             throw new HttpError({
@@ -214,8 +216,19 @@ async function routeProtection(
     }
     case "PUT /protection/:pattern": {
       const pattern = patternOf(params);
+      const never = /[?[~^:]|\.\.|@\{/.exec(pattern)?.[0];
+      const refuse = (): never =>
+        invalid(
+          `pattern: no branch or tag has "${never}" in its name, so a rule for ${pattern} would hold nothing; the wildcards are * and **`,
+        );
       const write = parseRuleWrite(await readBody(request));
       const acting = await writer(access, "rules:admin");
+      // One saved before this was refused is still its owner's to change.
+      if (
+        never !== undefined &&
+        ProtectionSql.select(sql, pattern) === undefined
+      )
+        refuse();
       return json(
         await ProtectionOps.putRule(access, acting, pattern, write, now),
       );

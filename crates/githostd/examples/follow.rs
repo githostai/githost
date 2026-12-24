@@ -21,6 +21,7 @@ fn main() {
                 now: now.clone(),
                 asking: None,
                 session: String::new(),
+                away: None,
             })
         },
         |_, _| false,

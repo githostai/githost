@@ -1272,6 +1272,48 @@ describe("starting", () => {
     expect(await jobs()).toEqual([]);
   });
 
+  it("begins afresh where a fresh session was asked for after a restart that failed (githost#1014)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const renewal = async (resume: boolean): Promise<string> =>
+      text((await start({ fresh: true, resume, goal: null })).body, "id");
+    const failed = { why: "failed: it never answered", nativeId: null };
+    // A restart that's never answered: the first goes on.
+    await move(moveOf(await renewal(true), 1, "ended", failed));
+    await move(moveOf(first, 2, "running", { why: Inbound.NOT_RENEWED }));
+    // Then a fresh session is asked for, which ends the first and fails too.
+    const fresh = await renewal(false);
+    await move(moveOf(first, 3, "ended", { why: "renewed", cause: "renewed" }));
+    await move(moveOf(fresh, 1, "ended", failed));
+    const next = await start({ resume: true, goal: null });
+    expect(next.status).toBe(202);
+    expect(field(next.body, "resumes")).toBeNull();
+  });
+
+  it("doesn't say what a restart was given once somebody stopped that restart (githost#1014)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const restart = text(
+      (
+        await start({
+          fresh: true,
+          resume: true,
+          goal: null,
+          message: "Try the tides.",
+        })
+      ).body,
+      "id",
+    );
+    await call(AGENT, await seal("person"), "DELETE", "/session", null);
+    await move(moveOf(first, 2, "ended", { why: "renewed", cause: "renewed" }));
+    await move(moveOf(restart, 1, "ended", { why: "stopped", nativeId: null }));
+    const again = await start({ resume: true, goal: null });
+    expect(again.body).toMatchObject({ resumes: first });
+    expect(JSON.stringify((await jobs()).at(-1))).not.toContain("tides");
+  });
+
   it("restarts the live session on its runner, going on with its conversation (githost#888)", async () => {
     await world();
     const first = await started({ runner: "r1" });
@@ -1430,6 +1472,59 @@ describe("starting", () => {
     const resumed = await start({ resume: true, runner: " LAPTOP " });
     expect(resumed.status).toBe(202);
     expect(resumed.body).toMatchObject({ resumes: first, runner: "r1" });
+  });
+
+  it("goes on with the conversation of a session that ended for a restart that never ran, and not for a fresh one (githost#1014)", async () => {
+    await world();
+    const first = await started({
+      runner: "r1",
+      message: "Begin with the harbor.",
+    });
+    await move(moveOf(first, 1, "running"));
+    const failsToStart = async (resume: boolean, of: string): Promise<void> => {
+      const renew = await start(
+        resume
+          ? { fresh: true, resume: true, goal: null, message: "Try the tides." }
+          : { fresh: true, goal: null },
+      );
+      expect(renew.status).toBe(202);
+      await move(moveOf(of, 2, "ended", { why: "renewed", cause: "renewed" }));
+      await move(
+        moveOf(text(renew.body, "id"), 1, "ended", {
+          why: "failed: Claude Code didn't answer",
+          nativeId: null,
+        }),
+      );
+    };
+    // Its runner ended it, then couldn't start the restart: the conversation is still on the computer.
+    await failsToStart(true, first);
+    const again = await start({ resume: true, goal: null });
+    expect(again.status).toBe(202);
+    expect(again.body).toMatchObject({ resumes: first, runner: "r1" });
+    // What the restart was given to say, that conversation hears now.
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: {
+        kind: "resume",
+        resumes: first,
+        message: matching(/Try the tides\.$/),
+      },
+    });
+    const second = text(again.body, "id");
+    await move(moveOf(second, 1, "running", { why: "resumed" }));
+    // Stopped and started again, it isn't told that twice.
+    await call(AGENT, await seal("person"), "DELETE", "/session", null);
+    await move(moveOf(second, 2, "ended", { why: "stopped" }));
+    const third = await start({ resume: true, goal: null });
+    expect(third.body).toMatchObject({ resumes: second });
+    expect(JSON.stringify((await jobs()).at(-1))).not.toContain("tides");
+    await move(
+      moveOf(text(third.body, "id"), 1, "running", { why: "resumed" }),
+    );
+    // Asked for a fresh session instead, whoever starts it next gets one.
+    await failsToStart(false, text(third.body, "id"));
+    const afresh = await start({ resume: true });
+    expect(afresh.status).toBe(202);
+    expect(field(afresh.body, "resumes")).toBeNull();
   });
 
   it("puts a renewed session back to work when its runner never answered the renewal, unless it was stopped since", async () => {
@@ -3591,6 +3686,79 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await told("account/revoked")).toMatchObject([{ accountId: AGENT }]);
   });
 
+  it.each([
+    { was: "stopping, by a stop its runner has answered", stopping: true },
+    { was: "running, and ends by itself", stopping: false },
+  ])(
+    "retired while its session is $was, its runner is still told to reclaim its folder",
+    async ({ stopping }) => {
+      const { id } = await running();
+      if (stopping) await move(moveOf(id, 2, "stopping"));
+      const before = (await jobs()).length;
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/retire",
+        {},
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+      // Its end arrives before the agent's queue has told the runner anything.
+      await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+      await runDurableObjectAlarm(stubOf("agent"));
+      expect((await jobs()).slice(before)).toEqual([
+        having({ spec: having({ kind: "retire", session: id }) }),
+      ]);
+      // The retire's own answer asks for nothing more.
+      await move(
+        moveOf(id, 4, "ended", {
+          why: "retired",
+          cause: "retired",
+          work: "saved",
+        }),
+      );
+      await runDurableObjectAlarm(stubOf("agent"));
+      expect((await jobs()).slice(before)).toHaveLength(1);
+    },
+  );
+
+  it.each(["ended", "running", "stopping", "unsaved"] as const)(
+    "a retire costs what its route declares, its session %s",
+    async (state) => {
+      const { id } = await running();
+      if (state === "unsaved") {
+        // Stopped as it slept on githost's own machine: its work is asked for, with an hour to save it.
+        await inAccount(AGENT, (c) => {
+          c.sql.exec("UPDATE Session SET place = 'githost' WHERE id = ?", id);
+        });
+        await move(moveOf(id, 2, "asleep"));
+        await move(
+          moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }),
+        );
+      } else if (state !== "running") await move(moveOf(id, 2, state));
+      const count = await countRowsAt("agent");
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/retire",
+        {},
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+      expectWithinRoute("POST /retire", count());
+    },
+  );
+
+  it("retired, a runner that ends its session and answers that as the retire isn't asked again", async () => {
+    const { id } = await running();
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    const before = (await jobs()).length;
+    await move(moveOf(id, 2, "ended", { why: "retired", cause: "retired" }));
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).slice(before)).toEqual([]);
+  });
+
   it("retired after its session ended, its runner is told to reclaim its folder, and again after a failure", async () => {
     const { id } = await running();
     await move(moveOf(id, 2, "ended", { why: "stopped" }));
@@ -4611,6 +4779,27 @@ describe("an agent revoked or retired while its session runs", () => {
     // The retire's own session/stop comes first, then the delivery.
     for (let i = 0; i < 2; i++) await runDurableObjectAlarm(stubOf("agent"));
     expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("retired while its runner refuses a stop, as it has nothing to stop, still has its folder asked for", async () => {
+    const { id } = await running();
+    await move(moveOf(id, 2, "stopping"));
+    const before = (await jobs()).length;
+    await inAccount(AGENT, async (c) => {
+      const refusing = answering(c.env.RunnerQueueDomain, 409, "ended");
+      const RunnerQueueDomain = afterAnswer(refusing, () => {
+        AccountSql.update(c.sql, { accountId: AGENT, retiredAt: Date.now() });
+      });
+      await SessionOps.tellStop(
+        { ...c, env: { ...c.env, RunnerQueueDomain } },
+        { session: id },
+      );
+    });
+    expect(await newest()).toMatchObject({ id, state: "ended" });
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).slice(before)).toEqual([
+      having({ spec: having({ kind: "retire", session: id }) }),
+    ]);
   });
 
   it("is stopped when the agent that made it is revoked, by a runner that answers late", async () => {

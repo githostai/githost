@@ -7,7 +7,7 @@
 //!   conversation names it (pictures.rs), with the `session` githost keeps them by; `command`, with `command` and `why`; `edit`, with `path`; `read`, with `path`, and the
 //!   line it starts `from` and how many `lines` where it asked for some; `tool`, with `name` and
 //!   `input`, and each of these has `began`, by this machine's clock. Over, they have `result` and `failed`. `past`
-//!   marks what happened before the page came: the last thing that was over, and what has begun since.
+//!   marks what happened before the page came: what it last said, the last thing that was over, and what has begun since.
 //! - `{"changed": path, "diff", "gone", "during", "by", "saved"}`: a file in one of its clones holds something else,
 //!   whatever wrote it: the lines since the last time this was said, as a unified diff's hunks, null where that isn't
 //!   text or isn't known. `during` has the ids of the steps that were running as it was written, which may be none.
@@ -22,7 +22,7 @@
 //!   writing, or all of it with `again`. `now` says its tool, and its file once that's known.
 //! - `{"folder": path}`: the agent's folder on the machine, first and whenever it's another, so a page can show
 //!   a command's paths as somebody's tree has them. Paths elsewhere are relative to it.
-//! - `{"away": why}`: there's no session to follow just now. A step or `now` after it says there is again.
+//! - `{"away": why}`: there's no session to follow just now. Of one asleep, what it last said comes first. A step or `now` after it says there is again.
 //!
 //! **What it did is read from Claude Code's own file, and what it's doing from the plugin's.** Claude Code writes the
 //! agent's words within a tenth of a second, and a command only with its result (2.1.348), so by itself its file
@@ -544,6 +544,28 @@ impl Told {
     }
 }
 
+/// Of what happened before the page came, what it's told: what the agent last said, the last thing that was over, and
+/// what has begun since.
+fn past(steps: Vec<Value>) -> Vec<Value> {
+    let last = steps.iter().rposition(|s| s["whole"] == true).unwrap_or(0);
+    let said = steps.iter().rposition(|s| s["kind"] == "said");
+    let mut out: Vec<_> = (steps.into_iter().enumerate())
+        .filter(|(i, _)| *i >= last || Some(*i) == said)
+        .map(|(_, s)| s)
+        .collect();
+    for s in &mut out {
+        s["past"] = true.into();
+    }
+    out
+}
+
+/// Pictures that go with a step are asked of githost by the session it keeps them by.
+fn kept_by(step: &mut Value, session: &str) {
+    if !step["pictures"].is_null() {
+        step["session"] = session.into();
+    }
+}
+
 /// Follow until `gone`, or until `say` answers false: the page has left. `saved`: whether a page saved that file
 /// about then.
 pub fn run(
@@ -570,7 +592,25 @@ pub fn run(
     let mut folder: Option<PathBuf> = None;
     while !gone.load(Ordering::SeqCst) {
         if asked.as_ref().is_none_or(|(at, _)| at.elapsed() > AGAIN) {
-            let is = following();
+            let is = match following() {
+                Ok(f) if f.away.is_some() => {
+                    // Its last words are there to read while it sleeps, for a page that has just come.
+                    if first && let Some(p) = &f.record {
+                        record.turn_to(p);
+                        let steps = past(record.look(&f.folder));
+                        for mut s in steps.into_iter().filter(|s| s["kind"] == "said") {
+                            let id = s["step"].as_str().unwrap_or_default().to_string();
+                            kept_by(&mut s, &f.session);
+                            if told.step(&mut s, &id) && !say(s) {
+                                return;
+                            }
+                        }
+                        first = false;
+                    }
+                    Err(f.away.unwrap_or_default())
+                }
+                is => is,
+            };
             let was = asked.take().and_then(|(_, r)| r.err());
             if let Err(why) = &is
                 && was.as_ref() != Some(why)
@@ -606,15 +646,11 @@ pub fn run(
             if let Some(p) = &f.record {
                 record.turn_to(p);
                 let mut steps = record.look(&f.folder);
-                for s in steps.iter_mut().filter(|s| !s["pictures"].is_null()) {
-                    s["session"] = f.session.as_str().into();
-                }
                 if first {
-                    let last = steps.iter().rposition(|s| s["whole"] == true);
-                    steps.drain(..last.unwrap_or(0));
-                    for s in &mut steps {
-                        s["past"] = true.into();
-                    }
+                    steps = past(steps);
+                }
+                for s in &mut steps {
+                    kept_by(s, &f.session);
                 }
                 news.extend(steps);
             }
@@ -1047,6 +1083,7 @@ mod tests {
                         now: now.clone(),
                         asking: asking.lock().unwrap().clone(),
                         session: "s1".into(),
+                        away: None,
                     })
                 };
                 let saved = |p: &Path, _: Instant| p.ends_with("mine.txt");
@@ -1241,5 +1278,63 @@ mod tests {
         ] {
             assert_eq!(names(script, "index.ts"), is, "{script}");
         }
+    }
+
+    /// Somebody who opens an agent's place finds its answer there, though it ran something after, or sleeps.
+    #[test]
+    fn a_page_that_comes_later_is_told_what_the_agent_last_said() {
+        let d = std::env::temp_dir().join(format!("githostd-follow-said-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let line = |id: &str, block: Value| {
+            json!({ "type": "assistant", "uuid": id, "timestamp": "2026-12-20T00:00:00.045Z",
+                "message": { "content": [block] } })
+            .to_string()
+        };
+        let over = json!({ "type": "user", "uuid": "u4", "timestamp": "2026-12-20T00:00:01.045Z",
+            "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "ok" }] } });
+        let record = d.join("s.jsonl");
+        let lines = [
+            line("u1", json!({ "type": "text", "text": "long ago" })),
+            line("u2", json!({ "type": "text", "text": "It's done." })),
+            line(
+                "u3",
+                json!({ "type": "tool_use", "id": "t1", "name": "Bash", "input": { "command": "true" } }),
+            ),
+            over.to_string(),
+        ];
+        std::fs::write(&record, lines.join("\n") + "\n").unwrap();
+        let told = |away: Option<&str>, n: usize| {
+            let mut got = Vec::new();
+            run(
+                &AtomicBool::new(false),
+                || {
+                    Ok(Following {
+                        folder: d.clone(),
+                        record: Some(record.clone()),
+                        now: d.join(NOW),
+                        asking: None,
+                        session: "s1".into(),
+                        away: away.map(String::from),
+                    })
+                },
+                |_, _| false,
+                |v| {
+                    got.push(v.clone());
+                    got.len() < n
+                },
+            );
+            got
+        };
+        let awake = told(None, 3);
+        assert_eq!(awake[1]["text"], "It's done.");
+        assert_eq!(
+            (&awake[2]["step"], &awake[2]["past"]),
+            (&json!("t1"), &json!(true))
+        );
+        let asleep = told(Some("the agent is asleep"), 2);
+        assert_eq!(asleep[0]["text"], "It's done.");
+        assert_eq!(asleep[1]["away"], "the agent is asleep");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

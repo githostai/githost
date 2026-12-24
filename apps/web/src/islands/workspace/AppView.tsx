@@ -91,7 +91,7 @@ export function AppView({
   reach: Reach;
   /** When the app's program started, once the machine has said. */
   started: number | undefined;
-  /** The last file open on this page that changed, whoever changed it, and how many times one has. */
+  /** The last file this page knows to have changed, whoever changed it, and how many times one has. */
   saved: FileChanged;
   onClose: () => void;
 }): ReactNode {
@@ -101,6 +101,8 @@ export function AppView({
   const [said, setSaid] = useState<string>();
   /** What's said is that a change doesn't show, and loading it again may be all it takes. */
   const [staleBy, setStaleBy] = useState<string>();
+  /** What to say of a file that changed while the app was out of sight, once it's seen again. */
+  const unseen = useRef<string>(undefined);
   const [asks, setAsks] = useState<FromView["asks"]>();
   const [types, setTypes] = useState(false);
   const [width, setWidth] = useState<Width>("fit");
@@ -385,6 +387,9 @@ export function AppView({
       }
       window.clearTimeout(away);
       away = 0;
+      const missed = unseen.current;
+      unseen.current = undefined;
+      if (missed !== undefined) setStaleBy(missed);
       if (send({ show: true })) return;
       if (sock.current?.readyState === WebSocket.CONNECTING) return;
       window.clearTimeout(again);
@@ -582,23 +587,32 @@ export function AppView({
     wasStarted.current = started;
     if (first) return;
     saidSo.current = false;
+    unseen.current = undefined;
     setStaleBy(undefined);
     setSaid(undefined);
     if (isOpen.current) does({ reload: true });
   }, [started, does]);
   // A file changed and nothing in the app moves: a page waits to be loaded again, and many servers read their files only
-  // as they start. Said once for each load, and never of a README or while the app is out of sight, where no picture comes whatever it does.
+  // as they start. Said once for each load, and never of a README. While the app is out of sight no picture comes whatever
+  // it does, so what's said when it's seen again is only that a file changed.
   const savedBefore = useRef(saved.n);
   useEffect(() => {
     if (saved.n === savedBefore.current) return;
     savedBefore.current = saved.n;
     if (saidSo.current || /\.(md|markdown|txt)$/i.test(saved.path)) return;
+    const name = saved.path.slice(saved.path.lastIndexOf("/") + 1);
+    const outOfSight = (): boolean =>
+      document.hidden || stage.current?.clientWidth === 0;
+    if (outOfSight()) {
+      saidSo.current = true;
+      unseen.current = `${name} has changed since you last saw the app. If the app looks the same, load it again.`;
+      return;
+    }
     const from = shownSince(saved);
     const t = window.setTimeout(() => {
       if (!isOpen.current || lastPicture.current > from) return;
-      if (document.hidden || stage.current?.clientWidth === 0) return;
+      if (outOfSight()) return;
       saidSo.current = true;
-      const name = saved.path.slice(saved.path.lastIndexOf("/") + 1);
       setStaleBy(`${name} changed, and the app looks the same.`);
     }, CHANGES_MS);
     return () => window.clearTimeout(t);

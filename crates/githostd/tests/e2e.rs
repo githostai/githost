@@ -1701,7 +1701,8 @@ fn with_claude_codes_service_hung_a_session_ends_and_a_start_says_what_to_do() {
     let said = a["error"].as_str().unwrap();
     assert!(
         said.contains("has stopped answering on the agent's computer")
-            && said.contains("Restart that computer"),
+            && said.contains("Restart that computer")
+            && !said.contains("background service"),
         "{a}"
     );
 }

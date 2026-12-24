@@ -113,8 +113,11 @@ export interface WorkspaceHandle {
   showSession: () => void;
   /** Put whatever is typed and unsaved into its files, before something that should find it there. */
   saveAll: () => Promise<void>;
-  /** Files changed on the machine, open here or not: the tree and the list of changes look again. */
-  changed: () => void;
+  /**
+   * Files changed on the machine, open here or not: the tree and the list of changes look again. `paths` are those that
+   * are known, for an app shown beside them.
+   */
+  changed: (paths?: readonly string[]) => void;
 }
 
 interface Props {
@@ -311,7 +314,7 @@ export default function Workspace({
   /** The app shown beside the files. On a phone, where one thing shows at a time, `appFront` says it's the one. */
   const [app, setApp] = useState<AppHere | undefined>();
   const [appStarted, setAppStarted] = useState<number | undefined>();
-  /** The last file open here that changed, whoever changed it, and how many times one has. */
+  /** The last file known to have changed, open here or the agent's, whoever changed it, and how many times one has. */
   const [saved, setSaved] = useState<FileChanged>({
     path: "",
     n: 0,
@@ -745,7 +748,12 @@ export default function Workspace({
       seeTerminals,
       showSession,
       saveAll,
-      changed: changedHere,
+      changed: (paths = []) => {
+        changedHere();
+        for (const path of paths)
+          if (lookOf(path) !== "log")
+            setSaved((had) => changedThere(had, path));
+      },
     }),
     [openFile, seeTerminals, showSession, saveAll, changedHere],
   );

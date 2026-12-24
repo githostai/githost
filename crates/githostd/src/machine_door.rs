@@ -51,7 +51,7 @@
 //!   (`agents-machine`), since git is signed in as the agent there.
 //! - `GET /tar?path=`: the folder as a .tar.gz, streamed, with no digest: gzip's CRC-32 is its only
 //!   check.
-//! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
+//! - `GET /lately?within=`: files changed in the last `within` seconds that git isn't told to ignore, newest first, as
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
 //! - `GET /names?ignored=`: every file's path, with an `ETag` (find.rs).
 //! - `GET /search?case=&word=&regex=&include=&ignored=&page=`: the lines that match, a file at a time as
@@ -308,6 +308,8 @@ pub struct Following {
     pub asking: Option<serde_json::Value>,
     /// The session as githost names it.
     pub session: String,
+    /// Why there's nothing of it to follow just now, as while it sleeps.
+    pub away: Option<String>,
 }
 
 /// An agent's session at work here, as a terminal shows it.
@@ -2336,6 +2338,10 @@ fn lately(folder: &Path, within: u64) -> serde_json::Value {
             break;
         }
     }
+    // What a test run or a build writes would push out the work itself, so what git ignores is left out.
+    let paths: Vec<String> = found.iter().map(|(_, p, _)| p.clone()).collect();
+    let ignored = crate::changes::ignored_in(&root, &paths);
+    found.retain(|(_, p, _)| !ignored.contains(p));
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     found.truncate(MAX_LATELY);
     let entries: Vec<_> = found

@@ -1101,6 +1101,19 @@ fn bare(
     beside: Option<&Bare>,
     program: impl FnOnce(&Path) -> PathBuf,
 ) -> Bare {
+    bare_with(fake, claude, at, login, beside, program, |_| None)
+}
+
+/// As `bare`, with a plugin of its own, made in the computer's folder, in place of the one the program carries.
+fn bare_with(
+    fake: &Fake,
+    claude: &str,
+    at: &str,
+    login: &str,
+    beside: Option<&Bare>,
+    program: impl FnOnce(&Path) -> PathBuf,
+    plugin: impl FnOnce(&Path) -> Option<PathBuf>,
+) -> Bare {
     let base = match beside {
         Some(b) => b.base.clone(),
         None => std::env::temp_dir().real().unwrap().join(format!(
@@ -1147,7 +1160,8 @@ fn bare(
         );
     }
     let githostd = program(&base);
-    bare_runner(fake, claude, &home, login, &env, &mut c, &githostd);
+    let plugin = plugin(&base);
+    bare_runner(fake, claude, &home, login, &env, &mut c, &githostd, plugin);
     Bare {
         c,
         base,
@@ -1187,6 +1201,7 @@ fn person_env(person: &Path, config: &Path, seen: &Arc<Mutex<Model>>) -> Vec<(St
 
 /// githost-runner at `home`, for `fake`'s account, with githost's tools for `login`'s session: trusted, and
 /// running as `c`'s, with what it says in `<home>/githostd.log`.
+#[allow(clippy::too_many_arguments)]
 fn bare_runner(
     fake: &Fake,
     claude: &str,
@@ -1195,6 +1210,7 @@ fn bare_runner(
     env: &[(String, String)],
     c: &mut Computer,
     githostd: &Path,
+    own_plugin: Option<PathBuf>,
 ) {
     let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../plugins/githost")
@@ -1213,6 +1229,7 @@ fn bare_runner(
             &format!("s-{login}"),
             // An agent that can't sign in to githost there does nothing (githost#997).
             "--signed-in",
+            "--computer",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1220,15 +1237,15 @@ fn bare_runner(
         .expect("node on PATH");
     c.others.push(tools);
     fake.state.0.lock().unwrap().mcp_url = Some(format!("http://127.0.0.1:{port}/mcp"));
-    write(
-        &home.join("config.json"),
-        &json!({
-            "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
-            "report_secs": 2,
-            "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
-        })
-        .to_string(),
-    );
+    let mut settings = json!({
+        "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
+        "report_secs": 2,
+        "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
+    });
+    if let Some(p) = own_plugin {
+        settings["plugin_dir"] = json!(p);
+    }
+    write(&home.join("config.json"), &settings.to_string());
     write(&home.join("runner-token"), &fake.runner_token);
     let run = |cmd: &str| {
         let mut x = Command::new(githostd);
@@ -1248,6 +1265,202 @@ fn bare_runner(
     );
     let log = std::fs::File::create(home.join("githostd.log")).unwrap();
     c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
+}
+
+/// githost's plugin as it is here, but told that no data rule applies: with a made-up sign-in Claude Code can't say,
+/// and then nothing that's asked leaves the computer. So this shows everything but Claude Code's own answer to that
+/// (as `withoutRules` does for the plugin's own trials, plugins/githost/test/terminal.ts).
+fn without_rules(base: &Path) -> Option<PathBuf> {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            let (a, b) = (e.path(), to.join(e.file_name()));
+            if a.is_dir() {
+                copy(&a, &b);
+            } else {
+                std::fs::copy(&a, &b).unwrap();
+            }
+        }
+    }
+    let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins/githost")
+        .real()
+        .expect("githost's plugin, in the repository");
+    let to = base.join("plugin");
+    for d in [".claude-plugin", "hooks"] {
+        copy(&from.join(d), &to.join(d));
+    }
+    let file = to.join("hooks/register.ts");
+    let source = std::fs::read_to_string(&file).unwrap();
+    let asks = "(await $.session.info()).dataRules";
+    assert_eq!(source.matches(asks).count(), 1, "asked in one place");
+    std::fs::write(&file, source.replace(asks, "([] as string[])")).unwrap();
+    Some(to)
+}
+
+/// An agent on a person's computer asks before two commands their settings say to ask about, and then has a question
+/// of its own. Each reaches githost and is answered there: a yes runs the first command once, a no with words keeps the
+/// second from running, and the agent goes on with each answer (githost#841, #948).
+#[test]
+#[ignore = "needs Claude Code"]
+fn what_an_agent_asks_is_answered_from_githost() {
+    let claude = std::env::var("WALK_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let githostd =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let fake = Fake::start();
+    fake.agent("works", "unused-until-minted");
+    let b = bare_with(
+        &fake,
+        &claude,
+        "g",
+        "works",
+        None,
+        |_| PathBuf::from(&githostd),
+        without_rules,
+    );
+    write(
+        &b.base.join("p/.claude/settings.json"),
+        &json!({ "permissions": {
+            "allow": ["Bash"], "ask": ["Bash(touch:*)"], "defaultMode": "default"
+        } })
+        .to_string(),
+    );
+    {
+        let mut m = b.seen.lock().unwrap();
+        m.steps = vec![
+            (
+                "Bash".to_string(),
+                json!({ "command": "touch asked && echo once >> ran.txt && echo it-ran", "description": "Try it" }),
+            ),
+            (
+                "Bash".to_string(),
+                json!({ "command": "touch refused.txt && echo it-ran-too", "description": "Try another" }),
+            ),
+            (
+                "AskUserQuestion".to_string(),
+                json!({ "questions": [{
+                    "question": "Which color?", "header": "Color", "multiSelect": false,
+                    "options": [
+                        { "label": "Green", "description": "calm" },
+                        { "label": "Blue", "description": "cool" }
+                    ]
+                }] }),
+            ),
+        ];
+        m.answers = vec![None; 3];
+    }
+    let tools = fake
+        .state
+        .0
+        .lock()
+        .unwrap()
+        .mcp_url
+        .clone()
+        .unwrap()
+        .replace("/mcp", "/stub");
+    let http: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let questions = || -> Vec<Value> {
+        http.get(format!("{tools}/questions"))
+            .call()
+            .ok()
+            .and_then(|mut r| r.body_mut().read_to_string().ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    };
+    let say = |how: Value| {
+        let r = http
+            .post(format!("{tools}/answer"))
+            .send(how.to_string())
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 204, "{how}");
+    };
+    let said = |what: &str| {
+        println!("  {what}: {:?}", questions());
+        println!("  its steps: {:?}", b.seen.lock().unwrap().answers);
+        last_of(&b.home.join("records.jsonl"), 15);
+        last_of(&b.home.join("githostd.log"), 15);
+    };
+    let work = b.home.join("agents/works");
+    start(&fake, "works", TRIES, json!([]));
+
+    let asked = within(180, || !questions().is_empty());
+    if !asked {
+        said("nothing was asked");
+    }
+    assert!(
+        asked,
+        "its question about the command never reached githost"
+    );
+    let q = questions().remove(0);
+    assert_eq!(q["args"]["tool"], "Bash", "{q}");
+    assert!(
+        q["args"]["input"]
+            .as_str()
+            .is_some_and(|i| i.contains("touch asked")),
+        "githost wasn't told which command: {q}"
+    );
+    assert!(
+        !work.join("ran.txt").exists(),
+        "it ran before anyone said yes"
+    );
+    say(json!({ "question": q["id"], "answer": "yes" }));
+
+    let next = |n: usize, tool: &str| -> Value {
+        let there = within(120, || questions().len() > n);
+        if !there {
+            said("no more questions");
+        }
+        assert!(there, "its question {n} ({tool}) never reached githost");
+        let q = questions().remove(n);
+        assert_eq!(q["args"]["tool"], tool, "{q}");
+        q
+    };
+    let q = next(1, "Bash");
+    // Once, though it was asked about, held and let through.
+    assert_eq!(
+        std::fs::read_to_string(work.join("ran.txt")).unwrap_or_default(),
+        "once\n"
+    );
+    say(json!({ "question": q["id"], "answer": "no", "words": "Leave that one alone." }));
+
+    let q = next(2, "AskUserQuestion");
+    say(json!({
+        "question": q["id"], "answer": "reply", "replies": [{ "picked": [1], "words": null }]
+    }));
+
+    let finished = within(120, || b.seen.lock().unwrap().done);
+    if !finished {
+        said("it didn't go on");
+    }
+    assert!(finished, "the agent didn't go on with the answer");
+    let answers = b.seen.lock().unwrap().answers.clone();
+    println!("  its steps: {answers:?}");
+    assert!(
+        answers[0].as_deref().is_some_and(|a| a.contains("it-ran")),
+        "it wasn't told that its command ran"
+    );
+    assert!(
+        answers[1]
+            .as_deref()
+            .is_some_and(|a| a.contains("Leave that one alone.")),
+        "it didn't hear why it was refused"
+    );
+    assert!(!work.join("refused.txt").exists(), "a no ran it");
+    assert_eq!(
+        std::fs::read_to_string(work.join("ran.txt")).unwrap_or_default(),
+        "once\n"
+    );
+    assert!(
+        answers[2].as_deref().is_some_and(|a| a.contains("Blue")),
+        "it didn't hear which was chosen"
+    );
+    let a = answer(&fake, "stop-1", || {
+        fake.push_job(json!({ "id": "stop-1", "kind": "stop", "agent": { "login": "works" }, "session": "s-works", "by": "owner" }));
+    });
+    assert_eq!(a["ok"], true, "stopping it: {a}");
 }
 
 /// A computer that upgrades while its agent works: `WALK_NEXT` is githost-runner stamped another version, put

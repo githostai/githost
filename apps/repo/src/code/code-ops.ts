@@ -1689,7 +1689,7 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
     page,
     perPage,
   });
-  const rules = ProtectionSql.list(sql).map((r) => r.pattern);
+  const rules = ProtectionSql.applied(sql).map((r) => r.pattern);
   return {
     default: head,
     total:

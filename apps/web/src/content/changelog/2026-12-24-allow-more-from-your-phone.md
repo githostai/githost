@@ -1,7 +1,7 @@
 ---
 title: "Allow web pages and connected tools from your phone"
 date: "2026-12-24"
-order: 2
+order: 11
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "When an agent asks you something"

@@ -1,7 +1,7 @@
 // Whether an app shown beside its files picked up a change to one of them (islands/workspace/AppView.tsx): it has when
 // a picture of it came since, and otherwise its page says so.
 
-/** The last file open on the page that changed. */
+/** The last file the page knows to have changed: one open on it, or one of its agent's. */
 export interface FileChanged {
   readonly path: string;
   /** How many times one has. */

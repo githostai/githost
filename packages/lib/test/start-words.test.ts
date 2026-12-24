@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterBrief, newestWords, withBrief } from "../src/start-words.ts";
+import {
+  afterBrief,
+  newestWords,
+  withBrief,
+  withEarlierStart,
+} from "../src/start-words.ts";
 
 void test("the goal's brief comes first and the newest words last, which a page can show alone (githost#913)", () => {
   for (const both of [
@@ -26,4 +31,11 @@ void test("with one of the two, that's all there is", () => {
   assert.equal(withBrief(null, null), null);
   assert.equal(afterBrief("Not yet: no.", null), "Not yet: no.");
   assert.equal(newestWords("Carry on."), "Carry on.");
+});
+
+void test("an earlier start's words are said once to be somebody else's, however many starts carry them", () => {
+  const once = withEarlierStart("Try the tides.");
+  assert.match(once, /somebody else/);
+  assert.equal(withEarlierStart(once), once);
+  assert.equal(newestWords(once), "Try the tides.");
 });

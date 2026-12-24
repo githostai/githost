@@ -18,6 +18,8 @@ type ProtectionRow = {
   readonly rule: string | null;
   readonly updatedBy: number | null;
   readonly updatedAt: number | null;
+  /** The rule's own `off`, as JSON; null for one that's on, or was written before rules could be off. */
+  readonly off: string | null;
 };
 
 function fromProtectionRow(r: ProtectionRow): Protection.Val {
@@ -33,23 +35,33 @@ function fromProtectionRow(r: ProtectionRow): Protection.Val {
     : {
         pattern: r.pattern,
         number: r.number,
-        // Written only by putRule, from a typed Rule.
-        rule: JSON.parse(r.rule) as Protection.Rule,
+        // Written only by putRule, from a typed Rule; one written before rules could be off has no `off`.
+        rule: {
+          ...(JSON.parse(r.rule) as Omit<Protection.Rule, "off">),
+          off: r.off === null ? null : (JSON.parse(r.off) as Protection.Off),
+        },
         migrated: false,
         updatedBy: r.updatedBy,
         updatedAt: r.updatedAt,
       };
 }
 
-/** Every protected pattern with its rule, in protected order. At most MAX_RULES rows. */
+/**
+ * Every rule, on or off, in protected order: for pages and answers that show rules. Whatever applies
+ * them reads `applied`. At most MAX_RULES rows.
+ */
 function listRules(sql: SqlStorage): Protection.Val[] {
   return sql
     .exec<ProtectionRow>(
-      "SELECT pattern, number, rule, updated_by AS updatedBy, updated_at AS updatedAt FROM protection ORDER BY number",
+      "SELECT pattern, number, rule, updated_by AS updatedBy, updated_at AS updatedAt, json_extract(rule, '$.off') AS off FROM protection ORDER BY number",
     )
     .toArray()
     .map(fromProtectionRow);
 }
+
+/** The rules that apply, those that are on, in protected order: what a push, a merge or a run is held to. */
+const appliedRules = (sql: SqlStorage): Protection.Val[] =>
+  listRules(sql).filter((v) => v.rule.off === null);
 
 /** The rule written for exactly `pattern` (normalized), or undefined when it isn't protected. */
 function selectRule(
@@ -58,7 +70,7 @@ function selectRule(
 ): Protection.Val | undefined {
   return sql
     .exec<ProtectionRow>(
-      "SELECT pattern, number, rule, updated_by AS updatedBy, updated_at AS updatedAt FROM protection WHERE pattern = ?",
+      "SELECT pattern, number, rule, updated_by AS updatedBy, updated_at AS updatedAt, json_extract(rule, '$.off') AS off FROM protection WHERE pattern = ?",
       normalizePattern(pattern),
     )
     .toArray()
@@ -75,12 +87,9 @@ function selectRuleId(sql: SqlStorage, pattern: string): number | undefined {
     .toArray()[0]?.id;
 }
 
-/** Every protected pattern (at most MAX_RULES). */
+/** Every pattern with a rule that's on (at most MAX_RULES). */
 const patterns = (sql: SqlStorage): string[] =>
-  sql
-    .exec<{ pattern: string }>("SELECT pattern FROM protection ORDER BY number")
-    .toArray()
-    .map((r) => r.pattern);
+  appliedRules(sql).map((v) => v.pattern);
 
 /** How many patterns are protected. */
 function countRules(sql: SqlStorage): number {
@@ -149,6 +158,7 @@ export type { ProtectionRow as Row };
 export {
   protectionMigrations as migrations,
   listRules as list,
+  appliedRules as applied,
   selectRule as select,
   selectRuleId as idOf,
   countRules as count,
