@@ -92,6 +92,9 @@ pub struct Config {
     /// when it was told or last wrote to its conversation, before it's stopped and told again. Twice
     /// this the second time, if what it was told isn't in its conversation yet.
     pub begin_secs: u64,
+    /// How long an agent on its own machine, quiet, stays up while its clones, their histories and their large files
+    /// are still coming (githost#1013). Sleep would end that, and the next wake begin it again.
+    pub bring_secs: u64,
     /// The longest that may take, however much it writes there.
     pub begin_most_secs: u64,
     /// A running session whose harness says it isn't working, and whose transcript has been quiet
@@ -168,6 +171,7 @@ impl Default for Config {
             wake_check_secs: 60,
             listed_secs: 60,
             begin_secs: 180,
+            bring_secs: 900,
             begin_most_secs: 600,
             idle_sleep_secs: 300,
             container: None,
@@ -298,6 +302,7 @@ impl Config {
             tick_secs: secs("GITHOSTD_TICK_SECS", 5)?,
             // A waiting container is paid for, and a wake takes seconds.
             idle_sleep_secs: secs("GITHOSTD_IDLE_SECS", 120)?,
+            bring_secs: secs("GITHOSTD_BRING_SECS", everyone.bring_secs)?,
             // What's wrong (unsaved work, Claude not answering) is said in a report.
             report_secs: secs("GITHOSTD_REPORT_SECS", 240)?,
             // Unset by githost: for a machine that refuses Unix sockets, as the tests' may.

@@ -3904,7 +3904,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "{reviewers: logins (an agent as owner/name), team_reviewers: the org's team slugs, ≤15 together}: ask them to review; 201 with the pull request. Teams are named by the org's Tenant on the caller's seal; the Repo decides who may ask and be asked (422 a non-collaborator, the author). rest requestReviewers (≤6).",
+      "{reviewers: logins (an agent as owner/name), team_reviewers: the org's team slugs, or an agent's name as gh sends it, ≤15 together}: ask them to review; 201 with the pull request. Teams are named by the org's Tenant on the caller's seal; the Repo decides who may ask and be asked (422 a non-collaborator, the author). rest requestReviewers (≤6).",
   },
   {
     aspect: "rest",

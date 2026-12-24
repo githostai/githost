@@ -2569,6 +2569,8 @@ struct Found {
     lfs: lfs::Seen,
     /// Its folders that list one name twice, where a push's names are looked at (`check_names`).
     twice: Option<Twice>,
+    /// Its blobs over pushhooks::NOTED that aren't text, where a push's names are looked at (`check_names`).
+    not_text: std::collections::HashSet<ObjectId>,
 }
 
 /// Folders that list one name twice: how many, and of the one whose id sorts first, the id and the name.
@@ -2683,9 +2685,10 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
     let outside = Arc::new(Mutex::new(outside::Seen::default()));
     let lfs = Arc::new(Mutex::new(lfs::Seen::default()));
     let twice = Arc::new(Mutex::new(None::<Twice>));
+    let not_text = Arc::new(Mutex::new(std::collections::HashSet::<ObjectId>::new()));
     let processor = {
-        let (refs, links, commits, failed, sessions, tokens, outside, lfs, twice) =
-            (refs.clone(), links.clone(), commits.clone(), failed.clone(), sessions.clone(), tokens.clone(), outside.clone(), lfs.clone(), twice.clone());
+        let (refs, links, commits, failed, sessions, tokens, outside, lfs, twice, not_text) =
+            (refs.clone(), links.clone(), commits.clone(), failed.clone(), sessions.clone(), tokens.clone(), outside.clone(), lfs.clone(), twice.clone(), not_text.clone());
         let mut local = Vec::<ObjectId>::new();
         move |kind: Kind, data: &[u8], entry: &gix_pack::index::Entry, _: &dyn gix::progress::Progress| {
             local.clear();
@@ -2702,6 +2705,9 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
                 (Kind::Blob, _) => {
                     if let Some((oid, size)) = lfs::pointer(data) {
                         lfs.lock().unwrap().add(oid, size);
+                    }
+                    if check_names && data.len() as u64 > pushhooks::NOTED && pushhooks::not_text(data) {
+                        not_text.lock().unwrap().insert(entry.oid);
                     }
                     return Ok(());
                 }
@@ -2780,7 +2786,8 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
     let outside = std::mem::take(&mut *outside.lock().unwrap());
     let lfs = std::mem::take(&mut *lfs.lock().unwrap());
     let twice = twice.lock().unwrap().take();
-    Ok(Found { refs, links, commits, sessions: sessions.into_vec(), sessions_truncated, sessions_ignored, tokens, outside, lfs, twice })
+    let not_text = std::mem::take(&mut *not_text.lock().unwrap());
+    Ok(Found { refs, links, commits, sessions: sessions.into_vec(), sessions_truncated, sessions_ignored, tokens, outside, lfs, twice, not_text })
 }
 
 /// The indexes of every live (accepted) pack of a repository.
@@ -2981,6 +2988,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
     let (mut sessions, mut sessions_truncated, mut sessions_ignored) = (Vec::new(), false, 0);
     let mut lfs = None;
     let mut twice = None;
+    let mut big_not_text = std::collections::HashSet::new();
     let mut protected = Vec::new();
     let mut paths = Vec::new();
     let mut hooks = pushhooks::Answer::default();
@@ -3053,6 +3061,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             sessions_ignored = found.sessions_ignored;
             lfs = found.lfs.told();
             twice = found.twice.take();
+            big_not_text = std::mem::take(&mut found.not_text);
             // Existence is answered by the pack indexes themselves (binary search), not through
             // an object database: a miss there rescans the pack directory, once per object.
             let idx = gix_pack::index::File::at(idx_path, gix::hash::Kind::Sha1)?;
@@ -3167,7 +3176,8 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             let ids: Vec<ObjectId> = commits.iter().filter_map(|c| ObjectId::from_hex(c.as_bytes()).ok()).collect();
             // Asked of the indexes, so it reads nothing: a client may send again what's here already.
             let is_new = |id: &ObjectId| new_idx.as_ref().is_some_and(|i| i.lookup(id).is_some()) && !live_idx.iter().any(|i| i.lookup(id).is_some());
-            let brought = pushhooks::Brought { commits: &ids, is_new: &is_new };
+            let not_text = |id: &ObjectId| new_idx.as_ref().and_then(|i| i.lookup(id)).map(|_| big_not_text.contains(id));
+            let brought = pushhooks::Brought { commits: &ids, is_new: &is_new, not_text: &not_text };
             hooks.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pushhooks::changes(db, &spec, w, Some(brought)))).unwrap_or_else(|_| {
                 eprintln!("receive {repo}: push-hook changes panicked; every matcher cut");
                 names.into_iter().map(|name| pushhooks::RefChanges { name, changes: Vec::new(), cut: (0..n).collect(), gone: false }).collect()
@@ -8423,6 +8433,27 @@ mod leaked_tests {
         let at = |ext: &str| src.join(format!("pushed-{out}.{ext}"));
         let found = references(&at("idx"), &at("pack"), true, true).unwrap();
         assert_eq!(serde_json::to_value(found.lfs.told()).unwrap(), serde_json::json!({"files": 2, "bytes": 1024, "named": [["a".repeat(64), 1000], ["b".repeat(64), 24]]}));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Which of a pushed pack's big files aren't text is told by the same pass, for the hooks that read what a push adds.
+    #[test]
+    fn a_push_answers_which_of_its_big_files_arent_text() {
+        let root = std::env::temp_dir().join(format!("not-text-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        git(&src, &["init", "-q", "--bare"], "");
+        let blob = |text: &str| git(&src, &["hash-object", "-w", "--stdin"], text);
+        let big = pushhooks::SIDE as usize + 1;
+        let (photo, page, small) = (blob(&"\0".repeat(big)), blob(&"x".repeat(big)), blob("a\0b"));
+        let tree = git(&src, &["mktree"], &format!("100644 blob {photo}\ta.jpg\n100644 blob {page}\tb.html\n100644 blob {small}\tc.png\n"));
+        let commit = git(&src, &["commit-tree", &tree, "-m", "a site"], "");
+        let out = git(&src, &["pack-objects", "-q", "--revs", "pushed"], &format!("{commit}\n"));
+        let at = |ext: &str| src.join(format!("pushed-{out}.{ext}"));
+        let found = references(&at("idx"), &at("pack"), true, true).unwrap();
+        // The small one is read whole by the hooks' own list.
+        assert_eq!(found.not_text.iter().map(ToString::to_string).collect::<Vec<_>>(), [photo]);
         std::fs::remove_dir_all(&root).ok();
     }
 

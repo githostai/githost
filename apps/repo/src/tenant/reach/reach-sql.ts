@@ -1364,6 +1364,23 @@ function listTeams(
     .toArray();
 }
 
+/** A page of the org's teams by slug, after `after`. */
+function listTeamsBySlug(
+  sql: SqlStorage,
+  after: string,
+  limit: number,
+): TeamRow[] {
+  return sql
+    .exec<TeamRow>(
+      "SELECT " +
+        TEAM_COLUMNS +
+        " FROM teams WHERE slug > ? ORDER BY slug LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+}
+
 /**
  * Add an account to a team, only while it's a member, as `role`, its place given at `at` (the clock
  * rows and marks share, AccessSetSql.timeAfterMarks); on one there already, `role` sets its role, and
@@ -3685,6 +3702,7 @@ export {
   placeKept,
   placeStands,
   listTeams,
+  listTeamsBySlug,
   putTeamMember,
   removeTeamMember,
   listTeamMembers,

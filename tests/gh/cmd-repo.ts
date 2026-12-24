@@ -39,7 +39,7 @@ export default async function repo(t: GhCtx) {
   );
   gina.git(["add", "."], seed);
   gina.git(["commit", "-qm", "first"], seed);
-  gina.git(["push", "-q", `http://github.localhost/${full}.git`, "main"], seed);
+  gina.git(["push", "-q", `https://githost.test/${full}.git`, "main"], seed);
 
   await check("gh repo view: name and README", async () => {
     const r = await gina.gh(["repo", "view", full]);
@@ -85,7 +85,7 @@ export default async function repo(t: GhCtx) {
     );
     eq(
       gina.git(["remote", "get-url", "origin"], dir),
-      `http://github.localhost/${full}.git`,
+      `https://githost.test/${full}.git`,
       "origin",
     );
     writeFileSync(join(dir, "b.txt"), "b\n");
@@ -165,7 +165,7 @@ export default async function repo(t: GhCtx) {
         [
           "push",
           "-q",
-          `http://github.localhost/${owner.login}/${made}.git`,
+          `https://githost.test/${owner.login}/${made}.git`,
           "main",
         ],
         dir,
@@ -181,7 +181,7 @@ export default async function repo(t: GhCtx) {
       await maker.gh(["repo", "create", made, "--private", "--clone"], { cwd });
       eq(
         maker.git(["remote", "get-url", "origin"], join(cwd, made)),
-        `http://github.localhost/${owner.login}/${made}.git`,
+        `https://githost.test/${owner.login}/${made}.git`,
         "origin",
       );
     },
