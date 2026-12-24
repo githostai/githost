@@ -138,6 +138,11 @@ export default async function walk(w: Walk): Promise<void> {
     asked.requested_reviewers.map((r) => r.login),
   );
   check(
+    "and it says whom, in full",
+    (await page.getByText("Requested a review from harbor/lead.").count()) ===
+      1,
+  );
+  check(
     "and the words are posted once",
     (await page.getByText("You know these fields.").count()) === 1,
   );
