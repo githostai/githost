@@ -2048,11 +2048,12 @@ describe("a budget running low", () => {
     await spends(LOWER, 8);
     await tells(LOWER);
     expect(await titles(ACCOUNTS.agent)).toEqual([]);
-    expect(await titles(ACCOUNTS.person)).toContain(
+    // A day ahead, as a person always is.
+    expect(await titles(ACCOUNTS.person)).toEqual([
       "mona/child" +
         String(LOWER) +
-        " has $2.00 left, about 5 minutes at its pace. It stops when that's spent. No agent above it can cover it. Add to its budget to keep it going",
-    );
+        " has $2.00 left, and spent $8.00 in the last day, so it may stop before tomorrow. No agent above it can cover it. Add to its budget to keep it going",
+    ]);
   });
 
   it("spent, is told up its chain the same way: past a maker that's spent itself", async () => {
