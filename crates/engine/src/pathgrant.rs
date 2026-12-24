@@ -923,6 +923,14 @@ mod tests {
         }
     }
 
+    /// This thread's processor time: a machine busy with other work doesn't add to it.
+    fn worked() -> std::time::Duration {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `t` is a timespec of ours, for the call to fill.
+        assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) }, 0);
+        std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+    }
+
     /// Many refs of a repository with a wide root take time by its width, not by its square: compared name by
     /// name against the whole folder, these took minutes.
     #[test]
@@ -935,11 +943,12 @@ mod tests {
         r.write("f7", "2");
         let tip = c(&r, "one file");
         for spec in [spec(&[&["docs/"]]), Spec::parse(r#"{"s":[],"n":["f7"]}"#).unwrap()] {
-            let began = std::time::Instant::now();
+            let began = worked();
             let wants = (0..300).map(|i| want(&format!("refs/tags/v{i}"), None, tip, Some(main)));
             let got = run(&r, &spec, wants.collect());
             assert!(got.iter().all(|c| c.outside == ["f7"]), "{:?}", got[0]);
-            assert!(began.elapsed() < std::time::Duration::from_secs(20), "{:?}", began.elapsed());
+            let took = worked() - began;
+            assert!(took < std::time::Duration::from_secs(20), "{took:?}");
         }
         // The budget counts a wide folder for more than one.
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();

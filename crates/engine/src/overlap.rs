@@ -217,6 +217,8 @@ impl<D: Find + Copy> Walk<'_, D> {
         names.dedup();
         type E = Option<(gix::objs::tree::EntryMode, ObjectId)>;
         let find = |t: &[Entry], name: &BString| -> E { t.iter().find(|e| &e.0 == name).map(|e| (e.1, e.2)) };
+        // Of a name the old folder listed twice, an entry that isn't the new one: putting such a folder right is a change.
+        let was = |t: &[Entry], name: &BString, now: E| -> E { t.iter().filter(|e| &e.0 == name).map(|e| Some((e.1, e.2))).find(|e| *e != now).unwrap_or_else(|| find(t, name)) };
         let sub = |e: E| e.filter(|(m, _)| m.is_tree()).map(|(_, id)| id);
         let leaf = |e: &E| e.is_some_and(|(m, _)| !m.is_tree());
         for name in names {
@@ -224,7 +226,7 @@ impl<D: Find + Copy> Walk<'_, D> {
                 return Some(());
             }
             let ne = find(&n, name);
-            let oe: Vec<E> = os.iter().map(|t| crate::held_before(t, name, ne)).collect();
+            let oe: Vec<E> = os.iter().map(|t| was(t, name, ne)).collect();
             let at = prefix.len();
             if oe[0] == ne {
                 continue; // unchanged by this push (or, with one side, the same as it)
