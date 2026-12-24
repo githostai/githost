@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LiveWalk } from "./live.ts";
 
-const NAME = `walk-60-ui-${Date.now().toString(36)}`;
+const NAME = `walk-mods-${Date.now().toString(36)}`;
 
 export default async function walk(w: LiveWalk): Promise<void> {
   const { page, base, step, check, shot, api } = w;
@@ -29,6 +29,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
     check("it's made", made.status === 201, made.status);
 
     await page.setViewportSize({ width: 390, height: 844 });
+    step("finds Mods from the Overview");
+    await page.goto(`${base}/${repo}`);
+    await page.getByRole("link", { name: "Add a mod" }).click();
+    await page.waitForURL(`**/${repo}/mods`);
+    await shot("cards");
     for (const mod of ["no-large-files", "no-home-paths"]) {
       step(`adds ${mod} on its page`);
       await page.goto(`${base}/${repo}/mods/${mod}`);
@@ -132,6 +137,20 @@ export default async function walk(w: LiveWalk): Promise<void> {
     console.log(
       `mods says: ${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 1500)}`,
     );
+
+    step("tries one from its row");
+    await page
+      .locator('[id="mod-no-large-files.ts"]')
+      .getByRole("link", { name: /^Try / })
+      .click();
+    const tried = page.locator(".mod-file-try .trials").first();
+    await tried.waitFor({ timeout: 60_000 });
+    console.log(`try says: ${(await tried.innerText()).replace(/\s+/g, " ")}`);
+    check(
+      "it says what it would have done, with nothing gone wrong",
+      (await page.locator(".mod-file-try .trial-failed").count()) === 0,
+    );
+    await shot("tried", true);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto(`${base}/${repo}/mods`);
