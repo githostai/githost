@@ -3627,6 +3627,33 @@ describe("an agent revoked or retired while its session runs", () => {
     },
   );
 
+  it.each(["ended", "running", "stopping", "unsaved"] as const)(
+    "a retire costs what its route declares, its session %s",
+    async (state) => {
+      const { id } = await running();
+      if (state === "unsaved") {
+        // Stopped as it slept on githost's own machine: its work is asked for, with an hour to save it.
+        await inAccount(AGENT, (c) => {
+          c.sql.exec("UPDATE Session SET place = 'githost' WHERE id = ?", id);
+        });
+        await move(moveOf(id, 2, "asleep"));
+        await move(
+          moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }),
+        );
+      } else if (state !== "running") await move(moveOf(id, 2, state));
+      const count = await countRowsAt("agent");
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/retire",
+        {},
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+      expectWithinRoute("POST /retire", count());
+    },
+  );
+
   it("retired, a runner that ends its session and answers that as the retire isn't asked again", async () => {
     const { id } = await running();
     await call(AGENT, await seal("person"), "POST", "/retire", {});

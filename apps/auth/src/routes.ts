@@ -758,7 +758,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Retire an agent (202): its person owner, its chain (its creator first), an owner of its organization (1) or an administrator (1). Its credentials end and its version reaches its home Tenant (1) first; its session is stopped on its runner from the agent's queue (session/stop), and may only save its work until then; the `tree/step` saga frees its name, moves its children up to its creator and hands its repositories to its owner.",
-    rows: { read: 28, written: 26 },
+    // By what its session was: ended 91 R / 32 W, or 101 / 36 with work still to save; stopping 106 / 31; running
+    // 119 / 37 (session.test.ts, 2026-12-24). Each machine it left before is asked too, a few rows more.
+    rows: { read: 130, written: 45 },
   },
   {
     aspect: "tree",
