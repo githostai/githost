@@ -533,6 +533,11 @@ void test("next: an agent that can't go on for now says what gets it going, and 
     words("builder-7", read({ state: "asleep", ...until }), pull),
     "builder-7 is waiting for its Claude usage limit, which resets . It reads this then.",
   );
+  // Its person's words have it try sooner (githost#1049).
+  assert.equal(
+    words("builder-7", read({ state: "asleep", manage: true, ...until }), pull),
+    "builder-7 is waiting for its Claude usage limit, which resets . Once you post this, it tries Claude again. If its usage isn't back yet, it reads this then.",
+  );
   // It can go on, or this reader isn't told: the page's own sentence stands.
   for (const state of ["working", "elsewhere", "asleep", "away"] as const)
     assert.equal(next({ state }), null);

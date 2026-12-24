@@ -5092,8 +5092,7 @@ describe("push hooks on a push", () => {
       "triage.ts: looked at 1 file",
       "mod triage/no-secrets refused refs/heads/topic:",
       "  a secret in x.env",
-      "githost: acme set up the mod triage here, so ask acme if it's wrong about this.",
-      `githost: what this mod does: ${env.PUBLIC_ORIGIN}/acme/${r.name}/mods/triage`,
+      `githost: acme set up this mod, so ask acme if it's wrong about this. What this mod does: ${env.PUBLIC_ORIGIN}/acme/${r.name}/mods/triage`,
     ]);
     const after = await sql(r.repoId, (s) => ({
       ref: RefsSql.select(s, "refs/heads/topic"),

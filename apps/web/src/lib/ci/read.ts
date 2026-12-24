@@ -468,23 +468,30 @@ export async function jobSummary(
   return { text, html };
 }
 
-/** A job, and the run it's part of (none for a check that isn't a job's). */
+/**
+ * A job, and the run it's part of: none for a check that isn't a job's, and "deleted" once somebody deleted the run,
+ * which leaves what its jobs said at their commit (repo's ci-delete-ops.ts), and the links to them.
+ */
 export async function jobPage(
   s: Services,
   repoId: number,
   jobId: number,
   signedIn: boolean,
-): Promise<{ job: CiJob; run: CiRun | null }> {
+): Promise<{ job: CiJob; run: CiRun | "deleted" | null }> {
   const job = await onRepo(s, "repo ci job", (a) =>
     CiClient.getJob(a, repoId, jobId),
   );
   const runId = job.runId;
   if (runId === null) return { job: jobOf(job), run: null };
-  // The job is there: its run failing to read is an error to try again, never "Not found".
+  const run = await onRepo(s, "repo ci run", (a) =>
+    CiClient.getRun(a, repoId, runId),
+  ).catch((e: unknown) => {
+    if (e instanceof HttpError && e.status === 404) return "deleted" as const;
+    throw e;
+  });
+  if (run === "deleted") return { job: jobOf(job), run };
+  // The job is there: its run's people failing to read is an error to try again, never "Not found".
   return alreadyFound(signedIn, "This job's run", async () => {
-    const run = await onRepo(s, "repo ci run", (a) =>
-      CiClient.getRun(a, repoId, runId),
-    );
     const who = await people(s, runIds(run));
     return { job: jobOf(job), run: runOf(run, who) };
   });
