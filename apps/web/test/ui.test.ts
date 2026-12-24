@@ -1635,7 +1635,7 @@ void describe("server rendering", () => {
     assert.match(team, /\$4\.50<span class="muted"[^>]*> of \$20\.00/);
     assert.match(
       team,
-      /helper<\/a>[\s\S]*?Hasn(?:'|&#39;)t said what it(?:'|&#39;)s on yet\.[\s\S]*?>Stopped</,
+      /helper<\/a>[\s\S]*?Hasn(?:'|&#39;)t said what it(?:'|&#39;)s on yet\.[\s\S]*?>Can(?:'|&#39;)t go on</,
     );
     // What below it needs ada, above everything else it started, in /agents' own rows (AgentStatus): helper, whose
     // key Claude refused, and quill, which asked her something. Not ledger-bot, at work, nor slate, which she stopped.

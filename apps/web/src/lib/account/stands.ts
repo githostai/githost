@@ -250,11 +250,13 @@ const MARKS: Readonly<Record<Standing, string>> = {
 };
 
 /** How it stands as a StateLabel: amber where it needs somebody, and quiet where it goes on by itself. */
-export function standsLabel(
-  s: Stands<string>,
-  reader: string | null,
+export function standsLabel<W extends number | string>(
+  s: Stands<W>,
+  reader: W | null,
+  /** Whoever it waits for, where the reader knows them by id. */
+  name: string | null = typeof s.who === "string" ? s.who : null,
 ): { readonly state: string; readonly label: string } {
-  const { label } = standingWords(s, reader, s.who);
+  const { label } = standingWords(s, reader, name);
   const yours = reader !== null && s.who === reader;
   const state =
     yours && (s.is === "asking" || s.is === "says-done" || s.is === "waiting")
