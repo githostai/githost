@@ -57,7 +57,13 @@ void test("a field that isn't what's expected is shown as it is, on one line wha
 void test("a yes is for a known tool given what it needs, and for nothing else", () => {
   assert.equal(mayAllow("Bash", '{"command":"ls","new_thing":1}'), true);
   for (const [tool, input] of [
-    ["WebFetch", '{"url":"https://example.com"}'],
+    ["WebFetch", '{"url":["https://example.com"]}'],
+    ["WebFetch", '{"url":"example.com"}'],
+    ["WebFetch", '{"url":"file:///etc/hosts"}'],
+    ["WebSearch", "{}"],
+    ["mcp__linear__create_issue", "[]"],
+    ["mcp__linear", '{"title":"x"}'],
+    ["ExitPlanMode", '{"plan":"x"}'],
     ["toString", "{}"],
     ["Bash", '{"command":["ls"]}'],
     ["Bash", "not JSON"],
@@ -67,6 +73,61 @@ void test("a yes is for a known tool given what it needs, and for nothing else",
     ["Write", '{"content":"x"}'],
   ] as const)
     assert.equal(mayAllow(tool, input), false, `${tool} ${String(input)}`);
+});
+
+void test("a page to fetch and a search are shown whole, and may be allowed", () => {
+  const page = asked("WebFetch", {
+    url: "https://example.com/?q=notes",
+    prompt: "What is it?",
+    new_thing: 1,
+  });
+  assert.deepEqual(
+    [page.kind, page.wants, page.shown.map((t) => t.text), page.rest],
+    [
+      "web",
+      "fetch a web page",
+      ["https://example.com/?q=notes", "What is it?"],
+      ["new_thing: 1"],
+    ],
+  );
+  const search = asked("WebSearch", {
+    query: "tides",
+    allowed_domains: ["a.example"],
+  });
+  assert.deepEqual(
+    [search.wants, search.shown.map((t) => t.text), search.rest],
+    ["search the web", ["tides"], ['allowed_domains: ["a.example"]']],
+  );
+  assert.equal(mayAllow("WebFetch", '{"url":"https://example.com"}'), true);
+  assert.equal(mayAllow("WebSearch", '{"query":"tides"}'), true);
+});
+
+void test("a page's site is said as it is, whatever its address seems to name", () => {
+  for (const [url, site] of [
+    ["https://docs.python.org@evil.example/x", "evil.example"],
+    ["https://\u0430pple.com/", "xn--pple-43d.com"],
+    ["http://localhost:8080/a", "localhost:8080"],
+  ])
+    assert.deepEqual(asked("WebFetch", { url }).also, [`It goes to ${site}.`]);
+});
+
+void test("a server's tool says whose it is and what it was given, and may be allowed", () => {
+  const r = asked("mcp__claude_ai_Linear__create_issue", {
+    title: "A\nB",
+    labels: ["bug"],
+  });
+  assert.equal(r.wants, "use create_issue on claude.ai Linear");
+  assert.deepEqual(r.shown, [
+    { label: "title", text: "A\nB" },
+    { label: "labels", text: '["bug"]' },
+  ]);
+  assert.equal(mayAllow("mcp__linear__create_issue", '{"title":"x"}'), true);
+  assert.deepEqual(r.also, [
+    "Claude Code calls it mcp__claude_ai_Linear__create_issue.",
+  ]);
+  assert.equal(asked("mcp__linear__list", {}).also.length, 2);
+  assert.equal(askedTool("ExitPlanMode", null).wants, "go ahead with its plan");
+  assert.equal(askedTool("Skill", null).wants, "use Skill");
 });
 
 void test("too long to carry, it still says what kind of thing it is", () => {
@@ -160,4 +221,16 @@ void test("two steps are the same by what they do, not by how the agent describe
     sameStep("X", '{"a":{"c":[2,{"e":4,"d":3}],"b":1}}'),
   );
   assert.equal(sameStep("Bash", "make deploy"), undefined);
+});
+
+void test('a server\'s tool names its server, and one named like githost is only "the server" (githost/githost#948)', () => {
+  const server = (tool: string) => askedTool(tool, "{}").server;
+  assert.equal(server("mcp__linear__create_issue"), "linear");
+  assert.equal(
+    server("mcp__claude_ai_Linear__create_issue"),
+    "claude.ai Linear",
+  );
+  assert.equal(server("mcp__githost__send"), "the server");
+  assert.equal(server("mcp__Git_Host__send"), "the server");
+  assert.equal(server("Bash"), null);
 });
