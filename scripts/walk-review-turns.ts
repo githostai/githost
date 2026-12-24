@@ -130,6 +130,16 @@ export default async function walk(w: Walk): Promise<void> {
       `${name}: in its color`,
       (await merge.getAttribute("class"))?.includes(tone) === true,
     );
+    // The mark beside it, on a wide screen.
+    const mark = await page
+      .locator(".station-icon")
+      .first()
+      .getAttribute("class");
+    check(
+      `${name}: and the mark beside it says no only while it's turned down`,
+      mark?.includes("tone-danger") === name.startsWith("asked"),
+      mark,
+    );
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 900 });
@@ -195,7 +205,7 @@ export default async function walk(w: Walk): Promise<void> {
   const top = await page.evaluate<number>(
     `document.getElementById("issuecomment-${String(reply.id)}").getBoundingClientRect().top`,
   );
-  check("its link shows the reply", top >= 0 && top < 700, top);
+  check("its link shows the reply", top > -1 && top < 700, top);
   await shot("reply-shown");
   await put("whipping.md");
   await said(

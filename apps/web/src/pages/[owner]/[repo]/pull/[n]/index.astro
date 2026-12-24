@@ -449,7 +449,11 @@ const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe 
 // "It joins the queue" isn't so any more once it has merged, nor "1st in line" once it's been put out.
 const past = note?.kind === "ok" && (pull.merged ? !/^(?:Merged|Deleted|This was already merged) /.test(note.text) : !queueAnswerHolds(note.text, { place: qe ? ordinal(qe.position) : undefined, waiting: (pull.auto_merge ?? null) !== null }));
 const boxNote = past ? null : note;
-const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : putOut === undefined && ((clear && !running && !failed) || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
+// Changes asked for of what's there now; once there are new commits, it's the reviewers' to look again, as the box says.
+const askedFor = counting.filter((r) => r.state === "CHANGES_REQUESTED");
+const turnedDown = askedFor.some((r) => r.commit_id === null || r.commit_id === pull.head.sha);
+const lookAgain = askedFor.length > 0 && !turnedDown;
+const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : turnedDown || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : lookAgain ? "attention" : putOut === undefined && ((clear && !running && !failed) || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
 // Everyone who has spoken here, agents and people, in order of first appearance.
