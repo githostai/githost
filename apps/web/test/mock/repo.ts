@@ -1478,6 +1478,9 @@ export default {
     // Who a repository's issues can be assigned to: in atlas, ada and her builder-1, by login,
     // narrowed by ?q=; in any other, no one.
     if (request.method === "GET" && url.pathname === "/reads/assignable") {
+      const failing = FAILING.get("code GET /reads/assignable");
+      if (failing !== undefined)
+        return json({ type: "unavailable", message: "Failing" }, failing);
       const atlas =
         url.searchParams.get("owner") === "acceptance" &&
         url.searchParams.get("name") === "atlas";

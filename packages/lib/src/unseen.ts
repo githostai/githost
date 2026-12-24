@@ -13,6 +13,10 @@ const UNSEEN =
 const isUnseen = (c: number): boolean =>
   c !== 0x09 && c !== 0x0a && UNSEEN.test(String.fromCodePoint(c));
 
+/** Whether `text` holds one: a single look at the whole, for a page that asks of every line. */
+const hidesAny = (text: string): boolean =>
+  UNSEEN.test(text.replaceAll(/[\t\n]/g, ""));
+
 const codeOf = (c: number): string => {
   const hex = c.toString(16).toUpperCase();
   return c > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`;
@@ -25,4 +29,4 @@ const withCodes = (text: string): string =>
     return isUnseen(c) ? codeOf(c) : ch;
   }).join("");
 
-export { codeOf, isUnseen, withCodes };
+export { codeOf, hidesAny, isUnseen, withCodes };
