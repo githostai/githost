@@ -14,7 +14,7 @@ import { FIRST_WAY, programPage, shownOf, type RefusedAt } from "../../lib/accou
 import { amountWords, dollars } from "../../lib/account/start";
 import { claudeKeyPath, secretPath } from "../../lib/ways";
 import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
-import { IN_CODESPACES, ON_GITHOST, STOPS, usesGithost } from "../../lib/where";
+import { IN_CODESPACES, ON_GITHOST, startLabel, STOPS, STOPS_EITHER_WAY, usesGithost } from "../../lib/where";
 
 const { services, me } = Astro.locals;
 if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
@@ -224,8 +224,8 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         <p class="sp-public" data-sp-public hidden={!isPublic}><span class="sp-mark"><Icon name="globe" /></span> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
       </div>
       <div class="set-foot sp-foot">
-        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{ways !== null ? "Start makes all of this now. Your lead begins by itself once it can use Claude." : needsKey ? KEY_FIRST : chosen?.spend ?? STOPS}</span></p>
-        <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} block aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
+        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{ways !== null ? "Start makes all of this now. Your lead begins by itself once it can use Claude." : needsKey ? KEY_FIRST : chosen?.spend ?? STOPS}</span>{ways !== null && <span class="sp-limit">{STOPS_EITHER_WAY}</span>}</p>
+        <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} block aria-describedby="sp-pays" data-sp-go>{startLabel(upTo)}</Button>
       </div>
     </section>
     </div>
@@ -235,7 +235,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
 <script>
   import { nameFrom } from "../../lib/start-program";
   import { amountWords, dollars } from "../../lib/amounts";
-  import { ON_GITHOST } from "../../lib/where";
+  import { ON_GITHOST, startLabel } from "../../lib/where";
   const form = document.querySelector<HTMLFormElement>("form[data-start-program]");
   if (form !== null) {
     const one = <T extends HTMLElement>(q: string) => form.querySelector<T>(q);
@@ -266,7 +266,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
       if (lead !== null && whose !== undefined && whose !== "")
         put("[data-sp-lead-name]", `${whose}/${lead.value === "" ? "…" : lead.value}`);
       const n = dollars(amount?.value ?? "");
-      if (go !== null) go.textContent = Number.isFinite(n) && n > 0 ? `Start, up to ${amountWords(n)}` : "Start";
+      if (go !== null) go.textContent = startLabel(Number.isFinite(n) && n > 0 ? amountWords(n) : null);
       const picked = one<HTMLInputElement>("input[name=where]:checked");
       const spend = picked?.dataset["spend"];
       // Adding a key is the page's next step only while githost alone is picked; where it can't go there, it isn't asked for.
@@ -412,6 +412,8 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
   .sp-public[hidden] { display: none; }
   .sp-foot { flex-wrap: wrap; }
   .sp-pays { flex: 1 1 18rem; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+  /* Beside the button that names the limit, which is what "This" is. */
+  .sp-limit { display: block; margin-block-start: var(--space-inline); }
   @media (max-width: 63.24rem) { .sp-cols { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); } }
   @media (max-width: 33.99rem) { .sp-two { grid-template-columns: minmax(0, 1fr); } }
 </style>

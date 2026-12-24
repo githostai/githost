@@ -237,21 +237,27 @@ function choiceSaid(value: unknown): Report["standing_by"] {
 }
 
 /** `POST /`: the runner as its owner registers it. */
+/** PUT /name's body: what a computer is called, as it's registered with one. */
+function parseName(body: Json): string {
+  if (!isText(body.name) || body.name.trim() === "" || body.name.length > 100)
+    return contract("name must be 1 to 100 characters");
+  return body.name;
+}
+
 function parseDef(body: Json): Def {
   if (!isText(body.runnerId) || body.runnerId === "")
     return contract("runnerId must be a string");
   if (!isInt(body.ownerId)) return contract("ownerId must be an id");
   if (body.ownerType !== "User" && body.ownerType !== "Organization")
     return contract("ownerType must be User or Organization");
-  if (!isText(body.name) || body.name.trim() === "" || body.name.length > 100)
-    return contract("name must be 1 to 100 characters");
+  const name = parseName(body);
   // A `container` runner is nobody's to register: githost makes one with its first job.
   if (body.kind !== "local") return contract("kind must be local");
   return {
     runnerId: body.runnerId,
     ownerId: body.ownerId,
     ownerType: body.ownerType,
-    name: body.name,
+    name,
     kind: body.kind,
     capacity: capacityOf(body.capacity),
   };
@@ -941,6 +947,7 @@ export {
   keptOf,
   parseCodespace,
   parseDef,
+  parseName,
   parseEnded,
   parseUnsaved,
   parseEnqueue,

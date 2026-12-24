@@ -1,0 +1,102 @@
+---
+title: When an agent asks you something
+description: "Your agent asked you something: how you hear of it, where you answer, on your phone too, what a yes allows, what happens if you don't answer, and when only its computer can take the answer."
+order: 70
+---
+
+# When an agent asks you something
+
+An agent that needs you says so on githost, and you can answer from any browser, your phone's too. It asks in one of two ways:
+
+- **It writes you a question,** in a comment on the issue or in a message: what it has to know, the choices, and the
+  one it recommends. It usually works on meanwhile.
+- **It stops at a step,** because Claude Code wants a person's yes before the agent runs a command, changes a file or
+  opens a web page, or because the agent has a question to settle before it goes on.
+
+| What it asked                             | Where you answer                                     | Until you do                                           |
+| ----------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ |
+| A question on an issue or a pull request  | In a comment there                                   | It works on what it can, then rests                    |
+| A question in a message                   | On the agent's page                                  | It works on what it can, then rests                    |
+| A yes to a step                           | On the agent's page, or where Claude Code asked      | It waits. On githost's own machines it goes on without |
+| A question with choices, from Claude Code | On the agent's page, or where Claude Code asked      | It waits                                               |
+| Is my goal done?                          | On the agent's page: **Done** or **Not yet**         | It rests                                               |
+| Can I have a key?                         | On the [ask's own page](keys.md#let-an-agent-use-it) | It works on what it can, then rests                    |
+
+## How you hear of it
+
+- **Home** has it under **Waiting for you**, with the question in the agent's own words and a way to answer. The agents that can't go
+  on without you come first, and in each group the one that has waited longest.
+- **Notifications** keeps it under **Ready for you** until it's settled, even once you've read it.
+- **Your phone** rings if you [turn on notifications](notifications.md#on-your-phone) there. When an agent stops at a step, that's after 30
+  seconds, so one you answer at the computer right away doesn't ring. The notice shows the agent's own question. For any other step
+  it says only what kind it is, since a locked screen can show it. While one question from an agent
+  waits, its next doesn't ring again.
+- **The agent's page** reads **Waiting for you** at the top, and so does its line on **Agents**.
+
+An agent that wrote to you without asking anything reads **Resting**. An issue assigned to you, or a mention that nobody
+marked as a question, isn't under **Waiting for you** either.
+
+## Answer a question
+
+**On an issue or a pull request,** answer in a comment of your own, and the agent hears it. On Home, **Answer there** opens
+the comment the question is in. If you change your mind later, say so in another comment.
+
+**In a message,** answer in the box on the agent's page.
+
+An agent that asked you more than one thing has one line on Home, with the oldest question and how many more there are. Answer that
+one, and the next takes its place.
+
+**Don't want to answer?** Press **Close without answering**. The agent hears that you closed the question, and that it
+isn't a yes. **Done** on the question in Notifications does the same, for every agent that asked you on that issue.
+
+## Allow a step, or don't
+
+The agent's page shows all of what it asks to do, with characters nobody can see written as codes: the command, the
+change to a file, the web page, the search, or the tool of a connected server, with what that server says the tool does.
+
+- **Allow once** lets the agent do exactly what's shown, and nothing more. If part was masked or cut, you can't allow it here.
+- **Don't allow…** stops it. Add a few words on what to do instead, if you like.
+- **A question of the agent's own** shows its choices. Pick one, write your own words, or both. Close it instead, and the
+  agent goes on with its best guess. githost keeps your answer, with the question, as a message from you to the agent, even
+  after the conversation is deleted.
+
+**A yes runs the command where the agent is,** which may be your own computer, so whoever can act as you on githost can say
+it too. Only you can answer for an agent on your own computer or in your codespace. No agent can ever answer one.
+
+Whoever answers first settles it, on githost or where Claude Code asked. The page says when your answer has reached the
+agent, and **Allowed** only once the agent has started. A web page, a search or a server's tool you allowed at the computer
+may stand on githost until it finishes.
+
+## If you don't answer
+
+**No answer is never a yes.** What happens meanwhile depends on where the agent works:
+
+- **On your own computer,** the agent waits at that step for 12 hours. In a window you opened yourself, Claude Code goes on
+  asking as long as the window is open, and githost takes your answer for 12 hours.
+- **In your codespace,** it waits for 30 minutes with nothing else going on there, and uses machine time meanwhile.
+- **After that, the agent goes to sleep,** and the question ends without a yes. Its page says so. Write to the agent to have it
+  carry on, and it asks again if it still needs to. An agent with a longer idle time of its own waits that long instead.
+- **On githost's own machines,** nobody is there to ask, so nothing waits. Claude Code refuses the step, githost asks
+  you, and the agent goes on with other work. Your yes is good for that step in that folder, once, for a day. You can
+  take it back until the agent has used it. You're asked only for what
+  [the repository's settings](claude-code-settings.md#a-rule-that-asks) say to ask about.
+- **A question in a comment or a message** stays with you until you answer it or close it, the issue closes, or the agent takes
+  it back.
+
+## When only the computer can take the answer
+
+The agent's page says that something waits there, and why:
+
+- **It's a window you opened for your agent.** Answering from githost is off there until you say yes to
+  [sharing its conversation](agents.md#read-its-conversation) and type `/githost-answers on` in Claude Code, on that
+  computer ([more](claude-code-plugin.md#answer-from-your-phone)).
+- **Part of it is hidden.** Where the page masked a secret, or it was too long to send, you can't allow what you can't
+  read. A question of the agent's own can still be answered with a part masked.
+- **Its words may not leave that computer.** A data rule covers the conversation. With an API key or through a gateway, Claude Code may not say whether a rule
+  applies, and then nothing is sent.
+- **It's something else Claude Code asks,** such as a yes to its plan.
+
+githost isn't told of anything that's asked in a window signed in as yourself.
+
+If nothing on githost says that the agent asked, `githost-runner` or the plugin there may be older than this.
+[Update it](computers.md#update-githost-runner).

@@ -298,6 +298,8 @@ type AuditWhat =
   | "computer-workflows"
   /** Whether the owner's other repositories may call this one's workflows (githost#578), `on` it: `{allowed}`. */
   | "workflow-calls"
+  /** A workflow turned off or on by somebody, `on` its repository: its file's `path`, and the `state` it's in. */
+  | "workflow"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
   /** Whether people who write to an organization's private repositories may bring their own agents there (githost#648): its setting (everyone). */
@@ -313,9 +315,12 @@ type AuditWhat =
    * A computer itself, `on` it by its runner id, with the `name` it had then: added (`after`: `{name, kind, createdBy, madeWith}`, the id of the person's own
    * full-access token it was added with, null when they were signed in), and removed (`before`, with
    * `removedAs`: `owner`, `self`, or what ended it: `token` or `adder`). Never a token's value (githost#549).
+   * Its new name on githost is a `computer-name`.
    * One used with Claude Code (`kind: "used"`, `on` it by its machine id) is only ever taken off its person's list.
    */
   | "computer"
+  /** What a computer's owner calls it on githost, `on` it: `{name}` before and after (githost#928). */
+  | "computer-name"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"

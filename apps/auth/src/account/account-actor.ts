@@ -134,6 +134,7 @@ async function receiveAccountMessage(
     case "question/look":
     case "question/said":
     case "question/tell":
+    case "question/line":
       return await QuestionActor.receive(access, message);
     case "timer/look":
       return TimerActor.receive(access);
@@ -143,6 +144,7 @@ async function receiveAccountMessage(
     case "notice/over":
       return await NoticeActor.receive(access, message);
     case "runner/removed":
+    case "runner/renamed":
     case "runner/ends":
     case "runner/added-by":
     case "runner/org-gone":

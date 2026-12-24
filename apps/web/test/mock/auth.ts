@@ -89,6 +89,7 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   off: { hidden: "off", input: "", can: [] },
   rule: { hidden: "rule", tool: "", input: "", folder: null, can: [] },
   unsaid: { hidden: "unsaid", tool: "", input: "", folder: null, can: [] },
+  unshared: { hidden: "unshared", tool: "", input: "", folder: null, can: [] },
   question: {
     tool: "AskUserQuestion",
     input: JSON.stringify({
@@ -167,7 +168,25 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEA
       description: "Fix the typo and push to main",
     }),
   },
-  search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
+  search: { tool: "WebSearch", input: '{"query":"tide tables lisbon"}' },
+  web: {
+    tool: "WebFetch",
+    input: JSON.stringify({
+      url: "https://tides.example/lisbon/2027",
+      prompt: "List the high tides in January",
+    }),
+  },
+  server: {
+    tool: "mcp__linear__create_issue",
+    input: JSON.stringify({
+      team: "Harbor",
+      title: "The index reloads twice",
+      description: "Seen on every page with more than 100 notes.",
+    }),
+    reason:
+      "Creates an issue in a Linear team.\n\nThe issue is visible to everybody in the workspace, and its team is notified.",
+  },
+  unsaidserver: { tool: "mcp__linear__list_teams", input: "{}" },
 };
 let answer: { said: Question.Answer; at: number; id: string } | null = null;
 let firstRead = 0;
@@ -621,6 +640,9 @@ function ownCodespaces(
           }),
         );
   const name = decodeURIComponent(path.slice("/codespaces/".length));
+  // Listed, but by itself it doesn't answer.
+  if (name === `probe-${"9".repeat(16)}`)
+    return json(JSON.stringify({ type: "unavailable", message: "Busy" }), 503);
   const found = all.find((c) => c.name === name);
   return found === undefined
     ? json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404)
@@ -1790,9 +1812,10 @@ async function runnerRoutes(
       }),
       201,
     );
-  const joinView = (state: string) =>
+  const joinView = (state: string, givenName: unknown = null) =>
     JSON.stringify({
       id: joinId,
+      givenName,
       state,
       expiresAt: Date.now() + 600_000,
       computer: {
@@ -1813,8 +1836,17 @@ async function runnerRoutes(
     const b = record(await request.json());
     // Auth ends the code for a wrong word on a token. Here the right ones still work after, for the next test.
     joinEnded = b.words !== "apple river stone";
+    if (b.name === "rack")
+      return json(
+        JSON.stringify({
+          type: "invalid",
+          message:
+            "There's already a computer called rack. Choose another name.",
+        }),
+        422,
+      );
     return !joinEnded
-      ? json(joinView("adding"))
+      ? json(joinView("adding", b.name === "Studio" ? "Studio" : null))
       : json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404);
   }
   if (method === "POST" && path === `/joins/${joinId}/refuse`)
@@ -1826,6 +1858,19 @@ async function runnerRoutes(
     );
   if (path === `/runners/${mine.id}`) {
     if (method === "GET") return json(JSON.stringify(mine));
+    if (method === "PATCH") {
+      const { name } = record(await request.json());
+      return name === "rack"
+        ? json(
+            JSON.stringify({
+              type: "invalid",
+              message:
+                "There's already a computer called rack. Choose another name.",
+            }),
+            422,
+          )
+        : json(JSON.stringify({ ...mine, name, callsItself: mine.name }));
+    }
     if (method === "DELETE") return new Response(null, { status: 204 });
   }
   if (method === "PUT" && path === `/runners/${mine.id}/capacity`) {

@@ -726,9 +726,9 @@ const CI_ROUTES: readonly Route[] = [
     accepts: jobWrite,
     subrequests: 1,
     summary:
-      "A workflow on or off (actions:write): {workflow (as a workflow_dispatch names it), enabled}. Off, nothing starts it: no push, event, schedule, hand or re-run. Ci.WorkflowVal; 404 no such workflow.",
-    // Its schedules started or stopped: at most MAX_SCHEDULES (50) a workflow, a few rows each.
-    rows: { read: 20 + 4 * 50, written: 4 + 4 * 50 },
+      "A workflow on or off (actions:write): {workflow (as a workflow_dispatch names it), enabled}. Off, nothing starts it: no push, event, schedule, hand or re-run. Kept with it, and in the audit log, who did and when. Ci.WorkflowVal; 404 no such workflow.",
+    // Its schedules started or stopped: at most MAX_SCHEDULES (50) a workflow, a few rows each. Its audit entry.
+    rows: { read: 32 + 4 * 50, written: 16 + 4 * 50 },
   },
   {
     aspect: "ci",
@@ -1162,6 +1162,16 @@ const CI_ROUTES: readonly Route[] = [
     summary:
       "Offer a computer for this repository's workflow jobs: {ownerId, name, os, arch}, else 422. members:admin, as a person on their own full credential: an agent or a fine-grained token is 403. The computer's own queue is asked first, by its page, and decides. In the audit log here and at the computer's owner. Ci.Computer.",
     rows: { read: 16, written: 8 },
+  },
+  {
+    aspect: "ci",
+    method: "PUT",
+    path: "/ci/computers/:runnerId/name",
+    accepts: [service(["repo"], "computer-name")],
+    subrequests: 0,
+    summary:
+      "{name}: what a computer offered here is called now, from its own queue, acting for its owner. 204, and nothing changed for one that isn't offered here or is another owner's. 422 without a name.",
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "ci",

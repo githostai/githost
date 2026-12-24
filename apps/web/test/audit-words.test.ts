@@ -498,6 +498,14 @@ void test("a computer and a codespace are named as they were then, with who remo
     ),
     "A computer (d03051aa) was here",
   );
+  strictEqual(
+    said(
+      { name: "ip-10-2-41-7" },
+      { name: "Studio" },
+      { what: "computer-name" },
+    ),
+    "mona renamed the computer ip-10-2-41-7 to Studio",
+  );
   const codespace = { name: "tidy-kite", kind: "codespace" };
   strictEqual(said(null, codespace), "mona made the codespace tidy-kite");
   strictEqual(said(codespace, null), "mona deleted the codespace tidy-kite");
@@ -524,6 +532,38 @@ void test("a computer and a codespace are named as they were then, with who remo
   strictEqual(
     said({ name: "desk" }, null, runs),
     "mona stopped geo/orbit's workflows running on the computer desk",
+  );
+});
+
+void test("a workflow turned off or on is named by its file, and the sentence says all of it", () => {
+  const path = ".github/workflows/nightly.yml";
+  const turned = (from: string, to: string) => {
+    const row = rowOf(
+      "geo",
+      listed(
+        {
+          what: "workflow",
+          on: { kind: "repository", id: 7 },
+          before: { path, state: from },
+          after: { path, state: to },
+        },
+        { repository: "orbit" },
+      ),
+    );
+    strictEqual(row.changes.length, 0);
+    deepStrictEqual(row.place, {
+      href: "/geo/orbit/actions?workflow=nightly.yml",
+      label: "Workflow",
+    });
+    return row.sentence;
+  };
+  strictEqual(
+    turned("active", "disabled_manually"),
+    "mona turned off the workflow nightly.yml on geo/orbit",
+  );
+  strictEqual(
+    turned("disabled_inactivity", "active"),
+    "mona turned the workflow nightly.yml on geo/orbit back on",
   );
 });
 

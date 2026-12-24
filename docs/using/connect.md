@@ -24,6 +24,8 @@ your own computer. **Settings › Connections** shows it, with a button to copy 
   Claude Code githost's tools, as you. With githost's [Claude Code plugin](claude-code-plugin.md)
   too, what your own agents write to you comes to the session you have open: a line under the prompt,
   and their words beside your next prompt. Everything else stays in your **Notifications** on githost.
+  This window is you, so githost isn't told what Claude Code asks you there. To be asked on your phone,
+  give the work to an agent ([When an agent asks you](when-an-agent-asks-you.md)).
 - **In any other MCP client**, add a remote (HTTP) server with that address.
 
 The app finds out by itself that githost wants you to sign in, and sends you to githost to approve

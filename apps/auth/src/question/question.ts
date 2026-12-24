@@ -24,16 +24,17 @@ const KEPT = 100;
 /**
  * Why the input isn't all of what the step would do: something was masked in it, or it was too long. Or nothing of it
  * came and only the terminal can answer: answering from githost is `off` in that window, a data `rule` covers the
- * Claude account there, or Claude Code left `unsaid` whether one does.
+ * Claude account there, Claude Code left `unsaid` whether one does, or whose window it is hasn't said that what's said
+ * there may go to githost (`unshared`, githost/githost#1005).
  */
-const HIDDEN = ["masked", "long", "off", "rule", "unsaid"] as const;
+const HIDDEN = ["masked", "long", "off", "rule", "unsaid", "unshared"] as const;
 type QuestionHidden = (typeof HIDDEN)[number];
 /** Whether nothing of what's asked came: it's answered where the agent runs. */
 const staysThere = (hidden: QuestionHidden | null): boolean =>
-  hidden === "off" || underRule(hidden);
-/** Whether a data rule keeps it there, or may: then not even which tool it is comes. */
-const underRule = (hidden: QuestionHidden | null): boolean =>
-  hidden === "rule" || hidden === "unsaid";
+  hidden === "off" || untold(hidden);
+/** Whether only that something is asked may be told, and not even which tool it is. */
+const untold = (hidden: QuestionHidden | null): boolean =>
+  hidden === "rule" || hidden === "unsaid" || hidden === "unshared";
 /** `reply`: what the person says to a question of the agent's own (githost/githost#948). It allows nothing. */
 type QuestionAnswer = "yes" | "no" | "reply";
 /** What a person may press: an answer, or `back`, a yes nobody has used taken back (githost/githost#918). */
@@ -259,11 +260,11 @@ function stateOf(
 
 /**
  * What a question may be answered here, asked by the write and shown to the page, so that REST or a connected app
- * can't allow what the page wouldn't. Nothing for a tool besides a command, an edit or a new file: the plugin hears
- * those start at once, and any other only as it finishes, so a no given here after a yes in the terminal would be
- * called a refusal while the step runs. No yes to what holds a part back, or isn't what that tool is given. The
- * agent's own question is replied to and never allowed, with a part masked too, since a reply runs nothing; but not
- * one that was cut.
+ * can't allow what the page wouldn't. Nothing for a tool nobody here can show whole, such as a plan. The plugin hears a
+ * command or an edit start, and a page, a search or a server's tool only as it finishes. A no given here after a yes in
+ * the terminal is called no refusal meanwhile, and ends as allowed there: the plugin goes by how the step ended. No yes
+ * to what holds a part back, or isn't what that tool is given. The agent's own question is replied to and never allowed,
+ * with a part masked too, since a reply runs nothing; but not one that was cut.
  */
 function answersTo(
   q: Pick<
@@ -329,5 +330,5 @@ export {
   answersTo,
   stateOf,
   staysThere,
-  underRule,
+  untold,
 };

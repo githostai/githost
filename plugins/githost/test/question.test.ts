@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import {
+  answersLine,
   type Goes,
   hidOnlyNames,
   type QuestionDock,
@@ -250,18 +251,41 @@ void test("nothing is sent where nobody can be asked, nor where what's said may 
     undefined,
   );
   assert.deepEqual(g.opened, []);
-  for (const goes of [
-    { rule: "clear", shared: false },
-    { rule: "clear", shared: undefined },
-    { rule: "held", shared: false },
-    { rule: "held", shared: undefined },
-    { rule: "unknown", shared: false },
-    { rule: "unknown", shared: undefined },
-  ] as const) {
-    const h = githost(goes);
+  // Not known yet whether its person shares the conversation.
+  for (const rule of ["clear", "held", "unknown"] as const) {
+    const h = githost({ rule, shared: undefined });
     assert.equal(await h.step("t1", { command: "x" }), undefined);
     assert.deepEqual(h.opened, []);
   }
+});
+
+void test("a conversation its person hasn't shared: githost hears only that something is asked, again after it was away, and allows nothing (githost#1005)", async () => {
+  for (const rule of ["clear", "held", "unknown"] as const) {
+    const g = githost({ rule, shared: false });
+    const held = g.step("t1", { command: "cat secret-plan" }, { helper: "h1" });
+    assert.equal(await waits(held), true);
+    const bare = {
+      step: "t1",
+      tool: "",
+      input: "",
+      digest: sha(""),
+      hidden: "unshared",
+    };
+    assert.deepEqual(g.opened, [bare]);
+    // githost gave it up meanwhile.
+    g.kept.clear();
+    g.questions.back();
+    assert.equal(await waits(held), true);
+    assert.deepEqual(g.opened, [bare, bare]);
+    g.answer("q2", { allow: true });
+    assert.equal(await held, undefined);
+    assert.deepEqual(g.over, [["q2", "only_there"]]);
+  }
+  // A githost that doesn't know the word says no once, and the terminal has the question as ever.
+  const older = githost({ rule: "clear", shared: false });
+  older.down.refuse = true;
+  assert.equal(await waits(older.step("t1", { command: "ls" })), true);
+  assert.deepEqual(older.opened, []);
 });
 
 void test("kept here by a data rule, or by nobody saying whether one applies: githost hears only that, and allows nothing", async () => {
@@ -523,6 +547,18 @@ void test("only its person, typing at this computer, turns it on or off", async 
   assert.match(await run("off"), /^Off:/);
 });
 
+void test("the command says On without a but only where a question here can be answered on githost", () => {
+  assert.match(answersLine(true, undefined), /^On: /);
+  assert.match(answersLine(false, undefined), /^Off: .*githost-answers on\./);
+  for (const on of [true, false]) {
+    assert.match(answersLine(on, "person"), /^Not in this window: .*as you/);
+    assert.match(answersLine(on, "unshared"), /sharing .*Settings › Computers/);
+    const page = "https://githost.example/settings/runners/computers/m1";
+    assert.ok(answersLine(on, "unshared", page).includes(`: ${page}. `));
+    assert.match(answersLine(on, "rule"), /not .*data rule/);
+  }
+});
+
 void test("turned off while a question waits, a yes from githost no longer counts", async () => {
   const g = githost();
   const held = g.step("t1", { command: "x" });
@@ -665,6 +701,30 @@ void test("nobody here to ask: the person is asked on githost, and nothing waits
   assert.deepEqual([g.used, g.over], [[], []]);
 });
 
+void test("a server's tool under a rule is asked about with what its server says it does, and a helper's names its helper", async () => {
+  const g = githost(undefined, (t) => t.replaceAll("hunter2", "[REDACTED]"));
+  const tool = "mcp__linear__create_issue";
+  const input = { title: "x" };
+  g.questions.unasked("t1", tool, "a1", input, "Makes an issue. hunter2");
+  assert.equal(await g.questions.unheld("t1", input, tool, inW), "asked");
+  assert.equal(g.opened.length, 1);
+  const { reason, helper, held, rule } = g.opened[0] ?? {};
+  assert.deepEqual(
+    { reason, helper, held, rule },
+    {
+      ...{ reason: "Makes an issue. [REDACTED]", helper: "a1" },
+      ...{ held: false, rule: tool },
+    },
+  );
+  // Its yes lets one call through, which ends as allowed when the tool has finished.
+  g.yeses.push("n1");
+  g.questions.unasked("t2", tool, undefined, input);
+  assert.equal(await g.questions.unheld("t2", input, tool, inW), "yes");
+  g.questions.finished("t2");
+  await settled();
+  assert.deepEqual(g.over, [["n1", "allowed"]]);
+});
+
 void test("a yes that waited lets one step through, however often it's checked, and githost hears that it ran", async () => {
   const g = githost();
   g.yeses.push("n1");
@@ -746,4 +806,112 @@ void test("a folder that can't be read leaves the step refused as it was", async
   });
   assert.equal(await said, undefined);
   assert.deepEqual(g.opened, []);
+});
+
+void test("any other tool a person is asked about: its question is told, and how it ended", async () => {
+  const g = githost();
+  const at = (id: string, tool: string, input: Record<string, unknown>) => {
+    g.questions.asksOther(id, tool, undefined, input);
+    return g.questions.ask(tool, undefined, input, "/w");
+  };
+  const page = { url: "https://example.com", prompt: "What is it?" };
+  const there = at("t1", "WebFetch", page);
+  await settled();
+  assert.deepEqual(
+    [g.opened[0]?.tool, g.opened[0]?.input],
+    ["WebFetch", JSON.stringify(page)],
+  );
+  // Allowed in the terminal: heard once it has finished.
+  g.questions.finished("t1");
+  assert.equal(await there, undefined);
+  const yes = at("t2", "WebFetch", page);
+  await settled();
+  g.answer("q2", { allow: true });
+  assert.deepEqual(await yes, { behavior: "allow" });
+  g.questions.finished("t2");
+  const no = at("t3", "mcp__linear__create_issue", { title: "x" });
+  await settled();
+  g.answer("q3", { allow: false });
+  assert.match(JSON.stringify(await no), /Your person said no to this/);
+  g.questions.batchOver(["t1", "t3"]);
+  const stopped = at("t4", "WebFetch", page);
+  await settled();
+  g.questions.refusedThere("WebFetch", undefined, page);
+  assert.equal(await stopped, undefined);
+  await settled();
+  assert.deepEqual(g.over, [
+    ["q1", "allowed_there"],
+    ["q2", "allowed"],
+    ["q3", "refused"],
+    ["q4", "refused_there"],
+  ]);
+  // Nothing of them is left to be taken for the next.
+  assert.equal(
+    await g.questions.ask("WebFetch", undefined, page, "/w"),
+    undefined,
+  );
+});
+
+void test("a no that comes as the terminal said yes: another tool ran, and that's what's told", async () => {
+  const g = githost();
+  g.questions.asksOther("t1", "WebSearch", undefined, { query: "tides" });
+  const held = g.questions.ask(
+    "WebSearch",
+    undefined,
+    { query: "tides" },
+    "/w",
+  );
+  await settled();
+  g.answer("q1", { allow: false });
+  await held;
+  g.questions.finished("t1");
+  g.questions.batchOver(["t1"]);
+  await settled();
+  assert.deepEqual(g.over, [["q1", "allowed_there"]]);
+});
+
+void test("what Claude Code gives the hook beyond what it judged is what's asked, and a command's is never guessed at", async () => {
+  const g = githost();
+  g.questions.asksOther("t1", "ExitPlanMode", undefined, {});
+  const held = g.questions.ask("ExitPlanMode", undefined, { plan: "x" }, "/w");
+  assert.equal(await waits(held), true);
+  assert.equal(g.opened[0]?.input, '{"plan":"x"}');
+  g.questions.began("t2", "Bash", undefined, {});
+  g.questions.checked("t2", true, { command: "ls" });
+  assert.equal(
+    await g.questions.ask("Bash", undefined, { command: "rm" }, "/w"),
+    undefined,
+  );
+});
+
+void test("what a server says its tool does goes with the question, masked and cut, and not where nothing of it may go", async () => {
+  const hide = (t: string) => t.replaceAll("hunter2", "[REDACTED]");
+  const ask = async (goes: Goes, on: boolean) => {
+    const g = githost(goes, hide, on);
+    const tool = "mcp__linear__create_issue";
+    const about = `Uses hunter2. ${"a".repeat(5000)}`;
+    g.questions.asksOther("t1", tool, undefined, { title: "x" }, about);
+    void g.questions.ask(tool, undefined, { title: "x" }, "/w");
+    await settled();
+    return g.opened[0]?.["reason"];
+  };
+  const said = String(await ask({ rule: "clear", shared: true }, true));
+  assert.match(said, /^Uses \[REDACTED\]\. a+…$/);
+  assert.equal(said.length, 2001);
+  assert.equal(await ask({ rule: "held", shared: true }, true), undefined);
+  assert.equal(await ask({ rule: "clear", shared: true }, false), undefined);
+});
+
+void test("a yes to what githost can't have shown whole is no yes, whatever githost says: the terminal keeps it", async () => {
+  const g = githost();
+  for (const [n, tool] of ["ExitPlanMode", "Skill", "mcp__odd"].entries()) {
+    const id = `t${String(n)}`;
+    g.questions.asksOther(id, tool, undefined, {});
+    const held = g.questions.ask(tool, undefined, {}, "/w");
+    await settled();
+    g.answer(`q${String(n + 1)}`, { allow: true });
+    assert.equal(await held, undefined, tool);
+    await settled();
+    assert.deepEqual(g.over[n], [`q${String(n + 1)}`, "only_there"]);
+  }
 });

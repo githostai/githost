@@ -272,6 +272,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
         if (f.failSends) throw new Error("queue unavailable");
         f.links.push(message);
       },
+      async tellName() {},
       async sendSaid(message) {
         if (f.failSends) throw new Error("queue unavailable");
         f.said.push(message);

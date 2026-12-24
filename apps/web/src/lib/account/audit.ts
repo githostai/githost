@@ -15,7 +15,13 @@ import type * as Audit from "@githost/lib/audit";
 import type * as Issues from "@githost/repo/issues";
 import { bypassParts } from "@githost/repo/merge-bypass";
 import * as Tenant from "@githost/repo/tenant";
-import { agentPath, repoPath, settingsPath, whoDid } from "../format.ts";
+import {
+  actionsPath,
+  agentPath,
+  repoPath,
+  settingsPath,
+  whoDid,
+} from "../format.ts";
 import { branch, ruleWords } from "./rule-words.ts";
 import type { Services } from "../services/request";
 
@@ -185,9 +191,11 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   codespace: "codespace",
   "computer-workflows": "which repositories' workflows a computer runs",
   "workflow-calls": "whether other repositories may call its workflows",
+  workflow: "workflow turned off or on",
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
   computer: "computer",
+  "computer-name": "what a computer is called",
   rule: "branch or environment rule",
   bypass: "branch rule skipped",
   "push-protection-bypass": "push protection bypassed",
@@ -652,8 +660,10 @@ const SAID = new Set([
   "shut-out",
   "owner",
   "computer",
+  "computer-name",
   "computer-use",
   "computer-workflows",
+  "workflow",
 ]);
 
 /** The dates an agent's own entry gets as it ends, and loses as it's restored. */
@@ -761,6 +771,12 @@ function changesOf(
       )
   );
 }
+
+/** A workflow by its file, which is its own: its name is whatever that file says. */
+const workflowFile = (s: Audit.State | null): string => {
+  const path = s?.["path"];
+  return typeof path === "string" ? path.slice(path.lastIndexOf("/") + 1) : "";
+};
 
 /**
  * One sentence for an entry: who did what to whose access, on what. Given (no state before), taken
@@ -872,6 +888,8 @@ function sentenceOf(
         ? `${computer} was removed, from the computer itself`
         : `${by} ${made ? "added" : "removed"} ${computer}`;
     }
+    case "computer-name":
+      return `${by} renamed ${computerNamed(before, r.on)} to ${computerNamed(after, r.on).replace(/^the computer /, "")}`;
     case "computer-use": {
       const computer = computerNamed(after ?? before, r.on);
       return made
@@ -890,6 +908,12 @@ function sentenceOf(
       return after?.["allowed"] === true
         ? `${by} let the owner's other repositories call ${r.on}'s workflows`
         : `${by} stopped the owner's other repositories calling ${r.on}'s workflows`;
+    case "workflow": {
+      const file = workflowFile(after ?? before);
+      return after?.["state"] === "active"
+        ? `${by} turned the workflow ${file} on ${r.on} back on`
+        : `${by} turned off the workflow ${file} on ${r.on}`;
+    }
     case "writers-bring":
       return after?.["allowed"] === false
         ? `${by} stopped people bringing their own agents to ${r.on}'s private and internal repositories`
@@ -1200,11 +1224,19 @@ function placeOf(
     l.repository !== null &&
     what !== "run" &&
     what !== "issue"
-  )
+  ) {
+    if (what === "workflow")
+      return {
+        href: actionsPath(`${org}/${l.repository}`, {
+          workflow: workflowFile(after),
+        }),
+        label: "Workflow",
+      };
     return {
       href: `${repoPath(`${org}/${l.repository}`)}/settings${what === "webhook" ? "/hooks" : ""}`,
       label: what === "webhook" ? "Webhooks" : "Settings",
     };
+  }
   if (on.kind === "organization" && what === "webhook")
     return {
       href: `/orgs/${encodeURIComponent(org)}/settings/hooks`,
