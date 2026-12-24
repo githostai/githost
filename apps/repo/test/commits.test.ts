@@ -6,6 +6,7 @@ import { declared, rowsIn } from "./rows-of.ts";
 import * as Acts from "../src/acts/acts.ts";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actOf } from "./fixtures/acts.ts";
+import * as Rules from "./fixtures/rules.ts";
 import type {
   CodeAction,
   CodeActions,
@@ -15,6 +16,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { credentialHash } from "@githost/lib/claims-cache";
 import { ownsCommitsPath, parseCommit } from "../src/commits/commits-http.ts";
+import * as CiOps from "../src/ci/ci-ops.ts";
 import * as CommitsOps from "../src/commits/commits-ops.ts";
 import * as CommitsSave from "../src/commits/commits-save.ts";
 import * as CommitsStage from "../src/commits/commits-stage.ts";
@@ -23,9 +25,11 @@ import * as Commits from "../src/commits/commits.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { planClone } from "../src/packs/plan.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
+import { MIGRATED } from "../src/protection/protection.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
+import { ZERO_OID } from "../src/refs/refs.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -506,6 +510,76 @@ describe("POST /commits", () => {
       pull: null,
     });
     expect(await skips(owner())).toEqual([]);
+  });
+
+  it("holds a commit on a branch by the checks its rule requires, unless its author may go past them", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      const c = await first(w);
+      // Nothing can have passed on a commit that isn't made: not even a report on the id that names none.
+      CiOps.createStatus(
+        w.access,
+        acting(OWNER, "admin"),
+        ZERO_OID,
+        { state: "success", context: "test" },
+        1,
+      );
+      Rules.put(
+        w.access.context.sql,
+        "main",
+        {
+          ...MIGRATED,
+          reviews: null,
+          checks: { strict: false, contexts: ["test"], runner: [] },
+        },
+        OWNER,
+        1,
+      );
+      const commit = (by: CanAnswer, branch = "main") =>
+        CommitsOps.commitFiles(w.access, by, {
+          branch,
+          ...(branch === "main"
+            ? { expect: c.commit }
+            : { expect: null, from: c.commit }),
+          message: "Change\n",
+          edits: [edit("a.txt", "a\n")],
+        });
+      const held = await refused(commit(owner()));
+      const tip = tipOf(w.access) === c.commit;
+      const elsewhere = await commit(owner(), "topic");
+      const past = await commit({ ...owner(), bypasser: true });
+      return {
+        held,
+        tip,
+        elsewhere: tipOf(w.access, "topic") === elsewhere.commit,
+        moved: tipOf(w.access) === past.commit,
+        skipped: AuditSql.selectAfter(w.access.context.sql, 0, 50)
+          .filter((e) => e.entry.what === "bypass")
+          .map((e) => e.entry.after),
+        // The ref log's reasons, newest first, which Activity shows.
+        reasons: w.access.context.sql
+          .exec<{ reason: string }>(
+            "SELECT reason FROM ref_log WHERE ref = 'refs/heads/main' ORDER BY seq DESC",
+          )
+          .toArray()
+          .map((r) => r.reason),
+      };
+    });
+    expect(out).toMatchObject({
+      held: {
+        status: 403,
+        message: expect.stringContaining(
+          'required status check "test" is expected',
+        ) as string,
+      },
+      tip: true,
+      elsewhere: true,
+      moved: true,
+      skipped: [
+        { ref: "refs/heads/main", skipped: ["required_status_checks"] },
+      ],
+      reasons: ["bypass", "push"],
+    });
   });
 
   it("makes the first commit of an empty repository, then one on it against the file's base", async () => {

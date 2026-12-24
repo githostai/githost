@@ -1927,6 +1927,32 @@ describe("refs", () => {
     expect(refused.status).toBe(403);
     const body = await refused.json<{ message: string }>();
     expect(body.message).toContain("force pushes are not allowed");
+    // Allowed, it's still held by the checks the rule requires, as a push of that commit would be.
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        Rules.put(
+          state.storage.sql,
+          "main",
+          {
+            ...MIGRATED,
+            reviews: null,
+            forcePushes: true,
+            checks: { strict: false, contexts: ["test"], runner: [] },
+          },
+          11,
+          3,
+        );
+      },
+    );
+    const unchecked = await stub.fetch(
+      `https://repo/refs/kept/${String(kept.items[0]?.seq)}/restore`,
+      { method: "POST", headers: await owner(), body: "{}" },
+    );
+    expect(unchecked.status).toBe(403);
+    expect((await unchecked.json<{ message: string }>()).message).toContain(
+      'required status check "test" is expected',
+    );
     // The branch list says main is protected, and filters by it.
     const list = async (q: string): Promise<unknown> =>
       (

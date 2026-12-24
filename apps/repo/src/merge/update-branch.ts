@@ -303,6 +303,7 @@ async function takeIn(
         verdict: judged.verdict,
         forced: rebase,
         skipped: allowed.skipped,
+        bypasser: allowed.bypasser,
         from: take.from,
         conflicts: "merge conflict between base and head",
       }),

@@ -331,7 +331,9 @@ with one table of what each action needs: roles are
   check "test" is expected`, or `is failing`). Someone the rule lets past (its bypass list, a listed
   team, or an admin where admins aren't enforced) goes through, and the push says what it skipped,
   as GitHub's does ("Bypassed rule violations for refs/heads/main:"), with
-  `required_status_checks` among the ref log's and audit log's `skipped`.
+  `required_status_checks` among the ref log's and audit log's `skipped`. They hold every other write to the
+  branch alike: a commit made through the API or the website (a new commit, so nothing has passed on it),
+  updating the branch, syncing a fork, and putting a kept tip back.
 - **Approvals and merges**: a writer whose patterns permit the pull request's base, or an
   admin (or admin user), other than the pull request's author.
 
