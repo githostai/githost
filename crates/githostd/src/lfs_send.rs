@@ -28,6 +28,8 @@ const ALONE: u64 = 8 << 20;
 const LEAST: Duration = Duration::from_secs(20);
 /// The most a try's first file is given, whatever its size: with the rest of a save, what an agent's end waits for.
 const MOST: Duration = Duration::from_secs(9 * 60);
+/// How long githost has to answer what's asked of it, beside the files themselves.
+const ASKED: Duration = Duration::from_secs(60);
 /// A slow connection's bytes in a second, which a try's first file is given time for.
 const SLOW: u64 = 1 << 20;
 
@@ -375,6 +377,7 @@ impl To<'_> {
                 self.http
                     .post(at)
                     .config()
+                    .timeout_global(Some(ASKED))
                     .http_status_as_error(false)
                     .build()
                     .header("Authorization", &self.auth)

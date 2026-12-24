@@ -126,8 +126,8 @@ export default async function walk({
     step("commits two versions with git-lfs, and pushes neither");
     const work = join(folder, "work");
     await run("git", ["clone", "-q", `${base}/${repo}.git`, "work"], folder);
-    // One is past a megabyte, so that it's sent in more than one piece of a connection.
-    const versions = [randomBytes(3_000_000), randomBytes(200_000)] as const;
+    // The first is past 8 MiB, which is sent alone, and the others side by side (lfs_send.rs, ALONE).
+    const versions = [randomBytes(9_000_000), randomBytes(200_000)] as const;
     const uncommitted = randomBytes(50_000);
     await writeFile(
       join(work, ".gitattributes"),
