@@ -49,6 +49,7 @@ same ways, and tells you what it's waiting for.
 
 You land on a page for the new program. The lead's first words there are **what it understood** and **what it's doing first**, with
 its guesses marked as guesses. If one is wrong, say so in the box below. The lead doesn't wait for you, and hears you when you do.
+It answers with what's different now, and keeps its first message true, so the page always has the whole of it in one place.
 
 Once you've pressed **Start** you can close the page: everything is made without it. If githost can't make something, such as a lead
 whose name was taken a moment before, the page says why it stopped and how to put it right. **Go on** carries on from there, and
@@ -57,6 +58,7 @@ nothing is made twice.
 ### Come back to it
 
 The page you land on says how your lead stands, with what it last said and what it has spent of your limit.
+Between its messages to you, the page also shows what your lead last said it's doing, and when.
 While your lead has helpers at work in its own session, the page lists what each was asked. How your lead stands is one of these:
 
 - **Everything is made:** your lead has nothing to run on yet, and starts by itself once you've set something up.

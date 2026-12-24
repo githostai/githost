@@ -12,15 +12,17 @@ import { goalsRead } from "./tree";
 import { namedByIds } from "@githost/directory/read";
 import { readableRepos } from "../home/read";
 import { askedHref } from "./asked-in";
-import { onOf, overOn, type On } from "./ask-words.ts";
-import { askedThere } from "./asked-there.ts";
+import {
+  answeredOf,
+  askedBy,
+  askedWords,
+  NOTHING_ASKED,
+} from "./asked-there.ts";
 import { heldAsk, machineOf } from "./spoke-words";
 import { conditionOf, type Condition } from "./condition.ts";
 
 /** Agents the page reads of the tree: auth's most. */
 export const TEAM_READ = 100;
-/** The questions to the viewer that their Inbox is asked about: its most in one read. */
-const ASKED_READ = 50;
 /** An agent's newest words, and the issue they name. */
 export interface Said {
   readonly text: string;
@@ -200,7 +202,8 @@ export async function readMembers(
         below: at.under,
         spentSince: from,
         ready: false,
-        withMe: false,
+        // Which message each asked the viewer in, for their Inbox to say whether it's answered.
+        withMe: true,
         creator: null,
         repo: null,
         // A place in the tree is a path of hex digits (creator-path.ts): anything else reads from the top.
@@ -228,9 +231,10 @@ export async function readMembers(
   const repoIds = [
     ...new Set(asks.flatMap((x) => (x.repoId === null ? [] : [x.repoId]))),
   ];
-  // Where they asked the viewer in a comment: their Inbox knows whether they've answered before the agent has read it.
-  const askedYou = asks.flatMap((x): On[] =>
-    x.account === s.viewerId ? [onOf(x.repoId, x.thing) ?? []].flat() : [],
+  // What they asked the viewer: their Inbox knows whether they've answered before the agent has read it.
+  const askedYou = askedBy(
+    page.agents.filter((a) => a.revokedAt === null),
+    s.viewerId,
   );
   const [people, places, there] = await Promise.all([
     accountIds.length === 0
@@ -248,15 +252,8 @@ export async function readMembers(
     readableRepos(s, repoIds)
       .then((r) => r.names)
       .catch(() => new Map<number, string>()),
-    askedThere(s, askedYou.slice(0, ASKED_READ)).catch(() => []),
+    askedWords(s, askedYou.on, askedYou.messages).catch(() => NOTHING_ASKED),
   ]);
-  /** The viewer has answered what it asked them, or put it away: it waits on nobody there (githost#388). */
-  const over = (
-    x: NonNullable<(typeof page.agents)[number]["asks"]>,
-  ): boolean => {
-    const on = x.account === s.viewerId ? onOf(x.repoId, x.thing) : null;
-    return on !== null && overOn(there, on, x.at) !== null;
-  };
   const waitOf = (
     x: NonNullable<(typeof page.agents)[number]["asks"]>,
     asleep: boolean,
@@ -298,6 +295,7 @@ export async function readMembers(
     .map(({ a, own }): TeamAgent => {
       const st = a.status;
       const condition = conditionOf(a, viewer);
+      const asks = answeredOf(a, s.viewerId, there) ? null : a.asks;
       return {
         id: a.accountId,
         login: `${owner.login}/${a.login}`,
@@ -305,10 +303,7 @@ export async function readMembers(
         started: a.created,
         condition,
         // The row still says it asks until the agent reads the answer: the viewer's own Inbox knows sooner.
-        stands: Tenant.Standing.ofRow(
-          a.asks !== null && over(a.asks) ? { ...a, asks: null } : a,
-          now,
-        ),
+        stands: Tenant.Standing.ofRow({ ...a, asks }, now),
         said:
           st === null || st.text === ""
             ? null
@@ -323,9 +318,7 @@ export async function readMembers(
         wordsWithheld: a.statusWithheld,
         withheld: a.spendWithheld,
         waits:
-          a.asks === null || over(a.asks)
-            ? null
-            : waitOf(a.asks, condition.state === "asleep"),
+          asks === null ? null : waitOf(asks, condition.state === "asleep"),
         spent: a.spend === null ? null : micro(a.spend.spent),
         recent: own === undefined ? null : micro(own),
         budget:

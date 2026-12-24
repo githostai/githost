@@ -1,11 +1,12 @@
 ---
 /**
- * The commit box under a change made on the repository's pages (edit, new file, upload), as GitHub
+ * The commit box under a change made on the repository's pages (edit, new file, upload, delete), as GitHub
  * asks it: a message (its default said as the placeholder), an optional description, and where the
  * commit goes, directly on the branch or on a new branch for a pull request. A protected branch
  * offers only the new branch. The button says what happens: "Commit changes", or "Propose changes"
  * when the commit starts a branch for a pull request. An empty repository's first commit has nowhere
- * else to go, so it only says where (`first`). It lives inside the page's form.
+ * else to go, so it only says where (`first`). Deleting a file (`deletes`), the box and its button say so.
+ * It lives inside the page's form. The `acts` slot adds a way to do something else to the file, after Cancel.
  *
  * @example <CommitBox branch="main" direct fields={fields} fallback="Update README.md" cancel={blobPath(name, "main", "README.md")} />
  */
@@ -21,8 +22,11 @@ interface Props {
   cancel: string;
   /** The repository's first commit: it makes `branch`, so no other is offered. */
   first?: boolean;
+  /** The change is a file's deletion. */
+  deletes?: boolean;
 }
-const { branch, direct, fields, fallback, cancel, first = false } = Astro.props;
+const { branch, direct, fields, fallback, cancel, first = false, deletes = false } = Astro.props;
+const says = deletes ? { direct: "Delete file", branch: "Propose deleting it", cancel: "Cancel" } : { direct: "Commit changes", branch: "Propose changes", cancel: "Cancel changes" };
 const toBranch = !first && (!direct || fields.target === "branch");
 ---
 <section class="commit-box" aria-labelledby="commit-h" id="commit">
@@ -54,8 +58,9 @@ const toBranch = !first && (!direct || fields.target === "branch");
   </fieldset>
   )}
   <div class="btn-group commit-acts">
-    <button class="btn btn-primary" type="submit" data-commit-go>{toBranch ? "Propose changes" : "Commit changes"}</button>
-    <a class="btn" href={cancel}>Cancel changes</a>
+    <button class:list={["btn", deletes ? "btn-danger" : "btn-primary"]} type="submit" data-commit-go data-direct={says.direct} data-branch={says.branch}>{toBranch ? says.branch : says.direct}</button>
+    <a class="btn" href={cancel}>{says.cancel}</a>
+    <slot name="acts" />
   </div>
 </section>
 <script>
@@ -66,7 +71,7 @@ const toBranch = !first && (!direct || fields.target === "branch");
     const radios = [...box.querySelectorAll<HTMLInputElement>("[data-commit-target]")];
     const apply = (): void => {
       const branch = radios.find((r) => r.checked)?.value === "branch";
-      if (go !== null) go.textContent = branch ? "Propose changes" : "Commit changes";
+      if (go !== null) go.textContent = (branch ? go.dataset["branch"] : go.dataset["direct"]) ?? "";
       if (name !== null) name.hidden = !branch;
     };
     for (const r of radios) r.addEventListener("change", apply);
@@ -81,4 +86,6 @@ const toBranch = !first && (!direct || fields.target === "branch");
   .commit-branch { padding-inline-start: calc(1rem + var(--space-inline)); max-width: 28rem; } /* spacing: in line with the words after the mark above */
   .commit-protected { margin: 0; font-size: var(--text-sm); }
   .commit-acts { flex-wrap: wrap; }
+  /* A quiet button on a line of its own: its icon in line with the buttons above. */
+  @media (max-width: 47.99rem) { .commit-acts > :global(.btn-invisible) { margin-inline-start: calc(-1 * var(--space-3)); } } /* spacing: a control's own padding */
 </style>

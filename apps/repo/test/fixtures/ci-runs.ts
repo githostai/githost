@@ -29,6 +29,7 @@ const ci: Ci.WorkflowVal = {
   onEvents: true,
   called: false,
   unsupportedEvents: [],
+  turned: null,
   createdAt: AT,
   updatedAt: AT,
 };

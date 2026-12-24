@@ -9915,7 +9915,14 @@ async function returnIfFree($: Host): Promise<void> {
 }
 
 /** githost's tools that take `images`: each may name a file on this disk as `path` (githost#482). */
-export const IMAGE_TOOLS = [`mcp__${SERVER}__comment`];
+export const IMAGE_TOOLS = [
+  "comment",
+  "edit_comment",
+  "open_issue",
+  "open_pull_request",
+  "update_issue",
+  "update_pull_request",
+].map((tool) => `mcp__${SERVER}__${tool}`);
 /** The tools whose work says which conversation it came from (githost#315, #127): each takes `session`. */
 export const RUN_TOOLS = [
   "commit_files",

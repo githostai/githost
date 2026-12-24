@@ -1,79 +1,43 @@
 ---
 /**
- * An agent on /agents: its newest words and when it said them, what it has open for you, then one
- * quiet line of what it's on and what it did since. Another owner's agent has what it may touch
- * beside it. Only what githost knows: nothing here says "idle".
+ * An agent on a site administrator's "Everyone here": whose it is, what it did last, and how many repositories it may
+ * touch. One of the administrator's own says how it stands too, as every other list does (githost#981).
  *
- * @example <AgentRow row={row} links={work.links} owner="ines" act={{ text: "pushed to main", repo: "geo/orbit", at }} />
+ * @example <AgentRow agent={a} act={{ text: "pushed to main", repo: "geo/orbit", at }} />
  */
 import Login from "./Login.astro";
-import StatusText from "./StatusText.astro";
-import { accountPath, agentShown, profilePath, repoPath, sessionPath, sessionsPath } from "../lib/format";
-import { OPEN_WORDS, reachWords } from "../lib/account/open-items";
-import type { ShownCompact } from "../lib/account/people-index";
-import type { WorkRow } from "../lib/account/at-work";
+import { accountPath, agentShown, profilePath, repoPath } from "../lib/format";
+import type { EveryAgent } from "../lib/account/people-index";
 import IdentityMark from "./IdentityMark.astro";
 import Label from "./Label.astro";
 import StateLabel from "./StateLabel.astro";
-import WithLinks from "./statuses/WithLinks.astro";
 import Time from "./Time.astro";
-import type { RefsNow } from "../lib/status-refs";
 interface Props {
-  row: WorkRow;
-  /** What the page's statuses point to (lib/status-links.ts). */
-  links: RefsNow;
-  /** Whose agents the page lists: an agent of theirs goes by its own name alone. */
-  owner: string;
-  /** What it did last; shown when it has said nothing since. */
+  agent: EveryAgent;
   act?: { text: string; repo: string; at: number } | undefined;
-  /** Its session here, where it has one. */
-  session?: ShownCompact | undefined;
-  /** Every row in its list has the same reach, said once above it: the row leaves it out. */
-  sameReach?: boolean;
+  /** How many repositories it reaches, in words; null where that's unknown, or said once above the list. */
+  reach: string | null;
 }
-const { row, links, owner, act, session } = Astro.props;
-const { agent, said, open } = row;
-const [first, ...others] = open;
-const since = act !== undefined && (said === null || act.at > said.at) ? act : undefined;
-const whose = agent.name.slice(0, agent.name.indexOf("/"));
-const own = whose.toLowerCase() === owner.toLowerCase();
-// The list says it once above when every row's is the same (pages/agents/index.astro).
-const reach = Astro.props.sameReach === true ? null : reachWords(agent);
-const called = agentShown(agent.name, whose);
-// Said only when it reads as older than the words above it.
+const { agent, act, reach } = Astro.props;
+const whose = agent.login.slice(0, agent.login.indexOf("/"));
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 ---
 <li class:list={["agent", { revoked: agent.revoked }]}>
-  <IdentityMark name={agent.name} kind="agent" size={32} />
+  <IdentityMark name={agent.login} kind="agent" size={32} />
   <div class="agent-main">
     <p class="agent-who">
-      <a class="agent-name" href={accountPath(agent.name, "agent")} title={agent.name}><Login name={called} /></a><span class="sr-only"> (agent)</span>
-      {!own && <span>for <a href={profilePath(whose)}>{whose}</a></span>}
+      <a class="agent-name" href={accountPath(agent.login, "agent")} title={agent.login}><Login name={agentShown(agent.login, whose)} /></a><span class="sr-only"> (agent)</span>
+      <span>for <a href={profilePath(whose)}>{whose}</a></span>
       {agent.revoked && <Label size="sm">Revoked</Label>}
-      {session !== undefined && session.state !== "none" && <a class="agent-state" href={session.session ? sessionPath(agent.name, session.session) : sessionsPath(agent.name)}><StateLabel kind="session" state={session.state} size="sm" /></a>}
-      {said !== null && <Time at={said.at} />}
+      {agent.stands !== null && <StateLabel kind="session" {...agent.stands} size="sm" />}
     </p>
-    {said !== null && <WithLinks said={said} links={links}><div class="agent-words"><StatusText text={said.text} home={said.issue?.repo} links={links} /></div></WithLinks>}
-    {said === null && row.silent && agent.revoked !== true && <p class="agent-none">Hasn't said anything yet.</p>}
-    {first !== undefined && (
-      <div class="agent-open">
-        <span>{OPEN_WORDS[first.kind]}</span>
-        <a href={first.href}>{first.title}</a>
-        {others.length > 0 && (
-          <details>
-            <summary>and {others.length} more</summary>
-            <ul>{others.map((o) => <li><a href={o.href}>{o.title}</a> <span>{OPEN_WORDS[o.kind]}</span></li>)}</ul>
-          </details>
-        )}
-      </div>
-    )}
-    {since !== undefined && (
+    {act !== undefined && (
       <p class="agent-meta">
-        {capital(since.text)} in <a href={repoPath(since.repo)}>{since.repo}</a> <Time at={since.at} />
+        {capital(act.text)} in <a href={repoPath(act.repo)}>{act.repo}</a> <Time at={act.at} />
       </p>
     )}
   </div>
-  {(agent.revoked === true || reach !== null) && <p class="agent-reach">{agent.revoked ? "No token works until it's restored" : reach}</p>}
+  {(agent.revoked || reach !== null) && <p class="agent-reach">{agent.revoked ? "No token works until it's restored" : reach}</p>}
 </li>
 <style>
   .agent { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 9rem; gap: var(--space-pair) var(--space-parts); align-items: start; padding: var(--pad-sheet); }
@@ -85,14 +49,6 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   .agent-name { display: inline-block; line-height: 24px; font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
   .agent-name:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
   .agent-who span a, .agent-meta a { color: inherit; }
-  .agent-state { text-decoration: none; }
-  .agent-words { font-size: var(--text-body); line-height: var(--lh-normal); overflow-wrap: anywhere; text-wrap: pretty; }
-  .agent-none { font-size: var(--text-sm); color: var(--fg-muted); }
-  .agent-open { display: flex; flex-direction: column; margin-block: var(--space-inline); padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */; border-radius: var(--radius-control); background: var(--bg-subtle); font-size: var(--text-body); line-height: var(--lh-normal); overflow-wrap: anywhere; }
-  .agent-open a { font-weight: var(--fw-medium); }
-  .agent-open span, .agent-open summary { font-size: var(--text-meta); color: var(--fg-muted); }
-  .agent-open summary { min-height: 24px; width: fit-content; cursor: pointer; }
-  .agent-open ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .agent-meta { font-size: var(--text-meta); color: var(--fg-muted); overflow-wrap: anywhere; }
   .agent-reach { font-size: var(--text-meta); line-height: 1.4; text-align: right; color: var(--fg-muted); padding-top: 3px; } /* spacing: sets it on the line beside it by eye */
   .revoked :global(.mark) { opacity: 0.55; }

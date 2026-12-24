@@ -181,7 +181,13 @@ describe("a dispatch of more jobs than a step registers", () => {
     await withAccess(w, ({ context }) => {
       const at = { path: path(1), name: "f1" };
       CiRunsSql.registerWorkflow(context.sql, w.repoId, at, 1);
-      CiRunsSql.setWorkflowState(context.sql, path(1), "disabled_manually", 2);
+      CiRunsSql.setWorkflowState(
+        context.sql,
+        path(1),
+        "disabled_manually",
+        null,
+        2,
+      );
     });
     await step(w);
     expect((await rows(w)).at(-1)).toMatchObject({ state: "sent" });
