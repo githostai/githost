@@ -479,6 +479,9 @@ fn running_as(home: &std::path::Path, cfg: &config::Config) -> String {
 
 /// This computer's settings, if it has joined: said plainly if it hasn't.
 fn joined(home: &std::path::Path) -> config::Config {
+    if let Some(gone) = config::settings_gone(home) {
+        die(gone);
+    }
     if !home.join("config.json").exists() {
         die(format!(
             "this computer hasn't joined a githost yet ({} has no settings). {HOW_TO_JOIN}",
