@@ -166,12 +166,10 @@ function prepare(
     });
   if (pull.mergedAt !== null || issue.state !== "open")
     return refused(405, "not-mergeable", "Pull Request is not mergeable");
-  if (!MergeOps.allowedMethods(entity).includes(req.method))
-    return refused(
-      405,
-      "not-mergeable",
-      "Merge method " + req.method + " is not allowed on this repository",
-    );
+  const wrong = MergeOps.methodRefused(access, pull.baseRef, req.method, (r) =>
+    MergeOps.exempt(r, as.acting, as.bypass),
+  );
+  if (wrong !== null) return refused(405, "not-mergeable", wrong);
   if (req.sha !== undefined && req.sha !== pull.headOid)
     return refused(409, "conflict", HEAD_MOVED);
   return {
@@ -219,12 +217,25 @@ function judged(
   as: MergeAs,
   number: number,
   reviewers: Merge.Reviewers,
+  /** How it lands: a merge commit goes past a rule that refuses them, which only whoever it doesn't hold may (prepare). */
+  method?: Made["method"],
 ): { refused: Merge.Refused | null; bypass: Issues.Bypass | null } {
   const g = MergeOps.gate(
     access,
     { acting: as.acting, bypass: as.bypass, reviewers },
     number,
   );
+  const pull = PullsSql.selectRow(access.context.sql, number);
+  const past: readonly Pick<Merge.Blocker, "rule" | "reason">[] =
+    method === "merge" &&
+    pull !== undefined &&
+    MergeOps.ruleFor(access.context.sql, pull.baseRef)?.rule.linearHistory ===
+      true
+      ? [
+          ...g.bypassed,
+          { rule: "required_linear_history", reason: "no merge commits" },
+        ]
+      : g.bypassed;
   return {
     refused:
       g.blockers.length === 0
@@ -233,11 +244,11 @@ function judged(
             blockers: g.blockers,
           }),
     bypass:
-      g.bypassed.length === 0
+      past.length === 0
         ? null
         : {
             pattern: g.pattern,
-            skipped: g.bypassed.map(({ rule, reason }) => ({ rule, reason })),
+            skipped: past.map(({ rule, reason }) => ({ rule, reason })),
             checks: g.requiredChecks.flatMap(({ context, state }) =>
               state === "success" ? [] : [{ context, state }],
             ),
@@ -641,7 +652,7 @@ function apply(
     const tip = RefsSql.select(sql, fullRef(pre.baseRef))?.oid ?? null;
     if (tip !== pre.tip)
       return end(refused(409, "conflict", BASE_MOVED), "base moved");
-    const gate = judged(access, as, number, reviewers);
+    const gate = judged(access, as, number, reviewers, made.method);
     if (gate.refused !== null) return end(gate.refused, "gate refused");
     const write: Refs.Write = {
       // Named as they are at merge time, in the ref log and the acceptance log.

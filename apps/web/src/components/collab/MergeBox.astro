@@ -69,8 +69,10 @@ interface Props {
   archived?: boolean;
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
   canUpdate?: boolean;
+  /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
+  headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
@@ -137,7 +139,7 @@ const rowOf = (b: Blocker): Row =>
     : b.rule === "required_status_checks"
     ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: unreported(b) && !held && unstarted === undefined ? "Nothing has reported it at this head yet." : "" }
     : b.rule === "strict"
-      ? { cls: "wait", icon: "alert", lead: "", names: [], tail: pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
+      ? { cls: "wait", icon: "alert", lead: "", names: [], tail: headRuled ? `The rule for ${headBranch(pull) ?? "its branch"} doesn't let it be updated from here: bring ${REF} into it by a pull request, so checks run on what will merge.` : pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
       : b.rule === "unknown" && checkingMerge(pull)
         ? { cls: "wait", icon: "clock", lead: "Looking for conflicts", names: [], tail: `githost is working out whether it merges cleanly into ${REF}.` }
       : { cls: "wait", icon: "alert", lead: "", names: [], tail: `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}: ${b.hint}.` };
@@ -186,13 +188,19 @@ const clean = pull.mergeable === true;
 type M = "merge" | "squash" | "rebase";
 // "unavailable": a rebase past the engine's cap (merge and squash still answer); not offered first.
 const conflictIn = (m: M) => pull.mergeability?.[m]?.state === "conflict" || pull.mergeability?.[m]?.state === "unavailable";
-const preferred: M = pull.merge_method === "squash" || pull.merge_method === "rebase" ? pull.merge_method : "merge";
-const method: M = !conflictIn(preferred) ? preferred : ((["merge", "squash", "rebase"] as M[]).find((m) => !conflictIn(m)) ?? preferred);
+const allowed: readonly M[] = pull.merge_methods ?? ["merge", "squash", "rebase"];
+const method = allowed.find((m) => !conflictIn(m)) ?? allowed[0];
+// A merge commit comes last only where the base's rule refuses one and the viewer isn't held by it.
+const pastRule = allowed.length > 1 && allowed.at(-1) === "merge";
 const methods: { m: M; label: string; hint: string }[] = [
-  { m: "merge", label: "Create a merge commit", hint: "all commits, joined by a merge commit" },
-  { m: "squash", label: "Squash and merge", hint: `one commit, authored by ${pull.user.login}` },
-  { m: "rebase", label: "Rebase and merge", hint: `each commit replayed onto ${REF}` },
-];
+  {
+    m: "merge" as const,
+    label: "Create a merge commit",
+    hint: pastRule ? `the rule for ${REF} asks for a squash or a rebase, and doesn't hold you` : "all commits, joined by a merge commit",
+  },
+  { m: "squash" as const, label: "Squash and merge", hint: `one commit, authored by ${pull.user.login}` },
+  { m: "rebase" as const, label: "Rebase and merge", hint: `each commit replayed onto ${REF}` },
+].filter((x) => allowed.includes(x.m)).toSorted((a, b) => allowed.indexOf(a.m) - allowed.indexOf(b.m));
 const why = (m: M) => {
   const c = pull.mergeability?.[m];
   return c?.state === "conflict" ? `conflicts${c.conflicts?.length ? ` in ${c.conflicts.join(", ")}` : ""}` : c?.state === "unavailable" ? "too many commits to replay one by one" : c?.state === "fast-forward" && m === "rebase" ? "a fast-forward: the base moves to the head" : null;
@@ -515,7 +523,10 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         ? <p class="mb-why ink-links"><Icon name="info" /> <span>Merge when ready needs auto-merge, which is off for this repository. Its admins turn it on in <a href={`${repoSettingsPath(repo)}#pulls-h`}>Settings › General</a>, under Pull requests.</span></p>
         : <p class="mb-why"><Icon name="info" /> <span>{named(qa.enqueue.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>)
     ) : !can.ok && !repeats && readies === null && !(free && caveat === null && q === null) && Astro.locals.me !== null && <p class="mb-why"><Icon name="info" /> <span>{named(can.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>}
-    {direct && (
+    {direct && methods.length === 0 && (
+      <p class="mb-why"><Icon name="info" /> <span>There's no way to merge it here: this repository's pull requests land only by a merge commit, which the rule for <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> refuses. An administrator can allow squash or rebase merging, or change the rule.</span></p>
+    )}
+    {direct && methods.length > 0 && (
       <form method="post" class="stack mb-form" data-live-key={skips.length > 0 ? "bypass" : "merge"}>
         <input type="hidden" name="action" value="merge" />
         <input type="hidden" name="head" value={pull.head.sha} />

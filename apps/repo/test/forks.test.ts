@@ -461,6 +461,35 @@ describe("forks", () => {
       branch: "main",
       counts: { ahead: 0, behind: 3 },
     });
+    // A branch whose rule wants checks takes no sync from whom it holds, and the page can say so.
+    const ruled = (enforceAdmins: boolean) =>
+      runInDurableObject(
+        domain(forkId),
+        (_: RepoDomain, state: DurableObjectState) => {
+          Rules.put(
+            state.storage.sql,
+            "refs/heads/main",
+            {
+              ...Protection.MIGRATED,
+              reviews: null,
+              enforceAdmins,
+              checks: { strict: false, contexts: ["test"], runner: [] },
+            },
+            null,
+            Date.now(),
+          );
+        },
+      );
+    await ruled(true);
+    expect((await standing("upstreamer")).body).toMatchObject({ held: true });
+    await ruled(false);
+    expect((await standing("upstreamer")).body).not.toHaveProperty("held");
+    await runInDurableObject(
+      domain(forkId),
+      (_: RepoDomain, state: DurableObjectState) => {
+        Rules.remove(state.storage.sql, "refs/heads/main");
+      },
+    );
     expect(stands.compared).toEqual([
       {
         action: "compare",

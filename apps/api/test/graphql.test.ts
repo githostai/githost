@@ -53,6 +53,7 @@ const RULE: Protection.Rule = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  off: null,
 };
 const RULES: Protection.Rules = {
   rules: [
@@ -68,6 +69,14 @@ const RULES: Protection.Rules = {
       pattern: "refs/heads/release/*",
       number: 3,
       rule: { ...RULE, forcePushes: true },
+      migrated: false,
+      updatedBy: 101,
+      updatedAt: 0,
+    },
+    {
+      pattern: "refs/tags/v*",
+      number: 4,
+      rule: RULE,
       migrated: false,
       updatedBy: 101,
       updatedAt: 0,
@@ -2666,8 +2675,12 @@ describe("rulesets (gh ruleset list)", () => {
       data: {
         level: {
           rulesets: {
-            totalCount: 2,
-            nodes: [ruleset(1, "main", 2), ruleset(3, "release/*", 1)],
+            totalCount: 3,
+            nodes: [
+              ruleset(1, "main", 2),
+              ruleset(3, "release/*", 1),
+              { ...ruleset(4, "refs/tags/v*", 2), target: "TAG" },
+            ],
             pageInfo: { hasNextPage: false },
           },
         },
@@ -2690,7 +2703,7 @@ describe("rulesets (gh ruleset list)", () => {
     expect(first).toMatchObject({
       level: {
         rulesets: {
-          totalCount: 2,
+          totalCount: 3,
           nodes: [ruleset(1, "main", 2)],
           pageInfo: { hasNextPage: true },
         },
@@ -2705,7 +2718,7 @@ describe("rulesets (gh ruleset list)", () => {
       level: {
         rulesets: {
           nodes: [ruleset(3, "release/*", 1)],
-          pageInfo: { hasNextPage: false },
+          pageInfo: { hasNextPage: true },
         },
       },
     });

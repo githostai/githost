@@ -4447,6 +4447,7 @@ function fakeCi(s: Sent): Answer | undefined {
           bypass: [],
           bypassTeams: [],
           mergeQueue: null,
+          off: null,
         },
         number: 1,
         migrated: false,

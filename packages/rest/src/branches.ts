@@ -1,6 +1,6 @@
 // Branches and the rules on them, as GitHub's REST answers them: the branch list and one branch
 // (each with whether a protection rule covers it), the rules that apply to a branch, and the
-// repository's rulesets. Each classic protection rule here is one GitHub ruleset, always active,
+// repository's rulesets. Each classic protection rule here is one GitHub ruleset, active or disabled,
 // on its pattern: its id is the repository's id and the rule's number there (rulesetId), so it names
 // one ruleset on all of githost and survives edits, a change of pattern included.
 //
@@ -157,8 +157,14 @@ function queueParams(q: Protection.QueueConfig) {
   };
 }
 
-/** A rule as GitHub's ruleset rule objects (`{type, parameters?}`). */
-function ruleObjects(r: Protection.Rule): Record<string, unknown>[] {
+/**
+ * A rule as GitHub's ruleset rule objects (`{type, parameters?}`). `actors` names who may skip its pull
+ * request, for those who may change the rule.
+ */
+function ruleObjects(
+  r: Protection.Rule,
+  actors: boolean,
+): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   if (r.lock) out.push({ type: "update" });
   if (r.blockCreations) out.push({ type: "creation" });
@@ -174,8 +180,12 @@ function ruleObjects(r: Protection.Rule): Record<string, unknown>[] {
         require_code_owner_review: r.reviews.codeOwners,
         require_last_push_approval: r.reviews.lastPush,
         required_review_thread_resolution: r.conversationResolution,
-        bypass_actors: r.bypass,
-        bypass_teams: r.bypassTeams.map((t) => t.slug),
+        ...(actors
+          ? {
+              bypass_actors: r.bypass,
+              bypass_teams: r.bypassTeams.map((t) => t.slug),
+            }
+          : {}),
       },
     });
   if (r.checks !== null) {
@@ -199,7 +209,14 @@ function ruleObjects(r: Protection.Rule): Record<string, unknown>[] {
 
 /** How many rules a ruleset holds (GraphQL's `rules.totalCount`). */
 export const ruleCount = (v: Protection.Val): number =>
-  ruleObjects(v.rule).length;
+  ruleObjects(v.rule, false).length;
+
+/**
+ * Whether the rule applies, as GitHub's `enforcement`. A Repo from before rules could be off answers
+ * without `off`: every rule it has is on.
+ */
+export const enforcementOf = (v: Protection.Val): "active" | "disabled" =>
+  (v.rule.off ?? null) === null ? "active" : "disabled";
 
 /** A pattern as a ruleset's name: a branch pattern without refs/heads/. */
 export const patternName = (p: string): string =>
@@ -210,9 +227,9 @@ const iso = (ms: number | null): string | null =>
 
 /**
  * A rule as GitHub's repository ruleset. `whole` adds what a list leaves out (conditions and
- * rules); `actors` adds bypass_actors, for those who may change the rule: the bypass teams, and
- * admins where the rule doesn't enforce them. Bypass users aren't ruleset actors on GitHub; they're
- * in the pull_request rule's parameters.
+ * rules); `actors` adds bypass_actors, for those who may change the rule: admins, where the rule
+ * doesn't hold them, since a ruleset's actor goes past all of it. The people and teams a rule names
+ * skip its pull request alone, so they're in the pull_request rule's parameters.
  */
 function rulesetShape(
   deps: Deps,
@@ -225,10 +242,10 @@ function rulesetShape(
   return {
     id,
     name: patternName(v.pattern),
-    target: "branch",
+    target: v.pattern.startsWith("refs/tags/") ? "tag" : "branch",
     source_type: "Repository",
     source: d.owner + "/" + d.name,
-    enforcement: "active",
+    enforcement: enforcementOf(v),
     ...(o.actors
       ? {
           bypass_actors: [
@@ -241,11 +258,6 @@ function rulesetShape(
                     bypass_mode: "always",
                   },
                 ]),
-            ...v.rule.bypassTeams.map((t) => ({
-              actor_id: t.id,
-              actor_type: "Team",
-              bypass_mode: "always",
-            })),
           ],
         }
       : {}),
@@ -265,7 +277,7 @@ function rulesetShape(
     ...(o.whole
       ? {
           conditions: { ref_name: { include: [v.pattern], exclude: [] } },
-          rules: ruleObjects(v.rule),
+          rules: ruleObjects(v.rule, o.actors),
         }
       : {}),
     created_at: at,
@@ -283,7 +295,10 @@ export async function branchRules(
   const d = await repoOf(deps, owner, name);
   const { rules } = await readRules(deps.collab, d.id, false);
   const ref = branch.startsWith("refs/") ? branch : HEADS + branch;
-  const v = mostSpecific(ref, rules);
+  const v = mostSpecific(
+    ref,
+    rules.filter((r) => enforcementOf(r) === "active"),
+  );
   if (v === null) return [];
   const source = {
     ruleset_source_type: "Repository",
@@ -291,7 +306,7 @@ export async function branchRules(
     ruleset_id: rulesetId(d.id, v),
     pattern: patternName(v.pattern),
   };
-  return ruleObjects(v.rule).map((o) => ({ ...o, ...source }));
+  return ruleObjects(v.rule, false).map((o) => ({ ...o, ...source }));
 }
 
 /** `GET /repos/:owner/:repo/rulesets`: one per protected pattern, in the order they were protected. */
@@ -319,23 +334,66 @@ export async function getRuleset(
 
 // ---- writes ----
 
-/** GitHub's actor types a ruleset's bypass_actors may name that mean "admins" here. */
-const ADMIN_ACTORS: ReadonlySet<string> = new Set([
-  "RepositoryRole",
-  "OrganizationAdmin",
+/** The rule types a ruleset may hold here, each with its parameters; any other is refused, by name. */
+const RULE_TYPES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["creation", []],
+  ["update", []],
+  ["deletion", []],
+  ["non_fast_forward", []],
+  ["required_linear_history", []],
+  [
+    "pull_request",
+    [
+      "required_approving_review_count",
+      "dismiss_stale_reviews_on_push",
+      "require_code_owner_review",
+      "require_last_push_approval",
+      "required_review_thread_resolution",
+      "bypass_actors",
+      "bypass_teams",
+      "allowed_merge_methods",
+    ],
+  ],
+  [
+    "required_status_checks",
+    [
+      "strict_required_status_checks_policy",
+      "required_status_checks",
+      "do_not_enforce_on_create",
+    ],
+  ],
+  [
+    "merge_queue",
+    [
+      "check_response_timeout_minutes",
+      "grouping_strategy",
+      "max_entries_to_build",
+      "max_entries_to_merge",
+      "merge_method",
+      "min_entries_to_merge",
+      "min_entries_to_merge_wait_minutes",
+    ],
+  ],
 ]);
 
-/** The rule types a ruleset may hold here; any other is refused, by name. */
-const RULE_TYPES: ReadonlySet<string> = new Set([
-  "creation",
-  "update",
-  "deletion",
-  "non_fast_forward",
-  "required_linear_history",
-  "pull_request",
-  "required_status_checks",
-  "merge_queue",
-]);
+/** Whether a parameter asks for nothing: absent, off, or an empty list. */
+const asksNothing = (v: unknown): boolean =>
+  v === undefined ||
+  v === null ||
+  v === false ||
+  (Array.isArray(v) && v.length === 0);
+
+/** A rule's parameters, each one it could be held to: any other that asks for something is refused, by name. */
+function parametersOf(type: string, r: Body): Body {
+  const p = record(r, "parameters") ?? {};
+  const known = RULE_TYPES.get(type) ?? [];
+  const other = Object.keys(p).find(
+    (k) => !known.includes(k) && !asksNothing(p[k]),
+  );
+  if (other !== undefined)
+    throw invalid(type + "." + other + " isn't supported here");
+  return p;
+}
 
 const objects = (b: Body, key: string): Body[] | undefined => {
   const v = b[key];
@@ -397,14 +455,21 @@ async function patternOf(
   return prefix + p;
 }
 
-/** Who may bypass: admins (GitHub's repository admin role, or organization admins), or nobody. */
+/**
+ * Who goes past the ruleset, always: the repository's admins, or nobody. Any other actor or mode would be
+ * held to something else than it says, so each is refused: an organization's admins alone, another role,
+ * or a bypass on pull requests only.
+ */
 function enforceAdminsOf(b: Body): boolean {
   const actors = objects(b, "bypass_actors") ?? [];
   for (const a of actors) {
-    const type = a["actor_type"];
-    if (typeof type !== "string" || !ADMIN_ACTORS.has(type))
+    if (a["actor_type"] !== "RepositoryRole" || a["actor_id"] !== ADMIN_ROLE)
       throw invalid(
-        "bypass_actors: only admins (RepositoryRole 5, OrganizationAdmin) bypass a ruleset here; name people and teams in the pull_request rule's bypass_actors and bypass_teams",
+        'bypass_actors: only the repository\'s admins go past a whole ruleset here ({"actor_type": "RepositoryRole", "actor_id": 5}, an organization\'s owners among them); name people and teams who skip its pull request in the pull_request rule\'s bypass_actors and bypass_teams',
+      );
+    if ((a["bypass_mode"] ?? "always") !== "always")
+      throw invalid(
+        "bypass_actors: bypass_mode is always here: who goes past a ruleset does so on pushes and pull requests alike, and the audit log says so",
       );
   }
   return actors.length === 0;
@@ -418,9 +483,20 @@ function reviewsFrom(
   "reviews" | "conversationResolution" | "bypass" | "bypassTeams"
 > {
   const n = p["required_approving_review_count"] ?? 0;
-  if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > 10)
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > 6)
     throw invalid(
-      "pull_request.required_approving_review_count must be 0 to 10",
+      "pull_request.required_approving_review_count must be 0 to 6",
+    );
+  const methods = p["allowed_merge_methods"];
+  if (
+    !asksNothing(methods) &&
+    !(
+      Array.isArray(methods) &&
+      ["merge", "squash", "rebase"].every((m) => methods.includes(m))
+    )
+  )
+    throw invalid(
+      "pull_request.allowed_merge_methods isn't supported: the repository's settings say how pull requests merge, and a required_linear_history rule refuses merge commits",
     );
   const ids = p["bypass_actors"] ?? [];
   if (
@@ -462,9 +538,9 @@ function rulesOnto(
         "rules: " +
           (typeof type === "string" ? type : "a rule without a type") +
           " isn't supported here; the rules are " +
-          [...RULE_TYPES].join(", "),
+          [...RULE_TYPES.keys()].join(", "),
       );
-    named.set(type, record(r, "parameters") ?? {});
+    named.set(type, parametersOf(type, r));
   }
   const has = (t: string): boolean | undefined =>
     named.has(t) ? true : whole ? false : undefined;
@@ -516,10 +592,14 @@ function rulesOnto(
 }
 
 /** What a stored rule writes back as, unchanged. */
-const writeOf = (r: Protection.Rule): Protection.RuleWrite => ({
-  ...r,
-  bypassTeams: r.bypassTeams.map((t) => t.slug),
-});
+function writeOf(r: Protection.Rule): Protection.RuleWrite {
+  const { off, bypassTeams, ...rest } = r;
+  return {
+    ...rest,
+    on: (off ?? null) === null,
+    bypassTeams: bypassTeams.map((t) => t.slug),
+  };
+}
 
 /** Nothing protected: what a rule is before any of a ruleset's rules apply. */
 const NOTHING: Protection.RuleWrite = {
@@ -537,13 +617,19 @@ const NOTHING: Protection.RuleWrite = {
   mergeQueue: null,
 };
 
-/** `target` and `enforcement` as kept here: branch or tag rules, always active. */
-function targetOf(b: Body, now?: "branch" | "tag"): "branch" | "tag" {
+/** `enforcement`: whether the ruleset applies; undefined when it isn't given. */
+function onOf(b: Body): boolean | undefined {
   const enforcement = text(b, "enforcement");
-  if (enforcement !== undefined && enforcement !== "active")
+  if (enforcement === undefined) return undefined;
+  if (enforcement !== "active" && enforcement !== "disabled")
     throw invalid(
-      "enforcement: only active is supported; delete the ruleset to stop it",
+      "enforcement: active or disabled; evaluate isn't supported here",
     );
+  return enforcement === "active";
+}
+
+/** `target` as kept here: branch or tag rules. */
+function targetOf(b: Body, now?: "branch" | "tag"): "branch" | "tag" {
   const t = oneOf(b, "target", ["branch", "tag", "push"] as const);
   if (t === "push") throw invalid("target: push rulesets aren't supported");
   return t ?? now ?? "branch";
@@ -562,7 +648,8 @@ function defaultOf(deps: Deps, d: DirectoryRepo): () => Promise<string> {
 /**
  * `POST /repos/:owner/:repo/rulesets {name, target?, enforcement, bypass_actors?, conditions,
  * rules}`: its pattern's rule. A pattern protected already keeps its rule, with this ruleset's
- * rules added. 201 with the ruleset whole.
+ * rules added; but one can't be added switched off to a rule that's on, nor on to one that's off, since
+ * they'd be one rule. 201 with the ruleset whole.
  */
 export async function createRuleset(
   deps: Deps,
@@ -572,14 +659,20 @@ export async function createRuleset(
 ) {
   const d = await repoOf(deps, owner, name);
   const target = targetOf(b);
+  const on = onOf(b) ?? true;
   const pattern = await patternOf(b, target, defaultOf(deps, d));
   const rules = objects(b, "rules") ?? [];
   const { rules: stored } = await readRules(deps.collab, d.id, false);
   const was = stored.find((r) => r.pattern === pattern);
+  if (was !== undefined && on !== (enforcementOf(was) === "active"))
+    throw invalid(
+      `enforcement: ${pattern} has a ruleset already, ${on ? "switched off" : "in force"} (${String(rulesetId(d.id, was))}): change that one`,
+    );
   const base = was === undefined ? NOTHING : writeOf(was.rule);
   const write = rulesOnto(
     {
       ...base,
+      on,
       enforceAdmins:
         b["bypass_actors"] === undefined && was !== undefined
           ? base.enforceAdmins
@@ -620,6 +713,7 @@ export async function updateRuleset(
   const write = rulesOnto(
     {
       ...base,
+      on: onOf(b) ?? base.on,
       enforceAdmins:
         b["bypass_actors"] === undefined
           ? base.enforceAdmins
