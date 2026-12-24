@@ -1119,6 +1119,8 @@ interface ReadyAsk {
    * without it. Read or not, until they write there (asks.ts awaited).
    */
   readonly asks: boolean;
+  /** A review they gave, asked for again because the pull request's author replied to it (slots-ops.ts answered). */
+  readonly replied?: true | undefined;
   /** What an agent asks to be allowed, for a `permission`; null for any other kind. */
   readonly step: ReadyStep | null;
 }
@@ -1161,17 +1163,25 @@ interface ReadyAnswer {
   readonly more: boolean;
   /**
    * With `waiting`: the repository of each unread mention it left out, since whoever wrote it doesn't say that they
-   * wait. A list of what waits says how many there are, and doesn't guess which of them ask something (githost#388).
+   * wait, and of each issue or pull request assigned to the owner where somebody wrote something unread. A list of what waits says how many there are, and doesn't guess which of them ask something (githost#388).
    */
   readonly mentioned?: readonly number[] | undefined;
   /** With `waiting`: the newest of those, so the list can say who wrote and how their words begin (githost#157). */
   readonly news?: readonly MentionNews[] | undefined;
 }
 
-/** An unread mention nobody says they wait on, and the repository it's in. */
+/** An unread mention nobody says they wait on, or something unread on what's assigned to the owner, and the repository it's in. */
 interface MentionNews {
   readonly repoId: number;
   readonly ask: ReadyAsk;
+  /** On what's assigned to them: the newest unread there, its opening words, whomever it names. */
+  readonly said?:
+    | {
+        readonly by: number;
+        readonly words: string;
+        readonly wrote: ReadyMention["wrote"];
+      }
+    | undefined;
 }
 
 /** An issue or pull request someone asked the owner on, as `GET /asked` takes it. */

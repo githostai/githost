@@ -392,6 +392,27 @@ function dueSlots(sql: SqlStorage, t: number, limit: number): DueRow[] {
     .toArray();
 }
 
+/**
+ * Slots still settling after `t`, the soonest due first: none past `until`, and none put off because its repository
+ * couldn't be checked or its reader can't read it yet.
+ */
+function settlingSlots(
+  sql: SqlStorage,
+  t: number,
+  until: number,
+  limit: number,
+): DueRow[] {
+  return sql
+    .exec<DueRow>(
+      "SELECT key, repo, actor, admin, attempts, reason, first_at AS firstAt, seen_facets AS seen, now_facets AS now FROM slots " +
+        "WHERE due IS NOT NULL AND due > ? AND due <= ? AND attempts = 0 AND held = 0 ORDER BY due, key LIMIT ?",
+      t,
+      until,
+      limit,
+    )
+    .toArray();
+}
+
 type UnheardRow = Pick<
   SlotRow,
   | "key"
@@ -918,6 +939,33 @@ function selectAsk(
     .toArray()[0];
 }
 
+/**
+ * Open issues and pull requests assigned to the owner with something unread that asks nothing of them, of the `looked`
+ * threads moved last: a read of threads_list, and a thread and a slot for each. `assignment`: with those whose
+ * assignment itself is unread, for a list that leaves that kind out.
+ */
+function unreadAssigned(
+  sql: SqlStorage,
+  q: { readonly looked: number; readonly assignment: boolean },
+  scope: Inbox.Scope | null,
+): (AskAt & AskRow)[] {
+  const scoped = scopeTerm(scope, "s");
+  return sql
+    .exec<AskAt & AskRow>(
+      "SELECT s.key, s.repo_id AS repoId, s.repo, s.subject, s.reason, s.seen_facets AS seen, s.now_facets AS now, " +
+        "s.at, 0 AS read FROM (SELECT key, unread FROM threads INDEXED BY threads_list WHERE done = 0 " +
+        "ORDER BY updated_at DESC LIMIT ?) t CROSS JOIN slots s ON s.key = t.key " +
+        "WHERE t.unread = 1 AND s.held = 0 AND s.repo_id IS NOT NULL AND (s.ask IS NULL" +
+        (q.assignment ? " OR s.ask = 'assigned'" : "") +
+        ") AND json_extract(s.now_facets, '$.assigned[0]') = '1' " +
+        "AND ifnull(json_extract(s.now_facets, '$.state[0]'), 'open') NOT IN ('closed', 'merged') AND " +
+        scoped.sql,
+      q.looked,
+      ...scoped.args,
+    )
+    .toArray();
+}
+
 /** A slot, as what was asked there is read from it. */
 type AskedRow = {
   readonly seen: string;
@@ -1081,6 +1129,7 @@ export {
   dropRepoSlots as dropRepo,
   dropSlot as drop,
   dueSlots as due,
+  settlingSlots as settling,
   holdSlot as hold,
   holdAgain,
   hearSlot as hear,
@@ -1106,6 +1155,7 @@ export {
   settleRing,
   slotsMigrations as migrations,
   unheardSlots as unheard,
+  unreadAssigned,
   unreadBetween,
   updateSeen,
   upsertSlot as upsert,
