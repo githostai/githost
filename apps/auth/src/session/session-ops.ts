@@ -9411,6 +9411,14 @@ async function sessionMoved(
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: until },
       );
     if (again !== null) lookAfterTry(context, ref.id, again);
+    // Its turn was over before it was said to be up: the check its end asked for may have found it not up yet.
+    if (
+      after?.state === "running" &&
+      session.state !== "running" &&
+      after.doing?.activity === "idle" &&
+      after.doing.activitySince === after.since
+    )
+      activityMoved(context, ref, "idle", now);
     // Its Claude Code is gone, and a timer of its own that came due before it ran is still to be said.
     if (after?.state === "asleep" || after?.state === "ended")
       TimerOps.lookAfter(context, ref.id, now);

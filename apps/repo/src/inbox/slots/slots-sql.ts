@@ -918,6 +918,33 @@ function selectAsk(
     .toArray()[0];
 }
 
+/**
+ * Open issues and pull requests assigned to the owner with something unread that asks nothing of them, of the `looked`
+ * threads moved last: a read of threads_list, and a thread and a slot for each. `assignment`: with those whose
+ * assignment itself is unread, for a list that leaves that kind out.
+ */
+function unreadAssigned(
+  sql: SqlStorage,
+  q: { readonly looked: number; readonly assignment: boolean },
+  scope: Inbox.Scope | null,
+): (AskAt & AskRow)[] {
+  const scoped = scopeTerm(scope, "s");
+  return sql
+    .exec<AskAt & AskRow>(
+      "SELECT s.key, s.repo_id AS repoId, s.repo, s.subject, s.reason, s.seen_facets AS seen, s.now_facets AS now, " +
+        "s.at, 0 AS read FROM (SELECT key, unread FROM threads INDEXED BY threads_list WHERE done = 0 " +
+        "ORDER BY updated_at DESC LIMIT ?) t CROSS JOIN slots s ON s.key = t.key " +
+        "WHERE t.unread = 1 AND s.held = 0 AND s.repo_id IS NOT NULL AND (s.ask IS NULL" +
+        (q.assignment ? " OR s.ask = 'assigned'" : "") +
+        ") AND json_extract(s.now_facets, '$.assigned[0]') = '1' " +
+        "AND ifnull(json_extract(s.now_facets, '$.state[0]'), 'open') NOT IN ('closed', 'merged') AND " +
+        scoped.sql,
+      q.looked,
+      ...scoped.args,
+    )
+    .toArray();
+}
+
 /** A slot, as what was asked there is read from it. */
 type AskedRow = {
   readonly seen: string;
@@ -1106,6 +1133,7 @@ export {
   settleRing,
   slotsMigrations as migrations,
   unheardSlots as unheard,
+  unreadAssigned,
   unreadBetween,
   updateSeen,
   upsertSlot as upsert,

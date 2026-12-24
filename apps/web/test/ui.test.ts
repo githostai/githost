@@ -8789,6 +8789,33 @@ void describe("server rendering", () => {
     assert.match(page, /id="write-text"/);
   });
 
+  void test("opened to answer one question, an agent's page quotes it above the box, which answers it alone (githost#955)", async () => {
+    const box = async (query: string): Promise<string> => {
+      const page = await (
+        await fetch(`${base}/agents/ada/builder-1${query}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      return page.slice(
+        page.indexOf('id="write"'),
+        page.indexOf("</form>", page.indexOf('id="write"')),
+      );
+    };
+    const one = await box("?answer=b0a5ced1");
+    assert.match(
+      one,
+      /builder-1 asked you:<\/b> <q[^>]*>Should distances be in meters or feet\?<\/q>[\s\S]*?href="\/agents\/ada\/builder-1#write"[^>]*>Write about something else</,
+    );
+    assert.match(one, /name="answers" value="b0a5ced1"/);
+    assert.doesNotMatch(one, /name="shown"/);
+    // Answered already, unknown, or none: the box is for anything, and covers all that the page shows.
+    for (const query of ["?answer=b0a5ced2", "?answer=nope", ""]) {
+      const plain = await box(query);
+      assert.match(plain, /name="shown"/);
+      assert.doesNotMatch(plain, /name="answers"|asked you:/);
+    }
+  });
+
   void test("a goal says whether the agent has read it, and leads to the ones it had before", async () => {
     const get = async (path: string) =>
       (

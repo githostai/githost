@@ -528,6 +528,11 @@ impl<D: Db> Walk<'_, D> {
         }
         let o = self.tree(old)?;
         let n = self.tree(new)?;
+        // One name twice: there's no telling which entry is meant.
+        if crate::listed_twice(n.iter().map(|e| e.0.as_bstr())).is_some() {
+            return None;
+        }
+        let twice = crate::listed_twice(o.iter().map(|e| e.0.as_bstr())).is_some();
         let mut names: Vec<&BString> = o.iter().chain(n.iter()).map(|e| &e.0).collect();
         names.sort();
         names.dedup();
@@ -537,7 +542,7 @@ impl<D: Db> Walk<'_, D> {
                 return Some(());
             }
             let (oe, ne) = (find(&o, name), find(&n, name));
-            if oe == ne {
+            if oe == ne && !twice {
                 continue;
             }
             let at = prefix.len();
@@ -545,17 +550,24 @@ impl<D: Db> Walk<'_, D> {
                 prefix.push(b'/');
             }
             prefix.extend_from_slice(name);
-            let sub = |e: Option<(gix::objs::tree::EntryMode, ObjectId)>| e.filter(|(m, _)| m.is_tree()).map(|(_, id)| id);
+            let sub = |e: Option<Side>| e.filter(|(m, _)| m.is_tree()).map(|(_, id)| id);
             let leaf = |e: Option<Side>| e.filter(|(m, _)| !m.is_tree());
-            match (leaf(oe), leaf(ne)) {
-                (Some(a), Some(b)) => self.file(prefix, "M", Some(a), Some(b)),
-                (Some(a), None) => self.file(prefix, "D", Some(a), None),
-                (None, Some(b)) => self.file(prefix, "A", None, Some(b)),
-                (None, None) => {}
-            }
-            let (os, ns) = (sub(oe), sub(ne));
-            if os.is_some() || ns.is_some() {
-                self.diff(prefix, os, ns)?;
+            // The others the old folder listed under the name: what differs from any of them is a change too.
+            let others = o.iter().filter(|e| twice && &e.0 == name).skip(1).map(|e| Some((e.1, e.2)));
+            for oe in std::iter::once(oe).chain(others) {
+                if oe == ne {
+                    continue;
+                }
+                match (leaf(oe), leaf(ne)) {
+                    (Some(a), Some(b)) => self.file(prefix, "M", Some(a), Some(b)),
+                    (Some(a), None) => self.file(prefix, "D", Some(a), None),
+                    (None, Some(b)) => self.file(prefix, "A", None, Some(b)),
+                    (None, None) => {}
+                }
+                let (os, ns) = (sub(oe), sub(ne));
+                if os.is_some() || ns.is_some() {
+                    self.diff(prefix, os, ns)?;
+                }
             }
             prefix.truncate(at);
         }
@@ -834,6 +846,32 @@ mod tests {
         let objects: HashSet<ObjectId> = ids(&["rev-list", "--objects", &tip, &not]).into_iter().collect();
         let brought = Brought { commits: &commits, is_new: &|id| objects.contains(id) };
         walk(Both { live: &live, new: None }, s, vec![Want { name: "refs/heads/main".into(), old: Some(old), new }], Some(brought))
+    }
+
+    #[test]
+    fn a_folder_that_lists_one_name_twice_cuts_every_matcher_and_putting_it_right_is_a_change() {
+        let r = Repo::new("pushhooks-twice");
+        let base = r.commit("ci/a.yml", "one\n", "base");
+        let (one, two) = (r.blob("one\n"), r.blob("two\n"));
+        let twice = r.commit_of(&[("ci", r.folder(&[("a.yml", one), ("a.yml", two)]))], base);
+        let s = spec(&[(&["ci/**"], true), (&["docs/**"], true)]);
+        for got in [run(&r, &s, "refs/heads/main", Some(base), twice), push(&r, &s, base, twice).0] {
+            assert_eq!(got[0].cut, [0, 1]);
+        }
+        // Whichever entry stays.
+        for left in [one, two] {
+            let sound = r.commit_of(&[("ci", r.folder(&[("a.yml", left)]))], twice);
+            let got = run(&r, &s, "refs/heads/main", Some(twice), sound);
+            assert_eq!((brief(&got[0].changes), got[0].cut.len()), (vec!["M ci/a.yml".to_owned()], 0));
+        }
+        // A folder listed twice: what differs from either is told.
+        let held = |a, b| r.folder(&[("a.yml", a), ("b.yml", b)]);
+        let folders = r.commit_of(&[("ci", held(two, one)), ("ci", held(one, one))], base);
+        let sound = r.commit_of(&[("ci", held(two, two))], folders);
+        let got = run(&r, &s, "refs/heads/main", Some(folders), sound);
+        assert_eq!((brief(&got[0].changes), got[0].cut.len()), (vec!["M ci/a.yml".to_owned(), "M ci/b.yml".to_owned()], 0));
+        // A folder no matcher covers is never read.
+        assert!(run(&r, &spec(&[(&["docs/**"], true)]), "refs/heads/main", Some(base), twice).is_empty());
     }
 
     #[test]
