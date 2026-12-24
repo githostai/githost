@@ -161,9 +161,10 @@ You can do a whole piece of work in a codespace's page without a mouse:
 A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the
 top. Each works in a folder of its own, apart from your files. Choose one to open its place:
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
-next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
-Its folder has only the agent's sign-in, so you can't push from there yourself: **Changes** has a button that asks the
-agent to.
+next message. A commit you make in its folder is under your name.
+To send it, press **Push** in **Changes**. It goes out as you, with whatever the agent has committed there and not pushed,
+and the button says whose commits those are: "Push 3 commits: 1 of yours, 2 of harbor's". Their files are listed under it,
+to read first. If the agent commits again or changes branch before you press, nothing goes until you've seen the new list.
 
 Over the box you write to it in is the last thing you wrote to it, and what it answered, with a link to all your
 messages.
