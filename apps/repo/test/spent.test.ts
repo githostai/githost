@@ -8,6 +8,7 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import tables from "../migrations/agent-spent/0001-tables.sql";
 import below from "../migrations/agent-spent/0002-below.sql";
+import last from "../migrations/agent-spent/0003-last.sql";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
@@ -421,7 +422,14 @@ describe("where the money went", () => {
           asksOn: null,
           asksRepo: null,
           asksThing: null,
+          asksMachine: null,
+          asksMachineName: null,
+          answered: null,
+          answeredAt: null,
+          waits: true,
+          goal: null,
           stopped: null,
+          offline: null,
         },
       ]);
     const read = async () => {
@@ -506,6 +514,7 @@ describe("where the money went", () => {
       sql.exec("UPDATE agent_spend_total SET since = ?", now - 20 * DAY);
       sql.exec(tables);
       sql.exec(below);
+      sql.exec(last);
       return [before, rows()];
     });
     expect(kept.spent).toHaveLength(5);
@@ -517,7 +526,11 @@ describe("where the money went", () => {
     expect((await res.json<Spent.Val>()).since).toBe(
       (Math.floor(now / DAY) - 8) * DAY,
     );
-    expect(filled).toEqual(kept);
+    // The days say what was spent, not the minute it was last heard of.
+    expect(filled).toEqual({
+      ...kept,
+      spent: kept.spent.map((r) => ({ ...r, last_at: null })),
+    });
   });
 
   it("reads and steps within the rows it says, with more agents and goals than it answers", async () => {

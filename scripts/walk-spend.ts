@@ -153,6 +153,10 @@ export default async function walk({ page, base, shot, check }: Walk) {
         { now, gone, all },
       );
       check(
+        "today: nobody last spent at a time still to come",
+        (await agents.filter({ hasText: /last spent in / }).count()) === 0,
+      );
+      check(
         "today: how many are spending now is under the amount, and is no fewer than the list shows",
         Number(/^(\d+) agents? (?:is|are) spending now/.exec(line)?.[1]) >= now,
         line,

@@ -29,6 +29,8 @@ function weight(agent: number, back: number): number {
 const QUARTER_MS = 900_000;
 /** When each agent that isn't at work last was, as its own row says; those at work are left out. */
 const ended = new Map<number, number>();
+/** Since when each agent's open session has been between turns, as its account says: its row hears it most of a minute later. */
+const idle = new Map<number, number>();
 /** How long ago an agent stopped spending, in quarter hours. */
 const stopped = (agent: number): number =>
   Math.max(
@@ -95,6 +97,8 @@ function spreadIn(db: DatabaseSync): number {
       id,
       Math.min(at ?? Number.POSITIVE_INFINITY, Date.now() - 60_000),
     );
+  for (const [id, at] of idle)
+    if (!ended.has(id)) ended.set(id, Math.min(at, Date.now() - 60_000));
   /** The agents above each, one retired since included: its creator first, a person last, who has none. */
   const above = new Map(
     (
@@ -222,8 +226,27 @@ function machinesIn(db: DatabaseSync, agents: readonly number[]): void {
 
 let agents = 0;
 const root = join(stateDir, "workers", "do");
-for (const f of readdirSync(root, { recursive: true, encoding: "utf8" })) {
-  if (!f.endsWith(".sqlite")) continue;
+const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(
+  (f) => f.endsWith(".sqlite"),
+);
+for (const f of files) {
+  const db = new DatabaseSync(join(root, f));
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM pragma_table_info('Session') WHERE name = 'activitySince'",
+      )
+      .get() !== undefined
+  )
+    for (const { id, at } of db
+      .prepare(
+        "SELECT accountId AS id, activitySince AS at FROM Session WHERE endedAt IS NULL AND activity = 'idle'",
+      )
+      .all() as { id: number; at: number }[])
+      idle.set(id, at);
+  db.close();
+}
+for (const f of files) {
   const db = new DatabaseSync(join(root, f));
   const has = db
     .prepare("SELECT 1 FROM sqlite_master WHERE name = 'agent_spent_on'")
