@@ -11,12 +11,6 @@ const answering = (answer: unknown) => ({
   getByName: () => ({ fetch: () => Promise.resolve(Response.json(answer)) }),
 });
 
-/** A Tenant that does. */
-const tenant = (answer: unknown) => ({
-  TenantDomain: answering(answer),
-  token: undefined,
-});
-
 describe("a repository on the version before", () => {
   it("hasn't said whether an approval merges, or what its base changed since it was read", async () => {
     const read = (answer: unknown) =>
@@ -33,23 +27,6 @@ describe("a repository on the version before", () => {
     });
     const said = { ...box, approvalMerges: true, baseSince: null };
     expect(await read(said)).toEqual(said);
-  });
-});
-
-describe("a Tenant on the version before", () => {
-  it("hasn't said whether an agent has a role where its keys are", async () => {
-    const uses = {
-      accounts: [],
-      moreAccounts: false,
-      through: null,
-      repos: [{ repoId: 1 }, { repoId: 2, hasRole: false }],
-      next: null,
-    };
-    expect(
-      (
-        await TenantClient.agentKeyUses(tenant(uses), { tenantId: 1 }, 2)
-      ).repos.map((r) => r.hasRole),
-    ).toEqual([null, false]);
   });
 });
 

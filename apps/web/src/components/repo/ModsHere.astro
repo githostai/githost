@@ -47,7 +47,7 @@ const mods = await modsShort(Astro.locals.services, repoId)
 const SHOWN = 5;
 const led = (mods ?? []).flatMap((mod) => {
   const m = leadOf(mod);
-  return m === undefined ? [] : [{ file: mod.file, m, others: mod.hooks.length - 1 }];
+  return m === undefined ? [] : [{ called: mod.title ?? mod.file, m, others: mod.hooks.length - 1 }];
 });
 const alone = led.filter(({ m }) => m.kind === "schedule" || m.starts !== null);
 // None acts alone: the first few still say what runs here.
@@ -60,9 +60,9 @@ const now = Date.now();
   <section class="panel panel-pad stack" aria-labelledby="mods-here-h">
     <div class="section-head"><h2 id="mods-here-h">Mods</h2><a class="small" href={page}>{more > 0 ? `All ${led.length} mods` : "What they do"}</a></div>
     <ul class="mh-list">
-      {shown.map(({ file, m, others }) => (
+      {shown.map(({ called, m, others }) => (
         <li>
-          <a class="mh-name" href={`${page}#${encodeURIComponent(m.id)}`}>{file}</a>
+          <a class="mh-name" href={`${page}#${encodeURIComponent(m.id)}`}>{called}</a>
           <div class="small muted facts-line">
             <span>{m.when}</span>
             {m.next !== null && <span>next {m.next > now ? <Time at={m.next} /> : "any moment"}</span>}

@@ -69,7 +69,7 @@ const outside = m.hooks.some((h) => h.outside);
     </p>
     {acts?.takingOut === false && (
       <div class="mod-file-acts">
-        {!trying && <Button size="sm" href={`${here}?${new URLSearchParams({ try: m.file })}#${row}`} aria-label={`Try ${quoted}`}>Try it</Button>}
+        {!trying && <Button size="sm" href={`${here}?${new URLSearchParams({ try: m.file })}#${row}`} aria-label={`Try it: ${quoted}`}>Try it</Button>}
         <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${quoted}`}>Take out</Button>
       </div>
     )}

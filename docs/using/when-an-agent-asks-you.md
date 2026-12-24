@@ -107,6 +107,9 @@ The agent's page says that something waits there, and why:
   applies, and then nothing is sent.
 - **It's something else Claude Code asks,** such as a yes to its plan.
 
+A question asked on your own computer in the first seconds after the agent starts or wakes may not reach its page at all. If an
+agent there has stood still since it started, look at the computer.
+
 githost isn't told of anything that's asked in a window signed in as yourself.
 
 If nothing on githost says that the agent asked, `githost-runner` or the plugin there may be older than this.
