@@ -542,7 +542,7 @@ function over(
     // Its laptop woke with it on the screen, and somebody answered it there first: nobody is asked for it any more.
     if (LateOps.isLate(q)) {
       QuestionSql.endThere(context.sql, id, body.how, now);
-      wrote(context, now);
+      wrote(context, now, true);
       return;
     }
     if (q.endedAt !== null) {

@@ -1584,6 +1584,16 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         expect(await saying()).toEqual([]);
       });
 
+      it("ends its line and its ask once it's answered at the computer itself", async () => {
+        const id = await sleptOn();
+        await lookIn(31_000);
+        expect((await heard()).at(-1)).toMatchObject({ now: { waits: "1" } });
+        expect(await asksNow()).toBe("late");
+        expect(await over(id, "refused_there")).toBe(204);
+        expect((await heard()).at(-1)).toEqual(OVER);
+        expect(await asksNow()).toBeNull();
+      });
+
       it("ends when a plugin that can't use it asks its person anew", async () => {
         const id = await sleptOn();
         await allow(id);
