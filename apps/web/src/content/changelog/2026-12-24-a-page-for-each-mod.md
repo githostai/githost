@@ -1,7 +1,7 @@
 ---
 title: "See what a mod stopped, on its own page"
 date: "2026-12-24"
-order: 9
+order: 13
 added: "2026-12-24T23:30:00Z"
 docs:
   label: "See a repository's mods"

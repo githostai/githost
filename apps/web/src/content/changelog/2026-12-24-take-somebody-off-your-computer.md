@@ -1,7 +1,7 @@
 ---
 title: "Take somebody off your computer, and stop their agents"
 date: "2026-12-24"
-order: 8
+order: 12
 added: "2026-12-24T23:30:00Z"
 docs:
   label: "Who can start agents on it"

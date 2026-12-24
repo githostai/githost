@@ -10,6 +10,9 @@
 //   RUNNER=<githost-runner for Linux> CLAUDE=<folder with Claude Code's Linux `claude`> LOOK_PHONE=1 \
 //     GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> tests/system/walk-repository-rules.ts
 //
+// With BEFORE=<an earlier githost-runner> the agent's conversation begins on that one. The computer is then updated to
+// RUNNER while the agent sleeps, and a message wakes it: the rules hold for it as well.
+//
 // PLUGIN=<folder> gives the computer another plugin than this checkout's, such as the release's own.
 //
 // Needs Docker. The model and the sign-in to Claude are made up, as in walk-question.ts, and so the runner is given a
@@ -27,7 +30,7 @@ import type { LiveWalk } from "../../scripts/live.ts";
 import { arr, must, obj, str } from "../api/types.ts";
 import { makeCode } from "../runner/join.ts";
 
-export const minutes = 15;
+export const minutes = 25;
 
 const BOX = "githost-walk-rules";
 const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
@@ -36,6 +39,7 @@ const PLAIN = "git log --oneline -1 && echo plain-ran";
 const DENIED = "git tag never-made";
 const ASKED = "git push origin HEAD:refs/heads/asked-first";
 const HOOK_RAN = "hook-ran";
+const HELLO = "Nothing to do yet: say hello, and rest.";
 /** What the repository keeps: two rules that hold here, and a hook and a setting that don't. */
 const SETTINGS = {
   permissions: { ask: ["Bash(git push:*)"], deny: ["Bash(git tag:*)"] },
@@ -84,6 +88,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const { page, context, base, step, check, shot, api } = w;
   const runner = must(process.env["RUNNER"], "RUNNER");
   const claude = must(process.env["CLAUDE"], "CLAUDE");
+  const before = process.env["BEFORE"];
   const name = `walk-rules-${Date.now().toString(36)}`;
   const plugin = withoutRules(
     process.env["PLUGIN"] ?? join(import.meta.dirname, "../../plugins/githost"),
@@ -127,7 +132,6 @@ export default async function walk(w: LiveWalk): Promise<void> {
     docker(
       ...["run", "-d", "--init", "--name", BOX, "--hostname", COMPUTER],
       ...["--add-host", "host.docker.internal:host-gateway"],
-      ...["-v", `${runner}:/usr/local/bin/githost-runner:ro`],
       ...["-v", `${claude}:/opt/claude:ro`],
       ...["-v", `${plugin}:/opt/githost-plugin:ro`],
       ...["-e", `ANTHROPIC_BASE_URL=${model.url}`],
@@ -137,6 +141,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
       ...[IMAGE, "node", "-e", forward],
     );
     docker("exec", BOX, "ln", "-s", "/opt/claude/claude", "/usr/local/bin/");
+    const installs = (program: string): void => {
+      docker("cp", program, `${BOX}:/usr/local/bin/githost-runner.new`);
+      docker(
+        ...["exec", BOX, "bash", "-c"],
+        "cd /usr/local/bin && chmod 755 githost-runner.new && mv githost-runner.new githost-runner",
+      );
+    };
+    installs(before ?? runner);
     const files = Object.entries({
       ".claude/settings.json": {
         permissions: {
@@ -190,12 +202,16 @@ export default async function walk(w: LiveWalk): Promise<void> {
     inside("pkill -INT -fx 'githost-runner join.*' || true");
     await until("it stops", 60, () => joining.of.exitCode !== null);
     inside(
-      `cd ~/.githost-runner && node -e 'const f=require("fs"),c=JSON.parse(f.readFileSync("config.json"));c.plugin_dir="/opt/githost-plugin";c.pass_env=["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","DISABLE_AUTOUPDATER"];f.writeFileSync("config.json",JSON.stringify(c))'`,
+      `cd ~/.githost-runner && node -e 'const f=require("fs"),c=JSON.parse(f.readFileSync("config.json"));c.plugin_dir="/opt/githost-plugin";c.idle_sleep_secs=15;c.pass_env=["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","DISABLE_AUTOUPDATER"];f.writeFileSync("config.json",JSON.stringify(c))'`,
     );
-    const running = types("githost-runner");
-    await until("githost-runner runs", 90, () =>
-      running.said().includes("Standing by for your agents."),
-    );
+    const standsBy = async (): Promise<ChildProcess> => {
+      const running = types("githost-runner");
+      await until("githost-runner runs", 90, () =>
+        running.said().includes("Standing by for your agents."),
+      );
+      return running.of;
+    };
+    const first = await standsBy();
     const { body } = await api("GET", "/user/runners");
     const mine = arr(obj(body)["runners"])
       .map((r) => obj(r))
@@ -212,17 +228,33 @@ export default async function walk(w: LiveWalk): Promise<void> {
     check("it runs only on that computer", stays.status === 200, stays.status);
     const call = (command: string, description: string): string =>
       `CALL Bash ${JSON.stringify({ command, description })}`;
+    const steps = [
+      "Four things to do.",
+      call(`cd ${name}`, "Go to the clone"),
+      call(PLAIN, "Read the last commit"),
+      call(DENIED, "Tag it"),
+      call(ASKED, "Push it to a branch"),
+    ].join("\n");
     const started = await api("POST", `${at}/sessions`, {
       runner: computer,
-      message: [
-        "Four things to do.",
-        call(`cd ${name}`, "Go to the clone"),
-        call(PLAIN, "Read the last commit"),
-        call(DENIED, "Tag it"),
-        call(ASKED, "Push it to a branch"),
-      ].join("\n"),
+      message: before === undefined ? steps : HELLO,
     });
     check("it's started", started.status === 202, started.status);
+
+    if (before !== undefined) {
+      step("updates the computer while the agent sleeps");
+      await until("it slept", 240, async () => {
+        const { state } = obj((await api("GET", `${at}/sessions`)).body);
+        return state === "asleep";
+      });
+      inside("pkill -INT -x githost-runner || true");
+      await until("it stops", 60, () => first.exitCode !== null);
+      installs(runner);
+      console.log(`  ${inside("githost-runner --version")}`);
+      await standsBy();
+      const sent = await api("POST", `${at}/messages`, { text: steps });
+      check("a message is taken", sent.status === 201, sent.status);
+    }
 
     /** What Claude Code gave the agent back for each step, in order. */
     const results = (): string[] =>
@@ -245,6 +277,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const asks = JSON.stringify(await open());
     check("it asks about the push", asks.includes(ASKED), asks.slice(0, 400));
     console.log(`  ${results().join("\n  ")}`);
+    if (before !== undefined)
+      check(
+        "it's the conversation it began",
+        (model.asked.at(-1) ?? "").includes(HELLO),
+      );
     check(
       "a step no rule names ran, and nobody was asked",
       results().some((r) => r.includes("plain-ran")),

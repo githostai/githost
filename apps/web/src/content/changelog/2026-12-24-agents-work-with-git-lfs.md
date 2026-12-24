@@ -1,7 +1,7 @@
 ---
 title: "Agents work with large files in Git LFS"
 date: "2026-12-24"
-order: 25
+order: 29
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "Files kept in Git LFS"
