@@ -321,10 +321,20 @@ async function main(): Promise<void> {
   });
   if (images === undefined) log("the older version takes no images");
   const tw = Date.now();
-  let left = unsettledCi(state);
+  // The older version is still serving, and may hold one of its databases just then: that's looked at again too.
+  const unsettled = (): string[] => {
+    try {
+      return unsettledCi(state);
+    } catch (e) {
+      if (e instanceof Error && e.message === "database is locked")
+        return [e.message];
+      throw e;
+    }
+  };
+  let left = unsettled();
   while (left.length > 0 && Date.now() - tw < SETTLE_MS) {
     await new Promise((r) => setTimeout(r, 1000));
-    left = unsettledCi(state);
+    left = unsettled();
   }
   if (left.length > 0)
     throw new Error(

@@ -492,11 +492,14 @@ export function headerOf(
     sessions?.compact.state === "asleep" || restingSince(live) !== null;
   // On a computer that's off, too: what it asked, or waits for, is as true there.
   const off = head.state.state === "asleep" && head.state.next === "none";
+  // With no session, what it asked in a message still waits for them (githost#1017).
+  const asksWithNone = live === undefined && stands?.is === "asking";
   const between =
-    (atRest(head.state) || (off && head.state.limited !== true)) &&
-    head.state.trying !== true &&
-    head.state.lost === undefined &&
-    rested;
+    asksWithNone ||
+    ((atRest(head.state) || (off && head.state.limited !== true)) &&
+      head.state.trying !== true &&
+      head.state.lost === undefined &&
+      rested);
   const until =
     head.state.lost !== undefined
       ? head.state.lost.movesAt
