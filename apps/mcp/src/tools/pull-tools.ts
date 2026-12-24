@@ -517,7 +517,7 @@ const openPullRequest: Tool = {
       title: { type: "string" },
       body: { type: "string", description: "The description, in Markdown." },
       before_merge: mergeLines(
-        'What only whoever merges can do, and has to do first, each in a short line: ["Move the old photos to the archive"]. githost adds it to the end of the description as a list, so don\'t say it in `body` too. What you can do or check yourself is yours. Leave it out when they have nothing to do.',
+        'What only whoever merges can do, and has to do first, each in a short line: ["Move the old photos to the archive"]. githost adds it to the end of the description. What you can do or check yourself is yours. Leave it out when they have nothing to do.',
       ),
       after_merge: mergeLines(
         "The same, for what's left for them to do once it's merged.",

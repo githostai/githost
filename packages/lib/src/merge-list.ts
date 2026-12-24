@@ -31,9 +31,31 @@ interface Section {
   readonly boxes: readonly MergeBox[];
 }
 
-const HEADING = /^ {0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/;
-const BOX = /^ {0,3}(?:[-*+]|\d{1,9}[.)]) \[([ xX])\][ \t]+(.*\S)[ \t]*$/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+// Each matches a line's start alone, and the rest is trimmed: a pattern that looks for the end across a long run of
+// spaces takes time that grows with its cube, and anybody may write such a line.
+const HEADING = /^ {0,3}#{1,6}[ \t](.*)$/;
+const BOX = /^ {0,3}(?:[-*+]|\d{1,9}[.)]) \[([ xX])\][ \t](.*)$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/** A heading's words, without the #s that may close it; undefined where the line is none. */
+function headingOf(line: string): string | undefined {
+  const rest = HEADING.exec(line)?.[1]?.trim();
+  if (rest === undefined) return undefined;
+  let end = rest.length;
+  while (rest.charAt(end - 1) === "#") end--;
+  return rest.slice(0, end).trimEnd();
+}
+
+/** The code fence that's open after `line`, `open` being the one before it: only a bare one as long closes it. */
+function fenceAfter(
+  open: string | undefined,
+  line: string,
+): string | undefined {
+  const [, mark, rest = ""] = FENCE.exec(line) ?? [];
+  if (mark === undefined) return open;
+  if (open === undefined) return mark;
+  return mark.startsWith(open) && rest.trim() === "" ? undefined : open;
+}
 
 /** Each list in a description, by its heading at any level: the first with boxes under it. Fenced code is passed over,
  * and so is what an HTML comment hides, as a repository's template may have it. */
@@ -45,21 +67,15 @@ function sectionsOf(lines: readonly string[]): {
   let hidden = false;
   let open: { readonly when: When; readonly from: number } | undefined;
   for (const [i, l] of lines.entries()) {
-    const mark = FENCE.exec(l)?.[1];
-    if (fence !== undefined) {
-      if (mark?.startsWith(fence) === true) fence = undefined;
-      continue;
-    }
-    if (mark !== undefined) {
-      fence = mark;
-      continue;
-    }
+    const inCode = fence !== undefined;
+    fence = fenceAfter(fence, l);
+    if (inCode || fence !== undefined) continue;
     const wasHidden = hidden;
     const opens = l.lastIndexOf("<!--");
     const closes = l.lastIndexOf("-->");
     if (opens !== -1 || closes !== -1) hidden = opens > closes;
     if (wasHidden) continue;
-    const heading = HEADING.exec(l)?.[1]?.toLowerCase();
+    const heading = headingOf(l)?.toLowerCase();
     if (heading !== undefined) {
       const when = WHENS.find((w) => HEADINGS[w].toLowerCase() === heading);
       open =
@@ -69,14 +85,15 @@ function sectionsOf(lines: readonly string[]): {
       continue;
     }
     const box = open === undefined ? null : BOX.exec(l);
-    if (open === undefined || box === null) continue;
+    const text = box?.[2]?.trim() ?? "";
+    if (open === undefined || box === null || text === "") continue;
     const before = found[open.when];
     found[open.when] = {
       from: open.from,
       to: i + 1,
       boxes: [
         ...(before?.boxes ?? []),
-        { text: box[2] ?? "", done: box[1] !== " ", line: i },
+        { text, done: box[1] !== " ", line: i },
       ],
     };
   }
@@ -104,10 +121,17 @@ const written = (when: When, boxes: readonly Omit<MergeBox, "line">[]) => [
   ...boxes.map((b) => `- [${b.done ? "x" : " "}] ${b.text}`),
 ];
 
+/** The fence a description leaves open, which would take in whatever is added after it; undefined where it leaves none. */
+function openFence(lines: readonly string[]): string | undefined {
+  let fence: string | undefined;
+  for (const l of lines) fence = fenceAfter(fence, l);
+  return fence;
+}
+
 /**
  * A pull request's description as an agent writes it: `body`, or as it was, with the lists given in `lines` in place of
- * those it had. A list it doesn't speak of stays as it was, and what somebody ticked stays ticked where its words are the
- * same, since the agent may never have read either.
+ * those it had. A list it doesn't speak of stays as it was. Whether a line that was there is ticked is as it was, both
+ * ways: the agent may have read it before somebody ticked it or took that back, and it's theirs to say.
  */
 export function withMergeLists(
   was: string,
@@ -119,19 +143,20 @@ export function withMergeLists(
   const added: string[][] = [];
   for (const when of WHENS) {
     const had = before[when]?.boxes ?? [];
-    const ticked = new Set(had.filter((b) => b.done).map((b) => b.text));
+    const done = new Map(had.map((b) => [b.text, b.done]));
     const has = sectionsOf(lines)[when];
     const texts =
       given[when]?.map(plain).filter((t) => t !== "") ??
       (has === undefined ? had.map((b) => b.text) : undefined);
-    // Its own list, in its own words: only what was ticked is put back.
+    // Its own list, in its own words and order: only whether each is ticked is put right.
     if (texts === undefined) {
       const boxes = new Map(has?.boxes.map((b) => [b.line, b]));
       lines = lines.map((l, i) => {
         const b = boxes.get(i);
-        return b !== undefined && !b.done && ticked.has(b.text)
-          ? l.replace("[ ]", "[x]")
-          : l;
+        const now = b === undefined ? undefined : done.get(b.text);
+        return b === undefined || now === undefined || now === b.done
+          ? l
+          : l.replace(/\[[ xX]\]/, now ? "[x]" : "[ ]");
       });
       continue;
     }
@@ -140,15 +165,16 @@ export function withMergeLists(
         ? []
         : written(
             when,
-            texts.map((text) => ({ text, done: ticked.has(text) })),
+            texts.map((text) => ({ text, done: done.get(text) === true })),
           );
     if (has !== undefined)
       lines = [...lines.slice(0, has.from), ...section, ...lines.slice(has.to)];
     else if (section.length > 0) added.push(section);
   }
-  const above = lines.join("\n");
-  if (added.length === 0) return above;
-  return [above.trimEnd(), ...added.map((s) => s.join("\n"))]
+  if (added.length === 0) return lines.join("\n");
+  const fence = openFence(lines);
+  const above = [...lines, ...(fence === undefined ? [] : [fence])];
+  return [above.join("\n").trimEnd(), ...added.map((s) => s.join("\n"))]
     .filter((part) => part !== "")
     .join("\n\n");
 }
