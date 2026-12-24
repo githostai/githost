@@ -1554,6 +1554,25 @@ describe("pulls: threads and merging", () => {
     expect(out.elsewhere).toBe(404);
   });
 
+  it("says on the pull page which agents a comment mentions, and who hasn't heard it", async () => {
+    const mentioned = await withCollab((access) => {
+      const { number } = open(access);
+      const agent = AGENT_IDS + 7;
+      IssuesOps.commentOn(
+        access,
+        owner,
+        { number, body: "@lead, look", mentions: [agent] },
+        T0,
+      );
+      return PullsOps.readPullPage(access, owner, number, {})
+        .timeline.head.flatMap((i) =>
+          i.kind === "comment" ? (i.comment.mentioned ?? []) : [],
+        )
+        .map((m) => [m.accountId === agent, m.heard]);
+    });
+    expect(mentioned).toEqual([[true, null]]);
+  });
+
   it("gives the pull page its newest threads in order, and says older ones are left out", async () => {
     const out = await withCollab((access) => {
       const n = open(access).number;

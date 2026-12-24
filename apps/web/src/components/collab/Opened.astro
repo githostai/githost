@@ -20,6 +20,7 @@ const { repoId, type, number, at } = Astro.props;
 
 <script>
   import { onceInView } from "../../lib/in-view";
+  import { SEEN } from "../../lib/live-lines";
 
   interface Left {
     readonly unread: number | null;
@@ -52,7 +53,7 @@ const { repoId, type, number, at } = Astro.props;
   };
 
   if (opened !== undefined) {
-    const page = JSON.parse(opened) as { readonly at: number };
+    const page = JSON.parse(opened) as { at: number };
     // Set once somebody marks it unread: they've chosen, so the page, closing, says no more than that it has.
     let kept = false;
     const again = document.querySelector<HTMLElement>("[data-unread-again]");
@@ -87,6 +88,14 @@ const { repoId, type, number, at } = Astro.props;
         },
         { once: true },
       );
+      // An answer that came while the page was open, and was seen there, isn't news in their notifications.
+      document.addEventListener(SEEN, (e) => {
+        const read: unknown = e instanceof CustomEvent ? e.detail : undefined;
+        const now = read instanceof Document ? read.querySelector<HTMLTemplateElement>("template[data-opened]")?.dataset["opened"] : undefined;
+        if (now === undefined || kept) return;
+        page.at = (JSON.parse(now) as { readonly at: number }).at;
+        void post("/-/read/opened", { ...page, leaving: false }).catch(() => undefined);
+      });
       void post("/-/read/opened", { ...page, leaving: false })
         .then(async (r) => {
           if (!r.ok) return;
