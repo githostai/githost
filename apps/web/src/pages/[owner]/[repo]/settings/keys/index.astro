@@ -15,7 +15,7 @@ import { alsoSaved, keysHome } from "../../../../../lib/account/also-saved-read"
 import { keyUsesLogPath } from "../../../../../lib/account/keys-place";
 import { viewerCan } from "../../../../../lib/can";
 import { repoParam, repoSettingsPath } from "../../../../../lib/format";
-import { keyNamed, removedKey, removedText } from "../../../../../lib/keys-removed";
+import { keyNamed, removedKey, removedText, stillListed } from "../../../../../lib/keys-removed";
 import { keysList } from "../../../../../lib/repo/keys";
 import { repoPage } from "../../../../../lib/repo/page";
 
@@ -33,10 +33,12 @@ const listed = !viewerCan(found.detail, "secrets:write") ? undefined : await key
 const shut = listed === undefined;
 if (shut) Astro.response.status = 403;
 const { keys, workflowSecrets, canSave, asks } = listed ?? none;
-const did = Astro.url.searchParams.get("did");
+const said = Astro.url.searchParams.get("did");
+// Not "removed" of a key that's listed below: a link from elsewhere can say so.
+const did = stillListed(Astro.url, keys) && said !== "ask-gone" ? null : said;
 const which = keyNamed(Astro.url);
 // Where else the name of a key just removed is saved, for the owners of its account alone.
-const gone = shut ? undefined : removedKey(Astro.url);
+const gone = shut || did === null ? undefined : removedKey(Astro.url);
 const home = keysHome(found);
 const also = gone === undefined ? undefined : await alsoSaved(services, home, gone.name, gone.number === undefined ? undefined : { scope: `r${String(found.repoId)}`, number: gone.number });
 ---

@@ -8,6 +8,15 @@ const names = new Intl.ListFormat("en", { type: "conjunction" });
 export const keyNamed = (url: URL): string | undefined =>
   /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.exec(url.searchParams.get("key") ?? "")?.[0];
 
+/** Whether `url` speaks of a key that `keys` still lists: a link from elsewhere, or one saved again since. */
+export const stillListed = (
+  url: URL,
+  keys: readonly { readonly name: string }[],
+): boolean => {
+  const name = keyNamed(url);
+  return name !== undefined && keys.some((k) => k.name === name);
+};
+
 /** The list, once `key` is removed from it. */
 export function removedPath(
   list: string,

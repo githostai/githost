@@ -7,6 +7,7 @@ import {
   removedKey,
   removedPath,
   removedText,
+  stillListed,
 } from "../src/lib/keys-removed.ts";
 import { stamped, without } from "../src/lib/flash.ts";
 
@@ -64,4 +65,6 @@ void test("a link from elsewhere can't leave out a key that's still here", async
     name: "NPM",
     number: undefined,
   });
+  strictEqual(stillListed(link, [{ name: "NPM" }]), true);
+  strictEqual(stillListed(link, [{ name: "NPM_2" }]), false);
 });

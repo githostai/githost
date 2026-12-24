@@ -17,7 +17,12 @@ import {
 } from "../keys-held";
 import type { AlsoSaved } from "./also-saved";
 import { alsoSaved } from "./also-saved-read";
-import { keyNamed, removedKey, removedPath } from "../keys-removed";
+import {
+  keyNamed,
+  removedKey,
+  removedPath,
+  stillListed,
+} from "../keys-removed";
 import {
   accountRefusal,
   EMPTY_KEY,
@@ -219,7 +224,8 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
     owns: orgs.filter((o) => o.role === "owner").map((o) => o.org),
     also,
     did:
-      what === "removed" || what === "gone" || what === "ask-gone"
+      what === "ask-gone" ||
+      ((what === "removed" || what === "gone") && !stillListed(Astro.url, keys))
         ? { what, key: keyNamed(Astro.url) }
         : undefined,
   };
