@@ -9,7 +9,8 @@ const PARTS = [LIST, "#merge .mb-sub", "#issue-body .body-text"];
 async function send(form: HTMLFormElement, box: HTMLElement): Promise<void> {
   const fields = new FormData(form);
   fields.append("tick", box.getAttribute("value") ?? "");
-  const res = await fetch(form.action, {
+  // Its address by the attribute: `form.action` is the field of that name.
+  const res = await fetch(form.getAttribute("action") ?? location.href, {
     method: "POST",
     body: fields,
     credentials: "same-origin",

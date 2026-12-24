@@ -87,7 +87,8 @@ export default async function walk(w: Walk): Promise<void> {
   };
 
   await page.goto(at);
-  await asks.waitFor();
+  // Until githost has looked for conflicts there's no button, and the list stands under what holds it.
+  await page.locator("#merge .btn-merge").waitFor();
   check(
     "it says who asks, and when",
     flat(await asks.locator(".asks-h").innerText()) ===
