@@ -723,14 +723,19 @@ function recompact(
     before.last !== next.last;
   // Between turns is said of the session as it was: a move of its state is past it.
   const resting = moved ? null : row.restingSince;
+  const owned = context.entity.type === "Bot";
+  const elsewhere = moved && before.computer !== computer;
+  // Whom it's for changes with its session, or when it's taken over, which forgets whom was told (handOver). It's
+  // worked out only then, since that reads its chain and a runner's every move comes through here.
   const starter =
-    computer === null || open === undefined || context.entity.type !== "Bot"
-      ? null
-      : startsFor(context, open);
+    owned &&
+    computer !== null &&
+    open !== undefined &&
+    (elsewhere || before.session !== next.session || row.toldStarter === null)
+      ? startsFor(context, open)
+      : null;
   const listed =
-    context.entity.type === "Bot" &&
-    ((moved && before.computer !== computer) ||
-      (computer !== null && row.toldStarter !== starter));
+    owned && (elsewhere || (starter !== null && row.toldStarter !== starter));
   if (said !== row.stopped || heldAt !== row.heldAt || listed || told)
     SessionSql.writeState(sql, accountId, {
       stopped: said,
@@ -6136,7 +6141,11 @@ function handOver(
     };
   }
   // On the same computer still, for somebody else from now on: its owner hears whom (githost#1037).
-  if (open !== undefined && !stopped && person !== to.was) relist(context);
+  // Forgotten too, so its next session is told again whoever that is for.
+  if (open !== undefined && !stopped && person !== to.was) {
+    SessionSql.forgetStarter(sql, entity.accountId);
+    relist(context);
+  }
   return {
     loginOf,
     stopped,

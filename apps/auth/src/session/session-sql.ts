@@ -2252,6 +2252,16 @@ interface SessionStateChange {
   readonly starter: number | null;
 }
 
+/** The computer's owner is to be told afresh whom the agent's session is for. */
+function forgetStarter(sql: SqlStorage, accountId: number): void {
+  sql
+    .exec(
+      "UPDATE SessionState SET toldStarter = NULL WHERE accountId = ? RETURNING accountId",
+      accountId,
+    )
+    .toArray();
+}
+
 /** Keep the agent's marks, in one write of the row the caller has read (ensureState). */
 function writeState(
   sql: SqlStorage,
@@ -2714,6 +2724,7 @@ export {
   clearListed,
   clearWoken,
   ensureState,
+  forgetStarter,
   insertSession as insert,
   selectModStart,
   insertModStart,

@@ -1066,7 +1066,7 @@ describe("stopping an agent with everyone under it", () => {
   };
 
   it("taken over while it sleeps, its computer's owner is told whose it is there now, before it wakes (githost#1037)", async () => {
-    const { id, move, wake, take } = await heldByAnother();
+    const { id, move, take } = await heldByAnother();
     await move(2, "asleep");
     expect(await toldFor(id)).toEqual([
       { agentId: id, letIn: ACCOUNTS.person },
@@ -1074,8 +1074,18 @@ describe("stopping an agent with everyone under it", () => {
     await take();
     const theirs = [{ agentId: id, letIn: ACCOUNTS.stranger }];
     expect(await toldFor(id)).toEqual(theirs);
-    await wake(ACCOUNTS.org);
-    expect(await toldFor(id)).toEqual(theirs);
+    // Begun afresh by whoever had it before, it's theirs again.
+    const again = await as("person", id, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "once more, from the start",
+      fresh: true,
+      resume: false,
+    });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(await toldFor(id)).toEqual([
+      { agentId: id, letIn: ACCOUNTS.person },
+    ]);
   });
 
   it("started afresh by somebody else on the same computer, its owner is told whose it is there now (githost#1037)", async () => {
