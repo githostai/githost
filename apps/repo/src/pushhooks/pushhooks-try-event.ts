@@ -98,8 +98,6 @@ const LOOK_BACK = 1000;
 /** Files one made-up push adds, and what their text comes to, at most. */
 const FILES_MAX = 20;
 const FILES_BYTES = 256 * 1024;
-/** A file's text, at most, that a hook is given (pushhooks.rs SIDE). */
-const TEXT_MAX = 64 * 1024;
 /** Days the log keeps an event. */
 const KEPT = 90;
 /** Whom one page of past events asks the Tenant about, at most. */
@@ -229,11 +227,11 @@ function madeFile(v: unknown): MadeFile {
     text === undefined &&
     typeof size === "number" &&
     Number.isSafeInteger(size) &&
-    size > TEXT_MAX
+    size >= 0
   )
     return { path, text: undefined, size };
   return invalid(
-    `on.files: ${path.slice(0, 200)} has its text, or, where it's over ${String(TEXT_MAX / 1024)} KiB, its size in bytes in place of it`,
+    `on.files: ${path.slice(0, 200)} has its text, or its size in bytes in place of it`,
   );
 }
 
@@ -856,6 +854,5 @@ export {
   pastEvent,
   pastPage,
   readsOfAll,
-  TEXT_MAX,
   wholeRef,
 };

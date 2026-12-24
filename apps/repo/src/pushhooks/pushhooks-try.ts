@@ -103,7 +103,6 @@ import {
   pastEvent,
   pastPage,
   readsOfAll,
-  TEXT_MAX,
   wholeRef,
   type FilesAsk,
   type Heading,
@@ -1068,6 +1067,8 @@ async function onEvent(
 
 /** A commit nobody has: what a made-up push would leave its branch at. */
 const NO_COMMIT = "1".repeat(40);
+/** A file's text, at most, that a hook is given (pushhooks.rs SIDE). */
+const TEXT_MAX = 64 * 1024;
 
 /**
  * The hooks that judge pushes, on one that adds the files somebody made up. The engine isn't asked: there's no commit,
@@ -1099,6 +1100,10 @@ async function onFiles(
   const changes = on.files.map((f) => {
     const m = covering(f.path);
     const read = m.some((k) => judges[k]?.h.content === true);
+    if (read && f.text === undefined && f.size <= TEXT_MAX)
+      return invalid(
+        `on.files: ${mod.file} reads what's in ${f.path.slice(0, 200)}, so give its text. A size alone does for a file over ${String(TEXT_MAX / 1024)} KiB, whose text no hook is given`,
+      );
     return {
       path: f.path,
       status: "A" as const,

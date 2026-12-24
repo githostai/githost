@@ -538,6 +538,7 @@ describe("a trial of an event", () => {
       files: [
         { path: "db/1.sql", text: "DROP TABLE a" },
         { path: "video.mov", size: 50_000_000 },
+        { path: "a.txt", size: 3 },
       ],
     });
     expect(t.on).toMatchObject({ event: "push", from: "made-up", by: "octo" });
@@ -551,7 +552,7 @@ describe("a trial of an event", () => {
         ["after", null, expect.stringContaining("it hears push")],
       ],
     );
-    expect(sizes).toEqual([12, 50_000_000]);
+    expect(sizes).toEqual([12, 50_000_000, 3]);
     const elsewhere = await w.tried(mod, {
       files: [{ path: "a.md", text: "DROP" }],
       ref: "v2",
@@ -567,13 +568,18 @@ describe("a trial of an event", () => {
 
   it("says what's wrong with files it can't make a push of", async () => {
     const w = await world();
-    const judge = one("pre-receive", "judge", () => undefined, {}, {});
+    const judge = one("pre-receive", "judge", () => undefined, {
+      content: true,
+    });
     const text = "x";
     for (const [on, says] of [
       [{ files: [] }, "a list of 1 to 20 files"],
       [{ files: [{ path: "../a", text }] }, "each has a path"],
       [{ files: [{ path: "a" }] }, "a has its text, or"],
-      [{ files: [{ path: "a", size: 12 }] }, "a has its text, or"],
+      [
+        { files: [{ path: "a", size: 12 }] },
+        "reads what's in a, so give its text",
+      ],
       [{ files: [{ path: "a", text, size: 99_999 }] }, "a has its text, or"],
       [{ files: ["a", "a"].map((path) => ({ path, text })) }, "each path once"],
       [
