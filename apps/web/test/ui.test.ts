@@ -10618,7 +10618,7 @@ void describe("server rendering", () => {
     assert.match(broad, /Another rule counts here too\./);
     assert.match(
       broad,
-      /The rule for main covers some of the same branches, and a change to those has to meet every one\./,
+      /The rule for main covers some of the same branches, and a change to those has to meet both\./,
     );
     assert.doesNotMatch(main, /counts? here too/);
     assert.match(broad, /<textarea id="except"/);

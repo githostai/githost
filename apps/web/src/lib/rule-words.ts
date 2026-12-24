@@ -98,16 +98,17 @@ const cover = (patterns: readonly string[]): string =>
 
 /** That other rules hold a pattern's branches as well, since each of them counts; undefined for none. */
 export function besideWords(pattern: string, b: Beside): string | undefined {
+  const all = b.whole.length + b.part.length === 1 ? "both" : "every one";
   const said = [
     ...(b.whole.length === 0
       ? []
       : [
-          `${rulesFor(b.whole)} ${cover(b.whole)} ${pattern} too, and a change there has to meet every one.`,
+          `${rulesFor(b.whole)} ${cover(b.whole)} ${pattern} too, and a change there has to meet ${all}.`,
         ]),
     ...(b.part.length === 0
       ? []
       : [
-          `${rulesFor(b.part)} ${cover(b.part)} some of the same branches, and a change to those has to meet every one.`,
+          `${rulesFor(b.part)} ${cover(b.part)} some of the same branches, and a change to those has to meet ${all}.`,
         ]),
   ];
   return said.length === 0 ? undefined : said.join(" ");

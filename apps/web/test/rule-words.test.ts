@@ -284,7 +284,7 @@ void test("a rule's page names the others that hold its branches, and what still
   assert.equal(besideWords("main", whole()), undefined);
   assert.equal(
     besideWords("main", whole("**")),
-    "The rule for ** covers main too, and a change there has to meet every one.",
+    "The rule for ** covers main too, and a change there has to meet both.",
   );
   assert.equal(
     besideWords("main", whole("**", "m*")),
@@ -292,7 +292,7 @@ void test("a rule's page names the others that hold its branches, and what still
   );
   assert.equal(
     besideWords("release/*", part),
-    "The rule for release/1 covers some of the same branches, and a change to those has to meet every one.",
+    "The rule for release/1 covers some of the same branches, and a change to those has to meet both.",
   );
   assert.equal(stillHeld("main", whole(), "Anyone can."), "Anyone can.");
   assert.equal(
