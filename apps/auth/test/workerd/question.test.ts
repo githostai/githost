@@ -726,6 +726,7 @@ const WAITS = {
     ask: "1",
     wants: "run a command",
     step: "rm -rf build && pnpm build",
+    why: "Build",
     waits: "held",
   },
   rings: true,
@@ -734,12 +735,12 @@ const WAITS = {
 const about = (title: string, wants: string, step = "") => ({
   ...WAITS,
   title: "mona/scout " + title,
-  now: { ...WAITS.now, wants, step },
+  now: { ...WAITS.now, wants, step, why: "" },
 });
 const OVER = {
   title: "mona/scout needs no answer from you any more",
   url: "/agents/mona/scout",
-  now: { ask: "0", wants: "", step: "", waits: "0" },
+  now: { ask: "0", wants: "", step: "", why: "", waits: "0" },
   rings: false,
 };
 

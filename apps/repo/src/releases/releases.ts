@@ -255,8 +255,7 @@ interface NotedIssues {
 interface NotedPulls {
   readonly items: readonly NotedPull[];
   readonly more: boolean;
-  /** Absent only from a repository still on release 61: required once 62 is everywhere. */
-  readonly issues?: NotedIssues | undefined;
+  readonly issues: NotedIssues;
 }
 
 /** Pull requests one release's notes name, at most. */

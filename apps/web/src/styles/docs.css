@@ -212,8 +212,9 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
   .docs-cards td:not(:first-child)::before { content: attr(data-label) "  "; color: var(--fg-muted); }
   .docs-cards td.prose::before { display: block; }
   .docs-pair td:not(:first-child)::before { content: none; }
-  /* Code in a card wraps at its spaces, as the card's width is all there is. */
-  .markdown .docs-cards td > code { white-space: normal; }
+  /* Code in a card wraps at its spaces, as the card's width is all there is, and inside a word only
+     where one is wider than the card, such as a checksum or a long path. */
+  .markdown .docs-cards td > code { white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* ---- Foot: previous and next, the source. */
