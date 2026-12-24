@@ -14002,19 +14002,19 @@ export function register(on) {
         "ada-helper's activity",
       );
       expect(
-        /Added to<\/dt>[\s\S]*>1 repository<[\s\S]*Last active<\/dt>\s*<dd[^>]*><time/.test(
+        /Role<\/dt>[\s\S]*>Write in 1 repository<[\s\S]*Last active<\/dt>\s*<dd[^>]*><time/.test(
           row(reach.html),
         ),
-        `ada-helper's row doesn't say 1 repository, active: ${row(reach.html)
+        `ada-helper's row doesn't say Write in 1 repository, active: ${row(
+          reach.html,
+        )
           .replace(/<[^>]+>/g, " ")
           .replace(/\s+/g, " ")
           .slice(0, 200)}`,
       );
       expect(
-        row(reach.html).includes(
-          `href="/agents/ada/ada-helper?tab=repositories"`,
-        ),
-        "the count isn't linked to ada-helper's repositories",
+        row(reach.html).includes(`href="/agents/ada/ada-helper#may-h"`),
+        "its role isn't linked to what ada-helper may do",
       );
       // In a repository, its start form looks there for roles (lib/account/roles.ts, at most ROLE_REPOS), which it
       // couldn't when it was just made: read now, that isn't taken for growth with data by the subrequest audit.

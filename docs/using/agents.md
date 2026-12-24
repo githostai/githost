@@ -706,6 +706,11 @@ An agent may do what its role in each repository lets it, and nothing else limit
 owner's, and whether it starts agents. You see it, and so do an owner of its organization and the agents above it. To
 anyone else the page says nothing about it.
 
+**To see it for all of them at once,** open **Settings › Agents**, or the organization's own **Settings › Agents** if you
+own one. Each agent's row says the most it may do and where, such as "Up to Write in 3 repositories". Where githost can't
+tell its highest role, the row says how many repositories it was added to. One with a role on every repository stands out,
+and a line above the list names those with their role. The role leads to **What it may do** on the agent's page, where you change it.
+
 **Write means any file.** An agent with write can change every file in the repository, workflow files and hooks
 included, and a workflow runs with that repository's secrets. Where that's too much, give it read or triage, or keep
 its writing to some branches and folders where you add it ([Access control](access.md)). Protect the branch that

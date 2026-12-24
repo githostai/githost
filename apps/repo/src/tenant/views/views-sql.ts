@@ -11,6 +11,7 @@ import migration0020 from "../../../migrations/views/0020-agent-standing-marks.s
 import { POSTED_SQL } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Reach from "../reach/reach.ts";
+import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Views from "./views.ts";
 
 const viewsMigrations: readonly Migration[] = [
@@ -681,15 +682,24 @@ function lastActed(sql: SqlStorage, accountId: number): number | null {
   );
 }
 
-/** How many grants another Tenant told this home of, counted to at most `cap`. */
-function countGrants(sql: SqlStorage, accountId: number, cap: number): number {
+/**
+ * How many grants other Tenants told this home of, counted to at most `cap`, and the highest rank among those
+ * counted (0 for none). They're kept in no order of rank, so past the cap a higher one may be among the rest.
+ */
+function countGrants(
+  sql: SqlStorage,
+  accountId: number,
+  cap: number,
+): { readonly n: number; readonly rank: number } {
   return sql
-    .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM received_grants WHERE account_id = ? LIMIT ?)",
+    .exec<{ readonly n: number; readonly rank: number }>(
+      "SELECT COUNT(*) AS n, COALESCE(MAX(rank), 0) AS rank FROM (SELECT " +
+        ReachSql.roleRank("role") +
+        " AS rank FROM received_grants WHERE account_id = ? LIMIT ?)",
       accountId,
       cap,
     )
-    .one().n;
+    .one();
 }
 
 /**

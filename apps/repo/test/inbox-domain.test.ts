@@ -10389,6 +10389,9 @@ describe("what's ready (GET /ready)", () => {
     // The others are counted, by where they are, and only there: nobody can tell which of them ask something.
     expect(waiting.mentioned).toEqual(Array(4).fill(REPOS.personRepo));
     expect((await ready(name)).mentioned).toBeUndefined();
+    // Those with words to quote come with them, the newest three (githost#157). These have none.
+    expect(waiting.news).toEqual([]);
+    expect((await ready(name)).news).toBeUndefined();
     // Past the limit, it says that more wait.
     const two = await ready(name, "?waiting=1&limit=2");
     expect(kinds(two)).toEqual(["mention:4", "mention:3"]);

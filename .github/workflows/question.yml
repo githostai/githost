@@ -2,8 +2,11 @@
 # settings ask (githost#841, plugins/githost/test/question.ts): what a yes, a no and no answer each do, and
 # that nothing but its person turns it on. It needs a terminal, so it runs here.
 #
-# It runs when main gains a change to the plugin. To try a branch before merging:
+# It runs on Linux when main gains a change to the plugin. Started by hand it runs on a Mac too, one of the few
+# machines everyone's tests share. To try a branch before merging:
 #   gh workflow run question.yml --ref <branch on GitHub>
+#
+# Not on Windows: the sessions are typed into through Python's pty, which Windows hasn't got.
 #
 # It uses no secret: githost is the plugin's stand-in, and the model is made up.
 name: question
@@ -26,8 +29,12 @@ concurrency:
 jobs:
   question:
     if: github.server_url == 'https://github.com'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-15"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

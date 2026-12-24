@@ -181,6 +181,11 @@ interface ListingHome {
   readonly toTry: Outcomes.ToTry;
   /** What the account's cloud machines cost this month, as its Usage page has it (machine-time). */
   readonly machines: Pick<MachineTime.State, "period" | "usedMicros">;
+  /**
+   * The account's repositories, by id, whose default branch is failing, whether or not anybody's words name them: the
+   * latest pushed first, and none that nobody has pushed to for a while (spend-ops.ts home).
+   */
+  readonly failing: readonly number[];
 }
 
 /** GET /agents/said's answer: the agents' newest words, and the agents the caller leads, in one call. */
