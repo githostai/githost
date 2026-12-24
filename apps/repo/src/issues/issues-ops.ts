@@ -1342,14 +1342,15 @@ interface Heard {
 
 /**
  * Whom someone's words on an issue or pull request, or their closing it, ask to look now
- * (issues-reach.ts): those they mention, and the agents waiting there for their answer. Call it in the
- * write's transaction.
+ * (issues-reach.ts): those they mention, the agents waiting there for their answer, and `also`, whom they
+ * answer without having been asked in a comment (a review's author). Call it in the write's transaction.
  */
 function heardBy(
   access: Repo.ContextAccess,
   acting: Issues.Acting,
   number: number,
   mentions: readonly Repo.AccountId[],
+  also: readonly Repo.AccountId[] = [],
 ): Heard {
   const writes = atLeast(acting, "write");
   if (isAgentId(acting.actor.accountId))
@@ -1358,12 +1359,13 @@ function heardBy(
       number,
       acting.actor.accountId,
     );
-  const answers = IssuesSql.answerAskers(
+  const asked = IssuesSql.answerAskers(
     access.context.sql,
     number,
     acting.actor.accountId,
     !writes,
   );
+  const answers = [...new Set([...asked, ...also])];
   const reach = IssuesReach.judgeReach(mentions, writes, answers);
   const told = IssuesReach.payloadReach(reach);
   return {
