@@ -512,6 +512,8 @@ export interface Refused {
   readonly others: readonly RefusedPush[];
   /** "12 pushes", "more than 1,000 pushes", "none". */
   readonly many: string;
+  /** Whether `yours` is the only one of them. */
+  readonly onlyYours: boolean;
   /** Since when `many` counts: runs older than that are gone. Null: no mod has run here. */
   readonly since: number | null;
 }
@@ -539,6 +541,7 @@ export function refusedOf(r: Refusals, viewer: string | undefined): Refused {
         : r.count === 1
           ? "1 push"
           : `${r.count.toLocaleString("en-US")} pushes`,
+    onlyYours: yours !== undefined && r.count === 1 && !r.more,
     since: r.since,
   };
 }
