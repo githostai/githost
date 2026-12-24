@@ -993,6 +993,7 @@ void test("whether anything is moving is said after who waits, and never that no
       quiet?: true;
       all?: false;
       team?: "working" | "still" | "unknown";
+      others?: false;
     } = {},
   ) =>
     say(needs([]), null, {
@@ -1005,6 +1006,7 @@ void test("whether anything is moving is said after who waits, and never that no
         quiet: false,
         all: true,
         team: null,
+        others: true,
         ...more,
       },
     });
@@ -1107,5 +1109,19 @@ void test("whether anything is moving is said after who waits, and never that no
   assert.equal(
     says(1, 1, { names, all }),
     `${waits}Of the 2 others you lead yourself, 1 is working now.`,
+  );
+  // Beside a question that no agent asks, such as whose a computer is, they aren't "the others" (githost#981).
+  const beside = (working: number, not: number, more = {}): string =>
+    says(working, not, { names, others: false, ...more });
+  assert.equal(beside(0, 1, { name }), `${waits}quayside isn't working now.`);
+  assert.equal(
+    beside(2, 1),
+    `${waits}Of your agents, 2 are working now, and 1 isn't.`,
+  );
+  assert.equal(beside(3, 0), `${waits}Your agents are working now.`);
+  assert.equal(beside(0, 3), `${waits}None of your agents is working now.`);
+  assert.equal(
+    beside(2, 1, { all }),
+    `${waits}Of the 3 you lead yourself, 2 are working now.`,
   );
 });
