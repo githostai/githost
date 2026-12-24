@@ -4,7 +4,7 @@
 // check's author rule; a runner's session token and the hour a retired agent's keeps; the list's
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
 // each route's calls counted against its row in routes.ts.
-import { GOAL_UNASKED } from "@githost/lib/causes";
+import { GITHOST_AWAY, GOAL_UNASKED } from "@githost/lib/causes";
 import { reads } from "@githost/directory/d1";
 import { putAgent } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -8084,6 +8084,24 @@ describe("a session its machine stopped under, in the middle of its turn", () =>
       });
       const woken = await cutOff(id, 2, { cut: GOAL_UNASKED });
       expect(woken.length, state).toBe(wakes);
+    }
+  });
+
+  it("is woken to be told again what its model never heard, whatever its goal (githost#1009)", async () => {
+    for (const state of ["working", "idle", "done"]) {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Goal SET state = ? WHERE accountId = ?",
+          state,
+          AGENT,
+        );
+      });
+      expect(await cutOff(id, 2, { cut: GITHOST_AWAY }), state).toMatchObject([
+        { spec: { kind: "wake", session: id, cut: GITHOST_AWAY } },
+      ]);
     }
   });
 

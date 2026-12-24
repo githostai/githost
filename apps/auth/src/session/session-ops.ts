@@ -23,6 +23,7 @@ import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
 import {
+  GITHOST_AWAY,
   GOAL_UNASKED,
   causeOfWire,
   causeRow,
@@ -1063,6 +1064,7 @@ function aboutOf(
     case "codespace-deleted":
     case "credential":
     case "no-githost":
+    case "githost-away":
     case "disk-full":
       // A container is its agent's alone.
       return session.metered
@@ -8975,7 +8977,13 @@ async function tellCut(
   )
     return;
   const goal = GoalSql.select(context.sql, agent.accountId);
-  if (goal !== undefined && !Goal.isHeld(goal.state)) return;
+  // What it was told and its model never heard is owed to it, whatever its goal.
+  if (
+    goal !== undefined &&
+    !Goal.isHeld(goal.state) &&
+    message.how !== GITHOST_AWAY
+  )
+    return;
   // Woken only to ask about its goal: one at rest has been asked about since, or there's nothing to ask.
   if (message.how === GOAL_UNASKED && goal?.state !== "working") return;
   const woken = await wakeFromQueue(context, live, "session/cut", message.how);

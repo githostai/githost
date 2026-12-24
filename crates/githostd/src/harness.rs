@@ -860,6 +860,24 @@ pub(crate) const LIMIT_WAIT_SECS: i64 = 3600;
 /// ends with either.
 const BUDGET_SPENT: &str = "This agent's budget is spent";
 
+/// How githost's plugin answers in the model's place while Claude Code there has never heard from githost
+/// what the agent may spend (plugins/githost/hooks/register.ts, UNKNOWN).
+const GITHOST_UNHEARD: &str = "githost hasn't said what this agent may still spend";
+
+/// Whether githost's plugin gave the conversation's last answer itself, because Claude Code there couldn't
+/// reach githost: the model was never given what the session was told (githost#1009).
+pub(crate) fn kept_from_model(conversation: &Path) -> bool {
+    last_records(conversation)
+        .into_iter()
+        .find(is_said)
+        .is_some_and(|last| {
+            last["type"] == "assistant"
+                && last["message"]["content"][0]["text"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with(GITHOST_UNHEARD))
+        })
+}
+
 /// The error type githost's model gateway is to answer with once the agent's budget is spent
 /// (platform's agent-life plan, piece 3), in place of the sentence.
 const BUDGET_EXCEEDED: &str = "budget_exceeded_error";

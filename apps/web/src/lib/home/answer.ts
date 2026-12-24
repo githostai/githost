@@ -152,6 +152,10 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
     "can't go on: Claude Code kept crashing in the middle of its turn",
     "can't go on: Claude Code kept crashing in the middle of their turns",
   ],
+  "githost-away": [
+    "stopped: Claude Code on its computer couldn't reach githost",
+    "stopped: Claude Code on their computers couldn't reach githost",
+  ],
   "goal-unasked": [
     "stopped: it couldn't reach githost as its turn ended",
     "stopped: they couldn't reach githost as their turns ended",

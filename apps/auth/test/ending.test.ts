@@ -386,6 +386,20 @@ void describe("ending: a session that isn't running", () => {
       "couldn't reach githost as its turn ended, several times in a row",
     );
     assert.equal(causeRow("goal-unasked").messageWakes, true);
+    // Claude Code couldn't reach githost from there, the third time in a row (githost#1009).
+    const away = endingOf(
+      asleep({
+        cause: "githost-away",
+        place: "computer",
+        wakeRefused:
+          "failed: Claude Code on its computer couldn't reach githost, 3 times in a row: write to it and it goes on",
+      }),
+    );
+    assert.equal(
+      away?.why,
+      "Claude Code kept failing to reach githost from its computer",
+    );
+    assert.equal(causeRow("githost-away").messageWakes, true);
     // A command stopped at its limit, and again once it had been told (githost/program#474).
     const stopped = endingOf(
       asleep({
