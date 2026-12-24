@@ -871,7 +871,7 @@ void describe("server rendering", () => {
         })
       ).text();
     const said =
-      /it keeps to the 1,000 pushed to most recently under each person or organization\./;
+      /This list covers the 1,000 repositories pushed to most recently under each person or organization, and you can read more\./;
     for (const [path, at, search] of [
       [
         "/pulls",
@@ -890,7 +890,7 @@ void describe("server rendering", () => {
       ],
     ] as const) {
       const whole = await get(path);
-      assert.doesNotMatch(whole, /You can read more repositories/, path);
+      assert.doesNotMatch(whole, /This list covers the/, path);
       const held = await get(
         `${path}${path.includes("?") ? "&" : "?"}${at}=c1.held`,
       );

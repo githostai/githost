@@ -94,7 +94,7 @@ export default async function walk(w: Walk): Promise<void> {
       }
     return await main();
   };
-  const said = /it keeps to the 50 pushed to most recently/;
+  const said = /This list covers the 50 repositories pushed to most recently/;
   const pulls = await see("pulls", "/pulls");
   check("every pull request: says what it keeps to", said.test(pulls), pulls);
   const asked = await see(

@@ -189,4 +189,4 @@ export const leftOut = (omitted: number): string | null =>
 export const heldToWords = (heldTo: number | undefined): string | null =>
   heldTo === undefined
     ? null
-    : `You can read more repositories than this covers: it keeps to the ${heldTo.toLocaleString("en-US")} pushed to most recently under each person or organization.`;
+    : `This list covers the ${heldTo.toLocaleString("en-US")} repositories pushed to most recently under each person or organization, and you can read more.`;

@@ -21,4 +21,4 @@ const { omitted, heldTo, search, involving = false } = Astro.props;
 const [accounts, repos] = [leftOut(omitted), heldToWords(heldTo)];
 ---
 {accounts !== null && <p class="hint">{accounts} To look in one, add <code>org:</code> or <code>user:</code> and its name to {search === undefined ? "the search" : <a href={searchPath(search, "issues")}>a search</a>}.</p>}
-{repos !== null && <p class="hint">{repos} {involving && search !== undefined && <>What <a href={searchPath(`${search} involves:@me`, "issues")}>involves you</a> has a list of its own, from many more. </>}To look in another one, open it, or add <code>repo:</code> and its name to {search === undefined ? "the search" : <a href={searchPath(search, "issues")}>a search</a>}.</p>}
+{repos !== null && <p class="hint">{repos} {involving && search !== undefined && <>What <a href={searchPath(`${search} involves:@me`, "issues")}>involves you</a> has a list of its own, from many more. </>}To look in another repository, open it, or add <code>repo:</code> and its name to {search === undefined ? "the search" : <a href={searchPath(search, "issues")}>a search</a>}.</p>}
