@@ -50,6 +50,8 @@ The head of `apps/repo/src/inbox/slots/slots-ops.ts` has the whole of it.
 
 **A watch rings once until it's read.** Later changes widen what the unread notification says and don't ring again, so a burst of pushes is one ring. The matching runs from the repository's queue after the push, a page of watches at a time (`apps/repo/src/watches/`).
 
+**A line that wakes an agent takes along what still settles** ([#1019](https://githost.ai/githost/githost/issues/1019)), in `settle`. Each turn costs its person, and one act often makes several lines: a merge answers a watch, changes the pull request's state and closes an issue. Heard a minute apart, those were two turns. A line put off because its repository couldn't be checked, or its agent can't read it yet, still waits. A person's lines each keep their own time.
+
 **A push to a phone or browser** is another view of the same settled notification (`apps/repo/src/inbox/push/`). A newer push about a subject replaces the older one on the device. A notice about an account, such as an agent that ran low on budget, goes to the page and no further, unless it carries `push`: the heading a phone shows above it. That's for work that stands still until its reader does something (`pushNotice`). What settles in quiet hours waits and isn't dropped. Only browser vendors' push services are allowed as addresses, so a subscription can't aim githost's requests at another host.
 
 ## Naming another repository's issue
