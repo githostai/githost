@@ -73,7 +73,7 @@ export default async function walk(w: Walk): Promise<void> {
         );
         await shot(said);
         const listed = async (how: string): Promise<void> => {
-          await page.waitForURL(/\/tree\?|\/harbor\/host\/?(?:\?|$)/);
+          await page.waitForURL(/\/tree(?:\?|$)|\/harbor\/host\/?(?:\?|$)/);
           check(
             `${said}: ${how} leads to the files, with it there`,
             (await page.getByRole("link", { name, exact: true }).count()) > 0,
