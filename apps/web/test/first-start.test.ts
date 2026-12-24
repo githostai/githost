@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RolesRead } from "../src/lib/account/may-do.ts";
-import { firstStart } from "../src/lib/first-start.ts";
+import { firstStart, onlyOwn } from "../src/lib/first-start.ts";
 import { MOST_NAMED } from "../src/lib/new-agent.ts";
 
 const ask = (q: {
@@ -122,4 +122,27 @@ void test("what couldn't be named once it was made is said from its key, never f
     ),
   });
   assert.equal(many.notNamed.length, MOST_NAMED);
+});
+
+void test("a codespace made for an agent opens on the one repository of its person's it writes in", () => {
+  const roles = (
+    names: string[],
+    more: Partial<RolesRead> = {},
+  ): RolesRead => ({
+    every: null,
+    rows: names.map((name) => ({ name, role: "write" as const })),
+    more: false,
+    ...more,
+  });
+  assert.equal(onlyOwn(roles(["ada/site"]), "Ada"), "ada/site");
+  assert.equal(onlyOwn(roles(["ada/site", "ada/tides"]), "ada"), null);
+  // Another owner's may not allow codespaces on it.
+  assert.equal(onlyOwn(roles(["harbor/host"]), "ada"), null);
+  assert.equal(onlyOwn(roles(["ada/site"], { more: true }), "ada"), null);
+  assert.equal(onlyOwn(roles(["ada/site"], { every: "write" }), "ada"), null);
+  assert.equal(onlyOwn(null, "ada"), null);
+  const reads: RolesRead = roles([], {
+    rows: [{ name: "ada/site", role: "read" }],
+  });
+  assert.equal(onlyOwn(reads, "ada"), null);
 });
