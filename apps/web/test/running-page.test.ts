@@ -2,15 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Commit } from "../src/lib/api.ts";
 import { lineOf, standing } from "../src/lib/code/whose-page.ts";
-import { KEEPS_MAX } from "../src/lib/code/page-frame.ts";
+import { COPY_MAX, KEEPS_MAX } from "../src/lib/code/page-frame.ts";
 import { LEFT, forgetPages, keptBeside } from "../src/lib/page-store.ts";
 import {
   backTo,
+  besideIn,
   blockedWords,
   keptIn,
   lineShift,
   linkIn,
   linkWords,
+  printIn,
 } from "../src/lib/running-page.ts";
 
 const HERE = "https://githost.example";
@@ -318,4 +320,33 @@ void test("signing out forgets what pages remembered for whoever was signed in",
   assert.equal(store.getItem(LEFT), "7");
   assert.equal(store.length, 3);
   assert.equal(store.getItem("page:101:7:refs/heads/main:a.html"), null);
+});
+
+void test("besideIn: a link beside the page goes to that file's own page, and nowhere outside the repository", () => {
+  const src = "/sam/bakery/frame?ref=refs%2Fheads%2Fmain&path=site%2Fweek.html";
+  const to = (as: string) => besideIn({ link: `${HERE}/x`, as }, src);
+  const at = (page: string, path: string) =>
+    `/sam/bakery/${page}?ref=refs%2Fheads%2Fmain&path=${path}`;
+  assert.equal(to("es.html"), at("open", "site%2Fes.html"));
+  assert.equal(to("./es.html?a=1#top"), at("open", "site%2Fes.html"));
+  assert.equal(to("../prices.csv"), at("blob", "prices.csv"));
+  assert.equal(to("pan%20dulce.html"), at("open", "site%2Fpan+dulce.html"));
+  assert.equal(to("menu/"), at("open", "site%2Fmenu%2Findex.html"));
+  for (const not of [
+    "https://a.example/es.html",
+    "//a.example/es.html",
+    "/es.html",
+    "../../es.html",
+    "%zz.html",
+    "javascript:alert(1)",
+    "\\es.html",
+  ])
+    assert.equal(to(not), undefined, not);
+  assert.equal(besideIn({ link: `${HERE}/x` }, src), undefined);
+});
+
+void test("printIn: text, and no more than is copied", () => {
+  assert.equal(printIn({ print: "<html></html>" }), "<html></html>");
+  for (const not of [null, { print: 1 }, { print: "x".repeat(COPY_MAX + 1) }])
+    assert.equal(printIn(not), undefined);
 });

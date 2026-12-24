@@ -10,14 +10,26 @@ export const PAGE_CSP =
   "img-src data: blob:; font-src data: blob:; media-src data: blob:; form-action 'none'; frame-src 'none'; " +
   "base-uri 'none'; frame-ancestors 'self'";
 
+/**
+ * The policy of a page's copy for the printer: nothing in it runs, and it's githost's own origin, so the page around it
+ * can fill it and print it. A page that runs can't print for itself: a browser lets it only where it may also open
+ * alert() and prompt(), which would be a stranger's words over githost (githost/githost#1024).
+ */
+export const COPY_CSP =
+  "sandbox allow-same-origin allow-modals; default-src 'none'; style-src 'unsafe-inline'; img-src data:; " +
+  "font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+
+/** The most characters a page's copy for the printer may have: a page made as one file has its pictures in it. */
+export const COPY_MAX = 20_000_000;
+
 /** The most characters one page may keep. A browser's own limit is about ten times this. */
 export const KEEPS_MAX = 500_000;
 
 /**
  * Runs ahead of the page. It has no storage of its own there, and a page asks for `localStorage` before any message
  * could reach it, so this stands in: it starts from what the page around it kept, handed over in the frame's name, and
- * says each change. It also says what the policy kept from loading, and which link was pressed, since a frame can't go
- * anywhere else.
+ * says each change. It also says what the policy kept from loading, which link was pressed, since a frame can't go
+ * anywhere else, and what to print: the page as it stands, with what's typed, ticked and drawn on it.
  */
 const STAND_IN = `(() => {
   const say = (m) => parent.postMessage(m, "*");
@@ -64,7 +76,29 @@ const STAND_IN = `(() => {
     if (a === null || e.defaultPrevented || !/^https?:$/.test(a.protocol)) return;
     if (a.getAttribute("href").startsWith("#")) return;
     e.preventDefault();
-    say({ link: a.href });
+    say({ link: a.href, as: a.getAttribute("href") });
+  });
+  own("print", () => {
+    dispatchEvent(new Event("beforeprint"));
+    const copy = document.documentElement.cloneNode(true);
+    const theirs = "input, textarea, option, canvas";
+    const live = document.querySelectorAll(theirs);
+    copy.querySelectorAll(theirs).forEach((el, i) => {
+      const from = live[i];
+      if (from instanceof HTMLCanvasElement) {
+        const img = document.createElement("img");
+        for (const { name, value } of from.attributes) img.setAttribute(name, value);
+        try { img.src = from.toDataURL(); } catch {}
+        el.replaceWith(img);
+      } else if (from instanceof HTMLTextAreaElement) el.textContent = from.value;
+      else if (from instanceof HTMLOptionElement) el.toggleAttribute("selected", from.selected);
+      else {
+        if (from.type !== "file" && from.type !== "password") el.setAttribute("value", from.value);
+        el.toggleAttribute("checked", from.checked);
+      }
+    });
+    say({ print: copy.outerHTML });
+    dispatchEvent(new Event("afterprint"));
   });
   say({ up: true });
   document.currentScript.remove();
@@ -76,16 +110,25 @@ const STAND_IN = `(() => {
  */
 const AHEAD = `<!doctype html><script>${STAND_IN}</script>`;
 
-/** The file as raw answers it, as a page that runs in githost's frame and nowhere else. */
-export function pageResponse(raw: Response): Response {
-  const headers = new Headers({
+const headersOf = (policy: string): Headers =>
+  new Headers({
     "content-type": "text/html; charset=utf-8",
-    "content-security-policy": PAGE_CSP,
+    "content-security-policy": policy,
     "x-content-type-options": "nosniff",
     "cross-origin-resource-policy": "same-origin",
     "referrer-policy": "no-referrer",
     "cache-control": "private, no-store",
   });
+
+/** The empty page the page around a running one fills with its copy, to print (lib/running-page.ts printCopy). */
+export const copyResponse = (): Response =>
+  new Response("<!doctype html><title></title>", {
+    headers: headersOf(COPY_CSP),
+  });
+
+/** The file as raw answers it, as a page that runs in githost's frame and nowhere else. */
+export function pageResponse(raw: Response): Response {
+  const headers = headersOf(PAGE_CSP);
   if (raw.body === null) return new Response(AHEAD, { headers });
   let first = true;
   const body = raw.body.pipeThrough(
