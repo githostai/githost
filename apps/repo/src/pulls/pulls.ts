@@ -457,6 +457,11 @@ interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly submittedAt: Repo.Millis | null;
   /** The agents its summary asked to look now; absent when it asked none. */
   readonly reach?: readonly Issues.ReachMark[];
+  /**
+   * On the pull request's page alone: the agents it told, its pull request's author first, and when each heard it
+   * (githost#1028); absent when it told none, or was given before this was kept.
+   */
+  readonly mentioned?: readonly Issues.MentionHeard[];
   /** The act that wrote it (acts.ts), which keeps its session; absent for one from before they were kept. */
   readonly act?: Acts.Id;
   /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */

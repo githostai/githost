@@ -477,6 +477,72 @@ describe("pulls: reviews", () => {
     ]);
   });
 
+  it("says whether the agent that opened a pull request has read each review that wakes it, and whoever else a review names (githost#1028)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = PullsOps.openPull(
+        access,
+        agent,
+        {
+          create: {
+            title: "Wrap the header",
+            head: { ref: "feature", oid: B, repoId: 1001 },
+            base: { ref: "main", oid: A, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      ).number;
+      const first = PullsOps.submitReview(
+        access,
+        owner,
+        n,
+        { event: "REQUEST_CHANGES", body: "Splice it." },
+        T0 + 1,
+      ).reviewId;
+      const second = PullsOps.submitReview(
+        access,
+        owner,
+        n,
+        {
+          event: "COMMENT",
+          body: "@someone, look",
+          mentions: [AGENT_IDS + 9, OWNER],
+        },
+        T0 + 2,
+      ).reviewId;
+      // The agent's own words tell it nothing.
+      const own = PullsOps.submitReview(
+        access,
+        agent,
+        n,
+        { event: "COMMENT", body: "Spliced." },
+        T0 + 3,
+      ).reviewId;
+      const seq = sql
+        .exec<{ readonly seq: number }>(
+          "SELECT seq FROM repo_events WHERE type = 'pulls.review_submitted' AND subject_id = ?",
+          String(first),
+        )
+        .one().seq;
+      IssuesSql.insertMentionsHeard(sql, [
+        { seq, accountId: AGENT, at: T0 + 9, session: "s-1" },
+      ]);
+      const page = PullsOps.readPullPage(access, owner, n, {});
+      const heard = (id: number) =>
+        page.reviews.find((r) => r.reviewId === id)?.mentioned;
+      return { first: heard(first), second: heard(second), own: heard(own) };
+    });
+    expect(out.first).toEqual([
+      { accountId: AGENT, heard: { at: T0 + 9, session: "s-1" } },
+    ]);
+    expect(out.second).toEqual([
+      { accountId: AGENT, heard: null },
+      { accountId: AGENT_IDS + 9, heard: null },
+    ]);
+    expect(out.own).toBeUndefined();
+  });
+
   it("takes a verdict on the maker's pull request from its agents, each as theirs, keeping whom each counts as, and refuses only the maker's own", async () => {
     const LEAD = 2 ** 40 + 1;
     const lead = { accountId: LEAD, login: "ines/lead" };

@@ -473,9 +473,11 @@ const ENDED = {
   stale: { label: "approved earlier commit", why: "The approval ended when somebody pushed" },
   dismiss: { label: "approval dismissed", why: "Somebody dismissed the approval" },
 } as const;
-const requested = pull.requested_reviewers.filter((u) => !latest.has(u.login));
+// Merged or closed, nobody waits for a review any more: whoever was asked is said by what they gave, if anything.
+const over = pull.merged || pull.state === "closed";
+const requested = pull.requested_reviewers.filter((u) => !latest.has(u.login) && !(over && (ended.some((x) => x.user.login === u.login) || verdictReviews.some((r) => r.state === "COMMENTED" && r.user.login === u.login))));
 // Anyone it can go to: the people and agents with a role here, and whoever is asked now; never the author.
-const asked = new Set(pull.requested_reviewers.map((u) => u.login));
+const asked = new Set(over ? [] : pull.requested_reviewers.map((u) => u.login));
 // The agents assigned it or asked to review it that have said nothing here since: the page says whether each has
 // read it (Assigned).
 const saidHere = [...comments.flatMap((c) => (c.created_at === null ? [] : [{ login: c.user.login, at: ms(c.created_at) }])), ...reviews.items.flatMap((r) => (r.submitted_at == null ? [] : [{ login: r.user.login, at: ms(r.submitted_at) }]))];
@@ -520,7 +522,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
                   reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={it.c.user.login === pull.user.login} /></li>
               ) : it.k === "review" ? (
                 <li data-at={it.at} data-live-line={lineSays(it.r.user.login, verb(it.r), naming)} {...chunkAttrs(chunk)}>
-                  <Comment id={`pullrequestreview-${it.r.id}`} user={it.r.user} block={blockFrom(me, repo, it.r.user.login)} forWhom={owners.get(it.r.user.login)} via={it.r.via ?? undefined} session={it.r.session} at={it.r.submitted_at} verb={`${verb(it.r)}${it.r.commit_id ? ` at ${short(it.r.commit_id)}` : ""}`} reach={it.r.reach} body={it.r.body} html={it.r.body_html} empty="" variant={it.r.state === "APPROVED" ? "success" : it.r.state === "CHANGES_REQUESTED" ? "danger" : "default"} actions={mayReview(it.r) ? { edit: `${here}?edit-review=${it.r.id}#pullrequestreview-${it.r.id}`, history: historyPath(name, `review/${it.r.id}`, here) } : undefined} editing={mayReview(it.r) && editReview === String(it.r.id) ? { action: here, entry: String(it.r.id), cancel: `${here}#pullrequestreview-${it.r.id}`, value: "edit-review" } : undefined}>
+                  <Comment id={`pullrequestreview-${it.r.id}`} user={it.r.user} block={blockFrom(me, repo, it.r.user.login)} forWhom={owners.get(it.r.user.login)} via={it.r.via ?? undefined} session={it.r.session} at={it.r.submitted_at} verb={`${verb(it.r)}${it.r.commit_id ? ` at ${short(it.r.commit_id)}` : ""}`} reach={it.r.reach} heard={heardBy(it.r, Astro.locals.me?.name ?? null)} body={it.r.body} html={it.r.body_html} empty="" variant={it.r.state === "APPROVED" ? "success" : it.r.state === "CHANGES_REQUESTED" ? "danger" : "default"} actions={mayReview(it.r) ? { edit: `${here}?edit-review=${it.r.id}#pullrequestreview-${it.r.id}`, history: historyPath(name, `review/${it.r.id}`, here) } : undefined} editing={mayReview(it.r) && editReview === String(it.r.id) ? { action: here, entry: String(it.r.id), cancel: `${here}#pullrequestreview-${it.r.id}`, value: "edit-review" } : undefined}>
                     {(byReview.get(it.r.id) ?? []).map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} change={lineChange} fresh={newLines} moreHref={moreOf(t)}  here={{ kind: "pull", repo: name, number: pull.number }} />)}
                   </Comment>
                 </li>
@@ -599,16 +601,16 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
               {requested.map((u) => (
                 <li class="side-pair"><Who name={u.login} kind={kindOf(u)} showKind />
                   <span class="rv-state">
-                    <StateLabel state="pending" label={ended.some((x) => x.user.login === u.login) ? "review requested again" : "review requested"} size="sm" />
+                    {over ? <span class="state label-default state-sm">didn't review</span> : <StateLabel state="pending" label={ended.some((x) => x.user.login === u.login) ? "review requested again" : "review requested"} size="sm" />}
                     {mayRequest && <form method="post" class="rv-act"><input type="hidden" name="action" value="request_review" /><input type="hidden" name="reviewer" value={u.login} /><input type="hidden" name="mode" value="withdraw" /><button type="submit" class="rv-btn" title={`Withdraw the request from ${u.login}`} aria-label={`Withdraw the request from ${u.login}`}><Icon name="x" /></button></form>}
                   </span>
-                  {reviewLineOf(u.login).length > 0 || u.waits !== undefined ? <Assigned agent={u.login} at={reviewLineOf(u.login)[0]?.event?.at} repo={name} number={pull.number} pull review cant={u.waits?.why} /> : null}
+                  {reviewLineOf(u.login).length > 0 || (!over && u.waits !== undefined) ? <Assigned agent={u.login} at={reviewLineOf(u.login)[0]?.event?.at} repo={name} number={pull.number} pull review cant={u.waits?.why} /> : null}
                 </li>
               ))}
               {pull.requested_teams.map((t) => (
                 <li class="side-pair"><TeamAsked team={t} />
                   <span class="rv-state">
-                    <StateLabel state="pending" label="review requested" size="sm" />
+                    {over ? <span class="state label-default state-sm">didn't review</span> : <StateLabel state="pending" label="review requested" size="sm" />}
                     {mayRequest && <form method="post" class="rv-act"><input type="hidden" name="action" value="withdraw_team" /><input type="hidden" name="team" value={t.id} /><button type="submit" class="rv-btn" title={`Withdraw the request from ${t.named?.name ?? "the team"}`} aria-label={`Withdraw the request from ${t.named?.name ?? "the team"}`}><Icon name="x" /></button></form>}
                   </span>
                 </li>

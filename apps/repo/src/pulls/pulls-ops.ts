@@ -3462,7 +3462,7 @@ function readIssuePage(
   return { ...page, timeline: withDrafts(access, page.timeline) };
 }
 
-/** The reviews a timeline window's `reviewed` events name, in the window's order. */
+/** The reviews a timeline window's `reviewed` events name, in the window's order, and which agents heard each. */
 function windowReviews(
   access: Repo.ContextAccess,
   number: number,
@@ -3473,7 +3473,7 @@ function windowReviews(
     ...(timeline.middle?.items ?? []),
     ...timeline.tail,
   ];
-  return items.flatMap((item) => {
+  const reviews = items.flatMap((item) => {
     if (item.kind !== "event" || item.event.data.event !== "reviewed")
       return [];
     const review = PullsSql.selectReview(
@@ -3483,6 +3483,15 @@ function windowReviews(
       item.event.data.reviewId,
     );
     return review === undefined ? [] : [review];
+  });
+  const heard = IssuesSql.selectMentionsHeard(
+    access.context.sql,
+    "review-given",
+    reviews.map((r) => r.reviewId),
+  );
+  return reviews.map((r) => {
+    const mentioned = heard.get(r.reviewId);
+    return mentioned === undefined ? r : { ...r, mentioned };
   });
 }
 
