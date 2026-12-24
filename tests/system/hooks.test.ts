@@ -1059,12 +1059,13 @@ export function register(on) {
     ok(moved.ok, moved.said);
 
     // Uploaded on the page it's the same: refused by its size, and a small one goes in (githost#1020).
+    // Content never pushed here: the engine would know the size of a blob the repository has already.
     const uploaded = await upload(
       "ada/offered",
       "video.bin",
-      new Uint8Array(11_000_000),
+      new Uint8Array(11_500_000),
     );
-    ok(uploaded.includes("video.bin is 11.0 MB"), uploaded);
+    ok(uploaded.includes("video.bin is 11.5 MB"), uploaded);
     strictEqual(
       await upload("ada/offered", "tiny.bin", new Uint8Array(1_000)),
       "",
