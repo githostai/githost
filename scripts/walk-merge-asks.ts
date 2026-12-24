@@ -182,6 +182,28 @@ export default async function walk(w: Walk): Promise<void> {
       (await described()).includes("Low water too."),
   );
 
+  // And one taken back stays open, though the agent sends the text it read while it was ticked.
+  const read = await described();
+  await box(1).click();
+  await until("taken back again", async () =>
+    (await says()).endsWith("asks two things of you first."),
+  );
+  await tool(team, token, "update_pull_request", {
+    repo: "harbor/host",
+    number: Number(n),
+    body: read,
+  });
+  await page.goto(at);
+  await asks.waitFor();
+  check(
+    "its rewrite doesn't tick what was taken back",
+    (await box(1).getAttribute("aria-checked")) === "false",
+  );
+  await box(1).click();
+  await until("and it's ticked once more", async () =>
+    (await says()).endsWith("asks one thing of you first."),
+  );
+
   // A line it has changed under the reader isn't ticked for them.
   await page.evaluate(
     "document.querySelectorAll('#merge button.asks-b')[2].setAttribute('value', 'on:4:Something it asked before')",
