@@ -120,8 +120,15 @@ export interface AgentHead {
     readonly since: number;
     readonly asked: RestClause & { readonly message: string | null };
   } | null;
-  /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. */
-  readonly wroteBack: { readonly login: string; readonly at: number } | null;
+  /**
+   * Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. `unread`
+   * where the page knows that it hasn't read that: having read it, it may still not have gone on (githost#157).
+   */
+  readonly wroteBack: {
+    readonly login: string;
+    readonly at: number;
+    readonly unread: boolean;
+  } | null;
   readonly login: string;
   readonly short: string;
   readonly name: string | null;
@@ -210,6 +217,7 @@ const REFUSED: ReadonlySet<string> = new Set([
   "not-theirs",
   "no-key",
   "no-plugin",
+  "no-githost",
 ]);
 
 /** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
@@ -486,10 +494,17 @@ export function headerOf(
           : (state ?? null) !== null
             ? head.state.at + WAKING_MS
             : null;
-  const wroteBack =
+  const back =
     rested && head.state.live && a.resting?.kind === "waiting"
       ? a.resting.wroteBack
       : null;
+  const wroteBack =
+    back === null
+      ? null
+      : {
+          ...back,
+          unread: at.unread?.some((m) => m.from === back.login) === true,
+        };
   if (!between)
     return {
       ...head,
@@ -685,12 +700,14 @@ export function waitsFor(
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
   if (h.state.trying === true) return triesSooner(h.short);
+  if (h.state.sendWaits === true)
+    return `${h.short} reads this once it's started again.`;
   if (!h.stateKnown || h.state.why !== null) return null;
   // Asleep, woken and not started, or at work as githost last heard: its computer isn't there to read it (githost#926).
   if (h.offline !== null)
     return `${isOffline(h.offline, `${h.short}'s`)}. ${h.short} reads this once ${h.offline.called} is back, or when it starts somewhere else.`;
   // Answered, and not yet read: this goes with it.
-  if (h.state.state === "waiting" && h.wroteBack !== null)
+  if (h.state.state === "waiting" && h.wroteBack?.unread === true)
     return `${h.short} hasn't read that answer yet. It reads this with it.`;
   if (h.state.state === "running")
     return `${h.short} reads this after the step it's on.`;

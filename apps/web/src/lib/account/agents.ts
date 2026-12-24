@@ -6,7 +6,7 @@
 // lib/agents.ts's OwnedAgent.
 //
 // Bounds, in subrequests: listOwned 1 (the owner's Account), and with `stats` 1 more (the owner's
-// Tenant's GET /feed/agents for the page's ids); agentsAction 1 to create (1 more to find the repositories named, 1 with a model or effort chosen), 2 to
+// Tenant's GET /feed/agents for the page's ids); rolesEverywhere 1 (the owner's Tenant); agentsAction 1 to create (1 more to find the repositories named, 1 with a model or effort chosen), 2 to
 // revoke or restore (the owner's Account resolves the name, then the agent's own Account acts); newAgentSecrets 2.
 
 import * as AgentsClient from "@githost/auth/agents-client";
@@ -21,6 +21,8 @@ import type { Role } from "@githost/lib/agent-roles";
 import { listed, nowHas, type AddRole } from "./may-do";
 import { formText } from "../form";
 import { sessionsPath } from "../format";
+import { nameTyped } from "./find-agents";
+import { onTenant } from "./on-tenant";
 import { agentNamed } from "./sessions";
 import {
   MOST_NAMED,
@@ -48,8 +50,18 @@ export interface AgentsOwner {
 export interface AgentsPage {
   readonly items: readonly OwnedAgent[];
   readonly next: string | null;
-  readonly total: number;
+  /** How many the list has: of the state asked for, or with the name looked for; null where the search didn't answer. */
+  readonly total: number | null;
+  /** How many of the owner's can work, and how many are revoked, where a state was asked for. */
+  readonly counts?: Agents.Page["counts"];
+  /** Finding a name, how many of the owner's were looked through, where that isn't all of them. */
+  readonly within: number | null;
 }
+
+/** Which of an owner's agents: a page of those that can work or of the revoked, or those with `name` in theirs. */
+export type AgentsAsked =
+  | { readonly state?: "active" | "revoked" | undefined }
+  | { readonly name: string };
 
 /** How many agents a page lists. */
 export const AGENTS_PAGE = 50;
@@ -83,6 +95,7 @@ function owned(
     revoked: a.key.revoked,
     // Its home's count and latest acts, where the owner's Tenant answered (its owners only).
     reposCount: stats?.repos ?? null,
+    roles: stats?.roles ?? null,
     pushedAt: stats?.lastPushAt ?? null,
     activeAt: stats?.lastAt ?? null,
   };
@@ -100,6 +113,20 @@ export const anyAgents = (s: Services, owner: AgentsOwner): Promise<boolean> =>
     return page.agents.length > 0;
   });
 
+/** What a page of them was asked for: `?name=` finds one, and `?state=revoked` lists the revoked; those that can work first. */
+export function agentsAsked(q: URLSearchParams): {
+  readonly asked: AgentsAsked;
+  /** The same, for links that stay on it. */
+  readonly kept: Record<string, string>;
+} {
+  const name = (q.get("name") ?? "").trim().slice(0, 200);
+  if (name !== "") return { asked: { name }, kept: { name } };
+  // A link to restore one opens the list it's in.
+  return q.get("state") === "revoked" || q.get("confirm") === "restore"
+    ? { asked: { state: "revoked" }, kept: { state: "revoked" } }
+    : { asked: { state: "active" }, kept: {} };
+}
+
 /**
  * A page of the owner's agents, by name, after `after`; with `stats`, each one's repositories and
  * latest acts from the owner's Tenant (null where it refuses the viewer: an org's member).
@@ -109,15 +136,48 @@ export async function listOwned(
   owner: AgentsOwner,
   after: string | null,
   opts: { readonly stats: boolean } = { stats: false },
+  asked: AgentsAsked = {},
 ): Promise<AgentsPage> {
-  const page = await s.withSeal(async (on) => {
-    s.budget.spend("auth agents");
-    return AgentsClient.listAgents(
-      await accountAccess(s, on),
-      { accountId: owner.id },
-      { after, limit: AGENTS_PAGE, creator: null },
-    );
-  });
+  const page = await s.withSeal(
+    async (
+      on,
+    ): Promise<
+      Pick<Agents.Page, "agents" | "next" | "counts"> &
+        Pick<AgentsPage, "total" | "within">
+    > => {
+      if ("name" in asked) {
+        // As every box that finds an agent reads it: "box trial 9" is box-trial-9.
+        const typed = nameTyped(asked.name);
+        const part = typed === undefined ? null : nameOf(typed, owner);
+        if (part === null || part === "")
+          return { agents: [], next: null, total: 0, within: null };
+        s.budget.spend("auth agents named");
+        const named = await AgentsClient.listNamed(
+          await accountAccess(s, on),
+          { accountId: owner.id },
+          { part, limit: AGENTS_PAGE },
+        ).catch((e: unknown) => {
+          if (e instanceof HttpError && e.status === 404) return null;
+          throw e;
+        });
+        return named === null
+          ? { agents: [], next: null, total: null, within: null }
+          : { ...named, next: null };
+      }
+      s.budget.spend("auth agents");
+      const listed = await AgentsClient.listAgents(
+        await accountAccess(s, on),
+        { accountId: owner.id },
+        {
+          after,
+          limit: AGENTS_PAGE,
+          creator: null,
+          state: asked.state ?? null,
+        },
+      );
+      return { ...listed, within: null };
+    },
+  );
   const ids = page.agents.map((a) => a.key.accountId);
   const stats =
     !opts.stats || ids.length === 0
@@ -150,7 +210,40 @@ export async function listOwned(
     ),
     next: page.next,
     total: page.total,
+    counts: page.counts,
+    within: page.within,
   };
+}
+
+/** Those of an owner's agents with a role on every repository of its own, the highest first, and how many there are. */
+export interface Everywhere {
+  readonly shown: readonly { readonly login: string; readonly role: Role }[];
+  readonly total: number;
+}
+
+/** How many the line above the list names. */
+const EVERYWHERE_NAMED = 5;
+
+/** Whoever may do the most, over all the owner's agents that can work; null where its Tenant didn't say. */
+export async function rolesEverywhere(
+  s: Services,
+  owner: AgentsOwner,
+): Promise<Everywhere | null> {
+  const found = await onTenant(s, "tenant reach everywhere", (t) =>
+    Tenant.getEverywhere(
+      t,
+      { tenantId: owner.id },
+      { after: null, limit: EVERYWHERE_NAMED, working: true },
+    ),
+  );
+  return found === null
+    ? null
+    : {
+        shown: found.agents.flatMap(({ login, role }) =>
+          login === null ? [] : [{ login, role }],
+        ),
+        total: found.total,
+      };
 }
 
 /** The agent `name` (its part after `owner/`) of the owner, as auth resolves it. */
@@ -306,7 +399,13 @@ export function newAgentSecrets(
 export async function agentsAction(
   s: Services,
   form: FormData,
-  at: { owner: AgentsOwner; org: boolean; here: string },
+  at: {
+    owner: AgentsOwner;
+    org: boolean;
+    here: string;
+    /** Where in the list they were, for the page they come back to. */
+    kept: Record<string, string>;
+  },
 ): Promise<
   | { redirect: string }
   | { refused: RefusedAgent }
@@ -336,7 +435,7 @@ export async function agentsAction(
   });
   let ids: readonly number[] = [];
   const flash = (q: Record<string, string>) =>
-    `${at.here}?${new URLSearchParams(q)}`;
+    `${at.here}?${new URLSearchParams({ ...at.kept, ...q })}`;
   try {
     if (action === "create") {
       if (login === "")
@@ -434,6 +533,8 @@ export async function agentsAction(
         redirect: `${sessionsPath(made.agent.login, {
           start: "1",
           made: unset ? "no-model" : "1",
+          // Named for none, it has nowhere to work: said before it's given any (githost#1002).
+          ...(typed.length === 0 ? { nowhere: "1" } : {}),
           ...(sent.on !== null ? { on: sent.on } : {}),
         })}${[...named(notGiven, "without"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.key}`)}`)].join("")}`,
       };
@@ -520,24 +621,33 @@ export async function addRepositories(
   typed: readonly string[],
   role: AddRole,
 ): Promise<AddedRepos> {
-  const agent = await agentNamed(s, login);
-  const org = agent.ownerType === "Organization" ? agent.owner : null;
   const ids = await idsOf(s, typed);
-  const n = await nameForAgent(
+  return addKnown(
     s,
-    agent.id,
+    login,
     typed.map((name, k) => ({ name, id: ids[k] ?? NO_REPOSITORY })),
-    org,
     role,
   );
+}
+
+/** The same, of repositories whose ids are known. Bounds, in subrequests: 1, and 1 for each owner they have. */
+export async function addKnown(
+  s: Services,
+  login: string,
+  repos: readonly { readonly name: string; readonly id: number }[],
+  role: AddRole,
+): Promise<AddedRepos> {
+  const agent = await agentNamed(s, login);
+  const org = agent.ownerType === "Organization" ? agent.owner : null;
+  const n = await nameForAgent(s, agent.id, repos, org, role);
   const refused = new Set(n.refused.map((r) => r.typed));
   const by = (which: readonly number[]) =>
-    typed.filter((_, k) => which.includes(ids[k] ?? NO_REPOSITORY));
+    repos.filter((r) => which.includes(r.id)).map((r) => r.name);
   const notGiven = by(n.notGiven);
   return {
-    added: typed.filter(
-      (name) => !refused.has(name) && !notGiven.includes(name),
-    ),
+    added: repos
+      .map((r) => r.name)
+      .filter((name) => !refused.has(name) && !notGiven.includes(name)),
     notGiven,
     refused: n.refused.map((r) => ({
       typed: r.typed,

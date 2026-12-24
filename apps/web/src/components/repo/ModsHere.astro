@@ -4,7 +4,8 @@
  * (githost#114, githost#574): the short form of its Mods page, which it opens. What acts with nobody at the
  * keyboard comes first: each mod on a schedule with when it next runs, then each that starts an agent with whom
  * it starts and what that spent this week. A mod with several hooks shows its first by that order. The rest are
- * counted. Hidden where there are none.
+ * counted. Where there are none, whoever can add one reads that they can, since the page itself is far down the Settings
+ * menu (githost#881); anybody else sees nothing.
  *
  * Spend is said only to a reader who may see those agents' budgets (lib/repo/rules-here.ts), "of what
  * you can see" when some of them it can't, so a part never reads as the whole.
@@ -15,7 +16,7 @@
  * Subrequests, at most 6: the shell's two, the registration (1), the rule spend (1), one ask per
  * owner (2). Signed out, the registration alone.
  *
- * @example <ModsHere server:defer repoId={found.repoId} name={name} />
+ * @example <ModsHere server:defer repoId={found.repoId} name={name} mayAdd={canWrite} />
  */
 import Time from "../Time.astro";
 import ModStarts from "./ModStarts.astro";
@@ -28,8 +29,10 @@ interface Props {
   repoId: number;
   /** owner/name, for the links. */
   name: string;
+  /** The reader can add a mod here. */
+  mayAdd: boolean;
 }
-const { repoId, name } = Astro.props;
+const { repoId, name, mayAdd } = Astro.props;
 // Money differs by viewer: never shared from a cache. A stranger's page holds none.
 if (Astro.locals.me !== null) Astro.response.headers.set("cache-control", "private, no-store");
 
@@ -39,27 +42,27 @@ const mods = await modsShort(Astro.locals.services, repoId)
   .then((r) => r.mods)
   .catch((error: unknown) => {
     console.error(`ModsHere: ${name}:`, error);
-    return [];
+    return undefined;
   });
 const SHOWN = 5;
-const led = mods.flatMap((mod) => {
+const led = (mods ?? []).flatMap((mod) => {
   const m = leadOf(mod);
-  return m === undefined ? [] : [{ file: mod.file, m, others: mod.hooks.length - 1 }];
+  return m === undefined ? [] : [{ called: mod.title ?? mod.file, m, others: mod.hooks.length - 1 }];
 });
 const alone = led.filter(({ m }) => m.kind === "schedule" || m.starts !== null);
 // None acts alone: the first few still say what runs here.
 const shown = (alone.length > 0 ? alone : led).slice(0, SHOWN);
-const more = mods.length - shown.length;
+const more = led.length - shown.length;
 const page = modsPath(name);
 const now = Date.now();
 ---
 {shown.length > 0 && (
   <section class="panel panel-pad stack" aria-labelledby="mods-here-h">
-    <div class="section-head"><h2 id="mods-here-h">Mods</h2><a class="small" href={page}>{more > 0 ? `All ${mods.length} mods` : "What they do"}</a></div>
+    <div class="section-head"><h2 id="mods-here-h">Mods</h2><a class="small" href={page}>{more > 0 ? `All ${led.length} mods` : "What they do"}</a></div>
     <ul class="mh-list">
-      {shown.map(({ file, m, others }) => (
+      {shown.map(({ called, m, others }) => (
         <li>
-          <a class="mh-name" href={`${page}#${encodeURIComponent(m.id)}`}>{file}</a>
+          <a class="mh-name" href={`${page}#${encodeURIComponent(m.id)}`}>{called}</a>
           <div class="small muted facts-line">
             <span>{m.when}</span>
             {m.next !== null && <span>next {m.next > now ? <Time at={m.next} /> : "any moment"}</span>}
@@ -76,7 +79,14 @@ const now = Date.now();
     </ul>
   </section>
 )}
+{mayAdd && mods?.length === 0 && (
+  <section class="panel panel-pad stack" aria-labelledby="mods-here-h">
+    <div class="section-head"><h2 id="mods-here-h">Mods</h2><a class="small" href={page}>Add a mod</a></div>
+    <p class="small muted mh-none">None yet. A mod can keep large files out, or tell you about issues nobody has answered.</p>
+  </section>
+)}
 <style>
+  .mh-none { margin: 0; }
   .mh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-parts); }
   .mh-list li { min-width: 0; }
   .mh-name { overflow-wrap: anywhere; }

@@ -25,6 +25,7 @@
   ],
   "-/read/agents.ts": [
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
+    "keys: save one, let an agent use it, change where it goes, take it away and remove it; each refusal beside its field, a stale change saves nothing, a session on its person's own token gives, and no page ever has a key; axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "-/read/base-since.ts": [
@@ -83,11 +84,23 @@
   "-/zone.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "../components/agents/StillHolds.astro": [
+    "Done on an agent's goal: its page says what the agent still has, and leads to the question that retires it; axe-clean"
+  ],
+  "../components/agents/StillOn.astro": [
+    "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
+  ],
   "../components/collab/SideProjects.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
   "../components/docs/DocsHeader.astro": [
     "signed in, the docs' header is the app's own (bell and avatar)"
+  ],
+  "../components/repo/LateModHere.astro": [
+    "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
+  ],
+  "../components/repo/LateModTrial.astro": [
+    "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
   ],
   "../components/spend/IssueSpent.astro": [
     "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it"
@@ -178,6 +191,7 @@
   ],
   "[owner]/[repo]/blob.astro": [
     "Actions: a fork's run waits for approval; the PR and the run page offer Approve to writers only, and it's axe-clean",
+    "Delete a file: from its page, straight away or for a pull request; one somebody changed meanwhile stays until its new version was seen",
     "Edit a file: two people with it open both keep their text; the same lines reopen the editor on both edits",
     "Watch: a toggle on a folder and a file whose glob comes from the page; Settings › Watching lists it with Unwatch",
     "page /acceptance/atlas/blob?ref=main&path=README.md renders real data and is axe-clean",
@@ -204,8 +218,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/39b91e91b500e9ab429f972b4506c2812349f3a3 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/39b91e91b500e9ab429f972b4506c2812349f3a3 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/bb30a2b11dce246c743063b99b427e641f1f87a1 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/bb30a2b11dce246c743063b99b427e641f1f87a1 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -222,14 +236,21 @@
   "[owner]/[repo]/commits/[...path].ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "[owner]/[repo]/compare-colors.astro": [
+    "compare highlights a diff as escaped text: markup in a blob stays text"
+  ],
   "[owner]/[repo]/compare.astro": [
     "Hide whitespace and Split: a reader's choices post, are remembered and come back in the address",
+    "a new base: whoever approved it on the old one is told who changed it and what merging it does now, with See what's new; axe-clean",
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",
     "compare across forks: a fork's card opens its commits in the parent, which proposes them",
     "compare highlights a diff as escaped text: markup in a blob stays text",
+    "page /acceptance/atlas.wiki/compare?base=main&head=draft renders real data and is axe-clean",
     "page /acceptance/atlas/compare renders real data and is axe-clean",
     "page /acceptance/atlas/compare?base=main&head=refs%2Fpull%2F1%2Fhead renders real data and is axe-clean",
-    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
+    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
+    "wiki: a branch is published from its comparison, as one commit by whoever presses, and its pages read at once",
+    "wiki: whoever can publish what an agent left is told on Home and Recent edits, and nobody else; discarded, it isn't there"
   ],
   "[owner]/[repo]/compare/[...spec].ts": [
     "Hide whitespace and Split: a reader's choices post, are remembered and come back in the address",
@@ -248,6 +269,7 @@
   ],
   "[owner]/[repo]/edit.astro": [
     "Create a file: from Add file, in a folder typed into its name; a name that's taken keeps the text",
+    "Delete a file: from its page, straight away or for a pull request; one somebody changed meanwhile stays until its new version was seen",
     "Edit a file: two people with it open both keep their text; the same lines reopen the editor on both edits",
     "a new repository's first commit is a README written in the browser; only a writer is offered it",
     "a repository with no README: the Overview shows its files, and offers a writer one; an empty repository's About is its description",
@@ -273,6 +295,9 @@
   "[owner]/[repo]/images/index.ts": [
     "Images in comments: pasted into a comment, shown to whoever may read the repository, to nobody else, and deleted by their uploader"
   ],
+  "[owner]/[repo]/import.astro": [
+    "page /acceptance/atlas/import renders real data and is axe-clean"
+  ],
   "[owner]/[repo]/index.astro": [
     "Actions: the tab is in the repository header",
     "Danger zone: an admin archives a repository (read-only, said on its pages) and unarchives it",
@@ -294,6 +319,7 @@
     "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean",
     "new repository: + menu → /new, create ada/e2e-new, land on it; a taken name is refused on the form; axe-clean",
     "page /acceptance/atlas renders real data and is axe-clean",
+    "page /acceptance/atlas.wiki renders real data and is axe-clean",
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",
     "repository access: add an agent limited to refs and folders, change its role without lifting either, remove it through Confirm; axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
@@ -312,8 +338,10 @@
     "a reader sees issues without triage or close controls, and is told why",
     "an issue fixed by a pull request: the issue's timeline says where it was mentioned and that the merge closed it, with links",
     "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls",
+    "left off: a conversation opens at the first comment after where its reader got to, and says how many are new",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
+    "pinned: what was decided is under the description, on an issue and a pull request, wherever the conversation is folded",
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel",
     "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
@@ -412,6 +440,7 @@
     "a conflicting review shows its conflicts and refuses to merge",
     "a line comment from the files tab, a reply in its thread, and the conversation shows both",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
+    "a new base: whoever approved it on the old one is told who changed it and what merging it does now, with See what's new; axe-clean",
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",
     "a protected base with a failing required check: the merge box lists every blocker, the check linked to its run, and the headline waits on the author",
     "a reader agent can sign in, read and comment, and is told its verdict won't count",
@@ -598,12 +627,14 @@
   "[owner]/[repo]/tree.astro": [
     "Branches: a writer makes one from the branch picker and deletes it; one with an open pull request asks first; axe-clean",
     "Create a file: from Add file, in a folder typed into its name; a name that's taken keeps the text",
+    "Delete a file: from its page, straight away or for a pull request; one somebody changed meanwhile stays until its new version was seen",
     "Upload files: one commit into the folder shown; a file someone changed since the page opened isn't replaced unseen",
     "Watch: a toggle on a folder and a file whose glob comes from the page; Settings › Watching lists it with Unwatch",
     "a directory over 1,000 entries: the tree page lists the first 1,000 by name and says so above the table, with how the API lists the rest",
     "a repository's front pages: the Overview leads with its README, Code opens at /tree, and the Projects tab says when none are linked",
     "an empty repository's pages show empty states, not errors, and are axe-clean",
     "forks: a fork says what it was forked from; its parent's forks page to a reader; a reader syncs nothing",
+    "page /acceptance/atlas.wiki/tree renders real data and is axe-clean",
     "page /acceptance/atlas/tree renders real data and is axe-clean",
     "repository access: add an agent limited to refs and folders, change its role without lifting either, remove it through Confirm; axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
@@ -628,19 +659,24 @@
     "page /acceptance/atlas/wiki/Product-Status renders real data and is axe-clean",
     "page /acceptance/atlas/wiki/Product-Status/_edit renders real data and is axe-clean",
     "page /acceptance/atlas/wiki/_new?name=Release-notes renders real data and is axe-clean",
+    "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean",
     "wiki: Settings turns it off and on; a save made meanwhile is refused with the text still in the editor",
+    "wiki: a branch is published from its comparison, as one commit by whoever presses, and its pages read at once",
     "wiki: a page is found by what's in it, on the repository's search and from the wiki; the sidebar isn't a page",
     "wiki: a page is renamed, and its old address leads to it; deleted, it's brought back from its history; the sidebar is written here",
     "wiki: a page's history opens each edit as what it changed; undo takes out one edit and keeps the later ones; a version reads, compares and comes back",
-    "wiki: an edit in the browser saves as a commit and reads at once; a preview shows the page; saves from one base merge, and an overlap reopens on the draft"
+    "wiki: an edit in the browser saves as a commit and reads at once; a preview shows the page; saves from one base merge, and an overlap reopens on the draft",
+    "wiki: whoever can publish what an agent left is told on Home and Recent edits, and nobody else; discarded, it isn't there"
   ],
   "activity.astro": [
+    "Activity at a time: a day and an hour lead to the moments they mean, an hour with nothing says so, and one that hasn't come shows the newest (githost/githost#998)",
     "Update branch: a branch behind its strict base is brought up to date from the merge box, and a refusal says nothing changed",
     "a burst of pushes to one branch is one feed row, each push behind a disclosure, and stays axe-clean",
     "feeds say \"created\" for a new ref, never a zero oid",
     "page /activity renders real data and is axe-clean"
   ],
   "agents/[...name].astro": [
+    "Done on an agent's goal: its page says what the agent still has, and leads to the question that retires it; axe-clean",
     "Restore…: a revoked agent's page offers it to its person, behind a confirmation; restored, a page of its own shows its new token once, and the token works; axe-clean",
     "a burst of pushes to one branch is one feed row, each push behind a disclosure, and stays axe-clean",
     "a profile with no activity shows a blank slate, never \"latest 0 events\"",
@@ -658,6 +694,9 @@
   ],
   "agents/[...name]/again.astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
+  ],
+  "agents/[...name]/close.ts": [
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; and the goals it has had, on their page; axe-clean"
   ],
   "agents/[...name]/codespace.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
@@ -727,6 +766,9 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "codespaces/[name]/settings.astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "codespaces/downloads.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "codespaces/index.astro": [
@@ -886,11 +928,11 @@
   ],
   "orgs/[org]/projects/[n]/workflows.astro": [
     "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget",
+    "projects v2: an org's Project as a table and a board, a filter mistake named, Load more, each axe-clean and in budget",
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
   "orgs/[org]/projects/index.astro": [
-    "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget",
-    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
+    "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget"
   ],
   "orgs/[org]/settings.astro": [
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
@@ -1042,7 +1084,7 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "settings/runners/index.astro": [
-    "Computers says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
+    "Computers says agents run on githost with a plan or key saved in Keys, a link away, and takes no key itself; axe-clean",
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
   ],
   "settings/runners/join/[id].astro": [
@@ -1090,6 +1132,7 @@
     "an agent is stopped with everyone under it, and all of a person's at once, and started again (githost#428)",
     "an org's agents: everyone in it reads what they said on its Agents tab; its owner creates, revokes and restores one in its settings; a member can't; an outsider is told the tab is its members'; axe-clean",
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     "invitations: ada accepts a repository invitation for herself and declines one for her agent; an org's, as its owner; each page axe-clean",
     "keys: save one, let an agent use it, change where it goes, take it away and remove it; each refusal beside its field, a stale change saves nothing, a session on its person's own token gives, and no page ever has a key; axe-clean",
     "merge queue: Add to merge queue and Remove from queue through the PR page's forms; a reader is told why; the queue page empties as it lands; axe-clean",
@@ -1106,7 +1149,8 @@
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
     "webhooks: an admin sees where the repository's events go and how each delivery went, opens one to read what was sent and what came back; anyone else is told it isn't theirs; axe-clean",
-    "webhooks: an organization's owner adds one that hears a repository made after it, and each delivery names its repository; nobody else finds the page; axe-clean"
+    "webhooks: an organization's owner adds one that hears a repository made after it, and each delivery names its repository; nobody else finds the page; axe-clean",
+    "wiki: whoever can publish what an agent left is told on Home and Recent edits, and nobody else; discarded, it isn't there"
   ],
   "users/[user]/projects/[n]/archive.astro": [
     "projects v2: an org's Project as a table and a board, a filter mistake named, Load more, each axe-clean and in budget"

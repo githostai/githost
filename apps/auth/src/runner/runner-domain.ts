@@ -21,6 +21,21 @@ async function getRunner(
   return AccountOps.json(await RunnerOps.getRunner(access, id));
 }
 
+/** PATCH /runners/:id `{name}`: call a computer something else on githost. */
+async function patchRunner(
+  access: Account.ContextAccess,
+  id: string,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const name = RunnerOps.parseName(
+    AccountOps.isRecord(body) ? body["name"] : undefined,
+  );
+  return AccountOps.json(
+    await RunnerOps.renameRunner(access, id, name, Date.now()),
+  );
+}
+
 /** DELETE /runners/:id: remove a runner. */
 async function deleteRunner(
   access: Account.ContextAccess,
@@ -228,6 +243,7 @@ export {
   getAllowed,
   getTakes,
   deleteRunner,
+  patchRunner,
   getRunner,
   getRunners,
   postContainer,

@@ -85,7 +85,8 @@ without asking who said so. Any other name is a **reported** check: shown with w
 and satisfied by whoever posts it.
 
 A required check holds a direct push as it holds a merge: a commit pushed to the branch that hasn't
-passed it is refused. Someone the rule lets past goes through, and the push tells them what they
+passed it is refused. So is a file saved on the website or through the API, whose commit is new: it goes in by a
+pull request. Someone the rule lets past goes through, and the push tells them what they
 skipped, as GitHub's does; Activity shows the push as bypassing the branch's rule.
 
 A new rule also asks for a pull request with one approval, and nobody can approve their own. If you

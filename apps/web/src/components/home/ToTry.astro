@@ -27,7 +27,7 @@ const [Tag, named] = place === "under" ? (["section", { "aria-labelledby": headi
       <li class="tt-one" data-live-key={t.href}>
         <div class="tt-main">
           <h3>{t.words}</h3>
-          <p class="tt-act"><a class="btn btn-sm" href={t.href}>{t.site === null ? "Open" : `Open on ${t.site}`}<span class="sr-only">: {t.words}</span></a></p>
+          <p class="tt-act"><a class="btn btn-sm" href={t.href}>{t.site === null ? "Open" : `Open on ${t.site}`}<span class="sr-only">: {t.words}</span></a>{t.rest !== null && <a class="btn btn-sm" href={t.rest}>Read all it wrote<span class="sr-only">: {t.repo}#{t.number}</span></a>}</p>
           <p class="meta-line facts-line"><span><a href={accountPath(t.agent, "agent")}>{agentShown(t.agent, t.agent.split("/").at(0))}</a></span><span><a href={t.issue}>{t.repo}#{t.number}</a></span><span><Time at={t.at} format="words" /></span></p>
         </div>
         {t.picture !== null && <a class="tt-pic" href={t.href} tabindex="-1" aria-hidden="true"><img src={t.picture.src} alt="" loading="lazy" decoding="async" /></a>}
@@ -45,6 +45,7 @@ const [Tag, named] = place === "under" ? (["section", { "aria-labelledby": headi
   .tt-main { display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
   .tt-main h3 { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); line-height: 1.4; text-wrap: pretty; overflow-wrap: anywhere; }
   .tt-main p { margin: 0; }
+  .tt-act { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   /* The top of the picture, where a page says what it is; the whole of it is a press away. */
   .tt-pic img { display: block; width: 7rem; height: 5.25rem; object-fit: cover; object-position: top; border: 1px solid var(--border-muted); border-radius: var(--radius-control); }
   @media (min-width: 48rem) { .tt.under .tt-pic img { width: 10rem; height: 7.5rem; } }

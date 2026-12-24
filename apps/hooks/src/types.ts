@@ -359,6 +359,8 @@ export interface EngineChange {
   new?: string | undefined;
   omitted?: "size" | "total" | "unreadable" | undefined;
   binary?: boolean | undefined;
+  /** The commit that brings it, for a file only the push's commits in between hold. */
+  commit?: string | undefined;
 }
 
 export interface EngineRefChanges {
@@ -418,6 +420,11 @@ export interface HookChange {
   binary?: true;
   /** A side left out over a cap (a `partial` hook only; any other is refused before it runs). */
   omitted?: "size" | "total" | "unreadable";
+  /**
+   * Only on what a later commit of the same push changed again or deleted: the commit that brings this version of
+   * the file. The branch doesn't end with it, but its history has it.
+   */
+  commit?: string;
 }
 
 /** What a `pre-receive` hook judges. */
@@ -479,7 +486,7 @@ export type SandboxRegisterResult =
 export type Effect =
   | {
       kind: "notify";
-      /** Logins to tell: at most EFFECT_CAPS.recipients. */
+      /** Logins to tell (EFFECT_CAPS.told). */
       to: string[];
       /** What the hook says (one line). */
       text: string;
@@ -538,8 +545,10 @@ export interface DoorCall {
 
 /** The caps on a reaction's effects: past one, `$` throws naming it (nothing is cut). */
 export const EFFECT_CAPS = {
-  recipients: 50,
-  notices: 5,
+  /** Logins told, over all of a run's notices. */
+  told: 250,
+  /** Notices to any one login. */
+  each: 5,
   comments: 3,
   starts: 1,
   startChars: 4000,
@@ -560,6 +569,29 @@ export interface PushedPull {
 
 /** The most open pull requests a `push` event lists. */
 export const PUSHED_PULLS = 20;
+
+/** A commit that names an issue, in a release that's out. */
+export interface ReleasedCommit {
+  sha: string;
+  /** Its subject. */
+  title: string;
+  /** Who its author line says; `login` is null when their address isn't an account's here. */
+  author: { name: string; login: string | null };
+}
+
+/** An issue the commits of a release name, for a hook on `release.published` (`e.issues`). */
+export interface ReleasedIssue {
+  number: number;
+  title: string;
+  state: "open" | "closed";
+  /** Logins. */
+  assignees: string[];
+  /** The commits that name it, newest first, at most RELEASED_COMMITS. */
+  commits: ReleasedCommit[];
+}
+
+/** The most commits an issue of a release lists. */
+export const RELEASED_COMMITS = 10;
 
 /**
  * Other work a `push` hook with `work: true` sees (`e.work`): a live branch here, or an open pull

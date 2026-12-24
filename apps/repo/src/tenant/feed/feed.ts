@@ -6,6 +6,7 @@
 import type * as Directory from "../directory/directory.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Listing from "../listing/listing.ts";
+import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as WikiText from "../wiki-text/wiki-text.ts";
 import type * as Status from "../status/status.ts";
@@ -96,6 +97,8 @@ interface PullAnswer {
    * it scanned (its `cursor` is non-null only when it stopped with more to read).
    */
   readonly head?: number | undefined;
+  /** Events: EventsAnswer's. */
+  readonly readTo?: number | undefined;
   /**
    * Events, reviews and wikis: the permissions the reader's token or grant lacks, whose items aren't here
    * (event-permissions.ts), by GitHub's names. Absent when it lacks none, or asked of one repository
@@ -135,6 +138,8 @@ interface EventsAnswer {
   readonly events: readonly FeedItem[];
   /** Resumes below the last row scanned; null once the feed is done. */
   readonly cursor: string | null;
+  /** With a cursor: the time of the last row scanned, shown or not, so a merge knows how far back this reaches. */
+  readonly readTo?: number | undefined;
   /** One actor's, who acted in more repositories here than are read (MAX_ACTED): the rest aren't in it. */
   readonly incomplete?: true;
 }
@@ -154,10 +159,19 @@ interface AgentStats {
   /** Its latest push, at any Tenant, in the last 90 days. */
   readonly lastPushAt: number | null;
   /**
-   * The repositories it holds a grant on: here, directly or through a team, and at other Tenants,
-   * counted to at most REPOS_COUNTED, which reads as "at least".
+   * The repositories it was added to, here and at other Tenants, counted to at most REPOS_COUNTED, which reads as
+   * "at least". A role on every repository here isn't among them: `roles` has that.
    */
   readonly repos: number;
+  /** The most it may do; only for whoever manages it, the Tenant's owner. */
+  readonly roles?:
+    | {
+        /** Its role on every repository here, those made later too; null for none. */
+        readonly every: Reach.Role | null;
+        /** The highest role it has on one it was added to; null where it was added to none, or githost can't say. */
+        readonly highest: Reach.Role | null;
+      }
+    | undefined;
   /**
    * Its run as its Account last told it: its state, and the cause where it isn't working. Null when none is known, and for a reader who
    * doesn't read its statuses.

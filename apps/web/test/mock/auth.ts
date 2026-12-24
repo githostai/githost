@@ -71,6 +71,32 @@ const YES_AT = (now: number) => ({
   goodUntil: now + 85_800_000,
   endedAt: now - 60_000,
 });
+/** One of its own, as Claude Code sends it. */
+const DATABASE: Partial<Question.View> = {
+  tool: "AskUserQuestion",
+  input: JSON.stringify({
+    questions: [
+      {
+        question: "Which database should the harbor table live in?",
+        header: "Database",
+        multiSelect: false,
+        options: [
+          {
+            label: "Postgres (Recommended)",
+            description:
+              "It's already running for the index, so there's nothing new to look after.",
+          },
+          {
+            label: "SQLite",
+            description: "One file beside the app. Simple, with one writer.",
+            preview: "data/\n  harbor.db\nsrc/\n  tables.ts",
+          },
+        ],
+      },
+    ],
+  }),
+  can: CAN_REPLY,
+};
 /** What builder-1's Claude Code asks (githost/githost#841): two open, the first as `ASK` says. */
 const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   edit: {
@@ -89,30 +115,24 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   off: { hidden: "off", input: "", can: [] },
   rule: { hidden: "rule", tool: "", input: "", folder: null, can: [] },
   unsaid: { hidden: "unsaid", tool: "", input: "", folder: null, can: [] },
-  question: {
-    tool: "AskUserQuestion",
-    input: JSON.stringify({
-      questions: [
-        {
-          question: "Which database should the harbor table live in?",
-          header: "Database",
-          multiSelect: false,
-          options: [
-            {
-              label: "Postgres (Recommended)",
-              description:
-                "It's already running for the index, so there's nothing new to look after.",
-            },
-            {
-              label: "SQLite",
-              description: "One file beside the app. Simple, with one writer.",
-              preview: "data/\n  harbor.db\nsrc/\n  tables.ts",
-            },
-          ],
-        },
-      ],
-    }),
-    can: CAN_REPLY,
+  unshared: { hidden: "unshared", tool: "", input: "", folder: null, can: [] },
+  question: DATABASE,
+  // Its session fell asleep on it (githost/githost#1004).
+  late: {
+    ...DATABASE,
+    held: false,
+    state: "late",
+    get askedAt() {
+      return Date.now() - 12 * 3_600_000;
+    },
+  },
+  // So did one on a step it wanted to run.
+  latestep: {
+    held: false,
+    state: "late",
+    get askedAt() {
+      return Date.now() - 12 * 3_600_000;
+    },
   },
   questions: {
     tool: "AskUserQuestion",
@@ -189,6 +209,8 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEA
 };
 let answer: { said: Question.Answer; at: number; id: string } | null = null;
 let firstRead = 0;
+const isLate = (which: string): boolean =>
+  which === "late" || which === "latestep";
 /** Pressed, an answer is on its way for 3 seconds, then taken for 3, then it has worked. */
 function askedList(which: string): Question.List {
   const now = Date.now();
@@ -212,6 +234,7 @@ function askedList(which: string): Question.List {
     session: "5c8d15a04e8d25ff3c7a",
     missedAt: null,
     held: true,
+    message: null,
     rule: null,
     goodUntil: null,
     saidNo: null,
@@ -239,7 +262,7 @@ function askedList(which: string): Question.List {
       ...ASKS[which],
       ...(["kept", "ran", "back", "unused"].includes(which) ? YES_AT(now) : {}),
     },
-    open("q2", "git push origin index-speed"),
+    ...(isLate(which) ? [] : [open("q2", "git push origin index-speed")]),
   ].map((q): Question.View => {
     if (which === "there" && q.id === "q1" && now > firstRead + 9_000)
       return over(q, "allowed_there", firstRead + 9_000);
@@ -252,6 +275,23 @@ function askedList(which: string): Question.List {
       can: [],
     };
     const ms = now - answer.at;
+    if (which === "latestep" && answer.said === "yes")
+      return {
+        ...given,
+        state: "allowed",
+        goodUntil: answer.at + 86_400_000,
+        can: ["back"],
+      };
+    if (isLate(which))
+      return {
+        ...over(
+          given,
+          answer.said === "no" && which === "late" ? "refused" : "told",
+          answer.at,
+        ),
+        held: true,
+        message: answer.said === "no" && which === "late" ? null : `${q.id}d`,
+      };
     return which === "missed"
       ? { ...given, state: "missed", can: q.can }
       : ms < 3_000
@@ -922,7 +962,8 @@ export class AccountDomain {
                 headers: { "content-type": "application/json" },
               },
             );
-      if (was === null)
+      // tern has no budget yet, which is what its form showed.
+      if (was === null && this.name !== `a${String(TERN)}`)
         return new Response(
           JSON.stringify({
             type: "changed",
@@ -1811,9 +1852,10 @@ async function runnerRoutes(
       }),
       201,
     );
-  const joinView = (state: string) =>
+  const joinView = (state: string, givenName: unknown = null) =>
     JSON.stringify({
       id: joinId,
+      givenName,
       state,
       expiresAt: Date.now() + 600_000,
       computer: {
@@ -1834,8 +1876,17 @@ async function runnerRoutes(
     const b = record(await request.json());
     // Auth ends the code for a wrong word on a token. Here the right ones still work after, for the next test.
     joinEnded = b.words !== "apple river stone";
+    if (b.name === "rack")
+      return json(
+        JSON.stringify({
+          type: "invalid",
+          message:
+            "There's already a computer called rack. Choose another name.",
+        }),
+        422,
+      );
     return !joinEnded
-      ? json(joinView("adding"))
+      ? json(joinView("adding", b.name === "Studio" ? "Studio" : null))
       : json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404);
   }
   if (method === "POST" && path === `/joins/${joinId}/refuse`)
@@ -1847,6 +1898,19 @@ async function runnerRoutes(
     );
   if (path === `/runners/${mine.id}`) {
     if (method === "GET") return json(JSON.stringify(mine));
+    if (method === "PATCH") {
+      const { name } = record(await request.json());
+      return name === "rack"
+        ? json(
+            JSON.stringify({
+              type: "invalid",
+              message:
+                "There's already a computer called rack. Choose another name.",
+            }),
+            422,
+          )
+        : json(JSON.stringify({ ...mine, name, callsItself: mine.name }));
+    }
     if (method === "DELETE") return new Response(null, { status: 204 });
   }
   if (method === "PUT" && path === `/runners/${mine.id}/capacity`) {
@@ -2061,6 +2125,30 @@ async function agentRoutes(
               ] ?? { agents: [], next: null },
             ),
           );
+    // Of one state, with how many there are of each; by a part of the name, those of both.
+    const revoked = (r: unknown) => record(record(r).key).revoked === true;
+    const state = asked.get("state");
+    if (method === "GET" && path === "/agents" && state !== null) {
+      const agents = rows.filter((r) => revoked(r) === (state === "revoked"));
+      return Response.json({
+        agents,
+        next: null,
+        total: agents.length,
+        counts: {
+          active: rows.filter((r) => !revoked(r)).length,
+          revoked: rows.filter(revoked).length,
+        },
+      });
+    }
+    if (method === "GET" && path === "/tree/named") {
+      // An account whose object can't answer it yet.
+      if (asked.get("part") === "unanswered")
+        return refused(404, "not-found", "Not Found");
+      const agents = rows.filter((r) =>
+        String(record(record(r).key).name).includes(asked.get("part") ?? ""),
+      );
+      return Response.json({ agents, total: agents.length, within: null });
+    }
     if (method === "GET" && path === "/agents")
       return json(JSON.stringify(page));
     if (method === "POST" && path === "/agents") {
@@ -2602,6 +2690,19 @@ async function sessionRoutes(
       (method === "DELETE" && path === "/session"))
   )
     return new Response(null, { status: 204 });
+  // tern has no role in acceptance/atlas, and is given one there (githost#1002).
+  if (at.name === `a${String(TERN)}`) {
+    if (method === "GET" && path === "/goal/opens")
+      return json(
+        JSON.stringify({
+          opens:
+            new URL(request.url).searchParams.get("repo") !==
+            "acceptance/atlas",
+        }),
+      );
+    if (method === "POST" && path === "/repositories")
+      return json(JSON.stringify({ notGiven: [] }));
+  }
   // Started again, it's on its way (nothing here goes on to run it). ada's laptop takes no start here.
   if (
     method === "POST" &&
@@ -2634,9 +2735,26 @@ async function sessionRoutes(
   if (method === "GET" && path === "/session/list")
     return json(
       JSON.stringify({
-        sessions: Object.values(byId).sort(
-          (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
-        ),
+        sessions: Object.values(byId)
+          .map((x) =>
+            // Asleep on what it asked until it's answered; then up again, asking nothing.
+            !isLate(at.env.ASK) || record(x).id !== "s2"
+              ? x
+              : answer === null
+                ? {
+                    ...record(x),
+                    state: "asleep",
+                    since: Date.now() - 1_800_000,
+                    asking: {
+                      for: "permission prompt",
+                      since: Date.now() - 12 * 3_600_000,
+                    },
+                  }
+                : { ...record(x), asking: null },
+          )
+          .sort(
+            (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
+          ),
         begun: true,
         offline: null,
         lost: null,

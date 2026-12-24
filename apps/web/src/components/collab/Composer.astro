@@ -58,9 +58,9 @@ const Wrap = gutter ? "div" : Fragment;
         {can.can_close.ok && !merged && (state === "open" ? (
           issue ? (
             <>
-              <Button type="submit" name="action" value="close" icon="issue-closed">Close as completed</Button>
+              <Button type="submit" name="action" value="close" icon="issue-closed" data-live-key="close">Close as completed</Button>
               <input type="hidden" name="reason" value="completed" />
-              <Button type="submit" name="action" value="close-not-planned" icon="skip">Close as not planned</Button>
+              <Button type="submit" name="action" value="close-not-planned" icon="skip" data-live-key="close-not-planned">Close as not planned</Button>
             </>
           ) : <Button type="submit" name="action" value="close" icon="git-pull-request-closed" data-live-key="close">Close pull request</Button>
         ) : reopens && (
@@ -75,10 +75,19 @@ const Wrap = gutter ? "div" : Fragment;
 </section>
 )}
 </Wrap>
+<script>
+  // A link to the box puts the cursor in it. A browser does that by itself for a field it's sent to, but Safari
+  // then drops what's typed, unless the box was focused as the link was pressed.
+  document.addEventListener("click", (e) => {
+    if (e.target instanceof Element && e.target.closest('a[href="#comment-body"]') !== null)
+      document.getElementById("comment-body")?.focus({ preventScroll: true });
+  });
+</script>
 <style>
   .composer { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows) var(--pad-inline) var(--pad-inline); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .composer-h { font-size: var(--text-md); font-weight: var(--fw-semibold); margin: 0; }
   .composer-actions { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
   .composer p { margin: 0; }
   .composer .stack > * + * { margin-top: var(--space-parts); }
+  #comment-body { scroll-margin-top: 7rem; } /* spacing: come to by its address, it keeps its heading and tabs in sight */
 </style>

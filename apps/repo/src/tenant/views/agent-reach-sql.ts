@@ -1,7 +1,6 @@
 // The home's agents whose repository count the directory should hear again (views 0008's marks,
 // set by triggers on every grant row), and the count itself.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { placeStands } from "../reach/reach-sql.ts";
 
 /** Up to `limit` marked accounts, by id. */
 function selectMarks(sql: SqlStorage, limit: number): number[] {
@@ -58,42 +57,17 @@ function setQueued(sql: SqlStorage, queued: boolean): void {
 }
 
 /**
- * How many repositories `accountId` reaches as this home knows it: here, directly or through a
- * team, each once, and its grants at other Tenants (received_grants). `through` is whose grants
- * those are (itself, or the agent above it that a person made), and for one another agent made, a repository it's shut out of doesn't count.
+ * How many repositories the agent `accountId` was added to, as this home knows it: its own rows here, and its grants
+ * that other Tenants told of (received_grants). A role on every repository here isn't among them.
  */
-function countReach(
-  sql: SqlStorage,
-  accountId: number,
-  through: number,
-): number {
-  const held =
-    "SELECT repo_id FROM access WHERE account_id = ?1 " +
-    "UNION SELECT g.repo_id FROM team_members AS m " +
-    "JOIN team_grants AS g ON g.team_id = m.team_id WHERE m.account_id = ?1 AND " +
-    placeStands("m") +
-    " " +
-    "UNION SELECT repo_id FROM received_grants WHERE account_id = ?1";
+function countReach(sql: SqlStorage, accountId: number): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM (" +
-        held +
-        ") AS h " +
-        "WHERE NOT EXISTS (SELECT 1 FROM shut_out so WHERE so.repo_id = h.repo_id AND so.account_id = ?2)",
-      through,
-      through === accountId ? null : accountId,
+      "SELECT (SELECT COUNT(*) FROM access WHERE account_id = ?1) + " +
+        "(SELECT COUNT(*) FROM received_grants WHERE account_id = ?1) AS n",
+      accountId,
     )
     .one().n;
-}
-
-/** Mark the agents below `ids` that agents made: what those reach, they do. */
-function markBelow(sql: SqlStorage, ids: readonly number[]): void {
-  if (ids.length === 0) return;
-  sql.exec(
-    "INSERT OR IGNORE INTO agent_reach_marks (account_id) SELECT account_id FROM made_agents " +
-      "WHERE anchor_id IN (SELECT value FROM json_each(?))",
-    JSON.stringify(ids),
-  );
 }
 
 export {
@@ -101,7 +75,6 @@ export {
   clearMarks,
   countReach,
   markAgain as mark,
-  markBelow,
   selectMarks,
   selectQueued,
   setQueued,

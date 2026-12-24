@@ -19,7 +19,9 @@ import {
 } from "../account/ask-words.ts";
 import {
   heldAsk,
+  isLate,
   isQuestion,
+  LATE_LINE,
   questionLine,
   type HeldAsk,
 } from "../account/spoke-words.ts";
@@ -58,8 +60,8 @@ export interface WaitingRow {
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
   readonly others: number;
   readonly on: { readonly title: string; readonly href: string } | null;
-  /** It asks about a computer, first used `since`; undefined for anything else (githost#916). */
-  readonly computer?: true | undefined;
+  /** It asks about a computer, first used `since`, or about several, the newest `since`; undefined for anything else (githost#916). */
+  readonly computer?: "one" | "several" | undefined;
   /** `owner/name`, where the reader's Inbox says whose thing it is. */
   readonly repo: string | null;
   /** The way to do it; null where nothing here would. */
@@ -195,7 +197,15 @@ function onIts(
           ? "In a message to you."
           : words,
     on: null,
-    act: { label, href: accountPath(login, "agent") + at },
+    act: {
+      label,
+      href:
+        accountPath(login, "agent") +
+        // Its page may show several of its questions: the box answers the one quoted here, and no other (githost#955).
+        (why === "message" && id != null
+          ? `?${new URLSearchParams({ answer: id }).toString()}#write`
+          : at),
+    },
     closes:
       why !== "message" ? undefined : id == null ? null : messageAsked(id),
   };
@@ -240,11 +250,11 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
   if (isQuestion(ask))
     return {
       ...itsPage("session"),
-      words: questionLine(a.asleep),
+      words: questionLine(a.asleep, ask),
       session: true as const,
       act: {
         label: "Answer",
-        href: page + (a.asleep ? "#write-text" : "#question"),
+        href: page + (a.asleep && !isLate(ask) ? "#write-text" : "#question"),
       },
     };
   const there = askedIn(
@@ -323,7 +333,7 @@ function readyRow(l: ReadyLine): WaitingRow {
   return {
     key: `${l.kind} ${l.href}`,
     who,
-    ...(computer ? { computer } : {}),
+    ...(computer ? { computer: l.several === true ? "several" : "one" } : {}),
     startedBy: null,
     since: l.since,
     going: false,
@@ -357,6 +367,10 @@ const oneLine = (text: string): string => {
 /** What auth says a question with choices wants (its question titles): not a step, so its words are its own. */
 const ASKS_SOMETHING = "ask you something";
 
+/** What it asks to do. */
+const asksTo = ({ wants }: NonNullable<ReadyLine["step"]>): string =>
+  `Asks to ${wants === "" ? "take a step" : wants}`;
+
 /** How an agent stands with its step open. */
 const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
   held
@@ -372,7 +386,9 @@ const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
 function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
   const row = readyRow(l);
   const what = oneLine(step.what);
-  const question = step.wants === ASKS_SOMETHING;
+  // What Claude Code stands still for came without its words: it's a question all the same.
+  const question =
+    step.wants === ASKS_SOMETHING || (step.wants === "" && step.held);
   return {
     ...row,
     key: l.who ?? row.key,
@@ -380,9 +396,7 @@ function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
     stands: step.waits ? ("until-you" as const) : ("asked" as const),
     ...(what === "" ? {} : question ? { quote: what } : { step: what }),
     words:
-      (question
-        ? "Asks you a question"
-        : `Asks to ${step.wants === "" ? "take a step" : step.wants}`) +
+      (question ? "Asks you a question" : asksTo(step)) +
       `, and ${meanwhile(step)}`,
     on: null,
   };
@@ -404,9 +418,20 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       const row = stepRow(line, line.step);
       const said = agents.get(row.key);
       // The question open in its session is this one, and only this says which (githost#841).
-      if (said?.session === true && line.step.held)
+      // One it stands still for no more is what its session fell asleep on (githost#1004): a question, or a step, whose
+      // command tells the reader whether to hurry. One it only went on without isn't what the session asks.
+      const late = !line.step.held && (row.quote !== null || line.step.waits);
+      if (said?.session === true && (line.step.held || late))
         agents.set(row.key, {
           ...row,
+          ...(late
+            ? {
+                words:
+                  row.quote !== null
+                    ? LATE_LINE
+                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.`,
+              }
+            : {}),
           startedBy: said.startedBy,
           since: said.since,
           others: said.others,

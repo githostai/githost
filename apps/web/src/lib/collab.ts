@@ -46,6 +46,12 @@ export interface PageNaming {
 export const sentenceName = (u: User, at: PageNaming): string =>
   agentNamed(u.login, undefined, at.where, at.me).shown;
 
+/** What an open page says when this line comes (`data-live-line`): "scout commented". Nothing of the reader's own. */
+export const lineSays = (login: string, did: string, at: PageNaming): string =>
+  login === at.me?.name
+    ? ""
+    : `${agentNamed(login, undefined, at.where, at.me).shown} ${did}`;
+
 /** `agent_owner`: a person, an organization, or (later) another agent. */
 export interface AgentOwner {
   login: string;
@@ -461,6 +467,8 @@ export interface Pull {
     owner?: string | undefined;
     /** The fork holding it was deleted. */
     gone?: boolean | undefined;
+    /** The head's fork is on GitHub, where the pull request was copied from, and was never here. */
+    on_github?: boolean | undefined;
   };
   base: { ref: string; sha: string | null };
   /** Its author lets whoever can write to the base push to its branch, in its fork. */

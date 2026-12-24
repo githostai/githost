@@ -291,14 +291,28 @@ function selectRenewedBy(
   // `+startedAt`: ordered by the bare column, SQLite walks every session by SessionStarted instead of
   // finding the one by SessionRenews.
   const renewer = sql
-    .exec<Session.RenewedBy>(
-      "SELECT id, startedAt, startedBy FROM Session WHERE accountId = ? AND renews = ? " +
+    .exec<{
+      id: string;
+      startedAt: number;
+      startedBy: number;
+      endedAt: number | null;
+      endedWhy: string | null;
+    }>(
+      "SELECT id, startedAt, startedBy, endedAt, endedWhy FROM Session WHERE accountId = ? AND renews = ? " +
         "ORDER BY +startedAt DESC LIMIT 1",
       ref.accountId,
       ref.id,
     )
     .toArray()[0];
-  if (renewer !== undefined) return renewer;
+  if (renewer !== undefined) {
+    const { id, startedAt, startedBy, endedAt, endedWhy } = renewer;
+    return {
+      id,
+      startedAt,
+      startedBy,
+      ended: endedAt === null ? null : { at: endedAt, why: endedWhy ?? "" },
+    };
+  }
   const past = sql
     .exec<{ renewedBy: string | null }>(
       "SELECT renewedBy FROM SessionPast WHERE accountId = ? AND id = ?",
@@ -342,10 +356,14 @@ function selectOpen(
 }
 
 /**
- * Whether the renewal of `ref` was asked to stop, rather than ending by itself: the last of its line, where that one was
- * renewed too, since each before the last is in stopping for its own renewal. False where nothing renewed it.
+ * The renewal of `ref`: the last of its line, where that one was renewed too. When it was asked to stop, where it was
+ * rather than ending by itself: each before the last is in stopping for its own renewal. Undefined where nothing
+ * renewed it.
  */
-function isRenewalStopped(sql: SqlStorage, ref: Session.Ref): boolean {
+function selectLastRenewal(
+  sql: SqlStorage,
+  ref: Session.Ref,
+): { readonly id: string; readonly stoppingAt: number | null } | undefined {
   let last: { id: string; stoppingAt: number | null } | undefined;
   for (;;) {
     // `+startedAt`: as selectRenewedBy, found by SessionRenews.
@@ -357,8 +375,7 @@ function isRenewalStopped(sql: SqlStorage, ref: Session.Ref): boolean {
         last?.id ?? ref.id,
       )
       .toArray()[0];
-    if (next === undefined)
-      return last !== undefined && last.stoppingAt !== null;
+    if (next === undefined) return last;
     last = next;
   }
 }
@@ -1021,6 +1038,22 @@ interface SessionMoveSaid {
 }
 
 /**
+ * Whether its plugin said what the session is doing while it was still coming up, for its first time or for a wake. Its
+ * runner says that it runs only afterward, so a short turn can be over by then (githost#981).
+ */
+function saidComingUp(s: Session.Val): boolean {
+  if (s.doing === null) return false;
+  if (s.state === "starting") return s.doing.activitySince >= s.startedAt;
+  // A wake asked since it went to sleep: what it was doing before that sleep isn't of this time.
+  return (
+    s.state === "asleep" &&
+    s.wokenAt !== null &&
+    s.wokenAt > s.since &&
+    s.doing.activitySince >= s.wokenAt
+  );
+}
+
+/**
  * Move a session. Ended is final, and stopping goes only to ended (a late start's answer notes its
  * native id and workdir). The session after, or undefined when nothing changed. Ending lets its
  * guide's text go; which role, program and commit stay.
@@ -1050,10 +1083,12 @@ function moveSession(
       : null;
   const { said } = move;
   const asleep = to === "asleep";
+  // It counts from when the session is up, as everything heard of it since then does.
+  const doingSince = to === "running" && saidComingUp(before);
   const written = sql
     .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
       // Untold: its home hears of it from the session/told pass, or the next recompact (session-ops.ts).
-      "UPDATE Session SET untold = 1, unheardAt = CASE WHEN state = ? THEN unheardAt ELSE NULL END, " +
+      "UPDATE Session SET untold = 1, unheardAt = CASE WHEN state = ? OR ? THEN unheardAt ELSE NULL END, " +
         "state = ?, since = CASE WHEN state = ? THEN since ELSE ? END, " +
         "nativeId = coalesce(?, nativeId), workdir = coalesce(?, workdir), " +
         // Only an end sets endedAt, and only a stop stoppingAt: Session's indexes are by them
@@ -1067,6 +1102,7 @@ function moveSession(
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
         // How its last turn failed is of the session while it's up: asleep, wakeRefused says it.
         (to === before.state ? "" : "failedTurn = NULL, ") +
+        (doingSince ? "activitySince = ?, " : "") +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
         "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
@@ -1074,6 +1110,8 @@ function moveSession(
         COLUMNS +
         ", stopCause",
       to,
+      // A renew stops it first. Its renewal never started, it's put back, and nothing took for it meanwhile (revert).
+      to === "stopping" ? 1 : 0,
       to,
       to,
       now,
@@ -1084,6 +1122,7 @@ function moveSession(
       kept,
       ...(to === "stopping" ? [now, move.stopsBy ?? null] : []),
       said?.seq ?? null,
+      ...(doingSince ? [now] : []),
       said === undefined ? 0 : 1,
       asleep ? (said?.until ?? null) : null,
       said !== undefined && asleep ? 1 : 0,
@@ -1098,7 +1137,8 @@ function moveSession(
       ref.id,
     )
     .toArray()[0];
-  if (to !== before.state) logUnheard(ref, before.unheardAt, now, to);
+  if (to !== before.state && to !== "stopping")
+    logUnheard(ref, before.unheardAt, now, to);
   if (to === "ended")
     sql
       .exec(
@@ -1534,7 +1574,10 @@ function setWaitsUntil(
     .toArray();
 }
 
-/** Put a renewed session back as it was (its renew undone): only from stopping. */
+/**
+ * Put a renewed session back as it was (its renew undone): only from stopping. Running, it's still marked if nothing
+ * took what was sent to it before the renew: restarting it is what failed (githost#981).
+ */
 function revertSession(
   sql: SqlStorage,
   ref: Session.Ref,
@@ -1543,10 +1586,12 @@ function revertSession(
 ): void {
   sql
     .exec(
-      "UPDATE Session SET untold = 1, state = ?, since = ?, endedBy = NULL, stoppingAt = NULL, stopsBy = NULL WHERE accountId = ? AND id = ? " +
+      "UPDATE Session SET untold = 1, state = ?, since = ?, endedBy = NULL, stoppingAt = NULL, stopsBy = NULL, " +
+        "unheardAt = CASE WHEN ? THEN unheardAt ELSE NULL END WHERE accountId = ? AND id = ? " +
         "AND state = 'stopping' RETURNING id",
       state,
       since,
+      state === "running" ? 1 : 0,
       ref.accountId,
       ref.id,
     )
@@ -2664,7 +2709,7 @@ export {
   selectLastEnded,
   selectNewest,
   selectStoppedAt,
-  isRenewalStopped,
+  selectLastRenewal,
   selectNewestOnRunner,
   selectLeft,
   selectLastRanOn,

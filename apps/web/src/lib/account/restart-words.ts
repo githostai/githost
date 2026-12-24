@@ -2,7 +2,50 @@
 // after it says so while they come back (pages/agents/restarted.astro).
 
 import type { Standing, Stands } from "@githost/lib/standing";
+import type { RestartFailed } from "../sessions";
+import { saidThere } from "./agent-state.ts";
 import { isHeldStart, isQuestion, type Spoke } from "./spoke-words.ts";
+
+/**
+ * What a page says of a restart that failed: why, after "The restart on studio failed <when>: ", and what to do where the
+ * next one would find the same, or null where the reason says that itself. `on`: the computer's name, where the reader
+ * may see it, so somebody away from it knows which to go to.
+ */
+export function failedWords(
+  f: Pick<RestartFailed, "why" | "place">,
+  on: string | null,
+): {
+  readonly lead: string;
+  readonly why: string;
+  readonly next: string | null;
+} {
+  const text = f.why.replace(/^failed: /, "");
+  const place =
+    f.place === "computer" || f.place === "codespace" ? f.place : "machine";
+  const next =
+    f.place !== "computer" || /restart (?:the|that) computer/i.test(text)
+      ? null
+      : `If the next one fails too, restart ${on ?? "that computer"} first.`;
+  const lead = `The restart${on === null ? "" : ` on ${on}`} failed`;
+  // Its runner names the session by its id, and the command it tried: the session's page has them.
+  if (/^session \S+ .*is still running\b/s.test(text))
+    return {
+      lead,
+      why: `its ${place} couldn't stop its current session`,
+      next,
+    };
+  // What Claude Code said is for whoever looks into it, on the session's page.
+  const said = saidThere(
+    text
+      .replace(/\s*\(Claude Code said: .*$/s, "")
+      .replace(/^its runner\b/, `its ${place}`),
+  );
+  return {
+    lead,
+    why: said === "" ? `its ${place} didn't say why` : said,
+    next,
+  };
+}
 
 /** What a press for several came to, by the names people read. */
 export interface Restarted {
@@ -46,18 +89,35 @@ const UP: ReadonlySet<Standing> = new Set([
 export interface Back {
   readonly agent: Pick<Spoke, "working" | "asleep" | "asks" | "window">;
   /** As every page says it is. It knows what holds one that only looks asleep, such as a wake githost tries again. */
-  readonly stands: Pick<Stands, "is" | "cause"> | null;
+  readonly stands: Pick<Stands, "is" | "cause" | "since"> | null;
 }
+
+/** How long its owner's list may still say what was so before the press: a restart reaches it a moment after the agent. */
+const REACHES_LIST_MS = 10_000;
 
 /**
  * How one restarted stands now. It's back only with a session that's up and nothing in its way: working, between turns, or
  * at a question. One whose start is held, as where its computer is off, isn't, and its row says what it waits for. Nor is
  * one asleep in a Claude Code window githost can't open: only somebody at that computer brings it back. One
- * whose owner's list couldn't be read isn't said to be back either.
+ * whose owner's list couldn't be read isn't said to be back either. Just `pressed`, one still said to hear nothing since
+ * before that is on its way: the list hasn't heard of the restart yet.
  */
-export function sinceOf({ agent: a, stands }: Back, unread: boolean): Since {
+export function sinceOf(
+  { agent: a, stands }: Back,
+  unread: boolean,
+  pressed?: number,
+  now = Date.now(),
+): Since {
   if (unread) return "starting";
   if (stands === null) return "not";
+  if (
+    pressed !== undefined &&
+    now - pressed < REACHES_LIST_MS &&
+    stands.is === "unheard" &&
+    stands.since !== null &&
+    stands.since < pressed
+  )
+    return "starting";
   if (stands.is === "starting" || stands.cause === "no-place")
     return "starting";
   if (

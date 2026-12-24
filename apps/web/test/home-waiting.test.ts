@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { goalSaidDone } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
 import { askInMessage, type AskedThere } from "../src/lib/account/ask-words.ts";
+import { LATE_LINE } from "../src/lib/account/spoke-words.ts";
 import type { ReadyLine } from "../src/lib/home/ready.ts";
 import {
   placesAsked,
@@ -53,6 +54,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   login,
   agentId: 9,
   said: null,
+  opened: null,
   saidAt: 0,
   goal: null,
   asksYou: T0,
@@ -233,6 +235,14 @@ void test("what it asked by anything but a comment is answered on its page", () 
     waitingOf(from({ needs: needs(asks("mara/ebb", { why })) }))[0]?.act?.href;
   assert.equal(act("goal"), "/agents/mara/ebb#goal");
   assert.equal(act("message"), "/agents/mara/ebb#write-text");
+  // Which question, so that its page's box answers the one Home quotes and no other (githost#955).
+  const [one] = waitingOf(
+    from({
+      needs: needs(asks("mara/ebb", { why: "message", message_id: "m-1" })),
+      messages: new Map([["m-1", "Meters or feet?"]]),
+    }),
+  );
+  assert.equal(one?.act?.href, "/agents/mara/ebb?answer=m-1#write");
   // One in a repository the reader can't read is never named.
   const [hidden] = waitingOf(
     from({ needs: needs(asks("mara/ebb")), names: new Map() }),
@@ -411,8 +421,82 @@ void test("a computer's question is the computer's, though it says which agent w
   );
   // scout is named in the words, and has no row of its own for it: it isn't what waits.
   assert.equal(row?.who, null);
-  assert.equal(row.computer, true);
+  assert.equal(row.computer, "one");
+  const [many] = waitingOf(
+    from({ ready: [line("transcripts", { several: true, since: 5 })] }),
+  );
+  assert.equal(many?.computer, "several");
   assert.equal(row.since, 5);
+});
+
+void test("a question its session fell asleep on is quoted, and answered where it stands (githost#1004)", () => {
+  const session = needs(
+    asks("mara/scout", { why: "session", asked_on: null, since: at(0) }),
+  );
+  const [row, ...more] = waitingOf(
+    from({
+      needs: session,
+      ready: [
+        line("permission", {
+          who: "mara/scout",
+          since: T0 + HOUR,
+          repo: null,
+          repoId: null,
+          href: "/agents/mara/scout#question",
+          act: "Answer",
+          step: {
+            wants: "ask you something",
+            what: "Feet or meters?",
+            waits: true,
+            held: false,
+          },
+        }),
+      ],
+    }),
+  );
+  assert.deepEqual(more, []);
+  assert.equal(row?.quote, "Feet or meters?");
+  assert.equal(row.words, LATE_LINE);
+  assert.equal(row.act?.href, "/agents/mara/scout#question");
+  assert.equal(row.since, T0);
+});
+
+void test("a step its session fell asleep on shows its command, and one it went on without leaves the session's own line (githost#1004)", () => {
+  const session = needs(
+    asks("mara/scout", { why: "session", asked_on: null, since: at(0) }),
+  );
+  const of = (waits: boolean) =>
+    waitingOf(
+      from({
+        needs: session,
+        ready: [
+          line("permission", {
+            who: "mara/scout",
+            since: T0 + HOUR,
+            repo: null,
+            repoId: null,
+            href: "/agents/mara/scout#question",
+            act: "Answer",
+            step: {
+              wants: "run a command",
+              what: "git rm -r charts/2024",
+              waits,
+              held: false,
+            },
+          }),
+        ],
+      }),
+    );
+  const [late, ...more] = of(true);
+  assert.deepEqual(more, []);
+  assert.equal(late?.step, "git rm -r charts/2024");
+  assert.equal(
+    late.words,
+    "Asks to run a command, and went to sleep before you answered. Your answer wakes it.",
+  );
+  assert.equal(late.act?.href, "/agents/mara/scout#question");
+  assert.equal(late.since, T0);
+  assert.equal(of(false)[0]?.step, undefined);
 });
 
 void test("a question Claude Code stands still for is said in its own words, in place of the line that one is open (githost#841)", () => {
@@ -450,6 +534,10 @@ void test("a question Claude Code stands still for is said in its own words, in 
     choice.words,
     "Asks you a question, and does nothing else until you answer.",
   );
+  // One that came without its words is a question all the same, with nothing to quote.
+  const [bare] = waitingOf(from({ ready: [held("", "")] }));
+  assert.equal(bare?.words, choice.words);
+  assert.equal(bare.quote, null);
   // What it asked in a comment is another question, and stays.
   const [comment] = waitingOf(
     from({

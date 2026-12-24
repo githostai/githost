@@ -587,19 +587,39 @@ async function judge(x: JudgeInput): Promise<Verdict> {
       lines.push(skipLine(u.ref, recovery));
       continue;
     }
-    // Fail closed on what a matched hook asked for and couldn't see, unless it takes part of a push.
+    // Fail closed on what a matched hook asked for and couldn't see. One that takes part of a push says a push may be
+    // too big to show it whole, and not that a file githost couldn't read may go by unseen (githost#1020).
+    const unread = matched.flatMap((i) => {
+      const j = judges[i];
+      const c = changes.find(
+        (x) =>
+          x.m.includes(i) && x.omitted === "unreadable" && x.size === undefined,
+      );
+      return j === undefined || c === undefined ? [] : [{ j, path: c.path }];
+    });
+    const lost = unread[0];
+    if (lost !== undefined) {
+      for (const { j, path } of unread)
+        runs.push(run(u, j, "cut", `githost couldn't read ${path}`));
+      refuse(u.ref, {
+        refuse: `githost couldn't read ${lost.path}, so this couldn't be checked and nothing was changed. The trouble is githost's and not the file's: try again.`,
+        by: lost.j.h.name,
+      });
+      continue;
+    }
     const blind = matched.flatMap((i) => {
       const j = judges[i];
       if (j === undefined || j.h.partial) return [];
       const { h } = j;
       if (cut.has(i))
-        return [{ j, why: "over 1,000 changed paths, or too large a tree" }];
-      // A file whose size couldn't be read hides something from every hook; its text, from one that reads text.
+        return [
+          {
+            j,
+            why: "over 1,000 changed paths, or versions of files in its commits, or too large a tree",
+          },
+        ];
       const om = changes.find(
-        (c) =>
-          c.m.includes(i) &&
-          c.omitted !== undefined &&
-          (h.content || (c.omitted === "unreadable" && c.size === undefined)),
+        (c) => c.m.includes(i) && c.omitted !== undefined && h.content,
       );
       if (om !== undefined)
         return [
@@ -607,9 +627,11 @@ async function judge(x: JudgeInput): Promise<Verdict> {
             j,
             why:
               om.omitted === "size"
-                ? `${om.path} is over 64 KiB`
+                ? `${om.path}${om.commit === undefined ? "" : ` in ${om.commit.slice(0, 7)}`} is over 64 KiB`
                 : om.omitted === "total"
-                  ? "the push's text is over 1 MiB in all"
+                  ? om.commit === undefined
+                    ? "the push's text is over 1 MiB in all"
+                    : "the text its commits bring is over 2 MiB in all"
                   : `${om.path} couldn't be read`,
           },
         ];

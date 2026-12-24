@@ -195,6 +195,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
   computer: "computer",
+  "computer-name": "what a computer is called",
   rule: "branch or environment rule",
   bypass: "branch rule skipped",
   "push-protection-bypass": "push protection bypassed",
@@ -659,6 +660,7 @@ const SAID = new Set([
   "shut-out",
   "owner",
   "computer",
+  "computer-name",
   "computer-use",
   "computer-workflows",
   "workflow",
@@ -715,6 +717,8 @@ function changesOf(
       .filter((k) => what !== "agent" || !ENDINGS.some((e) => e.field === k))
       // A team membership's sentence says it was given or taken: "member" adds nothing.
       .filter((k) => what !== "team-member" || k !== "member")
+      // So is a token's name, unless that's what changed.
+      .filter((k) => what !== "token" || k !== "name" || !whole)
       // A secret's name and use are in its sentence, and so is a new value.
       .filter(
         (k) =>
@@ -886,6 +890,8 @@ function sentenceOf(
         ? `${computer} was removed, from the computer itself`
         : `${by} ${made ? "added" : "removed"} ${computer}`;
     }
+    case "computer-name":
+      return `${by} renamed ${computerNamed(before, r.on)} to ${computerNamed(after, r.on).replace(/^the computer /, "")}`;
     case "computer-use": {
       const computer = computerNamed(after ?? before, r.on);
       return made
@@ -989,7 +995,12 @@ function sentenceOf(
     }
     case "token": {
       const did = made ? "made" : gone ? "revoked" : "changed";
-      return r.by !== null && r.by === r.who
+      // By the name it had then, as its page calls it. An entry from before names were kept has only its id.
+      const name = (before ?? after)?.["name"];
+      const own = r.by !== null && r.by === r.who;
+      if (typeof name === "string")
+        return `${by} ${did} ${own ? "the" : whose} token “${name}”`;
+      return own
         ? `${by} ${did} a personal token`
         : `${by} ${did} a token for ${who}`;
     }

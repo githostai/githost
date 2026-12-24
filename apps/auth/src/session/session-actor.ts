@@ -280,7 +280,8 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
     why: "Nothing took what was sent to a session that had only just come up, and it's looked at once it has had a minute. For a turn its plugin never reported, or the last message sent to it, nothing else may look again: lost, an agent whose plugin never reaches githost looks at work on every page. It reads the session as it stands and marks it only if nothing has taken for it since, so a repeat changes nothing.",
-    cost: 0,
+    // Whether its computer is offline.
+    cost: 1,
     // The open session and the agent's state read; the mark, its home's record and session/unheard written.
     rows: { read: 26, written: 10 },
   },
@@ -311,8 +312,9 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // (session.test, "what a move writes"). An end also tells the budget above it (budget/told, and
     // the ledger's due) and, after a stop, the stop's roots: 9 written, measured by the system suite
     // (deploy 46's run). That work was the move request's before the pass took it.
-    // One more read looks for a step the agent asked about and went on without (githost#918).
-    rows: { read: 25, written: 9 },
+    // One more read looks for a step the agent asked about and went on without (githost#918), and one for a
+    // question of its own that can still be answered late (githost#1004).
+    rows: { read: 26, written: 9 },
   },
   "session/line": {
     kind: "must-not-be-lost",
@@ -333,10 +335,10 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/left": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
-    why: "Queued with a start that goes on from another session (githost#742): only this tells the agent's Inbox what that one took in and this one can't know of. Lost, what the agent was asked on a computer that went offline is never said to it again. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
+    why: "Queued with a start that goes on from another session (githost#742): only this tells the agent's Inbox what that one took in and this one can't know of. Lost, what the agent was asked on a computer that went offline is never said to it again. Queued the other way round when that start failed and the session goes on after all: lost, the Inbox refuses the session at work, and nothing sent to the agent reaches it (githost#1018). The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
     cost: 1,
-    // The message itself, or its successor queued.
-    rows: { read: 5, written: 5 },
+    // The message itself, or its successor queued; tried again, the sessions it's about too.
+    rows: { read: 20, written: 5 },
   },
   "session/waits": {
     kind: "must-not-be-lost",
@@ -439,8 +441,7 @@ async function receiveSessionMessage(
     case "session/link":
       return await SessionOps.tellLink(access.context, message);
     case "session/coming-up":
-      SessionOps.lookUnheard(access.context, message, Date.now());
-      return;
+      return await SessionOps.lookUnheard(access.context, message, Date.now());
     case "session/listed":
       return await SessionOps.tellListed(access.context, message.attempt ?? 0);
     case "session/told":

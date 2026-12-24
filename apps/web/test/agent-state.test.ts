@@ -26,6 +26,7 @@ const session = (asleepWhy: AsleepWhy | null, runner = "r1") =>
     runner,
     asleepWhy,
     wokeUnread: null,
+    restartFailed: null,
     asking: null,
     refused: null,
   }) as AgentSession;
@@ -138,7 +139,10 @@ void test("asleep on a computer that's off, it says so and what starts it again,
   const off = on(null, false);
   assert.equal(off.state, "asleep");
   assert.equal(off.label, "Asleep: laptop is off");
-  assert.equal(off.why, "It goes on once githost-runner runs on laptop again");
+  assert.equal(
+    off.why,
+    "It reads what's sent to it once githost-runner runs on laptop again",
+  );
   assert.equal(off.next, "none");
   // Stopped by its person while it worked: the same, not a failure.
   const stopped: AsleepWhy = {
@@ -149,6 +153,11 @@ void test("asleep on a computer that's off, it says so and what starts it again,
     detail: "laptop was stopped by its person",
   };
   assert.equal(on(stopped, false).label, "Asleep: laptop is off");
+  // It had work to go on with, which one at rest hasn't.
+  assert.equal(
+    on(stopped, false).why,
+    "It goes on once githost-runner runs on laptop again",
+  );
   // The same to a reader auth doesn't name the computer to (githost#994).
   assert.equal(
     on({ ...stopped, detail: "its computer was stopped by its person" }, false)
@@ -185,6 +194,31 @@ void test("refused a wake githost tries again by itself, it waits, with nothing 
   const over = asleep({ ...refused, until: null, next: "restart" });
   assert.equal(over.trying, undefined);
   assert.equal(over.label, "Failed");
+  // What's sent then doesn't start it, so it isn't said to be on its way (githost#1009).
+  assert.equal(
+    notHeard(over, 2),
+    "Not read yet. It reads this when it's started again.",
+  );
+  // One that couldn't sign in there tries once more for a message: its machine may only have been slow.
+  const barred = asleep({
+    cause: "no-githost",
+    why: "couldn't sign in to githost on its computer",
+    detail: null,
+    until: null,
+    next: "restart",
+  });
+  assert.equal(barred.sendWaits, undefined);
+  // Its provider was away: a message has it try again.
+  assert.equal(
+    asleep({
+      cause: "provider-away",
+      why: "its model provider wasn't answering",
+      detail: null,
+      until: null,
+      next: "restart",
+    }).sendWaits,
+    undefined,
+  );
   // Its owner's usage limit is a wait too, and not a try githost makes.
   assert.equal(
     asleep({
@@ -238,7 +272,7 @@ void test("asleep since its computer went offline, it waits, and says for which:
 
 void test("asleep on a computer the viewer stopped, it says they did, and what carries it on", () => {
   assert.equal(
-    offWords("studio", true).goesOn,
+    offWords("studio", "workingByYou").goesOn,
     "You stopped githost-runner on studio. It carries on when you run it again",
   );
 });

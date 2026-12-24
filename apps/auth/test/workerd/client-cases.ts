@@ -752,6 +752,10 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
     f: AgentsF.list,
     call: (sent) => CALLS["GET /agents"](AgentsF.list, sent),
   },
+  named: {
+    f: AgentsF.named,
+    call: (sent) => CALLS["GET /tree/named"](AgentsF.named, sent),
+  },
   tree: {
     f: AgentsF.tree,
     call: (sent) => CALLS["GET /agents"](AgentsF.tree, sent),
@@ -854,6 +858,10 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.disallow,
     call: (sent) =>
       CALLS["DELETE /runners/:id/allowed/:accountId"](RunnerF.disallow, sent),
+  },
+  rename: {
+    f: RunnerF.rename,
+    call: (sent) => CALLS["PATCH /runners/:id"](RunnerF.rename, sent),
   },
   remove: {
     f: RunnerF.remove,

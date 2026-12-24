@@ -629,6 +629,11 @@ export async function home(
       .toSorted((x, y) =>
         x.yours === y.yours ? y.usd - x.usd : x.yours ? -1 : 1,
       ),
+    // Whatever their agents are on: a main branch that nobody is on is the one that most needs saying (githost#157).
+    failing: {
+      repository_ids: r.read.flatMap(({ a }) => a.failing),
+      left_out: r.leftOut,
+    },
     done: {
       closed: closed.map((o) => ({
         repository_id: o.repoId,
@@ -646,6 +651,10 @@ export async function home(
         words: o.words,
         href: o.href,
         image: o.image,
+        // Where that comment says more than its sentence.
+        comment_id: o.comment,
+        // Or, where the sentence is a merged pull request's, that one's number.
+        pull_number: o.pull,
         author_id: o.authorId,
         opened_by_you: o.openedBy === me,
         closed_at: whenOf(o.closedAt),

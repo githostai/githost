@@ -18,6 +18,7 @@ import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import { importIssuerKeys } from "@githost/lib/claims";
 import type { IssuerKeys } from "@githost/lib/claims";
 import { readPrivateRing } from "@githost/lib/claims-sign";
+import { sayWhenLeft } from "@githost/lib/client-left";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { Schema } from "@githost/lib/migrate";
@@ -2224,6 +2225,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       throw new HttpError({ status: 400, message: "No body" });
     const { head, rest } = await readFramed(req.body);
     const v = await this.verified(head, keys, "follow");
+    sayWhenLeft(req, `engine: follow ${v.claim.repo}`);
     const asked = await smallJson(rest, FOLLOW_ASK_BYTES);
     const hash: unknown = Reflect.get(Object(asked), "hash");
     const from: unknown = Reflect.get(Object(asked), "from");
@@ -2242,21 +2244,26 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         message:
           "A follow names a flight's hash, the part it's from, and whether it waits",
       });
-    return this.followVerified(v, hash, from, wait === true);
+    return this.followVerified(v, hash, from, wait === true, req.signal);
   }
 
-  /** A verified follow, forwarded to the engine: its NDJSON events, or its 404. */
+  /**
+   * A verified follow, forwarded to the engine: its NDJSON events, or its 404. The engine is let go of as
+   * soon as the caller has `left`, and stops a build nobody waits for.
+   */
   protected async followVerified(
     v: Verified,
     hash: string,
     from: number,
     wait: boolean,
+    left: AbortSignal,
   ): Promise<Response> {
     return this.forward(
       v,
       `/flight/${hash}?follow&from=${String(from)}${wait ? "&wait" : ""}`,
       new Headers(),
       null,
+      left,
     );
   }
 
@@ -2329,6 +2336,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     path: string,
     headers: Headers,
     body: BodyInit | ReadableStream<Uint8Array> | null,
+    left?: AbortSignal,
   ): Promise<Response> {
     const repo = v.claim.repo;
     const inbound = await engineInbound(engineSecrets(this.env.SERVICE_KEYS));
@@ -2353,7 +2361,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       this.told.tell(this.starts.runs, forget);
     }
     const target = path.startsWith("/engine/") ? path : `/repos/${repo}${path}`;
-    const res = await this.send(target, headers, body);
+    const res = await this.send(target, headers, body, left);
     const changed = res.headers.get(REACH_CHANGED);
     if (changed !== null) this.tellReachChanged(repo, changed);
     const out = new Headers(res.headers);
@@ -2405,18 +2413,19 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     return { repo: this.ctx.id.name ?? this.served };
   }
 
-  /** One request to the engine: sized, started, counted in flight until its body is read. */
+  /** One request to the engine: sized, started, counted in flight until its body is read or its caller has `left`. */
   private async send(
     path: string,
     headers: Headers,
     body: BodyInit | ReadableStream<Uint8Array> | null,
+    left?: AbortSignal,
   ): Promise<Response> {
     const known = this.size();
     const size = grown(known, headers);
     if (size.objects !== known.objects || size.bytes !== known.bytes)
       this.ctx.storage.kv.put("size", size);
     const c = this.container();
-    if (c === undefined) return this.standIn(path, size, headers, body);
+    if (c === undefined) return this.standIn(path, size, headers, body, left);
     // Past the running class's limits (its disk, by bytes): stop it once no call is using it, and
     // this call starts the class that holds the repository.
     const key = this.containerKey();
@@ -2503,19 +2512,26 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     }
     // The call is in flight until its body has been read: a stop waits for that.
     return new Response(
-      untilRead(res.body, countOf(res.headers.get("content-length")), () =>
-        this.ended(),
+      untilRead(
+        res.body,
+        countOf(res.headers.get("content-length")),
+        () => this.ended(),
+        left,
       ),
       res,
     );
   }
 
-  /** The native engine at ENGINE_URL, sized as a Container would be (no start, no stop). */
+  /**
+   * The native engine at ENGINE_URL, sized as a Container would be (no start, no stop), its answer the same
+   * kind of stream as a Container's (untilRead): what can't be done with that one fails here too.
+   */
   private async standIn(
     path: string,
     size: EngineSize,
     headers: Headers,
     body: BodyInit | ReadableStream<Uint8Array> | null,
+    left: AbortSignal | undefined,
   ): Promise<Response> {
     const cls = classFor(size, engineClasses(this.env));
     const res = await fetch(`${this.env.ENGINE_URL}${path}`, {
@@ -2526,7 +2542,16 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     });
     const needs = countOf(res.headers.get(NEEDS_OBJECTS));
     if (needs !== undefined) this.keepNeeds(needs);
-    return res;
+    if (res.body === null) return res;
+    return new Response(
+      untilRead(
+        res.body,
+        countOf(res.headers.get("content-length")),
+        () => undefined,
+        left,
+      ),
+      res,
+    );
   }
 
   private keepNeeds(needs: number): void {

@@ -447,9 +447,6 @@ const heldBy = (
     ? [value, v, tag, actor.accountId]
     : [value, v, tag];
 
-/** In `now`, the tag of a review nobody asked for by name: the author's answer to theirs asks it (answered). */
-const BY_ANSWER = "answer";
-
 /**
  * Whether `value` asks again for what the principal put away with Done (at `done`). Withdrawn and asked
  * again before it settled, it would compare the same and say nothing, while what's ready shows it
@@ -468,7 +465,7 @@ const askedAnew = (
   value === "1" &&
   seen?.[0] === "1" &&
   v > done &&
-  (seen[1] <= done || now?.[2] === BY_ANSWER);
+  (seen[1] <= done || now?.[2] === Asks.BY_ANSWER);
 
 /**
  * The author's answer asks for the review again: whoever was asked for one gave it, and the pull
@@ -479,7 +476,7 @@ const askedAnew = (
 function answered(seen: Held, now: Held): void {
   const { review, turn } = now;
   if (review?.[0] !== "0" || turn?.[0] !== "1" || turn[1] <= review[1]) return;
-  now.review = ["1", turn[1], BY_ANSWER];
+  now.review = ["1", turn[1], Asks.BY_ANSWER];
   seen.review = ["1", turn[1], "r"];
 }
 
@@ -1169,8 +1166,10 @@ function fireSlot(
     else AsksSql.forget(sql, key);
   }
   // Until it's read, a thread folds later changes in silently. It rings again only when
-  // a request rises; a goal never folds (it's the session's instruction now).
-  if (open && reason !== "goal" && rank(reason) >= rank(thread.reason)) {
+  // a request rises; a goal never folds (it's the session's instruction now), nor does what an agent asks its person: its
+  // Account says when that's news, and sends the rest quiet (githost#918).
+  const folds = reason !== "goal" && reason !== "permission_ask";
+  if (open && folds && rank(reason) >= rank(thread.reason)) {
     ThreadsSql.fold(sql, write);
     SlotsSql.settleFold(sql, key, t, JSON.stringify(settled));
     pushAsItStands(context, key);
@@ -1687,9 +1686,20 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   const context = access.context;
   const { sql, storage } = context;
   const start = context.ports.now();
-  const due = SlotsSql.due(sql, start, SETTLE_TURN);
   const self = context.entity.accountId;
   const chain = ChainSql.select(sql);
+  const due = SlotsSql.due(sql, start, SETTLE_TURN);
+  // A line that wakes an agent takes along what still settles: each turn costs its person, and a merge that answers a
+  // watch, or closes an issue, is one thing to hear and not two a minute apart (githost#1019).
+  if (chain !== undefined && due.some((r) => wakes(r.reason)))
+    due.push(
+      ...SlotsSql.settling(
+        sql,
+        start,
+        start + SETTLE_CEILING_MS,
+        SETTLE_TURN - due.length,
+      ),
+    );
   // Whether the account must read the repository for the line to reach it. An invitation is to a
   // repository they don't read yet, and only the inviting Tenant sends one (/deliver is repo's and
   // auth's): it's what lets them in, so it never waits for access. Only the invitation itself, so
@@ -1939,13 +1949,32 @@ const FRESH_MS = 60_000;
  */
 const COUNTED = 2 * DELIVERY_LINES;
 
-/** How many are ready within the scope and in no session's hands, counted to COUNTED at most. */
-const countReady = (
+/**
+ * How many are ready within the scope and in no session's hands, counted to COUNTED at most: with those
+ * that wait for a turn (`all`), or without.
+ */
+function countReady(
   context: Ctx.Context,
   t: number,
   scope: Inbox.Scope | null,
-): ReturnType<typeof SlotsSql.countReady> =>
-  SlotsSql.countReady(context.sql, t, Handed.names(context, t), scope, COUNTED);
+  all: boolean,
+): number {
+  const handed = Handed.names(context, t);
+  let n = 0;
+  for (const lane of all
+    ? [SlotsSql.LANE.now, SlotsSql.LANE.waits]
+    : [SlotsSql.LANE.now])
+    if (n < COUNTED)
+      n += SlotsSql.countReady(
+        context.sql,
+        t,
+        handed,
+        scope,
+        lane,
+        COUNTED - n,
+      );
+  return n;
+}
 
 /** A waiting line the Tenants were asked about: what it held then, and the answers. */
 interface Cleared {
@@ -1965,22 +1994,38 @@ function going(
   scope: Inbox.Scope | null,
   turn: boolean,
   may: (r: SlotsSql.ReadyRow) => boolean = () => true,
-): { readonly rows: readonly SlotsSql.ReadyRow[]; readonly all: boolean } {
+): {
+  readonly rows: readonly SlotsSql.ReadyRow[];
+  readonly all: boolean;
+  /** How many it read, those that may not go counted: under DELIVERY_LINES, there are no others. */
+  readonly read: number;
+} {
   const { sql } = context;
   const handed = Handed.names(context, t);
-  const read = SlotsSql.ready(sql, t, handed, DELIVERY_LINES, scope, false);
+  const read = SlotsSql.ready(
+    sql,
+    t,
+    handed,
+    DELIVERY_LINES,
+    scope,
+    SlotsSql.LANE.now,
+  );
   const first = read.filter(may);
   const all = turn || first.some(startsTurn);
-  if (!all) return { rows: first, all };
+  if (!all) return { rows: first, all, read: read.length };
   const rest = SlotsSql.ready(
     sql,
     t,
     handed,
     DELIVERY_LINES - read.length,
     scope,
-    true,
+    SlotsSql.LANE.waits,
   );
-  return { rows: [...first, ...rest.filter(may)], all };
+  return {
+    rows: [...first, ...rest.filter(may)],
+    all,
+    read: read.length + rest.length,
+  };
 }
 
 /** The repositories to ask about before the line goes: none for a fresh one, or one about none. */
@@ -2084,18 +2129,21 @@ function hand(
   const lines: Handed.Line[] = [];
   const taken = context.storage.transactionSync(() => {
     // Only what's fresh, or was asked about and hasn't changed since; the rest is the next one's.
-    const { rows, all } = going(context, t, scope, turn, (r) => {
+    const { rows, all, read } = going(context, t, scope, turn, (r) => {
       const c = cleared.get(r.key);
       return (
         (c?.fired === r.fired && c.now === r.now) ||
         askedOf(context, r, t).length === 0
       );
     });
-    countItems(rows.length);
+    // Those in a session's hands are passed over, each a few rows, and there are LINES_MAX at most.
+    countItems(rows.length + Handed.names(context, t).length);
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
-    const count = countReady(context, t, scope);
-    const more = Math.max(0, count.all - (all ? 0 : count.waits) - rows.length);
+    // Fewer than it may carry were all there are; only a full one leaves some to count.
+    const ready =
+      read < DELIVERY_LINES ? read : countReady(context, t, scope, all);
+    const more = Math.max(0, ready - rows.length);
     const leaseUntil = t + LEASE_MS;
     const threads: Inbox.Thread[] = [];
     // The id names only what's said: an acknowledgment of it hears nothing else.
@@ -2373,7 +2421,7 @@ function waiting(
   scope: Inbox.Scope | null,
 ): Inbox.Taken | null {
   const sql = context.sql;
-  const { rows } = going(
+  const { rows, read } = going(
     context,
     t,
     scope,
@@ -2390,11 +2438,12 @@ function waiting(
     threads.push(placed(context, chain, held));
   }
   if (threads.length === 0) return null;
-  const count = countReady(context, t, scope);
+  const ready =
+    read < DELIVERY_LINES ? read : countReady(context, t, scope, true);
   return {
     deliveryId: deliveryIdOf(told),
     threads,
-    more: Math.max(0, count.all - threads.length),
+    more: Math.max(0, ready - threads.length),
     leaseUntil: t,
   };
 }
@@ -2450,8 +2499,7 @@ function pending(
   t: number,
   scope: Inbox.Scope | null,
 ): number {
-  const count = countReady(context, t, scope);
-  return count.all - count.waits;
+  return countReady(context, t, scope, false);
 }
 
 /**
@@ -2480,13 +2528,12 @@ function ack(
       ? remembered
       : [
           ...remembered,
-          ...SlotsSql.unackedRings(sql)
-            .filter(
-              (u) =>
-                named.has(ringId(u)) &&
-                !remembered.some((l) => l.key === u.key),
-            )
-            .map((u) => ({ ...u, said: undefined })),
+          ...SlotsSql.findUnacked(
+            sql,
+            named.size - remembered.length,
+            (u) =>
+              named.has(ringId(u)) && !remembered.some((l) => l.key === u.key),
+          ).map((u) => ({ ...u, said: undefined })),
         ];
   const done = new Set<string>();
   context.storage.transactionSync(() => {

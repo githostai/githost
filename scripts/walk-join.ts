@@ -149,6 +149,16 @@ export default async function walk(w: Walk): Promise<void> {
   const two = await answer(second.code);
   await two.yes();
   await open(second.join);
+  // A name that means githost's own machines is refused, and the code still works.
+  await page.getByLabel("Name", { exact: true }).fill("githost");
+  await page.getByRole("button", { name: /^Add this computer$/ }).click();
+  await page.waitForLoadState("load");
+  await says(
+    "a name that's taken adds nothing",
+    /Not added yet\. The name "githost" already means/,
+  );
+  await four("join-name-refused");
+  await page.getByLabel("Name", { exact: true }).fill(NAME);
   await page.getByRole("button", { name: /^Add this computer$/ }).click();
   await page.waitForLoadState("load");
   await says("it's added", new RegExp(`${NAME} is added`));
@@ -224,6 +234,35 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("link", { name: NAME }).first().click();
   await page.waitForLoadState("load");
   await four("runner");
+  // She gives it a name of her own, and back.
+  await page.getByRole("link", { name: "Rename" }).click();
+  await page.getByLabel("What to call it on githost").fill("Boat shed");
+  await page.getByRole("button", { name: /^Save name$/ }).click();
+  await page.waitForLoadState("load");
+  await says(
+    "it goes by her name, and says what it calls itself",
+    new RegExp(
+      `This computer is called “Boat shed” on githost\\.[\\s\\S]*Calls itself ${NAME}`,
+    ),
+  );
+  await four("runner-named");
+  const page1 = page.url();
+  await open("/settings/runners");
+  await says("the list has her name for it", /Boat shed/);
+  await four("runners-named");
+  await open("/settings/security-log");
+  await says(
+    "the log says who renamed it",
+    new RegExp(`renamed the computer ${NAME} to Boat shed`),
+  );
+  await page.goto(page1);
+  await page.getByLabel("What to call it on githost").fill(NAME);
+  await page.getByRole("button", { name: /^Save name$/ }).click();
+  await page.waitForLoadState("load");
+  check(
+    "called what it calls itself again, the page says it once",
+    !/Calls itself/.test(await main()),
+  );
   // It reports with nobody signed in to Claude Code there: not green, and what to do about it.
   const reported = await fetch(new URL("/api/runner/report", base), {
     method: "POST",
@@ -265,7 +304,7 @@ export default async function walk(w: Walk): Promise<void> {
   const stops = [
     {
       why: "claude-missing",
-      word: /Status Needs Claude Code/i,
+      word: /Status Claude Code can't start/i,
       says: [
         "Claude Code isn't installed on this computer, so no agent can start. Install it and sign in: https://code.claude.com/docs/en/setup",
       ],

@@ -43,7 +43,7 @@ const lines = said.slice(0, SHOWN).map((x) => {
     <h2 id="on-it-h" class="on-it-h">What they say they're on</h2>
     <ul class="on-it-list">
       {lines.map((x) => (
-        <li>
+        <li data-live-key={String(x.agentId)}>
           <details class="on-it-one">
             <summary>
               <IdentityMark name={x.agent.login} kind={x.agent.type} size={16} />

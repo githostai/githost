@@ -8,9 +8,11 @@ import migration0017 from "../../../migrations/views/0017-acted-elsewhere.sql";
 import migration0018 from "../../../migrations/views/0018-source-deleted.sql";
 import migration0019 from "../../../migrations/views/0019-no-titles.sql";
 import migration0020 from "../../../migrations/views/0020-agent-standing-marks.sql";
+import migration0021 from "../../../migrations/views/0021-made-agents-reach.sql";
 import { POSTED_SQL } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Reach from "../reach/reach.ts";
+import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Views from "./views.ts";
 
 const viewsMigrations: readonly Migration[] = [
@@ -28,6 +30,12 @@ const viewsMigrations: readonly Migration[] = [
     version: 20,
     name: "agent-standing-marks",
     sql: migration0020,
+  },
+  {
+    aspect: "views",
+    version: 21,
+    name: "made-agents-reach",
+    sql: migration0021,
   },
 ];
 
@@ -475,17 +483,15 @@ function selectGivenHere(
 function selectOwnRows(
   sql: SqlStorage,
   accountId: number,
-  grantedId: number,
   limit: number,
 ): number[] {
   return sql
     .exec<{ readonly repoId: number }>(
       "SELECT repoId FROM (SELECT * FROM (SELECT repo_id AS repoId FROM access WHERE account_id = ?1 ORDER BY repo_id LIMIT ?2) " +
-        "UNION SELECT * FROM (SELECT repo_id AS repoId FROM received_grants WHERE account_id = ?3 ORDER BY repo_id LIMIT ?2)) " +
+        "UNION SELECT * FROM (SELECT repo_id AS repoId FROM received_grants WHERE account_id = ?1 ORDER BY repo_id LIMIT ?2)) " +
         "ORDER BY repoId LIMIT ?2",
       accountId,
       limit,
-      grantedId,
     )
     .toArray()
     .map((r) => r.repoId);
@@ -681,15 +687,24 @@ function lastActed(sql: SqlStorage, accountId: number): number | null {
   );
 }
 
-/** How many grants another Tenant told this home of, counted to at most `cap`. */
-function countGrants(sql: SqlStorage, accountId: number, cap: number): number {
+/**
+ * How many grants other Tenants told this home of, counted to at most `cap`, and the highest rank among those
+ * counted (0 for none). They're kept in no order of rank, so past the cap a higher one may be among the rest.
+ */
+function countGrants(
+  sql: SqlStorage,
+  accountId: number,
+  cap: number,
+): { readonly n: number; readonly rank: number } {
   return sql
-    .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM received_grants WHERE account_id = ? LIMIT ?)",
+    .exec<{ readonly n: number; readonly rank: number }>(
+      "SELECT COUNT(*) AS n, COALESCE(MAX(rank), 0) AS rank FROM (SELECT " +
+        ReachSql.roleRank("role") +
+        " AS rank FROM received_grants WHERE account_id = ? LIMIT ?)",
       accountId,
       cap,
     )
-    .one().n;
+    .one();
 }
 
 /**
@@ -817,7 +832,6 @@ function selectWorkedIn(
 function selectPublicWorkedIn(
   sql: SqlStorage,
   accountId: number,
-  grantee: number,
   most: number,
   limit: number,
 ): number[] {
@@ -826,13 +840,12 @@ function selectPublicWorkedIn(
       WORKED +
         "SELECT w.id AS repoId FROM worked w WHERE w.id IS NOT NULL AND (" +
         "EXISTS (SELECT 1 FROM repos r WHERE r.repo_id = w.id AND r.visibility = 'public') OR " +
-        "EXISTS (SELECT 1 FROM received_grants g WHERE g.account_id IN (?1, ?3) AND g.repo_id = w.id AND g.public = 1)) " +
+        "EXISTS (SELECT 1 FROM received_grants g WHERE g.account_id = ?1 AND g.repo_id = w.id AND g.public = 1)) " +
         "ORDER BY " +
         WORKED_AT +
-        " DESC LIMIT ?4",
+        " DESC LIMIT ?3",
       accountId,
       most,
-      grantee,
       limit,
     )
     .toArray()

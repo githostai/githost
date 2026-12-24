@@ -47,6 +47,8 @@ let bo: Agent;
 /** Two people: ada, with a public repository, and max, who is somebody from outside there. */
 let ada: Agent;
 let max: Agent;
+/** ada's signed-in session, for what a person does on a page. */
+let adaSession = "";
 let idp: Awaited<ReturnType<typeof claimIdp>> | undefined;
 
 const field = (v: unknown, ...path: string[]): unknown =>
@@ -245,6 +247,48 @@ async function clone(
   return dir;
 }
 
+/**
+ * `bytes` as `name`, uploaded to `main` on the repository's page as its script does it: the file sent ahead, in a
+ * pack of its own, then the commit that names it. What the page says then, or "" when it's in.
+ */
+async function upload(
+  repo: string,
+  name: string,
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<string> {
+  const as = { cookie: `githost_session=${adaSession}`, origin: base };
+  const page = `${base}/${repo}/upload?ref=main`;
+  const shown = await (await fetch(page, { headers: as })).text();
+  const opened = /name="opened" value="([^"]*)"/.exec(shown)?.[1];
+  ok(opened !== undefined, shown.slice(0, 300));
+  const sent = await fetch(`${base}/${repo}/upload/file?ref=main`, {
+    method: "POST",
+    headers: { ...as, "content-type": "application/octet-stream" },
+    body: bytes,
+  });
+  const stored: unknown = JSON.parse(await sent.text());
+  strictEqual(sent.status, 201, JSON.stringify(stored));
+  const form = new FormData();
+  form.set("opened", opened);
+  form.set("summary", "");
+  form.set("description", "");
+  form.set("target", "direct");
+  form.set(
+    "staged",
+    JSON.stringify([{ name, id: field(stored, "id"), size: bytes.length }]),
+  );
+  const made = await fetch(page, {
+    method: "POST",
+    headers: as,
+    body: form,
+    redirect: "manual",
+  });
+  const said = await made.text();
+  if (made.status === 303 || made.status === 302) return "";
+  ok(said !== "", String(made.status));
+  return said;
+}
+
 /** Commit `files` on what `branch` holds now and push it. */
 async function push(
   dir: string,
@@ -343,6 +387,7 @@ before(async () => {
     });
   const admin = await claimFirstAdminSession(base, CODE, "ada");
   ada = { name: "ada", token: admin.token };
+  adaSession = admin.session;
   await call(ada.token, "POST", "/api/v3/admin/users", { login: "max" });
   // A sign-in link is made in a session the administrator signed in to, never with a token.
   const url = field(
@@ -927,13 +972,29 @@ export function register(on) {
     await call(ada.token, "POST", `${V3}/issues`, { title: "Our own" });
     await call(max.token, "POST", `${V3}/issues`, { title: "Answered" });
     await call(ada.token, "POST", `${V3}/issues/3/comments`, { body: "Yes." });
+    // One that a mod asked about, and whoever opened it answered, still waits for somebody who works here.
+    const asks = await push(adas, "main", {
+      ".githost/mods/ask-for-more.ts": offered("ask-for-more"),
+    });
+    ok(asks.ok, asks.said);
+    await call(max.token, "POST", `${V3}/issues`, { title: "Help" });
+    const asked = () => call(ada.token, "GET", `${V3}/issues/4/comments`);
+    const asker = await until(
+      "question from the mod",
+      async () => field(list(await asked())[0], "user", "login"),
+      () => call(ada.token, "GET", `${V3}/push-hooks`),
+    );
+    strictEqual(asker, "githost-mods[bot]");
+    await call(max.token, "POST", `${V3}/issues/4/comments`, {
+      body: "It stops after the second step.",
+    });
     const told = await hookOf(waiting);
     deepStrictEqual(
       list(field(told, "notices")).map((n) => [
         field(n, "to"),
         field(n, "text"),
       ]),
-      [[["ada"], "No answer in 0 days: #1 It stops"]],
+      [[["ada"], "No answer in 0 days: #4 Help, #1 It stops"]],
       JSON.stringify(told),
     );
     deepStrictEqual(field(list(field(told, "notices"))[0], "unheard"), []);
@@ -958,6 +1019,24 @@ export function register(on) {
       refused[0] ?? "",
       /^big\.bin is 10\.0 MB, and files here stay under 10 MB\. Take it out of the commit that adds it/,
     );
+    // On a branch that adds one and takes it out again: a trial says what the push would have met (githost#988).
+    const goes = await push(adas, "topic-5", {
+      "gone.bin": "\0".repeat(11_000_000),
+    });
+    ok(goes.ok, goes.said);
+    await git(adas, "rm", "-q", "gone.bin");
+    await git(adas, "commit", "-qm", "take it out");
+    const gone = await git(adas, "push", "origin", "HEAD:refs/heads/topic-5");
+    ok(gone.ok, gone.said);
+    const tried = await call(ada.token, "POST", `${V3}/mods/try`, {
+      code: files,
+      on: { head: "topic-5" },
+    });
+    match(
+      String(field(list(field(tried, "hooks"))[0], "message")),
+      /^gone\.bin in [0-9a-f]{7} is 11\.0 MB/,
+      JSON.stringify(tried),
+    );
     const kept = await push(adas, "main", {
       ".githost/mods/no-large-files.ts": files,
     });
@@ -972,11 +1051,41 @@ export function register(on) {
       again.said,
       /a\.bin is 10\.0 MB, b\.bin is 12\.0 MB, and files here stay under 10 MB\. Take them out of the commits that add them/,
     );
+    // Deleting them in a commit on top leaves them in the history, so it's refused as well, naming the commit
+    // that adds them (githost#988). One commit that never had them goes in.
+    const adds = (await git(adas, "rev-parse", "--short=7", "HEAD")).said;
+    await git(adas, "rm", "-q", "a.bin", "b.bin");
+    await git(adas, "commit", "-qm", "take them out");
+    const onTop = await git(adas, "push", "origin", "HEAD:refs/heads/topic-2");
+    ok(!onTop.ok, onTop.said);
+    ok(onTop.said.includes(`a.bin in ${adds.trim()} is 10.0 MB`), onTop.said);
+    await git(adas, "reset", "-q", "--soft", "origin/main");
+    await git(adas, "commit", "-qm", "small alone");
+    const squashed = await git(
+      adas,
+      "push",
+      "origin",
+      "HEAD:refs/heads/topic-2",
+    );
+    ok(squashed.ok, squashed.said);
     await git(adas, "checkout", "-q", "-B", "main", "origin/main");
     await git(adas, "mv", "big.bin", "moved.bin");
     await git(adas, "commit", "-qm", "move it");
     const moved = await git(adas, "push", "origin", "HEAD:refs/heads/main");
     ok(moved.ok, moved.said);
+
+    // Uploaded on the page it's the same: refused by its size, and a small one goes in (githost#1020).
+    // Content never pushed here: the engine would know the size of a blob the repository has already.
+    const uploaded = await upload(
+      "ada/offered",
+      "video.bin",
+      new Uint8Array(11_500_000),
+    );
+    ok(uploaded.includes("video.bin is 11.5 MB"), uploaded);
+    strictEqual(
+      await upload("ada/offered", "tiny.bin", new Uint8Array(1_000)),
+      "",
+    );
 
     // Somebody's home folder is refused by its place and not its words, on a line the push adds.
     const old = await push(adas, "main", {
@@ -987,6 +1096,43 @@ export function register(on) {
       ".githost/mods/no-home-paths.ts": offered("no-home-paths"),
     });
     ok(paths.ok, paths.said);
+    // An uploaded file's text is read as a pushed one's, and so is what the contents API writes. A hook that reads
+    // text and doesn't take part of a push refuses what it can't see, so it says the uploads were all seen.
+    const strict = await push(adas, "main", {
+      ".githost/mods/strict.ts": `export const permissions = {};
+export function register(on) {
+  on("pre-receive", { content: true, paths: ["**/*.txt"] }, function strict($, e, next) {
+    return e.changes.some((c) => c.new?.includes("secret plan")) ? { refuse: "that's a secret plan" } : next(e);
+  });
+}
+`,
+    });
+    ok(strict.ok, strict.said);
+    const bytesOf = (text: string) => new Uint8Array(Buffer.from(text));
+    const home = "cd /Users/zoe\n"; // paths-ok
+    const lines = await upload("ada/offered", "up.sh", bytesOf(home));
+    ok(lines.includes("up.sh:1 names a folder"), lines);
+    const plan = await upload(
+      "ada/offered",
+      "a.txt",
+      bytesOf("a secret plan\n"),
+    );
+    ok(plan.includes("a secret plan"), plan);
+    strictEqual(await upload("ada/offered", "b.txt", bytesOf("a plan\n")), "");
+    const over = await fetch(`${base}${V3}/contents/api.sh`, {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${ada.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        message: "By the API",
+        content: Buffer.from(home).toString("base64"),
+      }),
+    });
+    const why = await over.text();
+    strictEqual(over.status, 422, why);
+    ok(why.includes("api.sh:1 names a folder"), why);
     const named = await push(adas, "topic-3", {
       "notes.md": "More\nIn /Users/zoe/web/\n", // paths-ok
       "run.sh": "cd ~/web\ncd /Users/zoe\n", // paths-ok
@@ -997,12 +1143,103 @@ export function register(on) {
       /run\.sh:2 names a folder on somebody's computer\. In the commit that adds it, write ~\/ or a path/,
     );
     ok(!named.said.includes("zoe"), named.said);
+    const put = (await git(adas, "rev-parse", "--short=7", "HEAD")).said.trim();
+    writeFileSync(join(adas, "run.sh"), "cd ~/web\n");
+    await git(adas, "commit", "-qam", "take it out");
+    const later = await git(adas, "push", "origin", "HEAD:refs/heads/topic-3");
+    ok(!later.ok, later.said);
+    ok(later.said.includes(`run.sh:2 in ${put} names a folder`), later.said);
+    // One still there at the end, in a file changed again since, is named once, by the commit that adds it.
+    await git(adas, "reset", "-q", "--hard", "HEAD~1");
+    writeFileSync(join(adas, "run.sh"), "cd ~/web\ncd /Users/zoe\nls\n"); // paths-ok
+    await git(adas, "commit", "-qam", "more");
+    const still = await git(adas, "push", "origin", "HEAD:refs/heads/topic-3");
+    ok(!still.ok, still.said);
+    // "names", not "each name": it's the only place the refusal gives.
+    ok(
+      still.said.includes(`remote:   run.sh:2 in ${put} names a folder`),
+      still.said,
+    );
     const passes = await push(adas, "topic-4", {
       "notes.md": "More\nIn /Users/zoe/web/\n", // paths-ok
       "run.sh":
         "cd /home/runner/web/\ncd /home/zoe/ # paths-ok\ncurl https://example.com/home/zoe/\n",
     });
     ok(passes.ok, passes.said);
+
+    // A release with work on issues still open: whoever one is assigned to hears, or whoever wrote the commit.
+    await git(adas, "fetch", "-q", "origin");
+    await git(adas, "checkout", "-q", "-B", "main", "origin/main");
+    writeFileSync(join(adas, "work.txt"), "Done.\n");
+    await git(adas, "add", "-A");
+    const id = String(
+      field(await call(max.token, "GET", "/api/v3/user"), "id"),
+    );
+    const by = `Max <${id}+max@noreply.${new URL(base).host}>`;
+    const words = "Keep going (#1)\n\nPart of ada/offered#2. Not other#3.";
+    const wrote = await git(adas, "commit", "-qm", words, "--author", by);
+    ok(wrote.ok, wrote.said);
+    const work = await git(adas, "push", "origin", "HEAD:refs/heads/main");
+    ok(work.ok, work.said);
+    await call(ada.token, "POST", `${V3}/issues/2/assignees`, {
+      assignees: ["ada"],
+    });
+    const release = await call(ada.token, "POST", `${V3}/releases`, {
+      tag_name: "v1",
+      generate_release_notes: true,
+    });
+    const notes = field(release, "body");
+    ok(typeof notes === "string");
+    match(
+      notes,
+      /## Issues its commits name\n\nOpen when [^\n]+:\n\n\* Our own in \S+\/issues\/2, assigned to @ada\n {2}\* \S+ Keep going \(#1\), by Max\n\* It stops in \S+\/issues\/1\n/,
+    );
+    ok(!notes.includes("/issues/3"), notes);
+    const out = list(
+      field(
+        await call(ada.token, "POST", `${V3}/mods/try`, {
+          code: offered("work-is-out"),
+          on: { event: "release.published" },
+        }),
+        "hooks",
+      ),
+    )[0];
+    deepStrictEqual(
+      list(field(out, "notices")).map((n) => [
+        field(n, "to"),
+        field(n, "text"),
+      ]),
+      [
+        [
+          ["ada"],
+          "v1 is out, with work on #2. Look at it, and close it if it's done.",
+        ],
+        [
+          ["max"],
+          "v1 is out, with work on #1. Look at it, and close it if it's done.",
+        ],
+      ],
+      JSON.stringify(out),
+    );
+
+    // Each person their own words, as that mod tells them: the limit is on people told, not on notices.
+    const telling = (body: string): Promise<unknown> =>
+      hookOf(
+        `export const permissions = {};\nexport function register(on) { on("schedule", { every: "day" }, function tell($) { ${body} }); }\n`,
+      );
+    const many = await telling(
+      'for (let i = 0; i < 250; i++) $.notify("p" + i, "Yours is #" + i);',
+    );
+    strictEqual(field(many, "outcome"), "pass", JSON.stringify(many));
+    strictEqual(list(field(many, "notices")).length, 250);
+    for (const [body, why] of [
+      ['for (let i = 0; i < 251; i++) $.notify("p" + i, "x");', /at most 250/],
+      ['for (let i = 0; i < 6; i++) $.notify("ada", "x");', /any one person/],
+    ] as const) {
+      const over = await telling(body);
+      strictEqual(field(over, "outcome"), "threw", JSON.stringify(over));
+      match(String(field(over, "message")), why);
+    }
   });
 
   void it("answers every call the page says a mod can make, made as a mod makes it (githost#877)", async () => {

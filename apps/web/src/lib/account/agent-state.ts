@@ -4,6 +4,7 @@
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import * as Session from "@githost/auth/session";
+import { causeRow, isCause } from "@githost/lib/causes";
 import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
@@ -35,9 +36,13 @@ export interface AgentState {
   readonly next: "restart" | "renew" | "fund" | "wait" | "none";
   /**
    * It stopped the same way several times in a row while it worked (Claude Code crashing, its machine
-   * stopping), and githost gave up waking it: a person starts it, by a press.
+   * stopping, its tools never signing in to githost), and githost gave up waking it: a person starts it, by a press.
    */
   readonly keptFailing?: true;
+  /** What puts it right before it's started again, where that's something to do elsewhere: a sentence. */
+  readonly first?: string;
+  /** Asleep on something that a message doesn't wake it from: what's sent waits until somebody starts it. */
+  readonly sendWaits?: true;
   /** Claude refused the key it runs on: a person saves a new one, and where is the page's to say (githost#470). */
   readonly keyRefused?: true;
   /** Claude refused the sign-in its person saved for its Remote Control: they save another, in their own settings. */
@@ -166,6 +171,13 @@ export const MONTHLY: ReadonlySet<string> = new Set([
 export const atRest = (s: Pick<AgentState, "state">): boolean =>
   s.state === "done" || s.state === "waiting";
 
+/** Whether what's sent waits until somebody starts it: no message wakes it, and nothing it's given does (causes.ts). */
+const waitsForStart = (cause: string): boolean => {
+  if (!isCause(cause)) return false;
+  const row = causeRow(cause);
+  return row.messageWakes !== true && row.onceGiven !== true;
+};
+
 /** The causes githost wakes a session from by itself until they come too often in a row (cut-ops.ts). */
 const KEPT_FAILING: ReadonlySet<string> = new Set([
   "harness-failed",
@@ -267,15 +279,29 @@ export const asleepOff = (
     s.asleepWhy.detail === "its computer was stopped by its person");
 
 /**
- * What's said of an agent asleep on a computer that's off: its state's word, and what starts it again. `stopped`:
- * the viewer stopped githost-runner there themselves while the agent was at work (githost#237).
+ * What's said of an agent asleep on a computer that's off: its state's word, and what starts it again. `was`: at
+ * rest it has nothing to go on with, so it's never said to; at work, `workingByYou` where the viewer stopped githost-runner
+ * there themselves (githost#237).
  */
-export const offWords = (off: string, stopped = false) => ({
+export const offWords = (
+  off: string,
+  was: "resting" | "working" | "workingByYou",
+) => ({
   label: `Asleep: ${off} is off`,
-  goesOn: stopped
-    ? `You stopped githost-runner on ${off}. It carries on when you run it again`
-    : `It goes on once githost-runner runs on ${off} again`,
+  goesOn: {
+    resting: `It reads what's sent to it once githost-runner runs on ${off} again`,
+    working: `It goes on once githost-runner runs on ${off} again`,
+    workingByYou: `You stopped githost-runner on ${off}. It carries on when you run it again`,
+  }[was],
 });
+
+/** Whether an agent asleep on a computer that's off was at work as that stopped, for offWords. */
+export const offWas = (
+  s: Pick<AgentSession, "asleepWhy">,
+  /** The computer is the viewer's own: a stop of it was theirs. */
+  mine: boolean,
+): "resting" | "working" | "workingByYou" =>
+  s.asleepWhy === null ? "resting" : mine ? "workingByYou" : "working";
 
 /** What an agent that starts away from `computer`, which is off, takes with it, and what stays there (githost#237).
  * `when`: how it gets there, as its page's own press says it. */
@@ -395,6 +421,8 @@ export function notHeard(st: AgentState, sentAt: number): string {
   if (st.limited === true)
     return "Not read yet. It reads this when it carries on.";
   if (st.trying === true) return TRYING_READS;
+  if (st.sendWaits === true)
+    return "Not read yet. It reads this when it's started again.";
   // Held before it could start: on no step yet, though its session is the live one.
   if (st.held !== undefined)
     return st.held.didnt
@@ -452,7 +480,7 @@ export function workingSince(
 const SAID_THERE = 400;
 
 /** A runner's own words as the end of a sentence: one line, with no period of their own. */
-function saidThere(detail: string): string {
+export function saidThere(detail: string): string {
   const line = detail.replace(/\s+/g, " ").trim().replace(/\.$/, "");
   return line.length <= SAID_THERE ? line : `${line.slice(0, SAID_THERE)}…`;
 }
@@ -604,23 +632,22 @@ export function agentState(f: AgentStateFacts): AgentState {
       newest?.id === compact.session &&
       compact.state === "asleep" &&
       asleepOff(newest, f.off ?? null)
-    )
+    ) {
+      const words = offWords(f.off ?? "", offWas(newest, f.offMine === true));
       return {
         state: "asleep",
-        label: offWords(f.off ?? "").label,
+        label: words.label,
         at: compact.since,
         live: true,
         by: null,
-        why: offWords(
-          f.off ?? "",
-          f.offMine === true && newest.asleepWhy !== null,
-        ).goesOn,
+        why: words.goesOn,
         session: compact.session,
         next: "none",
         ...(newest.asleepWhy === null || f.off == null
           ? {}
           : { stoppedOn: f.off }),
       };
+    }
     // Asleep with something against it isn't resting: its last turn was refused, or it waits
     // on its Claude usage. Why is its session's to say, as its session page does.
     const against =
@@ -651,6 +678,18 @@ export function agentState(f: AgentStateFacts): AgentState {
         next: against.next,
         ...(KEPT_FAILING.has(against.cause) && against.next === "restart"
           ? { keptFailing: true as const }
+          : {}),
+        ...(!MONTHLY.has(against.cause) &&
+        against.next === "restart" &&
+        waitsForStart(against.cause)
+          ? { sendWaits: true as const }
+          : {}),
+        ...(against.cause === "no-githost" && newest?.place === "computer"
+          ? {
+              keptFailing: true as const,
+              first:
+                "Start it again. If this happens again, update githost-runner on that computer.",
+            }
           : {}),
         ...(against.cause === "key-refused"
           ? { keyRefused: true as const }

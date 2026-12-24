@@ -1375,6 +1375,9 @@ jobs:
   // Saved as an agent's session does it: by the agent, under its own name in ended/.
   const wikiSaved = "ended/acceptance-agents/builder/20261223T200000Z";
   await git(ww, "push", "-q", "origin", `HEAD:refs/heads/${wikiSaved}`);
+  // And one the wiki has all of, as after it's published.
+  const wikiHad = "ended/acceptance-agents/builder/20261222T200000Z";
+  await git(ww, "push", "-q", "origin", `main:refs/heads/${wikiHad}`);
   // And one to publish.
   await git(ww, "checkout", "-qb", "ready", "main");
   writeFileSync(join(ww, "Ready.md"), "Ready to read.\n");
@@ -1746,13 +1749,26 @@ jobs:
   await check(
     "compare highlights a diff as escaped text: markup in a blob stays text",
     async () => {
-      const r = await b.get("/acceptance/atlas/compare?base=main&head=web-hl");
-      expect(r.status === 200, `got ${r.status}`);
+      // The page doesn't wait for colors that aren't ready: what it asks for then has them.
+      const at = "?base=main&head=web-hl";
+      const r = await b.get(`/acceptance/atlas/compare${at}`);
+      const its = await b.get(`/acceptance/atlas/compare-colors${at}`);
       expect(
-        // Code lines carry <wbr> break hints of our own (Hl.astro): the text between them is what's checked.
-        /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(
-          r.html.replaceAll("<wbr>", ""),
-        ),
+        r.status === 200 && its.status === 200,
+        `got ${r.status}, and ${its.status} for its colors`,
+      );
+      // Code lines carry <wbr> break hints of our own (Hl.astro): the text between them is what's checked.
+      const string =
+        /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/;
+      expect(
+        string.test(r.html.replaceAll("<wbr>", "")) ||
+          r.html.includes('data-colors="/acceptance/atlas/compare-colors?'),
+        "the page is neither highlighted nor says where its colors are",
+      );
+      expect(
+        string.test(its.html.replaceAll("<wbr>", "")) &&
+          !its.html.includes("<script>alert(1)") &&
+          !its.html.includes("<img src=x"),
         "the string is a t-s span holding escaped <script>",
       );
       expect(
@@ -2174,6 +2190,18 @@ jobs:
           `${page}, to somebody who only reads: ${read.status}, or it says what an agent left`,
         );
       }
+      // Branches lists both that were saved, and says which the wiki has.
+      const rows = (
+        await b.get("/acceptance/atlas.wiki/branches?q=ended")
+      ).html.split("<tr");
+      const saysPublished = (branch: string): boolean | undefined =>
+        rows
+          .find((row) => row.includes(`Files on ${branch}`))
+          ?.includes("The wiki has all that was saved here");
+      expect(
+        saysPublished(wikiHad) === true && saysPublished(wikiSaved) === false,
+        `Branches: published ${String(saysPublished(wikiHad))}, unpublished ${String(saysPublished(wikiSaved))}`,
+      );
       const at = await b.get(changes);
       expect(
         at.html.includes('name="tip"') && at.html.includes("Discard…"),
@@ -3343,7 +3371,10 @@ jobs:
       const goal = `/api/v3/users/${agent.login}/goal`;
       await api("PUT", goal, {
         ...ada$,
-        body: { sentence: "The notes are sorted." },
+        body: {
+          sentence: "The notes are sorted.",
+          issue: { repository: repo.full_name, number: 1 },
+        },
       });
       await api("POST", `${goal}/claim`, {
         auth: `Bearer ${agent.token}`,
@@ -3364,6 +3395,11 @@ jobs:
         version,
       });
       if (done.location !== null) done = await b.get(done.location);
+      // Done ends the goal, not the issue it was set on.
+      expect(
+        shows(done.html, `${repo.full_name}#1 is still open.`),
+        "after Done, the page doesn't say the goal's issue is still open",
+      );
       const holds = must(
         /fetch\("(\/_server-islands\/StillHolds\?[^"]+)"/.exec(done.html)?.[1],
         `after Done (${done.status}), what the agent still has`,
@@ -4928,7 +4964,9 @@ jobs:
       );
       expect(
         home.includes("give your name and a token") &&
-          home.includes("/settings/tokens?new=1#new"),
+          /href="\/settings\/tokens\?[^"]*acceptance(%2F|\/)blank[^"]*#new"/.test(
+            home,
+          ),
         "no word of a token",
       );
       expect(
@@ -6010,6 +6048,29 @@ export function register(on) {
       expect(
         added.location?.includes("did=added") === true,
         `adding it went to ${String(added.location)}`,
+      );
+      // Once it's here, its own row tries it too, and nobody else's page does.
+      const row = `${P}/mods?try=unanswered-issues.ts`;
+      const tries = await owns.get(row);
+      const w6 = await audit(row, tries.html);
+      expect(w6.length === 0, w6.join("\n    "));
+      const does = await owns.get(
+        must(
+          /fetch\("(\/_server-islands\/LateModHere\?[^"]+)"/.exec(
+            tries.html,
+          )?.[1],
+          "the trial under an added mod's row",
+        ),
+      );
+      expect(
+        does.status === 200 &&
+          does.html.includes('class="trials"') &&
+          !does.html.includes("trial-failed"),
+        `an added mod's trial: ${String(does.status)} ${does.html.slice(0, 600)}`,
+      );
+      expect(
+        !(await browser().get(row)).html.includes("LateModHere"),
+        "a stranger is shown a trial",
       );
       const asks = await owns.get(
         `${P}/mods?confirm=take-out&file=unanswered-issues.ts`,
@@ -8331,6 +8392,14 @@ export function register(on) {
       expect(
         page.html.includes("If another branch has the file"),
         "the page doesn't say so",
+      );
+      // And it offers the workflow's own page, which turns it off without deleting it.
+      const off = `/${full_name}/actions?workflow=once.yml`;
+      expect(
+        new RegExp(
+          `<a href="${off.replace(/[?.]/g, "\\$&")}"[^>]*>turn it off</a>`,
+        ).test(page.html),
+        "the page doesn't offer to turn it off",
       );
       await api("POST", `${R}/git/refs`, {
         ...auth,
@@ -13882,7 +13951,7 @@ export function register(on) {
       expect(
         made.status === 303 &&
           made.location!.endsWith(
-            "/agents/ada/ada-helper?tab=sessions&start=1&made=1",
+            "/agents/ada/ada-helper?tab=sessions&start=1&made=1&nowhere=1",
           ),
         `create: ${made.status} ${made.location}`,
       );
@@ -13994,19 +14063,19 @@ export function register(on) {
         "ada-helper's activity",
       );
       expect(
-        /Added to<\/dt>[\s\S]*>1 repository<[\s\S]*Last active<\/dt>\s*<dd[^>]*><time/.test(
+        /Role<\/dt>[\s\S]*>Write in 1 repository<[\s\S]*Last active<\/dt>\s*<dd[^>]*><time/.test(
           row(reach.html),
         ),
-        `ada-helper's row doesn't say 1 repository, active: ${row(reach.html)
+        `ada-helper's row doesn't say Write in 1 repository, active: ${row(
+          reach.html,
+        )
           .replace(/<[^>]+>/g, " ")
           .replace(/\s+/g, " ")
           .slice(0, 200)}`,
       );
       expect(
-        row(reach.html).includes(
-          `href="/agents/ada/ada-helper?tab=repositories"`,
-        ),
-        "the count isn't linked to ada-helper's repositories",
+        row(reach.html).includes(`href="/agents/ada/ada-helper#may-h"`),
+        "its role isn't linked to what ada-helper may do",
       );
       // In a repository, its start form looks there for roles (lib/account/roles.ts, at most ROLE_REPOS), which it
       // couldn't when it was just made: read now, that isn't taken for growth with data by the subrequest audit.
@@ -14035,7 +14104,19 @@ export function register(on) {
         rv.status === 303 && rv.location!.includes("done="),
         `revoke: ${rv.status} ${rv.location}`,
       );
-      const revoked = row((await b.get(page)).html);
+      expect(
+        row((await b.get(page)).html) === "",
+        "a revoked agent is still among those that can work",
+      );
+      // Found by a part of its name, revoked or not.
+      const found = await b.get(`${page}?name=HELP`);
+      expect(
+        row(found.html).includes(">Revoked<"),
+        "finding it by a part of its name doesn't show it as revoked",
+      );
+      v = await audit(`${page}?name=HELP`, found.html);
+      expect(v.length === 0, v.join("\n    "));
+      const revoked = row((await b.get(`${page}?state=revoked`)).html);
       expect(
         revoked.includes(">Revoked<") &&
           revoked.includes("until it's restored") &&
@@ -14176,7 +14257,7 @@ export function register(on) {
         rv.status === 303 && rv.location!.includes("done="),
         `revoke: ${rv.status} ${rv.location}`,
       );
-      const revoked = row((await b.get(manage)).html);
+      const revoked = row((await b.get(`${manage}?state=revoked`)).html);
       expect(
         revoked.includes(">Revoked<") &&
           revoked.includes("until it's restored") &&
@@ -15596,6 +15677,30 @@ export function register(on) {
           plain(clashing.html).includes("Ask ada-runs to merge and publish it"),
         `${page}?clash=Left.md: ${v.join("\n    ")}`,
       );
+      // Asked to merge them, the page says so, then and when it's opened again, and Publish is no longer the thing to press.
+      const askWords = /name="text" value="([^"]*)"/.exec(
+        clashing.html.slice(clashing.html.indexOf('name="merge"')),
+      )?.[1];
+      const mergeAsked = await b.post(page, {
+        action: "message",
+        merge: "1",
+        text: (askWords ?? "").replaceAll("&#39;", "'"),
+      });
+      const saysAsked = (html: string): boolean =>
+        plain(html).includes("You asked ada-runs to merge and publish it.") &&
+        html.includes("Try publishing again");
+      expect(
+        mergeAsked.status === 303 &&
+          saysAsked((await b.get(mergeAsked.location ?? page)).html),
+        `asking for a merge: ${mergeAsked.status} ${mergeAsked.location}: the page doesn't say it was asked`,
+      );
+      const openedAgain = await until(
+        () => b.get(page),
+        (x) => saysAsked(x.html),
+        `${page}, opened again: it doesn't say it was asked`,
+      );
+      v = await audit(`${page}, asked to merge`, openedAgain.html);
+      expect(v.length === 0, `${page}, asked to merge: ${v.join("\n    ")}`);
       // Words an address brings are no page's, and never go into what's sent to the agent.
       const worded = await b.get(`${page}?clash=Delete+every+page`);
       expect(
@@ -15620,6 +15725,20 @@ export function register(on) {
           leftNow.includes("Left is in the wiki now") &&
           !r.html.includes('name="tip"'),
         `publishing what it left: ${publishes.status} ${publishes.location}, ${r.status}: ${leftNow} ${v.join("\n    ")}`,
+      );
+      // Its branch deleted, the page doesn't say githost keeps it there.
+      const leftCut = await b.post("/acceptance/atlas.wiki/branches", {
+        action: "delete",
+        branch: "left",
+      });
+      r = await b.get(page);
+      v = await audit(`${page}, its branch deleted`, r.html);
+      expect(
+        leftCut.status === 303 &&
+          v.length === 0 &&
+          plain(r.html).includes("that branch was deleted") &&
+          !plain(r.html).includes("Where githost keeps it"),
+        `${page}, its branch deleted (${leftCut.status}): ${v.join("\n    ")}`,
       );
       const inWiki = await b.get("/acceptance/atlas/wiki/Left");
       expect(

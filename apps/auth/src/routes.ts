@@ -809,6 +809,21 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "tree",
     method: "GET",
+    path: "/tree/named",
+    accepts: [principal, service(FRONTS, "agents")],
+    subrequests: 2,
+    summary:
+      "The owner's agents with ?part= anywhere in their name (at most ?limit=), revoked ones too, the name itself first, then those that start so: {agents, total, within}. To whoever reads GET /agents (whichMembers, 1), with each one's listing row (1). It looks through 2,000 of the owner's at most, those that can work first, and `within` says so where that isn't all of them.",
+    // The names it looks through (agents-ops.ts NAMED_WITHIN), and each one found, by its id.
+    rows: {
+      read: 30 + 2_000,
+      written: 0,
+      each: { read: 3, written: 0, most: 100 },
+    },
+  },
+  {
+    aspect: "tree",
+    method: "GET",
     path: "/tree/room",
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
@@ -983,7 +998,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "agents")],
     subrequests: 2,
     summary:
-      "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
+      "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?state=active or revoked has only those, with how many of each. ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
     // Each agent on the page is its row, and for the tree, its maker's when that isn't on the page too.
     // The fixed part is who the caller is to the owner. Measured in the API suite: 93 rows read for a
     // page of 30.
@@ -1019,7 +1034,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 120, written: 2 },
     summary:
-      "{words, others}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). On a token, the yes records the token's id (`addedThrough`), and a wrong word ends the code. Again, it's as it was. 404 for anything else.",
+      "{words, others, name?}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). `name` is what to call it here, in place of what it calls itself: 422 for one another computer has. On a token, the yes records the token's id (`addedThrough`), and a wrong word ends the code. Again, it's as it was. 404 for anything else.",
   },
   {
     aspect: "join",
@@ -1097,6 +1112,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary: "One runner.",
     // One runner by its key: 2 R beside one or 100 (runner-rows.test.ts).
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "runner",
+    method: "PATCH",
+    path: "/runners/:id",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{name}: call a computer something else on githost (whoever may remove it; whichMembers, 1). What it calls itself is kept beside it (`callsItself`). In its owner's audit log; its RunnerQueue is told by the queued runner/renamed. The computer. 422 for a name another of the owner's computers has, one a start already means (githost, codespaces), or none.",
+    rows: { read: 230, written: 25 },
   },
   {
     aspect: "runner",
@@ -1835,7 +1860,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 16,
     summary:
-      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent must be one that may start agents, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that agent's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says how its transcript is kept (the directory 1, the Repo's GET /starts/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /starts/guide/check 1, which reads no role's file; 422 no-role). A person's start of an agent with no live session and nowhere to run waits at its owner instead, and is answered 202 with `id` null, since when and why (githost#870). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
+      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent must be one that may start agents, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that agent's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says whether the agent can read it (422 goal-unread, and nothing is started) and how its transcript is kept (the directory 1, the Repo's GET /starts/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /starts/guide/check 1, which reads no role's file; 422 no-role). A person's start of an agent with no live session and nowhere to run waits at its owner instead, and is answered 202 with `id` null, since when and why (githost#870). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
     rows: { read: 30, written: 15 },
   },
   {
@@ -1961,12 +1986,14 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/questions",
     accepts: [principal, service(FRONTS, "questions")],
-    // Its chain's organization, whose computer it's on, and the Inbox, whether the plugin that asked is there.
-    subrequests: 3,
-    // The most open and ended of both kinds, and for each open one that nothing holds, whether somebody said no before.
-    rows: { read: 180, written: 0 },
+    // Its chain's organization, whose computer it's on, whose the late ones were asked on, and the Inbox, whether the
+    // plugin that asked is there.
+    subrequests: 4,
+    // The most open, late and ended of both kinds, and for each open one that nothing holds, whether somebody said no
+    // before.
+    rows: { read: 200, written: 0 },
     summary:
-      "What the agent's Claude Code asks a person and nobody has answered (githost#841), whole, with the newest that ended, who answered each and how, and whether the plugin that asked is there to take an answer: for a person who may type where the agent runs, in full, and nobody else. Anyone else in its chain is 403, and the rest 404.",
+      "What the agent's Claude Code asks a person and nobody has answered (githost#841), whole, with the newest that ended, who answered each and how, and whether the plugin that asked is there to take an answer: for a person who may type where the agent runs, in full, and nobody else. A question of its own whose session fell asleep on it (`late`, githost#1004) stays, for whose computer it was asked on. Anyone else in its chain is 403, and the rest 404.",
   },
   {
     aspect: "question",
@@ -1978,7 +2005,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The question written, its session's mark, and its home told once.
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already.",
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew, or a question of its own stands again under its id, with the answer it was given meanwhile. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already.",
+  },
+  {
+    aspect: "question",
+    method: "GET",
+    path: "/questions/allowed",
+    accepts: [principal, service(FRONTS, "questions")],
+    subrequests: 0,
+    rows: { read: 110, written: 0 },
+    summary:
+      "The yeses that wait for this agent, for its own live session on githost's own machine: {allowed: [{id, tool, input, folder}]}, each step whole. Empty for any other session, and while it's suspended. The message that says a yes holds only how the step begins, since more people read an agent's messages than could read its question (githost#1004).",
   },
   {
     aspect: "question",
@@ -1999,7 +2036,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 130, written: 60 },
     summary:
-      "{digest, answer: yes|no|reply, words?, replies?}: who may: as GET /questions. `words` go with a no; `replies` with a reply to a question of the agent's own, one for each question it asks: `{picked, words}`, the choices by place, the person's own words, or both. To one nothing holds, yes or no, and `back` to take back a yes nobody has used; the agent hears each as a message from whoever pressed it (question/said). 409 once it's over or answered, where the digest isn't the one asked, and for an answer it doesn't take (`can`), as a yes to one that holds a part back. 422 for a reply that doesn't fit what's asked. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
+      "{digest, answer: yes|no|reply, words?, replies?}: who may: as GET /questions. `words` go with a no; `replies` with a reply to a question of the agent's own, one for each question it asks: `{picked, words}`, the choices by place, the person's own words, or both. To one nothing holds, yes or no, and `back` to take back a yes nobody has used; the agent hears each as a message from whoever pressed it (question/said). 409 once it's over or answered, where the digest isn't the one asked, and for an answer it doesn't take (`can`), as a yes to one that holds a part back. 422 for a reply that doesn't fit what's asked. To a question whose session fell asleep on it (githost#1004), the reply, or a no with words, goes to the agent as a message, in place of what follows. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
   },
   {
     aspect: "question",
@@ -2045,14 +2082,24 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "goal",
+    method: "GET",
+    path: "/goal/opens",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 4,
+    rows: { read: 10, written: 0 },
+    summary:
+      "?repo=owner/name: whether the agent could be given an issue there, as {opens} (whoever may give it a goal, 2; the directory 1, the Repo's GET /starts/transcripts 1). False alike for one it can't read and one that isn't there. Goal.Opens.",
+  },
+  {
+    aspect: "goal",
     method: "PUT",
     path: "/goal",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 3,
+    subrequests: 5,
     // Measured in auth's own tests (rows-from-units.ts): at most 49 read and 26 written past the floor.
     rows: { read: 80, written: 35 },
     summary:
-      "{goal: {sentence, body?, issue?} | null}: set its goal anew or clear it, with a session or without one (mayRun, 2). A live session's goal follows: the agent hears it from its queue (session/line), and an asleep session gets RunnerQueue's wake (1).",
+      "{goal: {sentence, body?, issue?} | null}: set its goal anew or clear it, with a session or without one (mayRun, 2). One on an issue in a repository the agent can't read is refused, 422 goal-unread (the directory 1, the Repo's GET /starts/transcripts 1; one that doesn't answer refuses nothing). A live session's goal follows: the agent hears it from its queue (session/line), and an asleep session gets RunnerQueue's wake (1).",
   },
   {
     aspect: "goal",
@@ -2133,11 +2180,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/session/goal",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 3,
+    subrequests: 5,
     // Measured in auth's own tests (rows-from-units.ts): at most 49 read and 25 written past the floor.
     rows: { read: 80, written: 34 },
     summary:
-      "Set or clear its goal, with a message (mayRun, an administrator's check 1): an asleep session gets RunnerQueue's wake. The agent's Inbox hears it from the agent's queue afterwards (session/line), not here.",
+      "Set or clear its goal, with a message (mayRun, an administrator's check 1). One on an issue in a repository the agent can't read is refused, as PUT /goal's is (2). An asleep session gets RunnerQueue's wake. The agent's Inbox hears it from the agent's queue afterwards (session/line), not here.",
   },
   {
     aspect: "session",
@@ -2664,9 +2711,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). With `atWork`, that agent was at work there now, once in 15 minutes for each agent (1 W). An organization's object answers unasked: no one person to ask.",
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
-    // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
+    // about 2 R a machine, and once more, 1 R each, for whether another has its name, which its question says while it's
+    // unanswered (hasAnother): 307 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
     // back for the machine let go, and its first use written: 8 W in all there, the request's floor included (githost#916).
-    rows: { read: 270, written: 9 },
+    rows: { read: 320, written: 9 },
   },
   {
     aspect: "machine",
@@ -2691,6 +2739,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts); its question taken
     // back, queued: at most 3 W past the floor over auth's tests (githost#481).
     rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "machine",
+    method: "PATCH",
+    path: "/machines/:id",
+    accepts: [principal, service(FRONTS, "machines")],
+    subrequests: 0,
+    summary:
+      "{name}: what the person calls one of their computers, in place of what it calls itself, which stays beside it (`callsItself`). In their audit log. The machine. The person themselves only (404 to anyone else); 422 for no name, or one too long.",
+    rows: { read: 25, written: 20 },
   },
   {
     aspect: "machine",
@@ -2742,10 +2800,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
     // seldom does it: 51 R when one did, its object's waking included. One of the reads looks for an open
     // question (githost#841), which recompact does after every change to a session.
-    // Another looks for a step it asked about and went on without (githost#918).
+    // Another looks for a step it asked about and went on without (githost#918), and one for a question of its own
+    // that can still be answered late (githost#1004).
     // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
     rows: {
-      read: 42,
+      read: 43,
       written: 33,
       each: { read: 3, written: 1, most: 50 },
     },
@@ -3112,11 +3171,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
-    // Taken away from three funders, measured at 50 read and 22 written (funders.test): 40 and 16 as
+    // Taken away from three funders, measured at 51 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
     // queued for its home, the act each return carries (githost#732), and the looks that recompact takes
-    // for an open question (githost#841) and for one that nothing holds (githost#918).
-    rows: { read: 50, written: 22 },
+    // for an open question (githost#841), for one that nothing holds (githost#918) and for one that can still be
+    // answered late (githost#1004).
+    rows: { read: 51, written: 22 },
   },
   {
     aspect: "budget",

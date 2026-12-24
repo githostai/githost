@@ -103,7 +103,12 @@ function pullView(
     draft: p.draft,
     author: nameOf(named, p.issue.author),
     ...viaField(p.issue.author),
-    head: { ref: p.head.ref, sha: p.head.oid, repo_id: p.head.repoId },
+    // No repository's, for a pull request copied from GitHub that came from a fork there.
+    head: {
+      ref: p.head.ref,
+      sha: p.head.oid,
+      repo_id: p.head.repoId === Pulls.NEVER_HERE ? null : p.head.repoId,
+    },
     // A fork's head this repository has no copy of, and why: the pull request needs its fork.
     ...(Pulls.headMissing(p) === null
       ? {}
@@ -487,7 +492,7 @@ const openPullRequest: Tool = {
   name: "open_pull_request",
   title: "Open a pull request",
   description:
-    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name. Opening it asks only the code owners for a review: when you want someone to look at it, or to merge it because you can't, name them in update_pull_request's `reviewers`.",
+    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name. Opening it asks only the code owners for a review: when it's to be looked at, or merged because you can't, name who in `reviewers`. When merging it closes an issue and makes something to use, start `body` with “You can” and link to the thing in that sentence, where it is once merged: “You can now [see the tides](https://…).” The owner's Home then offers it.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -504,14 +509,16 @@ const openPullRequest: Tool = {
       body: { type: "string", description: "The description, in Markdown." },
       images: IMAGES_SCHEMA,
       draft: { type: "boolean" },
+      reviewers: S.logins("Whom to ask to look at it, or to merge it"),
       session: RUN,
     },
     ["repo", "head", "base", "title"],
   ),
   annotations: { title: "Open a pull request", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the write; a fork's head adds its directory read and its tip. One upload an image.
-  bound: 4 + MAX_IMAGES,
+  // The directory batch, the write; a fork's head adds its directory read and its tip, and reviewers asked a write.
+  // One upload an image.
+  bound: 5 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -528,14 +535,17 @@ const openPullRequest: Tool = {
     const text = str(a, "body");
     const images = imagesOf(a);
     if (typeof images === "string") return badArguments(images);
+    const asked = strings(a, "reviewers", MAX_REVIEWERS);
+    if (typeof asked === "string") return badArguments(asked);
+    const asking = asked ?? [];
     const full = r.owner + "/" + r.name;
-    const names = await resolve(
-      ctx,
-      r.owner,
-      r.name,
-      mentionLogins(text, full),
-    );
+    const names = await resolve(ctx, r.owner, r.name, [
+      ...mentionLogins(text, full),
+      ...asking,
+    ]);
     if (isResult(names)) return names;
+    const askedIds = idsOf(names, asking);
+    if (typeof askedIds === "string") return badArguments(askedIds);
     const head = await headOf(ctx, names, headArg);
     if (typeof head === "string") return badArguments(head);
     const repoId = names.repo.id;
@@ -554,6 +564,22 @@ const openPullRequest: Tool = {
         ...mentionsAmong(names, body, full),
       }),
     );
+    // Refused, it's open all the same: said, so nobody opens it again.
+    let refused: string | undefined;
+    if (askedIds.length > 0)
+      try {
+        await ctx.call("repo", (token) =>
+          PullsClient.requestReviewers(
+            collab(ctx, token),
+            repoId,
+            opened.number,
+            { reviewers: askedIds },
+            "add",
+          ),
+        );
+      } catch (e) {
+        refused = e instanceof Error ? e.message : "it couldn't be asked";
+      }
     return toolResult(
       false,
       {
@@ -563,7 +589,11 @@ const openPullRequest: Tool = {
         draft: opened.draft,
         url: pageOf(ctx, names, opened.number, true),
       },
-      "opened #" + String(opened.number),
+      "opened #" +
+        String(opened.number) +
+        (refused !== undefined
+          ? `, but nobody was asked to look at it: ${refused}. Ask with update_pull_request's \`reviewers\``
+          : ""),
     );
   },
 };

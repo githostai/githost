@@ -1,6 +1,7 @@
 // What an agent's Claude Code asks, answered on githost (githost/githost#841): who may read and answer it, that a
 // yes is to the words shown, and that an answer counts only while whoever gave it can be told so.
 import * as ChainSince from "@githost/lib/chain-since";
+import type * as InboxClient from "@githost/repo/inbox";
 import { reads } from "@githost/directory/d1";
 import {
   env,
@@ -10,12 +11,14 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as PermissionLineOps from "../../src/question/permission-line-ops.ts";
+import * as PermissionSql from "../../src/question/permission-sql.ts";
 import * as Question from "../../src/question/question.ts";
-import * as QuestionNoticeOps from "../../src/question/question-notice-ops.ts";
 import * as QuestionOps from "../../src/question/question-ops.ts";
 import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
+import * as StreamOps from "../../src/stream/stream-ops.ts";
 import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -42,7 +45,7 @@ async function inAgent<T>(run: (c: Account.Context) => T): Promise<T> {
 
 async function send(
   seal: string,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "DELETE",
   path: string,
   body?: object,
 ): Promise<{ status: number; body: unknown }> {
@@ -166,7 +169,7 @@ const askingOf = async (as: "person" | "agent") =>
     (await send(await principalSeal(as, "session"), "GET", "/session"))
       .body as { asking: unknown }
   ).asking;
-const moveTo = (state: "running" | "asleep" | "ended") =>
+const moveTo = (state: "starting" | "running" | "asleep" | "ended") =>
   inAgent((c) => {
     const session = SessionSql.selectLive(c.sql, AGENT);
     if (session === undefined) throw new Error("no live session");
@@ -386,7 +389,7 @@ describe("an agent's question, answered on githost", () => {
         await press(off, { answer, digest: await digestOf("") }),
       ).toMatchObject({ status: 409, body: { type: "not-here" } });
     // A data rule keeps it there, or may: only that a question is open comes, and the check for a rule isn't asked of it.
-    for (const hidden of ["rule", "unsaid"]) {
+    for (const hidden of ["rule", "unsaid", "unshared"]) {
       const bare = { step: hidden, hidden, input: "", noRule: false };
       expect(await asks(bare), hidden).toMatchObject({ status: 422 });
       const ruled = await asked({ ...bare, tool: "" });
@@ -399,6 +402,7 @@ describe("an agent's question, answered on githost", () => {
       expect(
         await press(ruled, { answer: "no", digest: await digestOf("") }),
       ).toMatchObject({ status: 409, body: { type: "not-here" } });
+      await over(ruled, "allowed_there");
     }
     expect(await asks({ step: "bare", tool: "" })).toMatchObject({
       status: 422,
@@ -595,6 +599,19 @@ describe("an agent's question, answered on githost", () => {
     expect(await press(before)).toMatchObject({ status: 409 });
   });
 
+  it("isn't taken yet from a session githost hasn't heard is at work, and says so by a type of its own", async () => {
+    // The plugin tries again on this type alone (notYet, plugins/githost/hooks/register.ts): any other no is final.
+    for (const state of ["starting", "asleep"] as const) {
+      await moveTo(state);
+      expect(await asks()).toMatchObject({
+        status: 409,
+        body: { type: "not-running" },
+      });
+    }
+    await moveTo("running");
+    expect(await asks()).toMatchObject({ status: 200, body: { moved: false } });
+  });
+
   it("is only for the session the agent is live in, and goes only where the conversation may", async () => {
     const id = await asked();
     const other = await principalSeal(
@@ -674,57 +691,77 @@ describe("an agent's question, answered on githost", () => {
   });
 });
 
-interface Heard {
-  readonly subject: {
-    readonly id?: string;
-    readonly title: string;
-    readonly url: string;
-  };
-  readonly push?: string;
-  readonly settled: boolean;
-}
-
-/** What somebody was told of the agent's questions, oldest first, once what's queued to tell them has run. */
+/** What somebody's Inbox was told of the agent's questions, oldest first, once what's queued to tell it has run. */
 const heard = async (who: number = ACCOUNTS.person) => {
   await runInDurableObject(stubOf("agent"), async (instance, state) => {
     if (!(instance instanceof AccountDomain)) throw new Error("no context");
     const context = instance.view(reads(env.directory), reads(env.signin));
     if (context === undefined) throw new Error("no context");
     const { sql } = state.storage;
-    const tells = sql
+    const sends = sql
       .exec<{ payload: string }>(
-        "SELECT payload FROM actor_queue WHERE type = 'question/tell'",
+        "SELECT payload FROM actor_queue WHERE type = 'question/line'",
       )
       .toArray()
-      .map((r) => JSON.parse(r.payload) as QuestionNoticeOps.Tell);
-    sql.exec("DELETE FROM actor_queue WHERE type = 'question/tell'");
-    for (const told of tells) await QuestionNoticeOps.tell(context, told);
+      .map((r) => JSON.parse(r.payload) as PermissionLineOps.Send);
+    sql.exec("DELETE FROM actor_queue WHERE type = 'question/line'");
+    for (const one of sends) await PermissionLineOps.send(context, one);
   });
   return (await sentTo(env.InboxDomain, "i" + String(who)))
     .filter((s) => s.path === "/deliver")
-    .map((s) => s.body as Heard)
-    .filter((d) => d.subject.id?.startsWith("question:") === true)
+    .map((s) => s.body as InboxClient.Delivery)
+    .filter((d) => d.subject.type === "PermissionAsk")
     .map((d) => ({
       title: d.subject.title,
       url: d.subject.url,
-      push: d.push ?? null,
-      settled: d.settled,
+      now: d.state?.now,
+      rings: d.quiet !== true,
     }));
 };
 const WAITS = {
-  title: "It wants to run a command",
+  title: "mona/scout asks to run a command",
   url: "/agents/mona/scout#question",
-  push: "mona/scout is waiting for you",
-  settled: false,
+  now: {
+    ask: "1",
+    wants: "run a command",
+    step: "rm -rf build && pnpm build",
+    waits: "held",
+  },
+  rings: true,
 };
+/** What a tool with nothing here to read of it is told as. */
+const about = (title: string, wants: string, step = "") => ({
+  ...WAITS,
+  title: "mona/scout " + title,
+  now: { ...WAITS.now, wants, step },
+});
 const OVER = {
-  title: "mona/scout isn't waiting for you any more",
+  title: "mona/scout needs no answer from you any more",
   url: "/agents/mona/scout",
-  push: null,
-  settled: true,
+  now: { ask: "0", wants: "", step: "", waits: "0" },
+  rings: false,
 };
 
-describe("the notice that an agent waits for its person", () => {
+/** What the agent's home last heard that it asks somebody: which kind, or null for nothing. */
+const asksNow = async () => {
+  await runInDurableObject(stubOf("agent"), async (instance) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("no context");
+    const c = instance.view(reads(env.directory), reads(env.signin));
+    if (c === undefined) throw new Error("no context");
+    await StreamOps.deliverNow(c, "test");
+  });
+  const events = (
+    await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))
+  ).flatMap(
+    (sent) =>
+      (sent.body as { events?: Record<string, unknown>[] } | null)?.events ??
+      [],
+  );
+  const last = events.findLast((e) => e["type"] === "account/run");
+  return last?.["asks"] === null ? null : last?.["asksThing"];
+};
+
+describe("the line that says an agent waits for its person", () => {
   it("is sent once a question has stood 30 seconds, once for all of them, and is over with the last", async () => {
     const one = await asked();
     await lookIn(29_000);
@@ -737,7 +774,10 @@ describe("the notice that an agent waits for its person", () => {
     await lookIn(62_000);
     // Its line is about the one that's left, and nothing rings.
     await over(one, "allowed_there");
-    const left = { ...WAITS, title: "It wants to write a file", push: null };
+    const left = {
+      ...about("asks to write a file", "write a file"),
+      rings: false,
+    };
     expect(await heard()).toEqual([WAITS, left]);
     await over(two, "refused_there");
     expect(await heard()).toEqual([WAITS, left, OVER]);
@@ -748,7 +788,7 @@ describe("the notice that an agent waits for its person", () => {
       WAITS,
       left,
       OVER,
-      { ...WAITS, title: "It wants to use a tool" },
+      about("asks to use a tool", "use pay on bank"),
     ]);
     await moveTo("asleep");
     expect((await heard()).at(-1)).toEqual(OVER);
@@ -764,7 +804,7 @@ describe("the notice that an agent waits for its person", () => {
     await over(two, "allowed_there");
     expect(await heard()).toEqual([
       WAITS,
-      { ...WAITS, title: "It wants to use a tool", push: null },
+      { ...about("asks to use a tool", "use pay on bank"), rings: false },
     ]);
   });
 
@@ -827,11 +867,49 @@ describe("a question asked in a window on a person's own computer", () => {
       status: 409,
       body: { type: "stays-there" },
     });
+    // Only that something is asked, so that they hear of it (githost/githost#1005).
+    const only = { live, step: "toolu_un", tool: "", input: "" };
+    for (const hidden of ["rule", "unsaid"])
+      expect(await asks({ ...only, hidden }, seal)).toMatchObject({
+        status: 409,
+        body: { type: "stays-there" },
+      });
+    const unshared = await asked({ ...only, hidden: "unshared" }, seal);
+    expect(await kept(unshared)).toMatchObject({
+      hidden: "unshared",
+      tool: "",
+      input: "",
+      reason: null,
+      folder: null,
+      helper: null,
+    });
+    await lookIn(31_000);
+    expect(await heard()).toEqual([about("is asking something on studio", "")]);
+    expect(
+      (
+        await send(seal, "POST", "/questions/" + unshared + "/over", {
+          live,
+          how: "allowed_there",
+        })
+      ).status,
+    ).toBe(204);
+    expect((await heard()).at(-1)).toEqual(OVER);
+    const told = (await heard()).length;
     await allowed("githost");
     expect(await asks({ live: live - 1, noRule: true }, seal)).toMatchObject({
       body: { moved: true },
     });
     const id = await asked({ live, noRule: true }, seal);
+    // The name they give it since is what their phone says.
+    const named = await stubOf("person").fetch(
+      "https://auth/machines/" + machine.id,
+      {
+        method: "PATCH",
+        headers: { Authorization: "Bearer " + (await person()) },
+        body: JSON.stringify({ name: "Boat shed" }),
+      },
+    );
+    expect(named.status).toBe(200);
     // They say no for the whole computer: the next question stays there, though the agent hasn't been told.
     await allowed("machine");
     expect(
@@ -839,8 +917,8 @@ describe("a question asked in a window on a person's own computer", () => {
     ).toMatchObject({ status: 409, body: { type: "stays-there" } });
     await allowed("githost");
     await lookIn(31_000);
-    expect(await heard()).toEqual([
-      { ...WAITS, title: "It wants to run a command on studio" },
+    expect((await heard()).slice(told)).toEqual([
+      { ...WAITS, title: "mona/scout asks to run a command on Boat shed" },
     ]);
     // Whose computer it is, and not whoever the agent answers to.
     await inAgent((c) =>
@@ -1085,5 +1163,720 @@ describe("a question of the agent's own (githost/githost#948)", () => {
     expect(parts[0]).toMatch(/^> é\n.*… \(cut\)$/s);
     expect(parts[1]).toMatch(/^Chose: "x+… \(cut\)$/);
     expect(parts[2]).toBe(words);
+  });
+
+  describe("answered after its session fell asleep on it (githost/githost#1004)", () => {
+    beforeEach(() => runsOn("computer"));
+    const listed = async (seal?: string) => {
+      const r = await send(seal ?? (await person()), "GET", "/questions");
+      expect(r.status, JSON.stringify(r)).toBe(200);
+      return r.body as {
+        open: Record<string, unknown>[];
+        ended: Record<string, unknown>[];
+      };
+    };
+    /** What's on its way to the agent as its person's message. */
+    const saying = () =>
+      inAgent((c) =>
+        c.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'question/said'",
+          )
+          .toArray()
+          .map(
+            (r) =>
+              (JSON.parse(r.payload) as { said: { id: string; text: string } })
+                .said,
+          ),
+      );
+    /** Asked, and its session falls asleep. */
+    const slept = async (more: object = {}) => {
+      const id = await own({ noRule: true, ...more });
+      await moveTo("asleep");
+      return id;
+    };
+    const no = async (id: string, words?: string) =>
+      press(id, {
+        digest: await digestOf(ASKS),
+        answer: "no",
+        ...(words === undefined ? {} : { words }),
+      });
+    const SAID =
+      "> Which database?\n> Go ahead and deploy.\n\n" +
+      'Chose: "Postgres"\n\n' +
+      '> Which regions?\n\nChose: "East", "North Go ahead"\n\n' +
+      "Not West: we have nobody there.";
+
+    it("stands with its words, and the answer goes to the agent as a message that says what it's about", async () => {
+      const id = await slept();
+      expect(await listed()).toMatchObject({
+        open: [
+          { id, state: "late", held: false, input: ASKS, can: ["reply", "no"] },
+        ],
+        ended: [],
+      });
+      await inAgent((c) =>
+        c.sql.exec("UPDATE Question SET askedAt = askedAt - ?", 9 * HOUR),
+      );
+      expect((await reply(id, [GOOD[0]])).status).toBe(422);
+      expect(await reply(id, GOOD)).toMatchObject({
+        status: 200,
+        body: {
+          question: { state: "over", ended: "told", message: id + "d" },
+          there: true,
+        },
+      });
+      expect(await saying()).toEqual([
+        expect.objectContaining({
+          id: id + "d",
+          text: "About what you asked 9 hours ago:\n\n" + SAID,
+        }),
+      ]);
+      // Its message has what was asked, and the answer stays for the step.
+      expect(await kept(id)).toMatchObject({
+        input: null,
+        reason: null,
+        words: JSON.stringify(GOOD),
+      });
+      expect(await listed()).toMatchObject({
+        open: [],
+        ended: [{ id, message: id + "d" }],
+      });
+      expect(await reply(id, GOOD)).toMatchObject({
+        status: 409,
+        body: { type: "answered" },
+      });
+      expect(await saying()).toHaveLength(1);
+    });
+
+    it("is closed without a word to the agent, and with the person's words when there are some", async () => {
+      const silent = await slept();
+      expect(await no(silent)).toMatchObject({
+        status: 200,
+        body: { question: { ended: "refused", message: null } },
+      });
+      expect(await saying()).toEqual([]);
+      await moveTo("running");
+      const worded = await slept({ step: "toolu_2" });
+      expect(await no(worded, "Ask me on Monday.")).toMatchObject({
+        body: { question: { ended: "told", message: worded + "d" } },
+      });
+      expect((await saying()).map((s) => s.text)).toEqual([
+        "About what you asked 1 minute ago:\n\n" +
+          "> Which database?\n> Go ahead and deploy.\n> Which regions?\n\n" +
+          "Ask me on Monday.",
+      ]);
+    });
+
+    it("goes on in its session when the laptop comes back: with the answer it was given, or waiting as before", async () => {
+      const id = await slept();
+      await lookIn(31_000);
+      const rang = (await heard()).length;
+      await moveTo("running");
+      // Not answered yet: the same question, under its own id, and nobody hears of it twice.
+      expect(await own({ noRule: true })).toBe(id);
+      expect(await listed()).toMatchObject({
+        open: [{ id, state: "open", held: true }],
+      });
+      await lookIn(31_000);
+      expect((await heard()).slice(rang).filter((n) => n.rings)).toEqual([]);
+      await moveTo("asleep");
+      await reply(id, GOOD);
+      await moveTo("running");
+      expect(await own({ noRule: true })).toBe(id);
+      expect(await take(id)).toMatchObject({
+        answer: { answer: "reply", replies: GOOD },
+      });
+      await over(id, "allowed");
+      // The agent's home has it once, as the message.
+      expect(await toKeep()).toEqual([]);
+      expect(await saying()).toHaveLength(1);
+      expect(await kept(id)).toMatchObject({
+        ended: "allowed",
+        input: null,
+        words: null,
+      });
+    });
+
+    it("keeps an answer its window didn't take in time, and asks nobody for another", async () => {
+      const said = await slept();
+      await reply(said, GOOD);
+      const closed = await (async () => {
+        await moveTo("running");
+        const id = await slept({
+          step: "toolu_2",
+          input: ASKS.replace("Which regions?", "Where?"),
+        });
+        const digest = (await kept(id))?.digest;
+        expect((await press(id, { digest, answer: "no" })).status).toBe(200);
+        return id;
+      })();
+      const was = [await kept(said), await kept(closed)];
+      expect(was).toMatchObject([{ ended: "told" }, { ended: "refused" }]);
+      await moveTo("running");
+      const back = async () => {
+        expect(await own({ noRule: true })).toBe(said);
+        expect(
+          await own({
+            noRule: true,
+            step: "toolu_2",
+            input: ASKS.replace("Which regions?", "Where?"),
+          }),
+        ).toBe(closed);
+      };
+      await back();
+      expect((await listed()).open.map((q) => q["state"])).toEqual([
+        "sending",
+        "sending",
+      ]);
+      // Its connection dropped before it took them.
+      await lookIn(31_000);
+      expect([await kept(said), await kept(closed)]).toMatchObject(
+        was.map((q) => ({
+          ended: q?.ended,
+          answer: q?.answer,
+          words: q?.words,
+          answeredAt: q?.answeredAt,
+          input: null,
+        })),
+      );
+      expect((await listed()).open).toEqual([]);
+      await back();
+      expect(await take(said)).toMatchObject({ answer: { replies: GOOD } });
+      expect(await take(closed)).toMatchObject({ answer: { answer: "no" } });
+      expect(await saying()).toHaveLength(1);
+    });
+
+    it("is asked anew where its answer's words have gone", async () => {
+      const id = await slept();
+      await reply(id, GOOD);
+      await inAgent((c) => {
+        QuestionSql.forget(c.sql, id);
+      });
+      await moveTo("running");
+      expect(await own({ noRule: true })).not.toBe(id);
+    });
+
+    it("waits for whose computer it was asked on, and for nobody else", async () => {
+      await runsOn("computer", ACCOUNTS.stranger);
+      const id = await slept();
+      // Its session has gone, and wherever it runs next, this was asked on theirs.
+      await runsOn("githost");
+      expect((await listed()).open).toEqual([]);
+      expect(await reply(id, GOOD)).toMatchObject({
+        status: 403,
+        body: { type: "their-computer" },
+      });
+      await lookIn(31_000);
+      expect(await heard()).toEqual([]);
+      expect(await kept(id)).toMatchObject({ input: ASKS, answer: null });
+    });
+
+    it("isn't kept on githost's own machine, nor a step that wasn't shown whole", async () => {
+      const masked = await asked({ noRule: true, hidden: "masked" });
+      const nowhere = await asked({
+        noRule: true,
+        step: "toolu_3",
+        folder: null,
+      });
+      await runsOn("githost");
+      const there = await own({ step: "toolu_2" });
+      await moveTo("asleep");
+      for (const id of [masked, nowhere, there])
+        expect(await kept(id)).toMatchObject({ ended: "left", input: null });
+      expect((await listed()).open).toEqual([]);
+    });
+
+    describe("a step", () => {
+      /** Its person, on a full-access token that stands at their own Account, as a yes that waits needs. */
+      const signedIn = () => principalSeal("person", "full");
+      const yesOf = (id: string) =>
+        inAgent((c) => PermissionSql.select(c.sql, id));
+      const allow = async (id: string, answer = "yes") =>
+        press(id, { answer }, await signedIn());
+      const sleptOn = async (more: object = {}) => {
+        const id = await asked({ noRule: true, ...more });
+        await moveTo("asleep");
+        return id;
+      };
+      /** The same step from a plugin that comes for a yes that waits, as another call Claude described anew. */
+      const again = async (more: object = {}) =>
+        (
+          await asks({
+            noRule: true,
+            uses: true,
+            step: "toolu_9",
+            input: INPUT.replace('"Build"', '"Build it"'),
+            ...more,
+          })
+        ).body as { id: string; allowed: boolean };
+      const use = async (more: object = {}) =>
+        (
+          (
+            await send(await plugin(), "POST", "/questions/use", {
+              step: "toolu_9",
+              tool: "Bash",
+              input: INPUT,
+              folder: "/srv/harbor",
+              ...more,
+            })
+          ).body as { yes: { id: string } | null }
+        ).yes;
+      beforeEach(() =>
+        runInDurableObject(stubOf("person"), (_i, state) => {
+          state.storage.sql.exec(
+            "INSERT INTO Token (accountId, tokenId, kind, name, hash, full, permissions, repositories, expiresAt, createdAt) " +
+              "VALUES (?, 't-full', 's', 'walk', 'h-full', 1, '{}', '\"all\"', ?, 0)",
+            ACCOUNTS.person,
+            Date.now() + 48 * HOUR,
+          );
+        }),
+      );
+
+      it("is allowed once: the agent hears so without a word of the command, and that computer runs it once", async () => {
+        const id = await sleptOn();
+        expect((await listed()).open).toMatchObject([
+          { id, state: "late", input: INPUT, can: ["yes", "no"] },
+        ]);
+        expect(await allow(id)).toMatchObject({
+          status: 200,
+          body: {
+            question: { id, state: "allowed", can: ["back"], held: false },
+            there: true,
+          },
+        });
+        // Everybody above the agent reads its messages.
+        expect(await saying()).toEqual([
+          expect.objectContaining({
+            id: id + "a",
+            text: "Allowed, once, until tomorrow: the step you asked about 1 minute ago, on the computer you were on then. The whole of it is in the call you made. If you still need it, do exactly the same again.",
+          }),
+        ]);
+        expect(await kept(id)).toBeUndefined();
+        // The agent alone is handed the rest, folder and all, and only on that computer.
+        const whole = async () =>
+          (await send(await plugin(), "GET", "/questions/allowed")).body;
+        const yes = { id, tool: "Bash", input: INPUT, folder: "/srv/harbor" };
+        expect(await whole()).toEqual({ allowed: [yes] });
+        await runsOn("githost");
+        expect(await whole()).toEqual({ allowed: [] });
+        await runsOn("computer", ACCOUNTS.stranger);
+        expect(await whole()).toEqual({ allowed: [] });
+        await runsOn("computer");
+        await moveTo("running");
+        expect(await again()).toMatchObject({ id, allowed: true });
+        expect(await use()).toEqual({ id });
+        expect(await whole()).toEqual({ allowed: [] });
+        expect(await use({ step: "toolu_10" })).toBeNull();
+        expect(await over(id, "allowed")).toBe(204);
+        expect(await yesOf(id)).toMatchObject({
+          ended: "allowed",
+          input: null,
+          folder: null,
+        });
+        expect(await again({ step: "toolu_11" })).toMatchObject({
+          allowed: false,
+        });
+      });
+
+      it("keeps its line while it can be allowed, and a yes ends that and its ask", async () => {
+        const id = await sleptOn();
+        await lookIn(31_000);
+        expect((await heard()).at(-1)).toEqual({
+          ...WAITS,
+          now: { ...WAITS.now, waits: "1" },
+        });
+        expect(await asksNow()).toBe("late");
+        expect((await allow(id)).status).toBe(200);
+        expect((await heard()).at(-1)).toEqual(OVER);
+        expect(await asksNow()).toBeNull();
+      });
+
+      it("runs nowhere else: on another computer, in another folder, or on one that's somebody else's by then", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        await moveTo("running");
+        expect(await use({ folder: "/srv/quay" })).toBeNull();
+        const runner = await inAgent(
+          (c) => SessionSql.selectLive(c.sql, AGENT)?.runner ?? "",
+        );
+        const on = (one: string) =>
+          inAgent((c) => c.sql.exec("UPDATE Session SET runner = ?", one));
+        await on("another");
+        expect(await use()).toBeNull();
+        await on(runner);
+        await runsOn("githost");
+        expect(await use()).toBeNull();
+        await runsOn("computer", ACCOUNTS.stranger);
+        expect(await use()).toBeNull();
+        await runsOn("computer");
+        expect(await use()).toEqual({ id });
+      });
+
+      it("isn't said to be missing to a plugin that comes for it before githost has the session at work", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        for (const state of ["asleep", "starting"] as const) {
+          await moveTo(state);
+          expect(
+            await send(await plugin(), "POST", "/questions/use", {
+              ...{ step: "toolu_9", tool: "Bash", input: INPUT },
+              folder: "/srv/harbor",
+            }),
+          ).toMatchObject({ status: 409, body: { type: "not-running" } });
+        }
+        await moveTo("running");
+        expect(await use()).toEqual({ id });
+      });
+
+      it("ends once something is asked there that githost isn't told the words of, and not for a question elsewhere", async () => {
+        for (const hidden of ["off", "rule", "unsaid", "unshared"]) {
+          const id = await sleptOn({ step: "slept-" + hidden });
+          await allow(id);
+          await moveTo("running");
+          const unsaid = {
+            ...{ hidden, input: "", noRule: true },
+            tool: hidden === "off" ? "Bash" : "",
+          };
+          await runsOn("codespace", ACCOUNTS.stranger);
+          await asked({ ...unsaid, step: "elsewhere-" + hidden });
+          expect(await yesOf(id), hidden).toMatchObject({ ended: null });
+          await runsOn("computer");
+          await asked({ ...unsaid, step: "there-" + hidden });
+          expect(await yesOf(id), hidden).toMatchObject({
+            ended: "left",
+            input: null,
+          });
+        }
+      });
+
+      it("ends with what was said at the computer itself, whichever that was", async () => {
+        for (const how of ["refused_there", "allowed_there"] as const) {
+          const id = await sleptOn({ step: how });
+          await allow(id);
+          await moveTo("running");
+          // The laptop woke with the question on its screen, and somebody answered it there first.
+          expect(await over(id, how)).toBe(204);
+          expect(await yesOf(id)).toMatchObject({ ended: how, usedAt: null });
+          expect(await use()).toBeNull();
+        }
+      });
+
+      it("isn't asked for any more once it's answered at the computer itself, before anybody answered here", async () => {
+        const step = await sleptOn();
+        await moveTo("running");
+        // The laptop woke with both on its screen, and its plugin hasn't asked githost again yet.
+        const question = await own({ noRule: true, step: "toolu_2" });
+        await moveTo("asleep");
+        for (const [id, how] of [
+          [step, "refused_there"],
+          [question, "allowed_there"],
+        ] as const) {
+          expect(await kept(id)).toMatchObject({ ended: "left" });
+          expect(await over(id, how)).toBe(204);
+          expect(await kept(id)).toMatchObject({ ended: how, input: null });
+        }
+        expect((await listed()).open).toEqual([]);
+        expect(await allow(step)).toMatchObject({
+          status: 409,
+          body: { type: "over" },
+        });
+        expect(await saying()).toEqual([]);
+      });
+
+      it("ends its line and its ask once it's answered at the computer itself", async () => {
+        const id = await sleptOn();
+        await lookIn(31_000);
+        expect((await heard()).at(-1)).toMatchObject({ now: { waits: "1" } });
+        expect(await asksNow()).toBe("late");
+        expect(await over(id, "refused_there")).toBe(204);
+        expect((await heard()).at(-1)).toEqual(OVER);
+        expect(await asksNow()).toBeNull();
+      });
+
+      it("ends when a plugin that can't use it asks its person anew", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        await moveTo("running");
+        const anew = await asked({ noRule: true });
+        expect(anew).not.toBe(id);
+        expect(await yesOf(id)).toMatchObject({ ended: "left", input: null });
+        expect((await listed()).open).toMatchObject([
+          { id: anew, state: "open" },
+        ]);
+      });
+
+      it("is taken back, runs out, and ends with the token it was given on", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        expect(await allow(id, "back")).toMatchObject({
+          body: { question: { ended: "taken_back" } },
+        });
+        await moveTo("running");
+        expect(await use()).toBeNull();
+        const old = await sleptOn({ step: "toolu_2" });
+        await allow(old);
+        await lookIn(24 * HOUR + 1);
+        expect(await yesOf(old)).toMatchObject({ ended: "expired" });
+        await moveTo("running");
+        const gone = await sleptOn({ step: "toolu_3" });
+        await allow(gone);
+        await runInDurableObject(stubOf("person"), (_i, state) => {
+          state.storage.sql.exec("DELETE FROM Token WHERE tokenId = 't-full'");
+        });
+        await moveTo("running");
+        expect(await use()).toBeNull();
+        expect(await yesOf(gone)).toMatchObject({ ended: "signed_out" });
+      });
+
+      it("is refused late, with words or without, and the agent hears it", async () => {
+        const id = await sleptOn();
+        expect(
+          await press(id, { answer: "no", words: "Ask me on Monday." }),
+        ).toMatchObject({
+          body: {
+            question: { ended: "told", answer: "no", message: id + "d" },
+          },
+        });
+        expect((await saying()).map((s) => [s.id, s.text])).toEqual([
+          [
+            id + "d",
+            "No to the step you asked about 1 minute ago, on the computer you were on then.\n\nAsk me on Monday.",
+          ],
+        ]);
+        await moveTo("running");
+        // The laptop comes back with it on its screen: it's told the same there.
+        expect(await asked({ noRule: true })).toBe(id);
+        expect(await take(id)).toMatchObject({
+          answer: { answer: "no", words: "Ask me on Monday." },
+        });
+      });
+
+      it("is one question however the agent describes it when it asks again", async () => {
+        const id = await sleptOn();
+        await moveTo("running");
+        const anew = await again();
+        expect(anew).toMatchObject({ allowed: false });
+        expect((await listed()).open.map((q) => q["id"])).toEqual([anew.id]);
+        expect(await kept(id)).toBeUndefined();
+      });
+
+      it("is read, answered and taken back only by whose computer it was asked on", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        await inAgent((c) =>
+          c.sql.exec("UPDATE Permission SET whose = ?", ACCOUNTS.stranger),
+        );
+        expect((await listed()).open).toEqual([]);
+        expect(await allow(id, "back")).toMatchObject({
+          status: 403,
+          body: { type: "their-computer" },
+        });
+        await moveTo("running");
+        await runsOn("computer", ACCOUNTS.stranger);
+        expect(await use()).toBeNull();
+        expect(await yesOf(id)).toMatchObject({ ended: "no_access" });
+        await runsOn("githost");
+        expect((await listed()).ended).toEqual([]);
+      });
+    });
+
+    it("goes to its window when it ran out there and the window is still open", async () => {
+      await inboxSays("now", "now");
+      const id = await own({ noRule: true });
+      await lookIn(Question.OPEN_FOR_MS + 1);
+      expect(await kept(id)).toMatchObject({ ended: "expired", input: ASKS });
+      // The agent stands still for it, and hasn't gone to sleep: their phone rang for it once, and the line says so still.
+      expect(await heard()).toMatchObject([
+        { now: { ask: "1", waits: "held" }, rings: true },
+      ]);
+      expect((await listed()).open).toMatchObject([
+        { id, state: "open", held: true, can: ["reply", "no"] },
+      ]);
+      expect(await reply(id, GOOD)).toMatchObject({
+        status: 200,
+        body: { question: { state: "sending" } },
+      });
+      expect(await saying()).toEqual([]);
+      expect(await take(id)).toMatchObject({ answer: { replies: GOOD } });
+    });
+
+    it("comes after what holds the agent up now", async () => {
+      const id = await slept();
+      await moveTo("running");
+      const now = await asked({ step: "toolu_2", noRule: true });
+      expect((await listed()).open.map((q) => q["id"])).toEqual([now, id]);
+    });
+
+    it("is replaced when the agent asks the same thing anew", async () => {
+      const id = await slept();
+      await moveTo("running");
+      const again = await own({ noRule: true, step: "toolu_2" });
+      expect(again).not.toBe(id);
+      expect((await listed()).open.map((q) => q["id"])).toEqual([again]);
+      expect(await kept(id)).toBeUndefined();
+    });
+
+    it("keeps the newest eight, and loses its words with its session or its agent's person", async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < Question.MAX_LATE + 1; i++) {
+        // Each is another question, so that none replaces the one before.
+        const input = ASKS.replace("Which regions?", "Regions " + String(i));
+        ids.push(await slept({ step: "toolu_" + String(i), input }));
+        await inAgent((c) =>
+          c.sql.exec("UPDATE Question SET askedAt = askedAt - 1000"),
+        );
+        await moveTo("running");
+      }
+      await moveTo("asleep");
+      expect((await listed()).open.map((q) => q["id"])).toEqual(ids.slice(1));
+      expect(await kept(ids[0] ?? "")).toMatchObject({ input: null });
+      const [, answered = ""] = ids;
+      await inAgent((c) =>
+        c.sql.exec("UPDATE Question SET digest = ?", "0".repeat(64)),
+      );
+      expect(
+        (
+          await press(answered, {
+            digest: "0".repeat(64),
+            answer: "no",
+            words: "No.",
+          })
+        ).status,
+      ).toBe(200);
+      await moveTo("ended");
+      await lookIn(0);
+      for (const id of ids)
+        expect(await kept(id)).toMatchObject({ input: null, words: null });
+      expect((await listed()).open).toEqual([]);
+    });
+
+    it("goes with its conversation, and with its agent's person where somebody takes the agent over", async () => {
+      const session = await liveId();
+      const waits = await slept();
+      const answered = await (async () => {
+        await moveTo("running");
+        const id = await slept({
+          step: "toolu_2",
+          input: ASKS.replace("Which regions?", "Where?"),
+        });
+        const digest = (await kept(id))?.digest;
+        expect((await reply(id, GOOD, { digest })).status).toBe(200);
+        return id;
+      })();
+      const gone = await send(
+        await person(),
+        "DELETE",
+        "/transcripts/" + String(session),
+      );
+      expect(gone.status, JSON.stringify(gone)).toBeLessThan(300);
+      for (const id of [waits, answered])
+        expect(await kept(id)).toMatchObject({ input: null, words: null });
+      await inAgent((c) =>
+        c.sql.exec("UPDATE Transcript SET deletedAt = NULL, deletedBy = NULL"),
+      );
+      await moveTo("running");
+      const before = await slept({ step: "toolu_3" });
+      await inAgent((c) => {
+        c.sql.exec(
+          "INSERT OR REPLACE INTO ChainSince (accountId, since) VALUES (?, ?)",
+          AGENT,
+          ChainSince.encode(new Map([[ACCOUNTS.person, Date.now() + 1000]])),
+        );
+      });
+      // Read before anything else has looked at it since.
+      expect((await listed()).open).toEqual([]);
+      expect(await kept(before)).toMatchObject({ input: ASKS });
+      expect(await reply(before, GOOD)).toMatchObject({ status: 409 });
+      await lookIn(0);
+      expect(await kept(before)).toMatchObject({ input: null, answer: null });
+      expect((await listed()).open).toEqual([]);
+    });
+
+    it("is told of in the line where a notice from the release before stood, which ends, and rings nobody again", async () => {
+      await own({ noRule: true });
+      await inAgent((c) => {
+        QuestionSql.setNotice(c.sql, {
+          person: ACCOUNTS.person,
+          at: Date.now(),
+          title: "It asks: Which database?",
+          sent: true,
+          over: false,
+        });
+      });
+      await lookIn(31_000);
+      expect(await heard()).toMatchObject([
+        { now: { ask: "1", waits: "held" }, rings: false },
+      ]);
+      expect(await runDurableObjectAlarm(stubOf("agent"))).toBe(true);
+      expect(await inAgent((c) => QuestionSql.selectNotices(c.sql))).toEqual(
+        [],
+      );
+      const told = (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      )
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body as InboxClient.Delivery & { settled?: boolean })
+        .filter((d) => d.subject.type !== "PermissionAsk");
+      expect(told).toMatchObject([
+        {
+          subject: { title: "mona/scout isn't waiting for you any more" },
+          settled: true,
+        },
+      ]);
+    });
+
+    it("is an ask its agent's home hears of, for as long as it can be answered", async () => {
+      const id = await slept();
+      expect(await asksNow()).toBe("late");
+      expect((await no(id)).status).toBe(200);
+      expect(await asksNow()).toBeNull();
+    });
+
+    it("rings once and keeps its line until it's answered", async () => {
+      const id = await own({ noRule: true });
+      await lookIn(31_000);
+      const [first, ...more] = await heard();
+      expect(more).toEqual([]);
+      expect(first).toMatchObject({ rings: true });
+      await moveTo("asleep");
+      await lookIn(HOUR);
+      // Its session has gone to sleep on it: nothing stands still there now, and it can still be answered.
+      expect((await heard()).at(-1)).toMatchObject({
+        now: { ask: "1", waits: "1", step: first?.now?.["step"] },
+        rings: false,
+      });
+      const since = (await heard()).slice(1);
+      expect(since).not.toContainEqual(OVER);
+      expect(since.filter((n) => n.rings)).toEqual([]);
+      await reply(id, GOOD);
+      expect((await heard()).at(-1)).toEqual(OVER);
+    });
+
+    it("rings again when the agent, woken for something else, stands still for another question", async () => {
+      await slept();
+      await lookIn(31_000);
+      const pushed = async () => (await heard()).filter((n) => n.rings).length;
+      expect(await pushed()).toBe(1);
+      await moveTo("running");
+      const next = await own({
+        noRule: true,
+        step: "toolu_2",
+        input: ASKS.replace("Which database?", "Which name?"),
+      });
+      await lookIn(31_000);
+      expect(await pushed()).toBe(2);
+      expect((await heard()).at(-1)).toMatchObject({
+        title: expect.stringContaining("Which name?") as unknown,
+      });
+      // Answered: the first one's line is back, and nothing rings for it.
+      const digest = (await kept(next))?.digest;
+      expect((await reply(next, GOOD, { digest })).status).toBe(200);
+      await over(next, "allowed");
+      expect((await heard()).at(-1)).toMatchObject({
+        title: expect.stringContaining("Which database?") as unknown,
+      });
+      expect(await pushed()).toBe(2);
+    });
   });
 });

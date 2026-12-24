@@ -4,7 +4,7 @@
  * writes, when to leave it out, the button that adds it, and its code. The page owns the POST. Where the trial
  * fails, adding it is still there to press, and no longer what the page advises.
  *
- * @example <ModOffer mod={mod} code={code} repoId={found.repoId} name="acme/web" branch="main" pull={false} here={here} anyAgent={false} accessHref={undefined} />
+ * @example <ModOffer mod={mod} code={code} repoId={found.repoId} name="acme/web" isPublic={true} branch="main" pull={false} here={here} anyAgent={false} accessHref={undefined} />
  */
 import Button from "../Button.astro";
 import Coming from "../Coming.astro";
@@ -20,6 +20,8 @@ interface Props {
   repoId: number;
   /** owner/name. */
   name: string;
+  /** Whether anybody at all can read the repository, and so open an issue here. */
+  isPublic: boolean;
   /** The default branch, by its short name. */
   branch: string;
   /** That branch is protected, so the mod goes by a pull request. */
@@ -33,7 +35,7 @@ interface Props {
   /** Where the reader gives an agent access here; undefined where they may not. */
   accessHref: string | undefined;
 }
-const { mod, code, repoId, name, branch, pull, here, anyAgent, refused, accessHref } = Astro.props;
+const { mod, code, repoId, name, isPublic, branch, pull, here, anyAgent, refused, accessHref } = Astro.props;
 const stuck = mod.starts && !anyAgent;
 const lines = code.trimEnd().split("\n").length;
 ---
@@ -47,7 +49,8 @@ const lines = code.trimEnd().split("\n").length;
   </section>
   <div>
     <dl class="offer-facts">
-      <div><dt>{mod.starts ? "What it starts" : mod.refuses ? "What whoever pushes is told" : "What it writes"}</dt><dd>{mod.writes}</dd></div>
+      <div><dt>{mod.starts ? "What it starts" : mod.refuses ? "What it says to whoever pushes" : "What it writes"}</dt><dd>{mod.writes}</dd></div>
+      {mod.outside && !isPublic && <div><dt>Here, for now</dt><dd>This repository is private, so nobody outside can open an issue in it, and this mod would have nothing to do.</dd></div>}
       <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
     </dl>
   </div>

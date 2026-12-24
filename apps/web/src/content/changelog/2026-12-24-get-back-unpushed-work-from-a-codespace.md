@@ -1,8 +1,8 @@
 ---
 title: "Work left in an old codespace is saved for you"
 date: "2026-12-24"
-order: 2
-added: "2026-12-24T18:00:00Z"
+order: 17
+added: "2026-12-24T19:00:00Z"
 docs:
   label: "Your codespaces"
   href: "/docs/using/codespaces#your-codespaces"

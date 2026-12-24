@@ -6,6 +6,7 @@ import migration0001 from "../../migrations/join/0001-initial.sql";
 import migration0002 from "../../migrations/join/0002-others.sql";
 import migration0003 from "../../migrations/join/0003-refused-by.sql";
 import migration0004 from "../../migrations/join/0004-added-through.sql";
+import migration0005 from "../../migrations/join/0005-given-name.sql";
 import type * as Join from "./join.ts";
 
 const migrations: readonly Migration[] = [
@@ -18,11 +19,12 @@ const migrations: readonly Migration[] = [
     name: "added-through",
     sql: migration0004,
   },
+  { aspect: "join", version: 5, name: "given-name", sql: migration0005 },
 ];
 
 const COLUMNS =
   "accountId, id, codeHash, madeBy, madeAt, expiresAt, secretHash, name, system, capacity, ip, place, words, " +
-  "answeredAt, allowedAt, addedBy, addedAt, runnerId, refusedAt, refusedBy, others, addedThrough";
+  "answeredAt, allowedAt, addedBy, addedAt, runnerId, refusedAt, refusedBy, others, addedThrough, givenName";
 
 /** Neither refused nor run out. */
 const STANDS = "refusedAt IS NULL AND expiresAt > ?";
@@ -146,13 +148,15 @@ function add(
     readonly now: number;
     readonly runnerId: string;
     readonly others: readonly number[];
+    /** The name they gave it; null: what it calls itself. */
+    readonly name: string | null;
     /** The token it came on; null for a person signed in. */
     readonly through: string | null;
   },
 ): Join.Row | undefined {
   return sql
     .exec<Join.Row>(
-      "UPDATE ComputerJoin SET addedBy = ?, addedAt = ?, runnerId = ?, others = ?, addedThrough = ? " +
+      "UPDATE ComputerJoin SET addedBy = ?, addedAt = ?, runnerId = ?, others = ?, addedThrough = ?, givenName = ? " +
         "WHERE accountId = ? AND id = ? " +
         "AND allowedAt IS NOT NULL AND addedAt IS NULL AND " +
         STANDS +
@@ -163,6 +167,7 @@ function add(
       by.runnerId,
       JSON.stringify(by.others),
       by.through,
+      by.name,
       ref.accountId,
       ref.id,
       by.now,

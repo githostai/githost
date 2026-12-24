@@ -23,6 +23,7 @@ import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Who } from "../fixtures/fixture.ts";
 import {
+  SITE,
   makeWorld,
   principalSeal,
   sentTo,
@@ -301,6 +302,80 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal")).body).toMatchObject({
       goal: { sentence: "Cut the rows", issue: null, version: 3 },
     });
+  });
+
+  it("is never on an issue the agent can't open, however it's given, and nothing changes (githost#1002)", async () => {
+    const site = (how: "closed" | "down", on: boolean) =>
+      runInDurableObject(
+        env.RepoDomain.getByName("r" + String(SITE)),
+        async (_i, state) => {
+          await state.storage.put(how, on);
+        },
+      );
+    const opens = async (repo: string, as: "person" | "stranger" = "person") =>
+      await call(as, "GET", "/goal/opens?repo=" + encodeURIComponent(repo));
+    await start(null);
+    await set();
+    const now = async () => (await call("person", "GET", "/goal")).body;
+    const before = await now();
+    const refused = (repo: string) => ({
+      status: 422,
+      body: {
+        type: "goal-unread",
+        message:
+          "mona/scout can't open " +
+          repo +
+          ": it has no access there, or there's no such repository. Nothing was changed: give it access first",
+      },
+    });
+    await site("closed", true);
+    // One it has no role in, and one that isn't there, are told apart to nobody.
+    for (const repo of ["mona/site", "mona/none"]) {
+      const issue = { repository: repo, number: 7 };
+      expect(
+        await call("person", "PUT", "/goal", { goal: { ...WORDS, issue } }),
+      ).toMatchObject(refused(repo));
+      expect(
+        await call("person", "PUT", "/session/goal", {
+          goal: { repo, number: 7 },
+          message: null,
+        }),
+      ).toMatchObject(refused(repo));
+      expect(await opens(repo)).toMatchObject({
+        status: 200,
+        body: { opens: false },
+      });
+    }
+    expect(await now()).toEqual(before);
+    expect((await opens("mona/site", "stranger")).status).toBe(404);
+    expect((await opens("mona")).status).toBe(422);
+    // Its live session ends, and a start on one is refused, leaving none.
+    await inAgent((c) => {
+      c.sql.exec(
+        "UPDATE Session SET state = 'ended', endedAt = since WHERE endedAt IS NULL",
+      );
+    });
+    expect(
+      await call("person", "POST", "/session", {
+        runner: null,
+        goal: { repo: "mona/site", number: 7 },
+        message: null,
+        fresh: false,
+        resume: true,
+      }),
+    ).toMatchObject(refused("mona/site"));
+    expect(await live()).toBeUndefined();
+    // One that doesn't answer keeps nobody from giving a goal.
+    await site("closed", false);
+    await site("down", true);
+    expect(
+      (
+        await call("person", "PUT", "/goal", {
+          goal: { ...WORDS, issue: { repository: "mona/site", number: 7 } },
+        })
+      ).status,
+    ).toBe(200);
+    expect(await opens("mona/site")).toMatchObject({ body: { opens: true } });
   });
 
   it("says so when only its brief changes", async () => {
@@ -1500,6 +1575,7 @@ describe("an agent's goal", () => {
           session,
           machineId: "m-1",
           name: "laptop",
+          called: null,
           transcripts: "machine",
           askedId: ACCOUNTS.person,
         },

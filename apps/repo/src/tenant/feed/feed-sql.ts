@@ -219,25 +219,42 @@ function eventsAfter(
 }
 
 /**
- * Named in each read of one actor's: given both ends of a run, SQLite would take the repository's index
- * and walk everybody's events between them.
+ * Whose events a read by repository walks: one actor's, or everybody's (null). The index is named in each:
+ * given both ends of a run, SQLite would take the repository's for an actor's and walk everybody's events
+ * between them.
  */
-const BY_ACTOR = " INDEXED BY feed_events_actor_repo ";
+const eventsOf = (
+  actorId: number | null,
+): { readonly by: string; readonly where: string; readonly args: number[] } =>
+  actorId === null
+    ? { by: " INDEXED BY feed_events_repo ", where: "WHERE ", args: [] }
+    : {
+        by: " INDEXED BY feed_events_actor_repo ",
+        where: "WHERE actor_id = ?1 AND ",
+        args: [actorId],
+      };
 
-/** The repositories an actor has events in here, newest made first, at most `limit`: a seek each. */
-function actorRepos(sql: SqlStorage, actorId: number, limit: number): number[] {
+/** The repositories an actor (null: anybody) has events in here, newest made first, at most `limit`: a seek each. */
+function actorRepos(
+  sql: SqlStorage,
+  actorId: number | null,
+  limit: number,
+): number[] {
+  const { by, where, args } = eventsOf(actorId);
   return sql
     .exec<{ readonly repoId: number }>(
       "WITH RECURSIVE acted (id) AS (SELECT MAX(repo_id) FROM feed_events" +
-        BY_ACTOR +
-        "WHERE actor_id = ?1 " +
+        by +
+        where +
+        "repo_id > 0 " +
         "UNION ALL SELECT (SELECT MAX(repo_id) FROM feed_events" +
-        BY_ACTOR +
-        "WHERE actor_id = ?1 AND repo_id < acted.id) " +
+        by +
+        where +
+        "repo_id < acted.id) " +
         "FROM acted WHERE acted.id IS NOT NULL) " +
-        "SELECT id AS repoId FROM acted WHERE id IS NOT NULL LIMIT ?2",
-      actorId,
-      limit,
+        "SELECT id AS repoId FROM acted WHERE id IS NOT NULL LIMIT " +
+        String(limit),
+      ...args,
     )
     .toArray()
     .map((r) => r.repoId);
@@ -246,27 +263,29 @@ function actorRepos(sql: SqlStorage, actorId: number, limit: number): number[] {
 /** Which way a read of the feed goes from where it starts: to older events, or newer. */
 type Way = "older" | "newer";
 
-/** An actor's first event past `from` (null: the newest) in each of `repoIds` that has one: a seek each. */
+/** An actor's (null: anybody's) first event past `from` (null: the newest) in each of `repoIds` that has one: a seek each. */
 function actorHeads(
   sql: SqlStorage,
   q: {
-    readonly actorId: number;
+    readonly actorId: number | null;
     readonly repoIds: readonly number[];
     readonly from: number | null;
     readonly way: Way;
   },
 ): { readonly repoId: number; readonly seq: number }[] {
   const older = q.way === "older";
+  const { by, where, args } = eventsOf(q.actorId);
   return sql
     .exec<{ readonly repoId: number; readonly seq: number | null }>(
       "SELECT j.value AS repoId, (SELECT " +
         (older ? "MAX" : "MIN") +
         "(seq) FROM feed_events" +
-        BY_ACTOR +
-        "WHERE actor_id = ? AND repo_id = j.value" +
+        by +
+        where +
+        "repo_id = j.value" +
         (q.from === null ? "" : " AND seq " + (older ? "<" : ">") + " ?") +
         ") AS seq FROM json_each(?) AS j",
-      q.actorId,
+      ...args,
       ...(q.from === null ? [] : [q.from]),
       JSON.stringify(q.repoIds),
     )
@@ -278,7 +297,7 @@ function actorHeads(
 function actorRun(
   sql: SqlStorage,
   q: {
-    readonly actorId: number;
+    readonly actorId: number | null;
     readonly repoId: number;
     readonly from: number;
     readonly until: number | null;
@@ -287,20 +306,22 @@ function actorRun(
   },
 ): FeedRow[] {
   const older = q.way === "older";
+  const { by, where, args } = eventsOf(q.actorId);
   return sql
     .exec<FeedRow>(
       "SELECT " +
         FEED_COLUMNS +
         " FROM feed_events AS f" +
-        BY_ACTOR +
-        "WHERE f.actor_id = ? AND f.repo_id = ? AND f.seq " +
+        by +
+        where +
+        "f.repo_id = ? AND f.seq " +
         (older ? "<=" : ">=") +
         " ?" +
         (q.until === null ? "" : " AND f.seq " + (older ? ">" : "<") + " ?") +
         " ORDER BY f.seq " +
         (older ? "DESC" : "ASC") +
         " LIMIT ?",
-      q.actorId,
+      ...args,
       q.repoId,
       q.from,
       ...(q.until === null ? [] : [q.until]),
@@ -354,26 +375,27 @@ function selectLowSeq(sql: SqlStorage): number {
 }
 
 /**
- * The repositories here an account holds a grant on, directly or through a team, each once, counted
- * to at most `cap`.
+ * The repositories here an agent has a role of its own on, counted to at most `cap`, and the rank of the highest
+ * (0 for none). The index has them highest first, so past the cap that's still the highest. As given: a withdrawal
+ * from above lowers these rows a moment later, from the queue.
  */
-function grantedRepos(sql: SqlStorage, accountId: number, cap: number): number {
+function ownRoles(
+  sql: SqlStorage,
+  accountId: number,
+  cap: number,
+): { readonly n: number; readonly rank: number } {
+  const rank = ReachSql.roleRank("role");
   return sql
-    .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM (SELECT repo_id FROM access WHERE account_id = ? " +
-        // Through teams: the stored rows (team_ranks), each while the place and grant it names stand.
-        // A count for Home, so a repository another team also gives may be missed until the queue has run.
-        "UNION SELECT tr.repo_id FROM team_ranks AS tr " +
-        "JOIN team_members AS m ON m.team_id = tr.team_id AND m.account_id = tr.account_id " +
-        "JOIN team_grants AS g ON g.repo_id = tr.repo_id AND g.team_id = tr.team_id " +
-        "WHERE tr.account_id = ? AND " +
-        ReachSql.placeStands("m") +
-        " LIMIT ?)",
-      accountId,
+    .exec<{ readonly n: number; readonly rank: number }>(
+      "SELECT COUNT(*) AS n, COALESCE(MAX(rank), 0) AS rank FROM (SELECT " +
+        rank +
+        " AS rank FROM access INDEXED BY access_by_rank WHERE account_id = ? ORDER BY " +
+        rank +
+        " DESC LIMIT ?)",
       accountId,
       cap,
     )
-    .one().n;
+    .one();
 }
 
 /**
@@ -431,7 +453,7 @@ export {
   feedMigrations as migrations,
   markReplaced,
   selectReplaced,
-  grantedRepos,
+  ownRoles,
   actorHeads,
   actorRepos,
   actorRun,

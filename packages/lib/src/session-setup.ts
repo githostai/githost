@@ -1,4 +1,5 @@
 import { type AgentSize, isAgentSize } from "./agent-size.ts";
+import { type ImageAsked, imageAskedOf } from "./devcontainer.ts";
 
 /**
  * How the setup its repository asks for (`devcontainer.json`, and its Claude Code settings) went on an agent's machine, as githostd says it
@@ -8,6 +9,8 @@ import { type AgentSize, isAgentSize } from "./agent-size.ts";
 interface SessionSetup {
   /** Nothing of the file was applied, and this says why, in sentences (lib's devcontainer.ts notes). */
   readonly skipped?: string | undefined;
+  /** The file asks for this image, which githost doesn't have: the machine runs on githost's own. */
+  readonly image?: ImageAsked | undefined;
   /** It stopped partway, at this: `postCreateCommand failed`. A new machine sets it up again. */
   readonly failed?: string | undefined;
   /** The machine is this size, and the file asked for at least it (`hostRequirements`). */
@@ -33,8 +36,10 @@ function sessionSetupOf(v: unknown): SessionSetup | undefined {
   const failed = wordsOf(Reflect.get(v, "failed"));
   const settings = wordsOf(Reflect.get(v, "settings"));
   const size: unknown = Reflect.get(v, "size");
+  const image = imageAskedOf(Reflect.get(v, "image"));
   const said: SessionSetup = {
     ...(skipped === undefined ? {} : { skipped }),
+    ...(image === undefined ? {} : { image }),
     ...(failed === undefined ? {} : { failed }),
     ...(isAgentSize(size) ? { size } : {}),
     ...(Reflect.get(v, "getting") === true ? { getting: true } : {}),

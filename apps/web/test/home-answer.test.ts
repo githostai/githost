@@ -10,10 +10,12 @@ import {
   troublesOf,
 } from "../src/lib/home/answer.ts";
 import { usualOf, usualWords } from "../src/lib/account/usual-day.ts";
+import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
   failingOf,
   failingTitle,
+  issueAbout,
   type Failing,
 } from "../src/lib/home/failing.ts";
 
@@ -590,7 +592,7 @@ void test("one failing branch is said whole, several are counted, and beside any
   );
 });
 
-void test("only a failing branch is news: passing and not known yet show nothing, the longest failing first", () => {
+void test("only a failing branch is news: passing and not known yet show nothing, one that nobody is on first", () => {
   const repo = (name: string, checks: unknown) =>
     ({
       repoId: 1,
@@ -638,14 +640,57 @@ void test("only a failing branch is news: passing and not known yet show nothing
   assert.deepEqual(
     found.map((f) => [f.repo, f.branch, f.checking, f.on?.number ?? null]),
     [
-      ["harbor/first", "trunk", false, 7],
       ["harbor/later", "trunk", true, null],
+      ["harbor/first", "trunk", false, 7],
     ],
   );
   assert.equal(
-    failingTitle(found[0]!),
+    failingTitle(found[1]!),
     "harbor/first's trunk branch is failing",
   );
+  // The issue it offers names the commit, which is what says afterward that somebody's on it.
+  const issue = new URL(
+    issueAbout(found[0]!, "https://githost.ai/harbor/later/commit/b"),
+    "https://githost.ai",
+  );
+  assert.equal(issue.pathname, "/harbor/later/issues/new");
+  assert.equal(issue.searchParams.get("title"), "trunk is failing: lint");
+  assert.equal(
+    issue.searchParams.get("body"),
+    "`lint` failed on `trunk`, at b: https://githost.ai/harbor/later/commit/b",
+  );
+});
+
+void test("one that its lead left stopped says whose it was, and one that's anybody else's doesn't", () => {
+  // The hour a lead has is up at SINCE + 1 h, and the answer is as of 5 PM.
+  const left = (why: string, by: string | null, since = SINCE) =>
+    troublesOf(
+      needs(
+        [group(why, 1)],
+        [
+          agent("harbor/scout", why, {
+            started_by: by === null ? null : bot(by),
+            since,
+          }),
+        ],
+      ),
+      "mara",
+      when,
+    )[0];
+  assert.equal(
+    left("machine-lost", "harbor/lead")?.detail,
+    "lead, which started it, hasn't put it right. The computer stopped answering.",
+  );
+  // Sooner, it's theirs because it hasn't heard them, and its lead has had no time.
+  assert.equal(
+    left("machine-lost", "harbor/lead", "2026-12-18T16:59:00Z")?.detail,
+    "It hasn't read your message. The computer stopped answering.",
+  );
+  for (const said of [
+    left("machine-lost", null),
+    left("no-key", "harbor/lead"),
+  ])
+    assert.doesNotMatch(said?.detail ?? "", /hasn't put it right/);
 });
 
 void test("a refused key says what's true of the agents it stopped, and where a new one is saved", () => {
@@ -906,4 +951,14 @@ void test("an agent in a window githost can't open is said to read its words onl
     /on their computers\. What you write/,
   );
   assert.match(detail(mine, null) ?? "", /One is on a computer where/);
+});
+
+void test("every cause that needs somebody is said, for one agent and for several", () => {
+  for (const cause of CAUSES) {
+    if (causeRow(cause).asked) continue;
+    const [t] = troublesOf(one("harbor/scout", cause), "mara", when);
+    const [many] = troublesOf(needs([group(cause, 3)]), "mara", when);
+    for (const title of [t!.title, many!.title])
+      assert.doesNotMatch(title, /can't go on$/, cause);
+  }
 });

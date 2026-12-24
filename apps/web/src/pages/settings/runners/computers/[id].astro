@@ -10,8 +10,9 @@ import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import MachineAgents from "../../../../components/runners/MachineAgents.astro";
 import MachineFacts from "../../../../components/runners/MachineFacts.astro";
+import RenameLink from "../../../../components/runners/RenameLink.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { answerMachine, readMachine, removeMachine } from "../../../../lib/account/machines";
+import { answerMachine, readMachine, removeMachine, renameMachine } from "../../../../lib/account/machines";
 import { myOrgs } from "../../../../lib/account/orgs";
 import { withAdders } from "../../../../lib/account/runners";
 import { agentPath, agentsPath, orgSettingsPath, plural, settingsPath } from "../../../../lib/format";
@@ -29,6 +30,12 @@ if (Astro.request.method === "POST") {
     // Pressed twice, or removed in another window: it's off the list either way.
     if (m === null || !(await removeMachine(services, id))) return Astro.redirect(`/settings/runners?${new URLSearchParams({ done: "That computer isn't on your list." })}`, 303);
     return Astro.redirect(`/settings/runners?${new URLSearchParams({ done: `${m.name} is off your list. What was sent from it stays until you delete it.` })}`, 303);
+  }
+  if (form.get("action") === "rename") {
+    const typed = form.get("name");
+    const named = await renameMachine(services, id, typeof typed === "string" ? typed : "");
+    if (named === null) return Astro.rewrite("/404");
+    return Astro.redirect(`${here}?${new URLSearchParams("wrong" in named ? { failed: named.wrong } : { done: `This computer is called “${named.name}” on githost.` })}`, 303);
   }
   const answer = form.get("answer");
   if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
@@ -87,14 +94,15 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
 <SettingsLayout title={m.name} current="runners">
   <div class="stack-lg tr">
     <PageHeader title={m.name}>
+      <RenameLink slot="actions" />
       <Fragment slot="description">A computer your agents have worked on in Claude Code.{m.answer === "unasked" && !settled && <> You haven't said yet <a href="#transcripts">whether its transcripts come to githost</a>.</>}</Fragment>
       <Button slot="actions" href="/settings/runners">All computers</Button>
     </PageHeader>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
     <section class="set-sheet set-body tr-known" aria-labelledby="tr-known-h">
-      <h2 class="set-row-h" id="tr-known-h">Is {m.name} yours?</h2>
+      <h2 class="set-row-h" id="tr-known-h">Is {m.callsItself === null ? m.name : `“${m.name}”`} yours?</h2>
       <MachineFacts machine={m} last={used[0]} dated />
-      <p>The name is what the computer calls itself, so go by when it was used, and by which agent. githost can't start anything on it.</p>
+      <p>{m.callsItself === null ? "The name is what the computer calls itself, so go by" : `You gave it this name. It calls itself ${m.callsItself}. Go by`} when it was used, and by which agent. githost can't start anything on it.</p>
       {used.length > 0 && live.length === 0
         ? <><p><strong>{used.length === 1 ? "The agent used on it can't do anything anymore," : `None of the ${String(used.length)} agents used on it can do anything anymore,`}</strong> on this computer or anywhere else: {used.length === 1 ? "its tokens" : "their tokens"} have ended.</p>
             {retired < used.length && <p>Any agents {used.length === 1 ? "it" : retired === 0 ? "they" : "the revoked ones"} made were revoked too.</p>}
@@ -160,7 +168,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
       </div>
       <div>
         <dt>What githost has either way</dt>
-        <dd><p>When each session began and ended, and on which computer. Whatever the agent did on githost links to its session either way.</p></dd>
+        <dd><p>When each session began and ended, and on which computer. When an agent asks you something in Claude Code there, githost is told that it does, so it can tell you too, and not what. Whatever the agent did on githost links to its session either way.</p></dd>
       </div>
     </dl>
 
@@ -193,7 +201,19 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
       </div>
     </form>
     <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
+    {m.answer === "githost" && <p class="tr-after"><strong>Away from {m.name}?</strong> What your agents ask in the windows you open there, you can answer on githost, such as from your phone. Type <code>/githost-answers on</code> in Claude Code on {m.name} once. A yes on githost to a command then runs it there. <a href="/docs/using/when-an-agent-asks-you">When an agent asks you something</a></p>}
     </>}
+
+    <section class="set-sheet" id="name" aria-label="Name">
+      <form method="post" action={here} class="set-add">
+        <div class="field tr-name">
+          <label for="tr-name">What to call it on githost</label>
+          <input id="tr-name" name="name" type="text" value={m.name} required maxlength="100" autocomplete="off" spellcheck="false" aria-describedby="tr-name-hint" />
+        </div>
+        <Button type="submit" name="action" value="rename">Save name</Button>
+        <p class="hint" id="tr-name-hint">Only you see this name.</p>
+      </form>
+    </section>
 
     <div class="set-sheet danger" id="danger">
       <ul class="set-rows">
@@ -223,6 +243,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
 </SettingsLayout>
 <style>
   .tr { max-width: 45rem; }
+  .tr-name { flex: 0 1 22rem; }
   .tr-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
   /* No margin-top of its own: that's the stack's, and it would win over it. */
   .tr-none { margin-bottom: 0; padding-inline: var(--head-inset); color: var(--fg-muted); }
@@ -250,5 +271,5 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
   .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   /* The answer in force, beside the other: neither leans, but the person can see which they gave. */
   .tr-choose [aria-pressed="true"] { border-color: var(--fg-default); font-weight: var(--fw-semibold); }
-  .tr-form + .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .tr-form ~ .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

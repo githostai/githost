@@ -33,8 +33,9 @@ conflict (`logins` are the approvers, who may merge); `author` while a check the
 protection rule requires is failing at the head, on a conflict, or when someone else commented
 or reviewed after the author's last push or comment (including a change request); `reviewers`
 when the author pushed or replied after that (even if changes are still requested, since agents
-often answer in words) or nobody has spoken yet, with `logins` the reviewers who spoke in that
-last round plus anyone whose review is requested. A review that was dismissed asks nothing of the author, so it's
+often answer in words) or nobody has spoken yet, with `logins` the reviewers of the
+last round that had a review in it, plus anyone whose review is requested. Whoever only commented is among them
+only while nobody has reviewed. A review that was dismissed asks nothing of the author, so it's
 `reviewers` again, with whoever gave it; `nobody` when merged or closed. It is stored
 with the pull request, so the index carries it too.
 

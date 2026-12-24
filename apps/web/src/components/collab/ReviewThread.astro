@@ -26,8 +26,8 @@
 import MarkdownBox from "../MarkdownBox.astro";
 import SendId from "../SendId.astro";
 import type { Can } from "../../lib/collab";
-import { kindOf, ms } from "../../lib/collab";
-import { commitPath, moment, plural, sessionPath } from "../../lib/format";
+import { kindOf, lineSays, ms } from "../../lib/collab";
+import { commitPath, moment, pageWhere, plural, sessionPath } from "../../lib/format";
 import type { ReachHere } from "../../lib/reach";
 import Reach from "./Reach.astro";
 import { hasSuggestion } from "../../lib/markdown";
@@ -45,6 +45,8 @@ import Time from "../Time.astro";
 import AgentName from "../AgentName.astro";
 import Who from "../Who.astro";
 import Body from "./Body.astro";
+import HiddenText from "../HiddenText.astro";
+import { leftOutOf } from "@githost/lib/left-out";
 import Reactions from "./Reactions.astro";
 interface Props {
   /** Whom each agent acts for, by login (provenance), shown after its name. */
@@ -143,9 +145,9 @@ const movedFrom = !t.file && !t.outdated && wrote !== null && wrote !== t.line ?
       </table>
     </div>
   )}
-  <ol class="thread-comments">
+  <ol class="thread-comments" data-live-adds={`thread:${t.id}`}>
     {t.comments.map((c, i) => (
-      <li class="thread-comment" id={`discussion_r${c.id}`}>
+      <li class="thread-comment" id={`discussion_r${c.id}`} data-live-line={isDraft(c) ? "" : lineSays(c.user.login, "replied", { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me })}>
         {(!(rootNamed && i === 0) || isDraft(c) || mayChange(c)) && (
           <div class:list={["tc-head", { "tc-menu-only": rootNamed && i === 0 && !isDraft(c) }]}>
             <p class="tc-who">
@@ -182,6 +184,7 @@ const movedFrom = !t.file && !t.outdated && wrote !== null && wrote !== t.line ?
             </div>
           </form>
         ) : <Body text={c.body} html={c.body_html} original={lines} originalTokens={originalTokens} path={t.path} />}
+        {c.body_html !== undefined && <div class="tc-hidden small"><HiddenText words={leftOutOf(c.body_html).words} alone /></div>}
         {isDraft(c) ? (
           <div class="tc-draft">
             <details class="tc-edit">

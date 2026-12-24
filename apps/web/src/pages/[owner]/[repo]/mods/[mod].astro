@@ -5,9 +5,11 @@
  * commit to the default branch, or where a rule protects that branch, a new branch to open a pull request from. From
  * then on it's the repository's own file.
  *
+ * One that's here already isn't offered again: its page leads to its row on Mods.
+ *
  * One that starts an agent asks which, of those who can work here.
  *
- * Calls: the repository (2), and for one that starts an agent, whether any can work here (1). The trial is an island's
+ * Calls: the repository (2), its mods (4), and for one that starts an agent, whether any can work here (1). The trial is an island's
  * (LateModTrial). A post: the same, whether the agent typed can (1), then the commit (1).
  */
 import Flash from "../../../../components/Flash.astro";
@@ -20,6 +22,7 @@ import { formText } from "../../../../lib/form";
 import { comparePath, modsPath, refName, repoParam, repoSettingsPath } from "../../../../lib/format";
 import { agentWhoCan, assignableAgents } from "../../../../lib/repo/assignable";
 import { codeFor } from "../../../../lib/repo/mods-offered";
+import { modsShort } from "../../../../lib/repo/mods-here";
 import { addMod, OFFERED, whereTo } from "../../../../lib/repo/offered";
 import { repoPage } from "../../../../lib/repo/page";
 
@@ -55,13 +58,16 @@ if (Astro.request.method === "POST") {
     error = failure(e);
   }
 }
+// Unread, it's offered: adding one that's here is refused (addMod).
+const added = await modsShort(s, found.repoId).then((m) => m.mods.some((x) => x.file === mod.file), () => false);
 ---
 <ModsFrame settings repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
   {error !== null && <Flash variant="danger" title="It wasn't added." focus>{error}</Flash>}
   <p class="offer-back ink-links"><a href={mods}>Mods</a></p>
   <PageHeader title={mod.title} description={mod.does} />
-  <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={refused} accessHref={accessHref} />
+  {added ? <p class="offer-here ink-links">{name} has this mod already. <a href={`${mods}#mod-${mod.file}`}>See it on Mods</a>, with what it last did, and where to change it or take it out.</p> : <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} isPublic={found.detail.visibility === "public"} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={refused} accessHref={accessHref} />}
 </ModsFrame>
 <style>
+  .offer-here { margin: var(--space-parts) 0 0; max-width: var(--measure); }
   .offer-back { margin: 0 0 var(--space-pair); font-size: var(--text-sm); }
 </style>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  failedWords,
   leftWords,
   notBackFirst,
   rowSays,
@@ -120,7 +121,7 @@ void test("one is back only once its session is up: not while its start is held 
     sinceOf(
       {
         agent: { working: false, asleep: false, asks: null, ...row },
-        stands: { is, cause },
+        stands: { is, cause, since: null },
       },
       unread,
     );
@@ -162,6 +163,24 @@ void test("one is back only once its session is up: not while its start is held 
   );
 });
 
+void test("just pressed, one the list still says hears nothing is on its way; after that, or marked since, it isn't back", () => {
+  const at = 1_000_000;
+  const as = (since: number, after: number): Since =>
+    sinceOf(
+      {
+        agent: { working: true, asleep: false, asks: null },
+        stands: { is: "unheard", cause: null, since },
+      },
+      false,
+      at,
+      at + after,
+    );
+  assert.equal(as(at - 60_000, 500), "starting");
+  // Its restart failed, and it's put back as it was.
+  assert.equal(as(at - 60_000, 20_000), "not");
+  assert.equal(as(at + 100, 500), "not");
+});
+
 void test("those that aren't back come first, each kind in the order it was", () => {
   const of = (name: string, since: Since) => ({ name, since });
   assert.deepEqual(
@@ -186,4 +205,43 @@ void test("each row says first how that one stands, and what's late isn't said a
   assert.equal(says("starting", false, true), "Waiting for a place, late");
   assert.equal(says("back", true), "Running again, good");
   assert.equal(says("not"), "Not back, late");
+});
+
+void test("a restart that failed says where and why, and what to do where the next one would find the same", () => {
+  const of = (
+    why: string,
+    on: string | null = null,
+    place: "computer" | "codespace" | null = "computer",
+  ) => failedWords({ why, place }, on);
+  // The computer's own words say what to do, and Claude Code's are left to the session's page.
+  assert.deepEqual(
+    of(
+      "failed: Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again. (Claude Code said: Couldn't reach the background service (exit code 1) \u2014 run 'claude daemon status')",
+      "studio",
+    ),
+    {
+      lead: "The restart on studio failed",
+      why: "Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again",
+      next: null,
+    },
+  );
+  // Never a session's id. The computer goes by name only where the reader may see it.
+  const still =
+    "failed: session b521a2447ed1aeddba86 of ada/scout is still running: claude stop exited 1";
+  assert.deepEqual(of(still, "studio"), {
+    lead: "The restart on studio failed",
+    why: "its computer couldn't stop its current session",
+    next: "If the next one fails too, restart studio first.",
+  });
+  assert.deepEqual(of(still), {
+    lead: "The restart failed",
+    why: "its computer couldn't stop its current session",
+    next: "If the next one fails too, restart that computer first.",
+  });
+  assert.equal(of("failed: claude exited 1", null, "codespace").next, null);
+  assert.equal(
+    of("failed: its runner took it and never answered").why,
+    "its computer took it and never answered",
+  );
+  assert.equal(of("failed: ", null, null).why, "its machine didn't say why");
 });

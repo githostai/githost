@@ -1,15 +1,19 @@
 // The question aspect's DO SQL (migrations/question), at an agent's own object: a few open at once, and at most
-// twice Question.KEPT that ended, with none of their words.
+// twice Question.KEPT that ended, with none of their words but for the newest that can still be answered (late-ops.ts).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/question/0001-tables.sql";
 import migration0002 from "../../migrations/question/0002-first-asked.sql";
+import migration0003 from "../../migrations/question/0003-late.sql";
+import migration0004 from "../../migrations/question/0004-step.sql";
 import * as Question from "./question.ts";
 
 /** The question aspect's migrations, spread into the Domain's list. Append only. */
 const questionMigrations: readonly Migration[] = [
   { aspect: "question", version: 1, name: "tables", sql: migration0001 },
   { aspect: "question", version: 2, name: "first-asked", sql: migration0002 },
+  { aspect: "question", version: 3, name: "late", sql: migration0003 },
+  { aspect: "question", version: 4, name: "step", sql: migration0004 },
 ];
 
 type QuestionRow = {
@@ -20,7 +24,7 @@ type QuestionRow = {
 
 const COLUMNS =
   "id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt, answer, words, " +
-  "answeredBy, through, answeredAt, takenAt, missedAt, ended, endedAt, firstAskedAt";
+  "answeredBy, through, answeredAt, takenAt, missedAt, ended, endedAt, firstAskedAt, whose, lateAt, same, runner";
 
 const valOf = (row: QuestionRow): Question.Val => ({
   ...row,
@@ -96,12 +100,15 @@ type Asked = Pick<
   | "helper"
   | "askedAt"
   | "firstAskedAt"
+  | "whose"
+  | "same"
+  | "runner"
 >;
 
 function insert(sql: SqlStorage, q: Asked): void {
   sql.exec(
-    "INSERT INTO Question (id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt, firstAskedAt) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO Question (id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt, firstAskedAt, whose, same, runner) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     q.id,
     q.session,
     q.live,
@@ -115,6 +122,136 @@ function insert(sql: SqlStorage, q: Asked): void {
     q.helper,
     q.askedAt,
     q.firstAskedAt,
+    q.whose,
+    q.same,
+    q.runner,
+  );
+}
+
+const LATE = "endedAt IS NOT NULL AND (input IS NOT NULL OR words IS NOT NULL)";
+
+/** Those that ended and keep something: the ones that can still be answered, and the answers of those that were. */
+function selectLate(sql: SqlStorage): readonly Question.Val[] {
+  return sql
+    .exec<QuestionRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM Question INDEXED BY QuestionLate WHERE " +
+        LATE +
+        " ORDER BY askedAt",
+    )
+    .toArray()
+    .map(valOf);
+}
+
+/** Its session is over for it, and it can still be answered: what was asked stays, and an answer nobody took doesn't. */
+function endLate(
+  sql: SqlStorage,
+  id: string,
+  ended: "left" | "expired",
+  at: number,
+): void {
+  sql.exec(
+    "UPDATE Question SET ended = ?, endedAt = ?, missedAt = coalesce(answeredAt, missedAt), answer = NULL, words = NULL, " +
+      "answeredBy = NULL, through = NULL, answeredAt = NULL WHERE id = ? AND endedAt IS NULL AND takenAt IS NULL",
+    ended,
+    at,
+    id,
+  );
+}
+
+/** One that ran out while its session was up: that has gone too now. */
+function setLeft(sql: SqlStorage, id: string): void {
+  sql.exec(
+    "UPDATE Question SET ended = 'left' WHERE id = ? AND ended = 'expired' AND input IS NOT NULL",
+    id,
+  );
+}
+
+/** Answered late: what was asked goes, and the answer stays for the step, should it be asked again there. */
+function setLateAnswer(
+  sql: SqlStorage,
+  id: string,
+  a: {
+    readonly ended: "told" | "refused";
+    readonly answer: "reply" | "no";
+    readonly words: string | null;
+    readonly by: number;
+    readonly through: Question.Through;
+    readonly at: number;
+  },
+): void {
+  sql.exec(
+    "UPDATE Question SET ended = ?, input = NULL, reason = NULL, folder = NULL, helper = NULL, answer = ?, words = ?, " +
+      "answeredBy = ?, through = ?, answeredAt = ?, missedAt = NULL, lateAt = ?, endedAt = ? " +
+      "WHERE id = ? AND endedAt IS NOT NULL AND input IS NOT NULL",
+    a.ended,
+    a.answer,
+    a.words,
+    a.by,
+    JSON.stringify(a.through),
+    a.at,
+    a.at,
+    a.at,
+    id,
+  );
+}
+
+/**
+ * One answered late, whose step was asked again and whose window then didn't take the answer: over as it was, with the
+ * answer there for the next time its step is asked. Its person has answered, and the agent has the message.
+ */
+function setToldAgain(sql: SqlStorage, id: string): void {
+  sql.exec(
+    "UPDATE Question SET ended = iif(words IS NULL, 'refused', 'told'), endedAt = lateAt, answeredAt = lateAt, " +
+      "input = NULL, live = NULL WHERE id = ? AND lateAt IS NOT NULL AND takenAt IS NULL AND endedAt IS NULL",
+    id,
+  );
+}
+
+/** What's kept of one that ended goes: nobody answers it now, and no step comes back for its answer. */
+function forget(sql: SqlStorage, id: string): void {
+  sql.exec(
+    "UPDATE Question SET input = NULL, words = NULL, reason = NULL, folder = NULL, helper = NULL " +
+      "WHERE id = ? AND endedAt IS NOT NULL",
+    id,
+  );
+}
+
+/** One its session fell asleep on has ended where it was asked, as `ended`: what's kept of it goes. */
+function endThere(
+  sql: SqlStorage,
+  id: string,
+  ended: Question.Said,
+  at: number,
+): void {
+  sql.exec(
+    "UPDATE Question SET ended = ?, endedAt = ?, input = NULL, words = NULL, reason = NULL, folder = NULL, helper = NULL " +
+      "WHERE id = ? AND endedAt IS NOT NULL",
+    ended,
+    at,
+    id,
+  );
+}
+
+/**
+ * Its step is asked again after all, from the window's generation `live`: it stands again under its own id, from `now`,
+ * with the answer it was given meanwhile, if any, there to take.
+ */
+function revive(
+  sql: SqlStorage,
+  id: string,
+  q: { readonly input: string; readonly live: number | null },
+  now: number,
+): void {
+  sql.exec(
+    "UPDATE Question SET ended = NULL, endedAt = NULL, input = ?, live = ?, firstAskedAt = coalesce(firstAskedAt, askedAt), " +
+      "askedAt = ?, answeredAt = iif(answer IS NULL, NULL, ?) WHERE id = ? AND endedAt IS NOT NULL AND takenAt IS NULL",
+    q.input,
+    q.live,
+    now,
+    now,
+    id,
   );
 }
 
@@ -233,17 +370,25 @@ function deleteNotice(sql: SqlStorage, person: number): void {
 export {
   deleteNotice,
   end,
+  endLate,
+  endThere,
+  forget,
   insert,
   questionMigrations as migrations,
   remove,
+  revive,
   select,
   selectEnded,
+  selectLate,
   selectNotices,
   selectOpen,
   selectStep,
   setAnswer,
   setEnded,
+  setLateAnswer,
+  setLeft,
   setNotice,
   setTaken,
+  setToldAgain,
   withdraw,
 };

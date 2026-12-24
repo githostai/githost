@@ -26,6 +26,7 @@ import Blocked from "../../../../components/collab/Blocked.astro";
 import Composer from "../../../../components/collab/Composer.astro";
 import EventRow from "../../../../components/collab/EventRow.astro";
 import IssueState from "../../../../components/collab/IssueState.astro";
+import Follow from "../../../../components/Follow.astro";
 import ItemHead from "../../../../components/collab/ItemHead.astro";
 import NextBand from "../../../../components/collab/NextBand.astro";
 import { menuQuery, menusOf, withParam } from "../../../../lib/paging";
@@ -40,7 +41,7 @@ import SideLinked from "../../../../components/collab/SideLinked.astro";
 import SideSubscribe from "../../../../components/collab/SideSubscribe.astro";
 import SideParticipants from "../../../../components/collab/SideParticipants.astro";
 import Layout from "../../../../layouts/Layout.astro";
-import { abilities, heardBy, type IssueEvent, kindOf, ms, names, ownersOf, type PageNaming, sentenceName } from "../../../../lib/collab";
+import { abilities, heardBy, type IssueEvent, kindOf, lineSays, ms, names, ownersOf, type PageNaming, sentenceName } from "../../../../lib/collab";
 import { after, failure, issueAction, refusedRelationship, type RefusedRelationship } from "../../../../lib/collab-forms";
 import { assignable } from "../../../../lib/repo/assignable";
 import { awayFrom } from "../../../../lib/repo/away";
@@ -283,8 +284,10 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
 ---
 <Layout title={`${issue.title} · Issue #${issue.number} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <Opened repoId={found.repoId} type="Issue" number={num} at={readAt} />
+  {/* Signed in, it follows for as long as it's looked at, closed too: whoever asks an agent something here waits here for its answer (githost#1007). */}
+  <Follow on={me !== null} now={open ? "Open" : "Closed"}>
   <div class="stack-lg">
-    <ItemHead class="issue-header" noun="issue" number={issue.number} title={issue.title} editing={editing ? { body: issue.body ?? "", here } : undefined} note={note}>
+    <ItemHead live={editing ? undefined : "head"} class="issue-header" noun="issue" number={issue.number} title={issue.title} editing={editing ? { body: issue.body ?? "", here } : undefined} note={note}>
       <Fragment slot="meta">
         <IssueState state={issue.state} reason={issue.state_reason} />
         <span><Who name={issue.user.login} kind={kindOf(issue.user)} showKind forWhom={owners.get(issue.user.login)} /> opened this{issue.created_at !== null && <> <Time at={ms(issue.created_at)} /></>}{issue.comments > 0 && ` · ${plural(issue.comments, "comment")}`}</span>
@@ -296,7 +299,8 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         {open && (isMine ? (
           <NextBand tone="author" icon="person" mine>
             <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${agentNamed(moving[0].by.login, undefined, naming.where, naming.me).shown}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map((u) => sentenceName(u, naming)))}.</> : null}
-            <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
+            {/* To the box itself, not the card around it: a browser puts the cursor in a field it's sent to. */}
+            {can.can_comment.ok && <a slot="action" class="btn btn-sm" href="#comment-body">Comment</a>}
           </NextBand>
         ) : moving[0] ? (
           <NextBand tone="progress" icon="git-pull-request">
@@ -317,11 +321,11 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
           <LeftOff repoId={found.repoId} number={num} at={readAt} news={fresh === null ? undefined : { ...fresh, lines: 0 }} href={lineAt === undefined ? `${here}#left-off` : undefined} pinned={pins.length} />
           <Comment id="issue-body" user={issue.user} block={blockFrom(me, repo, issue.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} session={issue.session} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${issue.number}/body`, here) } : undefined} />
           <Pinned rows={pins} owners={owners} />
-          <ol class="conv-list" data-more-list="timeline">
+          <ol class="conv-list" data-more-list="timeline" data-live-adds="timeline">
             {timeline.map((x, i) => <>{i === lineAt && <LeftOffLine />}{"more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) => it.k === "comment" ? (
-              <li class="tl-c" data-at={it.at} {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} block={blockFrom(me, repo, it.c.user.login)} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} session={it.c.session} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
+              <li class="tl-c" data-at={it.at} data-live-line={lineSays(it.c.user.login, "commented", naming)} {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} block={blockFrom(me, repo, it.c.user.login)} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} session={it.c.session} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
                 images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined}
                   pinned={it.c.pinned} pinning={data.page.viewer.can.pin.allowed ? { action: here, entry: String(it.c.id) } : undefined}
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
@@ -347,6 +351,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
       </Sidebar>
     </div>
   </div>
+  </Follow>
 </Layout>
 
 <style>

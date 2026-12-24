@@ -130,6 +130,11 @@ interface RunnerQueuePorts {
     agentId: number,
     notSet: Inbound.KeyNotSet | null,
   ): Promise<void>;
+  /** Tell the repository `repoId`, whose workflows `computer` runs, what its owner calls it now. */
+  tellName(
+    repoId: number,
+    computer: Pick<RunnerQueue.Val, "runnerId" | "ownerId" | "name">,
+  ): Promise<void>;
   /** Which of `ids` are owners of the organization `orgId` (its Tenant's members/which). */
   orgOwners(orgId: number, ids: readonly number[]): Promise<readonly number[]>;
   /**

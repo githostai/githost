@@ -1,6 +1,8 @@
 // Fine-grained tokens as the tokens page shows them: the permissions a token can carry, a token's
 // row, and its permissions in words. auth's calls are lib/account/tokens.ts.
 
+import { ACCEPTANCE } from "./format.ts";
+
 /** The permissions a token can carry, in the order the form shows them. */
 export const TOKEN_PERMISSIONS = [
   { key: "contents", label: "Contents", hint: "clone, fetch, push" },
@@ -39,6 +41,36 @@ export const TOKEN_PERMISSIONS = [
 ] as const;
 export type TokenPermission = (typeof TOKEN_PERMISSIONS)[number]["key"];
 export type Access = "read" | "write";
+
+/** What a new token is asked to be: the repository it's for, and what it may do there. */
+export interface TokenAsk {
+  /** `owner/name`; "" for every repository its account can reach. */
+  repo: string;
+  permissions: Partial<Record<TokenPermission, Access>>;
+}
+
+/**
+ * The query that opens the new token's form filled in for one repository, each permission by its name, as in
+ * GitHub's links to its own form. It only fills the form in: whoever makes the token sees all of it, and presses.
+ */
+export const tokenAskQuery = (ask: TokenAsk): URLSearchParams =>
+  new URLSearchParams({
+    new: "1",
+    // The form takes `owner/name`; a page has acceptance's repositories by name alone.
+    repo: ask.repo.includes("/") ? ask.repo : `${ACCEPTANCE}/${ask.repo}`,
+    ...ask.permissions,
+  });
+
+/** What a link asked for. Full access and an organization's agents are never filled in from one. */
+export function tokenAsked(query: URLSearchParams): TokenAsk {
+  const permissions: Partial<Record<TokenPermission, Access>> = {};
+  for (const { key } of TOKEN_PERMISSIONS) {
+    const access = query.get(key);
+    if (access === "read" || access === "write") permissions[key] = access;
+  }
+  const repo = query.get("repo") ?? "";
+  return { repo: /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : "", permissions };
+}
 
 export interface Token {
   id: string;

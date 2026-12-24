@@ -88,8 +88,8 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
   // As types.ts EFFECT_CAPS (this function ships as source, so it can't import them); repo holds
   // them again (pushhooks-check.ts).
   const CAPS = {
-    recipients: 50,
-    notices: 5,
+    told: 250,
+    each: 5,
     comments: 3,
     starts: 1,
     startChars: 4000,
@@ -333,6 +333,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         if (c.old_oid !== undefined) v.oldOid = c.old_oid;
         if (c.new_oid !== undefined) v.newOid = c.new_oid;
         if (c.size !== undefined) v.size = c.size;
+        if (c.commit !== undefined) v.commit = c.commit;
         if (content) {
           if (c.old !== undefined) v.old = c.old;
           if (c.new !== undefined) v.new = c.new;
@@ -423,7 +424,8 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
       const halted = new Promise<typeof STOPPED>((resolve) => {
         stop = resolve;
       });
-      let notices = 0;
+      let notified = 0;
+      const told = new Map<string, number>();
       let comments = 0;
       let starts = 0;
       const text = (v: unknown, what: string, max: number): string => {
@@ -443,18 +445,24 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
             throw new Error(
               "$.notify(to, text): to is a login or a list of logins",
             );
-          if (list.length > CAPS.recipients)
+          const logins = list.map((l) => text(l, "$.notify: a login", 100));
+          notified += logins.length;
+          if (notified > CAPS.told)
             throw new Error(
-              `$.notify: at most ${CAPS.recipients} recipients a notice (${list.length} given)`,
+              `$.notify: at most ${CAPS.told} people told a run, over all its notices`,
             );
-          if (++notices > CAPS.notices)
-            throw new Error(
-              `$.notify: at most ${CAPS.notices} notices a reaction`,
-            );
+          for (const l of new Set(logins.map((x) => x.toLowerCase()))) {
+            const had = (told.get(l) ?? 0) + 1;
+            told.set(l, had);
+            if (had > CAPS.each)
+              throw new Error(
+                `$.notify: at most ${CAPS.each} notices a run to any one person`,
+              );
+          }
           const o = (opts ?? {}) as { key?: unknown };
           effects.push({
             kind: "notify",
-            to: list.map((l) => text(l, "$.notify: a login", 100)),
+            to: logins,
             text: text(said, "$.notify: the text", CAPS.textChars),
             key:
               o.key === undefined
@@ -584,7 +592,8 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         // A reaction that throws does nothing (effects are all or none), unless its .catch
         // handler answers, with what that handler asks for.
         effects.length = 0;
-        notices = 0;
+        notified = 0;
+        told.clear();
         comments = 0;
         starts = 0;
         let outcome: Outcome = "threw";

@@ -922,6 +922,73 @@ describe("the owner's listing row", () => {
         period: new Date().toISOString().slice(0, 7),
         usedMicros: 0,
       },
+      failing: [],
+    });
+    // Its repositories that fail their checks, whoever has said so: the latest pushed first, and none that's archived,
+    // passes, or has had no push for weeks (githost#157).
+    const failing = await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_, state) => {
+        const { sql } = state.storage;
+        const add = (
+          id: number,
+          checks: string,
+          days: number,
+          archived = 0,
+        ): void => {
+          sql.exec(
+            "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at, archived, checks) " +
+              "VALUES (?, ?, ?, 'public', 1, 1, ?, ?, ?)",
+            id,
+            "failing-" + String(id),
+            1,
+            now - days * 86_400_000,
+            archived,
+            JSON.stringify({ state: checks }),
+          );
+        };
+        add(901, "failing", 2);
+        add(902, "failing", 1);
+        add(903, "failing", 1, 1);
+        add(904, "passing", 1);
+        add(905, "failing", 20);
+        // An organization with checks that aren't JSON still gets the index, which passes that repository over.
+        add(906, "failing", 1);
+        sql.exec("UPDATE repos SET checks = 'failing' WHERE repo_id = 906");
+        sql.exec("DROP INDEX repos_failing_by_pushed");
+        const index = DirectorySql.migrations.find(
+          (m) => m.name === "failing-by-pushed",
+        );
+        if (index === undefined || !("sql" in index))
+          throw new Error("no index");
+        sql.exec(index.sql);
+        const plan = sql
+          .exec<{ detail: string }>(
+            "EXPLAIN QUERY PLAN SELECT repo_id AS id FROM repos " +
+              "WHERE archived = 0 AND CASE WHEN json_valid(checks) THEN json_extract(checks, '$.state') END = 'failing' " +
+              "AND pushed_at > ? " +
+              "ORDER BY pushed_at DESC, repo_id DESC LIMIT ?",
+            1,
+            1,
+          )
+          .toArray()
+          .map((r) => r.detail)
+          .join();
+        const found = DirectorySql.selectFailing(
+          sql,
+          now - 14 * 86_400_000,
+          10,
+        );
+        const first = DirectorySql.selectFailing(sql, now - 14 * 86_400_000, 1);
+        return { plan, found, first };
+      },
+    );
+    expect(failing.found).toEqual([902, 901]);
+    expect(failing.first).toEqual([902]);
+    expect(failing.plan).toContain("repos_failing_by_pushed");
+    expect(failing.plan).not.toContain("TEMP B-TREE");
+    expect(await ok("GET", "/agents/home" + both, seal)).toMatchObject({
+      failing: [902, 901],
     });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>
@@ -1954,6 +2021,61 @@ describe("the owner's listing row", () => {
     expect(first.led.agents.map((a) => a.accountId)).not.toContain(id(6));
     expect(first.led.quiet).toBe(1);
     expect(first.led.more).toBe(true);
+    // One that has never said anything: what it opened, its open pull request before a newer issue, where the caller
+    // reads the repository (githost/program#474). One that has spoken says that.
+    expect(first.led.opened).toEqual([]);
+    const TIDES = 70_474;
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, 'tides', ?, 'private', 1, 1, 1)",
+        TIDES,
+        A.person,
+      );
+      const open = (
+        repoId: number,
+        n: number,
+        kind: "issue" | "pull",
+        state: string,
+        author: number,
+      ) =>
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?)",
+          repoId,
+          n,
+          kind,
+          state,
+          "Work " + String(n),
+          author,
+          n,
+          n,
+        );
+      open(TIDES, 1, "pull", "open", id(1));
+      open(TIDES, 2, "issue", "open", id(1));
+      open(TIDES, 3, "pull", "open", id(3));
+      open(TIDES, 4, "pull", "merged", id(2));
+      open(TIDES + 1, 5, "pull", "open", id(4));
+    });
+    const its = (await ask()).led.opened.toSorted(
+      (a, b) => a.number - b.number,
+    );
+    expect(its).toEqual([
+      {
+        accountId: id(1),
+        repoId: TIDES,
+        number: 1,
+        kind: "pull",
+        title: "Work 1",
+        at: 1,
+      },
+      {
+        accountId: id(2),
+        repoId: TIDES,
+        number: 4,
+        kind: "pull",
+        title: "Work 4",
+        at: 4,
+      },
+    ]);
     // Handed to the person, it's theirs to lead; handed away, it isn't.
     await chained(7, 3, [A.person]);
     await chained(3, 3, [id(0), A.person]);
@@ -3925,6 +4047,35 @@ describe("the owner's listing row", () => {
       accountId: id,
       machine: m,
     });
+    const run = (
+      id: number,
+      seq: number,
+      state: "asleep" | "none",
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: 20,
+      accountId: id,
+      state,
+      since: 20,
+      session: state === "none" ? null : "s" + String(id),
+      resting: null,
+      cause: null,
+      last: state === "none" ? "s" + String(id) : null,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      answered: null,
+      answeredAt: null,
+      waits: true,
+      goal: null,
+      stopped: null,
+      offline: null,
+    });
     const up: Listing.Machine = {
       size: "standard-2",
       state: "Available",
@@ -3949,12 +4100,14 @@ describe("the owner's listing row", () => {
     await deliver(CHILD, [
       created(CHILD, "child", 1),
       machine(CHILD, 2, { ...up, repoId: 78, loginOf: A.stranger }),
+      run(CHILD, 3, "asleep"),
     ]);
     await deliver(THIRD, [created(THIRD, "third", 1)]);
     expect(await within((sql) => ListingSql.select(sql, AGENT))).toMatchObject({
       machine: up,
       changedAt: 10,
     });
+    await deliver(AGENT, [run(AGENT, 3, "asleep")]);
     const page = async (query: string) =>
       (await ok(
         "GET",
@@ -3980,9 +4133,19 @@ describe("the owner's listing row", () => {
         (a) => a.accountId,
       ),
     ).toEqual([CHILD]);
+    // Its session ended: nobody could start its machine, so it's off both lists until it's started again (githost#1012).
+    const ids = async (query: string) =>
+      (await page(query)).agents.map((a) => a.accountId);
+    await deliver(AGENT, [run(AGENT, 4, "none")]);
+    expect([await ids(""), await ids("&repo=77")]).toEqual([[CHILD], []]);
+    await deliver(AGENT, [run(AGENT, 5, "asleep")]);
+    expect([await ids(""), await ids("&repo=77")]).toEqual([
+      [AGENT, CHILD],
+      [AGENT],
+    ]);
     // Its machine gone: off the list, the row kept.
-    await deliver(AGENT, [machine(AGENT, 3, null)]);
-    expect((await page("")).agents.map((a) => a.accountId)).toEqual([CHILD]);
+    await deliver(AGENT, [machine(AGENT, 6, null)]);
+    expect(await ids("")).toEqual([CHILD]);
     expect(
       (
         await call(
@@ -4001,7 +4164,7 @@ describe("the owner's listing row", () => {
         for (let i = 0; i < team; i++)
           raw.exec(
             "INSERT INTO agent_listing (account_id, login, name, created_at, path, changed_at, said_at, " +
-              "machine_size, machine_state, machine_repo_id) VALUES (?, ?, '', 0, ?, 0, 0, ?, ?, ?)",
+              "machine_size, machine_state, machine_repo_id, run_state) VALUES (?, ?, '', 0, ?, 0, 0, ?, ?, ?, ?)",
             2 ** 40 + 20_000 + i,
             "m" + String(i),
             CreatorPath.segment(A.person) +
@@ -4009,6 +4172,8 @@ describe("the owner's listing row", () => {
             i % (team / machines) === 0 ? "standard-1" : null,
             i % (team / machines) === 0 ? "Available" : null,
             i % 2 === 0 ? 77 : 78,
+            // Half of those with a machine have no live session: neither listed, nor read on the way (githost#1012).
+            i % 4 < 2 ? "asleep" : "none",
           );
         const read = (repo: number | null) => {
           const m = metered(raw);

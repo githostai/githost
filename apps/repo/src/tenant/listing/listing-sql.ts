@@ -26,6 +26,8 @@ import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
+import listingMachineLive0001 from "../../../migrations/listing-machine-live/0001-index.sql";
+import listingMachineLive0002 from "../../../migrations/listing-machine-live/0002-drop.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
 import listingOfflineOf0001 from "../../../migrations/listing-offline-of/0001-of.sql";
@@ -51,6 +53,7 @@ import * as SpendSql from "./spend-sql.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import { isObject } from "../tenant-parse.ts";
+import * as Status from "../status/status.ts";
 import * as Listing from "./listing.ts";
 import * as ListingGoal from "./listing-goal.ts";
 
@@ -261,6 +264,19 @@ const listingMigrations: readonly Migration[] = [
     name: "of",
     sql: listingOfflineOf0001,
   },
+  // A machine that comes with a live session: the indexes the codespace lists walk, after agent_listing's run_state.
+  {
+    aspect: "listing-machine-live",
+    version: 1,
+    name: "index",
+    sql: listingMachineLive0001,
+  },
+  {
+    aspect: "listing-machine-live",
+    version: 2,
+    name: "drop",
+    sql: listingMachineLive0002,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -311,6 +327,12 @@ function selectClaudeWaits(
 const STOPPED =
   "revoked_at IS NULL AND (run_last IS NOT NULL OR stopped_at IS NOT NULL " +
   "OR exhausted_at IS NOT NULL OR incident_cause IS NOT NULL)";
+
+/**
+ * An agent with a machine: what a start left it, while a session of its is live. The condition of agent_listing_machine_live
+ * and agent_listing_machine_live_repo (migrations/listing-machine-live), repeated for the same reason.
+ */
+const WITH_MACHINE = "machine_size IS NOT NULL AND run_state <> 'none'";
 
 const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
@@ -1336,6 +1358,37 @@ function setRun(
   return changed;
 }
 
+/** Where the runs of `ids` that work or sleep stand (Status.liveOf), by agent: a row each. */
+function selectLive(
+  sql: SqlStorage,
+  ids: readonly number[],
+): ReadonlyMap<number, Status.AgentNow> {
+  return new Map(
+    sql
+      .exec<{
+        id: number;
+        state: string;
+        since: number | null;
+        session: string | null;
+        cause: string | null;
+      }>(
+        "SELECT account_id AS id, run_state AS state, run_since AS since, run_session AS session, " +
+          "run_cause AS cause FROM agent_listing WHERE account_id IN (SELECT value FROM json_each(?))",
+        JSON.stringify(ids),
+      )
+      .toArray()
+      .flatMap(({ id, state, since, session, cause }) => {
+        const live = Status.liveOf({
+          state: Listing.isRunState(state) ? state : "none",
+          since,
+          session,
+          cause: isCause(cause) ? cause : null,
+        });
+        return live === null ? [] : [[id, live] as const];
+      }),
+  );
+}
+
 /** Its stop, as account/standing carries it (null: none stands). */
 function setStop(
   sql: SqlStorage,
@@ -1776,16 +1829,18 @@ function page(
         ? sql.exec<Row>(
             "SELECT " +
               COLUMNS +
-              " FROM agent_listing INDEXED BY agent_listing_machine WHERE machine_size IS NOT NULL " +
-              "AND account_id > ? ORDER BY account_id LIMIT ?",
+              " FROM agent_listing INDEXED BY agent_listing_machine_live WHERE " +
+              WITH_MACHINE +
+              " AND account_id > ? ORDER BY account_id LIMIT ?",
             Number(q.after ?? 0),
             q.limit + 1,
           )
         : sql.exec<Row>(
             "SELECT " +
               COLUMNS +
-              " FROM agent_listing INDEXED BY agent_listing_machine_repo WHERE machine_size IS NOT NULL " +
-              "AND machine_repo_id = ? AND account_id > ? ORDER BY account_id LIMIT ?",
+              " FROM agent_listing INDEXED BY agent_listing_machine_live_repo WHERE " +
+              WITH_MACHINE +
+              " AND machine_repo_id = ? AND account_id > ? ORDER BY account_id LIMIT ?",
             q.repo,
             Number(q.after ?? 0),
             q.limit + 1,
@@ -1973,6 +2028,7 @@ export {
   setMachine,
   setNames,
   setRevoked,
+  selectLive,
   setRun,
   setSpend,
   setStatus,

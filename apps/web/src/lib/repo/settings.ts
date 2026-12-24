@@ -68,7 +68,7 @@ export function topicsOf(typed: string): string[] {
 }
 
 /**
- * Sets the description (null clears it), the topics (the whole list) and, when given and different, the default branch. The
+ * Sets the description and the website (null clears either), the topics (the whole list) and, when given and different, the default branch. The
  * Repo object takes any name, so a branch that doesn't exist is refused here first: a 422 naming
  * it.
  */
@@ -77,6 +77,7 @@ export async function editAbout(
   repo: { repoId: number; defaultBranch: string },
   about: {
     description?: string | null;
+    homepage?: string | null;
     topics?: readonly string[];
     defaultBranch?: string;
   },
@@ -101,6 +102,7 @@ export async function editAbout(
     ...(about.description === undefined
       ? {}
       : { description: about.description }),
+    ...(about.homepage === undefined ? {} : { homepage: about.homepage }),
     ...(about.topics === undefined ? {} : { topics: about.topics }),
     ...(branch === undefined ? {} : { defaultBranch: branch }),
   };
@@ -331,8 +333,8 @@ export interface ReachedAt {
   readonly org: boolean;
   /** What every member of an organization may do in each of its repositories; null for nothing. */
   readonly base: Tenant.Reach.Role | null;
-  /** Its agents with a role on every repository; undefined where the owner's object doesn't say. */
-  readonly agents: number | undefined;
+  /** Its agents with a role on every repository. */
+  readonly agents: number;
 }
 
 /** Who would reach a repository once it's `login`'s, for a move's confirmation: three calls. */
@@ -351,18 +353,12 @@ export async function reachedAt(
     const ref: Tenant.Ref = { tenantId: to.id };
     const [tenant, everywhere] = await Promise.all([
       Tenant.get(t, ref),
-      // An object of the release before 60 has no such list.
-      Tenant.getEverywhere(t, ref, { after: null, limit: 1 }).catch(
-        (x: unknown) => {
-          if (x instanceof HttpError && x.status === 404) return undefined;
-          throw x;
-        },
-      ),
+      Tenant.getEverywhere(t, ref, { after: null, limit: 1 }),
     ]);
     return {
       org: to.type === "Organization",
       base: tenant.base,
-      agents: everywhere?.total,
+      agents: everywhere.total,
     };
   });
 }

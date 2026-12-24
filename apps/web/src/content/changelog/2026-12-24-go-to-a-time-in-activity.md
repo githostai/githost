@@ -1,8 +1,8 @@
 ---
 title: "Go to a day and an hour in Activity"
-date: "2026-12-25"
-order: 2
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 10
+added: "2026-12-24T20:00:00Z"
 docs:
   label: "What happened, and when"
   href: "/docs/using/overview#what-happened-and-when"

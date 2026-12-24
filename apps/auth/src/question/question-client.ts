@@ -9,10 +9,16 @@ type Taken = NonNullable<Question.Taken["answer"]>;
 const at = (id: string, what: "answer" | "take" | "over"): string =>
   "/questions/" + Client.segment(id) + "/" + what;
 
-/** One from a release that kept none that nothing holds says nothing of it. */
+/** One from a release that kept none that nothing holds, or that an answer can't reach late, says nothing of it. */
 type OlderView = Older<
   Question.View,
-  "session" | "held" | "rule" | "goodUntil" | "saidNo" | "firstAskedAt"
+  | "session"
+  | "held"
+  | "rule"
+  | "goodUntil"
+  | "saidNo"
+  | "firstAskedAt"
+  | "message"
 >;
 const viewIn = (q: OlderView): Question.View => ({
   ...q,
@@ -22,6 +28,7 @@ const viewIn = (q: OlderView): Question.View => ({
   goodUntil: q.goodUntil ?? null,
   saidNo: q.saidNo ?? null,
   firstAskedAt: q.firstAskedAt ?? null,
+  message: q.message ?? null,
 });
 
 /** `GET /questions`: for whoever may answer them. */
@@ -127,6 +134,21 @@ async function endQuestion(
   await Client.callAccount(access, ref, "POST", at(id, "over"), { json: body });
 }
 
+/** `GET /questions/allowed`: the agent itself, for the yeses that wait for it (githost/githost#1004). */
+async function listAllowed(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<Question.AllowedList> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/questions/allowed",
+    null,
+  );
+  return response.json<Question.AllowedList>();
+}
+
 /** `POST /questions/use`: the agent's plugin, for a yes that waits for this step (githost/githost#918). */
 async function useYes(
   access: Client.AccountAccess,
@@ -146,6 +168,7 @@ async function useYes(
 export {
   answerQuestion,
   endQuestion,
+  listAllowed,
   listQuestions,
   openQuestion,
   takeAnswer,

@@ -4,33 +4,39 @@
  * confirmations: /settings/agents (yours) and /orgs/:org/agents (an org's, managed by its owners).
  * The page does the POST (lib/account/agents.ts `agentsAction`) and passes what to show, a restored
  * agent's new token included (shown once); without `manage` the list is read-only (no form,
- * no Tokens, Revoke or Restore). The list pages by name, Previous and Next (lib/paging.ts keyLinks).
+ * no Tokens, Revoke or Restore). The list is of those that can work, or of the revoked, and pages by name, Previous and
+ * Next (lib/paging.ts keyLinks); the box over a longer list finds one in either by any part of its name. Which have a
+ * role on every repository is said over all of them, whatever page this is.
  *
- * @example <AgentsPanel agents={page.items} total={page.total} here={here} tokensFor={tokensFor} manage heading="Agents you started" empty="…" />
+ * @example <AgentsPanel page={page} asked={asked} everywhere={everywhere} here={here} tokensFor={tokensFor} manage heading="Your agents" whose="your agents" empty="…" />
  */
 import Login from "./Login.astro";
-import type { RefusedAgent, ShownToken } from "../lib/account/agents";
+import type { AgentsAsked, AgentsPage, Everywhere, RefusedAgent, ShownToken } from "../lib/account/agents";
 import type { SecretChoices } from "../lib/secrets/secrets";
-import type { OwnedAgent } from "../lib/agents";
-import type { Tally } from "../lib/paging";
+import { everywhereWords, roleWords, type OwnedAgent } from "../lib/agents";
+import { exactly } from "../lib/paging";
 import CloneUrl from "./CloneUrl.astro";
 import Count from "./Count.astro";
 import Pagination from "./Pagination.astro";
-import { agentPath, plural } from "../lib/format";
+import { agentPath, counted, plural } from "../lib/format";
 import { Feed } from "@githost/repo/tenant";
 import Button from "./Button.astro";
+import FindAgent from "./agents/FindAgent.astro";
 import NewAgentForm from "./agents/NewAgentForm.astro";
 import Confirm from "./Confirm.astro";
 import Flash from "./Flash.astro";
 import Icon from "./Icon.astro";
 import IdentityMark from "./IdentityMark.astro";
 import Label from "./Label.astro";
+import ListState from "./ListState.astro";
 import Time from "./Time.astro";
 interface Props {
-  /** A page of the agents (lib/account/agents.ts listOwned), by name. */
-  agents: readonly OwnedAgent[];
-  /** How many there are in all. */
-  total: Tally;
+  /** A page of the agents (lib/account/agents.ts listOwned): by name, or those a name found, nearest first. */
+  page: AgentsPage;
+  /** Which it was asked for. */
+  asked: AgentsAsked;
+  /** Those with a role on every repository, over all of them; null where that couldn't be read. */
+  everywhere: Everywhere | null;
   /** The pages before and after this one, and this page's own paging query (kept by
    *  confirmations). */
   previous?: string | undefined;
@@ -46,6 +52,8 @@ interface Props {
   manage?: boolean;
   /** The list's heading, an h2. */
   heading: string;
+  /** The same in a sentence: "your agents", "guild's agents". */
+  whose: string;
   /** Show the new-agent form (`?new=1`, or after a failed create). */
   showForm?: boolean;
   /** Why the form was refused, and what it was sent with. */
@@ -64,21 +72,37 @@ interface Props {
   /** `?confirm=revoke|restore&login=`: the confirmation to show. */
   confirm?: string | null;
   confirmLogin?: string | null;
-  /** The empty list's text. */
+  /** What an owner with no agents reads. */
   empty: string;
 }
-const { agents, total, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, showForm = false, refused = null, org = null, repo = null, on = null, secrets, owned, confirm = null, confirmLogin = null, empty } = Astro.props;
-// Revoked last; the rest in auth's order, by name (a stable sort).
-const rows = [...agents].sort((a, b) => Number(a.revoked) - Number(b.revoked));
+const { page, asked, everywhere, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, whose, showForm = false, refused = null, org = null, repo = null, on = null, secrets, owned, confirm = null, confirmLogin = null, empty } = Astro.props;
+const find = "name" in asked ? asked.name : null;
+const state = "name" in asked ? null : (asked.state ?? null);
+const counts = page.counts ?? null;
+const total = page.total ?? 0;
+const revokedOnly = counts !== null && state === "revoked";
+// The one just restored: its owner's list hears of it a moment after this page is read.
+const restored = shown?.agent;
+const agents = restored === undefined ? page.items
+  : revokedOnly ? page.items.filter((a) => a.login !== restored)
+  : page.items.map((a) => (a.login === restored ? { ...a, revoked: false } : a));
+/** A list this long has a box over it: shorter, it's all in view. */
+const FIND_FROM = 10;
+const finds = find !== null || (counts === null ? total : counts.active + counts.revoked) > FIND_FROM;
+const elsewhere = `/agents/find?${new URLSearchParams({ name: find ?? "" })}`;
 const target = manage ? agents.find((a) => a.login === confirmLogin) : undefined;
 // Where you are in the list stays through Revoke… and Restore… and their posts.
 const back = Object.keys(at).length > 0 ? `${here}?${new URLSearchParams(at)}` : here;
 const confirmHref = (kind: "revoke" | "restore", login: string) => `${here}?${new URLSearchParams({ ...at, confirm: kind, login })}`;
-const single = previous === undefined && following === undefined;
 // Every paging link lands on the list, not the page's top.
 const onList = (href: string | undefined) => (href === undefined ? undefined : `${href}#agents-h`);
 /** The activity feed keeps 90 days: past them, an agent's last activity isn't known. */
 const QUIET_MS = 90 * 86_400_000;
+const may = (a: OwnedAgent) => roleWords(a, Feed.REPOS_COUNTED);
+/** A role on every repository: the few that reach the most stand out in the list, and are named above it. */
+const inEvery = (a: OwnedAgent) => !a.revoked && a.roles !== null && a.roles.every !== null;
+// Over those that can work, so not over the revoked, nor over what a name found.
+const reach = everywhere === null || revokedOnly || find !== null ? [] : everywhereWords(everywhere.shown, everywhere.total);
 ---
 {shown !== null && (
   <Flash variant="success" title={`${shown.agent} is restored.`} focus>
@@ -95,16 +119,35 @@ const QUIET_MS = 90 * 86_400_000;
 <section aria-labelledby="agents-h" class="set-sec">
   <div class="set-head">
     <h2 id="agents-h">{heading}</h2>
-    {/* One page: active and revoked counted from it. Longer: the API's total. */}
-    {agents.length > 0 && (single ? <p class="set-count">{plural(agents.filter((a) => !a.revoked).length, "active agent")}{agents.some((a) => a.revoked) ? `, ${agents.filter((a) => a.revoked).length} revoked` : ""}</p> : <p class="set-count"><Count n={total} one="agent" /></p>)}
+    {find === null && (counts !== null && (counts.revoked > 0 || revokedOnly)
+      ? <ListState label="Which agents" items={[
+          { label: "Active", href: here, count: counts.active, current: !revokedOnly },
+          { label: "Revoked", href: `${here}?state=revoked`, count: counts.revoked, current: revokedOnly },
+        ]} />
+      : total > 0 && <p class="set-count"><Count n={exactly(total)} one={counts === null ? "agent" : "active agent"} /></p>)}
   </div>
+  {reach.length > 0 && (
+    <p class="set-sub">{reach.map((w) => (typeof w === "string" ? w : <a href={`${agentPath(w.login)}#may-h`}>{w.login.slice(w.login.indexOf("/") + 1)}</a>))}</p>
+  )}
+  {finds && <FindAgent name={find ?? ""} action={here} />}
+  {find !== null && (
+    <p class="set-sub ap-found" role="status">
+      {agents.length > 0 && <>{total > agents.length ? `The nearest ${String(agents.length)} of ${counted(total, "agent")}` : counted(total, "agent")} with “{find}” in {total === 1 ? "its" : "their"} name, revoked ones included. </>}
+      {page.within !== null && <>This looked through {page.within.toLocaleString("en-US")} of {whose}, the active first. <a href={elsewhere}>Look through all of them</a>. </>}
+      <a href={here}>Back to {whose}</a>
+    </p>
+  )}
   <Pagination label="Agent pages" previous={onList(previous)} following={onList(following)}>
     <div class="set-sheet">
       {agents.length === 0 ? (
-        <p class="set-empty"><Icon name="cpu" /> {empty}</p>
+        <p class="set-empty"><Icon name="cpu" /> {page.total === null ? "Your search didn't go through. Try again in a moment."
+          : find !== null ? <>None of {whose} has “{find}” in its name, active or revoked. <a href={elsewhere}>Look in every list you can see</a>.</>
+          : revokedOnly ? `None of ${whose} is revoked.`
+          : counts !== null && counts.revoked > 0 ? `None of ${whose} is active.`
+          : empty}</p>
       ) : (
         <ul class="set-rows" aria-labelledby="agents-h">
-          {rows.map((a) => (
+          {agents.map((a) => (
             <li class:list={["ap-item", { revoked: a.revoked }]}>
               <div class="set-row">
                 <div class="set-who">
@@ -114,8 +157,10 @@ const QUIET_MS = 90 * 86_400_000;
                     {/* Facts, named and in ink (.set-facts). A revoked agent keeps its roles, so no count or activity reads as nothing: when it was created. */}
                     <dl class="set-facts">
                       {a.revoked ? (a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} format="date" /></dd></div>) : <>
-                      {/* Only the repositories it was added to. A role on all of its owner's isn't counted, so a 0 isn't "none" and isn't said. */}
-                      {a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{a.reposCount >= Feed.REPOS_COUNTED ? `${String(Feed.REPOS_COUNTED)}+ repositories` : plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
+                      {/* What it may do, leading to where that's changed. Where its roles aren't known, the repositories it was
+                          added to: a role on all of its owner's isn't among those, so a 0 isn't "none" and isn't said. */}
+                      {may(a) !== null ? <div><dt>Role</dt><dd><a href={`${agentPath(a.login)}#may-h`} class:list={{ "ap-every": inEvery(a) }}>{may(a)}</a></dd></div>
+                        : a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{a.reposCount >= Feed.REPOS_COUNTED ? `${String(Feed.REPOS_COUNTED)}+ repositories` : plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
                       {a.activeAt !== null ? <div><dt>Last active</dt><dd><Time at={a.activeAt} /></dd></div>
                         : a.pushedAt !== null ? <div><dt>Last push</dt><dd><Time at={a.pushedAt} /></dd></div>
                         : a.reposCount !== null && a.createdAt !== null && Date.now() - a.createdAt > QUIET_MS ? <div><dt>Last active</dt><dd>Not in the last 90 days</dd></div>
@@ -155,8 +200,11 @@ const QUIET_MS = 90 * 86_400_000;
 </section>
 <style>
   .ap-once { display: block; margin-bottom: var(--space-inline); }
+  /* Under the box, not under the heading, which .set-sub draws up to. */
+  .ap-found { margin-top: 0; }
   .ap-terms { display: block; margin-top: var(--space-inline); font-size: var(--text-meta); }
   /* Its display name is a fact about it, in ink; the login's weight sets the two apart. */
+  .ap-every { font-weight: var(--fw-semibold); }
   .ap-name { font-weight: var(--fw-normal); }
   .revoked .set-name, .revoked .set-facts :is(dt, dd) { color: var(--fg-muted); }
   .revoked :global(.mark) { opacity: 0.55; }

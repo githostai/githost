@@ -74,10 +74,10 @@ interface Begun {
   live: number;
 }
 
-async function begin(nativeId = NATIVE): Promise<Begun> {
+async function begin(nativeId = NATIVE, machine = MACHINE): Promise<Begun> {
   const r = await call(AGENT, await agent(), "POST", "/session/machine", {
     nativeId,
-    machine: MACHINE,
+    machine,
   });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r.body as Begun;
@@ -199,6 +199,75 @@ async function sessionOf(
 const LINE = '{"type":"user","message":{"content":"hi"}}\n';
 
 describe("an agent's session on a person's own machine", () => {
+  it("asks about a second computer by a name they know as another one (githost#916)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const titles = async () => {
+      await runDurableObjectAlarm(stubOf("person"));
+      return (await sentTo(env.InboxDomain, "i" + String(PERSON)))
+        .filter((s) => s.path === "/deliver")
+        .map(
+          (s) =>
+            (s.body as { readonly subject: { readonly title: string } }).subject
+              .title,
+        );
+    };
+    await begin();
+    expect(await titles()).toEqual(["Is " + MACHINE.name + " yours?"]);
+    await begin("6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f60", {
+      id: "0a1b2c3d-1111-4222-8333-444455556666",
+      name: MACHINE.name.toLowerCase(),
+    });
+    expect((await titles()).at(-1)).toBe(
+      "Another computer says it's " +
+        MACHINE.name.toLowerCase() +
+        ". Is it yours?",
+    );
+  });
+
+  it("knows a second computer by either name of one they've named, whatever each calls itself (githost#928)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const told = async () => {
+      await runDurableObjectAlarm(stubOf("person"));
+      return (await sentTo(env.InboxDomain, "i" + String(PERSON)))
+        .filter((s) => s.path === "/deliver")
+        .map(
+          (s) =>
+            (s.body as { readonly subject: { readonly title: string } }).subject
+              .title,
+        );
+    };
+    await begin();
+    await told();
+    const named = await call(
+      PERSON,
+      await person(),
+      "PATCH",
+      "/machines/" + MACHINE.id,
+      { name: "Boat shed" },
+    );
+    expect(named.status).toBe(200);
+    const ask = async (id: string, native: string, name: string) => {
+      await begin(native, { id, name });
+      return (await told()).at(-1);
+    };
+    expect(
+      await ask(
+        "0a1b2c3d-1111-4222-8333-444455556666",
+        "6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f60",
+        MACHINE.name,
+      ),
+    ).toBe(
+      `Another computer says it's ${MACHINE.name}, as Boat shed does. Is it yours?`,
+    );
+    expect(
+      await ask(
+        "0a1b2c3d-2222-4222-8333-444455556666",
+        "6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f61",
+        "boat shed",
+      ),
+    ).toBe("Another computer says it's boat shed. Is it yours?");
+  });
+
   it("asks its person in their Inbox while it waits, and takes the question back when they answer (githost#481)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const asks = async () => {
@@ -415,6 +484,52 @@ describe("an agent's session on a person's own machine", () => {
     expect(await list()).toEqual([]);
     expect(await ask({ machine: MACHINE })).toBe(200);
     expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
+  });
+
+  it("goes by the name its person gives it, and keeps what it calls itself (githost#928)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    await begin();
+    const path = "/machines/" + MACHINE.id;
+    const rename = async (as: string, name: unknown) =>
+      await call(PERSON, as, "PATCH", path, { name });
+    const listed = async () =>
+      (
+        (await call(PERSON, await person(), "GET", "/machines", null)).body as {
+          machines: { name: string; callsItself: string | null }[];
+        }
+      ).machines.map((m) => [m.name, m.callsItself]);
+    for (const as of [await stranger(), await agent()])
+      expect((await rename(as, "Mine")).status).toBe(404);
+    for (const name of ["", " ", 7, "x".repeat(101)])
+      expect((await rename(await person(), name)).status).toBe(422);
+    expect(await rename(await person(), " Boat  shed ")).toMatchObject({
+      status: 200,
+      body: { name: "Boat shed", callsItself: MACHINE.name },
+    });
+    // An agent connecting there again says the computer's own name, which changes neither.
+    await begin();
+    expect(await listed()).toEqual([["Boat shed", MACHINE.name]]);
+    // Given its own name again, it has only that.
+    await rename(await person(), MACHINE.name);
+    expect(await listed()).toEqual([[MACHINE.name, null]]);
+    expect(
+      await runInDurableObject(stubOf("person"), (_i, state) =>
+        state.storage.sql
+          .exec<{ entry: string }>(
+            "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-name' ORDER BY seq",
+          )
+          .toArray()
+          .map((row): unknown => JSON.parse(row.entry)),
+      ),
+    ).toMatchObject([
+      {
+        by: { kind: "user", id: PERSON },
+        on: { kind: "computer", id: MACHINE.id },
+        before: { name: MACHINE.name },
+        after: { name: "Boat shed" },
+      },
+      { before: { name: "Boat shed" }, after: { name: MACHINE.name } },
+    ]);
   });
 
   it("says which agents were at work there, and when each last was, whatever its person chose for it (githost#916)", async () => {
@@ -768,6 +883,24 @@ describe("an agent's session on a person's own machine", () => {
     await begin();
     expect(await lastRunTold()).toMatchObject({ state: "running", session });
     expect(await lastRunTold()).not.toHaveProperty("window");
+    // Named by its person since, it's told by that name once the agent has been at work there again.
+    const named = await call(
+      PERSON,
+      await person(),
+      "PATCH",
+      "/machines/" + MACHINE.id,
+      { name: "Boat shed" },
+    );
+    expect(named.status).toBe(200);
+    await begin();
+    await call(AGENT, await agent(), "POST", "/session/machine/end", {
+      session,
+      how: "away",
+    });
+    expect(await lastRunTold()).toMatchObject({
+      state: "asleep",
+      window: { account: PERSON, computer: "Boat shed" },
+    });
   });
 
   it("sleeps when the plugin goes away, wakes on the same conversation, and a new conversation moves it there", async () => {

@@ -283,6 +283,12 @@ function sentence(
       return "didn't answer after its last start";
     case "no-plugin":
       return "its session came up without githost's plugin, which keeps it to its budget";
+    case "no-githost":
+      return "couldn't sign in to githost on " + its;
+    case "githost-away":
+      return waking
+        ? "Claude Code couldn't reach githost from " + its + "; trying it again"
+        : "Claude Code couldn't reach githost from " + its;
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "provider-away":
@@ -445,6 +451,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
       "stopped: its session came up without githost's plugin, which keeps it to its budget. Start it again",
     act: "start",
   },
+  "no-githost": {
+    words:
+      "couldn't sign in to githost where it runs, so it can't work there. Once that's put right, start it again",
+    act: "start",
+  },
   "no-key": {
     words:
       "has no Claude secret it can use. Choose one for it in Settings › Codespaces, then start it again",
@@ -452,6 +463,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "provider-away": {
     words: "stopped: its model provider wasn't answering",
+    act: "start",
+  },
+  "githost-away": {
+    words:
+      "stopped: Claude Code on its computer couldn't reach githost, though the computer itself can. A firewall or a proxy there may be in the way. Once that's put right, write to the agent, and it goes on",
     act: "start",
   },
   "goal-unasked": {

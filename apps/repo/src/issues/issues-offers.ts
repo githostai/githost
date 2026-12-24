@@ -1,4 +1,5 @@
-// What a closed issue offers to try (githost/githost#716): the repository reads its last comments and
+// What a closed issue offers to try (githost/githost#716): the repository reads its last comments, and the description
+// of the pull request whose merge closed it, and
 // sends what they offer with the issue's review entry to its owner's Tenant (tenant/outcomes), which knows
 // who may write here. A field of an event every Tenant takes, and no event of its own: one still on the
 // older code reads the entry and leaves the field, where a kind it doesn't know would hold the stream.
@@ -29,7 +30,7 @@ const CHANGES: ReadonlyMap<Events.Def["type"], "adds" | "rewrites"> = new Map<
 ]);
 
 /**
- * What `issue` offers after `type`, as it stands now, newest first and one an author: undefined where
+ * What `issue` offers after `event`, as it stands now, newest first and one an author: undefined where
  * there's nothing to send. That's an event that offers nothing, an issue that isn't closed as done or
  * closed over 9 days ago, and a close or a new comment with no offer; an edit, a delete or a restore
  * says so too, since it may have taken one back.
@@ -38,10 +39,10 @@ function offersOf(
   sql: SqlStorage,
   origin: string,
   issue: IssuesSql.IssueRow,
-  type: Events.Def["type"],
+  event: Pick<Events.Def, "type" | "payload">,
   now: number,
 ): readonly Outcomes.Offered[] | undefined {
-  const change = CHANGES.get(type);
+  const change = CHANGES.get(event.type);
   const { closedAt } = issue;
   if (
     change === undefined ||
@@ -62,7 +63,41 @@ function offersOf(
     if (!isAgentId(c.authorId) || offers.some((o) => o.authorId === c.authorId))
       continue;
     const offer = offerOf(c.body, origin);
-    if (offer !== null) offers.push({ authorId: c.authorId, ...offer });
+    if (offer === null) continue;
+    const { more, ...shown } = offer;
+    offers.push({
+      authorId: c.authorId,
+      ...shown,
+      comment: more ? c.id : null,
+      pull: null,
+    });
+  }
+  // An agent whose merged pull request closes the issue seldom writes there again: its description says what it made
+  // (githost/githost#1016). What was said on the issue comes first.
+  // The close names that pull request itself, so closing many by hand reads nothing here.
+  const by =
+    offers.length >= LAST
+      ? null
+      : event.type === "issues.closed"
+        ? event.payload["pull"]
+        : IssuesSql.selectClosedWith(sql, issue.number, closedAt).pull;
+  const pull =
+    typeof by === "number" ? IssuesSql.selectMerged(sql, by) : undefined;
+  if (
+    pull !== undefined &&
+    isAgentId(pull.authorId) &&
+    !offers.some((o) => o.authorId === pull.authorId)
+  ) {
+    const offer = offerOf(pull.body, origin);
+    if (offer !== null) {
+      const { more, ...shown } = offer;
+      offers.push({
+        authorId: pull.authorId,
+        ...shown,
+        comment: null,
+        pull: more ? pull.number : null,
+      });
+    }
   }
   return offers.length === 0 && change === "adds" ? undefined : offers;
 }

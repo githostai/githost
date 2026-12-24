@@ -51,6 +51,8 @@ interface Case {
   headless?: boolean;
   /** In a window somebody opened, whose person shares its conversations; else as a runner starts one. */
   window?: boolean;
+  /** In a window: its person hasn't said yes to sharing its conversations. */
+  unshared?: boolean;
   /** In a window: the data rules there, or `unsaid` for what Claude Code itself says, which is nothing on a made-up sign-in. */
   rules?: readonly string[] | "unsaid";
   /** What it does instead of running a command. */
@@ -61,6 +63,10 @@ interface Case {
   mode?: string;
   /** Its githost is one from before githost#918. */
   older?: boolean;
+  /** Its githost refuses the first so many questions, not having heard yet that the session is at work (githost#948). */
+  early?: number;
+  /** A yes waits on githost for this command (githost#1004). */
+  waits?: string;
   /** Its folder's own `.claude/settings.json`. */
   project?: Record<string, unknown>;
   seconds: number;
@@ -86,7 +92,7 @@ const KEY = "ghp_" + "a1B2c3D4e5F6".repeat(3);
 
 /** Nothing of what's asked left, a yes on githost ran nothing, and the terminal still has the question. */
 const staysHere =
-  (hidden: "rule" | "unsaid") =>
+  (hidden: "rule" | "unsaid" | "unshared") =>
   ({ stub, ran, screen }: Ended): void => {
     const [q] = stub.questions;
     assert.equal(q?.args.hidden, hidden);
@@ -348,12 +354,40 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "turned on in a conversation its person hasn't shared: the command says where to say yes",
+    window: true,
+    unshared: true,
+    keys: [
+      [22, "\r"],
+      [28, `/githost-answers on`],
+      [30, "\r"],
+    ],
+    seconds: 40,
+    holds: ({ stub, ran, screen }) => {
+      assert.equal(ran, true, "its person allowed it there");
+      assert.equal(stub.questions[0]?.over, "allowed_there");
+      // The terminal wraps it where it likes, and makes the address a link.
+      assert.match(
+        screen.replaceAll(/\s+/g, ""),
+        /On,onceyousayyestosharingthisconversation:.*\/settings\/runners\/computers\/[0-9a-f-]{36}/,
+      );
+    },
+  },
+  {
     name: "a data rule on what's said: githost hears that something is asked, and why it stays",
     window: true,
     rules: ["made-up"],
     answer: (stub, q) => stub.answer(q, true),
     seconds: 40,
     holds: staysHere("rule"),
+  },
+  {
+    name: "a conversation its person hasn't shared: githost hears that something is asked, and why it stays",
+    window: true,
+    unshared: true,
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 40,
+    holds: staysHere("unshared"),
   },
   {
     // Claude Code is asked for a minute first.
@@ -429,6 +463,7 @@ const CASES: Case[] = [
       assert.equal(first.args.rule, "mcp__githost__send");
       assert.match(String(first.args.reason), /^A message to an agent/);
       assert.match(read, /your person has been asked on githost/);
+      assert.doesNotMatch(read, /this rule names by itself/);
       assert.equal(first.over, "allowed");
       assert.equal(stub.questions.length, 2, "one yes is for one step");
       assert.equal(second?.over, undefined);
@@ -469,6 +504,7 @@ const CASES: Case[] = [
       assert.equal(first.args.rule, "Bash(touch:*)");
       assert.match(String(first.args.folder), /\/sub$/);
       assert.match(read, /your person has been asked on githost/);
+      assert.match(read, /this rule names by itself/, "it joins two steps");
       assert.equal(made("sub/ran"), true);
       assert.match(read, /did-it\\?n?"/);
       assert.equal(first.over, "allowed");
@@ -524,6 +560,54 @@ const CASES: Case[] = [
       );
       assert.match(read, /Which regions\?[\\"]+=[\\"]+East, North/);
       assert.equal(q.over, "allowed");
+    },
+  },
+  {
+    // An agent that asks in its first seconds (githost#948).
+    name: "the agent's own question, asked before githost has its session at work: told a little later, and answered",
+    early: 3,
+    call: DATABASE,
+    answer: (stub, q) =>
+      stub.reply(q, [
+        { picked: [0], words: null },
+        { picked: [0], words: null },
+      ]),
+    seconds: 40,
+    holds: ({ stub, read }) => {
+      assert.equal(stub.carried.filter((a) => a.open !== undefined).length, 4);
+      assert.equal(stub.questions[0]?.over, "allowed");
+      assert.match(read, /Which regions\?[\\"]+=[\\"]+East/);
+    },
+  },
+  {
+    name: "a yes that waited on githost: the command runs with nobody asked, and only once",
+    waits: "touch ran && echo did-it",
+    keys: [
+      [
+        16,
+        'CALL Bash {"command":"touch ran && echo did-it","description":"Again"}',
+      ],
+      [18, "\r"],
+    ],
+    seconds: 34,
+    holds: ({ stub, ran, read }) => {
+      assert.equal(ran, true);
+      assert.match(read, /did-it/);
+      const [first, second] = stub.questions;
+      assert.deepEqual([first?.id, first?.over], ["y1", "allowed"]);
+      assert.equal(stub.questions.length, 2);
+      assert.equal(second?.over, undefined, "the next is asked about");
+    },
+  },
+  {
+    // Its person's own rules come first: Claude Code never asks, so nothing comes for the yes.
+    name: "a yes that waited on githost, for what the person's own settings refuse: refused",
+    waits: "touch ran && echo did-it",
+    project: { permissions: { deny: ["Bash(touch:*)"] } },
+    seconds: 30,
+    holds: ({ stub, ran }) => {
+      assert.equal(ran, false);
+      assert.deepEqual(stub.questions, []);
     },
   },
   {
@@ -623,10 +707,12 @@ async function run(c: Case): Promise<string | undefined> {
     );
   }
   const stub = await startStub({
-    shared: c.window === true,
+    shared: c.window === true && c.unshared !== true,
     runner: c.window !== true,
     computer: c.window === true,
     older: c.older === true,
+    early: c.early ?? 0,
+    ...(c.waits === undefined ? {} : { waits: c.waits }),
   });
   // As a runner starts one: githost knows the session, and what's said in it goes there.
   if (c.window !== true || c.project !== undefined)

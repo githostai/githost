@@ -31,8 +31,10 @@ const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const hrefs = (s: string, end: string) => (end ? s.replace(/\bhref="#([^"]+)"/g, (m, v: string) => (ids.has(v) ? `href="#${v}${end}"` : m)) : s);
 const cap = scope ? `specimen-${scope}` : undefined;
 const named = (s: string) => (cap ? s.replace(/\baria-labelledby="([^"]*)"/g, (_, v: string) => `aria-labelledby="${v} ${cap}"`) : s);
-const light = named(hrefs(suffix(html, scope ? `-${scope}` : ""), scope ? `-${scope}` : ""));
-const dark = hrefs(suffix(html, scope ? `-${scope}-dark` : "-dark"), scope ? `-${scope}-dark` : "-dark");
+// A part's own script is left as it is: changed by a letter, it no longer matches its hash in the page's policy, and the browser refuses it.
+const markup = (s: string, change: (part: string) => string) => s.split(/(<script\b[^>]*>.*?<\/script>)/s).map((part, i) => (i % 2 === 1 ? part : change(part))).join("");
+const light = markup(html, (s) => named(hrefs(suffix(s, scope ? `-${scope}` : ""), scope ? `-${scope}` : "")));
+const dark = markup(html, (s) => hrefs(suffix(s, scope ? `-${scope}-dark` : "-dark"), scope ? `-${scope}-dark` : "-dark"));
 ---
 <figure class:list={["specimen", { "specimen-wide": wide }]}>
   <figcaption class="specimen-cap"><span class="specimen-name" id={cap}>{title}</span>{note && <span class="specimen-note">{note}</span>}</figcaption>

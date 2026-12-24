@@ -114,6 +114,8 @@ function askShape(
   readonly read: boolean;
   /** A person who mentioned the caller, or an agent that can't go on without them, waits for their answer there. */
   readonly asks: boolean;
+  /** A review the caller gave, theirs to give again because the pull request's author replied. */
+  readonly replied: boolean;
   /** A `permission`'s: what kind of step the agent asks to take, the command or file, and whether it has stopped for the answer. */
   readonly step: ReadyStep | null;
 } {
@@ -145,6 +147,7 @@ function askShape(
     mention: mentions[0] ?? null,
     read: a.read,
     asks: a.asks,
+    replied: a.replied === true,
     step: a.step,
   };
 }
@@ -174,8 +177,19 @@ export interface ReadyShape {
   readonly groups: readonly ReadyGroupShape[];
   /** Groups past these weren't read. Never a count. */
   readonly more: boolean;
-  /** With `waiting`: how many issues and pull requests the caller reads mention them, unread, where nobody says they wait. */
+  /** With `waiting`: on how many issues and pull requests the caller reads something is unread that's for them, and nobody says they wait: a mention, or anything written on one assigned to them. */
   readonly mentioned?: number | undefined;
+  /** With `waiting`: the newest of those, in the words that mention the caller, or its first ones; at most the Inbox's 3. */
+  readonly news?: readonly MentionNews[] | undefined;
+}
+
+/** Something unread for the caller that nobody says they wait on. */
+export interface MentionNews {
+  readonly title: string;
+  readonly author: string;
+  readonly quote: string;
+  /** The page the words are on, opened at them. */
+  readonly html_url: string;
 }
 
 /** The repositories the caller reads now, by id; and which couldn't be asked. */
@@ -263,12 +277,14 @@ export async function readyThrough(
       ...(answer.mentioned ?? []),
     ]),
   ];
-  const people = answer.groups.flatMap((g) =>
-    g.asks.flatMap((a) => [
-      ...(a.by === null ? [] : [a.by]),
-      ...a.mentions.map((m) => m.by),
-    ]),
-  );
+  const people = [
+    ...answer.groups.flatMap((g) => g.asks),
+    ...(answer.news ?? []).map((n) => n.ask),
+  ].flatMap((a) => [
+    ...(a.by === null ? [] : [a.by]),
+    ...a.mentions.map((m) => m.by),
+  ]);
+  people.push(...(answer.news ?? []).flatMap((n) => n.said?.by ?? []));
   const invitedTo = answer.groups.flatMap((g) =>
     g.kind === "invitation" && g.repoId !== null ? [g.repoId] : [],
   );
@@ -346,6 +362,39 @@ export async function readyThrough(
           mentioned: answer.mentioned.filter(
             (id) => found.get(id)?.archived === false,
           ).length,
+          // Only what the caller reads now: a repository that couldn't be asked says nothing of who wrote or what.
+          news: (answer.news ?? []).flatMap(
+            ({ repoId, ask, said: wrote }): MentionNews[] => {
+              const r = found.get(repoId);
+              if (r === undefined || r.archived) return [];
+              const { subject, mention } = askShape(
+                origin,
+                ask,
+                r.ownerLogin + "/" + r.name,
+                said,
+              );
+              // On what's theirs, words that name nobody are for them too.
+              const shown =
+                mention ??
+                (wrote === undefined || wrote.words === ""
+                  ? null
+                  : {
+                      author: names?.accounts.get(wrote.by)?.login ?? null,
+                      quote: wrote.words,
+                      html_url: subject.html_url + anchorOf(wrote.wrote),
+                    });
+              return shown === null || shown.author === null
+                ? []
+                : [
+                    {
+                      title: subject.title,
+                      author: shown.author,
+                      quote: shown.quote,
+                      html_url: shown.html_url,
+                    },
+                  ];
+            },
+          ),
         }),
   };
 }

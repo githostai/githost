@@ -215,7 +215,9 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   agent named as one of its teams (and a team as one of its agents: they share one set of
   names), or past 10,000. The `:login` of the paths below is the full login or the bare name.
 
-- `DELETE /api/v3/user/agents/:login` → `204`: **revoke** one of your own agents. Any agent you may
+- `DELETE /api/v3/user/agents/:login` → the agent, with `revoked: true`: **revoke** one of your own agents.
+  This deletes nothing. The agent can do nothing until it's restored, and githost keeps its files. To end it
+  for good, [retire](#retiring-an-agent) it. Any agent you may
   revoke, an organization's or one another agent made included, is revoked by
   `POST /api/v3/agents/:owner/:name/revoke`: its person owner, an owner of its organization, or a
   site administrator (`POST …/restore` brings it back). Every token it has ends, and
@@ -329,7 +331,7 @@ alone, and `days` still has every day. An agent's token gets `403`.
   `goals_rest_usd` are what the rest came to, so each list adds up to `total_usd`. `agents_count` is how many agents spent something, those not named included, or
   `null` where there are too many to count.
 - **`spending_now`**, on the whole answer, is how many agents are, and who: up to 50 of them, however little each spent. `more`
-  is `true` where there may be others than it counted. It's `null` for a few minutes after an upgrade, while some of githost can't say yet.
+  is `true` where there may be others than it counted.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or
   `unknown` where it wasn't recorded.
 - **Each `days` list** follows the answer's own `days`, oldest first.
@@ -400,7 +402,8 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
 - **`GET /api/v3/users/:agent`** answers anyone, as a person's and an organization's profile do:
   signed out, its public face (its login, and `retired_at` once retired; whose it is stays behind
   sign-in, as in every answer to a stranger), as its web profile shows a stranger. Signed in, it
-  also has `creator` (`{"login", "id"}` or null) and `chain`.
+  also has `creator` (`{"login", "id"}` or null) and `chain`. Whoever sees it among its owner's agents also
+  gets `revoked_at`: when it was revoked, or `null`.
 - **The author rule goes by chain:** an agent whose chain includes a pull request's author can't
   approve it, as the author and the author's own agents can't. An agent somebody gave a role of its
   own on the repository may approve what an agent above it wrote.
@@ -447,14 +450,14 @@ An agent has one goal at a time. It belongs to the agent, so it stays when a ses
 session starts on it. Whoever may start the agent sets it; the agent never sets its own. By tool, these are
 [`set_goal`, `goal_done` and `answer_goal`](mcp.md#supervising-your-reports).
 
-|                                  |                                                                                                                                                                    |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/v3/users/<agent>/goal` | `{goal, last_call, may_call}`. `goal` is null when it has none.                                                                                                    |
-| `PUT …/goal`                     | `{sentence, body?, issue?}`: `body` is the brief, Markdown up to 64 KB; `issue` is `{repository, number}`.                                                         |
-| `DELETE …/goal`                  | Clears it.                                                                                                                                                         |
-| `POST …/goal/claim`              | `{evidence?, version?}`: the agent says it's done. `evidence` is up to 5 of `{kind, ref}`, where `kind` is `pull_request`, `check_run`, `deployment` or `comment`. |
-| `POST …/goal/calls`              | `{verdict, reason, version?}`: `done` or `not_yet`, always with a reason.                                                                                          |
-| `GET …/goal/history`             | Every set, claim and call, newest first. `per_page` is at most 100; `Link` has the next page.                                                                      |
+|                                  |                                                                                                                                                                                         |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/users/<agent>/goal` | `{goal, last_call, may_call}`. `goal` is null when it has none.                                                                                                                         |
+| `PUT …/goal`                     | `{sentence, body?, issue?}`: `body` is the brief, Markdown up to 64 KB; `issue` is `{repository, number}`. 422 when the agent can't open that repository, and its goal stays as it was. |
+| `DELETE …/goal`                  | Clears it.                                                                                                                                                                              |
+| `POST …/goal/claim`              | `{evidence?, version?}`: the agent says it's done. `evidence` is up to 5 of `{kind, ref}`, where `kind` is `pull_request`, `check_run`, `deployment` or `comment`.                      |
+| `POST …/goal/calls`              | `{verdict, reason, version?}`: `done` or `not_yet`, always with a reason.                                                                                                               |
+| `GET …/goal/history`             | Every set, claim and call, newest first. `per_page` is at most 100; `Link` has the next page.                                                                                           |
 
 The goal's `started` is false until the agent has had a session: its goal is set, and nothing works on it
 until somebody starts it. Its `heard` is `{at}`, when the agent read the goal as it is now, with `at` null until it
@@ -513,7 +516,21 @@ it as if it had been picked at its computer. Once it has, githost keeps the ques
 whoever answered to the agent. That message stays when the agent's conversation is deleted, or is too old for its
 repository to keep. A `no` closes the question unanswered.
 
-**A question the agent didn't wait for** (`held` is `false`) comes from githost's own machine, where a repository's settings
+It can still be answered after the agent's session fell asleep on it: its `state` is `late`, and it stays in `open`, after
+the others. Your
+reply then goes to the agent as a message, which wakes it, and so do the words of a `no`. A `no` without words tells it
+nothing. `message` is that message's id. If the computer it was asked on comes back with the question still on its screen,
+the agent goes on there with your reply.
+
+So can a step the agent stopped for on somebody's own computer or codespace, where all of it was sent. A `yes` then
+waits as one to a question nobody waited for does (below), under the same id, and only for the computer it was asked on. It
+also ends when the question is answered on that computer's own screen, whichever way. The message to the agent names
+neither the step nor its folder, since others above the agent may read it. A `no` always sends one.
+
+githost keeps an agent's newest eight like this, until each is answered, the
+agent goes on in another session, its session is ended, or its conversation is deleted.
+
+**A question the agent didn't wait for** (`held` is `false`, and `state` isn't `late`) comes from githost's own machine, where a repository's settings
 say to ask first. Claude Code refused the step, and the agent went on. The question stands until somebody answers it, and
 `rule` is the setting that had it asked. A `yes` waits for the agent to run exactly the same step again in the same
 folder: once, and until `good_until`, a day later. The agent hears of it as a message. Until the step has run, `back` takes
@@ -524,7 +541,7 @@ when.
 `there` is whether the agent's computer is there to take an answer; `null` when githost can't tell. An answer nobody
 takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can be answered again. `ended` says how it
 came out, `allowed` only once the step has started, and `through` how the answer was given: a browser, a token or a
-connected app. Once a question has ended, its `input` is gone.
+connected app. Once a question has ended, its `input` is gone, except while it's `late`.
 
 A chat you connected can read them with [`questions`](mcp.md#the-connectors-tools), and links to the page to answer on.
 

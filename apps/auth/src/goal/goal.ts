@@ -120,6 +120,11 @@ type GoalActShown =
       readonly goal: GoalShown | null;
     });
 
+/** GET /goal/opens: whether the agent can read the repository asked about. */
+interface GoalOpens {
+  readonly opens: boolean;
+}
+
 /** PUT /goal: the goal set anew, or cleared. */
 interface GoalSetBody {
   readonly goal: GoalWords | null;
@@ -361,6 +366,7 @@ export type {
   GoalAsk as Ask,
   GoalAskedBody as AskedBody,
   GoalAnsweredBody as AnsweredBody,
+  GoalOpens as Opens,
   GoalSetBody as SetBody,
   GoalTurn as Turn,
   GoalTurnBody as TurnBody,

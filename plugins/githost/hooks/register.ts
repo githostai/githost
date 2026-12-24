@@ -257,6 +257,8 @@ export interface Message {
   otherOwner: boolean;
   /** The program a person sent it through, their token's name (githost#112); "" for their own. */
   via: string;
+  /** The one message of the agent's own that this answers or is about, by the id `send` gave it (githost#955). */
+  about: string | undefined;
   text: string;
 }
 
@@ -348,6 +350,7 @@ function parseMessage(x: Obj): Message | undefined {
     yourPerson: x.from.your_person === true,
     otherOwner: x.from.other_owner === true,
     via: str(x.from, "via") ?? "",
+    about: str(x, "about_message"),
     text,
   };
 }
@@ -507,7 +510,13 @@ export function renderMessage(m: Message, meantFor = "", sent = ""): string {
   const quoted = quotedLines(text).map((line) => `  ${line}`);
   const to = meantFor === "" ? "" : ` ${forRetired(meantFor)}`;
   const when = sent === "" ? "" : `, sent ${sent}`;
-  return [`- Message from ${from} (${who})${to}${when}:`, ...quoted].join("\n");
+  // Which of its own messages it answers, or is about: it may have asked several things (githost#955).
+  const about =
+    m.about === undefined ? "" : `, about your message ${flat(m.about, 64)}`;
+  return [
+    `- Message from ${from} (${who})${to}${when}${about}:`,
+    ...quoted,
+  ].join("\n");
 }
 
 const MINUTE = 60_000;
@@ -4486,6 +4495,8 @@ const OUT_OF_REACH_MS = 2 * 60_000;
 const AGAIN_TRIES = 4;
 /** Tries to reach githost with one word of a question, a second further apart each time. */
 const QUESTION_TRIES = 6;
+/** Tries while githost doesn't have the session at work yet (`notYet`), at most 15 seconds apart: some 8 minutes. */
+const NOT_YET_TRIES = 40;
 
 /** How a question ended: by githost's answer, by the terminal's, answered yes and never run, or only the terminal can answer it now. */
 export type QuestionEnd =
@@ -4652,6 +4663,12 @@ interface AskedStep {
     | undefined;
   /** Its person has been asked on githost, and it's refused meanwhile. */
   put: boolean;
+  /** Its answer is a yes that waited on githost, given to a question this computer slept on (githost#1004). */
+  kept: boolean;
+  /** What was asked and the folder it's in, as Claude Code gave the hook that holds it. */
+  held:
+    | { readonly id: string; readonly input: unknown; readonly folder: string }
+    | undefined;
   /** How it ended, once it has. */
   over: QuestionEnd | undefined;
 }
@@ -4762,10 +4779,23 @@ async function twice(call: () => Promise<unknown>): Promise<unknown> {
   }
 }
 
+/**
+ * githost doesn't have the session at work yet, though Claude Code asks in it: an agent can ask before the word that it
+ * has started, or woken, has arrived. That passes by itself, so it's no refusal of the question.
+ */
+const notYet = (e: unknown): boolean =>
+  e instanceof Refused && e.type === "not-running";
+
 /** The questions open in this session, each held by its hook until it's answered here or on githost. */
 export class Questions {
   private readonly steps = new Map<string, AskedStep>();
   private readonly dock: QuestionDock;
+  /** What githost hasn't heard yet of how questions ended here, each to be said again, and its first try. */
+  private readonly unheard = new Map<() => Promise<void>, Promise<void>>();
+  /** Steps that ended here before githost had a question of them, until it's first told so (useUp). */
+  private readonly unsaid = new Set<AskedStep>();
+  /** Something was settled here that couldn't be told to githost at all, so no yes that waits there is used here. */
+  private untold = false;
 
   constructor(dock: QuestionDock) {
     this.dock = dock;
@@ -4801,6 +4831,8 @@ export class Questions {
       gave: undefined,
       unheld: undefined,
       put: false,
+      kept: false,
+      held: undefined,
       over: undefined,
     });
   }
@@ -4950,7 +4982,7 @@ export class Questions {
       step.about === undefined ? undefined : await this.aboutOf(step.about);
     // Twice at most: the yes may have ended just before it was used, and it's then asked about as new.
     for (let n = 0; n < 2; n++) {
-      const r = await twice(() =>
+      const r = await this.soon(() =>
         this.dock.open({
           ...what,
           digest,
@@ -4970,7 +5002,7 @@ export class Questions {
       if (r.allowed !== true) return "asked";
       let used: unknown;
       try {
-        used = await twice(() => this.dock.use(what));
+        used = await this.soon(() => this.dock.use(what));
       } catch {
         // githost may have given it out all the same, to a step that won't run now.
         void this.close(question, "not_run");
@@ -5019,6 +5051,7 @@ export class Questions {
     if (step === undefined || id === undefined) return undefined;
     step.holds = true;
     step.input = said;
+    if (folder !== undefined) step.held = { id, input, folder };
     const may = await this.may(step);
     if (may === "no") return undefined;
     // One string, and the digest is of that string: what's shown, what's answered and what's compared are the same.
@@ -5027,7 +5060,8 @@ export class Questions {
       () => step.over !== undefined,
     );
     if (on === undefined) return undefined;
-    // A data rule there, or nobody saying whether one applies: that something is asked, and why it's answered there.
+    // A data rule there, nobody saying whether one applies, or a conversation its person hasn't shared: that something
+    // is asked, and why it's answered there.
     const stays = may === "yes" ? undefined : may;
     const { text, hidden } =
       stays !== undefined
@@ -5049,6 +5083,9 @@ export class Questions {
       ...(about === undefined ? {} : { reason: about }),
       ...(folder === undefined || stays !== undefined ? {} : { folder }),
       ...(helper === undefined || stays !== undefined ? {} : { helper }),
+      ...(hidden === undefined && folder !== undefined && takesYes(tool)
+        ? { uses: true }
+        : {}),
     });
     const answer = await step.settled;
     if (answer === undefined) return undefined;
@@ -5078,17 +5115,18 @@ export class Questions {
 
   /**
    * Whether what's asked may go to githost: `rule` where a data rule keeps it here, `unsaid` where Claude Code hasn't
-   * said whether one does, and "no" where its person hasn't shared the conversation, so that githost hears nothing at
-   * all. As a session begins, Claude Code may not know its account's data rules yet, nor githost its person's yes:
-   * asked again for a minute, while the question stands.
+   * said whether one does, `unshared` where its person hasn't said that the conversation may go to githost, and "no"
+   * where that isn't known, so that githost hears nothing at all. As a session begins, Claude Code may not know its
+   * account's data rules yet, nor githost its person's yes: asked again for a minute, while the question stands.
    */
   private async may(
     step: AskedStep,
-  ): Promise<"yes" | "no" | "rule" | "unsaid"> {
+    over = false,
+  ): Promise<"yes" | "no" | "rule" | "unsaid" | "unshared"> {
     let last: Goes = { rule: "unknown", shared: undefined };
-    for (let n = 0; n < 30 && step.over === undefined; n++) {
+    for (let n = 0; n < 30 && (over || step.over === undefined); n++) {
       last = await this.dock.goes();
-      if (last.shared === false) return "no";
+      if (last.shared === false) return "unshared";
       if (last.shared === true && last.rule !== "unknown")
         return last.rule === "held" ? "rule" : "yes";
       await this.dock.sleep(2000);
@@ -5137,8 +5175,9 @@ export class Questions {
     }
   }
 
-  /** githost is in reach again: what still waits here is asked there once more. */
+  /** githost is in reach again: it hears how what's over ended, and what still waits here is asked there once more. */
   back(): void {
+    for (const say of this.unheard.keys()) void say();
     for (const step of this.steps.values()) void this.again(step);
   }
 
@@ -5158,36 +5197,146 @@ export class Questions {
     if (step.sending) return;
     const stands = (): boolean => step.over === undefined;
     for (let n = 1; stands() && n <= AGAIN_TRIES; n++) {
-      // Its person may have turned it off since, or said no to sharing.
-      const { rule, shared } = await this.dock.goes();
-      const on = await this.dock.isOn().catch(() => false);
-      const may =
-        rule !== "unknown" &&
-        rule !== "held" &&
-        shared === true &&
-        (on || step.sent["hidden"] === "off");
-      if (may && (await this.tell(step, step.sent))) return;
+      if (
+        (await this.mayStill(step.sent)) &&
+        (await this.tell(step, step.sent))
+      )
+        return;
       await this.dock.sleep(n * 2000);
     }
     if (step.question !== undefined) await this.take(step, step.question);
+  }
+
+  /**
+   * Whether what was to be sent still may be: its person may have turned it off since, or said no to sharing. Always,
+   * for only that something is asked here, which has none of its words.
+   */
+  private async mayStill(sent: Obj): Promise<boolean> {
+    if (sent["tool"] === "") return true;
+    const { rule, shared } = await this.dock.goes();
+    const on = await this.dock.isOn().catch(() => false);
+    return (
+      rule !== "unknown" &&
+      rule !== "held" &&
+      shared === true &&
+      (on || sent["hidden"] === "off")
+    );
   }
 
   /** Opened on githost, tried again while it can't be reached and the question stands. Whether githost has it. */
   private async tell(step: AskedStep, args: Obj): Promise<boolean> {
     step.sent = args;
     step.sending = true;
-    const r = await this.reach(
-      () => this.dock.open(args),
-      () => step.over !== undefined,
-    );
+    const send = (what: Obj): Promise<unknown> =>
+      this.reach(
+        async () =>
+          await this.dock.open(
+            what["uses"] === true && !(await this.allHeard())
+              ? { ...what, uses: false }
+              : what,
+          ),
+        () => step.over !== undefined,
+        () => this.mayStill(args),
+      );
+    let r = await send(args);
+    if (isObj(r) && r.allowed === true && step.over === undefined) {
+      if (await this.useKept(step, args)) {
+        step.sending = false;
+        return true;
+      }
+      // It ended just before it was used, so its person is asked anew.
+      r = await send({ ...args, uses: false });
+    }
     step.sending = false;
     const question = isObj(r) ? str(r, "id") : undefined;
-    if (question === undefined) return false;
+    if (question === undefined) {
+      if (step.over !== undefined && step.question === undefined)
+        await this.useUp(step);
+      return false;
+    }
     step.question = question;
     // Settled in the terminal while githost was being told.
-    if (step.over !== undefined) await this.close(question, step.over);
+    if (step.over !== undefined)
+      await this.said(step, this.close(question, step.over));
     else if (step.word) await this.take(step, question);
     return true;
+  }
+
+  /**
+   * A yes waits on githost for this very step: its person gave it to the same question after this computer had fallen
+   * asleep on it. Used only now that Claude Code itself asks, so what its own rules refuse stays refused.
+   */
+  private async useKept(step: AskedStep, args: Obj): Promise<boolean> {
+    const digest = str(args, "digest");
+    if (digest === undefined || !(await this.mayStill(args))) return false;
+    const { step: id, tool, input, folder } = args;
+    const r = await this.reach(
+      () => this.dock.use({ step: id, tool, input, folder }),
+      () => step.over !== undefined,
+      () => this.mayStill(args),
+    );
+    const yes = isObj(r) && isObj(r.yes) ? str(r.yes, "id") : undefined;
+    if (yes === undefined) return false;
+    step.question = yes;
+    step.kept = true;
+    // Settled in the terminal meanwhile.
+    if (step.over !== undefined)
+      await this.said(step, this.close(yes, this.endOf(step)));
+    else {
+      step.answer = { says: "yes", digest };
+      step.settle(step.answer);
+    }
+    return true;
+  }
+
+  /**
+   * Answered in the terminal with no question of it on githost. What was said here came last, so a yes that waits there
+   * for the same step ends with it: used by this step, which says whether it ran.
+   */
+  private async useUp(step: AskedStep): Promise<void> {
+    if (step.held === undefined || !takesYes(step.tool)) {
+      this.unsaid.delete(step);
+      return;
+    }
+    const { id, input, folder } = step.held;
+    if (
+      (await this.may(step, true)) !== "yes" ||
+      !(await this.dock.isOn().catch(() => false))
+    ) {
+      this.untold = true;
+      this.unsaid.delete(step);
+      return;
+    }
+    const { text, hidden } = await this.shown(step.tool, input);
+    if (hidden !== undefined) {
+      this.unsaid.delete(step);
+      return;
+    }
+    step.kept = true;
+    const telling = this.mustHear(async () => {
+      const r = await this.dock.use({
+        step: id,
+        tool: step.tool,
+        input: text,
+        folder,
+      });
+      const yes = isObj(r) && isObj(r.yes) ? str(r.yes, "id") : undefined;
+      if (yes !== undefined) void this.close(yes, this.endOf(step));
+    });
+    await this.said(step, telling);
+  }
+
+  /** How `step` ended is on its way to githost, and counted as unheard by now (mustHear). */
+  private async said(step: AskedStep, telling: Promise<void>): Promise<void> {
+    this.unsaid.delete(step);
+    await telling;
+  }
+
+  /** How a step is over, as its question on githost takes it: of a yes that waited, only whether its step ran. */
+  private endOf(step: AskedStep): QuestionEnd {
+    const how = step.over ?? "not_run";
+    if (!step.kept) return how;
+    return how === "allowed" || how === "allowed_there" ? "allowed" : "not_run";
   }
 
   private async take(step: AskedStep, question: string): Promise<void> {
@@ -5206,28 +5355,87 @@ export class Questions {
   private async end(step: AskedStep, how: QuestionEnd): Promise<void> {
     if (step.over !== undefined) return;
     step.over = how;
-    if (step.question !== undefined) await this.close(step.question, how);
+    if (step.question !== undefined) {
+      await this.close(step.question, this.endOf(step));
+      return;
+    }
+    this.unsaid.add(step);
+    // Being told of it now: `tell` sees that it's over.
+    if (!step.sending) await this.useUp(step);
   }
 
   private async close(question: string, how: QuestionEnd): Promise<void> {
-    await this.reach(
-      () => this.dock.over(question, how),
-      () => false,
-    );
+    await this.mustHear(() => this.dock.over(question, how));
   }
 
-  /** githost's word on one thing: its no is final, and anything else is tried again. */
+  /**
+   * How something ended here, until githost has heard it: again whenever it's back in reach. A yes may wait there that
+   * this ends, so meanwhile none is used (allHeard).
+   */
+  private async mustHear(call: () => Promise<unknown>): Promise<void> {
+    let tried: () => void = () => undefined;
+    const first = new Promise<void>((ok) => {
+      tried = ok;
+    });
+    const say = async (): Promise<void> => {
+      await this.reach(
+        async () => {
+          try {
+            await call();
+            this.unheard.delete(say);
+          } catch (e) {
+            // Its no is an answer too: there's nothing there to end.
+            if (e instanceof Refused && !notYet(e)) this.unheard.delete(say);
+            throw e;
+          } finally {
+            tried();
+          }
+        },
+        () => !this.unheard.has(say),
+      );
+    };
+    this.unheard.set(say, first);
+    await say();
+  }
+
+  /** Whether githost knows how everything here ended, once each has been tried. */
+  private async allHeard(): Promise<boolean> {
+    await Promise.all(this.unheard.values());
+    return !this.untold && this.unsaid.size + this.unheard.size === 0;
+  }
+
+  /** As `twice`, and for some seconds more where githost doesn't have the session at work yet. */
+  private async soon(call: () => Promise<unknown>): Promise<unknown> {
+    for (let n = 1; ; n++) {
+      try {
+        return await twice(call);
+      } catch (e) {
+        if (!notYet(e) || n === QUESTION_TRIES) throw e;
+        await this.dock.sleep(n * 1000);
+      }
+    }
+  }
+
+  /**
+   * githost's word on one thing: its no is final, and anything else is tried again, but not while `still` says that it
+   * may no longer be sent.
+   */
   private async reach(
     call: () => Promise<unknown>,
     moot: () => boolean,
+    still?: () => Promise<boolean>,
   ): Promise<unknown> {
+    let tries = QUESTION_TRIES;
     for (let n = 1; !moot(); n++) {
       try {
-        return await call();
+        if (n === 1 || still === undefined || (await still()))
+          return await call();
       } catch (e) {
-        if (e instanceof Refused || n === QUESTION_TRIES) return undefined;
-        await this.dock.sleep(n * 1000);
+        if (notYet(e)) tries = NOT_YET_TRIES;
+        else if (e instanceof Refused) return undefined;
       }
+      if (n >= tries) return undefined;
+      await this.dock.sleep(Math.min(n, 15) * 1000);
     }
     return undefined;
   }
@@ -5301,9 +5509,59 @@ async function chooseAnswers($: Host, e: unknown): Promise<string> {
     return typed
       ? `Type /${ANSWERS_COMMAND} on, or /${ANSWERS_COMMAND} off.`
       : "Only you can change this, typed at this computer's terminal.";
-  return (await answersHere($).catch(() => false))
-    ? `On: when Claude Code asks whether your agent may run a command or change a file, or your agent asks you something, you can answer on githost too, such as from your phone. A yes there runs the command here. Off: /${ANSWERS_COMMAND} off.`
-    : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone: /${ANSWERS_COMMAND} on. Your yes there then runs the command here.`;
+  return answersLine(
+    await answersHere($).catch(() => false),
+    await answersStop().catch(() => undefined),
+    await sharedAt($).catch(() => undefined),
+  );
+}
+
+/** Where its person says yes to sharing what's said on this computer: its page on githost. */
+async function sharedAt($: Host): Promise<string | undefined> {
+  if (shipping === undefined) return undefined;
+  const { shipper, id } = shipping;
+  // Whose the conversation is, as begin_session gave it: githost's address, then the agent's id.
+  const [githost] = (await shipper.kept(id))?.who.split(" ") ?? [];
+  if (githost === undefined || !URL.canParse(githost)) return undefined;
+  return `${githost}/settings/runners/computers/${(await machineOf($)).id}`;
+}
+
+/** Why no question asked here can be answered on githost, whatever its person chose; undefined where nothing stops it. */
+type AnswersStop = "person" | "unshared" | "rule" | undefined;
+
+async function answersStop(): Promise<AnswersStop> {
+  if (courier?.forPerson === true) return "person";
+  // A runner's session has no such yes to wait for, and githost knows who may read it.
+  if (courier?.isAgent !== true || shipping === undefined) return undefined;
+  const { shipper, id } = shipping;
+  if (!(await shipper.saidYes(id))) return "unshared";
+  return (await shipper.kept(id))?.rules === "held" ? "rule" : undefined;
+}
+
+/** What `/githost-answers` says: what its person chose, and what that comes to in this window. */
+export function answersLine(
+  on: boolean,
+  stop: AnswersStop,
+  shares?: string,
+): string {
+  const off = `/${ANSWERS_COMMAND} off`;
+  const page =
+    shares ?? "this computer's page on githost (Settings › Computers)";
+  const all = `On: when Claude Code asks whether your agent may run a command or change a file, or your agent asks you something, you can answer on githost too, such as from your phone. A yes there runs the command here.`;
+  switch (stop) {
+    case "person":
+      return `Not in this window: it's signed in to githost as you and not as an agent, so githost isn't told what Claude Code asks here. To be asked on your phone, give the work to an agent. ${on ? `In your agents' windows on this computer it's on. Off: ${off}.` : `In your agents' windows on this computer it's off. On: /${ANSWERS_COMMAND} on.`}`;
+    case "unshared":
+      return on
+        ? `On, once you say yes to sharing this conversation: ${page}. Until then githost tells you that something is asked here, and not what. Off: ${off}.`
+        : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone, type /${ANSWERS_COMMAND} on, and say yes to sharing this conversation: ${page}. Your yes to a command there then runs it here.`;
+    case "rule":
+      return `${on ? "On, but not" : "Off, and not possible"} for this conversation: your Claude account has a data rule that keeps what's said here off githost, so Claude Code's questions are answered here.${on ? ` Off: ${off}.` : ""}`;
+    case undefined:
+      return on
+        ? `${all} Off: ${off}.`
+        : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone: /${ANSWERS_COMMAND} on. Your yes there then runs the command here.`;
+  }
 }
 
 /** Said once on a computer, where Claude Code has just asked in a window whose question could be answered on githost. */
@@ -9791,9 +10049,20 @@ export const ASK_ON_GITHOST_HINT =
 export const askRuleHint = (rule: string): string =>
   `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, and nobody can be asked here. Don't look for another way to do it. Tell your person what you'd run and why, in a \`comment\` on the issue you're working on that @names them, or with \`send\` if there's no issue, and add \`asks: true\` if you can't go on without it. They can run it themselves, or change the rule. Meanwhile do what doesn't depend on it.`;
 
-/** Said in its place where the person has been asked on githost (githost#918). */
-export const askedHint = (rule: string): string =>
-  `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. Don't look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.`;
+/** Whether a command is several, one after another, going by its text alone: a pipe is one, and a quoted `;` counts. */
+const joinsSteps = (command: string): boolean => /&&|\|\||;|\n/.test(command);
+
+/**
+ * Said in its place where the person has been asked on githost (githost#918). A yes is for exactly what was asked, and an
+ * agent seldom writes a long line the same way twice, so it's told to ask for the one step by itself (githost#1004). The
+ * person is asked about the line all the same: an agent that took the advice for a no would leave them knowing nothing.
+ */
+export const askedHint = (rule: string, command?: string): string =>
+  `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. ` +
+  (command !== undefined && joinsSteps(command)
+    ? `They've been asked about the whole line, and a yes is good for exactly that line. If its steps can run one at a time, run the others first and then the one this rule names by itself: your person is asked about that one, and can judge it sooner. Otherwise don't`
+    : "Don't") +
+  " look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.";
 
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 
@@ -10647,7 +10916,7 @@ export function register(on: On): void {
       return rule === undefined || refused === undefined
         ? done
         : {
-            deny: `${refused}\n${questions?.isPut(id) === true ? askedHint(rule) : askRuleHint(rule)}`,
+            deny: `${refused}\n${questions?.isPut(id) === true ? askedHint(rule, str(e, "command")) : askRuleHint(rule)}`,
           };
     } finally {
       questions?.ended(id, done);

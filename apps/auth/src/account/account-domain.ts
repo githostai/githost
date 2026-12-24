@@ -618,6 +618,8 @@ class AccountDomain extends DurableObject<Env> {
         return TreeDomain.deleteMaking(access, params["id"] ?? "");
       case "PUT /agents/listed":
         return await AgentsDomain.putListed(access, request);
+      case "GET /tree/named":
+        return AgentsDomain.getNamed(access, url);
       case "GET /tree/room":
         return AgentsDomain.getRoom(access);
       case "GET /starts":
@@ -650,6 +652,12 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.getRunners(access);
       case "GET /runners/:id":
         return await RunnerDomain.getRunner(access, params["id"] ?? "");
+      case "PATCH /runners/:id":
+        return await RunnerDomain.patchRunner(
+          access,
+          params["id"] ?? "",
+          request,
+        );
       case "DELETE /runners/:id":
         return await RunnerDomain.deleteRunner(access, params["id"] ?? "");
       case "GET /runners/:id/allowed":
@@ -888,6 +896,8 @@ class AccountDomain extends DurableObject<Env> {
         return await QuestionDomain.getQuestions(access);
       case "POST /questions":
         return await QuestionDomain.postQuestion(access, request);
+      case "GET /questions/allowed":
+        return QuestionDomain.getAllowed(access);
       case "POST /questions/use":
         return await QuestionDomain.postUse(access, request);
       case "POST /questions/:id/answer":
@@ -914,6 +924,8 @@ class AccountDomain extends DurableObject<Env> {
         return await GoalDomain.getGoal(access);
       case "PUT /goal":
         return await GoalDomain.putGoal(access, request);
+      case "GET /goal/opens":
+        return await GoalDomain.getOpens(access, url);
       case "GET /goal/history":
         return await GoalDomain.getHistory(access, url);
       case "POST /goal/claim":
@@ -1104,6 +1116,12 @@ class AccountDomain extends DurableObject<Env> {
         return await MachineDomain.getChoices(access);
       case "PUT /machine-choices/:id":
         return await MachineDomain.putChoice(
+          access,
+          params["id"] ?? "",
+          request,
+        );
+      case "PATCH /machines/:id":
+        return await MachineDomain.patchMachine(
           access,
           params["id"] ?? "",
           request,

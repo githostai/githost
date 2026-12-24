@@ -386,6 +386,20 @@ void describe("ending: a session that isn't running", () => {
       "couldn't reach githost as its turn ended, several times in a row",
     );
     assert.equal(causeRow("goal-unasked").messageWakes, true);
+    // Claude Code couldn't reach githost from there, the third time in a row (githost#1009).
+    const away = endingOf(
+      asleep({
+        cause: "githost-away",
+        place: "computer",
+        wakeRefused:
+          "failed: Claude Code on its computer couldn't reach githost: write to it and it goes on",
+      }),
+    );
+    assert.equal(
+      away?.why,
+      "Claude Code couldn't reach githost from its computer",
+    );
+    assert.equal(causeRow("githost-away").messageWakes, true);
     // A command stopped at its limit, and again once it had been told (githost/program#474).
     const stopped = endingOf(
       asleep({
@@ -627,6 +641,29 @@ void describe("ending: a failure in a notice, in plain words", () => {
     );
     assert.equal(none?.cause, "wake-refused");
     assert.equal(none.next, "restart");
+  });
+  void it("says it couldn't sign in to githost where it runs, for its person to put right (githost#1009)", () => {
+    const refused = asleep({
+      wakeRefused: "its githost tools didn't answer, on a second try too",
+      cause: "no-githost",
+    });
+    for (const [place, on] of [
+      ["computer", "its computer"],
+      ["codespace", "its codespace"],
+      [null, "its machine"],
+    ] as const) {
+      const e = endingOf({ ...refused, place });
+      assert.equal(e?.cause, "no-githost");
+      assert.equal(e.why, "couldn't sign in to githost on " + on);
+      assert.equal(e.next, "restart");
+    }
+    // Its maker can't put a machine right. A message has it try once more: the machine may only have been slow.
+    assert.equal(causeRow("no-githost").move, "person");
+    assert.equal(causeRow("no-githost").messageWakes, true);
+    assert.equal(
+      toldOf({ cause: "no-githost", detail: null }, true).act,
+      "start",
+    );
   });
   void it("says there's no Claude secret it can use, after a turn, a wake or a start was refused for it", () => {
     for (const why of [

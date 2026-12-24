@@ -3,6 +3,7 @@ import Opened from "../../../../../components/collab/Opened.astro";
 import LeftOff from "../../../../../components/collab/LeftOff.astro";
 import LeftOffLine from "../../../../../components/collab/LeftOffLine.astro";
 import Pinned from "../../../../../components/collab/Pinned.astro";
+import { answeredTo } from "../../../../../lib/answered";
 import { pinnedRows } from "../../../../../lib/pinned";
 import { leftOff } from "../../../../../lib/inbox/read";
 import { lineBefore } from "../../../../../lib/left-off";
@@ -68,7 +69,7 @@ import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
 import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
-import { sentenceName } from "../../../../../lib/collab";
+import { lineSays, sentenceName } from "../../../../../lib/collab";
 import { ordinal, agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, githubImportPath, issuePath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
@@ -409,6 +410,7 @@ const lineAt = fresh === null ? undefined : lineBefore(timeline, fresh.firstAt);
 const news = fresh === null && freshLines === 0 ? undefined : { comments: fresh?.comments ?? 0, reviews: fresh?.reviews ?? 0, lines: freshLines };
 const newLines = new Set(since === undefined ? [] : reviewComments.items.filter((c) => c.pull_request_review_id === null && c.user.login !== me?.name && ms(c.created_at) > since).map((c) => c.id));
 const [firstNewLine] = [...newLines].sort((a, b) => a - b);
+const naming = { where: pageWhere(Astro.params, Astro.url.pathname), me };
 const verb = (r: PullReview) =>
   r.state === "APPROVED" ? "approved these changes" : r.state === "CHANGES_REQUESTED" ? "requested changes" : r.state === "DISMISSED" ? "reviewed (dismissed)" : "reviewed";
 // The merge station's tone, for its icon on the rail: what the merge box's first line says.
@@ -428,9 +430,9 @@ const reported = (checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 
 // follows while any of that is on its way. The merge box is named for the base and head it was drawn for: once
 // somebody pushes, the page stays as it was read and says so, and Merge is refused for the older head rather than
 // taking commits nobody here has seen.
-// Signed in, it follows while it's open even with nothing on its way: agents push all day, and a reviewer hears of
-// it before they press Approve on what they read. A stranger's page views are counted with everybody's at their address.
-const follows = pull.state === "open" && !pull.merged && (me !== null || (qe ?? null) !== null || (pull.auto_merge ?? null) !== null || checkingMerge(pull) || running);
+// Signed in, it follows even with nothing on its way: agents push all day, and a reviewer hears of it before they
+// press Approve on what they read; and whoever asks an agent something waits here for its answer, merged or not. A stranger's page views are counted with everybody's at their address.
+const follows = me !== null || (pull.state === "open" && !pull.merged && ((qe ?? null) !== null || (pull.auto_merge ?? null) !== null || checkingMerge(pull) || running));
 // The queue put it out, and nothing has changed since: its own checks still pass, and that isn't what happened.
 const putOut = pull.state === "open" && !pull.merged && !qe && !pull.auto_merge ? refusedByQueue(heldEntries.filter(eventOf)) : undefined;
 const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : putOut !== undefined ? `Taken out of the merge queue: ${putOut.why}` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
@@ -493,7 +495,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <Follow on={follows} now={stands}>
   <div class="stack-lg">
-    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} answered={answeredTo(Astro.locals.me?.name, pull.user.login, pull.head.sha, { reviews: reviews.items, comments, lines: reviewComments.items })} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">
@@ -508,7 +510,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) =>
               it.k === "comment" ? (
-                <li data-at={it.at} {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} block={blockFrom(me, repo, it.c.user.login)} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} session={it.c.session} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
+                <li data-at={it.at} data-live-line={lineSays(it.c.user.login, "commented", naming)} {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} block={blockFrom(me, repo, it.c.user.login)} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} session={it.c.session} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
                   images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined}
                   pinned={it.c.pinned} pinning={page.viewer.can.pin.allowed ? { action: here, entry: String(it.c.id) } : undefined}
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
@@ -516,13 +518,13 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
                   deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined}
                   reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={it.c.user.login === pull.user.login} /></li>
               ) : it.k === "review" ? (
-                <li data-at={it.at} {...chunkAttrs(chunk)}>
+                <li data-at={it.at} data-live-line={lineSays(it.r.user.login, verb(it.r), naming)} {...chunkAttrs(chunk)}>
                   <Comment id={`pullrequestreview-${it.r.id}`} user={it.r.user} block={blockFrom(me, repo, it.r.user.login)} forWhom={owners.get(it.r.user.login)} via={it.r.via ?? undefined} session={it.r.session} at={it.r.submitted_at} verb={`${verb(it.r)}${it.r.commit_id ? ` at ${short(it.r.commit_id)}` : ""}`} reach={it.r.reach} body={it.r.body} html={it.r.body_html} empty="" variant={it.r.state === "APPROVED" ? "success" : it.r.state === "CHANGES_REQUESTED" ? "danger" : "default"} actions={mayReview(it.r) ? { edit: `${here}?edit-review=${it.r.id}#pullrequestreview-${it.r.id}`, history: historyPath(name, `review/${it.r.id}`, here) } : undefined} editing={mayReview(it.r) && editReview === String(it.r.id) ? { action: here, entry: String(it.r.id), cancel: `${here}#pullrequestreview-${it.r.id}`, value: "edit-review" } : undefined}>
                     {(byReview.get(it.r.id) ?? []).map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} change={lineChange} fresh={newLines} moreHref={moreOf(t)}  here={{ kind: "pull", repo: name, number: pull.number }} />)}
                   </Comment>
                 </li>
               ) : it.k === "thread" ? (
-                <li data-at={it.at} {...chunkAttrs(chunk)}>
+                <li data-at={it.at} data-live-line={lineSays(it.t.root.user.login, "commented", naming)} {...chunkAttrs(chunk)}>
                   <Comment id={`line-thread-${it.t.root.id}`} user={it.t.root.user} forWhom={owners.get(it.t.root.user.login)} via={it.t.root.via ?? undefined} session={it.t.root.session} at={it.t.root.created_at} edited={ms(it.t.root.updated_at) > ms(it.t.root.created_at) ? it.t.root.updated_at : null} verb={it.t.file ? "commented on a file" : "commented on a line"} reach={it.t.root.reach} body={null} empty="" isAuthor={it.t.root.user.login === pull.user.login}>
                     <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} fresh={newLines} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
                   </Comment>

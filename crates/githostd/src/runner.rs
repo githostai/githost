@@ -6,6 +6,7 @@ use crate::api::{Agent, Client, Job, Token};
 use crate::cause::{Cause, Report};
 use crate::choice::{Choice, Chose, Stands};
 use crate::config::Config;
+use crate::devcontainer::ImageAsked;
 use crate::harness::{Begun, Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
 use crate::said::{Kept, Rules, RulesNow, Said, Sent, Under};
@@ -257,7 +258,8 @@ pub struct Session {
     #[serde(default)]
     pub plugin: bool,
     /// How many launches in a row came up without its MCP server asking for its token in time. Once
-    /// may be a slow computer; twice, githost's plugin is taken not to come with it either (`has_plugin`).
+    /// may be a slow computer, so it's launched again; twice, it's put to sleep, and its person is told
+    /// (`Cause::NoGithost`). A wake counts anew.
     #[serde(default)]
     pub missed: u32,
     /// Its Remote Control link, as its terminal last showed it: githost shows it to the owner.
@@ -331,10 +333,9 @@ impl Session {
             .clone()
     }
 
-    /// Whether it's taken to run githost's plugin: launched with it, and not twice in a row without a
-    /// sign of it.
-    fn has_plugin(&self) -> bool {
-        self.plugin && self.missed < 2
+    /// Whether it signed in to githost neither time it was launched (`Session::missed`).
+    fn without_githost(&self) -> bool {
+        self.missed >= 2
     }
 }
 
@@ -743,18 +744,6 @@ fn disk_note(folder: &Path) -> String {
 /// Files and folders `unsaved_note` names, of each kind.
 const UNSAVED_NAMED: usize = 10;
 
-/// Those in `word` are heard, and no longer `unsaved`, once the agent has taken the file at `file`.
-fn word_taken(
-    file: &Path,
-    unsaved: &mut BTreeMap<String, crate::memory::Unsaved>,
-    word: &mut BTreeSet<String>,
-) {
-    if !word.is_empty() && !file.exists() {
-        unsaved.retain(|rel, _| !word.contains(rel));
-        word.clear();
-    }
-}
-
 /// What no save of the home at `root` could read (memory.rs), said to its agent. Empty when there's none.
 fn unsaved_note(root: &Path, unsaved: &BTreeMap<String, crate::memory::Unsaved>) -> String {
     let list = |gone: bool, older: &str| -> String {
@@ -1120,11 +1109,6 @@ fn clone_may_pass(err: &str) -> bool {
         .any(|w| e.contains(w))
 }
 
-/// How long one launched with words, or woken, may be listed with no process before it counts as gone: a busy
-/// machine took more than `LAUNCH_SECS`, and the words, or the turn it was woken for, were lost with the
-/// container.
-const BEGIN_LISTED_SECS: i64 = 60;
-
 /// Tries in a row without an answer before a report says so: about half a minute of them.
 const UNANSWERED: usize = 6;
 
@@ -1369,6 +1353,35 @@ enum Stopped {
     NoSubagent,
 }
 
+/// Putting back a large clone takes all of a small machine, and an agent whose wake went on beside one took 25 to 40 s to
+/// have its message, where others took 7 (githost#995). So what nobody waits for comes once the agent is at work.
+#[derive(Default)]
+struct Way {
+    /// Something waits for a clone, or for everything: that comes at once.
+    clones_wanted: Mutex<Vec<PathBuf>>,
+    all_wanted: AtomicBool,
+    /// A job that launches a session has come.
+    launching: AtomicBool,
+    /// When a session was launched here, first.
+    launched: std::sync::OnceLock<Instant>,
+}
+
+impl Way {
+    fn wants(&self, clone: &Path) -> bool {
+        self.clones_wanted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|p| p.starts_with(clone) || clone.starts_with(p))
+    }
+}
+
+/// The longest a clone makes way, from when it could have come, and from a launch whose agent has no turn to begin.
+const MAKES_WAY: Duration = Duration::from_secs(30);
+/// The longest it does with no such job: a machine can be up for something else.
+const MAKES_WAY_FOR_A_JOB: Duration = Duration::from_secs(2);
+const MAKES_WAY_LAUNCHED: Duration = Duration::from_secs(10);
+
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
     coming: Option<crate::memory::Coming>,
@@ -1380,6 +1393,8 @@ pub struct Runner {
     restoring: AtomicBool,
     /// Of those, the ones that won't be back in this container, and why.
     not_back: Mutex<BTreeMap<PathBuf, String>>,
+    /// Who [`Runner::restore_behind`] makes way for.
+    way: Way,
     pub home: PathBuf,
     pub cfg: Config,
     pub api: Client,
@@ -1397,10 +1412,15 @@ pub struct Runner {
     creds: RwLock<Arc<HashMap<String, (String, String)>>>,
     /// The sessions running, for the web sign-in door, replaced as `creds` is.
     live: RwLock<Arc<Vec<String>>>,
-    /// When a helper last asked for each session's token (the wake check reads it).
+    /// When a helper last asked for each session's token, since the session was last launched (the wake check reads it).
     helper_at: Mutex<HashMap<String, i64>>,
-    /// When each session was last seen not to have asked its model anything since it was launched.
-    not_begun_at: Mutex<HashMap<String, i64>>,
+    /// From when each launched session's time to sign in to githost counts: the launch, and `awake` as it was then,
+    /// or when it was last seen not to have asked its model anything since.
+    time_to_reach: Mutex<HashMap<String, (i64, i64)>>,
+    /// Seconds this has been awake to look at its sessions, and when it last looked. A computer's own sleep isn't
+    /// counted, nor is a look that took long: a session had no more time than this had.
+    awake: AtomicI64,
+    looked_at: AtomicI64,
     tokens: Mutex<HashMap<String, Token>>,
     /// One lock per agent, by login: an agent's jobs, and the reconcile's work on its session,
     /// take turns. Different agents never wait on each other: a slow clone holds only its own.
@@ -1496,6 +1516,10 @@ pub struct Runner {
     largest: Arc<Mutex<Largest>>,
     /// Per session: when its process was last listed as alive (`coming_up`).
     listed_alive: Mutex<HashMap<String, i64>>,
+    /// The clones being made behind sessions.
+    cloning: Cloning,
+    /// When each session's last launch was seen to have signed in to githost.
+    connected: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
     stayed_up: Mutex<HashMap<String, crate::cause::KeptUp>>,
     /// A turn has ended since the last save, in a container.
@@ -1615,16 +1639,43 @@ impl Coming {
     }
 }
 
+/// Where clones are being made behind sessions: one at a time for each folder.
+#[derive(Default)]
+struct Cloning(Mutex<HashSet<PathBuf>>);
+
+impl Cloning {
+    /// The folder, for as long as what's returned is kept. Waited for while another clone has it; None once `live`
+    /// says there's nothing to wait for.
+    fn take(&self, dest: &Path, live: impl Fn() -> bool) -> Option<CloningOne<'_>> {
+        while live() {
+            let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if all.insert(dest.to_path_buf()) {
+                return Some(CloningOne(self, dest.to_path_buf()));
+            }
+            drop(all);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        None
+    }
+}
+
+struct CloningOne<'a>(&'a Cloning, PathBuf);
+
+impl Drop for CloningOne<'_> {
+    fn drop(&mut self) {
+        let mut all = self.0.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.remove(&self.1);
+    }
+}
+
 /// What a session's job leaves to do after Claude Code is launched: a start never waits on a clone.
 #[derive(Default, Debug)]
 struct Behind {
     clones: Vec<Coming>,
     /// Clones the memory brought back without their objects, to put back (`wake_clones`).
     wake: bool,
-    /// The clone it begins in has its newest commits alone: the rest is still to come (`history_behind`).
-    history: Option<PathBuf>,
-    /// Its files kept in Git LFS are still to come (`large_behind`).
-    large: Option<PathBuf>,
+    /// A clone that's there has more to come, its files kept in Git LFS or its history (`in_parts`).
+    more: bool,
     /// Of its job's repositories, those the memory was still putting back: cloned instead if what
     /// comes back never finished cloning.
     restoring: Vec<Coming>,
@@ -1654,7 +1705,7 @@ fn clone_of(dir: &Path, url: &str) -> bool {
 /// In the `.git` of a clone a session began in with its newest commits alone: where the rest comes from, until it's here.
 const HISTORY_TO_COME: &str = "githost-history";
 /// What its agent is told meanwhile.
-const HISTORY_COMING: &str = "\n\nThe clone has only its newest commits so far. githost-runner is bringing the rest of its history and its \
+const HISTORY_COMING: &str = "has only its newest commits so far. githost-runner is bringing the rest of its history and its \
      other branches now, in the background, and .git/githost-history is gone once they're here. You can read, change and \
      commit files meanwhile. Wait for the history before you merge, rebase, revert, or go by what git log says. \
      Fetch one branch if you must (git fetch origin <branch>): a plain fetch or pull would download all of it again.";
@@ -1667,9 +1718,43 @@ const HISTORY_LATER: &str = "Its files and your own branches, commits and stashe
      Fetch one branch if you must (git fetch origin <branch>): a plain fetch or pull would download all of it again.";
 
 /// What its agent is told while its large files are on their way.
-const LARGE_COMING: &str = "\n\nThis repository keeps large files in Git LFS. githost-runner is bringing them now, in the background. Until \
+const LARGE_COMING: &str = "keeps large files in Git LFS. githost-runner is bringing them now, in the background. Until \
      one is here, what's at its path is a pointer: a few lines of text that name it, and no broken file. \
      .git/githost-large-files is gone once they're all here, and otherwise says which aren't and what to do.";
+
+/// What an agent is told of the image its repository's file at `path` asks for, where githost doesn't have it: what
+/// isn't here, and how to have it.
+fn image_missing_note(path: &str, asked: &ImageAsked) -> String {
+    const INSTALL: &str = "sudo works here without a password: run sudo apt-get update, then sudo apt-get install -y with what you need";
+    let (asks, here) = match asked {
+        ImageAsked::Image { image } => (
+            format!("the image {image}, which githost doesn't have"),
+            format!(
+                "a tool that image has may be missing. If your work needs one, install it. {INSTALL}."
+            ),
+        ),
+        ImageAsked::Build => (
+            "an image built from a Dockerfile, which githost doesn't build".into(),
+            format!(
+                "what the Dockerfile installs and sets isn't here. Read it, and add what your work needs. {INSTALL}."
+            ),
+        ),
+        ImageAsked::Compose => (
+            "containers from a Compose file, which githost doesn't start".into(),
+            format!(
+                "its services, such as a database, aren't running, and the variables it sets are unset. Read it, and \
+                 have what your work needs: often it's enough to install a service and run it here. {INSTALL}. Or run \
+                 the file itself with Docker, which works here: install docker.io and docker-compose, start sudo \
+                 dockerd in the background, and use sudo docker-compose. A service's name is then known only inside \
+                 the file's containers."
+            ),
+        ),
+    };
+    format!(
+        "\n\nThis repository's {path} asks for {asks}. This machine runs on githost's own image, so {here} What you \
+         install outside your folder is gone after a long sleep."
+    )
+}
 
 /// How a codespace's setup went, for its agent's page: why its file wasn't applied, what it stopped at on this
 /// container (`boot`), and the container's `size` where the file asked for it. None: nothing to say.
@@ -1679,8 +1764,13 @@ fn setup_said(cs: &Codespace, boot: &str, size: Option<&str>) -> Option<serde_js
         if let Some(why) = cs.config.notes.first() {
             said.insert("skipped".into(), json!(why));
         }
-    } else if let Some(size) = size.filter(|s| cs.config.size.as_deref() == Some(s)) {
-        said.insert("size".into(), json!(size));
+    } else {
+        if let Some(size) = size.filter(|s| cs.config.size.as_deref() == Some(s)) {
+            said.insert("size".into(), json!(size));
+        }
+        if let Some(image) = &cs.config.image_missing {
+            said.insert("image".into(), json!(image));
+        }
     }
     if let Some(failed) = cs.failed.as_ref().filter(|_| cs.boot == boot) {
         said.insert("failed".into(), json!(failed));
@@ -1743,6 +1833,18 @@ fn goal_dir(job: &Job) -> Option<String> {
 
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// `s` as one word for the system's own shell, which is what runs Claude Code's `headersHelper`: cmd.exe on Windows,
+/// where a single quote is a letter like any other and the command would name no program (githost#997). A Windows path
+/// holds no double quote, and Git's bash reads a path in double quotes the same way. Hooks and git's helpers run in a
+/// Unix shell on every system, so theirs are `quote`'s.
+fn system_quote(s: &str) -> String {
+    if cfg!(windows) {
+        format!("\"{s}\"")
+    } else {
+        quote(s)
+    }
 }
 
 /// An agent's folder under the root: its login's parts (`acme/reviewer` → `acme/reviewer`), each
@@ -1924,7 +2026,7 @@ fn not_given(env: &mut serde_json::Value, had: &BTreeSet<String>, base: &[(Strin
 
 /// The machine image's own ENV, `NAME=value` with a NUL after each, written as it's built (Dockerfile). A
 /// person's computer has none.
-pub(crate) const IMAGE_ENV: &str = "/opt/githost/image-env";
+const IMAGE_ENV: &str = "/opt/githost/image-env";
 
 /// Of what an image's build had in its environment (`said`), what a shell or a session here needs too, such as
 /// where its Rust or Java is: not what every shell sets for itself, what githostd or Claude Code is told, what
@@ -2318,7 +2420,7 @@ pub fn sandbox_network(host: &str, helper: &str) -> serde_json::Value {
 }
 
 /// Claude Code's folder for this person.
-pub(crate) fn claude_dir() -> PathBuf {
+pub fn claude_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
@@ -2745,6 +2847,14 @@ const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
 /// plugin asks, and says what's due, so nothing is said here.
 const GOAL_UNASKED: &str = "githost couldn't be asked about its goal as its last turn ended";
 
+/// How githost says a session slept without its model hearing what it was told, as Claude Code there couldn't
+/// reach githost (packages/lib/src/causes.ts GITHOST_AWAY).
+const GITHOST_AWAY: &str = "Claude Code on its computer couldn't reach githost";
+
+/// What a session woken for that is told where the words it was launched with aren't kept any more.
+const GITHOST_BACK: &str = "Claude Code couldn't reach githost, so your last turn never got to you: githost's plugin \
+     answered it in your place. Read what you were told last, and go on with it.";
+
 /// How githost says a githostd put a session to sleep in the middle of its turn, as its machine was stopped
 /// (repo's cut-ops.ts MACHINE_STOPPED). A machine that ended by itself has other words, from the engine.
 const PUT_TO_SLEEP: &str = "its machine stopped in the middle of its turn";
@@ -2944,11 +3054,12 @@ fn latest(dir: &Path, time: fn(&Path) -> Option<i64>) -> Option<i64> {
     last
 }
 
-/// Whether Claude has answered in the conversation since `at`, be it with an error.
+/// Whether Claude has answered in the conversation since `at`, be it with an error. What githost's plugin answered
+/// in its place, for want of githost, is no answer: Claude never heard what was said (githost#1009).
 fn answered_since(conversation: &Path, at: i64) -> bool {
     crate::harness::last_records(conversation)
         .iter()
-        .find(|v| v["type"] == "assistant")
+        .find(|v| v["type"] == "assistant" && !crate::harness::in_models_place(v))
         .and_then(|v| v["timestamp"].as_str())
         // Unreadable, it counts as not answered: held at most `begin_most_secs`, where a lost word is never
         // heard of again.
@@ -3180,6 +3291,10 @@ impl Runner {
         } else {
             (memory, None)
         };
+        // Whether one launched just before this began has signed in went with the last githost-runner. It's taken to
+        // have: one that did would otherwise be stopped in its turn.
+        let launched = state.sessions.values().filter(|s| s.launched_at.is_some());
+        let helper_at = launched.map(|s| (s.session.clone(), now())).collect();
         Arc::new(Runner {
             home,
             cfg,
@@ -3192,8 +3307,10 @@ impl Runner {
             state: Mutex::new(state),
             state_gen: AtomicU64::new(0),
             saved: Mutex::new(0),
-            helper_at: Mutex::default(),
-            not_begun_at: Mutex::default(),
+            helper_at: Mutex::new(helper_at),
+            time_to_reach: Mutex::default(),
+            awake: AtomicI64::new(0),
+            looked_at: AtomicI64::new(now()),
             tokens: Mutex::default(),
             agents: Mutex::default(),
             stopping: AtomicBool::new(false),
@@ -3236,6 +3353,8 @@ impl Runner {
             up_since: Mutex::default(),
             largest: Arc::default(),
             listed_alive: Mutex::default(),
+            connected: Mutex::default(),
+            cloning: Cloning::default(),
             stayed_up: Mutex::default(),
             save_now: AtomicBool::new(false),
             looked: Mutex::default(),
@@ -3259,6 +3378,7 @@ impl Runner {
             unsaved_word: Mutex::default(),
             restoring: AtomicBool::new(false),
             not_back: Mutex::default(),
+            way: Way::default(),
             memory: memory.map(Mutex::new),
             runner_token,
             behind: Mutex::default(),
@@ -3361,6 +3481,7 @@ impl Runner {
             let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             m.only(conversations(&st, &self.home, &claude_dir()));
         }
+        self.hear_unsaved();
         let saved = m.save();
         self.leave_unsaved();
         let saved = saved.and_then(|s| {
@@ -3433,6 +3554,15 @@ impl Runner {
                 report = Report::waiting(Some(Cause::CommandStopped), None);
                 return None;
             }
+            // Before what became of its words: without githost's tools nothing it's told gets anywhere.
+            if s.without_githost() {
+                record(
+                    &self.home,
+                    json!({ "session": session, "asleep": Cause::NoGithost.name() }),
+                );
+                report = Report::waiting(Some(Cause::NoGithost), None);
+                return Some(Cause::NoGithost.sentence().into());
+            }
             // Before how its last turn ended, which was before it was told this. A message or a start
             // gives it the same words again; what waits for it already doesn't wake it.
             if self.never_began(&s) {
@@ -3445,6 +3575,15 @@ impl Runner {
                     "its last turn failed: {}",
                     Cause::Unanswered.sentence()
                 ));
+            }
+            // Woken, it's given the words again, with a new connection to githost.
+            if self.kept_from_model(&s) {
+                record(
+                    &self.home,
+                    json!({ "session": session, "asleep": Cause::GithostAway.name() }),
+                );
+                report = Report::waiting(Some(Cause::GithostAway), None);
+                return None;
             }
             let ended = self.ended_without_answer(&s);
             match (ended, self.unheard(&s)) {
@@ -4125,59 +4264,57 @@ impl Runner {
     }
 
     /// `prompt`, and what of the agent's home no save could read, once: only the agent can do something about it, and
-    /// only while the machine is up.
-    fn telling_unsaved(&self, s: &Session, prompt: String) -> String {
+    /// only while the machine is up. A wake with no words of its own, as by a message its plugin gives it, has them left
+    /// for its first tool.
+    fn telling_unsaved(&self, prompt: String) -> String {
+        if prompt.is_empty() {
+            self.leave_unsaved();
+            return prompt;
+        }
         let (Some(unsaved), Some(coming)) = (&self.unsaved, &self.coming) else {
             return prompt;
         };
-        if prompt.is_empty() {
-            return prompt;
-        }
+        self.hear_unsaved();
         let mut unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut word = self
-            .unsaved_word
+        self.unsaved_word
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let file = self.home.join(UNSAVED_WORD);
-        word_taken(&file, &mut unsaved, &mut word);
-        word.clear();
-        let _ = std::fs::remove_file(file);
-        let older = self.older_conversations(&unsaved);
-        // Another agent's is left for its own launch.
-        let (others, mut told): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut *unsaved)
-            .into_iter()
-            .partition(|(rel, _)| older.get(rel).is_some_and(|of| *of != s.session));
-        *unsaved = others;
-        let all = told.len();
-        told.retain(|rel, _| !older.contains_key(rel));
-        let own = if told.len() < all {
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        let _ = std::fs::remove_file(self.home.join(UNSAVED_WORD));
+        prompt + &self.unsaved_words(coming.root(), &std::mem::take(&mut *unsaved))
+    }
+
+    /// `unsaved_note`, but its own conversation, which came back as an older copy, said in words before the rest. Only
+    /// githost's own machines have any of this, and those have one agent each.
+    fn unsaved_words(
+        &self,
+        root: &Path,
+        unsaved: &BTreeMap<String, crate::memory::Unsaved>,
+    ) -> String {
+        let sessions = self.sessions();
+        let own = |rel: &str, u: &crate::memory::Unsaved| {
+            let id = rel
+                .rsplit('/')
+                .next()
+                .and_then(|n| n.strip_suffix(".jsonl"));
+            u.gone
+                && u.older
+                && id.is_some_and(|id| sessions.iter().any(|s| s.native.session_id == id))
+        };
+        let mut rest = unsaved.clone();
+        rest.retain(|rel, u| !own(rel, u));
+        let older = if rest.len() < unsaved.len() {
             format!("\n\n{OLDER_CONVERSATION}")
         } else {
             String::new()
         };
-        prompt + &own + &unsaved_note(coming.root(), &told)
+        older + &unsaved_note(root, &rest)
     }
 
-    /// Which of `unsaved` are the conversation of a session here that came back as an older copy, and whose.
-    fn older_conversations(
-        &self,
-        unsaved: &BTreeMap<String, crate::memory::Unsaved>,
-    ) -> BTreeMap<String, String> {
-        let sessions = self.sessions();
-        unsaved
-            .iter()
-            .filter(|(_, u)| u.gone && u.older)
-            .filter_map(|(rel, _)| {
-                let id = rel.rsplit('/').next()?.strip_suffix(".jsonl")?;
-                let of = sessions.iter().find(|s| s.native.session_id == id)?;
-                Some((rel.clone(), of.session.clone()))
-            })
-            .collect()
-    }
-
-    /// The same for an agent at work, left where its next tool call takes it.
-    fn leave_unsaved(&self) {
-        let (Some(unsaved), Some(coming)) = (&self.unsaved, &self.coming) else {
+    /// What the agent has taken from where `leave_unsaved` left it is told. Before a save, which writes down for the next
+    /// machine what isn't.
+    fn hear_unsaved(&self) {
+        let Some(unsaved) = &self.unsaved else {
             return;
         };
         let mut unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
@@ -4185,15 +4322,24 @@ impl Runner {
             .unsaved_word
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        if !word.is_empty() && !self.home.join(UNSAVED_WORD).exists() {
+            unsaved.retain(|rel, _| !word.contains(rel));
+            word.clear();
+        }
+    }
+
+    /// The same for an agent at work, left where its next tool call takes it.
+    fn leave_unsaved(&self) {
+        let (Some(unsaved), Some(coming)) = (&self.unsaved, &self.coming) else {
+            return;
+        };
+        self.hear_unsaved();
+        let unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut word = self
+            .unsaved_word
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let file = self.home.join(UNSAVED_WORD);
-        word_taken(&file, &mut unsaved, &mut word);
-        // An older conversation is told to its own agent, as that's launched.
-        let older = self.older_conversations(&unsaved);
-        let unsaved: BTreeMap<_, _> = unsaved
-            .iter()
-            .filter(|(rel, _)| !older.contains_key(*rel))
-            .map(|(rel, u)| (rel.clone(), *u))
-            .collect();
         let now: BTreeSet<String> = unsaved.keys().cloned().collect();
         if now == *word {
             return;
@@ -4202,7 +4348,7 @@ impl Runner {
         let left = if now.is_empty() {
             std::fs::remove_file(&file)
         } else {
-            std::fs::write(&part, unsaved_note(coming.root(), &unsaved))
+            std::fs::write(&part, self.unsaved_words(coming.root(), &unsaved))
                 .and_then(|()| std::fs::rename(&part, &file))
         };
         // What couldn't be left is tried again at the next save.
@@ -4352,6 +4498,8 @@ impl Runner {
     /// the visit (`visiting`).
     fn open_visit(&self, job: &Job) -> Res<serde_json::Value> {
         *self.visit.lock().unwrap() = Some((Instant::now(), job.agent.login.clone()));
+        // Its files are what they came for, and no agent is launched to make way for.
+        self.way.all_wanted.store(true, Ordering::Relaxed);
         Ok(json!({ "ok": true }))
     }
 
@@ -4534,7 +4682,6 @@ impl Runner {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let exe = quote(&self.exe.display().to_string());
         let addr = self.helper_addr();
-        let sock = quote(&addr);
         let host = self.cfg.host();
         let git_addr = self.git_helper_addr();
         // A running session keeps this command through an upgrade of githostd, so a newer one has to
@@ -4821,7 +4968,11 @@ impl Runner {
             json!({
                 "type": "http",
                 "url": self.mcp_url()?,
-                "headersHelper": format!("{exe} token --socket {sock}")
+                "headersHelper": format!(
+                    "{} token --socket {}",
+                    system_quote(&self.exe.display().to_string()),
+                    system_quote(&addr)
+                )
             }),
             &s.kit,
             container,
@@ -4977,6 +5128,9 @@ impl Runner {
     /// `told`: what it's told of its secrets. The caller has it from `ready_to_launch`, which is also the wait for what
     /// Claude Code needs of githost.
     fn launch(&self, s: &Session, prompt: String, told: &crate::secrets::Told) -> Res<Launch> {
+        // Whatever asks for its sign-in from here on is this launch's. Going by the time instead would miss one that
+        // asked before Claude Code's command came back, which can take half a minute beside a large history.
+        self.helper_at.lock().unwrap().remove(&s.session);
         // Launched again: a stop from before is no longer what its process being gone would mean,
         // and no turn of this launch has ended yet.
         let size = self
@@ -5053,7 +5207,7 @@ impl Runner {
         let prompt = self.telling_history(s, prompt);
         let prompt = self.telling_secrets(s, prompt, told);
         let prompt = self.telling_clock(s, prompt);
-        let prompt = self.telling_unsaved(s, prompt);
+        let prompt = self.telling_unsaved(prompt);
         Ok(Launch {
             repositorys: cwd != s.workdir,
             prompt,
@@ -5087,7 +5241,7 @@ impl Runner {
     /// stops it: no plugin, no launch. In a container, the owner's Claude login from the store,
     /// written where Claude Code reads it (claude_login.rs).
     fn ready_for_remote_control(&self, s: &Session) -> Res<()> {
-        if !s.has_plugin() {
+        if !s.plugin {
             return Err(crate::cause::tag(
                 Cause::NoPlugin,
                 format!(
@@ -5729,7 +5883,7 @@ impl Runner {
         ]
         .map(String::from);
         clone_tried(&args, env, by, live)?;
-        if crate::history::join(work, by)? {
+        if crate::history::join(work, by, || self.memory_within(None))? {
             return Ok(());
         }
         // Its branch was rewritten since its files came. githost may still have what it was made on, and git asks for it.
@@ -6264,22 +6418,43 @@ impl Runner {
         });
     }
 
-    /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
-    /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
-    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone, and one
-    /// githostd stopped itself isn't waited for at all.
-    fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
-        let seen = self
-            .listed_alive
+    /// Whether Claude Code has listed a session's process as alive since its last wake.
+    fn seen_up(&self, s: &Session) -> bool {
+        self.listed_alive
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&s.session)
-            .is_some_and(|at| *at >= s.woken);
+            .is_some_and(|at| *at >= s.woken)
+    }
+
+    /// Whether a session woken for a message is still to hear it. Such a wake says nothing to it (its plugin fetches
+    /// the message), so it has no words to be waited for by: it's waited for until it finishes a turn, or githostd
+    /// stops it itself.
+    fn yet_to_hear(&self, s: &Session) -> bool {
         let finished = || {
             self.transcript_path(s)
                 .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
         };
-        s.woken + BEGIN_LISTED_SECS > listed_at && !s.stopped_here && !seen && !finished()
+        s.woken > 0 && !s.stopped_here && self.unheard(s).is_none() && !finished()
+    }
+
+    /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since.
+    /// For a while it may only not be listed yet. After that, for as long as an agent launched with words is given, it's
+    /// slow if something of it runs, and calling it gone would end that and lose the message it was woken for
+    /// (githost#1015). With nothing there it has failed, and githost wakes it again. Once seen up, it's gone as soon as
+    /// it's listed as gone.
+    fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
+        let within = |secs: u64| s.woken + i64::try_from(secs).unwrap_or(i64::MAX / 2) > listed_at;
+        !self.seen_up(s)
+            && self.yet_to_hear(s)
+            && (within(self.cfg.listed_secs)
+                || within(self.cfg.begin_secs) && sweep::started(&s.nonce))
+    }
+
+    /// Whether githost's plugin answered its last turn in its model's place, for want of githost.
+    fn kept_from_model(&self, s: &Session) -> bool {
+        self.transcript_path(s)
+            .is_some_and(|p| crate::harness::kept_from_model(&p))
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
@@ -6342,19 +6517,38 @@ impl Runner {
     /// In its own conversation if it has one, else in a new one: it has said nothing to lose. Called
     /// with the agent's lock held.
     fn begin_again(&self, s: &Session, w: &Words, env: &[(String, String)]) -> Res<()> {
+        self.launch_again(s, Some(w), env, false)
+    }
+
+    /// Stop a session that hasn't signed in to githost, and launch it again, once, with the words it was
+    /// last told: with none of githost's tools, its plugin keeps it from its model. The flags are given
+    /// again too, in case Claude Code resumed it without them. Called with the agent's lock held.
+    fn again_for_githost(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
+        self.launch_again(s, s.unheard.as_ref(), env, true)
+    }
+
+    fn launch_again(
+        &self,
+        s: &Session,
+        w: Option<&Words>,
+        env: &[(String, String)],
+        flags: bool,
+    ) -> Res<()> {
         let mut s = s.clone();
         // Noted first: whatever becomes of this, it isn't tried a third time.
-        self.told(&s.session, &w.text, true);
+        if let Some(w) = w {
+            self.told(&s.session, &w.text, true);
+        }
         self.stop_and_wait(&s, env)?;
         self.sweep_left(&s);
         let (behind, waiting) = self.plan_behind(&s, &s.owed)?;
-        let told = match self.begun(&s, w) {
+        let told = w.map_or_else(String::new, |w| match self.begun(&s, w) {
             Begun::No => w.text.clone(),
             _ => given_again(&w.text),
-        } + &waiting;
+        }) + &waiting;
         let there = self.transcript_path(&s).is_some();
         let plugin = if there {
-            self.resumes_with_plugin(s.has_plugin())
+            self.resumes_with_plugin(s.plugin || flags)
         } else {
             s.native.session_id = crate::util::uuid();
             self.budget_plugin().is_ok()
@@ -6363,9 +6557,12 @@ impl Runner {
             return Err("it has a budget, and nothing would count what it spends".into());
         }
         let secrets = self.ready_to_launch(&s, SECRETS_WAIT_TICK)?;
-        let l = self.launch(&s, told, &secrets)?;
+        let mut l = self.launch(&s, told, &secrets)?;
+        l.rechosen = flags;
         // Again, as it's launched: what its last process wrote as it ended isn't this one's.
-        self.told(&s.session, &w.text, true);
+        if let Some(w) = w {
+            self.told(&s.session, &w.text, true);
+        }
         let native = if there {
             self.claude.wake(&s.native, &l)?
         } else {
@@ -6404,15 +6601,20 @@ impl Runner {
         self.claude.stop(&s.native, env)
     }
 
-    /// Stop what a session whose process is gone left running, noted on the session first: a clone being made for it ends
-    /// here too, and hasn't failed (githost#970).
+    /// Stop what a session whose process is gone left running, noted on the session first: on an agent's own machine a
+    /// clone being made for it ends here too, and hasn't failed (githost#970).
     fn sweep_left(&self, s: &Session) -> Vec<sweep::Swept> {
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.swept = true;
             }
         });
-        sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5))
+        let grace = Duration::from_secs(5);
+        if self.clones_in_parts() {
+            sweep::sweep(&s.nonce, &s.workdir, &[], grace)
+        } else {
+            sweep::sweep_but_clones(&s.nonce, &s.workdir, grace)
+        }
     }
 
     /// Stop a session's process, and see it gone: a conversation resumed while Claude Code still
@@ -6428,7 +6630,11 @@ impl Runner {
         if !alive()? {
             return Ok(());
         }
-        self.stop_here(s, env)?;
+        let stopped = self.stop_here(s, env);
+        if stopped.is_err() {
+            // Claude Code couldn't end it, as when its background service hangs.
+            return self.gone(s, &stopped, env);
+        }
         let began = Instant::now();
         while alive()? {
             if began.elapsed() > Duration::from_secs(10) {
@@ -7225,7 +7431,8 @@ impl Runner {
         self.tell_asleep(&s.session);
         record(
             &self.home,
-            json!({ "session": s.session, "agent": s.agent.login, "state": "asleep", "swept": swept }),
+            json!({ "session": s.session, "agent": s.agent.login, "state": "asleep", "swept": swept,
+                "ended": swept.len(), "seen_up": s.woken == 0 || self.seen_up(s) }),
         );
         // Last: whatever ends githost-runner may give it only seconds.
         if self.unpushed_due(s, false) {
@@ -7423,6 +7630,9 @@ impl Runner {
             });
         }
         self.take_idle_timeout(job);
+        if matches!(job.kind.as_str(), "start" | "resume" | "wake" | "fresh") {
+            self.way.launching.store(true, Ordering::Relaxed);
+        }
         let r = match job.kind.as_str() {
             "start" => self.start(job),
             "resume" => self.resume(job),
@@ -7624,6 +7834,11 @@ impl Runner {
 
     /// git's environment for running it as the session's agent: githost's credential from the
     /// runner, and no other (the empty helper clears every one configured before it).
+    ///
+    /// A clone it makes has the repository's files byte for byte, as the agent's own git reads them, which has none of
+    /// the computer's settings (session_env.rs). Git for Windows comes set to give every file Windows' line endings:
+    /// an agent that changed one line then changed the whole file, and a clone nobody had touched was saved as work
+    /// not pushed (githost#997). A repository that wants them says so in its .gitattributes, which still holds.
     fn git_as(&self, s: &Session) -> Vec<(String, String)> {
         let helper = format!(
             "!{} credential --socket {}",
@@ -7635,11 +7850,13 @@ impl Runner {
             [
                 ("GITHOST_SESSION", s.nonce.clone()),
                 ("GIT_TERMINAL_PROMPT", "0".to_string()),
-                ("GIT_CONFIG_COUNT", "2".into()),
+                ("GIT_CONFIG_COUNT", "3".into()),
                 ("GIT_CONFIG_KEY_0", "credential.helper".into()),
                 ("GIT_CONFIG_VALUE_0", String::new()),
                 ("GIT_CONFIG_KEY_1", "credential.helper".into()),
                 ("GIT_CONFIG_VALUE_1", helper),
+                ("GIT_CONFIG_KEY_2", "core.autocrlf".into()),
+                ("GIT_CONFIG_VALUE_2", "false".into()),
                 (crate::lfs::GO_ON.0, crate::lfs::GO_ON.1.into()),
             ]
             .map(|(k, v)| (k.to_string(), v)),
@@ -7744,8 +7961,8 @@ impl Runner {
             }
             note += "\nEach folder appears only when it's complete (it's put back elsewhere and moved \
                      into place), so one that's there has everything you left in it. The older history of a large one \
-                     comes after it: until then its .git/githost-names-to-come is there, git log stops short, and \
-                     fetching, merging, rebasing and reverting should wait. \
+                     comes after it: until then its .git/githost-names-to-come or .git/githost-history is \
+                     there, git log stops short, and fetching, merging, rebasing and reverting should wait. \
                      Don't clone one again meanwhile: if something else is at its path by then, yours is \
                      put beside it as <folder>.from-memory. One that can't be put back leaves why in \
                      <folder>.clone-failed, and stays saved. A git worktree of one works once that \
@@ -7839,6 +8056,11 @@ impl Runner {
                  what your work needs."
             );
         } else if devcontainer {
+            if let Some(cs) = self.codespace(&s.agent.login)
+                && let Some(asked) = &cs.config.image_missing
+            {
+                note += &image_missing_note(&cs.config.path, asked);
+            }
             note += &format!(
                 "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
                  its features installed and its lifecycle commands run, in the background. What it \
@@ -7858,29 +8080,39 @@ impl Runner {
             for c in &clones {
                 note += &format!("\n- {} into {}", c.url, c.dest.display());
             }
-            note += "\nEach folder appears only when its clone is complete (it's made elsewhere and \
-                     moved into place), so one that's there is whole. A clone that fails is tried \
+            note += if self.clones_in_parts() {
+                "\nEach folder appears once all its newest files are in it (it's made elsewhere and moved into \
+                 place). The older history and the other branches come after that, and until they're here the \
+                 clone's .git/githost-history is there. You can read, change and commit files meanwhile. Wait for \
+                 the history before you merge, rebase, revert, or go by what git log says."
+            } else {
+                "\nEach folder appears only when its clone is complete (it's made elsewhere and \
+                 moved into place), so one that's there is whole."
+            };
+            note += " A clone that fails is tried \
                      again; one that can't be made leaves why in <folder>.clone-failed beside it, and \
                      you can clone it yourself. Where a clone's .git/githost-large-files exists, some of \
                      its files are kept in Git LFS and aren't there: it says which, and how to bring them.";
         }
-        let history = s
-            .begins_in
-            .clone()
-            .filter(|c| c.join(".git").join(HISTORY_TO_COME).exists());
-        if history.is_some() {
-            note += HISTORY_COMING;
-        }
-        let large = s.begins_in.clone().filter(|c| crate::lfs::to_come(c));
-        if large.is_some() {
-            note += LARGE_COMING;
+        let parts = self.in_parts(s);
+        for clone in &parts {
+            let which = if s.begins_in.as_ref() == Some(clone) {
+                "The clone".to_string()
+            } else {
+                format!("Your clone in {}", clone.display())
+            };
+            if clone.join(".git").join(HISTORY_TO_COME).exists() {
+                note += &format!("\n\n{which} {HISTORY_COMING}");
+            }
+            if crate::lfs::to_come(clone) {
+                note += &format!("\n\n{which} {LARGE_COMING}");
+            }
         }
         Ok((
             Behind {
                 clones,
                 wake,
-                history,
-                large,
+                more: !parts.is_empty(),
                 restoring,
                 devcontainer,
             },
@@ -7967,10 +8199,19 @@ impl Runner {
             let r = &over.0;
             let began = Instant::now();
             let all = behind.clones();
+            let mut held = Duration::ZERO;
             // Each history once all the clones are there to work in.
             let mut short = Vec::new();
             let mut back = 0;
-            for rel in &all {
+            let mut left = all.clone();
+            while !left.is_empty() {
+                let wanted = || left.iter().position(|rel| r.clone_wanted(rel));
+                let from = Instant::now();
+                r.make_way(began, || wanted().is_some());
+                held += from.elapsed();
+                // One that's wanted by now goes before the others.
+                let next = wanted().unwrap_or(0);
+                let rel = &left.remove(next);
                 let mut tries = RESTORE_AGAIN.iter();
                 let coming = || r.coming.as_ref().is_some_and(|c| c.has(rel));
                 let why = loop {
@@ -8030,12 +8271,51 @@ impl Runner {
             }
             record(
                 &r.home,
-                json!({ "clones_back": back, "of": all.len(), "ms": began.elapsed().as_millis() as u64 }),
+                json!({ "clones_back": back, "of": all.len(), "ms": began.elapsed().as_millis() as u64, "made_way_ms": held.as_millis() as u64 }),
             );
+            if !short.is_empty() {
+                r.make_way(began, || false);
+            }
             for clone in &short {
                 r.restore_history(clone);
             }
         });
+    }
+
+    /// Wait until an agent launched here has begun its turn, or `wanted`, or it's been long enough.
+    fn make_way(&self, since: Instant, wanted: impl Fn() -> bool) {
+        let begun = || {
+            self.way.launched.get().is_some_and(|at| {
+                at.elapsed() >= MAKES_WAY_LAUNCHED
+                    || self.sessions().iter().any(|s| {
+                        self.transcript_path(s)
+                            .and_then(|p| std::fs::metadata(p).ok())
+                            .is_some_and(|m| m.len() > s.launched_size)
+                    })
+            })
+        };
+        let most = || {
+            if self.way.launching.load(Ordering::Relaxed) {
+                MAKES_WAY
+            } else {
+                MAKES_WAY_FOR_A_JOB
+            }
+        };
+        while since.elapsed() < most()
+            && !wanted()
+            && !self.way.all_wanted.load(Ordering::Relaxed)
+            && !self.stopping.load(Ordering::Relaxed)
+            && !begun()
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Whether something waits for the clone saved at `rel`, inside it or around it.
+    fn clone_wanted(&self, rel: &str) -> bool {
+        self.coming
+            .as_ref()
+            .is_some_and(|c| self.way.wants(&c.root().join(crate::memory::path_of(rel))))
     }
 
     /// Put back the history of a clone that `restore_behind` put back without it (githost#973): githost has all of it,
@@ -8122,6 +8402,16 @@ impl Runner {
     /// Wait for the clones at `path`, inside it or around it that the memory is still putting back,
     /// until they're back, or won't be, or `live` says nobody needs them. Those not back.
     fn clones_back(&self, path: &Path, live: impl Fn() -> bool) -> Vec<PathBuf> {
+        self.way
+            .clones_wanted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(path.to_path_buf());
+        self.clones_settled(path, live)
+    }
+
+    /// `clones_back`, for one who can wait until the launched agent is at work.
+    fn clones_settled(&self, path: &Path, live: impl Fn() -> bool) -> Vec<PathBuf> {
         loop {
             // Read first: a clone placed as the thread ends is then seen as back.
             let at_work = self.restoring.load(Ordering::SeqCst);
@@ -8141,6 +8431,7 @@ impl Runner {
     /// this githostd was told to stop with one that may still come: the job isn't answered (`LEFT_TO_NEXT`). A history
     /// that won't come isn't said: the agent's work is all there without it.
     fn clones_back_to_end(&self, path: &Path) -> Option<Vec<PathBuf>> {
+        self.way.all_wanted.store(true, Ordering::Relaxed);
         let until = Instant::now() + ENDING_WAIT;
         let live = || !self.stopping.load(Ordering::Relaxed) && Instant::now() < until;
         let left = self.clones_back(path, live);
@@ -8167,13 +8458,14 @@ impl Runner {
 
     /// Note what `plan_behind` left for the session, now that it's launched.
     fn leave_behind(&self, session: &str, b: Behind) {
+        let _ = self.way.launched.set(Instant::now());
         let owed: Vec<_> = b.clones.iter().map(Coming::repo).collect();
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(session) {
                 x.owed = owed;
             }
         });
-        let brings = b.history.is_some() || b.large.is_some() || !b.clones.is_empty();
+        let brings = b.more || !b.clones.is_empty();
         if b.wake || brings || b.devcontainer {
             self.behind.lock().unwrap().insert(session.to_string(), b);
         }
@@ -8604,19 +8896,28 @@ impl Runner {
         let up = staging.parent().ok_or("no folder to clone in")?;
         std::fs::create_dir_all(up).map_err(|e| format!("{}: {e}", up.display()))?;
         let made = self
-            .newest_commits(url, &self.git_as(s), None, &staging, live)
-            .and_then(|cloned| {
-                if cloned != crate::own_codespace::Cloned::Whole {
-                    std::fs::write(staging.join(".git").join(HISTORY_TO_COME), url)
-                        .map_err(|e| e.to_string())?;
-                }
-                move_into_place(&staging, dest)
-            });
+            .newest_marked(url, &self.git_as(s), &staging, live)
+            .and_then(|()| move_into_place(&staging, dest));
         let _ = std::fs::remove_dir_all(&staging);
         made
     }
 
-    /// The rest of the history of the clone a session began in, joined to it while its agent works (history.rs). One that
+    /// A repository's newest commits, cloned to `to` and marked where there's more to come (`HISTORY_TO_COME`).
+    fn newest_marked(
+        &self,
+        url: &str,
+        env: &[(String, String)],
+        to: &Path,
+        live: &dyn Fn() -> bool,
+    ) -> Res<()> {
+        if self.newest_commits(url, env, None, to, live)? != crate::own_codespace::Cloned::Whole {
+            let mark = to.join(".git").join(HISTORY_TO_COME);
+            std::fs::write(&mark, url).map_err(|e| format!("{}: {e}", mark.display()))?;
+        }
+        Ok(())
+    }
+
+    /// The rest of the history of a clone made in two parts, joined to it while its agent works (history.rs). One that
     /// doesn't come is tried again by the next wake, by the mark it left (`HISTORY_TO_COME`).
     fn history_behind(&self, s: &Session, work: &Path, env: &[(String, String)]) {
         let mark = work.join(".git").join(HISTORY_TO_COME);
@@ -8624,8 +8925,9 @@ impl Runner {
             return;
         };
         let live = || self.still_up(s);
-        let by =
-            staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join("history");
+        // Not where one from before a wake may still be ending, as in `clone_behind`.
+        let by = staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session))
+            .join(format!("history.{}", s.woken));
         let _ = std::fs::remove_dir_all(&by);
         let began = Instant::now();
         let git_dir = work.join(".git");
@@ -8643,7 +8945,8 @@ impl Runner {
         let _ = std::fs::remove_dir_all(&by);
         if r.is_ok() {
             let _ = std::fs::remove_file(&mark);
-            if brought {
+            // Those a machine that went in the middle of this had brought, too.
+            if git_dir.join(crate::history::PACKS).exists() {
                 crate::history::keep_apart(&git_dir);
             }
         }
@@ -8658,7 +8961,7 @@ impl Runner {
         );
     }
 
-    /// The files kept in Git LFS of the clone a session began in, brought while its agent works (lfs.rs). A machine that
+    /// The files kept in Git LFS of a clone made in two parts, brought while its agent works (lfs.rs). A machine that
     /// ends meanwhile leaves the note that they're to come, and the next wake brings them.
     fn large_behind(&self, s: &Session, work: &Path, env: &[(String, String)]) {
         let live = || self.still_up(s);
@@ -8684,8 +8987,8 @@ impl Runner {
     }
 
     /// After a job is answered: what its start, resume or wake left to do, done. Clones are made
-    /// side by side, each out of the agent's folder until it's whole. A session that ends
-    /// meanwhile stops its clones.
+    /// side by side, each out of the agent's folder until all its files are there, and on an agent's own
+    /// machine their histories come after. A session that ends meanwhile stops its clones.
     pub fn finish_behind(&self, job: &Job) {
         let Some(session) = &job.session else { return };
         let Some(b) = self.behind.lock().unwrap().remove(session) else {
@@ -8710,28 +9013,20 @@ impl Runner {
                     .sessions
                     .contains_key(session)
         };
-        let nothing = b.clones.is_empty() && b.restoring.is_empty();
-        let env = if nothing && b.history.is_none() && b.large.is_none() {
-            Vec::new()
-        } else {
-            self.git_as(&s)
-        };
+        let mut env = self.git_as(&s);
+        if !self.clones_in_parts() {
+            env.push((sweep::BEHIND.0.into(), sweep::BEHIND.1.into()));
+        }
         std::thread::scope(|scope| {
             let (s, env) = (&s, &env);
             for c in &b.clones {
                 scope.spawn(move || self.clone_behind(s, c, env));
             }
             if !b.wake {
-                if let Some(work) = &b.history {
-                    scope.spawn(move || self.history_behind(s, work, env));
-                }
-                if let Some(work) = &b.large {
-                    scope.spawn(move || self.large_behind(s, work, env));
-                }
                 return;
             }
             // A clone the memory is still putting back may be one saved without its objects.
-            let left = self.clones_back(&s.workdir, live);
+            let left = self.clones_settled(&s.workdir, live);
             if !live() {
                 return;
             }
@@ -8743,17 +9038,65 @@ impl Runner {
             }
             // What it says is in the clone's own files (clones::AGAIN, LOST), and the record.
             let _ = self.wake_clones(s);
-            // After its objects, which a wake brings whole: then there's little left to bring.
-            if let Some(work) = b.history.as_ref().filter(|_| live()) {
-                self.history_behind(s, work, env);
-            }
-            if let Some(work) = b.large.as_ref().filter(|_| live()) {
-                self.large_behind(s, work, env);
-            }
         });
+        // The files of every clone before the history of any: the agent can work without that, and on half a processor
+        // each would slow the others. One at a time for the same reason.
+        let parts = self.in_parts(&s);
+        for work in &parts {
+            if self.still_up(&s) && crate::lfs::to_come(work) {
+                self.large_behind(&s, work, &env);
+            }
+        }
+        for work in &parts {
+            if self.still_up(&s) {
+                self.history_behind(&s, work, &env);
+            }
+        }
         if b.devcontainer && live() {
             self.apply_codespace(&s);
         }
+    }
+
+    /// Whether a clone made behind a session comes in two parts, its newest commits and then its history: on an agent's
+    /// own machine, which goes a couple of quiet minutes after it's done and takes a clone half made with it
+    /// (githost#1013). Not on a person's computer: joining a history means githostd writing in a clone that the agent,
+    /// in its sandbox, can write in too.
+    fn clones_in_parts(&self) -> bool {
+        self.cfg.agents_machine().is_some()
+    }
+
+    /// The clones in a session's folder that have more to come, by the marks they carry, so one a sleep cut off goes on
+    /// at the next wake: the one it begins in, then those with the least so far, whose history is likely the least too.
+    fn in_parts(&self, s: &Session) -> Vec<PathBuf> {
+        if !self.clones_in_parts() {
+            return Vec::new();
+        }
+        let begins_in = s.begins_in.iter().cloned();
+        let beside = std::fs::read_dir(&s.workdir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            // Not a link, which may lead anywhere.
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.path())
+            .filter(|p| s.begins_in.as_ref() != Some(p));
+        let mut all: Vec<(bool, u64, PathBuf)> = begins_in
+            .chain(beside)
+            .filter(|p| p.join(".git").join(HISTORY_TO_COME).exists() || crate::lfs::to_come(p))
+            .map(|p| {
+                let packs = std::fs::read_dir(p.join(".git/objects/pack"));
+                let bytes = packs
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|e| e.metadata().ok())
+                    .map(|m| m.len())
+                    .sum();
+                (s.begins_in.as_ref() != Some(&p), bytes, p)
+            })
+            .collect();
+        all.sort();
+        all.into_iter().map(|(_, _, p)| p).collect()
     }
 
     /// Whether `s` is up as it was when its job began, for what's brought behind it: a sleep stops all that runs for it,
@@ -8769,10 +9112,10 @@ impl Runner {
                 .is_some_and(|x| !x.stopped_here && !x.swept && x.woken == s.woken)
     }
 
-    /// One clone for a running session: into githostd's own folder (`staging_dir`), which the session
-    /// can't write (in its temporary folder it could change the clone's config while this git, outside
-    /// its sandbox, acts on it), then moved into place whole. Tried again when it fails in a way that
-    /// may pass, or stalls.
+    /// One clone for a running session, on an agent's own machine with its newest commits alone
+    /// (`clones_in_parts`): into githostd's own folder (`staging_dir`), which the session can't write (in
+    /// its temporary folder it could change the clone's config while this git, outside its sandbox, acts
+    /// on it), then moved into place. Tried again when it fails in a way that may pass, or stalls.
     fn clone_behind(&self, s: &Session, c: &Coming, env: &[(String, String)]) {
         let staging = staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join(
             // Not where one from before a wake may still be ending.
@@ -8781,7 +9124,24 @@ impl Runner {
                 at => format!("{}.{at}", c.name),
             },
         );
-        let live = || self.still_up(s);
+        let parts = self.clones_in_parts();
+        // Where its machine goes with it, a sleep ends the clone, and the next wake begins it again. A person's
+        // computer stays, so there the clone goes on while its agent sleeps (githost#1013).
+        let live = || {
+            if parts {
+                self.still_up(s)
+            } else {
+                !self.stopping.load(Ordering::Relaxed) && self.session(&s.session).is_some()
+            }
+        };
+        // One from before a wake may still be at it.
+        let Some(_cloning) = self.cloning.take(&c.dest, live) else {
+            return;
+        };
+        if c.dest.exists() {
+            self.not_owed(s, c);
+            return;
+        }
         record(
             &self.home,
             json!({ "session": s.session, "cloning": c.url }),
@@ -8796,18 +9156,20 @@ impl Runner {
             {
                 break Err(format!("{}: {e}", up.display()));
             }
-            let args = [
-                "clone".to_string(),
-                "-q".into(),
+            let made = if parts {
+                self.newest_marked(&c.url, env, &staging, &live)
+            } else {
                 // The whole history, not a shallow one: githost streams a whole clone from the
-                // packs it stores, and builds a new pack in its engine for anything shallow. Of
-                // githost/program (2026-12-16, 50 branches): whole 145 s, 50 commits of every
-                // branch 261 s, 50 of one branch 23 to 41 s, each of those last two costing the
-                // engine a delta search at every start.
-                c.url.clone(),
-                staging.display().to_string(),
-            ];
-            match clone_watched(&args, env, &staging, CLONE_STALL, &live) {
+                // packs it stores, and builds a new pack in its engine for anything shallow.
+                let args = [
+                    "clone".to_string(),
+                    "-q".into(),
+                    c.url.clone(),
+                    staging.display().to_string(),
+                ];
+                clone_watched(&args, env, &staging, CLONE_STALL, &live)
+            };
+            match made {
                 Ok(()) => break Ok(()),
                 Err(e) if !live() => break Err(e),
                 Err(e) if tried < CLONE_TRIES && clone_may_pass(&e) => {
@@ -8823,7 +9185,7 @@ impl Runner {
                 Err(e) => break Err(e),
             }
         };
-        if outcome.is_ok() {
+        if outcome.is_ok() && !parts {
             // Before anybody can work there: an agent is told a clone that's there is whole.
             self.large_files(&staging, env, &live);
         }
@@ -8844,11 +9206,7 @@ impl Runner {
         // it, below.
         let cut = !live() || outcome.as_ref().is_err_and(|e| e == CUT);
         if outcome.is_ok() || !cut {
-            self.with_state(|st| {
-                if let Some(x) = st.sessions.get_mut(&s.session) {
-                    x.owed.retain(|r| repo_dir(r) != c.name);
-                }
-            });
+            self.not_owed(s, c);
         }
         match outcome {
             Ok(()) => record(
@@ -8876,6 +9234,15 @@ impl Runner {
                 }
             }
         }
+    }
+
+    /// Nothing is left to do for one of the clones a session's folder was to have.
+    fn not_owed(&self, s: &Session, c: &Coming) {
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.owed.retain(|r| repo_dir(r) != c.name);
+            }
+        });
     }
 
     /// A stopped agent started again: the new session continues the old one's conversation in its
@@ -9142,19 +9509,14 @@ impl Runner {
         // Where its small calls go, as githost says each time: the limit it's held to may differ.
         s.agent.small_model = job.agent.small_model.clone();
         s.agent.fallback_model = job.agent.fallback_model.clone();
-        let plugin = self.resumes_with_plugin(s.has_plugin());
+        let plugin = self.resumes_with_plugin(s.plugin);
         if job.agent.budget && !plugin {
             return Err(crate::cause::tag(
                 Cause::NoPlugin,
                 format!(
-                    "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
-                 Renew it: a new session starts with the plugin",
-                    job.agent.login,
-                    if s.plugin {
-                        "came up twice without githost's plugin"
-                    } else {
-                        "wasn't started with githost's plugin"
-                    }
+                    "{} has a budget, and its session wasn't started with githost's plugin, so nothing \
+                 would count what it spends or stop it. Renew it: a new session starts with the plugin",
+                    job.agent.login
                 ),
             ));
         }
@@ -9183,7 +9545,8 @@ impl Runner {
         let mut told = String::new();
         let crashed = s.crashed && !s.cut;
         let of_a_command = job.cut.as_deref() == Some(COMMAND_STOPPED);
-        let turn_cut = |how: &str| how != GOAL_UNASKED && how != COMMAND_STOPPED;
+        let away = job.cut.as_deref() == Some(GITHOST_AWAY);
+        let turn_cut = |how: &str| !away && how != GOAL_UNASKED && how != COMMAND_STOPPED;
         let cut = !crashed && (s.cut || job.cut.as_deref().is_some_and(turn_cut));
         if crashed {
             told = CRASHED.to_string();
@@ -9208,14 +9571,17 @@ impl Runner {
             let words = commands_stopped(&s.commands_stopped, self.on_own_computer());
             told = format!("{told}\n\n{words}").trim_start().to_string();
         }
-        if told.is_empty() && job.pressed {
-            told = PRESSED.to_string();
-        }
-        match self.unheard(&s).filter(|w| {
+        let owed = self.unheard(&s).filter(|w| {
             ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK, PRESSED]
                 .iter()
                 .any(|t| w.text.starts_with(t))
-        }) {
+        });
+        if told.is_empty() && away && owed.is_none() {
+            told = GITHOST_BACK.to_string();
+        } else if told.is_empty() && job.pressed {
+            told = PRESSED.to_string();
+        }
+        match owed {
             Some(w) => {
                 self.telling(&session, w.text.clone());
                 told += "\n\n";
@@ -9252,6 +9618,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
+                x.missed = 0;
                 x.failed_turn = None;
                 x.went_back = false;
                 x.commands_stopped.clear();
@@ -10509,7 +10876,7 @@ impl Runner {
                     at: now(),
                     kept: all_kept,
                     files_of: Some(s.files_of.clone().unwrap_or(s.session.clone())),
-                    plugin: s.has_plugin(),
+                    plugin: s.plugin,
                     model: s.agent.model.clone(),
                     effort: s.agent.effort.clone(),
                     saved: kept
@@ -10704,7 +11071,8 @@ impl Runner {
     /// killed, and given a few seconds to go. Asked of Claude Code; if it can't say, its answer to
     /// the stop is all there is.
     fn gone(&self, s: &Session, stopped: &Res<()>, env: &[(String, String)]) -> Res<()> {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // From the first kill: with Claude Code's background service hung, the list alone takes 5 seconds.
+        let mut deadline = None;
         loop {
             let Ok(rows) = self.claude.list(env) else {
                 return stopped.clone();
@@ -10715,7 +11083,7 @@ impl Runner {
             let Some(row) = live else {
                 return Ok(());
             };
-            if Instant::now() > deadline {
+            if deadline.is_some_and(|d| Instant::now() > d) {
                 return Err(match stopped {
                     Ok(()) => "it outlived `claude stop` and a kill".into(),
                     Err(e) => e.clone(),
@@ -10724,6 +11092,7 @@ impl Runner {
             if let Some(pid) = row.pid {
                 crate::sys::kill(pid);
             }
+            deadline.get_or_insert_with(|| Instant::now() + Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(200));
         }
     }
@@ -10794,6 +11163,12 @@ impl Runner {
         self.look_at_links();
         let env = self.base_env();
         let listed_at = now();
+        let since_last = listed_at - self.looked_at.swap(listed_at, Ordering::Relaxed);
+        let most = i64::try_from(self.cfg.tick_secs)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(3);
+        self.awake
+            .fetch_add(since_last.clamp(0, most.max(1)), Ordering::Relaxed);
         let listed = if list {
             self.claude.list(&env)
         } else {
@@ -10854,7 +11229,9 @@ impl Runner {
                 // Claude Code can show idle for a while before its first turn begins, longer on a
                 // busy machine. Stopped then, what it was told would be lost, its job answered ok.
                 let unheard = self.unheard(&s);
-                if s.unheard.is_some() && unheard.is_none() {
+                // Kept until it has signed in to githost: its plugin may have answered in its model's place, and
+                // it's then told them again (`again_for_githost`).
+                if s.unheard.is_some() && unheard.is_none() && s.launched_at.is_none() {
                     self.with_state(|st| {
                         if let Some(x) = st.sessions.get_mut(&s.session) {
                             x.unheard = None;
@@ -10862,14 +11239,17 @@ impl Runner {
                     });
                 }
                 let unheard_at = unheard.map(|w| w.at);
-                let beginning =
-                    unheard_at.is_some_and(|at| now() - at < self.cfg.begin_most_secs as i64);
+                // One whose plugin answered for its model has had its turn, and hears of githost or sleeps.
+                let beginning = unheard_at
+                    .is_some_and(|at| now() - at < self.cfg.begin_most_secs as i64)
+                    && !self.kept_from_model(&s);
                 // One launched since the list was made isn't in it, and a new one takes a moment to
                 // be: called asleep, its container would end under it. Not one found cut off as
                 // githostd started (`note_cut_off`): its process is known to be gone.
                 let launching = !s.cut
                     && (s.launched_at.is_some_and(|at| at + LAUNCH_SECS > listed_at)
-                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at)
+                        || unheard_at
+                            .is_some_and(|at| at + self.cfg.listed_secs as i64 > listed_at)
                         || self.coming_up(&s, listed_at));
                 let mut gave_up = false;
                 // Not while githostd stops: what it ran is going with it.
@@ -10957,6 +11337,9 @@ impl Runner {
                 let idle = if s.state == "running"
                     && alive
                     && !beginning
+                    // Not in touch with githost yet, it hasn't heard what it was woken for. What becomes of one
+                    // that never is, the time it has to sign in says.
+                    && !(s.launched_at.is_some() && self.yet_to_hear(&s))
                     // Someone in its session, partway through what they're writing.
                     && !self.has_company(&s)
                     && let Some(idle_after) =
@@ -11120,6 +11503,10 @@ impl Runner {
                     self.with_state(|st| {
                         if let Some(x) = st.sessions.get_mut(&s.session) {
                             x.state = "running".into();
+                            // Not githostd's launch: whether its last one signed in to githost says nothing of
+                            // this one, which would be stopped in its turn for it.
+                            x.launched_at = None;
+                            x.missed = 0;
                         }
                     });
                     let _ = self
@@ -11146,37 +11533,57 @@ impl Runner {
                     });
                 }
                 if let Some(at) = s.launched_at {
-                    let asked = self.helper_at.lock().unwrap().get(&s.session).copied();
+                    let asked = self.helper_at.lock().unwrap().contains_key(&s.session);
                     // One that has asked its model nothing yet has spent nothing, and may only be slow:
                     // called one without the plugin, it would be stopped and never woken again. Its time
                     // counts from when it begins, and one that never does is tried again above.
-                    let mut not_begun = self.not_begun_at.lock().unwrap();
-                    if self
-                        .unheard(&s)
-                        .is_some_and(|w| self.begun(&s, w) != Begun::Asked)
-                    {
-                        not_begun.insert(s.session.clone(), now());
+                    let awake = self.awake.load(Ordering::Relaxed);
+                    let not_begun = self.unheard(&s).map_or_else(
+                        // Woken for a message, its time counts from when it's up.
+                        || self.yet_to_hear(&s) && !self.seen_up(&s),
+                        |w| self.begun(&s, w) != Begun::Asked,
+                    );
+                    let mut time_to_reach = self.time_to_reach.lock().unwrap();
+                    let counts = time_to_reach
+                        .entry(s.session.clone())
+                        .or_insert((at, awake));
+                    if counts.0 != at || not_begun {
+                        *counts = (at, awake);
                     }
-                    let since = not_begun.get(&s.session).map_or(at, |t| at.max(*t));
-                    drop(not_begun);
-                    if asked.map(|h| h >= at).unwrap_or(false) {
+                    let waited = awake - counts.1;
+                    drop(time_to_reach);
+                    if asked {
+                        self.connected
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .insert(s.session.clone(), now());
                         self.with_state(|st| {
                             if let Some(x) = st.sessions.get_mut(&s.session) {
                                 x.launched_at = None;
                                 x.missed = 0;
                             }
                         });
-                        self.not_begun_at.lock().unwrap().remove(&s.session);
-                    } else if now() - since > self.cfg.wake_check_secs as i64 {
-                        self.not_begun_at.lock().unwrap().remove(&s.session);
+                        self.time_to_reach.lock().unwrap().remove(&s.session);
+                    // Given longer the second time, as a slow computer may need.
+                    } else if waited
+                        > (self.cfg.wake_check_secs as i64).saturating_mul(1 + i64::from(s.missed))
+                    {
+                        self.time_to_reach.lock().unwrap().remove(&s.session);
                         // An earlier launch's request, so any there later is this one's, late.
                         self.helper_at.lock().unwrap().remove(&s.session);
+                        let first = s.missed == 0;
                         let w = format!(
-                            "session {} of {} hasn't asked for its token in the {}s since it began: githost's MCP server (and likely the plugin) didn't come with it. If this followed a wake, set resume_repeats_flags in config.json.",
-                            s.session, s.agent.login, self.cfg.wake_check_secs
+                            "session {} of {} hasn't asked for its sign-in to githost in the {}s since it began, so it has none of githost's tools: {}",
+                            s.session,
+                            s.agent.login,
+                            waited,
+                            if first {
+                                "it's started again"
+                            } else {
+                                "it's stopped"
+                            }
                         );
                         record(&self.home, json!({ "warning": w }));
-                        let _ = self.api.state(&s.session, "running", Some(&w));
                         self.warnings.lock().unwrap().push(w);
                         self.with_state(|st| {
                             if let Some(x) = st.sessions.get_mut(&s.session) {
@@ -11184,15 +11591,24 @@ impl Runner {
                                 x.missed += 1;
                             }
                         });
-                        // Nothing may be keeping its budget: stopped now, and asleep at the next tick.
-                        // Missed twice in a row, it isn't woken again (`wake`), which tells whoever made it.
-                        if s.agent.budget
-                            && let Err(e) = self.stop_here(&s, &env)
-                        {
+                        // Whether or not it has a budget: without githost's tools it can do nothing here. Stopped,
+                        // it's asleep at the next tick, and githost hears why.
+                        let done = if first {
+                            self.again_for_githost(&s, &env)
+                        } else {
+                            self.stop_here(&s, &env)
+                        };
+                        if let Err(e) = done {
                             record(
                                 &self.home,
-                                json!({ "warning": format!("stopping session {}, which has a budget and no plugin: {e}", s.session) }),
+                                json!({ "warning": format!("session {}, which never signed in to githost: {e}", s.session) }),
                             );
+                            if first && let Err(e) = self.stop_here(&s, &env) {
+                                record(
+                                    &self.home,
+                                    json!({ "warning": format!("stopping session {}: {e}", s.session) }),
+                                );
+                            }
                         }
                     }
                 }
@@ -11674,10 +12090,21 @@ impl Runner {
     /// githostd last knew the id of: a respawn, a resume that continues as a copy, or a turn from the
     /// Claude app under Remote Control can write a file under an id githostd hasn't recorded, and
     /// an older file's time read as the session's made one that had just answered look long idle
-    /// and put it to sleep mid-conversation (#145). Its launch or wake counts too.
+    /// and put it to sleep mid-conversation (#145). Its launch or wake counts too,
+    /// and when it first reached githost after that: a slow computer may take most of the quiet time to get there.
     fn quiet_for(&self, s: &Session) -> (i64, bool) {
         let said = self.project_dir(s).and_then(|d| last_said(&d));
-        let last = said.unwrap_or(0).max(s.woken).max(s.started);
+        let connected = self
+            .connected
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&s.session)
+            .copied();
+        let last = said
+            .unwrap_or(0)
+            .max(s.woken)
+            .max(s.started)
+            .max(connected.unwrap_or(0));
         (now() - last, said.is_some())
     }
 
@@ -14130,7 +14557,11 @@ mod tests {
         assert!(!to_show(true, false).contains("Chrome"));
         // The image keeps it there: it's installed in that folder, and nothing takes it out.
         let image = include_str!("../Dockerfile");
-        assert!(image.contains("cd /opt/githost/browsers \\\n && npm install"));
+        assert!(
+            image
+                .replace("\r\n", "\n")
+                .contains("cd /opt/githost/browsers \\\n && npm install")
+        );
         assert!(!image.contains("rm -rf /opt/githost/browsers"));
         assert!(image.contains("crates/githostd/gh.sh /usr/local/bin/gh"));
     }
@@ -14428,7 +14859,7 @@ mod tests {
             ("harbor/key.pem".to_string(), one(false, false)),
             ("plan".to_string(), one(true, true)),
         ]);
-        let n = unsaved_note(root, &all);
+        let n = unsaved_note(root, &all).replace('\\', "/");
         assert!(
             n.contains("machine you had then:\n- /agent/plan (an older copy of it came back)\n\n")
                 && n.contains("when this machine sleeps:\n- /agent/harbor/key.pem\nIf you need"),
@@ -14438,7 +14869,7 @@ mod tests {
         for i in 0..13 {
             all.insert(format!("f{i}"), one(false, false));
         }
-        let n = unsaved_note(root, &all);
+        let n = unsaved_note(root, &all).replace('\\', "/");
         assert!(
             n.contains("\n- and 3 more\n") && !n.contains("machine you had"),
             "{n}"
@@ -14450,7 +14881,6 @@ mod tests {
     fn an_agent_at_work_hears_once_what_a_save_couldnt_read() {
         let (r, _, dir) = with_storage_away("unread", 0);
         std::fs::create_dir_all(&r.home).unwrap();
-        let s = a_session("s1", "n1");
         let word = r.home.join(UNSAVED_WORD);
         let close = |name: &str| {
             use std::os::unix::fs::PermissionsExt;
@@ -14468,11 +14898,11 @@ mod tests {
         // Its tool call takes it.
         std::fs::remove_file(&word).unwrap();
         assert!(r.save() && !word.exists());
-        assert_eq!(r.telling_unsaved(&s, "Go".into()), "Go");
+        assert_eq!(r.telling_unsaved("Go".into()), "Go");
         // Another, and a launch comes before its next tool.
         close("other.pem");
         assert!(r.save());
-        let told = r.telling_unsaved(&s, "Go".into());
+        let told = r.telling_unsaved("Go".into());
         assert!(
             told.contains("other.pem") && !told.contains("key.pem"),
             "{told}"
@@ -14490,39 +14920,48 @@ mod tests {
         .unwrap()
     }
 
-    /// It would take what it did since as not done, and do it again (githost#999).
+    /// It would take what it did since as not done, and do it again (githost#999). Woken by a message, it has no first
+    /// words of ours, and hears at its first tool (githost#985).
     #[test]
-    fn an_agent_whose_conversation_came_back_older_is_told_so_and_no_other_agent_is() {
+    fn an_agent_whose_conversation_came_back_older_is_told_so_however_its_woken() {
         use crate::memory::Unsaved;
         let (r, _, _dir) = with_storage_away("older-conversation", 0);
         std::fs::create_dir_all(&r.home).unwrap();
-        let (one, two) = (a_session("s1", "n1"), a_session("s2", "n2"));
         r.with_state(|st| {
-            for s in [&one, &two] {
-                st.sessions.insert(s.session.clone(), s.clone());
-            }
+            st.sessions.insert("s1".into(), a_session("s1", "n1"));
         });
-        let gone = |older| Unsaved { older, gone: true };
-        *r.unsaved.as_ref().unwrap().lock().unwrap() = BTreeMap::from([
-            (".claude/projects/-w/n2.jsonl".into(), gone(true)),
-            ("plan".into(), gone(true)),
+        let gone = || Unsaved {
+            older: true,
+            gone: true,
+        };
+        let all = BTreeMap::from([
+            (".claude/projects/-w/n1.jsonl".into(), gone()),
+            ("plan".into(), gone()),
         ]);
-        // One at work leaves it for whose it is.
-        r.leave_unsaved();
-        let word = std::fs::read_to_string(r.home.join(UNSAVED_WORD)).unwrap();
-        assert!(word.contains("plan") && !word.contains("n2"), "{word}");
-        let told = r.telling_unsaved(&one, "Go".into());
-        assert!(
-            told.contains("/plan (an older")
-                && !told.contains("n2")
-                && !told.contains(OLDER_CONVERSATION),
-            "{told}"
-        );
+        let right = |told: &str| {
+            let (own, rest) = told.split_once(OLDER_CONVERSATION).unwrap();
+            assert!(own.trim().is_empty() || own == "Go\n\n", "{told}");
+            assert!(
+                rest.contains("/plan (an older") && !rest.contains("n1"),
+                "{told}"
+            );
+        };
+        let to_tell = r.unsaved.as_ref().unwrap();
+        *to_tell.lock().unwrap() = all.clone();
+        right(&r.telling_unsaved("Go".into()));
+        assert_eq!(r.telling_unsaved("Go".into()), "Go");
+
+        *to_tell.lock().unwrap() = all;
+        assert_eq!(r.telling_unsaved(String::new()), "");
+        let word = r.home.join(UNSAVED_WORD);
+        right(&std::fs::read_to_string(&word).unwrap());
         assert_eq!(
-            r.telling_unsaved(&two, "Go".into()),
-            format!("Go\n\n{OLDER_CONVERSATION}")
+            to_tell.lock().unwrap().len(),
+            2,
+            "not told until it's taken"
         );
-        assert_eq!(r.telling_unsaved(&two, "Go".into()), "Go");
+        std::fs::remove_file(&word).unwrap();
+        assert!(r.save() && to_tell.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -14881,6 +15320,16 @@ mod tests {
         );
         assert_eq!(setup_said(&asks, "", Some("standard-4")), None);
         assert_eq!(setup_said(&of(json!({})), "", Some("standard-1")), None);
+        for asked in [
+            json!({ "by": "build" }),
+            json!({ "by": "dockerComposeFile" }),
+            json!({ "by": "image", "image": "redis:7" }),
+        ] {
+            assert_eq!(
+                setup_said(&of(json!({ "imageMissing": asked })), "", None),
+                Some(json!({ "image": asked }))
+            );
+        }
     }
 
     /// The same file at the same commit, which may be applied now: its person has joined the organization since.
@@ -16436,6 +16885,39 @@ mod tests {
         assert_eq!(apps_heard(&Ok(()), vite.clone()), Some(vite.clone()));
         let refused = Err((false, "apps: githost answered 404".to_string()));
         assert_eq!(apps_heard(&refused, vite.clone()), Some(vite));
+    }
+
+    /// githost#995: nothing that's wanted waits, nor a machine that's up for something else.
+    #[test]
+    fn clones_make_way_only_for_an_agent_being_launched() {
+        let dir = crate::util::TestDir::new("makes-way");
+        let h = holding(
+            "makes-way-home",
+            "http://127.0.0.1:9",
+            json!({ "workdir": &*dir }),
+            "",
+        );
+        let way = &h.r.way;
+        let (work, beside) = (dir.join("work"), dir.join("data"));
+        let took = || {
+            let began = Instant::now();
+            h.r.make_way(began, || way.wants(&work));
+            began.elapsed()
+        };
+        let nobody = took();
+        assert!(nobody >= MAKES_WAY_FOR_A_JOB && nobody < MAKES_WAY);
+        way.launching.store(true, Ordering::Relaxed);
+        std::thread::scope(|t| {
+            let made = t.spawn(took);
+            std::thread::sleep(MAKES_WAY_FOR_A_JOB + Duration::from_secs(1));
+            assert!(!made.is_finished(), "it's still being launched");
+            let _ = h.r.clones_back(&work.join("src"), || true);
+            assert!(made.join().unwrap() < MAKES_WAY);
+        });
+        assert!(took() < Duration::from_secs(1), "a clone is wanted");
+        assert!(!way.wants(&beside), "and not the one beside it");
+        let _ = h.r.clones_back(&dir, || true);
+        assert!(way.wants(&beside));
     }
 
     /// githost#970: its process went by itself, so nothing had marked it stopped when what it left running was swept.
@@ -18327,6 +18809,17 @@ mod tests {
         let told = 1_797_383_322; // 01:08:42
         assert!(answered_since(&p, told));
         assert!(!answered_since(&p, told + 1));
+        // githost's plugin answering in its place is no answer, and hides none from before it.
+        let kept = r#"{"type":"assistant","timestamp":"2026-12-16T01:09:00.000Z","message":{"content":[{"type":"text","text":"githost hasn't said what this agent may still spend, so nothing was sent to the model."}]}}"#;
+        std::fs::write(&p, [&at("2026-12-16T01:08:42.886Z"), kept].join("\n")).unwrap();
+        assert!(answered_since(&p, told));
+        assert!(!answered_since(&p, told + 1));
+        assert!(crate::harness::kept_from_model(&p));
+        // It had its turn all the same: it isn't stopped and started again for not having begun.
+        assert_eq!(crate::harness::begun_since(&p, told + 1), Begun::Asked);
+        // Told to go on once githost answered, it isn't kept from its model any more.
+        std::fs::write(&p, [kept, said].join("\n")).unwrap();
+        assert!(!crate::harness::kept_from_model(&p));
         // Asking, and asking again.
         let ask = r#"{"type":"api-request","params":{}}"#;
         std::fs::write(&p, [ask, answered, said, ask, after, ask, ask].join("\n")).unwrap();

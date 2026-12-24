@@ -7,8 +7,9 @@
 // live session is the agent's note box (program#379): what's written there reaches this session.
 // Above it all is the agent's own header and tabs (AgentHeader), as on the rest of its pages: how it
 // stands now, its spend and its acts are there, and not said again for its current session.
-// Calls: sessionPage's 17 at most, then its goal's repository 1 and its title 1, plus the shell's
-// two: 21; and 4 more where it left wiki pages (readWikiLeft). Words to it are 3 calls, then a redirect; publishing
+// While it's the agent's current session the top keeps up with it (components/agents/KeepsUp.astro).
+// Calls: sessionPage's 18 at most, then its goal's repository 1 and its title 1, plus the shell's
+// two: 22; and 6 more where it left wiki pages (readWikiLeft 4, whether the viewer asked it to merge them 2). Words to it are 3 calls, then a redirect; publishing
 // or discarding those pages is 2.
 import BackLink from "../../../../components/BackLink.astro";
 import { wokenWhen } from "../../../../lib/account/woken-from";
@@ -22,11 +23,15 @@ import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-
 import { HttpError } from "@githost/lib/http-error";
 import { askedThere } from "../../../../lib/account/questions";
 import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
-import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
+import { CLOSED_THERE, asleepOff, offOf, offWas, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { wentUnbegunWords, wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { pressWikiLeft, readWikiLeft } from "../../../../lib/account/wiki-left";
-import { wikiIsAll, wikiKept } from "../../../../lib/account/wiki-left-words";
+import KeepsUp from "../../../../components/agents/KeepsUp.astro";
+import PullRows from "../../../../components/agents/PullRows.astro";
+import { pullsShown } from "../../../../lib/account/agent-pulls";
+import { askedToMergeAt, wikiIsAll, wikiKept } from "../../../../lib/account/wiki-left-words";
+import { repliesTo } from "../../../../lib/inbox/read";
 import KeptWork from "../../../../components/agents/KeptWork.astro";
 import WikiLeft from "../../../../components/agents/WikiLeft.astro";
 import { placesOf } from "../../../../lib/account/profile";
@@ -38,8 +43,9 @@ import { didntStartWords, heldWords, isComputerWaits, neverTaken } from "@githos
 import { placeInCodespace } from "../../../../lib/machine-view";
 import { overflowWords } from "../../../../lib/where";
 import { namesNobody } from "../../../../lib/started";
-import { agentNamed, agentPath, agentsPath, blobPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
+import { agentNamed, agentPath, agentsPath, blobPath, branchesPath, messagesPath, orgAgentsPath, loginParam, ownCodespacePath, pullPath, pageWhere, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
+import { wikiPath } from "../../../../lib/wiki";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
 import { usedTokens } from "../../../../lib/session-words";
 import { sessionActs } from "../../../../lib/acts";
@@ -92,9 +98,15 @@ if (Astro.request.method === "POST") {
   }
   const written = await writeToAgent(services, name, form);
   const back = new URLSearchParams(written === null ? {} : "done" in written ? { done: written.done } : { failed: written.failed });
+  // Asked to merge its wiki pages: said beside them at once, since the message may take a moment to be read back.
+  if (written !== null && "done" in written && form.get("merge") === "1") {
+    back.set("merging", "1");
+    return Astro.redirect(`${Astro.url.pathname}?${back}#wiki-left`, 303);
+  }
   if (written !== null && String(form.get("action")) !== "message") back.set("write", "comment");
   return Astro.redirect(written === null ? Astro.url.pathname : `${Astro.url.pathname}?${back}#write`, 303);
 }
+const readAt = Date.now();
 let read: SessionPage;
 try {
   read = await sessionPage(services, name, id, at);
@@ -125,9 +137,10 @@ const held =
 const isLive = s.state !== "ended";
 // What it changed and hasn't pushed, as its runner last saw it (githost#709): only where there's some.
 const unpushed = read.notPushed === null ? null : notPushedOf(read.notPushed.clones);
-const unpushedWhere = unpushed === null || unpushed.files === 0 ? null : notPushedWhere(isLive, s.kept);
-// Its current session: live, and not renewed by another (a renewed one may still be stopping).
-const isCurrent = isLive && read.renewedBy === null;
+const unpushedWhere = unpushed === null || unpushed.files === 0 ? null : notPushedWhere(isLive, s.kept, s.place === "githost");
+// Its current session: live, and not renewed by another (a renewed one may still be stopping). One put
+// back to work because its renewal failed is its current session again (githost#981).
+const isCurrent = isLive && (read.renewedBy === null || s.state !== "stopping");
 // The agent's budget is the agent's: it shows on its live session only.
 const budget = read.budget;
 const state = shownState(s, budget);
@@ -161,9 +174,15 @@ const repo = await goalRepo(services, goalFull);
 const deleted = read.transcriptDeleted;
 // The wiki pages it left unpublished, with what publishing would change.
 const keptWiki = wikiKept(s.kept);
-const wikiLeft = keptWiki === null ? null : await readWikiLeft(services, keptWiki, asked.getAll("clash"));
+const wikiRead = keptWiki === null ? null : await readWikiLeft(services, keptWiki, asked.getAll("clash"));
+const wikiGone = wikiRead !== null && "gone" in wikiRead ? wikiRead : null;
+const wikiLeft = wikiRead !== null && !("gone" in wikiRead) ? wikiRead : null;
+// Asked already to merge them: by the viewer, who reads here what they wrote it.
+const askedMerge = wikiLeft === null || !wikiLeft.mayPublish || wikiLeft.published || s.endedAt === null
+  ? null
+  : askedToMergeAt(wikiLeft, (await repliesTo(services, name, s.endedAt)) ?? []);
 // Where that's all there was to keep, the pages say it, and the branch and commit are folded under them.
-const wikiAlone = wikiLeft !== null && wikiIsAll(s.kept);
+const wikiAlone = wikiRead !== null && wikiIsAll(s.kept);
 const first = read.transcript === null ? null : rowsOf(read.transcript, 1, goalFull);
 const issueTitle = repo !== null && s.goal !== null && "number" in s.goal ? await goalTitle(services, repo, s.goal.number) : null;
 // Words to it go on its goal, where this session's work is: a comment that mentions it there, or,
@@ -174,7 +193,13 @@ const writeTo: WriteTo | null =
 // The top says what it did last where people read, and, asleep, that it's resting and what
 // wakes it: "Asleep" alone reads as stuck to someone watching only this page, when the agent has
 // answered them on the issue.
-const latest = acts.at(-1);
+// The pull requests it opened are listed under that, so its last act names one only where it's something else.
+const shown = pullsShown(read.pulls);
+const pulls = [...shown.open.filter((p) => p.forViewer), ...shown.open.filter((p) => !p.forViewer), ...shown.merged];
+/** How many show before "Show more": the conversation under them is what most people came for. */
+const PULLS_FIRST = 2;
+const lastAct = acts.at(-1);
+const latest = lastAct?.verb === "opened" && pulls.some((p) => pullPath(p.repo, p.number) === lastAct.href) ? undefined : lastAct;
 // Being woken, it isn't "resting" any more, whatever the stored state still says.
 const asleep = state === "asleep" && woken !== "waking";
 // Its title is what it was for: its goal, else the words it was started with (lib/session-words.ts).
@@ -222,8 +247,9 @@ const goes = confirmDelete ? await askedThere(services, read.agent.id, id, short
 const ranOnWords = ranWords(s);
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
-<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin} keepsUp={inHeader}>
+<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin} keepsUp>
   <AgentHeader slot="header" {...head} tokens={null} level={2} />
+  {inHeader && isLive && <KeepsUp slot="header" agent={name} at={readAt} asking={s.asking?.since ?? null} until={head.until} answers={undefined} />}
   {toBegin && <p class="sr-only" role="status" data-live-say={short}></p>}
   <div class="ss">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
@@ -232,6 +258,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <BackLink href={sessionsPath(name)} to="Sessions" />
       <h1 class="ss-title">{inWords !== null || was.said ? <q>{inWords ?? title}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
+      <div class="ss-live" data-live-part="session-now">
       <p class="facts-line ss-facts ink-links">
         {/* The agent's header says how it stands now; how this session ended is still this page's to say. */}
         {(!inHeader || !isLive) && (
@@ -256,7 +283,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         <p class="ss-latest ink-links">
           {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
           {asleep && !s.queued && !(inHeader && head.state.lost !== undefined) && (offThere
-            ? <span>{offWords(off ?? "", s.asleepWhy !== null && read.runners.some((r) => r.id === s.runner && r.owner === me?.name)).goesOn}.</span>
+            ? <span>{offWords(off ?? "", offWas(s, read.runners.some((r) => r.id === s.runner && r.owner === me?.name))).goesOn}.</span>
             : s.asleepWhy === null && closedThere(s)
             ? <span>{CLOSED_THERE}.</span>
             : s.asleepWhy === null
@@ -281,7 +308,22 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       {neverStarted && neverTaken(detail) ? (
         <Flash variant="danger" live={false}>{didntStartWords(runner ?? "its computer", on !== undefined && on.owner === me?.name).line}</Flash>
       ) : neverStarted && detail !== null && <Flash variant="danger" title={`${runner ?? `Its ${s.place ?? "machine"}`} said:`} live={false}>{detail}</Flash>}
+      </div>
     </header>
+    <div class="ss-live" data-live-part="session-pulls">
+      {pulls.length > 0 && (
+        <section aria-labelledby="pulls-h">
+          <h2 id="pulls-h" class="ss-h">{pulls.length === 1 ? "Its pull request" : "Its pull requests"}</h2>
+          <PullRows pulls={pulls.slice(0, PULLS_FIRST)} labelledby="pulls-h" />
+          {pulls.length > PULLS_FIRST && (
+            <details class="ss-where">
+              <summary>Show {pulls.length - PULLS_FIRST} more</summary>
+              <PullRows pulls={pulls.slice(PULLS_FIRST)} labelledby="pulls-h" />
+            </details>
+          )}
+        </section>
+      )}
+    </div>
     {inHeader && state === "exhausted" && budget !== null && <SpentPanel budget={budget} fund={head.canFund && budget.budget !== null ? `${sessionsPath(name, { fund: "1" })}#fund` : null} />}
     {state === "unheard" && s.refused === null && (
       <Flash variant="danger" title="Not getting messages.">
@@ -295,9 +337,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {!wikiAlone && unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
           <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
         )}
-        {s.kept !== null && s.kept.length > 0 && !wikiAlone && <KeptWork kept={s.kept} computer={s.place === "githost" ? null : runner} counted={read.notPushed !== null} />}
-        {wikiLeft !== null && <WikiLeft left={wikiLeft} short={short} here={here} discarding={asked.get("confirm") === "discard-wiki"} published={asked.getAll("published")} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
-        {wikiAlone && s.kept !== null && <details class="ss-where">
+        {s.kept !== null && s.kept.length > 0 && !wikiAlone && <KeptWork kept={wikiGone === null ? s.kept : s.kept.filter((k) => k.repository !== wikiGone.wiki)} computer={s.place === "githost" ? null : runner} counted={read.notPushed !== null} />}
+        {wikiGone !== null && <p class="ss-went" id="wiki-left">githost had kept changes {short} left for <a href={wikiPath(wikiGone.repo)}>{wikiGone.repo}'s wiki</a> on a branch, and that branch was deleted. For 90 days after that, the wiki's <a href={branchesPath(wikiGone.wiki)}>Branches page</a> can restore it.</p>}
+        {wikiLeft !== null && <WikiLeft merging={askedMerge ?? (asked.get("merging") === "1" ? "now" : null)} messages={messagesPath(name)} left={wikiLeft} short={short} here={here} discarding={asked.get("confirm") === "discard-wiki"} published={asked.getAll("published")} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
+        {wikiAlone && wikiGone === null && s.kept !== null && <details class="ss-where">
           <summary>Where githost keeps it</summary>
           <KeptWork kept={s.kept} computer={null} counted={false} />
         </details>}
@@ -375,6 +418,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
   /* The session's head: what it was for, then how it stands in one line. */
   .ss-head { display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
+  /* A part written again while the page is open: its children sit where they would without it. */
+  .ss-live { display: contents; }
   .ss-title { margin: 0; font-size: var(--text-xl); line-height: var(--lh-tight); overflow-wrap: anywhere; }
   .ss-title a { color: var(--fg-default); }
   .ss-ref { font-weight: var(--fw-normal); color: var(--fg-muted); }

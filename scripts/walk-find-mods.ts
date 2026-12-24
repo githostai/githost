@@ -1,0 +1,158 @@
+// Finding mods from a new repository's own page (githost#881): its Overview says there are none and leads to them, a card
+// opens wherever it's pressed, one about what somebody outside does says that nobody can here, and once there are some,
+// each row says what its last run did: a push it refused, in the mod's own words. One that's here isn't offered again.
+//
+//   node scripts/look.ts --walk scripts/walk-find-mods.ts
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Walk } from "./look.ts";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(30_000);
+  const four = async (name: string, path: string): Promise<void> => {
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(base + path);
+        await page.waitForTimeout(1500);
+        const wide = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, wide <= 0, wide);
+        await shot(`${name}-${String(width)}-${colorScheme}`, true);
+      }
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+  const made = await fetch(`${base}/api/v3/orgs/harbor/repos`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${seed.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ name: "find-mods", private: true, auto_init: true }),
+  });
+  const { full_name: name } = (await made.json()) as { full_name: string };
+  check("a new repository is made", made.status === 201, made.status);
+
+  await four("overview", `/${name}`);
+  const box = page.locator("section", {
+    has: page.locator("#mods-here-h"),
+  });
+  check(
+    "its Overview says there are no mods yet",
+    (await box.innerText()).includes("None yet"),
+  );
+  await box.getByRole("link", { name: "Add a mod" }).click();
+  await page.waitForURL(`**/${name}/mods`);
+  await four("cards", `/${name}/mods`);
+  // Low on the card, on its last line, where there's no title.
+  const card = page.locator(".mod-card", { hasText: "Ask for more" });
+  const at = await card.boundingBox();
+  await card.click({
+    position: { x: 40, y: Math.max((at?.height ?? 20) - 8, 1) },
+  });
+  await page.waitForURL("**/mods/ask-for-more");
+  check(
+    "a mod about somebody outside says that nobody can here",
+    (await page.locator(".offer-facts").innerText()).includes(
+      "This repository is private",
+    ),
+  );
+  await four("private", `/${name}/mods/ask-for-more`);
+
+  // Added from its page, "Keep large files out" refuses a push, and its row says what it said.
+  await four("offer", `/${name}/mods/no-large-files`);
+  await page.goto(`${base}/${name}/mods/no-large-files`);
+  await page.getByRole("button", { name: "Add this mod" }).click();
+  await page.waitForURL(`**/${name}/mods?**`);
+  await four("overview-one", `/${name}`);
+  check(
+    "the Overview calls the mod by its title",
+    (await box.innerText()).includes("Keep large files out"),
+  );
+  /** `login` pushes a 12 MB file with git: whether it was refused. */
+  const pushes = (login: string, token: string): boolean => {
+    const dir = mkdtempSync(join(tmpdir(), "find-mods-"));
+    const git = (...args: string[]): string =>
+      execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    try {
+      try {
+        const url = `${base}/${name}.git`.replace(
+          "://",
+          `://${encodeURIComponent(login)}:${token}@`,
+        );
+        git("clone", "-q", url, ".");
+        writeFileSync(join(dir, "tides.bin"), randomBytes(12 * 1024 * 1024));
+        git("add", "tides.bin");
+        const who = ["-c", "user.name=tides", "-c", "user.email=t@example.com"];
+        git(...who, "commit", "-q", "-m", "Add the tides");
+      } catch {
+        // Its own words hold the address, and so the token.
+        throw new Error("git couldn't clone the repository or commit there");
+      }
+      try {
+        git("push", "-q", "origin", "HEAD");
+        return false;
+      } catch {
+        return true;
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const rowSays = async (): Promise<string> => {
+    await page.goto(`${base}/${name}/mods`);
+    return await page.locator(".mod-file").first().innerText();
+  };
+  check("her push with a 12 MB file is refused", pushes("mara", seed.token));
+  const hers = await rowSays();
+  check(
+    "its row says that it refused a push, and what she was told",
+    /refused/i.test(hers) && hers.includes("You were told: tides.bin"),
+    hers,
+  );
+  // An agent's, which she may want to help: the row says which.
+  const agent = "harbor/routes-tests";
+  const added = await fetch(
+    `${base}/api/v3/repos/${name}/collaborators/${encodeURIComponent(agent)}`,
+    {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ permission: "push" }),
+    },
+  );
+  // 201 would only have invited it.
+  check("an agent may push there", added.status === 204, added.status);
+  check("its push is refused too", pushes(agent, seed.agents[agent] ?? ""));
+  const its = await rowSays();
+  check(
+    "the row names the agent that was refused",
+    its.includes(`${agent} was told: tides.bin`),
+    its,
+  );
+  await four("refused", `/${name}/mods`);
+  await four("already", `/${name}/mods/no-large-files`);
+  check(
+    "a mod that's here isn't offered again",
+    (await page.getByRole("button", { name: "Add this mod" }).count()) === 0 &&
+      (await page.locator("main").innerText()).includes("has this mod already"),
+  );
+  await four("rows", "/harbor/host/mods");
+  console.log(
+    "rows say: " +
+      (await page.locator(".mod-facts").allInnerTexts())
+        .join(" | ")
+        .replace(/\s+/g, " "),
+  );
+}

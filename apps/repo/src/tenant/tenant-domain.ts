@@ -527,7 +527,10 @@ function idsOf(body: Json): readonly number[] {
   return isIds(body.ids) ? body.ids : contract("ids must be a list of ids");
 }
 
-/** POST /reach/roles' `chains`, by account: each at most MAX_CHAIN links, for at most its accounts. */
+/**
+ * POST /reach/roles' `chains`, by account, for at most its accounts: each everyone above it and its owner, who is
+ * one more than the longest chain where that's an organization (the Inbox's ChainSql.linksOf).
+ */
 function chainsOf(v: unknown): ReadonlyMap<number, readonly number[]> {
   const chains = new Map<number, readonly number[]>();
   if (v === undefined) return chains;
@@ -538,11 +541,11 @@ function chainsOf(v: unknown): ReadonlyMap<number, readonly number[]> {
       !isObject(c) ||
       !isInt(c.accountId) ||
       !isIds(c.chain) ||
-      c.chain.length > MAX_CHAIN
+      c.chain.length > MAX_CHAIN + 1
     )
       return contract(
         "a chain names its accountId, and at most " +
-          String(MAX_CHAIN) +
+          String(MAX_CHAIN + 1) +
           " ids",
       );
     chains.set(c.accountId, c.chain);
@@ -2271,6 +2274,7 @@ class TenantDomain extends DurableObject<Env> {
             access,
             url.searchParams.get("after"),
             limitParam(url, ReachOps.EVERYWHERE_PAGE),
+            url.searchParams.get("working") === "1",
           ),
         );
       case "GET /reach/approvers":
@@ -2781,8 +2785,13 @@ class TenantDomain extends DurableObject<Env> {
         // Read-only, so whoever reads the Tenant's people reads it: an org's members too.
         TenantAuth.requireInside(access);
         return json(
-          FeedOps.agents(context, agentIdsOf(url), (id) =>
-            ListingOps.readsStatus(access, id),
+          FeedOps.agents(
+            context,
+            agentIdsOf(url),
+            (id) => ListingOps.readsStatus(access, id),
+            // What each may do is for whoever may change it, not for every member.
+            TenantAuth.actsAsPrincipal(access) &&
+              TenantAuth.isOwner(access, TenantAuth.principalOf(access)),
           ),
         );
       default:

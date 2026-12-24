@@ -788,7 +788,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Revoke one of a person's agents and those it made, by name or owner/name: the directory's name, auth's resolveAgent and POST /revoke (≤3). 204; 403 for an agent; 404 another's.",
+      "Revoke one of a person's agents and those it made, by name or owner/name: the directory's name, auth's resolveAgent and POST /revoke (≤3). The agent, `revoked: true`, and a `message` that it's kept; 403 for an agent; 404 another's.",
   },
   {
     aspect: "rest",
@@ -2810,7 +2810,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "{tag_name, target_commitish?, previous_tag_name?}: {name, body}, a release's notes from the pull requests merged since the one before it; nothing is saved (contents:write): the repository (1), what they cover (1), its commits (≤2), their pull requests (1), the people (1) (rest generateNotes).",
+      "{tag_name, target_commitish?, previous_tag_name?}: {name, body}, a release's notes from the pull requests merged since the one before it and the issues its commits name; nothing is saved (contents:write): the repository (1), what they cover (1), its commits (≤2), their pull requests and issues (1), the people (1) (rest generateNotes).",
   },
   {
     aspect: "rest",
@@ -5462,6 +5462,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/user/runners/:runner_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{name}: what to call the computer on githost, in place of what it calls itself: auth's PATCH /runners/:id (1), the creator's name (1). The runner. 422 for a name another of the owner's computers has.",
+  },
+  {
+    aspect: "principals",
     method: "DELETE",
     path: "/api/v3/user/runners/:runner_id",
     accepts: [raw],
@@ -5531,6 +5540,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "One runner with what it last reported: auth's runner and its RunnerQueue's view together (2), the names (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/orgs/:org/runners/:runner_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{name}: what to call the computer on githost, in place of what it calls itself: auth's PATCH /runners/:id (1), an org's id from the directory (1), the creator's name (1). The runner. 422 for a name another of the owner's computers has.",
   },
   {
     aspect: "principals",

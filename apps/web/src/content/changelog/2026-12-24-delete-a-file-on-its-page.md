@@ -1,8 +1,8 @@
 ---
 title: "Delete a file on its page"
-date: "2026-12-25"
-order: 5
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 16
+added: "2026-12-24T20:00:00Z"
 docs:
   label: "Change files in the browser"
   href: "/docs/using/repositories#change-files-in-the-browser"

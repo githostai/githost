@@ -56,6 +56,9 @@ pub fn join(
         Some(p) => format!("this folder ({})", trust::shown(p)),
         None => "this computer".to_string(),
     };
+    if let Some(gone) = config::settings_gone(home) {
+        return Err(gone);
+    }
     if home.join("runner-token").exists() {
         let on = config::Config::load(home)
             .map(|c| match &c.account {

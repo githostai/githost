@@ -3,7 +3,15 @@
 import * as Client from "../client.ts";
 import { segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
+import type { Older } from "@githost/lib/older";
 import type * as Machine from "./machine.ts";
+
+/** A machine as an Account answers it that still runs release 60: it knows no name but the computer's own. */
+type OlderVal = Older<Machine.Val, "callsItself">;
+const valIn = (m: OlderVal): Machine.Val => ({
+  ...m,
+  callsItself: m.callsItself ?? null,
+});
 
 /** `POST /session/machine`: the agent itself, as a session starts on a machine (githost's plugin). */
 async function beginOnMachine(
@@ -83,7 +91,10 @@ async function listMachines(
     "/machines",
     null,
   );
-  return response.json<Machine.List>();
+  const { machines } = await response.json<{
+    readonly machines: readonly OlderVal[];
+  }>();
+  return { machines: machines.map(valIn) };
 }
 
 /** `PUT /machines/:id`: the person's answer for a machine's transcripts. */
@@ -100,7 +111,24 @@ async function answerMachine(
     "/machines/" + segment(machineId),
     { json: body },
   );
-  return response.json<Machine.Val>();
+  return valIn(await response.json<OlderVal>());
+}
+
+/** `PATCH /machines/:id`: what the person calls a machine. */
+async function renameMachine(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  machineId: string,
+  name: string,
+): Promise<Machine.Val> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "PATCH",
+    "/machines/" + segment(machineId),
+    { json: { name } },
+  );
+  return valIn(await response.json<OlderVal>());
 }
 
 /** `DELETE /machines/:id`: the person takes a machine, and their answer for it, off their list. */
@@ -159,5 +187,6 @@ export {
   listChoices,
   listMachines,
   removeMachine,
+  renameMachine,
   setChoice,
 };

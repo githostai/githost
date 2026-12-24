@@ -129,6 +129,7 @@ const endedSession: AgentSession = {
   unheardSince: null,
   asleepWhy: null,
   wokeUnread: null,
+  restartFailed: null,
   queued: false,
   wokenBy: null,
   wokenAt: null,
@@ -661,6 +662,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
   const head = (
     resting: HeaderFacts["resting"],
     asleepWhy: AgentSession["asleepWhy"] = null,
+    unread: readonly { readonly from: string; readonly at: number }[] = [],
   ) => {
     const live = { ...asleep, asleepWhy };
     return headerOf(
@@ -675,7 +677,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
         },
       }),
       { id: 1, login: "ada" },
-      { fundedAt: null, now: 9_000 },
+      { fundedAt: null, now: 9_000, unread },
       [],
     );
   };
@@ -694,12 +696,21 @@ void test("asleep, with whom it asked having written back: it waits for them no 
     ["Waiting for you", null],
   );
   const back = { login: "ada", at: 2_000 };
-  const wrote = head({ ...rests, wroteBack: back });
-  assert.deepEqual([wrote.state.state, wrote.wroteBack], ["waiting", back]);
+  const wrote = head({ ...rests, wroteBack: back }, null, [
+    { from: "ada", at: 2_000 },
+  ]);
+  assert.deepEqual(
+    [wrote.state.state, wrote.wroteBack],
+    ["waiting", { ...back, unread: true }],
+  );
   assert.equal(
     waitsFor(wrote),
     "scout hasn't read that answer yet. It reads this with it.",
   );
+  // It read that, and rests all the same: nothing says that it hasn't (githost#157).
+  const read = head({ ...rests, wroteBack: back });
+  assert.deepEqual(read.wroteBack, { ...back, unread: false });
+  assert.equal(waitsFor(read), null);
   // What holds it now is said in its state's own words, with theirs still said beside it.
   const out = head(
     { ...rests, wroteBack: back },
@@ -713,7 +724,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
   );
   assert.deepEqual(
     [out.state.label, out.wroteBack],
-    ["Out of Claude usage", back],
+    ["Out of Claude usage", { ...back, unread: false }],
   );
 });
 

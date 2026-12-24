@@ -134,6 +134,33 @@ pub(crate) fn whose(
         .collect()
 }
 
+/// Whether anything a session's launch started may run, by the mark it carries. Windows doesn't say, so there it may.
+pub(crate) fn started(nonce: &str) -> bool {
+    if cfg!(windows) {
+        return true;
+    }
+    let me = std::process::id() as i32;
+    let marker = format!("GITHOST_SESSION={nonce}");
+    processes()
+        .iter()
+        .any(|p| p.pid != me && p.env.contains(&marker))
+}
+
+/// Set for the git of a clone githostd makes behind a session, where the clone goes on while the session sleeps
+/// (githost#1013). It carries the session's mark too, since that's how it signs in.
+pub(crate) const BEHIND: (&str, &str) = ("GITHOST_CLONES_BEHIND", "1");
+
+/// As [`sweep`], for a session that only sleeps: the clones made behind it are left to go on.
+pub(crate) fn sweep_but_clones(nonce: &str, folder: &Path, grace: Duration) -> Vec<Swept> {
+    let behind = format!("{}={}", BEHIND.0, BEHIND.1);
+    let keep: Vec<i32> = processes()
+        .into_iter()
+        .filter(|p| p.env.contains(&behind))
+        .map(|p| p.pid)
+        .collect();
+    sweep(nonce, folder, &keep, grace)
+}
+
 /// Find and stop the session's leftover processes. `keep` are pids never touched (the session's
 /// own process while it still runs).
 pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<Swept> {

@@ -19,6 +19,7 @@
 //
 // Subrequests: one get; on a miss, the engine's call and one put. A blob's bytes (≤ MAX_VALUE) are
 // kept the same way by RepoService, under `blob/`, after the Repo DO's plan has decided the read.
+import { LEFT_OUT } from "@githost/lib/left-out";
 import type * as Engine from "../repo/engine-port.ts";
 
 /** What the cache needs of KV: a JSON get and a put with an expiry (a KVNamespace is one). */
@@ -44,6 +45,17 @@ interface CacheScope {
  * doesn't ask heals in TTL_S, the most a value lives.
  */
 const CODE_CACHE_VERSION = 4;
+/**
+ * The same for rendered Markdown, which has a version of its own: how it's drawn changes more often than anything
+ * else here, and raising that one for it made every comparison and commit be worked out again too, all at once.
+ */
+const RENDERED_VERSION = 5;
+const RENDERED: ReadonlySet<string> = new Set(["readme", "markdown"]);
+
+/** The version the engine's answers to `action` are kept under. */
+const versionOf = (action: string): number =>
+  RENDERED.has(action) ? RENDERED_VERSION : CODE_CACHE_VERSION;
+
 /** A value's life: a day, so a forgotten bump or a stale epoch can't outlive it. */
 const TTL_S = 86_400;
 /** The largest answer kept (KV allows 25 MiB; the hot reads are far smaller). */
@@ -67,7 +79,7 @@ async function keyOf(
     String(scope.repoId),
     String(scope.epoch),
     action,
-    "v" + String(CODE_CACHE_VERSION),
+    "v" + String(versionOf(action)),
     hex(digest),
   ].join("/");
 }
@@ -79,10 +91,24 @@ function storedValue(v: unknown): { readonly hit: unknown } | undefined {
     : undefined;
 }
 
-/** The engine's answer without its `hlLate`, and whether it said it: one not to keep. */
+/**
+ * The engine's answer without its `hlLate`, and whether it's one not to keep: it said that, or it's a rendered file
+ * that doesn't say what it leaves out. The engine on the last release answers so while a deploy goes up, and kept,
+ * it would read as nothing left out (githost#1006).
+ */
 function settled<T>(value: T): { readonly value: T; readonly late: boolean } {
-  if (typeof value !== "object" || value === null || !("hlLate" in value))
+  if (typeof value !== "object" || value === null)
     return { value, late: false };
+  if (!("hlLate" in value))
+    return {
+      value,
+      late:
+        "markup" in value &&
+        value.markup === "markdown" &&
+        "html" in value &&
+        typeof value.html === "string" &&
+        !value.html.includes(LEFT_OUT),
+    };
   const { hlLate, ...rest } = value;
   // What's left is still the answer as its caller types it: the flag is optional in each type that has it.
   return { value: rest as T, late: hlLate === true };
@@ -216,7 +242,6 @@ async function putBlob(
 
 export type { BlobCacheKv, BlobFacts, CacheScope, CodeCacheKv };
 export {
-  CODE_CACHE_VERSION,
   MAX_VALUE,
   TTL_S,
   blobKeyOf,
@@ -225,4 +250,5 @@ export {
   keyOf,
   putBlob,
   settled,
+  versionOf,
 };

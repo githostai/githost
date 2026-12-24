@@ -56,6 +56,7 @@ import type * as RunnerActor from "./runner-actor.ts";
 import * as RunnerClient from "./runner-client.ts";
 import * as InCodespaces from "../place/in-codespaces.ts";
 import * as Place from "../place/place.ts";
+import * as Join from "../join/join.ts";
 import * as JoinClient from "../join/join-client.ts";
 import * as JoinSql from "../join/join-sql.ts";
 import * as PlaceSql from "../place/place-sql.ts";
@@ -559,6 +560,140 @@ function requirePlaceable(
     return;
   }
   requireComputer(context, runner);
+}
+
+/** A name somebody gives a computer: as one it gives itself is kept (Join.said's rules), and never empty. */
+function parseName(value: unknown): string {
+  const name = typeof value === "string" ? Join.said(value) : "";
+  if (name === "") throw invalid("Give it a name.");
+  if (typeof value === "string" && value.trim().length > Runner.MAX_RUNNER_NAME)
+    throw invalid(
+      "A name is at most " + String(Runner.MAX_RUNNER_NAME) + " characters.",
+    );
+  return name;
+}
+
+/**
+ * A name given to a computer finds that one alone: a start names a computer by it (namedIn), and "githost" and
+ * "codespaces" mean githost's own machines there. `besides`: the computer it's for, null for one being added.
+ */
+function requireNameFree(
+  context: Account.Context,
+  name: string,
+  besides: string | null,
+): void {
+  const same = name.toLowerCase();
+  if (same === Runner.CONTAINER_RUNNER || same === Runner.CODESPACES_RUNNER)
+    throw invalid(
+      `The name "${name}" already means githost's own machines. Choose another name.`,
+    );
+  const taken = RunnerSql.listLive(context.sql, context.entity.accountId).some(
+    (r) => r.id !== besides && r.name.trim().toLowerCase() === same,
+  );
+  if (taken)
+    throw invalid(
+      "There's already a computer called " + name + ". Choose another name.",
+    );
+}
+
+/**
+ * PATCH /runners/:id: a computer called something else on githost, by whoever may remove it. Its queue is told
+ * in the same transaction (runner/renamed). The name it has already changes nothing and records nothing.
+ */
+async function renameRunner(
+  access: Account.ContextAccess,
+  id: string,
+  name: string,
+  now: number,
+): Promise<Runner.View> {
+  await requireRunnerRole(access, "owner");
+  const { context } = access;
+  const { accountId } = requireLiveOwner(context);
+  const ref = { accountId, id };
+  requireComputer(context, ref);
+  const before = RunnerSql.select(context.sql, ref);
+  if (before === undefined || before.revokedAt !== null) throw noSuchRunner();
+  if (before.name === name) return Runner.viewOf(before, now);
+  requireNameFree(context, name, id);
+  AuditActs.byCaller(access, now, () => {
+    RunnerSql.rename(context.sql, ref, name);
+    queueRenamed(context, id);
+    AuditSql.entry(context.sql, {
+      what: "computer-name",
+      who: null,
+      on: { kind: "computer", id },
+      before: { name: before.name },
+      after: { name },
+    });
+  });
+  const after = RunnerSql.select(context.sql, ref);
+  if (after === undefined) throw noSuchRunner();
+  return Runner.viewOf(after, now);
+}
+
+/** Queue telling a renamed computer's queue, now or after `scheduled`. */
+function queueRenamed(
+  context: Account.Context,
+  runnerId: string,
+  attempt?: number,
+  scheduled?: number,
+): void {
+  const message: RunnerActor.RenamedMessage = {
+    type: "runner/renamed",
+    runnerId,
+    ...(attempt === undefined ? {} : { attempt }),
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_FOREGROUND,
+    scheduled,
+    failing: attempt === undefined ? undefined : true,
+  });
+}
+
+/**
+ * The runner/renamed message: the computer's RunnerQueue is told the name it has now (1), on a service seal from
+ * auth (`runner-renamed`) acting for its owner. Never throws: a failure is tried again by a successor, with
+ * runner/removed's backoff. A 404 too, since a queue still on the last release has no such route; after
+ * Runner.RENAMED_TRIES it's a queue that isn't there, and is let go.
+ */
+async function tellName(
+  context: Account.Context,
+  message: RunnerActor.RenamedMessage,
+): Promise<void> {
+  const { runnerId, attempt = 0 } = message;
+  const { accountId } = context.entity;
+  const runner = RunnerSql.select(context.sql, { accountId, id: runnerId });
+  if (runner === undefined || runner.revokedAt !== null) return;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "runner-renamed",
+      aud: ["repo"],
+      acting: { for: accountId },
+      rid: crypto.randomUUID(),
+    });
+    await RunnerQueueClient.rename(
+      { RunnerQueueDomain: context.env.RunnerQueueDomain, token },
+      { runnerId },
+      runner.name,
+    );
+    return;
+  } catch (error) {
+    const last =
+      error instanceof HttpError &&
+      error.status === 404 &&
+      attempt + 1 >= Runner.RENAMED_TRIES;
+    console.error("runner/renamed: " + (last ? "let go" : "failed"), error);
+    if (last) return;
+  }
+  context.storage.transactionSync(() =>
+    queueRenamed(
+      context,
+      runnerId,
+      attempt + 1,
+      Date.now() + Runner.removedRetryMs(attempt),
+    ),
+  );
 }
 
 /** DELETE /runners/:id: remove a runner; its credential stops at once. */
@@ -2176,7 +2311,8 @@ function shutOf(
 
 /**
  * The runners a start's name matches: the one with that id, else those with that name (trimmed, any
- * case), a codespace by its display name as well as its whole one. Of those, only the ones the asker may
+ * case), a codespace by its display name as well as its whole one. With none, those that call themselves that,
+ * so what was written before a computer was renamed still finds it (githost#928). Of those, only the ones the asker may
  * start on count: two or more are refused, saying which ids to choose from.
  */
 function namedIn(
@@ -2186,11 +2322,14 @@ function namedIn(
   const byId = loads.find((load) => load.runner.id === runner);
   if (byId !== undefined) return [byId];
   const name = runner.trim().toLowerCase();
-  return loads.filter((load) =>
-    [load.runner.name, load.shown].some(
-      (known) => known.trim().toLowerCase() === name,
-    ),
+  const isIt = (known: string | null): boolean =>
+    known?.trim().toLowerCase() === name;
+  const called = loads.filter(
+    (load) => isIt(load.runner.name) || isIt(load.shown),
   );
+  return called.length > 0
+    ? called
+    : loads.filter((load) => isIt(load.runner.callsItself));
 }
 
 /** A start refused in githost's container, saying why; `credential` is undefined where this instance runs none. */
@@ -2410,6 +2549,10 @@ export {
   pickRunner,
   codespacesOf,
   removeRunner,
+  renameRunner,
+  parseName,
+  requireNameFree,
+  tellName,
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,
   requirePlaceable,

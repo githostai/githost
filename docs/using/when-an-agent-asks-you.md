@@ -74,8 +74,19 @@ may stand on githost until it finishes.
 - **On your own computer,** the agent waits at that step for 12 hours. In a window you opened yourself, Claude Code goes on
   asking as long as the window is open, and githost takes your answer for 12 hours.
 - **In your codespace,** it waits for 30 minutes with nothing else going on there, and uses machine time meanwhile.
-- **After that, the agent goes to sleep,** and the question ends without a yes. Its page says so. Write to the agent to have it
-  carry on, and it asks again if it still needs to. An agent with a longer idle time of its own waits that long instead.
+- **After that, the agent goes to sleep.** An agent with a longer idle time of its own waits that long instead.
+  - **A question of its own stays on its page,** and you can still answer it the next morning, or later. Your answer goes to
+    the agent as a message, which wakes it. Close the question without a word, and the agent sleeps on.
+  - **A step it wanted a yes for stays there too,** where the page shows all of it. **Allow once** wakes the agent, and is good
+    for exactly that step, in that folder on that computer, once, for a day. You can take it back until the agent has used
+    it. If the agent does anything else instead, it asks you about that. A no wakes it as well, with your words.
+    On your own computer this needs a current [`githost-runner`](computers.md#update-githost-runner). With an older one, the
+    agent wakes and you're asked about the step again.
+  - **What you answer at the computer afterwards ends that yes,** even with answers from githost turned off there. If the
+    computer is offline then, githost hears of it once it's back. If Claude Code closes before that, the yes stands until
+    its day is over. Turning answers off doesn't take a yes back by itself. **Take it back** on the agent's page always does.
+  - **What the page couldn't show whole ends without an answer.** Write to the agent to have it carry on, and it asks again
+    if it still needs to.
 - **On githost's own machines,** nobody is there to ask, so nothing waits. Claude Code refuses the step, githost asks
   you, and the agent goes on with other work. Your yes is good for that step in that folder, once, for a day. You can
   take it back until the agent has used it. You're asked only for what
@@ -87,16 +98,19 @@ may stand on githost until it finishes.
 
 The agent's page says that something waits there, and why:
 
-- **It's a window you opened for your agent.** Answering from githost is off there until you type `/githost-answers on` in
-  Claude Code, on that computer ([more](claude-code-plugin.md#answer-from-your-phone)).
+- **It's a window you opened for your agent.** Answering from githost is off there until you say yes to
+  [sharing its conversation](agents.md#read-its-conversation) and type `/githost-answers on` in Claude Code, on that
+  computer ([more](claude-code-plugin.md#answer-from-your-phone)).
 - **Part of it is hidden.** Where the page masked a secret, or it was too long to send, you can't allow what you can't
   read. A question of the agent's own can still be answered with a part masked.
 - **Its words may not leave that computer.** A data rule covers the conversation. With an API key or through a gateway, Claude Code may not say whether a rule
   applies, and then nothing is sent.
 - **It's something else Claude Code asks,** such as a yes to its plan.
 
-githost isn't told of anything that's asked in a window signed in as yourself, or in your agent's window while you haven't
-said yes to [sharing its conversation](agents.md#read-its-conversation).
+A question asked on your own computer in the first seconds after the agent starts or wakes may not reach its page at all. If an
+agent there has stood still since it started, look at the computer.
+
+githost isn't told of anything that's asked in a window signed in as yourself.
 
 If nothing on githost says that the agent asked, `githost-runner` or the plugin there may be older than this.
 [Update it](computers.md#update-githost-runner).

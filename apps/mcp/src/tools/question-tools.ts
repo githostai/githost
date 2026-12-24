@@ -2,7 +2,7 @@
 // on githost, and says how it ended (githost/githost#841). auth keeps it and decides; this only carries it.
 import type * as Question from "@githost/auth/question";
 import * as QuestionClient from "@githost/auth/question-client";
-import { HIDDEN, MAX_INPUT, SAID, underRule } from "@githost/auth/question";
+import { HIDDEN, MAX_INPUT, SAID, untold } from "@githost/auth/question";
 import { badArguments, object, str, toolResult, type Tool } from "./tool.ts";
 
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -34,8 +34,8 @@ function askedOf(x: unknown) {
   ];
   const [step, tool, digest, input] = [
     text("step"),
-    // Under a data rule not even which tool it is comes.
-    text("tool") ?? (underRule(hidden) ? "" : null),
+    // Where only that something is asked may be told, not even which tool it is comes.
+    text("tool") ?? (untold(hidden) ? "" : null),
     text("digest"),
     of("input"),
   ];
@@ -56,6 +56,7 @@ function askedOf(x: unknown) {
         helper: text("helper"),
         held: of("held") !== false,
         rule: text("rule"),
+        uses: of("uses") === true,
       }
     : undefined;
 }
@@ -64,7 +65,7 @@ const carryQuestion: Tool = {
   name: "carry_question",
   title: "A question of Claude Code's, carried to githost",
   description:
-    "For githost's plugin, never for you to call: what Claude Code asks your person before it goes on. `open` sends it, and answers its `id`; with `held` false you went on without waiting, and a yes waits for the same step: `use` (the step) answers it, once, or null; `take` (an id) answers what they said on githost, or null; `over` (an id) says `how` it ended; `here` whether the token is a runner's session's. `live` as in take_delivery.",
+    "For githost's plugin, never for you to call: what Claude Code asks your person before it goes on. `open` sends it, and answers its `id`; with `held` false you went on without waiting, and a yes waits for the same step: `use` (the step) answers it, once, or null; with `uses` true, `open` says `allowed` where one waits already; `take` (an id) answers what they said on githost, or null; `over` (an id) says `how` it ended; `here` whether the token is a runner's session's. `live` as in take_delivery.",
   inputSchema: object(
     {
       live: { type: "integer" },
@@ -82,6 +83,7 @@ const carryQuestion: Tool = {
           helper: { type: "string" },
           held: { type: "boolean" },
           rule: { type: "string" },
+          uses: { type: "boolean" },
         },
         required: ["step", "tool", "input", "digest"],
       },
@@ -158,7 +160,7 @@ const carryQuestion: Tool = {
     const asked = askedOf(a.open);
     if (asked === undefined)
       return badArguments(
-        "open is {step, tool, input, digest, hidden?, reason?, folder?, helper?, held?, rule?}, digest input's SHA-256 in hex",
+        "open is {step, tool, input, digest, hidden?, reason?, folder?, helper?, held?, rule?, uses?}, digest input's SHA-256 in hex",
       );
     const opened = await ctx.call("auth", (token) =>
       QuestionClient.openQuestion(accessOf(token), ref, {

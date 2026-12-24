@@ -3,15 +3,17 @@
  * Everything that waits for the reader, on Home, in one list (lib/home/waiting.ts): who, for how long, the question in
  * their own words, and the one way to do it. The heading says that they're waiting, so no row does.
  *
- * @example <Waiting rows={home.waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} />
+ * @example <Waiting rows={home.waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />
  */
 import { WAITING_SHOWN, type WaitingRow } from "../../lib/home/waiting";
+import type { News } from "../../lib/home/ready";
 import { askShown } from "../../lib/account/ask-words";
 import { statusWords } from "../../lib/status-html";
 import { accountPath, agentShown, plural, repoPath } from "../../lib/format";
 import QuestionActs from "../agents/QuestionActs.astro";
 import CouldntRead from "../CouldntRead.astro";
 import Icon from "../Icon.astro";
+import Mentions from "./Mentions.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
 
@@ -23,8 +25,10 @@ interface Props {
   unread: boolean;
   /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait: counted, since only the reader can tell a question among them. */
   mentioned: number;
+  /** The newest of those: who wrote, and how their words begin. */
+  news: readonly News[];
 }
-const { rows, more, unread, mentioned } = Astro.props;
+const { rows, more, unread, mentioned, news } = Astro.props;
 const isAgent = (login: string) => login.includes("/");
 const pageOf = (login: string) => accountPath(login, isAgent(login) ? "agent" : "user");
 const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
@@ -37,17 +41,23 @@ const things = rest.length - byAgents.length;
 /** As many of the agents under the rows as are named; the rest are counted. */
 const NAMED = 3;
 const named = agents.slice(0, agents.length > NAMED + 1 ? NAMED : NAMED + 1);
+/** How many things they wait for, where that isn't one each: the page's first line counts things, and this has to add up to it. */
+const many = (logins: readonly string[]) => {
+  const n = byAgents.filter((l) => logins.includes(l)).length;
+  return n === logins.length ? "" : ` (${plural(n, "thing")})`;
+};
+const others = agents.slice(named.length);
 /** What the line under the rows lists, each part a link. */
 const also = [
-  ...named.map((l) => ({ words: nameOf(l), href: pageOf(l) })),
-  ...(agents.length > named.length ? [{ words: `${String(agents.length - named.length)} more agents`, href: "/agents#day-asking" }] : []),
-  ...(things > 0 ? [{ words: more ? "more in Notifications" : `${plural(things, "thing")} in Notifications`, href: "/notifications#g-ready" }] : []),
+  ...named.map((l) => ({ words: nameOf(l), href: pageOf(l), of: many([l]) })),
+  ...(others.length > 0 ? [{ words: `${String(others.length)} more agents`, href: "/agents#day-asking", of: many(others) }] : []),
+  ...(things > 0 ? [{ words: more ? "more in Notifications" : `${plural(things, "thing")} in Notifications`, href: "/notifications#g-ready", of: "" }] : []),
 ];
 const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.length > 2 ? ", and " : " and ");
 ---
 {rows.length === 0 && !unread ? (
   /* Nobody says that they wait, so nothing here is headed as if somebody did. */
-  mentioned > 0 && <p class="hint">You're mentioned in <a href="/notifications">{plural(mentioned, "place")}</a> you haven't read.</p>
+  mentioned > 0 && <Mentions count={mentioned} news={news} also={false} />
 ) : (
 <section aria-labelledby="waiting-h" class="wt">
   <div class="sec-head"><h2 id="waiting-h">Waiting for you</h2>{more && things === 0 && <a class="see-all" href="/notifications#g-ready">More in Notifications</a>}</div>
@@ -59,12 +69,12 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
         const about = r.on === null ? "" : `, ${r.on.title}`;
         return (
           <li class="item-row wt-row" data-live-key={r.key} data-live-row={name ?? r.on?.title ?? "Something"} data-live-waits="">
-            <span class="wt-mark">{r.who === null ? <span class="wt-tile"><Icon name={r.computer === true ? "device-desktop" : "inbox"} /></span> : <IdentityMark name={r.who} kind={isAgent(r.who) ? "agent" : "user"} size={32} />}</span>
+            <span class="wt-mark">{r.who === null ? <span class="wt-tile"><Icon name={r.computer !== undefined ? "device-desktop" : "inbox"} /></span> : <IdentityMark name={r.who} kind={isAgent(r.who) ? "agent" : "user"} size={32} />}</span>
             <div class="item-main">
               <p class="wt-who">
                 {r.who !== null ? <><a class="wt-name" href={pageOf(r.who)} title={r.who}>{name}</a>{isAgent(r.who) && <span class="sr-only"> (agent)</span>}</> : r.on !== null && <a class="wt-name" href={r.on.href}>{r.on.title}</a>}
                 {r.startedBy !== null && <span class="ink-links">started by <a href={pageOf(r.startedBy)}>{agentShown(r.startedBy, r.who?.split("/").at(0))}</a></span>}
-                {r.since !== null && <span class="wt-since">{r.computer === true ? "first used " : r.going ? "working, asked " : "waiting "}<Time at={r.since} format={r.going || r.computer === true ? "words" : "lasting"} /></span>}
+                {r.since !== null && <span class="wt-since">{r.computer === "several" ? "the newest first used " : r.computer === "one" ? "first used " : r.going ? "working, asked " : "waiting "}<Time at={r.since} format={r.going || r.computer !== undefined ? "words" : "lasting"} /></span>}
               </p>
               {r.quote !== null && <p class="wt-quote">“{askShown(statusWords(r.quote))}”</p>}
               {r.step !== undefined && <p class="wt-quote"><code>{r.step}</code></p>}
@@ -84,12 +94,12 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
       })}
       {also.length > 0 && (
         <li class="item-row wt-also" data-live-key="also" data-live-also={JSON.stringify(rest.map((r) => r.key))}>
-          <p class="ink-links">Also waiting for you: {also.map((x, k) => <>{joined(k)}<a href={x.href}>{x.words}</a></>)}.</p>
+          <p class="ink-links">Also waiting for you: {also.map((x, k) => <>{joined(k)}<a href={x.href}>{x.words}</a>{x.of}</>)}.</p>
         </li>
       )}
     </ul>
   )}
-  {mentioned > 0 && <p class="hint">You're also mentioned in <a href="/notifications">{plural(mentioned, "place")}</a> you haven't read.</p>}
+  {mentioned > 0 && <Mentions count={mentioned} news={news} also={rows.length > 0} />}
 </section>
 )}
 <style>

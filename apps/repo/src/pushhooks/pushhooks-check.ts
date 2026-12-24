@@ -286,6 +286,27 @@ export interface CheckedReaction {
   effects: Effect[];
 }
 
+/** Why a run's `notices` tell too many people, or one too often; null when they don't. */
+function overTold(notices: readonly unknown[]): string | null {
+  const told = new Map<unknown, number>();
+  let all = 0;
+  for (const n of notices) {
+    const to: unknown[] = isObject(n) && Array.isArray(n.to) ? n.to : [];
+    all += to.length;
+    if (all > EFFECT_CAPS.told)
+      return `$.notify: at most ${EFFECT_CAPS.told} people told a run, over all its notices`;
+    for (const l of new Set(
+      to.map((x) => (typeof x === "string" ? x.toLowerCase() : x)),
+    )) {
+      const had = (told.get(l) ?? 0) + 1;
+      told.set(l, had);
+      if (had > EFFECT_CAPS.each)
+        return `$.notify: at most ${EFFECT_CAPS.each} notices a run to any one person`;
+    }
+  }
+  return null;
+}
+
 /** One effect checked against EFFECT_CAPS: the effect, or why not (the hook's run then fails). */
 function effectOf(v: unknown): Effect | string {
   if (!isObject(v)) return "an effect isn't an object";
@@ -293,8 +314,6 @@ function effectOf(v: unknown): Effect | string {
     const to = v.to;
     if (!Array.isArray(to) || to.length === 0)
       return "$.notify: to is a list of logins";
-    if (to.length > EFFECT_CAPS.recipients)
-      return `$.notify: at most ${EFFECT_CAPS.recipients} recipients a notice`;
     if (!to.every((l) => typeof l === "string" && LOGIN.test(l)))
       return "$.notify: a recipient isn't a login";
     if (
@@ -406,13 +425,8 @@ export function checkReactions(
       return { ...failed(message(x.message) ?? "threw"), ms };
     const list = Array.isArray(x.effects) ? (x.effects as unknown[]) : [];
     const notices = list.filter((e) => isObject(e) && e.kind === "notify");
-    if (notices.length > EFFECT_CAPS.notices)
-      return {
-        ...failed(
-          `$.notify: at most ${EFFECT_CAPS.notices} notices a reaction`,
-        ),
-        ms,
-      };
+    const over = overTold(notices);
+    if (over !== null) return { ...failed(over), ms };
     const starts = list.filter((e) => isObject(e) && e.kind === "start");
     if (starts.length > EFFECT_CAPS.starts)
       return { ...failed("$.start: one start a reaction"), ms };

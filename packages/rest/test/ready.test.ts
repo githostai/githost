@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import { HttpError } from "@githost/lib/http-error";
 import { BOUNDS, listReady, readyThrough } from "../src/ready.ts";
 import { readable } from "@githost/repo/reads";
-import { ORIGIN, mona, within, world } from "./fakes.ts";
+import { namesOf } from "../src/names.ts";
+import { MONA, ORIGIN, mona, within, world } from "./fakes.ts";
 
 const status =
   (code: number, type: string) =>
@@ -70,6 +71,7 @@ void describe("listReady", () => {
       },
       read: true,
       asks: true,
+      replied: false,
       step: null,
     });
     // Nothing is said of what couldn't be checked, what was written there included.
@@ -94,14 +96,50 @@ void describe("listReady", () => {
             groups: [],
             more: false,
             mentioned: [kiosk, kiosk, old, 99_999],
+            news: [kiosk, old, 99_999].map((repoId) => ({
+              repoId,
+              said: undefined,
+              ask: {
+                kind: "mention" as const,
+                key: "k",
+                repo: null,
+                subject: {
+                  title: "Pick one",
+                  type: "Issue",
+                  url: "/repos/" + String(repoId) + "/issues/4",
+                },
+                reason: "mention",
+                by: MONA,
+                at: 1,
+                read: false,
+                asks: false,
+                step: null,
+                mentions: [
+                  {
+                    by: MONA,
+                    passages: ["@mona Shall I go on?"],
+                    wrote: { what: "comment" as const, id: 40 },
+                  },
+                ],
+              },
+            })),
           }),
         readable: (ids) => readable(deps.reads, { names: [], ids }),
-        accountId: 1,
-        names: undefined,
+        accountId: MONA,
+        names: (ids, repoIds) => namesOf(deps, repoIds, ids),
       },
       { waiting: true },
     );
     assert.equal(answer.mentioned, 2);
+    // Their words too, only where the caller still reads, with who wrote them (#157).
+    assert.deepEqual(answer.news, [
+      {
+        title: "Pick one",
+        author: "mona",
+        quote: "@mona Shall I go on?",
+        html_url: ORIGIN + "/mona/kiosk/issues/4#issuecomment-40",
+      },
+    ]);
     // A caller who asked for everything is told of each, so there's no count.
     assert.equal(seen.mentioned, undefined);
   });

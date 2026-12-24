@@ -49,12 +49,18 @@ const HALFWAY: [&str; 6] = [
 
 /// Put the history in `whole`, a bare clone of the same repository on the same disk, into the clone at `work`. True once
 /// `work` has it all; false when its branch was rewritten in between, so what it was made on isn't in `whole`.
-pub fn join(work: &Path, whole: &Path) -> Res<bool> {
+///
+/// What `alone` returns is held while the packs move in, so no save of the folder is under way then. A save lists the
+/// files before it reads them: one that had listed the clone without the packs would find `.git/shallow` gone by the
+/// time it came to it, and what it saved would be commits without their parents (githost#1013).
+pub fn join<G>(work: &Path, whole: &Path, alone: impl FnOnce() -> G) -> Res<bool> {
     let git_dir = work.join(".git");
     let refs = refs_of(whole)?;
+    let held = alone();
     let packs = take_packs(&whole.join("objects/pack"), &git_dir.join("objects/pack"))?;
     // Without it a wake brings the clone back in one, so it isn't worth failing for.
     let _ = fs::write(git_dir.join(PACKS), packs);
+    drop(held);
     add_refs(&git_dir, &refs)?;
     name_default(&git_dir, whole);
     let done = let_go(&git_dir)?;
@@ -629,7 +635,7 @@ mod tests {
         // Pushed too, before the history is there.
         run(&work, &["push", "-q", "origin", "HEAD:mine"]);
         let w = whole(&t, &origin);
-        assert_eq!(join(&work, &w), Ok(true));
+        assert_eq!(join(&work, &w, || ()), Ok(true));
         assert!(!is_cut_short(&work));
         assert_eq!(run(&work, &["log", "--format=%s"]), "mine\nthree\ntwo\none");
         assert_eq!(
@@ -662,7 +668,7 @@ mod tests {
         run(&seed, &["commit", "-qam", "four"]);
         run(&seed, &["push", "-q", origin.to_str().unwrap(), "main"]);
         run(&work, &["fetch", "-q", "--depth=1", "origin"]);
-        assert_eq!(join(&work, &w), Ok(true));
+        assert_eq!(join(&work, &w, || ()), Ok(true));
         assert_eq!(
             run(&work, &["log", "--format=%s", "origin/main"]),
             "four\nthree\ntwo\none"
@@ -695,7 +701,7 @@ mod tests {
         run(&origin, &["tag", "-d", "v1"]);
         run(&origin, &["gc", "-q", "--prune=now"]);
         let w = whole(&t, &origin);
-        assert_eq!(join(&work, &w), Ok(false));
+        assert_eq!(join(&work, &w, || ()), Ok(false));
         assert!(is_cut_short(&work));
         run(&work, &["fsck", "--connectivity-only"]);
         fs::remove_dir_all(&t).unwrap();
@@ -704,7 +710,7 @@ mod tests {
     /// A clone with its history and work of its agent's, and what it's like without the packs its history came in.
     fn slept(name: &str, work_on: impl Fn(&Path, &Path)) -> (PathBuf, PathBuf, Vec<PathBuf>) {
         let (t, origin, work) = begun(name, "main");
-        assert_eq!(join(&work, &whole(&t, &origin)), Ok(true));
+        assert_eq!(join(&work, &whole(&t, &origin), || ()), Ok(true));
         keep_apart(&work.join(".git"));
         work_on(&work, &t);
         run(&work, &["gc", "-q"]);
@@ -899,7 +905,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(700));
             fs::remove_file(held).unwrap();
         });
-        assert_eq!(join(&work, &w), Ok(true));
+        assert_eq!(join(&work, &w, || ()), Ok(true));
         freed.join().unwrap();
         assert!(!is_cut_short(&work) && !lock.exists());
         fs::remove_dir_all(&t).unwrap();
@@ -916,7 +922,7 @@ mod tests {
         fs::remove_dir_all(&w).unwrap();
         // The same packs come again, over the ones that are there.
         let w = whole(&t, &origin);
-        assert_eq!(join(&work, &w), Ok(true));
+        assert_eq!(join(&work, &w, || ()), Ok(true));
         assert!(!is_cut_short(&work));
         assert_eq!(run(&work, &["log", "--format=%s"]), "three\ntwo\none");
         run(&work, &["fsck", "--full"]);

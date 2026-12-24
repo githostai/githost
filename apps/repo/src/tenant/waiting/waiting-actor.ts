@@ -11,6 +11,7 @@ import { isAgentId, namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { askInMessage, askShown } from "@githost/lib/question";
 import * as Codespaces from "../../codespaces/codespaces.ts";
 import * as InboxClient from "../../inbox/inbox-client.ts";
 import type * as Inbox from "../../inbox/inbox.ts";
@@ -22,6 +23,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import { within } from "../reach/within.ts";
+import * as TimelineSql from "../timeline/timeline-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Waiting from "./waiting.ts";
 import * as WaitingSql from "./waiting-sql.ts";
@@ -296,11 +298,22 @@ function closeQuestions(
   );
 }
 
-/** What an agent reads of a question its person closed: that's no answer, and never a yes. */
-const closedWords = (person: string, where: string): string =>
+/** As much of a message as its question is looked for in: all of it (Inbox MAX_MESSAGE). */
+const MAX_ASKED = 16_384;
+
+/**
+ * What an agent reads of a question its person closed: that's no answer, and never a yes. One asked in a message has no
+ * link to it, and the agent may have asked several, so it's quoted (githost#955).
+ */
+const closedWords = (
+  person: string,
+  where: string,
+  quote: string | undefined,
+): string =>
   person +
   " closed your question " +
   where +
+  (quote === undefined ? "" : ", “" + quote + "”,") +
   " without an answer. If you needed a yes, you don't have one. Otherwise, go on with your best guess.";
 
 /** waiting/close: each agent is told before its question ends, so one that fails is tried again whole. */
@@ -331,6 +344,10 @@ async function close(
           CLOSE_PAGE,
         );
   if (askers.length === 0) return;
+  const asked =
+    question === null || asker === null
+      ? undefined
+      : TimelineSql.selectSent(sql, asker, question, MAX_ASKED)?.text;
   const names = await namedByIds(context.directory, [
     personId,
     entity.tenantId,
@@ -361,7 +378,11 @@ async function close(
     await tell(context, a.askerId, {
       event: id,
       id,
-      text: closedWords(person ?? "The person you asked", where),
+      text: closedWords(
+        person ?? "The person you asked",
+        where,
+        asked === undefined ? undefined : askShown(askInMessage(asked)),
+      ),
       url:
         issue === undefined
           ? "/" + (person ?? "")

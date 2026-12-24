@@ -15,6 +15,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import type * as Status from "../status/status.ts";
 import * as SpentOps from "../spent/spent-ops.ts";
 import * as SpentSql from "../spent/spent-sql.ts";
@@ -414,6 +415,21 @@ async function list(
   q: Listing.Query,
 ): Promise<Listing.Page> {
   const { sql, entity } = access.context;
+  /** What everyone below `agent` spent, or the whole team, with each shown one's own; nothing where it wasn't asked for, or isn't the caller's to read. */
+  const spentBy = (
+    agent: number | null,
+    shown: readonly number[],
+  ): Pick<Listing.Page, "spent"> =>
+    q.spentSince !== undefined && StatusOps.answersFor(access, agent)
+      ? {
+          spent: SpentOps.spentSince(
+            sql,
+            agent ?? SpentSql.TEAM,
+            shown,
+            q.spentSince,
+          ),
+        }
+      : {};
   const named = (agent: number | string | null) =>
     agent === null
       ? null
@@ -426,7 +442,13 @@ async function list(
   // Its agents are those one thing went wrong for, which only the owner reads of every agent.
   if (q.sort === "incident") StatusOps.requireAll(access);
   if (root === undefined || creator === undefined)
-    return { agents: [], next: null, total: q.creator === null ? null : 0 };
+    return {
+      agents: [],
+      next: null,
+      total: q.creator === null ? null : 0,
+      // A retired one has no row here, and what those below it spent is kept all the same.
+      ...(typeof q.below === "number" ? spentBy(q.below, []) : {}),
+    };
   const live = ListingSql.page(sql, {
     sort: q.sort,
     incident: q.incident,
@@ -468,17 +490,10 @@ async function list(
               String(last.accountId)
         : null,
     total: creator?.created ?? null,
-    ...(q.spentSince !== undefined &&
-    StatusOps.answersFor(access, root?.accountId ?? null)
-      ? {
-          spent: SpentOps.spentSince(
-            sql,
-            root?.accountId ?? SpentSql.TEAM,
-            shown.map((r) => r.accountId),
-            q.spentSince,
-          ),
-        }
-      : {}),
+    ...spentBy(
+      root?.accountId ?? null,
+      shown.map((r) => r.accountId),
+    ),
   };
 }
 
@@ -538,16 +553,43 @@ async function said(
   const shown = scanned
     .filter((r) => !quiet(r))
     // Stable: within a rank, the order they last said something in.
-    .toSorted((a, b) => rank(a) - rank(b));
+    .toSorted((a, b) => rank(a) - rank(b))
+    .slice(0, led);
   return {
     said: page,
     led: {
-      agents: await listedOf(access, shown.slice(0, led), false),
+      agents: await listedOf(access, shown, false),
       more: places.length > led,
       quiet: scanned.filter(quiet).length,
       away,
+      opened: openedBy(
+        access,
+        shown.filter((r) => r.status === null),
+      ),
     },
   };
+}
+
+/** What each of `rows` opened here, where the caller may read it now: a private title never leaves for anyone else. */
+function openedBy(
+  access: Tenant.ContextAccess,
+  rows: readonly Listing.Row[],
+): readonly Listing.Opened[] {
+  const opened = rows.flatMap(
+    (r) => ReviewsSql.newestOpenedBy(access.context.sql, r.accountId) ?? [],
+  );
+  if (opened.length === 0) return [];
+  const repoIds = [...new Set(opened.map((o) => o.repoId))];
+  const read = new Set(
+    DirectoryOps.readable(access.context, TenantAuth.readerOf(access), {
+      visits: false,
+      of: repoIds,
+      archived: null,
+      isPublic: null,
+      limit: repoIds.length,
+    }).map((r) => r.repoId),
+  );
+  return opened.filter((o) => read.has(o.repoId));
 }
 
 /**

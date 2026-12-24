@@ -2524,6 +2524,20 @@ function purgeMilestones(
   return numbers.length > page;
 }
 
+/** Which of `numbers` are issues here, not pull requests: open ones first, then newest first. */
+function selectNamed(
+  sql: SqlStorage,
+  numbers: readonly number[],
+): { number: number; title: string; state: "open" | "closed" }[] {
+  return sql
+    .exec<{ number: number; title: string; state: "open" | "closed" }>(
+      "SELECT i.number, i.title, i.state FROM json_each(?) n CROSS JOIN issues i ON i.number = n.value " +
+        "WHERE i.is_pull = 0 ORDER BY i.state = 'open' DESC, i.number DESC",
+      JSON.stringify(numbers),
+    )
+    .toArray();
+}
+
 // ---- assignees and mentions ----
 
 function selectAssignees(sql: SqlStorage, number: number): Repo.AccountId[] {
@@ -2807,16 +2821,39 @@ function selectLatestTexts(
   number: number,
   until: number,
   limit: number,
-): { readonly authorId: number; readonly body: string }[] {
+): {
+  readonly id: number;
+  readonly authorId: number;
+  readonly body: string;
+}[] {
   return sql
-    .exec<{ authorId: number; body: string }>(
-      "SELECT author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
+    .exec<{ id: number; authorId: number; body: string }>(
+      "SELECT comment_id AS id, author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
         "AND deleted_at IS NULL ORDER BY created_at DESC, comment_id DESC LIMIT ?",
       number,
       until,
       limit,
     )
     .toArray();
+}
+
+/** Pull request `number` as whoever merged it left it: who opened it, and its description. Undefined unless it's merged. */
+function selectMerged(
+  sql: SqlStorage,
+  number: number,
+):
+  | {
+      readonly number: number;
+      readonly authorId: number;
+      readonly body: string;
+    }
+  | undefined {
+  return sql
+    .exec<{ number: number; authorId: number; body: string }>(
+      "SELECT number, author_id AS authorId, body FROM issues WHERE number = ? AND is_pull = 1 AND merged_at IS NOT NULL",
+      number,
+    )
+    .toArray()[0];
 }
 
 type CommentInsert = Omit<Issues.CommentDef, "author"> & {
@@ -5358,6 +5395,7 @@ export {
   updateIssue as update,
   selectCommentBodies,
   selectLatestTexts,
+  selectMerged,
   selectCommentsAfter,
   selectIssueRow as selectRow,
   selectSubKeys,
@@ -5426,6 +5464,7 @@ export {
   markMilestoneDeleted,
   purgeMilestones,
   selectAssignees,
+  selectNamed,
   insertAssignee,
   selectSubscribedBy,
   selectSubscribers,

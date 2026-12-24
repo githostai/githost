@@ -147,6 +147,11 @@ describe("revoking and restoring an agent", () => {
     const revokedAt = field(revoked.body, "revokedAt");
     expect(typeof revokedAt).toBe("number");
     expect(await verifies(id, token)).toBe(false);
+    // Its page says so to its person, and to nobody who doesn't see it among their agents (githost#1012).
+    const told = async (who: "person" | "stranger") =>
+      (await call(agentStub(id), who, "GET", "/tree")).body;
+    expect(field(await told("person"), "revokedAt")).toBe(revokedAt);
+    expect(await told("stranger")).not.toHaveProperty("revokedAt");
 
     // Again changes nothing: the same time.
     const again = await call(agentStub(id), "person", "POST", "/revoke");
@@ -179,6 +184,7 @@ describe("revoking and restoring an agent", () => {
     const fresh = field(restored.body, "token", "token");
     if (typeof fresh !== "string") throw new Error("no token");
     expect(await verifies(id, fresh)).toBe(true);
+    expect(field(await told("person"), "revokedAt")).toBeNull();
     // The old token stays ended.
     expect(await verifies(id, token)).toBe(false);
     await runDurableObjectAlarm(agentStub(id));
@@ -2754,6 +2760,7 @@ describe("an agent's tokens, as another person takes it over", () => {
           session: "s-1",
           machineId: "m-1",
           name: "their desk",
+          called: null,
           transcripts: "unasked",
           askedId: ACCOUNTS.stranger,
         },

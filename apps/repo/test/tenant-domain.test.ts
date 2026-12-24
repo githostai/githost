@@ -6970,6 +6970,26 @@ describe("roles for an Inbox's settle", () => {
     expect(await asked([A.member])).toEqual(["read"]);
     expect(await asked([A.stranger])).toEqual([]);
     expect(await asked([])).toEqual([]);
+    // One as deep as an agent may be: its Inbox names all eight above it, and the organization whose it is. Refused, none
+    // of its lines about a repository would ever reach it.
+    const deepest = [
+      ...Array.from(
+        { length: Reach.MAX_CHAIN - 1 },
+        (_, i) => 2 ** 40 + 50 + i,
+      ),
+      A.person,
+      A.org,
+    ];
+    expect(await asked(deepest, false)).toEqual(["admin"]);
+    expect(
+      (
+        await call(o, "POST", "/reach/roles", repoSvc("authorize"), {
+          repos: [REPOS.orgRepo],
+          accounts: [A.orgAgent],
+          chains: [{ accountId: A.orgAgent, chain: [...deepest, A.member] }],
+        })
+      ).status,
+    ).toBe(400);
   });
 
   it("puts an organization's agent on a repository's Agents page while everyone up its chain has a role there", async () => {
@@ -11933,7 +11953,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       );
   });
 
-  it("ranks an outsider on at most 50 repositories a page, beside events in 100 and in 600", async () => {
+  it("ends an outsider's page at once beside events in 100 repositories, and stops at 50 of them beside 600 or 700", async () => {
     const t = tenantName("org");
     const stub = env.TenantDomain.getByName(t);
     /** Private repositories `from`..`to` of org's, an event in each. */
@@ -11969,11 +11989,15 @@ describe("the feed and reviews, as a reader sees them", () => {
     const few = await page();
     await more(100, 600);
     const many = await page();
-    console.info(JSON.stringify({ few, many }));
-    // It stops after 50 repositories, with a cursor: the events of the 51st on are the next page's.
-    expect(few).toMatchObject({ shown: 0, cursor: "51" });
+    await more(600, 700);
+    const most = await page();
+    console.info(JSON.stringify({ few, many, most }));
+    // Up to 500 repositories are ranked, so it knows that nothing in them is the reader's.
+    expect(few).toMatchObject({ shown: 0, cursor: null });
+    // Past those it stops after 50, with a cursor: the events of the 51st on are the next page's.
     expect(many).toMatchObject({ shown: 0, cursor: "551" });
-    expect(many.read).toBeLessThanOrEqual(few.read + 2);
+    expect(most).toMatchObject({ shown: 0, cursor: "651" });
+    expect(most.read).toBeLessThanOrEqual(many.read + 2);
   });
 
   it("reads an outsider's page at both caps at once: 1,000 events over 50 repositories, then 60", async () => {
@@ -12023,10 +12047,12 @@ describe("the feed and reviews, as a reader sees them", () => {
     console.info(JSON.stringify({ fifty, more60 }));
     // The feed that's followed all day is held here: its routes declare what one actor's events
     // read (feed-actor.test.ts), ten times as much.
-    for (const way of ["page", "tail"] as const) {
-      expect(more60[way].read, way).toBeLessThanOrEqual(fifty[way].read + 2);
-      expect(fifty[way].read, way).toBeLessThanOrEqual(1_500);
-    }
+    expect(more60.tail.read).toBeLessThanOrEqual(fifty.tail.read + 2);
+    expect(fifty.tail.read).toBeLessThanOrEqual(1_500);
+    // A page that finds nothing goes on to ask which repositories are the reader's: a few rows for
+    // each, in 500 at most.
+    expect(fifty.page.read).toBeLessThanOrEqual(1_800);
+    expect(more60.page.read).toBeLessThanOrEqual(fifty.page.read + 60 * 8);
   });
 
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
@@ -14978,17 +15004,39 @@ describe("the feed and reviews, as a reader sees them", () => {
       cause: "limit",
       at: ago(40),
     });
-    // Back at work, then a plain sleep and wake between turns, which the history doesn't keep.
+    // Back at work, then a plain sleep and wake between turns: the history doesn't keep them, and where it
+    // stands says each all the same (githost#910).
     await deliver(home, agentStream, [
       run(n(8), 20, "running", "s-new"),
       run(n(9), 15, "asleep", "s-new"),
-      run(n(10), 12, "running", "s-new"),
     ]);
+    const sleeps = { state: "asleep", cause: null, at: ago(15) };
+    const slept = (await list()).find((x) => x.text === "Landing the fix");
+    expect(slept?.sessionNow).toEqual(sleeps);
+    expect(slept?.agentNow).toEqual({ session: "s-new", ...sleeps });
+    for (const path of [
+      "/feed/agents",
+      "/feed/agents/now?ids=" + String(A.agent),
+    ]) {
+      const answer = (await ok(home, "GET", path, as("person"))) as {
+        agents: { agentId: number; now: unknown }[];
+      };
+      expect(
+        answer.agents.find((a) => a.agentId === A.agent)?.now,
+        path,
+      ).toEqual({ session: "s-new", ...sleeps });
+    }
+    await deliver(home, agentStream, [run(n(10), 12, "running", "s-new")]);
     now1 = byText(await list());
-    expect(now1.get("Landing the fix")).toMatchObject({
+    expect(now1.get("Landing the fix")).toEqual({
       state: "running",
       cause: null,
-      at: ago(20),
+      at: ago(12),
+    });
+    // The old session's end stands, whatever the newer one does.
+    expect(now1.get("Waiting for its deploy")).toMatchObject({
+      state: "none",
+      cause: "machine-lost",
     });
     // A failed turn leaves it asleep for its cause: the owner's list of agents says so.
     await deliver(home, agentStream, [
@@ -16234,7 +16282,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(tail.events.map((e) => e.kind)).toEqual(["issues.commented"]);
   });
 
-  it("answers a cursor past a full scan that found nothing the reader sees, never a false end", async () => {
+  it("ends the feed for a reader who sees none of it, however much there is, and pages it for a member", async () => {
     const t = tenantName("org");
     // 2,100 events on org's private repository: the stranger sees none of them.
     for (let b = 0; b < 21; b++)
@@ -16249,23 +16297,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       await ok(t, "GET", "/feed/events?limit=10", as("stranger")),
     );
     expect(first.events).toEqual([]);
-    // The scan stopped at 1,000 rows (seqs 2,100 down to 1,101): the cursor resumes below them.
-    expect(first.cursor).toBe("1101");
-    const last = eventsOf(
-      await ok(
-        t,
-        "GET",
-        "/feed/events?limit=10&cursor=" + String(first.cursor),
-        as("stranger"),
-      ),
-    );
-    // The next 1,000 (1,100 down to 101), then the last hundred and the end.
-    expect(last).toEqual({ events: [], cursor: "101" });
-    expect(
-      eventsOf(
-        await ok(t, "GET", "/feed/events?limit=10&cursor=101", as("stranger")),
-      ),
-    ).toEqual({ events: [], cursor: null });
+    // The end, not a cursor for a scan that ran out: there's nothing of theirs to page to.
+    expect(first.cursor).toBeNull();
     // A member who reads the repository gets full pages.
     const member = eventsOf(
       await ok(t, "GET", "/feed/events?limit=10", as("member")),
@@ -19151,13 +19184,13 @@ describe("the feed and reviews, as a reader sees them", () => {
             );
         },
       );
-    const read = async () => {
+    const read = async (agentId: number = A.agent) => {
       let answer: unknown;
       const used = await rowsOf(stub, async () => {
         answer = await ok(
           t,
           "GET",
-          "/feed/agents?ids=" + String(A.agent),
+          "/feed/agents?ids=" + String(agentId),
           as("person"),
         );
       });
@@ -19177,7 +19210,89 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     await granted(305, 1_000);
     expect((await read()).used.read).toBe(many.used.read);
-    console.info(JSON.stringify({ few: few.used, many: many.used }));
+    // The same for those here, whose highest is told however far past the cap it was given.
+    const here = async (from: number, n: number) =>
+      runInDurableObject(
+        stub,
+        (_instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          sql.exec(
+            `INSERT INTO audit_act (id, head) VALUES (1, '{"v":1,"act":"a test","at":1,"by":null}')`,
+          );
+          for (let i = 0; i < n; i++)
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, ?)",
+              800_000 + from + i,
+              A.agent,
+              from + i === 1_039 ? "admin" : "read",
+            );
+          sql.exec("DELETE FROM audit_act");
+        },
+      );
+    await here(0, 40);
+    const both = await read();
+    await here(40, 1_000);
+    const all = await read();
+    expect(all.answer).toMatchObject({
+      agents: [
+        {
+          repos: Feed.REPOS_COUNTED,
+          roles: { every: null, highest: "admin" },
+        },
+      ],
+    });
+    expect(all.used.read).toBe(both.used.read);
+    // The most one reads: made by that agent, with as many of its own here and elsewhere.
+    const below = A.agent + 1_000;
+    await runInDurableObject(
+      stub,
+      (_instance: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec(
+          `INSERT INTO audit_act (id, head) VALUES (1, '{"v":1,"act":"a test","at":1,"by":null}')`,
+        );
+        sql.exec(
+          "INSERT INTO accounts (account_id, login, name, kind, owner_id) SELECT ?, 'mona-below', 'mona-below', kind, owner_id FROM accounts WHERE account_id = ?",
+          below,
+          A.agent,
+        );
+        sql.exec(
+          "INSERT INTO made_agents (account_id, anchor_id, chain) VALUES (?, ?, ?)",
+          below,
+          A.agent,
+          JSON.stringify([A.agent, A.person]),
+        );
+        sql.exec(
+          "INSERT INTO access (repo_id, account_id, role) SELECT repo_id, ?, 'read' FROM access WHERE account_id = ?",
+          below,
+          A.agent,
+        );
+        sql.exec(
+          "INSERT INTO received_grants (account_id, repo_id, tenant_id, role) SELECT ?, repo_id, tenant_id, role FROM received_grants WHERE account_id = ?",
+          below,
+          A.agent,
+        );
+        sql.exec("DELETE FROM audit_act");
+      },
+    );
+    const helper = await read(below);
+    expect(helper.answer).toMatchObject({
+      agents: [
+        { repos: Feed.REPOS_COUNTED, roles: { every: null, highest: null } },
+      ],
+    });
+    // A page asks for MAX_AGENTS of them.
+    expect(helper.used.read * Feed.MAX_AGENTS).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/feed/agents").read,
+    );
+    console.info(
+      JSON.stringify({
+        few: few.used,
+        many: many.used,
+        all: all.used,
+        helper: helper.used,
+      }),
+    );
   });
 
   it("says the owner's agents' latest event and push, and counts their grants at any Tenant, for whoever's inside", async () => {
@@ -19204,6 +19319,7 @@ describe("the feed and reviews, as a reader sees them", () => {
           lastAt: T0,
           lastPushAt: null,
           repos: 0,
+          roles: { every: null, highest: null },
           now: null,
         },
       ],
@@ -19245,6 +19361,7 @@ describe("the feed and reviews, as a reader sees them", () => {
           lastAt: T0 + 5,
           lastPushAt: T0 + 5,
           repos: 1,
+          roles: { every: null, highest: "write" },
           now: null,
         },
       ],
@@ -19334,6 +19451,110 @@ describe("the feed and reviews, as a reader sees them", () => {
     const outside = await call(org, "GET", "/feed/agents", as("stranger"));
     expect(outside.status).toBe(404);
     await outside.text();
+  });
+
+  it("says the most each agent may do, a role on every repository too, to whoever manages it alone (#404)", async () => {
+    const org = tenantName("org");
+    const list = async (who: "person" | "member" | "orgAgent") =>
+      ok(org, "GET", "/feed/agents", as(who));
+    // On every repository, though it was added to none.
+    expect(await list("person")).toMatchObject({
+      agents: [
+        {
+          agentId: A.orgAgent,
+          repos: 0,
+          roles: { every: "admin", highest: null },
+        },
+      ],
+    });
+    const { agents } = (await list("member")) as { agents: object[] };
+    expect(agents).toHaveLength(1);
+    expect(agents[0]).not.toHaveProperty("roles");
+    // A person's agent, and one it made: each has its own row's role, not the one above's.
+    const home = tenantName("person");
+    const below = A.agent + 1_000;
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec(
+          "INSERT INTO accounts (account_id, login, name, kind, owner_id) SELECT ?, 'mona-below', 'mona-below', kind, owner_id FROM accounts WHERE account_id = ?",
+          below,
+          A.agent,
+        );
+        sql.exec(
+          "INSERT INTO made_agents (account_id, anchor_id, chain) VALUES (?, ?, ?)",
+          below,
+          A.agent,
+          JSON.stringify([A.agent, A.person]),
+        );
+      },
+    );
+    await ok(
+      home,
+      "PUT",
+      "/reach/access/" + String(REPOS.personRepo) + "/" + String(A.agent),
+      as("person"),
+      { role: "maintain" },
+    );
+    const stands = async () =>
+      new Map(
+        (
+          (await ok(home, "GET", "/feed/agents", as("person"))) as {
+            agents: { agentId: number; repos: number; roles: unknown }[];
+          }
+        ).agents.map((a) => [a.agentId, [a.repos, a.roles]]),
+      );
+    expect(await stands()).toEqual(
+      new Map([
+        [A.agent, [1, { every: null, highest: "maintain" }]],
+        [below, [0, { every: null, highest: null }]],
+      ]),
+    );
+    // Elsewhere too, the one above's role isn't its own, nor is its repository counted (githost#1003).
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "INSERT INTO received_grants (account_id, repo_id, tenant_id, role) VALUES (?, 899999, ?, 'admin')",
+          A.agent,
+          A.org,
+        );
+      },
+    );
+    expect(await stands()).toEqual(
+      new Map([
+        [A.agent, [2, { every: null, highest: "admin" }]],
+        [below, [0, { every: null, highest: null }]],
+      ]),
+    );
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "DELETE FROM received_grants WHERE repo_id = 899999",
+        );
+      },
+    );
+    // Past the count, a higher one may be among the rest.
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_: TenantDomain, state: DurableObjectState) => {
+        for (let i = 0; i < Feed.REPOS_COUNTED; i++)
+          state.storage.sql.exec(
+            "INSERT INTO received_grants (account_id, repo_id, tenant_id, role) VALUES (?, ?, ?, 'triage')",
+            A.agent,
+            900_000 + i,
+            A.org,
+          );
+      },
+    );
+    expect(await stands()).toEqual(
+      new Map([
+        [A.agent, [Feed.REPOS_COUNTED, { every: null, highest: null }]],
+        [below, [0, { every: null, highest: null }]],
+      ]),
+    );
   });
 
   it("tells an org's agent with a role on some repositories where the agents it reads stand", async () => {
@@ -21862,6 +22083,72 @@ describe("an agent an agent made", () => {
     // What its maker is given after it was made isn't its own.
     await give(home, REPOS.personRepo, A.agent, "write");
     expect(await role(home, REPOS.personRepo)).toBe(null);
+  });
+
+  it("shows its own roles at another owner's, as that owner tells its home, and not its maker's (githost#1003)", async () => {
+    const drainOrg = (): Promise<void> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(org),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await instance.alarm();
+        },
+      );
+    // person's agents, which org's Tenant holds no row for: their owner from the directory's id blocks.
+    await env.directory
+      .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+      .bind(blockOf(A.agent), A.person)
+      .run();
+    const elsewhere = async (id: number): Promise<unknown> => {
+      const answer = await ok(
+        home,
+        "GET",
+        "/views/repos?accountId=" + String(id),
+        as("person"),
+      );
+      const rows: unknown = Reflect.get(Object(answer), "repos");
+      const all: readonly unknown[] = Array.isArray(rows) ? rows : [];
+      return all
+        .filter((r) => Reflect.get(Object(r), "tenantId") === A.org)
+        .map((r): unknown[] => [
+          Reflect.get(Object(r), "repoId"),
+          Reflect.get(Object(r), "role"),
+        ]);
+    };
+    const sources = async (
+      id: number,
+      chain: readonly number[],
+    ): Promise<unknown> =>
+      (await asWorker(home, "/views/sources", id, chain)).body;
+    await give(org, REPOS.orgRepo, A.agent, "write");
+    await drainOrg();
+    // A lead that writes there makes a helper that reads.
+    await made(WORKER, chainOf(WORKER), { role: "read", repos: "all" });
+    expect(await elsewhere(WORKER)).toEqual([]);
+    expect(await sources(WORKER, chainOf(WORKER))).toMatchObject({ total: 0 });
+    await drainHome();
+    await drainOrg();
+    expect(await elsewhere(A.agent)).toEqual([[REPOS.orgRepo, "write"]]);
+    expect(await elsewhere(WORKER)).toEqual([[REPOS.orgRepo, "read"]]);
+    expect(await sources(WORKER, chainOf(WORKER))).toMatchObject({
+      sources: [{ sourceId: A.org, role: null }],
+      total: 1,
+    });
+    // One the helper makes has the helper's there: its home knows where the helper has any.
+    await made(CHILD, chainOf(CHILD));
+    await drainHome();
+    await drainOrg();
+    expect(await elsewhere(CHILD)).toEqual([[REPOS.orgRepo, "read"]]);
+    // Raised by hand there, past its lead's own.
+    await give(org, REPOS.orgRepo, WORKER, "admin");
+    await drainOrg();
+    expect(await elsewhere(WORKER)).toEqual([[REPOS.orgRepo, "admin"]]);
+    // Where it was given nothing, or is taken off, its lead's role isn't shown as its own.
+    await takeOff(org, REPOS.orgRepo, WORKER);
+    await drainOrg();
+    expect(await elsewhere(WORKER)).toEqual([]);
+    expect(await elsewhere(A.agent)).toEqual([[REPOS.orgRepo, "write"]]);
+    expect(await sources(WORKER, chainOf(WORKER))).toMatchObject({ total: 0 });
   });
 
   it("gives an agent a person made nothing through that person", async () => {

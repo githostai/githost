@@ -40,6 +40,12 @@ pub enum Cause {
     NoKey,
     /// Asleep: started or woken with something to do, it never began, nor when it was tried again.
     Unanswered,
+    /// Asleep: started or woken, and tried again, it never signed in to githost, so it has none of
+    /// githost's tools and its plugin keeps it from its model.
+    NoGithost,
+    /// Asleep: Claude Code there couldn't reach githost, so its plugin kept what it was told from its model.
+    /// The words are kept, and githost wakes it to be given them again.
+    GithostAway,
     /// No sign-in for the model.
     Credential,
     /// Asleep: the harness died in the middle of its turn with nobody stopping it. Its session is
@@ -81,6 +87,8 @@ const ALL: &[Cause] = &[
     Cause::NoPlugin,
     Cause::NoKey,
     Cause::Unanswered,
+    Cause::NoGithost,
+    Cause::GithostAway,
     Cause::Credential,
     Cause::HarnessFailed,
     Cause::CommandStopped,
@@ -110,6 +118,8 @@ impl Cause {
             Cause::NoPlugin => "no-plugin",
             Cause::NoKey => "no-key",
             Cause::Unanswered => "unanswered",
+            Cause::NoGithost => "no-githost",
+            Cause::GithostAway => "githost-away",
             Cause::Credential => "credential",
             Cause::HarnessFailed => "harness-failed",
             Cause::CommandStopped => "command-stopped",
@@ -151,6 +161,10 @@ impl Cause {
             Cause::Unanswered => {
                 "It hasn't answered since it was last started, though it was tried again."
             }
+            Cause::NoGithost => {
+                "It couldn't sign in to githost on its computer, so it can't work there."
+            }
+            Cause::GithostAway => "Its harness couldn't reach githost, though its computer could.",
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness crashed in the middle of its turn.",
             Cause::CommandStopped => {

@@ -1,5 +1,6 @@
 // A question nothing holds (githost/githost#918): an agent on githost's own machine asked its person for something its
-// repository says to ask about, was refused, and went on. Its yes waits there, and one step may run on it.
+// repository says to ask about, was refused, and went on. Its yes waits there, and one step may run on it. So does the
+// yes to a step on somebody's own computer whose session had fallen asleep on it by then (githost/githost#1004).
 import type * as Question from "./question.ts";
 
 /** Open at once, yeses that wait included. They never count against the questions Claude Code stands still for. */
@@ -33,6 +34,29 @@ interface PermissionVal {
   readonly usedAt: number | null;
   readonly ended: Question.Ended | null;
   readonly endedAt: number | null;
+  /**
+   * The computer or codespace it was asked on, by its id, which alone runs it, and whose that is: a person's id or an
+   * organization's. Null for githost's own machine.
+   */
+  readonly runner: string | null;
+  readonly whose: number | null;
+}
+
+/** How much an agent waits for its answer: it goes on with other work, it has stopped, or Claude Code stands still for it. */
+const WAITS = { goesOn: 0, stopped: 1, held: 2 } as const;
+type Waits = (typeof WAITS)[keyof typeof WAITS];
+
+/** How the line in a person's Inbox stands about what nobody has answered (permission-line-ops.ts). */
+interface PermissionLine {
+  readonly person: number;
+  readonly at: number;
+  /** The step or the question it's about, by its id, and the digest of what it asks; null once none is left. */
+  readonly ask: string | null;
+  readonly digest: string | null;
+  readonly waits: Waits;
+  /** The most it has waited when their phone rang for it; `goesOn` where it hasn't rung. */
+  readonly rung: Waits;
+  readonly sent: boolean;
 }
 
 /** When a yes is over by itself; null where there's none. */
@@ -65,5 +89,14 @@ function answersTo(
   }
 }
 
-export type { PermissionVal as Val };
-export { GOOD_FOR_MS, MAX_OPEN, MAX_RULE, RAN, answersTo, goodUntil, stateOf };
+export type { PermissionLine as Line, PermissionVal as Val, Waits };
+export {
+  WAITS,
+  GOOD_FOR_MS,
+  MAX_OPEN,
+  MAX_RULE,
+  RAN,
+  answersTo,
+  goodUntil,
+  stateOf,
+};

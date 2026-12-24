@@ -13,6 +13,7 @@ import type * as Reads from "../src/reads/reads.ts";
 import * as DirectoryOps from "../src/tenant/directory/directory-ops.ts";
 import type * as Directory from "../src/tenant/directory/directory.ts";
 import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
+import type * as Feed from "../src/tenant/feed/feed.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
 import * as Merge from "../src/reads/reads-merge.ts";
@@ -897,6 +898,39 @@ describe("the merged reads", () => {
       [601, 1],
       [REPOS.orgRepo, 1],
     ]);
+  });
+
+  it("doesn't let a feed that found nothing for the reader blank everybody else's events (githost#869)", () => {
+    const item = (seq: number, at: number): Feed.Item => ({
+      seq,
+      at,
+      repoId: 1,
+      actorId: 1,
+      kind: "issues.opened",
+      payload: {},
+      subject: { kind: "issue", id: "1" },
+      title: null,
+    });
+    // It looked back to 300 and has more; the other has one after that and one before.
+    const quiet = { tenantId: 1, items: [], cursor: "201", readTo: 300 };
+    const other = {
+      tenantId: 2,
+      items: [item(9, 500), item(8, 100)],
+      cursor: null,
+    };
+    const first = Merge.mergeEvents([quiet, other], new Map(), 50);
+    expect(first.items.map((e) => e.at)).toEqual([500]);
+    expect(first.positions.get(1)).toBe("201:300");
+    // Its next page has nothing newer than where the first one stopped.
+    const next = Merge.mergeEvents(
+      [
+        { tenantId: 1, items: [item(200, 290)], cursor: null },
+        { ...other, items: [item(8, 100)] },
+      ],
+      first.positions,
+      50,
+    );
+    expect(next.items.map((e) => e.at)).toEqual([290, 100]);
   });
 
   it("pages events across sources newest first, then tails what arrives after", async () => {
@@ -3445,6 +3479,8 @@ describe("what there is to try, for Home (githost#716)", () => {
     words,
     href: "/tides",
     image: null,
+    comment: null,
+    pull: null,
   });
   const offers = (
     seq: number,

@@ -84,14 +84,18 @@ async function releaseNotesSpan(
   ).json<Releases.NotesSpan>();
 }
 
-/** `POST /releases/notes/pulls`: the pull requests that merged as one of `commits`. */
+/** `POST /releases/notes/pulls`: the pull requests that merged as one of `commits`, and which of `issues` are issues. */
 async function releaseNotesPulls(
   access: CollabAccess,
   repoId: number,
   commits: readonly string[],
+  issues: readonly number[],
 ): Promise<Releases.NotedPulls> {
   return (
-    await callRepo(access, repoId, "POST", "/releases/notes/pulls", { commits })
+    await callRepo(access, repoId, "POST", "/releases/notes/pulls", {
+      commits,
+      issues,
+    })
   ).json<Releases.NotedPulls>();
 }
 

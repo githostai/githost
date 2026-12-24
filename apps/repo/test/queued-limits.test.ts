@@ -429,6 +429,52 @@ it("issues/pull-closes: by the issues its commits name", async () => {
   }
 });
 
+it("issues/closes: by the issues a push's commits name", async () => {
+  for (const n of [0, 5, 50]) {
+    const cost = await withCollab(async (access) => {
+      const issues = openIssues(access, n);
+      const commit: CodeEngineCommit = {
+        oid: A,
+        tree: A,
+        parents: [],
+        author: { name: "O", email: "o@example.com", at: T0 },
+        committer: { name: "O", email: "o@example.com", at: T0 },
+        message:
+          "Work\n\n" + issues.map((i) => `Fixes #${String(i)}`).join("\n"),
+      };
+      const spent = await costOf(access, (context) =>
+        IssuesActor.receive(
+          {
+            context: {
+              ...context,
+              ports: {
+                ...context.ports,
+                engine: {
+                  ...noEngine,
+                  code: () =>
+                    Promise.resolve({ ok: true, value: [commit] } as never),
+                },
+              },
+            },
+          },
+          {
+            type: "issues/closes",
+            act: ActsSql.put(access.context.sql, owner.act),
+            old: "b".repeat(40),
+            new: A,
+          },
+        ),
+      );
+      for (const i of issues)
+        expect(IssuesSql.selectRow(access.context.sql, i)?.state).toBe(
+          "closed",
+        );
+      return spent;
+    });
+    holds("issues/closes", cost, IssuesActor.policies["issues/closes"], n);
+  }
+});
+
 it("issues/xref-out: three references, to other repositories and to this one in full; issues/xref-send: no row", async () => {
   for (const name of ["other", "self"]) {
     const cost = await withCollab(async (access) => {

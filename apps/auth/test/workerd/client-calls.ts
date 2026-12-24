@@ -588,6 +588,13 @@ const CALLS = {
       creator: num(params, "creator"),
     });
   },
+  "GET /tree/named": (f: AnyFixture, sent: Sent[]) => {
+    const params = paramsOf(f);
+    return AgentsClient.listNamed(account(f, sent), refOf(f), {
+      part: params.get("part") ?? "",
+      limit: Number(params.get("limit")),
+    });
+  },
   "POST /revoke": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -724,6 +731,16 @@ const CALLS = {
       arg(f, 0),
       Number(arg(f, 1)),
       "removed",
+    ),
+  "PATCH /runners/:id": (
+    f: Fixture<{ readonly name: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    RunnerClient.renameRunner(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      f.body.name,
     ),
   "DELETE /runners/:id": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
@@ -981,6 +998,8 @@ const CALLS = {
     GoalClient.getGoal(account(f, sent), refOf(f)),
   "PUT /goal": (f: Fixture<Goal.SetBody, unknown>, sent: Sent[]) =>
     GoalClient.setGoal(account(f, sent), refOf(f), f.body),
+  "GET /goal/opens": (f: AnyFixture, sent: Sent[]) =>
+    GoalClient.goalOpens(account(f, sent), refOf(f), "mona/site"),
   "GET /goal/history": (f: AnyFixture, sent: Sent[]) =>
     GoalClient.goalHistory(account(f, sent), refOf(f), {
       before: null,
@@ -1002,6 +1021,8 @@ const CALLS = {
     QuestionClient.listQuestions(account(f, sent), refOf(f)),
   "POST /questions": (f: Fixture<Question.OpenBody, unknown>, sent: Sent[]) =>
     QuestionClient.openQuestion(account(f, sent), refOf(f), f.body),
+  "GET /questions/allowed": (f: AnyFixture, sent: Sent[]) =>
+    QuestionClient.listAllowed(account(f, sent), refOf(f)),
   "POST /questions/use": (
     f: Fixture<Question.UseBody, unknown>,
     sent: Sent[],
@@ -1140,6 +1161,16 @@ const CALLS = {
     ),
   "GET /machines": (f: AnyFixture, sent: Sent[]) =>
     MachineClient.listMachines(account(f, sent), refOf(f)),
+  "PATCH /machines/:id": (
+    f: Fixture<{ readonly name: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    MachineClient.renameMachine(
+      account(f, sent),
+      refOf(f),
+      decodeURIComponent(f.path.slice("/machines/".length)),
+      f.body.name,
+    ),
   "DELETE /machines/:id": (f: AnyFixture, sent: Sent[]) =>
     MachineClient.removeMachine(
       account(f, sent),

@@ -61,6 +61,12 @@ export function causeAndRemedy(
   asleep: boolean,
   who: string,
 ): { readonly why: string; readonly remedy: string | null } {
+  // A list doesn't know whether it's on a computer; anywhere else, there's no githost-runner of theirs to update.
+  if (cause === "no-githost")
+    return {
+      why: causeWords(cause, until, asleep),
+      remedy: `Restart ${who}. If this happens again on a computer of yours, update githost-runner there`,
+    };
   if (!Ending.isLack(cause))
     return { why: causeWords(cause, until, asleep), remedy: null };
   const { why, remedy } = Ending.lacks(cause, asleep, who);

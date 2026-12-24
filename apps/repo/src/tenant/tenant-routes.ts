@@ -1116,7 +1116,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "The agents with a role on every repository here (?after=&limit=), highest role first, then by login: {agents: [{accountId, login, role, maker, givenAt}], total, next}. Anyone inside the Tenant.",
+      "The agents with a role on every repository here (?after=&limit=; ?working=1, not the revoked), highest role first, then by login: {agents: [{accountId, login, role, maker, givenAt}], total, next}. Anyone inside the Tenant.",
     // Every such row twice, with its name, for the order and the count: they're kept in no order. 100 of them.
     rows: { read: 900, written: 0 },
   },
@@ -2113,10 +2113,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     // GET /agents/spend's 25, the team's month (1), what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
-    // what was charged and what runs now by size, at most 8.
-    rows: { read: 178, written: 0 },
+    // what was charged and what runs now by size, at most 8. And the failing default branches (githost#157): 10.
+    rows: { read: 188, written: 0 },
     summary:
-      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry, machines}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told) and `machines` what cloud machines cost this month, {period, usedMicros}. The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told) and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2128,10 +2128,11 @@ const TENANT_ROUTES: readonly Route[] = [
     // row and whether the caller reads it (listing.test, "answers who the caller leads").
     // Each led row costs what one on /agents/listing does (listing-words.test.ts), and picking them reads
     // LED_SCAN rows more, one each by its key, so those asking the caller and those at work lead. One on a computer
-    // that's been offline a day reads the caller's newest message to it, by its index.
+    // that's been offline a day reads the caller's newest message to it, by its index. One that has never said
+    // anything reads what it opened (at most 4 rows, by its index), and those repositories are ranked for the caller.
     rows: { read: 80, written: 0, each: { read: 11, written: 0, most: 100 } },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread; each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it; each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",
@@ -2202,9 +2203,10 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Per-agent activity counts, for the agents page: the owner's, and an org's members' (read-only).",
     // For each of at most MAX_AGENTS (50, a page of the web's and MCP's): its latest event and push (a
-    // row each), and its grants counted to REPOS_COUNTED (30) here and from other Tenants. Measured
-    // 36 R for one past the cap, the same with 305 grants and 1,305 (tenant-domain.test.ts).
-    rows: { read: 20 + 50 * 50, written: 5 },
+    // row each), its role on every repository here, and its grants to REPOS_COUNTED (30) here and as many from
+    // other Tenants, twice for one an agent made: its own and the topmost one's. Past every cap that one measured
+    // 99 R, and one a person made 69, the same with 40 here and 1,040 (tenant-domain.test.ts).
+    rows: { read: 20 + 50 * 105, written: 5 },
   },
   {
     aspect: "feed",

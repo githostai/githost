@@ -181,6 +181,11 @@ interface ListingHome {
   readonly toTry: Outcomes.ToTry;
   /** What the account's cloud machines cost this month, as its Usage page has it (machine-time). */
   readonly machines: Pick<MachineTime.State, "period" | "usedMicros">;
+  /**
+   * The account's repositories, by id, whose default branch is failing, whether or not anybody's words name them: the
+   * latest pushed first, and none that nobody has pushed to for a while (spend-ops.ts home).
+   */
+  readonly failing: readonly number[];
 }
 
 /** GET /agents/said's answer: the agents' newest words, and the agents the caller leads, in one call. */
@@ -201,6 +206,18 @@ interface ListingLed {
    * caller's waiting there: a goal still open, or a message they haven't read (githost#944).
    */
   readonly away: readonly ListingAway[];
+  /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
+  readonly opened: readonly ListingOpened[];
+}
+
+/** An issue or a pull request an agent opened: its newest open pull request, or else the newest it opened. */
+interface ListingOpened {
+  readonly accountId: number;
+  readonly repoId: number;
+  readonly number: number;
+  readonly kind: "issue" | "pull";
+  readonly title: string;
+  readonly at: number;
 }
 
 /** The window an agent is asleep in: whose computer it's on, by account id, and that computer's name. */
@@ -800,6 +817,7 @@ export type {
   ListingHome as Home,
   ListingSaid as Said,
   ListingLed as Led,
+  ListingOpened as Opened,
   ListingSpending as Spending,
   ListingStatus as Status,
   ListingStartableAnswer as StartableAnswer,

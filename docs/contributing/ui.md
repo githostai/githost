@@ -282,8 +282,8 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
   Where nothing on the page follows the slow part, it needs no island: a commit's page (`LateCommit.astro`) sends the rest,
   then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
   is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.
-  A commit's syntax colors aren't waited for at all: the diff goes out with those that are ready, and when some aren't, the page asks
-  once for the same diff with the rest (`commit/[oid]/colors.astro`) and colors the lines where they are (`lib/late-colors.ts`).
+  A commit's and a comparison's syntax colors aren't waited for at all: the diff goes out with those that are ready, and when some aren't, the page asks
+  once for the same diff with the rest (`commit/[oid]/colors.astro`, `compare-colors.astro`) and colors the lines where they are (`lib/late-colors.ts`).
   That's a request of its own, because holding the page's answer open would hold back every script on it.
 
 A form's post isn't cut short, because what it asked for may have been done. The exception is **what's posted once however
@@ -344,9 +344,12 @@ have to reload to learn what became of it, or meet a page still saying what was 
   one asks under 100 times an hour, and only while it's in front ([Rate limits](../api/rate-limits.md)).
 - **An act on what they read says so when that's no longer the newest.** Approve is kept on the commit the page showed, so
   after a push its answer is "Approved, but at an earlier commit" and what has come since, never "Approved" alone.
-- **A conversation gains what became of the thing itself.** A pull request's list is marked `data-live-adds`, and the lines
-  its merge box says too, such as "took this out of the merge queue", `data-live-line`: each is added at the end as it
-  comes. What people write waits for the next load, so nothing's slipped in while somebody reads.
+- **A conversation gains what comes while it's open.** Whoever asks an agent something on an issue waits there for its
+  answer. The list is marked `data-live-adds` and each of its rows `data-live-line`, with who wrote it where somebody did
+  ("scout commented"). What's new goes only at the end, never in above what somebody reads. When it lands out of sight, a
+  button over the foot of the screen says whose it is and leads there (`lib/live-lines.ts`), except while they're writing.
+  Once it's been seen, their notification about it is read. Edits and deleted comments show at the next load, and so does
+  the sidebar.
 - **A list of things to press stays put while somebody's on it.** Mark its part `data-live-still`, and each row
   `data-live-row` with the name it goes by, and `data-live-waits` while it waits for the reader. A line under the rows that names or counts more of them has their keys in
   `data-live-also`, so one that moves up into the rows isn't said to have just begun to wait. Each row then says what's

@@ -16,6 +16,7 @@ import * as ReceivesOps from "../packs/receives-ops.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import type { Verdict } from "../pushhooks/pushhooks.ts";
+import { unmetAt } from "../protection/protection-checks.ts";
 import { ZERO_OID } from "../refs/refs.ts";
 import type * as Refs from "../refs/refs.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
@@ -46,6 +47,8 @@ interface Move {
   readonly forced: boolean;
   /** What of the branch's rule can() let the writer past (CanAnswer.skipped). */
   readonly skipped?: readonly string[] | undefined;
+  /** The writer may go past the branch's required checks (CanAnswer.bypasser). */
+  readonly bypasser: boolean;
   /** The other repository whose commits it takes in, when they're another's. */
   readonly from?: number | undefined;
   /** What to say when the two conflict. */
@@ -127,10 +130,30 @@ function land(
       "linear history",
     );
   const old = ours ?? ZERO_OID;
+  const unmet =
+    ours === undefined || out.method === "up-to-date"
+      ? []
+      : unmetAt(sql, ref, out.oid);
+  if (unmet.length > 0 && !move.bypasser)
+    return end("protected: " + unmet.join("; "), "required checks");
+  // Past them, it's a bypass in the ref log and in Activity, as a push past them is.
+  const reason = unmet.length > 0 ? "bypass" : write.reason;
   if (out.method !== "up-to-date") {
     const [moved] = RefsOps.apply(
       access,
-      [{ name: ref, old, new: out.oid, forced, skipped: move.skipped }],
+      [
+        {
+          name: ref,
+          old,
+          new: out.oid,
+          forced,
+          reason,
+          skipped: [
+            ...(move.skipped ?? []),
+            ...(unmet.length > 0 ? ["required_status_checks"] : []),
+          ],
+        },
+      ],
       write,
       now,
       true,
@@ -170,7 +193,7 @@ function land(
     RefsOps.recordPushed(
       access,
       { ref, old, new: out.oid },
-      write,
+      { ...write, reason },
       now,
       forced,
     );

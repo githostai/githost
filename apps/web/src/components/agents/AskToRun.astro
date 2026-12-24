@@ -9,6 +9,8 @@
  * or closed, and nothing is allowed.
  * Where nothing holds the question (githost/githost#918), the agent has gone on: a yes waits for it, for a day, and is
  * taken back here until it's used.
+ * One the agent's session fell asleep on (githost/githost#1004) is answered the same way: the answer is a message, which
+ * wakes it, and this says whether the agent has read it.
  * AskedHere keeps it the same question while the page is open.
  *
  * @example <AskToRun short="scout" on="studio" ask={ask} away={null} working about="Add the harbor table" more={0} at={null} action="/agents/ines/scout" />
@@ -47,11 +49,12 @@ interface Props {
 const { short, on, ask, away, working, about, more, kept, at, action } = Astro.props;
 const there = on ?? "its computer";
 const { stands } = ask;
-const open = stands.kind === "open" || stands.kind === "unreached";
+const late = stands.kind === "late";
+const open = stands.kind === "open" || stands.kind === "unreached" || late;
 const runs = askedTool(ask.tool, ask.input);
 const { may, hidden } = ask;
 /** Nothing of it reached githost, not even whether it's to run something: only that it's open, and why it stays there. */
-const untold = hidden === "rule" || hidden === "unsaid";
+const untold = hidden === "rule" || hidden === "unsaid" || hidden === "unshared";
 /** A question of its own, in place of something it wants to run. */
 const asks = askedTool(ask.tool, null).kind === "question";
 const mayAnswer = open && (may.allow || may.reply || may.refuse);
@@ -64,9 +67,14 @@ const settled = !open && stands.kind !== "sending" && stands.kind !== "kept";
 const shows = open || stands.kind === "kept";
 /** What it reaches for is somewhere else, so the computer it asks from is said under the heading: "use create_issue on linear on laptop" reads as one place. */
 const reaches = runs.kind === "web" || runs.kind === "server";
+/** What was sent to an agent that had gone to sleep, as its reader knows it: somebody else's answer isn't theirs. */
+const saidOf = (t: { readonly answered: boolean; readonly by: { readonly you: boolean } }): string =>
+  t.answered || !asks ? (t.by.you ? "your answer" : "the answer") : t.by.you ? "what you wrote" : "what they wrote";
 const title =
   untold && open ? `${short} is asking something on ${there}`
   : untold && stands.kind === "elsewhere" ? `This was answered on ${there}.`
+  : stands.kind === "told" ? `${stands.answered ? "Answered" : asks ? "Closed" : "Not allowed"}. ${stands.read === true ? `${short} has read ${saidOf(stands)}.` : stands.read === false ? `${short} hasn't read ${saidOf(stands)} yet.` : `${short} gets ${saidOf(stands)} as a message.`}`
+  : stands.kind === "closed-late" ? `Closed. ${short} isn't told, and sleeps on.`
   : asks && stands.kind === "allowed" ? `Answered. ${short} has gone on with your answer.`
   : asks && stands.kind === "refused" ? `Closed. ${short} goes on with its best guess.`
   : asks && stands.kind === "elsewhere" ? `This was ${stands.allowed ? "answered" : "closed"} on ${there}.`
@@ -88,7 +96,7 @@ const title =
   : `${short} wants to ${runs.wants}${on === null || reaches ? "" : ` on ${on}`}`;
 const by = "by" in stands ? stands.by : null;
 const whoDid = by?.you === true ? "You" : "Somebody else who may answer";
-const done = stands.kind === "allowed" || stands.kind === "ran" || stands.kind === "kept";
+const done = (stands.kind === "told" && stands.answered) || stands.kind === "allowed" || stands.kind === "ran" || stands.kind === "kept";
 const upFirst = (t: string): string => t.slice(0, 1).toUpperCase() + t.slice(1);
 const ID = `ask-${ask.id}`;
 const mark = done ? "check-circle" : !open ? "info" : asks || untold ? "comment" : runs.path !== null ? "pencil" : runs.kind === "web" ? (ask.tool === "WebSearch" ? "search" : "globe") : runs.kind === "server" ? "webhook" : "terminal";
@@ -103,10 +111,11 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
       <p class="ask-meta">
         {open && asks && titled && `${short} asks${on === null ? "" : `, on ${on}`} · `}{open && <>Asked <Time at={ask.firstAsked} format="words" />{reaches && on !== null && `, on ${on}`}{ask.helper !== null && ` by its helper ${visibleName(ask.helper)}`}{more > 0 && ` · ${more} more after this`}</>}
         {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{whoDid} {asks ? (stands.kind === "allowed" ? "answered it" : "closed it") : stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.at} format="words" />.</>}
+        {(stands.kind === "told" || stands.kind === "closed-late") && <>{whoDid} {stands.kind === "told" && stands.answered ? "answered it" : asks ? "closed it" : "said no"}{stands.by.through !== null && ` ${visibleName(stands.by.through)}`} <Time at={stands.at} format="words" />.{stands.kind === "told" ? stands.read !== true && ` It's a message to ${short}, which wakes it.` : ` To wake ${short}, write to it.`}</>}
         {(stands.kind === "kept" || stands.kind === "ran") && by !== null && <>{whoDid} allowed it{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.kind === "ran" ? stands.allowedAt : stands.at} format="words" />{stands.kind === "ran" && <>, and it started <Time at={stands.at} format="words" /></>}.{stands.kind === "kept" && <> It's good for this, once, until <Time at={stands.until} format="day-time" />.</>}</>}
         {stands.kind === "taken-back" && <>The yes was taken back <Time at={stands.at} format="words" />, and {short} is told.</>}
         {stands.kind === "unused" && <>It was allowed <Time at={stands.allowedAt} format="words" />{unusedWhy(stands.why, stands.by, short)}. If {short} still needs to, it asks again.</>}
-        {stands.kind === "elsewhere" && <>Answered there <Time at={stands.at} format="words" />.{stands.late && " The answer given here came after, and changed nothing."}</>}
+        {stands.kind === "elsewhere" && <>Answered there <Time at={stands.at} format="words" />.{stands.late && " The answer given here came after, and changed nothing."}{stands.ends && (stands.allowed ? " That used up the yes given here." : " That ended the yes given here.")}</>}
         {stands.kind === "only-there" && "githost can't take an answer to it any more."}
         {stands.kind === "not-run" && `${short} was told it may, and the step never started.`}
         {stands.kind === "unknown" && `${short} took the answer, and ${there} has said nothing since.`}
@@ -137,7 +146,10 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   {open && !mayAnswer && hidden === "off" && (
     <p class="ask-note ask-last"><Icon name="info" /><span>{short} is in a window opened on {there}, and its questions are answered there. To answer them here from now on, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
   )}
-  {open && untold && (
+  {open && hidden === "unshared" && (
+    <p class="ask-note ask-last"><Icon name="lock" /><span>Answer it on {there}. githost isn't shown the question, because {short}'s transcripts from there stay there. To read and answer its questions here from now on, <a href={`${action}#tr-h`}>keep its transcripts on githost</a>, and type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
+  )}
+  {open && untold && hidden !== "unshared" && (
     <p class="ask-note ask-last"><Icon name="lock" /><span>Answer it on {there}. {hidden === "rule" ? "githost isn't shown the question, because the Claude account there has a data rule, such as zero data retention." : "githost isn't shown the question, because Claude Code there didn't say whether its Claude sign-in has a data rule, such as zero data retention. With an API key or a gateway, it may never say."}{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
   )}
   {((open && !mayAnswer && hidden !== "off" && !untold) || stands.kind === "only-there") && (
@@ -156,7 +168,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
         {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
         <OwnQuestion short={short} asks={runs.asks} answerable id={ID} titled={titled} />
       </form>}
-      {may.reply && <p class="ask-about">Kept as a message to {short}, with the question.</p>}
+      {may.reply && <p class="ask-about" data-beside-answer>{late ? `${short} has gone to sleep since. Your answer goes to it as a message, with the question, and wakes it.` : `Kept as a message to ${short}, with the question.`}</p>}
       <div class="ask-acts">
         {may.reply && <div class="ask-yes"><Button type="submit" form={`${ID}-form`} name="answer" value="reply">Answer</Button></div>}
         {may.refuse && (
@@ -165,7 +177,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
             <form method="post" action={action}>
               <input type="hidden" name="question" value={ask.id} />
               {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
-              <p class="ask-about">{short} goes on with its best guess.</p>
+              <p class="ask-about">{late ? `${short} sleeps on, unless you write something here: that goes to it as a message, and wakes it.` : `${short} goes on with its best guess.`}</p>
               <label for={`${ID}-words`}>Anything it should know? <span class="hint">(optional)</span></label>
               <textarea id={`${ID}-words`} name="words" rows="2" maxlength="10000"></textarea>
               <div class="ask-send"><Button type="submit" name="answer" value="refuse">Close the question</Button><Button href={`${action}?question=${ask.id}#question`} variant="invisible">Cancel</Button></div>
@@ -184,7 +196,8 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   )}
   {answerable && !asks && (
     <div class="ask-form">
-      {!ask.held && <p class="ask-about">{working ? `${short} goes on with other work meanwhile.` : `${short} has done what it could without this.`} If you allow this, {short} may run exactly this, once, within a day.</p>}
+      {late ? <p class="ask-about">{short} has gone to sleep since. Your answer wakes it. If you allow this, {short} may run exactly this on {there}, once, within a day.</p>
+        : !ask.held && <p class="ask-about">{working ? `${short} goes on with other work meanwhile.` : `${short} has done what it could without this.`} If you allow this, {short} may run exactly this, once, within a day.</p>}
       {ask.saidNo !== null && <p class="ask-note"><Icon name="info" /><span>{ask.saidNo.you ? "You" : "Somebody else who may answer"} said no to this <Time at={ask.saidNo.at} format="day-time" />.</span></p>}
       {!may.allow && (
         <p class="ask-note"><Icon name="lock" /><span>{hidden === "masked" ? `Part of this looks like a secret, so ${there} kept it back.` : hidden === "long" ? "This is too long to send whole." : "githost can't show all of what this would do."} To allow it, read it on {there} and answer there.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
@@ -222,6 +235,31 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
     </div>
   )}
 </section>
+<script>
+  // Written as an answer and then closed: the words go along in the one box that's left, where they can be changed.
+  document.addEventListener(
+    "toggle",
+    (e) => {
+      const closing = e.target;
+      if (!(closing instanceof HTMLDetailsElement) || !closing.open || !closing.matches(".ask-no")) return;
+      const box = closing.querySelector<HTMLTextAreaElement>("textarea[name=words]");
+      const wrote = [...(closing.closest(".ask-form")?.querySelectorAll<HTMLTextAreaElement>(".ask-own textarea") ?? [])].flatMap((t) => (t.value.trim() === "" ? [] : [t.value.trim()]));
+      if (box !== null && box.value.trim() === "" && wrote.length > 0) box.value = wrote.join("\n\n");
+      closing.closest(".ask")?.scrollIntoView({ block: "nearest" });
+    },
+    true,
+  );
+  // Cancel goes back to the answer as it was, and not to the page read again without it.
+  document.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const cancel = e.target instanceof Element ? e.target.closest(".ask-no .ask-send a") : null;
+    const closing = cancel?.closest("details");
+    if (closing === null || closing === undefined) return;
+    e.preventDefault();
+    closing.open = false;
+    closing.querySelector("summary")?.focus();
+  });
+</script>
 <style>
   .ask { background: var(--bg-canvas); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
   .ask-note code { white-space: nowrap; }
@@ -264,6 +302,9 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   .ask-send { display: flex; gap: var(--space-inline); }
   /* While somebody writes what should happen instead, there's no yes to press by mistake. */
   .ask-acts:has(.ask-no[open]) > .ask-yes { display: none; }
+  /* Closing a question takes one box: the choices, and the words beside them, come back with Cancel. */
+  .ask-form:has(.ask-no[open]) > :is(.ask-own, [data-beside-answer]) { display: none; }
+  .ask-form:has(.ask-no[open]):has(> .ask-own) { padding-block-start: 0; }
   .ask-no[open] > summary:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
   /* Apart, so a thumb that means one doesn't press the other. */
   .ask-acts { display: flex; flex-wrap: wrap; gap: var(--gap-columns); padding-top: var(--space-inline); }

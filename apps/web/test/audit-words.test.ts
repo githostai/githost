@@ -498,6 +498,14 @@ void test("a computer and a codespace are named as they were then, with who remo
     ),
     "A computer (d03051aa) was here",
   );
+  strictEqual(
+    said(
+      { name: "ip-10-2-41-7" },
+      { name: "Studio" },
+      { what: "computer-name" },
+    ),
+    "mona renamed the computer ip-10-2-41-7 to Studio",
+  );
   const codespace = { name: "tidy-kite", kind: "codespace" };
   strictEqual(said(null, codespace), "mona made the codespace tidy-kite");
   strictEqual(said(codespace, null), "mona deleted the codespace tidy-kite");
@@ -736,6 +744,40 @@ void test("a fine-grained token's permissions are words, and one made with a tok
   deepStrictEqual(
     row.changes.find((c) => c.name === "Permissions")?.after,
     "write issues; read contents",
+  );
+});
+
+void test("a token is said by its name: made, renamed and revoked, by its person or by another", () => {
+  const me = { kind: "account", id: 101 } as const;
+  const ci = { token: "t1", name: "ci", full: true, permissions: null };
+  const said = (e: Partial<Parameters<typeof listed>[0]>, viewer = "mona") =>
+    rowOf(
+      "geo",
+      listed({ what: "token", who: me, on: me, ...e }),
+      false,
+      viewer,
+    );
+  const made = said({ before: null, after: ci });
+  strictEqual(made.sentence, "You made the token “ci”");
+  strictEqual(
+    made.changes.some((c) => c.before === "ci" || c.after === "ci"),
+    false,
+  );
+  strictEqual(
+    said({ before: ci, after: null }).sentence,
+    "You revoked the token “ci”",
+  );
+  const renamed = said({ before: ci, after: { ...ci, name: "deploys" } });
+  strictEqual(renamed.sentence, "You changed the token “ci”");
+  strictEqual(renamed.changes[0]?.after, "deploys");
+  // Another's hand, on hers.
+  strictEqual(
+    said({
+      before: ci,
+      after: null,
+      by: { kind: "user", id: 102, owner: null, chain: [] },
+    }).sentence.endsWith("revoked your token “ci”"),
+    true,
   );
 });
 

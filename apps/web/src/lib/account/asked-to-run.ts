@@ -44,6 +44,22 @@ function unusedWhy(why: Unused, by: AnsweredBy, short: string): string {
 /** What became of it, as far as githost knows now. */
 type Stands =
   | { readonly kind: "open" }
+  /** A question of its own, whose session fell asleep on it: an answer goes to it as a message, which wakes it (#1004). */
+  | { readonly kind: "late" }
+  /** Answered or closed then, with words for it. `read`: whether it has read them; null where the page can't tell. */
+  | {
+      readonly kind: "told";
+      readonly answered: boolean;
+      readonly read: boolean | null;
+      readonly at: number;
+      readonly by: AnsweredBy;
+    }
+  /** Closed then without a word: it hears nothing of it, and sleeps on. */
+  | {
+      readonly kind: "closed-late";
+      readonly at: number;
+      readonly by: AnsweredBy;
+    }
   /** Pressed, and the agent's side hasn't said it has the answer; or it has (`got`), and nothing has come of it so far. */
   | {
       readonly kind: "sending";
@@ -81,12 +97,16 @@ type Stands =
     }
   /** Answered, and it didn't get there; still open. */
   | { readonly kind: "unreached" }
-  /** Answered where the agent runs first. `late` when somebody's answer here came after, and so changed nothing. */
+  /**
+   * Answered where the agent runs. `late` when somebody's answer here came after, and so changed nothing; `ends` when a
+   * yes given here was waiting to be used, which that answer ended (githost/githost#1004).
+   */
   | {
       readonly kind: "elsewhere";
       readonly allowed: boolean;
       readonly at: number;
       readonly late: boolean;
+      readonly ends: boolean;
     }
   /** Still waiting where the agent runs, and nowhere else. */
   | { readonly kind: "only-there" }
@@ -155,6 +175,9 @@ const BACK_MS = 15_000;
 /** One that has only just asked may not be listening for half a second: the page looks again at once. */
 const JUST_ASKED_MS = 5_000;
 
+/** How long its computer's own word that a question is over may take to come. */
+const WORD_COMES_MS = 30_000;
+
 /**
  * When the page looks again by itself. With an answer on its way: soon, and less often the longer nothing comes of it.
  * With nobody there to take one: until somebody is. Otherwise null, since the agent's own stamp says when to.
@@ -163,11 +186,32 @@ const looksAgainAt = (
   { ask: { stands, since }, away }: Pick<Asked, "ask" | "away">,
   now: number,
 ): number | null =>
-  stands.kind === "sending"
+  stands.kind === "sending" || (stands.kind === "told" && stands.read === false)
     ? now + Math.max(2_000, (now - stands.at) / 4)
     : away !== null && (stands.kind === "open" || stands.kind === "unreached")
       ? now + (now - since < JUST_ASKED_MS ? 1_000 : BACK_MS)
       : null;
+
+/**
+ * Its session's word that a question waits comes from its computer too, some seconds after the answer. Until when the
+ * page goes by the answer, with nothing else open: past that, whatever still waits there is something else. Null for
+ * a question nobody just answered.
+ */
+const answeredFor = (
+  { ask: { stands }, more }: Pick<Asked, "ask" | "more">,
+  now: number,
+): number | null => {
+  const at =
+    (stands.kind === "sending" && stands.got) ||
+    stands.kind === "allowed" ||
+    stands.kind === "refused" ||
+    stands.kind === "elsewhere"
+      ? stands.at
+      : null;
+  return at !== null && more === 0 && now < at + WORD_COMES_MS
+    ? at + WORD_COMES_MS
+    : null;
+};
 
 /** The address's word for the oldest that waits, in place of a question's id. */
 const NEXT = "next";
@@ -204,14 +248,18 @@ function standsOf(
     | "goodUntil"
     | "held"
     | "through"
+    | "message"
   >,
   viewerId: number | null,
   tried: boolean,
+  notes: readonly Written[],
 ): Stands {
   const at = q.endedAt ?? q.askedAt;
   switch (q.state) {
     case "open":
       return { kind: "open" };
+    case "late":
+      return { kind: "late" };
     case "missed":
       return { kind: "unreached" };
     case "sending":
@@ -243,17 +291,41 @@ function standsOf(
   switch (q.ended) {
     case "taken_back":
       return { kind: "taken-back", at };
+    case "told": {
+      const note = notes.find((n) => n.id === q.message);
+      return {
+        kind: "told",
+        answered: q.answer === "reply",
+        read: note === undefined ? null : note.heard !== null,
+        at,
+        by: byOf(q, viewerId),
+      };
+    }
     case "allowed":
     case "refused":
-      return { kind: q.ended, at, by: byOf(q, viewerId) };
+      // Its window took every other no before it ended with it, and an answer nobody took isn't kept.
+      return {
+        kind:
+          q.held &&
+          q.ended === "refused" &&
+          q.takenAt === null &&
+          q.answeredAt !== null
+            ? "closed-late"
+            : q.ended,
+        at,
+        by: byOf(q, viewerId),
+      };
     case "allowed_there":
-    case "refused_there":
+    case "refused_there": {
+      const ends = !q.held && q.answer === "yes";
       return {
         kind: "elsewhere",
         allowed: q.ended === "allowed_there",
         at,
-        late: tried || q.answer !== null,
+        late: !ends && (tried || q.answer !== null),
+        ends,
       };
+    }
     case "only_there":
       return { kind: "only-there" };
     case "not_run":
@@ -284,6 +356,8 @@ function shownOf(
   /** The agent's computer isn't connected, as the page's own list of them says. A wait open just now (`there`) wins. */
   offline: boolean,
   now: number,
+  /** What was written to the agent, as its page has it: an answer it got as a message is one of these. */
+  notes: readonly Written[] = [],
 ): Asked | null {
   const waiting = list.open.filter((o) => o.state !== "allowed");
   const kept = list.open.filter((o) => o.state === "allowed");
@@ -327,7 +401,7 @@ function shownOf(
         back: q.can.includes("back"),
       },
       tried,
-      stands: standsOf(q, viewer.id, tried),
+      stands: standsOf(q, viewer.id, tried, notes),
     },
     more: waiting.filter((o) => o !== q).length,
     kept: kept
@@ -357,7 +431,9 @@ function goesWith(
 ): string | null {
   const its = open.filter((q) => !q.held && q.session === session);
   const yeses = its.filter((q) => q.state === "allowed");
-  const asks = its.filter((q) => q.state === "open").length;
+  const asks = its.filter(
+    (q) => q.state === "open" || q.state === "late",
+  ).length;
   const yours = yeses.every((q) => q.answeredBy === viewerId);
   const parts = [
     ...(asks === 0
@@ -380,6 +456,7 @@ function goesWith(
 
 /** Something written to the agent, as its page's stream has it (profile.ts StreamEntry). */
 interface Written {
+  readonly id: string;
   readonly from: string;
   readonly text: string;
   readonly heard: { readonly at: number } | null;
@@ -390,7 +467,7 @@ interface Written {
  * read yet, can't be, and would be a false reason to say yes.
  */
 function readBefore(
-  notes: readonly Written[],
+  notes: readonly Omit<Written, "id">[],
   reader: string,
   askedAt: number,
 ): string | null {
@@ -409,10 +486,11 @@ function readBefore(
 export {
   NEXT,
   goesWith,
+  answeredFor,
   looksAgainAt,
   readBefore,
   shownOf,
   standsOf,
   unusedWhy,
 };
-export type { Asked, AskedToRun, AnsweredBy, Stands };
+export type { Asked, AskedToRun, AnsweredBy, Stands, Written };

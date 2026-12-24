@@ -8,7 +8,11 @@
 // routes, except the fixtures' running session and queued wake, which only a runner's answers and a
 // generated id could make: those two rows are written directly.
 import type { CannotStart } from "@githost/lib/cannot-start";
-import { COMMAND_STOPPED, GOAL_UNASKED } from "@githost/lib/causes";
+import {
+  COMMAND_STOPPED,
+  GITHOST_AWAY,
+  GOAL_UNASKED,
+} from "@githost/lib/causes";
 import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
@@ -272,6 +276,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
         if (f.failSends) throw new Error("queue unavailable");
         f.links.push(message);
       },
+      async tellName() {},
       async sendSaid(message) {
         if (f.failSends) throw new Error("queue unavailable");
         f.said.push(message);
@@ -2287,6 +2292,38 @@ describe("a turn its computer stopped under", () => {
     await woken();
     await unasked();
     expect(f.sent.at(-1)).toMatchObject({ cut: GOAL_UNASKED });
+  });
+
+  it("says a turn kept from its model for want of githost as how it was cut off, and gives up on the third in a row (githost#1009)", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    const away = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        cut: "githost-away",
+        cause: "githost-away",
+      });
+      await drain();
+    };
+    for (const _ of [1, 2]) {
+      await away();
+      expect(f.sent.at(-1)).toMatchObject({
+        state: "asleep",
+        why: null,
+        cut: GITHOST_AWAY,
+        cause: "githost-away",
+      });
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    }
+    await away();
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      cause: "githost-away",
+      why: `failed: ${GITHOST_AWAY}: write to it and it goes on`,
+    });
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
   });
 
   it("wakes an agent once for a command stopped at its limit, however long it had run, and leaves it asleep at the next (githost/program#474)", async () => {

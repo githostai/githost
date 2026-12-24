@@ -183,6 +183,16 @@ if (crossing.length > 0)
     ...crossing,
   );
 
+// The types a mod's author downloads are made from these (scripts/mod-types.ts), and half a second says whether they were.
+if (
+  changed.some((f) =>
+    /^(?:apps\/hooks\/src|packages\/github-shapes\/src|scripts\/mod-types\.ts|apps\/web\/public\/mods\.d\.ts)/.test(
+      f,
+    ),
+  )
+)
+  step("mod-types", "node", "scripts/mod-types.ts", "--check");
+
 /**
  * The parts whose types these files can break, each a tsc of its own: a package's folder, "tests/ui", or "." for the
  * rest. "all" where one decides everyone's types.
@@ -478,7 +488,7 @@ if (
       ...[...crates].flatMap((c) => ["-p", c]),
     );
 }
-// The code reads kept for a day under CODE_CACHE_VERSION, against what the engine answers now: a library's new release
+// The code reads kept for a day, against what the engine answers now: a library's new release
 // changes only Cargo.lock, and the version is raised in a file of apps/repo, neither of which runs the engine's tests.
 if (
   !noTests &&

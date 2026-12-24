@@ -28,7 +28,9 @@ import type * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
+import * as LateOps from "./late-ops.ts";
 import * as Permission from "./permission.ts";
+import * as PermissionLineOps from "./permission-line-ops.ts";
 import * as PermissionOps from "./permission-ops.ts";
 import * as PermissionSql from "./permission-sql.ts";
 import * as Question from "./question.ts";
@@ -81,11 +83,12 @@ function parseOpenBody(body: unknown): Question.OpenBody {
   const { step, tool, input, digest } = b;
   const said = b.hidden ?? null;
   const hidden = Question.HIDDEN.find((h) => h === said) ?? null;
-  // Under a data rule not even which tool it is comes.
-  const ruled = Question.underRule(hidden);
-  if (!isName(step) || typeof tool !== "string" || ruled !== (tool === ""))
-    throw invalid("step and tool: names, tool empty under a data rule alone");
-  if (!ruled && !isName(tool)) throw invalid("tool: a name");
+  const untold = Question.untold(hidden);
+  if (!isName(step) || typeof tool !== "string" || untold !== (tool === ""))
+    throw invalid(
+      "step and tool: names, tool empty where hidden is rule, unsaid or unshared alone",
+    );
+  if (!untold && !isName(tool)) throw invalid("tool: a name");
   if (
     typeof input !== "string" ||
     new TextEncoder().encode(input).length > Question.MAX_INPUT
@@ -95,10 +98,10 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     );
   if (!isDigest(digest)) throw invalid("digest: input's SHA-256, in hex");
   if (hidden !== said) throw invalid("hidden: " + Question.HIDDEN.join(", "));
-  // Its person hasn't turned on answering from here, or a data rule keeps it there: nothing of it is to be kept.
+  // Its person hasn't turned on answering from here, or it isn't to leave there: nothing of it is to be kept.
   const off = Question.staysThere(hidden);
   if (off && input !== "")
-    throw invalid("input: empty where hidden is off, rule or unsaid");
+    throw invalid("input: empty where hidden is off, rule, unsaid or unshared");
   const words = (name: "reason" | "folder" | "helper"): string | null => {
     const given = wordsIn(b[name], name, Question.MAX_REASON);
     return off ? null : given;
@@ -116,6 +119,7 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     noRule: b.noRule === true,
     held: b.held !== false,
     rule: off ? null : wordsIn(b.rule, "rule", Permission.MAX_RULE),
+    uses: b.uses === true,
   };
 }
 
@@ -234,7 +238,7 @@ const nextOf = (q: Question.Val, now: number): number => {
 
 /**
  * The open questions as they stand now, in the caller's transaction: what's over ends, an answer nobody took is
- * withdrawn, whoever may answer is told once it has stood a while (QuestionNoticeOps.look), and the session says since
+ * withdrawn, whoever may answer hears of it once it has stood a while (PermissionLineOps.look), and the session says since
  * when it waits for somebody. Whether that last changed, so the agent's home is
  * to hear. Called as the agent's run changes (SessionOps.recompact), and after each write here (`wrote`).
  */
@@ -246,11 +250,12 @@ function settle(
 ): boolean {
   const { sql } = context;
   const rows = QuestionSql.selectOpen(sql);
-  // Those nothing holds: they're told of alike, and never say that the session waits.
+  // Those nothing holds: a line in their person's Inbox says so too, and never that the session waits.
   const unheld = PermissionOps.settle(context, now);
   // With none open here and none just over, nobody has anything to be told.
   if (
     rows.length === 0 &&
+    QuestionSql.selectLate(sql).length === 0 &&
     unheld.next.length + unheld.waiting.length === 0 &&
     !unheld.ended &&
     !wrote
@@ -259,15 +264,31 @@ function settle(
   const left: Question.Val[] = [];
   for (const q of rows) {
     const how = overBy(context, q, live, now);
+    // Answered while its laptop slept, and not taken there now that it's back: its person isn't asked again.
+    if (
+      q.lateAt !== null &&
+      q.takenAt === null &&
+      (how !== undefined || Question.stateOf(q, now) === "missed")
+    ) {
+      QuestionSql.setToldAgain(sql, q.id);
+      continue;
+    }
     if (how !== undefined) {
-      QuestionSql.end(sql, q.id, how, now);
+      if (LateOps.goesLate(context, q, how, live))
+        QuestionSql.endLate(sql, q.id, how, now);
+      else QuestionSql.end(sql, q.id, how, now);
       continue;
     }
     if (q.answeredAt !== null && Question.stateOf(q, now) === "missed")
       QuestionSql.withdraw(sql, q.id, q.answeredAt);
     left.push(q);
   }
-  const next = [...left.map((q) => nextOf(q, now)), ...unheld.next];
+  const late = LateOps.settle(context, live);
+  const next = [
+    ...left.map((q) => nextOf(q, now)),
+    ...late.map(QuestionNoticeOps.tellAt).filter((at) => now < at),
+    ...unheld.next,
+  ];
   if (next.length > 0)
     QueueSql.ensure(
       sql,
@@ -277,18 +298,32 @@ function settle(
         scheduled: Math.min(...next),
       },
     );
+  // One that has only run out still holds the agent up in a window that has it open.
+  const ranOut = late.filter((q) => LateOps.ranOut(context, live, q));
   // The last one waiting ends it, whichever of the agent's helpers asked.
-  const waiting = left.filter((q) => q.takenAt === null);
-  QuestionNoticeOps.look(context, live, waiting, unheld.waiting, now);
+  const waiting = [...ranOut, ...left.filter((q) => q.takenAt === null)];
+  PermissionLineOps.look(
+    context,
+    live,
+    {
+      waiting,
+      late: late.filter((q) => !ranOut.includes(q)),
+      unheld: unheld.waiting,
+    },
+    now,
+  );
   return (
     live !== undefined &&
     SessionSql.setQuestionSince(sql, live, waiting[0]?.askedAt ?? null)
   );
 }
 
-/** After a write to a question, in its transaction. */
-function wrote(context: Account.Context, now: number): void {
-  if (settle(context, liveOf(context), now, true))
+/**
+ * After a write to a question, in its transaction. `late`: to one its session fell asleep on, so the agent's home hears
+ * whether any is still to be answered (SessionOps.recordRun).
+ */
+function wrote(context: Account.Context, now: number, late = false): void {
+  if (settle(context, liveOf(context), now, true) || late)
     SessionOps.recordNow(context);
 }
 
@@ -329,9 +364,7 @@ async function open(
   const { context } = access;
   const { sql } = context;
   const { accountId } = context.entity;
-  const same = body.held
-    ? undefined
-    : await PermissionOps.sameOf(body.tool, body.input, body.folder);
+  const same = await PermissionOps.sameOf(body.tool, body.input, body.folder);
   await askAgain(access);
   // After the calls: where the agent is live, and what its person answered, as they are now.
   const live = liveOf(context);
@@ -346,15 +379,17 @@ async function open(
   if (live.state !== "running")
     throw conflict("not-running", "The session isn't at work");
   // What was asked is the conversation's, so it goes where the conversation may: not where its repository keeps none,
-  // nor once somebody has deleted what was kept.
+  // nor once somebody has deleted what was kept. In a window whose person hasn't shared what's said there, only that
+  // something is asked may come, so that they hear of it (githost/githost#1005).
   const kept = TranscriptOps.transcriptOf(context, live.id);
   if (
     kept.keepDays === 0 ||
     kept.deletedAt !== null ||
     (live.place !== "githost" &&
       !body.noRule &&
-      !Question.underRule(body.hidden)) ||
-    (Machine.onMachine(live.runner) &&
+      !Question.untold(body.hidden)) ||
+    (body.hidden !== "unshared" &&
+      Machine.onMachine(live.runner) &&
       MachineSql.selectSessionMachine(sql, accountId, live.id)?.transcripts !==
         "githost")
   )
@@ -368,6 +403,7 @@ async function open(
       "The conversation began before somebody took the agent over: the question is asked only where it runs",
     );
   if (!body.held) return PermissionOps.open(context, live, body, same, now);
+  const from = session === null ? body.live : null;
   return context.storage.transactionSync(() => {
     const before = QuestionSql.selectStep(sql, live.id, body.step);
     if (before !== undefined) {
@@ -377,11 +413,37 @@ async function open(
       // anew, so whoever may answer hears of it again. One the plugin ended, or took an answer to, stays as it is.
       if (
         before.takenAt !== null ||
-        (before.ended !== "left" && before.ended !== "expired")
+        (before.ended !== "left" &&
+          before.ended !== "expired" &&
+          before.lateAt === null)
       )
         return { moved: false, id: before.id, held: true, allowed: false };
+      // Its laptop slept with it on the screen: it stands as it did, with the answer it has been given meanwhile.
+      if (
+        LateOps.isLate(before) ||
+        // Its words may have gone since: then it's asked anew.
+        (before.lateAt !== null &&
+          (before.answer === "no" || before.words !== null))
+      ) {
+        QuestionSql.revive(sql, before.id, { ...body, live: from }, now);
+        wrote(context, now);
+        return { moved: false, id: before.id, held: true, allowed: false };
+      }
       QuestionSql.remove(sql, before.id);
     }
+    if (Question.staysThere(body.hidden) && from === null)
+      PermissionOps.askedUnsaid(context, live, now);
+    // Only on a runner's own token: a window opened by hand can't say which computer it's on.
+    if (same !== undefined && from === null) {
+      const yes =
+        body.uses && before === undefined
+          ? PermissionOps.standingYes(context, live, same, now)
+          : undefined;
+      if (yes !== undefined)
+        return { moved: false, id: yes.id, held: true, allowed: true };
+      PermissionOps.askedAnew(context, live, same, now);
+    }
+    LateOps.replacedBy(context, body, same);
     if (QuestionSql.selectOpen(sql).length >= Question.MAX_OPEN)
       throw conflict(
         "too-many",
@@ -392,10 +454,13 @@ async function open(
       ...body,
       id,
       session: live.id,
-      live: session === null ? body.live : null,
+      live: from,
       askedAt: now,
       firstAskedAt:
         before === undefined ? null : (before.firstAskedAt ?? before.askedAt),
+      whose: live.place === "githost" ? null : (whoseOf(context, live) ?? null),
+      same: same ?? null,
+      runner: live.place === "githost" || from !== null ? null : live.runner,
     });
     wrote(context, now);
     return { moved: false, id, held: true, allowed: false };
@@ -474,6 +539,12 @@ function over(
       return;
     }
     const q = itsOwn(access, id, body);
+    // Its laptop woke with it on the screen, and somebody answered it there first: nobody is asked for it any more.
+    if (LateOps.isLate(q)) {
+      QuestionSql.endThere(context.sql, id, body.how, now);
+      wrote(context, now, true);
+      return;
+    }
     if (q.endedAt !== null) {
       QuestionSql.setEnded(context.sql, id, body.how);
       return;
@@ -515,22 +586,56 @@ const theirComputer = (): HttpError =>
       "It's running on somebody else's computer, so only they can read what it asks there and answer",
   });
 
+/** Whose computer or codespace a session is on: a person's id, or an organization's. */
+const whoseOf = (
+  context: Account.Context,
+  live: Session.Val,
+): number | undefined =>
+  (Machine.onMachine(live.runner)
+    ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
+        ?.askedId
+    : live.runnerOwnerId) ?? undefined;
+
+/** Which of the places in `whose` are this person's, or an organization's and so nobody's in particular (1). */
+async function placesOf(
+  context: Account.Context,
+  person: number,
+  whose: readonly (number | null)[],
+): Promise<(place: number | null) => boolean> {
+  const others = [...new Set(whose)].filter(
+    (w): w is number => w !== null && w !== person,
+  );
+  const known =
+    others.length === 0
+      ? undefined
+      : await accountsByIds(context.directory, others);
+  return (place) =>
+    place !== null &&
+    (place === person || known?.get(place)?.type === "Organization");
+}
+
+/** Which of these, that nothing holds, are this person's to read: all but what somebody else's own computer asked (1). */
+async function seesUnheld(
+  context: Account.Context,
+  person: number,
+  all: readonly Permission.Val[],
+): Promise<(q: Permission.Val) => boolean> {
+  const theirs = await placesOf(
+    context,
+    person,
+    all.map((q) => q.whose),
+  );
+  return (q) => q.whose === null || theirs(q.whose);
+}
+
 /** Whether where the agent runs now is this person's, or nobody's in particular (1). */
 async function isTheirs(
   { context }: Account.ContextAccess,
   { principal, live }: Answerer,
 ): Promise<boolean> {
   if (live === undefined || live.place === "githost") return true;
-  const whose = Machine.onMachine(live.runner)
-    ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
-        ?.askedId
-    : live.runnerOwnerId;
-  if (whose === principal.id) return true;
-  const owner =
-    whose === undefined || Machine.onMachine(live.runner)
-      ? undefined
-      : (await accountsByIds(context.directory, [whose])).get(whose);
-  return owner?.type === "Organization";
+  const whose = whoseOf(context, live) ?? null;
+  return (await placesOf(context, principal.id, [whose]))(whose);
 }
 
 /** What somebody answered through, for anyone but them once it's over: which token or app of theirs it was is left out. */
@@ -552,12 +657,23 @@ const viewOf = (
   now: number,
   reader: number,
 ): Question.View => {
-  const { live: _l, step: _t, words: _w, ...shown } = q;
-  const theirs = q.endedAt === null || q.answeredBy === reader;
+  const {
+    live: _l,
+    step: _t,
+    words: _w,
+    whose: _o,
+    lateAt: _a,
+    same: _s,
+    runner: _r,
+    ...shown
+  } = q;
+  const late = LateOps.isLate(q);
+  const theirs = q.endedAt === null || late || q.answeredBy === reader;
   return {
     ...shown,
     digest: theirs ? q.digest : null,
-    held: true,
+    held: !late,
+    message: q.ended === "told" ? LateOps.messageOf(q.id) : null,
     rule: null,
     goodUntil: null,
     saidNo: null,
@@ -612,13 +728,33 @@ async function list(
   const { principal } = await SessionOps.requireMachineOpener(access);
   const live = liveOf(context);
   const theirs = await isTheirs(access, { principal, live });
-  if (!theirs && PermissionSql.selectOpen(context.sql).length === 0)
+  const kept = QuestionSql.selectLate(context.sql).filter(
+    (q) => LateOps.isLate(q) && LateOps.stands(context, live, q),
+  );
+  const unheldOpen = PermissionSql.selectOpen(context.sql);
+  const unheldEnded = PermissionSql.selectEnded(context.sql, ENDED_SHOWN);
+  const places = await placesOf(context, principal.id, [
+    ...kept.map((q) => q.whose),
+    ...[...unheldOpen, ...unheldEnded].map((q) => q.whose),
+  ]);
+  const isUnheldTheirs = (q: Permission.Val): boolean =>
+    q.whose === null || places(q.whose);
+  const unheldTheirs = unheldOpen.filter(isUnheldTheirs);
+  const answerable = kept.filter((q) => places(q.whose));
+  const ranOut = (q: Question.Val): boolean => LateOps.ranOut(context, live, q);
+  const late = answerable.filter((q) => !ranOut(q));
+  if (!theirs && answerable.length === 0 && unheldTheirs.length === 0)
     throw theirComputer();
-  const open = theirs
-    ? QuestionSql.selectOpen(context.sql).filter((q) =>
-        standing(context, q, live),
-      )
-    : [];
+  const open = [
+    ...(theirs
+      ? QuestionSql.selectOpen(context.sql).filter((q) =>
+          standing(context, q, live),
+        )
+      : []),
+    ...answerable
+      .filter(ranOut)
+      .map((q): Question.Val => ({ ...q, ended: null, endedAt: null })),
+  ];
   const [first] = open;
   const there =
     first === undefined
@@ -632,14 +768,18 @@ async function list(
     PermissionOps.viewOf(context, q, principal.id);
   return {
     open: [
-      ...open.map((q) => viewOf(q, now, principal.id)),
-      ...PermissionSql.selectOpen(sql).map(unheld),
-    ].toSorted((a, b) => a.askedAt - b.askedAt),
+      ...[
+        ...open.map((q) => viewOf(q, now, principal.id)),
+        ...unheldTheirs.map(unheld),
+      ].toSorted((a, b) => a.askedAt - b.askedAt),
+      // After what it's held up by now.
+      ...late.map((q) => viewOf(q, now, principal.id)),
+    ],
     ended: [
-      ...(theirs ? QuestionSql.selectEnded(sql, ENDED_SHOWN) : []).map((q) =>
-        viewOf(q, now, principal.id),
-      ),
-      ...PermissionSql.selectEnded(sql, ENDED_SHOWN).map(unheld),
+      ...(theirs ? QuestionSql.selectEnded(sql, ENDED_SHOWN) : [])
+        .filter((q) => !LateOps.isLate(q))
+        .map((q) => viewOf(q, now, principal.id)),
+      ...unheldEnded.filter(isUnheldTheirs).map(unheld),
     ]
       .toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
       .slice(0, ENDED_SHOWN),
@@ -683,15 +823,37 @@ async function answer(
 ): Promise<Question.Answered> {
   const { context } = access;
   const { sql } = context;
-  // One nothing holds is of githost's own machine, wherever the agent is now.
-  if (PermissionSql.select(sql, id) !== undefined) {
+  // One nothing holds is of githost's own machine, wherever the agent is now; or a yes that waits for somebody's own
+  // computer, and then theirs alone.
+  const unheld = PermissionSql.select(sql, id);
+  if (unheld !== undefined) {
     const { principal } = await SessionOps.requireMachineOpener(access);
+    if (!(await seesUnheld(context, principal.id, [unheld]))(unheld))
+      throw theirComputer();
     return {
       question: PermissionOps.viewOf(
         context,
         PermissionOps.answer(access, principal, id, body, Date.now()),
         principal.id,
       ),
+      // Nothing waits there for it: the agent hears of it as a message.
+      there: true,
+    };
+  }
+  const asked = QuestionSql.select(sql, id);
+  const ranOut = (q: Question.Val): boolean =>
+    LateOps.ranOut(context, liveOf(context), q);
+  if (
+    asked !== undefined &&
+    (LateOps.isLate(asked) || asked.lateAt !== null) &&
+    !ranOut(asked)
+  ) {
+    const q = await LateOps.answer(access, id, body);
+    return {
+      question:
+        "usedStep" in q
+          ? PermissionOps.viewOf(context, q, q.answeredBy ?? 0)
+          : viewOf(q, Date.now(), q.answeredBy ?? 0),
       // Nothing waits there for it: the agent hears of it as a message.
       there: true,
     };
@@ -703,8 +865,11 @@ async function answer(
   if (pressed === "back")
     throw conflict("not-here", "There's no yes to take back");
   const kept = context.storage.transactionSync(() => {
-    const q = QuestionSql.select(sql, id);
-    if (q === undefined) throw NOT_FOUND();
+    const found = QuestionSql.select(sql, id);
+    if (found === undefined) throw NOT_FOUND();
+    if (found.input !== null && ranOut(found))
+      QuestionSql.revive(sql, id, { ...found, input: found.input }, now);
+    const q = QuestionSql.select(sql, id) ?? found;
     const live = liveOf(context);
     // Judged of the session it's from, and of no other the agent may have gone on in since.
     if (
@@ -763,6 +928,7 @@ async function answer(
 export {
   answer,
   list,
+  liveOf,
   lookNow,
   open,
   over,
@@ -771,9 +937,12 @@ export {
   parseOpenBody,
   parseOverBody,
   parseUseBody,
+  placesOf,
   settle,
   sha256Of,
+  standing,
   take,
+  theirComputer,
   throughFor,
   throughOf,
   viaFor,

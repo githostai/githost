@@ -12,6 +12,7 @@ import migration0010 from "../../../migrations/timeline/0010-heard-again.sql";
 import migration0011 from "../../../migrations/timeline/0011-heard-as.sql";
 import migration0012 from "../../../migrations/timeline/0012-questions.sql";
 import migration0013 from "../../../migrations/timeline/0013-covers.sql";
+import type * as Listing from "../listing/listing.ts";
 import * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
@@ -299,11 +300,17 @@ type RunRow = {
   readonly first: number;
 };
 
-/** An agent's run as last kept, whichever session: one seek of timeline_run_at. Null when none is known. */
+/**
+ * Where an agent's newest run stands: by `run`, its row in the list, while it works or sleeps (Status.liveOf), else
+ * as last kept, one seek of timeline_run_at. Null when none is known.
+ */
 function selectAgentNow(
   sql: SqlStorage,
   accountId: number,
+  run: Listing.Run | undefined,
 ): Status.AgentNow | null {
+  const live = Status.liveOf(run);
+  if (live !== null) return live;
   const row = sql
     .exec<{ session: string; state: string; cause: string | null; at: number }>(
       "SELECT session, state, cause, at FROM timeline_run INDEXED BY timeline_run_at WHERE account_id = ? " +
@@ -400,6 +407,25 @@ function selectQuestionTo(
     .toArray()[0];
 }
 
+/** Whether agent `accountId` hasn't heard the newest message `other` sent it: one index seek (timeline_message_way). */
+function unheardFrom(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM (SELECT heard_at FROM timeline_message INDEXED BY timeline_message_way " +
+          "WHERE account_id = ? AND other_id = ? AND direction = 'received' ORDER BY at DESC, seq DESC LIMIT 1) " +
+          "WHERE heard_at IS NULL",
+        accountId,
+        other,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The message `id` agent `accountId` sent, its text cut to `max`: one index seek. */
 function selectSent(
   sql: SqlStorage,
@@ -465,6 +491,7 @@ export {
   endQuestions,
   selectQuestionTo,
   selectSent,
+  unheardFrom,
   selectRuns,
   selectActsOf,
   selectMessages,

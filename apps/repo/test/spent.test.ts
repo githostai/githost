@@ -224,6 +224,17 @@ describe("where the money went", () => {
     expect(home.leads.map((l) => [l.accountId, l.days])).toEqual([
       [LEAD, [6_865]],
     ]);
+    // Its maker retired too, the part of the team below it still says so: its page still leads there (githost#908).
+    await deliver(LEAD, [
+      { type: "account/retired", seq: 4, at: 6, accountId: LEAD, by: null },
+    ]);
+    const below = `&below=${String(LEAD)}`;
+    expect(await team(below)).toMatchObject({
+      agents: [],
+      next: null,
+      spent: { microUsd: 5_865, own: [] },
+    });
+    expect(await team(below, A.stranger)).toBe(404);
   });
 
   it("adds up a retired agent's spend within the rows a delivery says, as deep and on as much as may be", async () => {
@@ -441,7 +452,7 @@ describe("where the money went", () => {
       const s = await res.json<Spent.Val>();
       return {
         ...s.spendingNow,
-        who: s.spendingNow?.who.map((a) => a.login),
+        who: s.spendingNow.who.map((a) => a.login),
         rows: s.agents.filter((a) => a.now).map((a) => a.login),
       };
     };

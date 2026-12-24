@@ -10,7 +10,7 @@
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
 import ModStarts from "./ModStarts.astro";
-import { currentZone, issuePath, pullPath, releasePath } from "../../lib/format";
+import { accountPath, currentZone, issuePath, pullPath, releasePath } from "../../lib/format";
 import type { ModHook } from "../../lib/repo/mods-words";
 import { dollars } from "../../lib/spend/spent";
 
@@ -27,6 +27,7 @@ interface Props {
 }
 const { only = false, hook: m, repo, allRuns, file } = Astro.props;
 const now = Date.now();
+const viewer = Astro.locals.me?.name.toLowerCase();
 const Tag = only ? "div" : "li";
 const whom = m.starts !== null && "agent" in m.starts ? m.starts.agent : "an agent";
 type On = NonNullable<ModHook["failed"]>["on"];
@@ -38,6 +39,8 @@ const aboutOf = (on: On) =>
   : on.type === "release" && on.id !== "" ? { text: on.id, href: releasePath(repo, on.id) }
   : null;
 const about = aboutOf(m.failed?.on ?? null);
+/** The issue or whatever its last run was about: what it did, or didn't, is there to see. */
+const lately = aboutOf(m.lastOn);
 const left = aboutOf(m.stopped?.on ?? null);
 const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 ---
@@ -56,9 +59,10 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
       {m.outside && <span>calls addresses outside githost</span>}
       {m.starts !== null && <span>starts <ModStarts starts={m.starts} /></span>}
       {m.spent !== null && m.spent.agents > 0 && <span>{dollars(m.spent.weekMicroUsd)} this week{m.spent.withheld && ", of what you can see"}</span>}
-      {m.last === null ? allRuns && <span>hasn't run yet</span> : m.last.running ? <span>waiting or running, set off <Time at={m.last.at} /></span> : <span>last {m.last.word} <Time at={m.last.at} /></span>}
+      {m.last === null ? allRuns && <span>hasn't run yet</span> : m.last.running ? <span>waiting or running, set off <Time at={m.last.at} /></span> : <span>last {m.last.word}{lately !== null && <> on <a href={lately.href}>{lately.text}</a></>} <Time at={m.last.at} /></span>}
     </div>
     {m.last !== null && m.last.trouble && m.last.why !== null && <p class="mod-why"><Icon name="alert" /> <span>Last time: {m.last.why}</span></p>}
+    {m.last !== null && m.last.told !== null && <p class="mod-told ink-links">{m.last.told.to === null ? "Whoever pushed was" : m.last.told.to.toLowerCase() === viewer ? "You were" : <><a href={accountPath(m.last.told.to, m.last.told.to.includes("/") ? "agent" : "User")}>{m.last.told.to}</a> was</>} told: {m.last.told.words}</p>}
     {m.failed !== null && <p class="mod-why"><Icon name="alert" /> <span>Failed <Time at={m.failed.at} />{about !== null && <> on <a href={about.href}>{about.text}</a></>}{m.failed.why !== null && `: ${m.failed.why.replace(/\.$/, "")}`}.{m.failed.wellSince && " Its runs since went well, or had nothing to do."}</span></p>}
     {m.stopped !== null && <p class="mod-why"><Icon name="alert" /> <span>Stopped partway <Time at={m.stopped.at} />{left !== null && <> on <a href={left.href}>{left.text}</a></>}. It may have done some of its work, and githost won't run it again.</span></p>}
     {m.wontStart !== null && <p class="mod-why"><Icon name="alert" /> <span>{m.wontStart.lastToo ? `Last time it didn't start ${whom}, and it can't now` : `It can't start ${whom} now`}: {m.wontStart.why}.</span></p>}
@@ -82,6 +86,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   .mod-name { margin: 0; font-size: inherit; line-height: inherit; }
   .mod-says { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
   .mod-facts { font-size: var(--text-meta); color: var(--fg-muted); }
+  .mod-told { margin: 0; max-width: var(--measure); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .mod-why { display: flex; gap: var(--space-pair); margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .mod-why > :global(svg) { flex: none; height: 1lh; color: var(--fg-attention); } /* global: Icon's own svg */
   .mod-next { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
