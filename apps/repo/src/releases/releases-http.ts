@@ -61,9 +61,8 @@ function parseNoted(body: unknown): NotedAsk {
     return Parse.contract(
       "commits must be a list of at most " + String(MAX_NOTED_COMMITS),
     );
-  // Release 61's notes don't ask about issues; none does once 62 is everywhere.
-  const issues = parseIds(asked, "issues") ?? [];
-  if (issues.length > MAX_NOTED_NUMBERS)
+  const issues = parseIds(asked, "issues");
+  if (issues === undefined || issues.length > MAX_NOTED_NUMBERS)
     return Parse.contract(
       "issues must be a list of at most " + String(MAX_NOTED_NUMBERS),
     );

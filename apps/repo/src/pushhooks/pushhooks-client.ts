@@ -2,7 +2,6 @@
 // pushhooks-routes.ts, each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
-import type { Older } from "@githost/lib/older";
 import type { Listing, ModSecretGrant, PastTrial, Trial } from "./pushhooks.ts";
 
 /** `GET /push-hooks?per_page=&before=`: the mods, the day's count, a page of runs. */
@@ -21,15 +20,14 @@ async function listPushHooks(
   if (page.before !== undefined) q.set("before", String(page.before));
   if (page.code === true) q.set("code", "1");
   const s = q.toString();
-  const res = await callRepo(
-    access,
-    repoId,
-    "GET",
-    "/push-hooks" + (s === "" ? "" : "?" + s),
-  );
-  // One on deploy 61 doesn't keep each hook's last refusal: out in the deploy after 62 (githost#931).
-  const got = await res.json<Older<Listing, "refused">>();
-  return { ...got, refused: got.refused ?? [] };
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/push-hooks" + (s === "" ? "" : "?" + s),
+    )
+  ).json<Listing>();
 }
 
 /** `POST /push-hooks/start-answer`: auth's answer to a hook's `$.start`, recorded on its run (auth `pushhooks/start`). */
