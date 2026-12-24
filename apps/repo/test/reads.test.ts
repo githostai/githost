@@ -3446,6 +3446,7 @@ describe("what there is to try, for Home (githost#716)", () => {
     href: "/tides",
     image: null,
     comment: null,
+    pull: null,
   });
   const offers = (
     seq: number,

@@ -1,4 +1,5 @@
-// What a closed issue offers to try (githost/githost#716): the repository reads its last comments and
+// What a closed issue offers to try (githost/githost#716): the repository reads its last comments, and the description
+// of the pull request whose merge closed it, and
 // sends what they offer with the issue's review entry to its owner's Tenant (tenant/outcomes), which knows
 // who may write here. A field of an event every Tenant takes, and no event of its own: one still on the
 // older code reads the entry and leaves the field, where a kind it doesn't know would hold the stream.
@@ -68,7 +69,30 @@ function offersOf(
       authorId: c.authorId,
       ...shown,
       comment: more ? c.id : null,
+      pull: null,
     });
+  }
+  // An agent whose merged pull request closes the issue seldom writes there again: its description says what it made
+  // (githost/githost#1016). What was said on the issue comes first.
+  const pull =
+    offers.length < LAST
+      ? IssuesSql.selectClosingPull(sql, issue.number)
+      : undefined;
+  if (
+    pull !== undefined &&
+    isAgentId(pull.authorId) &&
+    !offers.some((o) => o.authorId === pull.authorId)
+  ) {
+    const offer = offerOf(pull.body, origin);
+    if (offer !== null) {
+      const { more, ...shown } = offer;
+      offers.push({
+        authorId: pull.authorId,
+        ...shown,
+        comment: null,
+        pull: more ? pull.number : null,
+      });
+    }
   }
   return offers.length === 0 && change === "adds" ? undefined : offers;
 }

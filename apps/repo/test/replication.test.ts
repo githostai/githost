@@ -314,10 +314,54 @@ describe("replication: recording", () => {
       say(agent, buried, YOU_CAN);
       for (let i = 0; i < 5; i++) say(owner, buried, "Word " + String(i));
       const pastFive = await after(() => set(buried, "closed", "completed"));
-      return { steps, whole, saidAfter, old, notPlanned, pastFive };
+      // Closed by the merge of a pull request, whose description says it; what's said on the issue comes first.
+      const { sql } = access.context;
+      const merged = IssuesOps.openIssue(
+        access,
+        agent,
+        {
+          create: {
+            title: "One table",
+            body: `${YOU_CAN}.\n\nThe old one is gone.`,
+            labels: [],
+          },
+          mentions: [],
+        },
+        at(),
+      ).number;
+      sql.exec(
+        "UPDATE issues SET is_pull = 1, merged_at = ? WHERE number = ?",
+        now,
+        merged,
+      );
+      const byMerge = open("By a merge");
+      const mergeCloses = await after(() => {
+        const row = IssuesSql.selectRow(sql, byMerge);
+        if (row === undefined) throw new Error("no issue");
+        IssuesOps.setState(
+          access,
+          owner,
+          row,
+          { state: "closed", stateReason: "completed", pull: merged },
+          at(),
+        );
+      });
+      const thenSaid = await after(() =>
+        say(agent, byMerge, "You can [read the tides](/tides/today)"),
+      );
+      return {
+        steps,
+        whole,
+        saidAfter,
+        old,
+        notPlanned,
+        pastFive,
+        mergeCloses: { offers: mergeCloses, merged },
+        thenSaid,
+      };
     });
     const offered = (words: string, href: string) => [
-      { authorId: WRITER, words, href, image: null, comment: null },
+      { authorId: WRITER, words, href, image: null, comment: null, pull: null },
     ];
     expect(out).toEqual({
       steps: {
@@ -331,6 +375,22 @@ describe("replication: recording", () => {
       saidAfter: [offered("You can open the tide table", "/tides")],
       // Eleven minutes on, it's no longer what the close was about.
       old: [offered("You can open the tide table", "/tides")],
+      mergeCloses: {
+        offers: [
+          [
+            {
+              authorId: WRITER,
+              words: "You can open the tide table.",
+              href: "/tides",
+              image: null,
+              comment: null,
+              pull: out.mergeCloses.merged,
+            },
+          ],
+        ],
+        merged: out.mergeCloses.merged,
+      },
+      thenSaid: [offered("You can read the tides", "/tides/today")],
       notPlanned: [],
       pastFive: [],
     });

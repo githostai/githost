@@ -654,6 +654,8 @@ export async function home(
         image: o.image,
         // Where that comment says more than its sentence. An owner still on the older code doesn't say (githost#931).
         comment_id: (o as Older<typeof o, "comment">).comment ?? null,
+        // Or, where the sentence is a merged pull request's, that one's number.
+        pull_number: (o as Older<typeof o, "pull">).pull ?? null,
         author_id: o.authorId,
         opened_by_you: o.openedBy === me,
         closed_at: whenOf(o.closedAt),

@@ -12,6 +12,7 @@ const offer = (number: number, over: Partial<Offer> = {}): Offer => ({
   href: "https://www.tides.example/tomorrow",
   image: null,
   comment_id: null,
+  pull_number: null,
   author_id: 7,
   opened_by_you: false,
   closed_at: "2026-12-10T00:00:00Z",
@@ -31,9 +32,14 @@ void test("each says where its button goes: the site by name, or nothing for a p
 });
 
 void test("where its comment says more than that sentence, it leads to the rest", () => {
-  const [all, more] = of(offer(1), offer(2, { comment_id: 40 }));
+  const [all, more, merged] = of(
+    offer(1),
+    offer(2, { comment_id: 40 }),
+    offer(3, { pull_number: 9 }),
+  );
   assert.equal(all?.rest, null);
   assert.equal(more?.rest, "/mara/tides/issues/2#issuecomment-40");
+  assert.equal(merged?.rest, "/mara/tides/pull/9");
 });
 
 void test("three at most, in the order they came, and none in a repository the reader can't read", () => {
