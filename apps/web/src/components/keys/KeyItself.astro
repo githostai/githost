@@ -1,7 +1,8 @@
 ---
 /**
  * The key itself, on its own page: who saved it and when (nobody can read it back), replacing it (`open`) and
- * removing it (`removing`). The `also` slot is where else its name is saved. The default slot says in the question who loses it, before what's always true.
+ * removing it (`removing`). The `also` slot is where else its name is saved. The default slot says in the question who
+ * loses it, and `facts` whose work stops, before what's left to do at the service.
  *
  * @example <KeyItself here={here} held={key} open={false} removing inUse={false} problems={problems}>Nobody has it.</KeyItself>
  */
@@ -27,7 +28,7 @@ interface Props {
 }
 const { here, held: key, open, removing, inUse, problems } = Astro.props;
 const who = (a: KeyAct) => (a.byViewer ? "You" : (a.by ?? "Someone who's gone"));
-const also = await filled(Astro.slots, "also");
+const [facts, also] = [await filled(Astro.slots, "facts"), await filled(Astro.slots, "also")];
 const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.where.hosts);
 ---
 <section class="set-sec" aria-labelledby="key-h" id="key">
@@ -51,14 +52,15 @@ const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.wher
       </div>
       {removing && (
         <Confirm id="remove" title={`Remove ${key.name}?`} action={here} value="remove" confirm={`Remove ${key.name}`} cancel={`${here}#key`}>
-          <slot /> githost forgets the key. It still works at {hosts} until you end it there.
-          {also !== "" && <div class="ki-also"><Fragment set:html={also} /></div>}
+          githost forgets the key. <slot />
+          <Fragment slot="facts">
+            <Fragment set:html={facts} />
+            <li><strong>End it at {hosts} too.</strong> The key itself still works there until you do.</li>
+            {also !== "" && <li><Fragment set:html={also} /></li>}
+          </Fragment>
           <input slot="fields" type="hidden" name="was" value={key.name} />
         </Confirm>
       )}
     </div>
   )}
 </section>
-<style>
-  .ki-also { margin-block-start: var(--space-parts); }
-</style>

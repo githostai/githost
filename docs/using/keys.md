@@ -126,7 +126,7 @@ Taken from an agent, it goes from every agent that one passed it on to.
 **Take away…** beside an agent, or beside the workflows, ends that use at once: the next request
 with the key fails, in a job or a session that's already running too. You can give it again later.
 **Take it from everyone…**, above the list when more than one has the key, ends every use of it in one press,
-through a repository too, and first names the agents that used it in the last 7 days, so you can warn whoever they work for. A different key saved under the same name
+through a repository too, and first names the agents at work now and those that used it in the last 7 days, so you can warn whoever they work for. A different key saved under the same name
 in a repository isn't touched, and the question names it. The key stays saved, so you can give it again to those who need it. If somebody may have the key itself, end it at the service too.
 **Remove it…**, under **The key itself**, deletes the key from githost, and every use of it through githost fails from then on. The key itself still
 works at its service until you end it there, and the page names the service once it's removed. The question before

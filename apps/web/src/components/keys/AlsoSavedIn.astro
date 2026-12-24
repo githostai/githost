@@ -45,7 +45,7 @@ const whose = of === undefined ? "your" : `${of}'s`;
     )}
     {(saved.unheard.length > 0 || saved.moreUnheard !== 0 || saved.unread.length > 0) && (
       <>
-        <p class="as-h">githost can't say yet for:</p>
+        <p class="as-h">githost hasn't checked these yet, so look for this name there yourself:</p>
         <ul class="as-list">
           {saved.unread.length > 0 && <li>{whose} {list.format(saved.unread)}, which couldn't be read just now</li>}
           {saved.unheard.slice(0, FEW).map((x) => <li><a href={x.href}>{x.name}</a></li>)}
@@ -65,7 +65,7 @@ const whose = of === undefined ? "your" : `${of}'s`;
 <style>
   .as { display: grid; gap: var(--space-inline); }
   .as-h, .as-line { margin: 0; text-wrap: pretty; }
-  .as-h { font-weight: var(--fw-medium); }
+  .as-h { font-weight: var(--fw-semibold); }
   .as-line { font-size: var(--text-sm); color: var(--fg-muted); }
   .as-list { display: grid; gap: var(--space-pair); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .as-more summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--fw-medium); min-height: 1.5rem; }

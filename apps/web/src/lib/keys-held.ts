@@ -256,12 +256,18 @@ function fewNamed(agents: readonly { readonly login: string | undefined }[]) {
   ]);
 }
 
-/**
- * Whose work stops when a key goes, for somebody who'd warn them: the agents at work now, and those that used it in the
- * last week, latest first, named while they're few. Undefined where no agent has it. `through`: some have it through a repository
- * alone, and who they are isn't known here.
- */
-export function latelyText(
+/** Whose work stops when a key goes, for somebody who'd warn them. */
+export interface Lately {
+  /** Those at work now; undefined where none is, as far as githost knows. */
+  readonly atWork: string | undefined;
+  /** Those that used it in the last week, latest first; undefined where none did. */
+  readonly used: string | undefined;
+  /** Some have it through a repository alone, and who they are isn't known here. */
+  readonly through: boolean;
+}
+
+/** Whose work stops, named while they're few (KeyLately.astro says it). Undefined where no agent has the key by name. */
+export function latelyOf(
   agents: readonly {
     readonly login: string | undefined;
     readonly at: number | null;
@@ -269,7 +275,7 @@ export function latelyText(
   }[],
   now: number,
   through = false,
-): string | undefined {
+): Lately | undefined {
   if (agents.length === 0) return undefined;
   const used = agents
     .flatMap((a) =>
@@ -277,11 +283,11 @@ export function latelyText(
     )
     .toSorted((a, b) => b.at - a.at);
   const busy = agents.filter((a) => a.atWork);
-  const busyText =
-    busy.length === 0
-      ? ""
-      : `${fewNamed(busy)} ${busy.length === 1 ? "is" : "are"} at work now. `;
-  return `${busyText}${used.length === 0 ? "No agent" : fewNamed(used)} used it in the last 7 days${through ? ", not counting those that have it through a repository" : ""}.`;
+  return {
+    atWork: busy.length === 0 ? undefined : fewNamed(busy),
+    used: used.length === 0 ? undefined : fewNamed(used),
+    through,
+  };
 }
 
 /** What somebody about to take the key from everyone, or remove it, wants to know: whose work stops, and what that leaves alone. */
@@ -291,7 +297,7 @@ export function beforeTakingAll(
   through: boolean,
 ) {
   return {
-    lately: latelyText(
+    lately: latelyOf(
       agents
         .flatMap((h) => [h, ...h.passedTo])
         .map((h) => ({
