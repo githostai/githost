@@ -15,7 +15,7 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeAndRemedy, causeWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswered, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswered, questionLine, spokeAt, whenRead, windowWords, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, atWrote, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
@@ -223,7 +223,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {idle !== null && (idleMine ? (
       <div class="sr-fault sr-wait">
         <Icon name="alert" />
-        <div class="sr-why"><p><strong>Goal not done.</strong> Its turn ended <Time at={idle} format="words" />, and nothing is in its way. Write to {shown}, or change its goal.</p></div>
+        <div class="sr-why"><p><strong>Goal not done.</strong> Its turn ended <Time at={idle} format="words" />{a.window === undefined ? <>, and nothing is in its way. Write to {shown}, or change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
         {box === null && (writable
           ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}

@@ -425,6 +425,7 @@ interface Needing {
   readonly incidentCause: string | null;
   readonly incidentUntil: number | null;
   readonly runState: string;
+  readonly runWindow: string | null;
   readonly runAsksOn: string | null;
   readonly runAsksThing: string | null;
   readonly goalIdleSince: number | null;
@@ -464,6 +465,8 @@ const toldOf = (r: Needing): string =>
         r.goalIdleSince,
         // Only of one that asked is it said that it goes on, so no other's turns tell anybody anything.
         r.needs === "asks" && Needs.inTurn(r),
+        // Written to in a closed window, it doesn't read that until the window's open, so its person is told (githost#981).
+        r.needs === "idle" && r.runState === "asleep" ? r.runWindow : null,
       ]);
 
 /**

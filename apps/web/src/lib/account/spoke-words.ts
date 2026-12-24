@@ -69,6 +69,11 @@ export interface Spoke {
     readonly answered?: boolean | undefined;
   } | null;
   readonly retired: boolean;
+  /**
+   * The Claude Code window it's asleep in, which githost can't open (githost#981): its computer's name, where that's the
+   * viewer's own. Undefined where it isn't in one, or that isn't known.
+   */
+  readonly window?: { readonly computer: string | null } | undefined;
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */
   readonly goal: HeldGoal | null;
@@ -288,6 +293,24 @@ export function waitsOnYou(
   return g !== null && goalWaitsOn(g, a.creator, viewer)
     ? (g.claimedAt ?? g.setAt)
     : null;
+}
+
+/**
+ * What writing to an agent does while the Claude Code window it works in isn't heard from: its words wait there. githost
+ * can't tell a closed window from one that's cut off, so neither is said (githost#167). `computer` is its name where
+ * it's the reader's own; `owner`, whose it is otherwise, where that's known.
+ */
+export function windowWords(
+  who: string,
+  on: { readonly computer: string | null; readonly owner?: string | null },
+): string {
+  if (on.computer !== null)
+    return `githost can't hear from Claude Code on ${on.computer}. Open it there: what you write to ${who} waits until then.`;
+  const whose =
+    on.owner === undefined || on.owner === null
+      ? "somebody else's"
+      : `${on.owner}'s`;
+  return `githost can't hear from Claude Code on ${whose} computer. What you write to ${who} waits until it's open there.`;
 }
 
 /** Since when it has been stopped with its goal not done, waiting for a word from whoever it answers to (githost#834); null: it isn't. */
