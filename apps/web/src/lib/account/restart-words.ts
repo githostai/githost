@@ -51,6 +51,23 @@ export function sinceOf(
     : "not";
 }
 
+/** The same of one, first in its row: what somebody who restarted it came to see. `full`: it waits for a place. */
+export function rowSays(
+  since: Since,
+  slow: boolean,
+  full: boolean,
+): {
+  readonly text: string;
+  readonly tone: "plain" | "good" | "late";
+} {
+  if (since === "back") return { text: "Running again", tone: "good" };
+  if (since === "not") return { text: "Not back", tone: "late" };
+  if (full) return { text: "Waiting for a place", tone: "late" };
+  return slow
+    ? { text: "Still starting", tone: "late" }
+    : { text: "Starting", tone: "plain" };
+}
+
 /**
  * What the page after the press is headed: how those restarted stand now, by the names people read. `slow`: the press is
  * longer ago than a start takes (press.ts PRESS_WAIT_MS), so one still starting may be stuck.
