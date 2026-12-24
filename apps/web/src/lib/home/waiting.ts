@@ -195,7 +195,15 @@ function onIts(
           ? "In a message to you."
           : words,
     on: null,
-    act: { label, href: accountPath(login, "agent") + at },
+    act: {
+      label,
+      href:
+        accountPath(login, "agent") +
+        // Its page may show several of its questions: the box answers the one quoted here, and no other (githost#955).
+        (why === "message" && id != null
+          ? `?${new URLSearchParams({ answer: id }).toString()}#write`
+          : at),
+    },
     closes:
       why !== "message" ? undefined : id == null ? null : messageAsked(id),
   };

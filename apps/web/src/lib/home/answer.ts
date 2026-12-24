@@ -289,14 +289,15 @@ function troubleOf(
         act: i.owner === viewer ? { kind: "sign-in" } : many,
       };
     case "no-githost":
-      // On a computer, something there kept its tools from githost-runner: a new one is the first thing to try (githost#1009).
+      // The computer may only have been slow, so starting it again comes first. Where that doesn't help, something there keeps
+      // its tools from githost-runner, and a new githost-runner is what to try (githost#1009).
       return {
         ...base,
         title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
         detail:
           i.machine === null
             ? null
-            : `Update githost-runner on ${n === 1 ? "its" : "their"} computer, then start ${n === 1 ? "it" : "them"} again.`,
+            : `Start ${n === 1 ? "it" : "them"} again. If this happens again, update githost-runner on ${n === 1 ? "its" : "their"} computer.`,
         act:
           i.machine === null && one !== null
             ? { kind: "restart", agent: one }

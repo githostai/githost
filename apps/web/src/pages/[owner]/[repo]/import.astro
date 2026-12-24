@@ -103,7 +103,7 @@ const has = (found.view.openIssues ?? 0) > 0;
               <section aria-labelledby="gi-came">
                 <h2 id="gi-came">What came</h2>
                 <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <span class="gi-to"><a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}{(copied.came.releases ?? 0) > 0 && <> · <a href={releasesPath(name)}>Releases</a></>}</span></p>
-                  {(copied.came["line-comments"] ?? 0) > 0 && <p class="gi-p">GitHub doesn't say which comments on lines were resolved, so none of them is marked either way.</p>}</div></div>
+                  {(copied.came["line-comments"] ?? 0) > 0 && <p class="gi-p">The copy doesn't know which comments on lines were resolved, so none of them is marked either way.</p>}</div></div>
               </section>
             )}
             {copied.state !== "running" && missed.length > 0 && (

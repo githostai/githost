@@ -12,6 +12,7 @@ import type { View as AccountView } from "@githost/auth/account";
 import type { Key as AgentKey, Tree } from "@githost/auth/agents";
 import { reads, type D1Like } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import * as Pulls from "@githost/repo/pulls";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import type * as Refs from "@githost/repo/refs";
 import type * as Removal from "@githost/repo/removal";
@@ -1057,6 +1058,16 @@ function readsHandler(
       typeof body === "object" && body !== null && "ids" in body
         ? body.ids
         : [];
+    // As ReadsService does (readableBodyOf): one that can't be a repository's refuses them all.
+    if (
+      Array.isArray(ids) &&
+      ids.some((id) => typeof id !== "number" || id < 1)
+    )
+      throw new HttpError({
+        status: 400,
+        type: "bad-request",
+        message: "each id is a repository id",
+      });
     const found = (Array.isArray(ids) ? ids : []).flatMap((id: unknown) => {
       const repo = typeof id === "number" ? READABLE.get(id) : undefined;
       return repo === undefined
@@ -2067,7 +2078,14 @@ function collabHandler(
     const pull =
       headRepoId === undefined
         ? opened
-        : { ...opened, head: { ...opened.head, repoId: headRepoId } };
+        : {
+            ...opened,
+            head: {
+              ...opened.head,
+              repoId: headRepoId,
+              goneAt: headRepoId === Pulls.NEVER_HERE ? 1 : null,
+            },
+          };
     // A repository's refs by prefix: every repository's `patch` branch is at f…f; no other branch.
     if (method === "GET" && url.pathname === "/refs") {
       const prefix = url.searchParams.get("prefix") ?? "";
@@ -2338,7 +2356,7 @@ export interface WorldOptions {
   readonly incidents?: ((owner: number) => Listing.Incidents) | undefined;
   /** Organizations the viewer owns besides ORG. */
   readonly owns?: readonly number[] | undefined;
-  /** The repository every pull's head is in; its own when left out. */
+  /** The repository every pull's head is in, gone where it's Pulls.NEVER_HERE; its own when left out. */
   readonly headRepoId?: number | undefined;
   /** `readable` answers mona/kiosk, every pull's base, as private: its reader holds a role on it. */
   readonly basePrivate?: boolean | undefined;

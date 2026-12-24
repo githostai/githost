@@ -91,6 +91,20 @@ void test("up isn't at work: between turns it says what its goal and its own wor
   assert.deepEqual(says(read(IN_TURN)), ["Working", 300]);
   assert.deepEqual(says(read(BETWEEN)), ["Resting", 300]);
   assert.deepEqual(says(read(BETWEEN, { goal: IDLE })), ["Goal not done", 300]);
+  // It has had a turn since its goal went idle: counted from that turn's end, asleep since or not.
+  const again = usage("idle", 700);
+  assert.deepEqual(says(read(session({ usage: again }), { goal: IDLE })), [
+    "Goal not done",
+    700,
+  ]);
+  assert.deepEqual(
+    says(
+      read(session({ state: "asleep", since: 900, usage: again }), {
+        goal: IDLE,
+      }),
+    ),
+    ["Goal not done", 700],
+  );
   assert.deepEqual(says(read(IN_TURN, { goal: IDLE })), ["Working", 300]);
   // Written to since, the page is waiting to see it go on.
   const written = read(BETWEEN, { goal: IDLE, writtenSince: true });

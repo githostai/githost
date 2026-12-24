@@ -174,7 +174,7 @@ export default async function walk(w: Walk): Promise<void> {
   const mentions = await words("/");
   check(
     "Home counts the mentions nobody marked as a question",
-    /mentioned in \d+ places? you haven't read\./.test(mentions),
+    /something unread in \d+ places?/.test(mentions),
     around(mentions, "mentioned in"),
   );
 

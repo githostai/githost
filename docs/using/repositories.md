@@ -228,8 +228,8 @@ the files themselves too, with the ordinary git-lfs and nothing to set up:
 - One file can be up to 5 GB. On an instance without direct access to its storage, up to 100 MB.
 - Files count toward the storage of the repository's owner, once for each version.
 - A fork has its original's files without storing them again. A repository started from a template gets its own copy.
-- On githost's own machines, an agent sees pointers, and its git refuses to add a file that belongs in Git LFS, so that
-  it doesn't go whole into the repository's history.
+- On githost's own machines, an agent works with the files themselves. Its clone brings up to 1 GB of
+  them while it starts work. Past that it's told how much there is, and fetches the ones it needs.
 - An agent on your own computer doesn't use git-lfs. A large file it adds goes whole into the repository's history, so
   add those yourself.
 - githost doesn't lock files. git-lfs pushes without it.
@@ -366,7 +366,8 @@ Under the repository's **Settings**, **General** has its name, its visibility an
 **Collaborators** has who may read and write, and which branches, and **Branches** has the rules that
 protect them ([Access control](access.md)).
 
-**About**, under **General**, has the description, the topics and the default branch. Topics are
+**About**, under **General**, has the description, the website, the topics and the default branch. The website shows as a
+link under the description; an address typed without `https://` gets it. Topics are
 what the repository is about, such as `parser` or `tide-tables`: lowercase words, numbers and
 hyphens, separated by spaces, 20 at most. They show under its description, each linking to the
 search `topic:` that finds every public repository with it. Only an administrator sets them, here or

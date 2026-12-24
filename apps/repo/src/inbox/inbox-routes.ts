@@ -217,7 +217,7 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary: "Mark read up to a time, optionally in one repository.",
     // A page of threads/read's READ_PAGE threads and their slots; threads/read does the rest a page a turn.
-    rows: { read: 480, written: 110 },
+    rows: { read: 530, written: 210 },
   },
   {
     aspect: "threads",
@@ -226,8 +226,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Mark one thread read.",
-    // The thread and its slot.
-    rows: { read: 10, written: 3 },
+    // The thread and its slot, which leaves the lines a take walks (slots/0017): 2 written.
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "threads",
@@ -246,8 +246,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Mark one thread done.",
-    // The thread and its slot.
-    rows: { read: 10, written: 4 },
+    // The thread and its slot, as for a read.
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "threads",
@@ -267,9 +267,9 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{repoId, number, from, at, done, gone?}: the owner called the goal of the agent `from` done, or not yet, at `at`. What they'd been told of the goal by then (it says it's done, it stopped short) is read, of the newest 10. On its issue or pull request (both null where it names none), what the agent had written to them by then is read, and `done` answers what it had asked there. What it writes since, and what anyone else writes there, stands. With `gone`, from the home of the agent `from`, which has ended: what it had asked there needs no answer, and what they were told of its goal and what it wrote is still to be read. Idempotent.",
-    // Ten messages of the goal, all unread (70 and 20, measured), and at most one slot looked at on its issue, as
-    // an act of the owner's own is, and its thread read (12 and 9).
-    rows: { read: 82, written: 29 },
+    // Ten messages of the goal, all unread (80 and 40, measured), and at most one slot looked at on its issue, as
+    // an act of the owner's own is, and its thread read (12 and 11).
+    rows: { read: 92, written: 51 },
   },
   {
     aspect: "threads",
@@ -361,9 +361,10 @@ const INBOX_ROUTES: readonly Route[] = [
     summary:
       "What's ready for the owner, a person's or an agent's, from the slots' index of live asks (slots/ready-ops.ts), whatever its kind (the account's own notices, a failed build, a review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason wakes): the newest asked first, each saying whether it's been read. At most 3 of one kind in one repository, saying whether more wait there, and ?limit= (at most 20) in all; ?since= only what became ready after it; ?times=1 says since when; ?kinds= keeps only those kinds. Never a count. Within a narrowed token's repositories.",
     // Its items are the kinds it's asked for: a page of the index each, at most (ready-ops.ts LOOKED).
-    // Besides, two rows for each ask it opens (OPENED).
+    // Besides, two rows for each ask it opens (OPENED), and with ?waiting=1 an index entry, a thread and a slot
+    // for each of the LOOKED moved last (SlotsSql.unreadAssigned).
     rows: {
-      read: 120,
+      read: 420,
       written: 0,
       each: { read: 101, written: 0, most: ASK_KINDS },
     },
@@ -464,7 +465,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "asleep")],
     subrequests: 0,
     summary:
-      "Another of the agent's sessions went on from this one, which is refused from then on (from auth's session queue, githost#742). Without its conversation (`next.since`), what this one acknowledged from then on is ready again; with it (`next.to`), the other one answers for it.",
+      "Another of the agent's sessions went on from this one, which is refused from then on (from auth's session queue, githost#742). Without its conversation (`next.since`), what this one acknowledged from then on is ready again; with it (`next.to`), the other one answers for it, and is refused no more if it was (this one was to go on from it, and didn't start, githost#1018).",
     // Each line is an item, as an end's are.
     rows: {
       read: 20,

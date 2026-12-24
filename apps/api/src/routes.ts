@@ -788,7 +788,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Revoke one of a person's agents and those it made, by name or owner/name: the directory's name, auth's resolveAgent and POST /revoke (≤3). 204; 403 for an agent; 404 another's.",
+      "Revoke one of a person's agents and those it made, by name or owner/name: the directory's name, auth's resolveAgent and POST /revoke (≤3). The agent, `revoked: true`, and a `message` that it's kept; 403 for an agent; 404 another's.",
   },
   {
     aspect: "rest",

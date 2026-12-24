@@ -319,6 +319,11 @@ void describe("the message", () => {
       renderMessage(own.message).split("\n")[0],
       "- Message from c9r (your person):",
     );
+    // One written under a question of the agent's says which: it may have asked several (githost#955).
+    assert.equal(
+      renderMessage({ ...own.message, about: "a5ce01" }).split("\n")[0],
+      "- Message from c9r (your person), about your message a5ce01:",
+    );
   });
 
   void test("a message: its sender labeled, every line of its text quoted, spacing kept", () => {

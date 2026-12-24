@@ -524,7 +524,7 @@ async function judged(
     old: ZERO_OID,
     new: tip,
     admin: true,
-    pack,
+    packs: [pack],
   });
   return "refused" in answer ? answer.refused : answer;
 }

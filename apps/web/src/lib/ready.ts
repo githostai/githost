@@ -28,7 +28,7 @@ export const READY_WORDS: Readonly<Record<ReadyKind, string>> = {
 };
 
 /**
- * The button: Review opens the changes; the rest open the item. With no `kind`, it's for a line that
+ * The button, which opens the item: Review says what it's for. With no `kind`, it's for a line that
  * asks something with no sender's verb of its own (a key, a failed build).
  */
 export function readyAct(

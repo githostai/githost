@@ -1306,7 +1306,9 @@ async function copyStep(
 
 /**
  * `POST /reach/agents/:agentId/like` (repo `made-copy`, from the agent's home): a page of its maker's
- * rows here given to it. Only below its maker: the path it names must run through the maker.
+ * rows here given to it. Only below its maker: the path it names must run through the maker. Its home, the
+ * path's first, is kept first, so each row is told there: its pages, and the copies to agents it makes
+ * itself, know of this owner only from that.
  */
 function copyLike(
   context: Tenant.Context,
@@ -1328,6 +1330,12 @@ function copyLike(
     throw new Error(
       "made-copy: the path doesn't run from the maker to the agent",
     );
+  const [home] = segments;
+  if (
+    home !== undefined &&
+    ReachSql.selectAgentHome(context.sql, agentId) !== home
+  )
+    ReachSql.putAgentHome(context.sql, agentId, home);
   return {
     next: copyPage(
       context,

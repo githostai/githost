@@ -2,7 +2,7 @@
 // head, its agents' activity, and the fed-views pull (org-views-design.md): one page of
 // repositories, reviews or events for the merge, with the reader's role signature. Each is a bounded
 // read: a page scans at most MAX_SCAN rows of the feed's own index, and ranks the reader by the one
-// rule on at most MAX_RANKED of their repositories, each once, so an event shows only where its
+// rule on at most MAX_RANKED of their repositories, each once (MAX_ACTED where it goes by repository), so an event shows only where its
 // repository does.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
@@ -13,7 +13,6 @@ import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import type * as Directory from "../directory/directory.ts";
-import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
 import * as WikiTextOps from "../wiki-text/wiki-text-ops.ts";
@@ -195,24 +194,24 @@ function withheldFrom(
     : { withheld: [...lacks] };
 }
 
-/** An actor's events here in the repositories the reader reads, one after another as the feed has them. */
+/** An actor's events, or everybody's, here in the repositories the reader reads, one after another as the feed has them. */
 interface Acted {
   /** The next of them, at most `limit`; fewer once there are no more. */
   readonly next: (limit: number) => readonly FeedSql.FeedRow[];
   readonly more: () => boolean;
-  /** They acted in more than MAX_ACTED repositories. */
+  /** They're in more than MAX_ACTED repositories. */
   readonly incomplete: boolean;
 }
 
 /**
- * One actor's events past `from`, for one reader. The repositories they acted in come first, and the reader's
+ * One actor's events past `from`, or everybody's (null), for one reader. The repositories they acted in come first, and the reader's
  * rank on each: only the events of those the reader reads are walked. So nothing in the answer, a cursor
  * or a short page included, rests on what they did anywhere else.
  */
 function actedBy(
   context: Tenant.Context,
   q: {
-    readonly actorId: number;
+    readonly actorId: number | null;
     readonly repoId: number | null;
     readonly from: number | null;
     readonly way: FeedSql.Way;
@@ -227,6 +226,9 @@ function actedBy(
     q.repoId !== null
       ? [q.repoId]
       : FeedSql.actorRepos(sql, actorId, MAX_ACTED + 1);
+  // Everybody's are read some other way where they're in too many, so nobody's rank is asked for.
+  if (actorId === null && acted.length > MAX_ACTED)
+    return { incomplete: true, more: () => false, next: () => [] };
   for (const [id, held] of FeedSql.repoRanks(
     sql,
     acted.slice(0, MAX_ACTED),
@@ -310,11 +312,14 @@ function events(
   const rank = DirectoryOps.readerRank(as, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(as);
   const lacks = EventPermissions.missing(as);
-  const ranks = new Map<number, FeedSql.RepoRank>();
+  let ranks = new Map<number, FeedSql.RepoRank>();
   const out: Feed.Item[] = [];
   const kinds = q.kinds === undefined ? null : new Set(q.kinds);
   let scanned = 0;
-  const acted =
+  let last: number | undefined;
+  /** Whether the scan met a repository the reader doesn't read. */
+  let unread = false;
+  let acted =
     q.actorId === null
       ? null
       : actedBy(
@@ -325,8 +330,32 @@ function events(
           ranks,
         );
   const said = acted?.incomplete === true ? { incomplete: true as const } : {};
-  while (out.length < q.limit && scanned < MAX_SCAN) {
-    const step =
+  /**
+   * From here on, only the repositories the reader reads are walked: the scan came up short for what's in the
+   * others, which a page would otherwise be blank for (githost#869). False where they're too many to know.
+   */
+  const byRepository = (): boolean => {
+    if (q.repoId !== null) return false;
+    const held = new Map<number, FeedSql.RepoRank>();
+    const only = actedBy(
+      context,
+      { actorId: null, repoId: null, from: before, way: "older" },
+      rank,
+      granted,
+      held,
+    );
+    if (only.incomplete) return false;
+    ranks = held;
+    acted = only;
+    scanned = 0;
+    return true;
+  };
+  while (out.length < q.limit) {
+    if (scanned >= MAX_SCAN) {
+      if (acted !== null || !unread || !byRepository()) break;
+      continue;
+    }
+    const step: readonly FeedSql.FeedRow[] =
       acted === null
         ? FeedSql.eventsPage(context.sql, {
             before,
@@ -339,6 +368,8 @@ function events(
     for (const r of rows) {
       scanned++;
       before = r.seq;
+      last = r.at;
+      unread ||= !DirectoryOps.readerSees(r, granted);
       // One about a deleted issue is passed over, as one the reader can't see is, and one of another kind.
       const item =
         there.has(r) &&
@@ -354,13 +385,17 @@ function events(
         return { events: out, cursor: null, ...said };
       continue;
     }
-    if (cut) break;
+    if (cut) {
+      if (out.length === q.limit || !byRepository()) break;
+      continue;
+    }
     if (step.length < STEP && out.length < q.limit)
       return { events: out, cursor: null };
   }
   return {
     events: out,
     cursor: before === null ? null : String(before),
+    ...(last === undefined ? {} : { readTo: last }),
     ...said,
   };
 }
@@ -461,11 +496,8 @@ function latestOf(...times: readonly (number | null)[]): number | null {
  * `GET /feed/agents`: the owner's agents this Tenant holds (≤ MAX_AGENTS), or those among `ids`
  * (≤ MAX_AGENTS; any other account is left out), each with its latest event's and latest push's
  * times at any Tenant (its home's actor_feed, a row each), and how many repositories it was added to,
- * counted to REPOS_COUNTED: its own rows here, and its grants at other Tenants. One an agent made is counted by those
- * of the agent above it that a person made (as in ViewsOps.agentRepos), or its own if more. A fixed number of rows an
- * agent. Its roles too for whoever `manages` them: one an agent made has only its own rows at other Tenants, and this
- * home may not have heard of them all, so its highest is told only where neither it nor the agent above has any,
- * or where one it was given is already the highest there is.
+ * counted to REPOS_COUNTED: its own rows here, and its grants at other Tenants. A fixed number of rows an agent.
+ * Its roles too for whoever `manages` them.
  * Where its newest session stands, and what it did that left nothing on githost, only for one whose
  * statuses the caller `reads`.
  */
@@ -484,31 +516,28 @@ function agents(
         );
   return {
     agents: rows.map((a) => {
-      const made = MadeOps.of(context, a.accountId);
       const here = FeedSql.ownRoles(context.sql, a.accountId, REPOS_COUNTED);
-      const own = ViewsSql.countGrants(context.sql, a.accountId, REPOS_COUNTED);
-      const above =
-        made === undefined
-          ? 0
-          : ViewsSql.countGrants(context.sql, made.anchorId, REPOS_COUNTED).n;
-      const elsewhere = Math.max(own.n, above);
-      const highest = Math.max(here.rank, own.rank);
+      const elsewhere = ViewsSql.countGrants(
+        context.sql,
+        a.accountId,
+        REPOS_COUNTED,
+      );
+      const highest = Math.max(here.rank, elsewhere.rank);
       // Past the cap, one of those not counted may be higher.
       const known =
-        highest === ReachSql.rankOf("admin") ||
-        (made === undefined ? elsewhere < REPOS_COUNTED : elsewhere === 0);
+        highest === ReachSql.rankOf("admin") || elsewhere.n < REPOS_COUNTED;
       const told = reads(a.accountId);
       const acted = ViewsSql.latestActed(context.sql, a.accountId);
+      const listed = told
+        ? ListingSql.selectActed(context.sql, a.accountId)
+        : undefined;
       return {
         agentId: a.accountId,
         ...acted,
         lastAt: told
-          ? latestOf(
-              acted.lastAt,
-              ListingSql.selectActed(context.sql, a.accountId)?.actedAt ?? null,
-            )
+          ? latestOf(acted.lastAt, listed?.actedAt ?? null)
           : acted.lastAt,
-        repos: Math.min(REPOS_COUNTED, here.n + elsewhere),
+        repos: Math.min(REPOS_COUNTED, here.n + elsewhere.n),
         ...(manages
           ? {
               roles: {
@@ -519,7 +548,13 @@ function agents(
               },
             }
           : {}),
-        now: told ? TimelineSql.selectAgentNow(context.sql, a.accountId) : null,
+        now: told
+          ? TimelineSql.selectAgentNow(
+              context.sql,
+              a.accountId,
+              listed?.row.run,
+            )
+          : null,
       };
     }),
   };
@@ -552,7 +587,7 @@ function agentNow(
   const held = row?.held ?? null;
   return {
     agentId,
-    now: TimelineSql.selectAgentNow(sql, agentId),
+    now: TimelineSql.selectAgentNow(sql, agentId, row?.run),
     waitsForPlace:
       row !== undefined &&
       waitsForPlace(row.run.state, row.machine?.state ?? null),

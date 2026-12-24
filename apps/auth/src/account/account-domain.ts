@@ -894,6 +894,8 @@ class AccountDomain extends DurableObject<Env> {
         return await QuestionDomain.getQuestions(access);
       case "POST /questions":
         return await QuestionDomain.postQuestion(access, request);
+      case "GET /questions/allowed":
+        return QuestionDomain.getAllowed(access);
       case "POST /questions/use":
         return await QuestionDomain.postUse(access, request);
       case "POST /questions/:id/answer":

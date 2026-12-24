@@ -7,6 +7,7 @@
  * @example <PullHeader repo={name} pull={pull} tab="conversation" />
  */
 import type { Pull } from "../../lib/collab";
+import type { Answered } from "../../lib/answered";
 import { approvedBut } from "../../lib/approved-words";
 import { readyMerges } from "../../lib/ready-merges";
 import { ableTo, authorCant, isGone } from "../../lib/cant-act";
@@ -38,6 +39,8 @@ interface Props {
   editing?: { body: string; here: string } | undefined;
   /** The viewer's login: the Next line says when the move is theirs. */
   me?: string | undefined;
+  /** How its author answered the changes the viewer asked for: a reply, which the line links to, and whether they pushed (githost#157). */
+  answered?: Answered | undefined;
   /** The viewer may review: a pull ready for review with no one named wants their view too. */
   canWeighIn?: boolean;
   /** The viewer can merge it: approved, it's their own pull request's next step as much as its approvers'. */
@@ -50,7 +53,7 @@ interface Props {
   commits?: number | null;
   files?: number | null;
 }
-const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, canAssign = false, canRequest = false, live } = Astro.props;
+const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, canAssign = false, canRequest = false, live, answered } = Astro.props;
 // Why someone landed on a pull request they didn't open by hand (Start project on a branch that
 // takes pull requests only): not done, so neutral, never the green of "Done.".
 const proposed = Astro.url.searchParams.get("proposed") ?? "";
@@ -59,8 +62,8 @@ const files = Astro.props.files ?? pull.changed_files;
 const n = pull.number;
 const branch = headBranch(pull);
 // Whose branch it is, when it isn't this repository's: "main into main" hides which side is which. A
-// deleted fork has no name left to give, as GitHub says it.
-const headSide = pull.head.gone ? "gone" : pull.head.fork ? "fork" : "here";
+// deleted fork has no name left to give, as GitHub says it. One of a pull request copied from there stayed on GitHub.
+const headSide = pull.head.on_github ? "github" : pull.head.gone ? "gone" : pull.head.fork ? "fork" : "here";
 const open = pull.state === "open" && !pull.merged;
 // While the branch conflicts with its base, or required checks fail, it's the author's move, whatever
 // the reviews say (the API's waiting_on agrees once it knows about checks; until then the blockers
@@ -130,9 +133,9 @@ const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restor
       {pushed ? (
         <span><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind you /> pushed its {commits && commits > 0 ? plural(commits, "commit") : "commits"} to <Ref name={pull.base.ref} /> <Time at={ms(pull.merged_at)} /></span>
       ) : pull.merged ? (
-        <span><Who name={pull.merged_by?.login ?? pull.user.login} kind={kindOf(pull.merged_by ?? pull.user)} showKind /> merged {count}into <Ref name={pull.base.ref} /> {headSide === "gone" ? <>from an unknown repository</> : branch !== undefined && <>from {headSide === "fork" && pull.head.owner !== undefined ? <Ref name={`${pull.head.owner}:${branch}`} /> : <><Ref name={branch} />{headSide === "fork" && <> in a fork</>}</>}</>}{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>} <Time at={ms(pull.merged_at)} /></span>
+        <span><Who name={pull.merged_by?.login ?? pull.user.login} kind={kindOf(pull.merged_by ?? pull.user)} showKind /> merged {count}into <Ref name={pull.base.ref} /> {headSide === "gone" ? <>from an unknown repository</> : branch !== undefined && <>from {headSide === "fork" && pull.head.owner !== undefined ? <Ref name={`${pull.head.owner}:${branch}`} /> : <><Ref name={branch} />{headSide === "fork" ? <> in a fork</> : headSide === "github" && <> in a fork on GitHub</>}</>}</>}{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>} <Time at={ms(pull.merged_at)} /></span>
       ) : (
-        <span><Who name={pull.user.login} kind={kindOf(pull.user)} showKind forWhom={owners.get(pull.user.login)} /> {pull.state === "open" ? "wants to merge" : "proposed merging"} {count}into <Ref name={pull.base.ref} /> {headSide === "gone" ? <>from an unknown repository</> : branch !== undefined && <>from {headSide === "fork" && pull.head.owner !== undefined ? <Ref name={`${pull.head.owner}:${branch}`} /> : <><Ref name={branch} />{headSide === "fork" && <> in a fork</>}</>}</>}</span>
+        <span><Who name={pull.user.login} kind={kindOf(pull.user)} showKind forWhom={owners.get(pull.user.login)} /> {pull.state === "open" ? "wants to merge" : "proposed merging"} {count}into <Ref name={pull.base.ref} /> {headSide === "gone" ? <>from an unknown repository</> : branch !== undefined && <>from {headSide === "fork" && pull.head.owner !== undefined ? <Ref name={`${pull.head.owner}:${branch}`} /> : <><Ref name={branch} />{headSide === "fork" ? <> in a fork</> : headSide === "github" && <> in a fork on GitHub</>}</>}</>}</span>
       )}
       {session && <Session url={session.url} />}
   </Fragment>
@@ -143,7 +146,7 @@ const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restor
       </NextBand>
     ) : waitLine && w && w.kind !== "nobody" && (
       <NextBand tone={conflict || failing || gone || (but !== null && pull.approved_checks === "failing") ? "bad" : but !== null ? "author" : w.kind} mine={mine} icon={w.kind === "author" ? (owed ? "eye" : gone ? "alert" : draft ? "git-pull-request-draft" : conflict || failing ? "x-circle" : "pencil") : w.kind === "reviewers" ? "eye" : but === null ? "git-merge" : pull.approved_checks === "failing" ? "x-circle" : "clock"}>
-        {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted || but !== null ? <span><strong>{waitLine}.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>{asked ? "Your review is requested." : "It waits for your review."}</strong>{others.length > 0 && ` It also waits for ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> {readies === null ? "mark it ready for review when it's done." : `marking it ready also ${readies === "merges" ? "merges it" : "puts it in the merge queue"}.`}</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
+        {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted || but !== null ? <span><strong>{waitLine}.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <>{answered !== undefined ? answered.reply !== undefined ? <><strong><a href={`#${answered.reply}`}>{sentenceName(pull.user, naming)} replied</a> about the changes you asked for</strong>{answered.pushed ? ", and has pushed since." : ", and has pushed nothing new."}</> : answered.pushed ? <><strong>{sentenceName(pull.user, naming)} has pushed</strong> since you asked for changes.</> : <><strong>It waits for you again</strong>, though nothing has been pushed since you asked for changes.</> : <strong>{asked ? "Your review is requested." : "It waits for your review."}</strong>}{others.length > 0 && ` It also waits for ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> {readies === null ? "mark it ready for review when it's done." : `marking it ready also ${readies === "merges" ? "merges it" : "puts it in the merge queue"}.`}</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
         {/* The merge box and review form are on the Conversation tab: there the band needs no second
             button for them; on Commits and Files changed it leads to them. */}
         {handOn !== null && <a slot="action" class="btn btn-sm" href={handOn.href}>{handOn.words}</a>}

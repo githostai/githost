@@ -4,11 +4,12 @@
  * isn't on githost, its size and the day it goes, with Download and Delete for whoever may have it. Delete… asks in
  * place, on the same page.
  *
- * @example <LeftWork page={left} short="scout" here="/agents/mona/scout" confirm={null} />
+ * @example <LeftWork page={left} short="scout" here="/agents/mona/scout" confirm={null} unread={null} />
  */
 import type * as Left from "@githost/auth/left";
 import { NO_REPOSITORY } from "@githost/lib/inbound";
 import { isLeftOut, leftDeleting, leftLead, leftSays, leftSize, leftTitle, leftWhy } from "../../lib/account/left-words";
+import { counted } from "../../lib/format";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
@@ -20,8 +21,10 @@ interface Props {
   here: string;
   /** The one being deleted, by its id (`?confirm=left&of=`). */
   confirm: string | null;
+  /** Files that couldn't be read, so they're in no download and went with its machine; `at` says which. */
+  unread: { readonly files: number; readonly at: string } | null;
 }
-const { page, short, here, confirm } = Astro.props;
+const { page, short, here, confirm, unread } = Astro.props;
 const some = page.left.some((l) => l.may && l.bytes !== null && l.folder !== NO_REPOSITORY && !isLeftOut(l));
 // Nothing went wrong: these are never saved, as the question before Retire says.
 const loose = page.left.every((l) => l.folder === NO_REPOSITORY);
@@ -63,6 +66,7 @@ const zip = (id: number) => `${here}/left?of=${String(id)}`;
       );
     })}
   </ul>
+  {unread !== null && unread.files > 0 && <p class="left-says">{counted(unread.files, "file")} couldn't be read, so {unread.files === 1 ? "it's" : "they're"} in no download, and went with its machine. <a href={unread.at}>See which</a></p>}
   {page.more > 0 && <p class="left-says">And {page.more.toLocaleString("en-US")} more, shown here as these go.</p>}
 </section>
 <style>

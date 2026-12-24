@@ -7,6 +7,7 @@ import type { PastTrial, Trial } from "@githost/repo/pushhooks";
 import {
   codeFor,
   readOffered,
+  tryPlan,
   unpicked,
   wouldHave,
   refusedOf,
@@ -251,4 +252,35 @@ void test("a mod that refuses pushes says how many of those tried it would have 
     "It would have let in the one push here",
   );
   assert.equal(refusedOf({ of: 0, times: 0 }), "Nobody has pushed here");
+});
+
+void test("a press on a mod's row tries every hook it can, and names the ones it leaves out", () => {
+  const hook = (
+    name: string,
+    kind: "schedule" | "event" | "push",
+    calls = false,
+  ) => ({ name, kind, calls, outside: false });
+  assert.deepEqual(tryPlan([hook("size", "push"), hook("paths", "push")]), {
+    past: true,
+    refuses: true,
+    schedule: false,
+    left: [],
+  });
+  // One that makes calls is tried on one event at a time; of those on a schedule, a trial runs one that does.
+  assert.deepEqual(
+    tryPlan([
+      hook("size", "push"),
+      hook("steps", "event"),
+      hook("asks", "event", true),
+      hook("monday", "schedule", true),
+      hook("daily", "schedule", true),
+    ]),
+    { past: true, refuses: false, schedule: true, left: ["asks", "daily"] },
+  );
+  assert.deepEqual(tryPlan([hook("asks", "event", true)]), {
+    past: false,
+    refuses: false,
+    schedule: false,
+    left: ["asks"],
+  });
 });
