@@ -454,6 +454,10 @@ void test("a question Claude Code stands still for is said in its own words, in 
     choice.words,
     "Asks you a question, and does nothing else until you answer.",
   );
+  // One that came without its words is a question all the same, with nothing to quote.
+  const [bare] = waitingOf(from({ ready: [held("", "")] }));
+  assert.equal(bare?.words, choice.words);
+  assert.equal(bare.quote, null);
   // What it asked in a comment is another question, and stays.
   const [comment] = waitingOf(
     from({

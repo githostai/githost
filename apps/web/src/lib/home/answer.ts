@@ -11,6 +11,7 @@
 
 import { timesWords, usualOf } from "../account/usual-day.ts";
 import { causeRow, isCause } from "@githost/lib/causes";
+import { LEFT_MS } from "@githost/lib/unheard";
 import type { Needs, Spend } from "@githost/rest/home";
 import { windowWords } from "../account/spoke-words.ts";
 import { failingTitle, type Failing } from "./failing.ts";
@@ -135,6 +136,34 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
     "stopped, and couldn't be woken",
   ],
   "start-failed": ["couldn't start", "couldn't start"],
+  "secrets-unread": [
+    "couldn't start: the secrets chosen for it couldn't be read",
+    "couldn't start: the secrets chosen for them couldn't be read",
+  ],
+  "machine-stopped": [
+    "can't go on: its machine kept stopping in the middle of its turn",
+    "can't go on: their machines kept stopping in the middle of their turns",
+  ],
+  "provider-away": [
+    "stopped: its model provider wasn't answering",
+    "stopped: their model provider wasn't answering",
+  ],
+  "harness-failed": [
+    "can't go on: Claude Code kept crashing in the middle of its turn",
+    "can't go on: Claude Code kept crashing in the middle of their turns",
+  ],
+  "goal-unasked": [
+    "stopped: it couldn't reach githost as its turn ended",
+    "stopped: they couldn't reach githost as their turns ended",
+  ],
+  "command-stopped": [
+    "stopped: a command it left running reached the two-hour limit",
+    "stopped: commands they left running reached the two-hour limit",
+  ],
+  ended: [
+    "can't go on: its session ended on its machine",
+    "can't go on: their sessions ended on their machines",
+  ],
 };
 
 /** One incident in a person's words. `viewer` is the reader's login. */
@@ -267,7 +296,7 @@ function troubleOf(
         detail:
           i.machine === null
             ? null
-            : `Update githost-runner on ${n === 1 ? "its" : "their"} computer, then restart ${n === 1 ? "it" : "them"}.`,
+            : `Update githost-runner on ${n === 1 ? "its" : "their"} computer, then start ${n === 1 ? "it" : "them"} again.`,
         act:
           i.machine === null && one !== null
             ? { kind: "restart", agent: one }
@@ -338,7 +367,10 @@ function troubleOf(
       return {
         ...base,
         title: `${who} ${OWN[i.cause ?? ""]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
-        detail: null,
+        detail:
+          i.cause === "secrets-unread"
+            ? `Start ${n === 1 ? "it" : "them"} again. If the same happens, look at the secrets ${n === 1 ? "it was" : "they were"} given.`
+            : null,
         act: one !== null ? { kind: "restart", agent: one } : many,
       };
   }
@@ -572,14 +604,21 @@ export function troublesOf(
       viewer,
       when,
     );
-    // Its lead was told and could have started it again, and it's theirs now (repo's needs-ops.ts LEFT_MS).
-    const left = one === undefined ? null : leftBy(one);
+    // Left to its lead at first (repo's needs-ops.ts): it's theirs once the hour has passed, or before, because it hasn't
+    // heard what they wrote.
+    const lead = one === undefined ? null : leftBy(one);
+    const left =
+      one === undefined || lead === null
+        ? null
+        : Date.parse(needs.as_of) - Date.parse(one.since) >= LEFT_MS
+          ? `${shortOf(lead)}, which started it, hasn't put it right.`
+          : "It hasn't read your message.";
     return [
       left === null
         ? said
         : {
             ...said,
-            detail: `${said.detail === null ? "" : `${said.detail} `}${shortOf(left)}, which started it, hasn't put it right.`,
+            detail: said.detail === null ? left : `${left} ${said.detail}`,
           },
     ];
   });

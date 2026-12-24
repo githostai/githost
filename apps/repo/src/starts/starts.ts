@@ -23,6 +23,8 @@ interface Guide {
 
 /** GET /starts/transcripts: days kept, 0 for none, null for githost's default. */
 interface Transcripts {
+  /** Whether the agent asked for can read the repository now. False: nothing else is said of it. */
+  readonly opens: boolean;
   readonly days: number | null;
   /** Why the config didn't parse (`line N: …`), so `days` says nothing; null when it did. */
   readonly error: string | null;

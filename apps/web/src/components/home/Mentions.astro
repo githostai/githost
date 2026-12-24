@@ -31,6 +31,7 @@ const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? lo
   .mt { display: flex; flex-direction: column; gap: var(--space-pair); }
   .mt p, .mt ul { margin: 0; }
   .mt ul { padding: 0; list-style: none; }
-  .mt li a { display: block; padding-block: var(--space-pair); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--fg-default); }
+  /* Positioned, so the words for a screen reader past the end of the line are cut with it, and don't widen the page. */
+  .mt li a { position: relative; display: block; padding-block: var(--space-pair); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--fg-default); }
   .mt li a:not(:hover, :focus-visible) { text-decoration-line: none; }
 </style>
