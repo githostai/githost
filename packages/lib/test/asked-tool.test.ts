@@ -246,6 +246,11 @@ void test("a command that goes to its folder first is the same command in that f
     assert.deepEqual(at(command), [folder, rest], command);
     assert.deepEqual(at(command, null), [folder, rest], command);
   }
+  // Two of them are the first folder's, and what's left is told apart from the command alone.
+  assert.deepEqual(at("cd /srv && cd /srv/harbor && make"), [
+    "/srv",
+    "cd /srv/harbor && make",
+  ]);
   for (const command of [
     // The last part would run where the agent stands, if the folder were gone.
     "cd /srv/harbor && make; rm -rf build",

@@ -778,6 +778,16 @@ describe("a yes that waits", () => {
     expect(await kept(quiet)).toMatchObject({ ended: "unknown" });
   });
 
+  it("is the same step whether it was asked with the way to its folder or in it", async () => {
+    const input = inputOf({ command: "cd /srv/harbor && make deploy" });
+    const id = await asked({ folder: "/srv", input });
+    expect(
+      await press(id, "yes", { digest: await digestOf(input) }),
+    ).toMatchObject({ status: 200 });
+    expect(await use({ folder: "/srv" })).toBeNull();
+    expect(await use()).toEqual({ id });
+  });
+
   it("can be taken back until it's used, and the agent hears that too", async () => {
     const id = await allowed();
     expect(await press(id, "yes")).toMatchObject({ status: 409 });
