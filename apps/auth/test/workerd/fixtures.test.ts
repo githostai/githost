@@ -122,6 +122,7 @@ const PORTED = new Set([
   "DELETE /session",
   "GET /goal",
   "PUT /goal",
+  "GET /goal/opens",
   "GET /goal/history",
   "POST /goal/claim",
   "POST /goal/calls",
