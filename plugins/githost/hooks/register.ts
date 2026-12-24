@@ -4825,6 +4825,18 @@ export class Questions {
     this.checked(id, true, input);
   }
 
+  /** The same, where a rule asks and nobody can be asked here (unheld). */
+  unasked(
+    id: string,
+    tool: string,
+    helper: string | undefined,
+    input: unknown,
+    about?: string,
+  ): void {
+    if (!this.steps.has(id)) this.began(id, tool, helper, {}, about);
+    this.checked(id, false, input);
+  }
+
   /** A step of a tool that isn't followed has run to its end, or failed: it was allowed. */
   finished(id: string): void {
     const step = this.steps.get(id);
@@ -4934,6 +4946,8 @@ export class Questions {
       folder: await asked.folder(),
     };
     const digest = await digestOf(text);
+    const about =
+      step.about === undefined ? undefined : await this.aboutOf(step.about);
     // Twice at most: the yes may have ended just before it was used, and it's then asked about as new.
     for (let n = 0; n < 2; n++) {
       const r = await twice(() =>
@@ -4942,6 +4956,7 @@ export class Questions {
           digest,
           held: false,
           rule: asked.rule,
+          ...(about === undefined ? {} : { reason: about }),
           ...(step.helper === undefined ? {} : { helper: step.helper }),
         }),
       );
@@ -9780,6 +9795,8 @@ export const askRuleHint = (rule: string): string =>
 export const askedHint = (rule: string): string =>
   `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. Don't look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.`;
 
+const ALLOWED_ONCE = "Your person allowed this once, on githost.";
+
 /** The rules that asked for a person where none can be asked, by the step's id: the latest few. */
 const askRules = new Map<string, string>();
 const ASK_RULES_KEPT = 50;
@@ -10642,7 +10659,7 @@ export function register(on: On): void {
           if ((await questions.unheld(id, e.input, rule, folder)) === "yes")
             return {
               decision: "allow",
-              reason: "Your person allowed this once, on githost.",
+              reason: ALLOWED_ONCE,
             };
         }
         questions?.checked(
@@ -10673,12 +10690,41 @@ export function register(on: On): void {
     }
     return said;
   });
-  // Any other tool a person is asked about (isFollowed): from the asking to its result.
-  on("tool.check", async (_$, e, next) => {
+  // Any other tool a person is asked about (isFollowed): from the asking to its result. Where a rule asks and nobody
+  // can be asked here, its person is asked on githost (githost#918), and it's refused with that said, in the verdict
+  // itself: a hook around the call would change how it runs.
+  on("tool.check", async ($, e, next) => {
     const verdict = await next(e);
-    if (!isObj(e) || e.approver !== "person") return verdict;
+    if (!isObj(e)) return verdict;
     const id = str(e, "tool_use_id");
     const tool = str(e, "tool");
+    if (e.approver !== "person") {
+      if (
+        id === undefined ||
+        tool === undefined ||
+        isFollowed(tool) ||
+        !takesYes(tool) ||
+        runs !== true ||
+        questions === undefined
+      )
+        return verdict;
+      const rule = keepAskRule(id, e.approver, verdict);
+      if (rule === undefined) return verdict;
+      const helper = str(e, "agentId");
+      questions.unasked(id, tool, helper, e.input, abouts.get(tool));
+      const said = await questions.unheld(
+        id,
+        e.input,
+        rule,
+        async () => await $.session.cwd(),
+      );
+      return said === "yes"
+        ? { decision: "allow", reason: ALLOWED_ONCE }
+        : {
+            decision: "deny",
+            reason: said === "asked" ? askedHint(rule) : askRuleHint(rule),
+          };
+    }
     if (
       id !== undefined &&
       tool !== undefined &&

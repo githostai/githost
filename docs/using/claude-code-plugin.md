@@ -224,8 +224,9 @@ so many days.
 | On githost's own machines                                     | On, where your repository's settings have an `ask` rule |
 
 **On githost's own machines, nothing waits for you.** Claude Code refuses what an `ask` rule covers, githost asks you, and
-the agent goes on with other work. Your answer reaches it as a message. A yes there is for exactly that command in that
-folder, once, and lasts a day. You can take it back until the command has run.
+the agent goes on with other work. Your answer reaches it as a message. A yes there is for exactly that step in that
+folder, once, and lasts a day. You can take it back until the agent has used it. A rule can cover a command, a change to a
+file, a web page, a search or a server's tool, such as `mcp__linear__create_issue`.
 
 On your own computer, [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
 it yourself. An agent already at work has this from its next session.

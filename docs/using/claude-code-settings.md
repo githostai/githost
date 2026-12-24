@@ -37,6 +37,7 @@ When they aren't used, the agent is told, and its page says why under **Settings
 
 ## A rule that asks
 
-A repository's `ask` rule, such as `Bash(make deploy)`, wants a person to say yes first. Nobody is at the
-agent's machine, so the command is refused. The agent is told which rule it was, and to tell you what it would run and why. You can
-run it yourself, or change the rule. `allow` and `deny` rules work as they do anywhere.
+A repository's `ask` rule, such as `Bash(make deploy)` or `mcp__linear__create_issue`, wants a person to say yes first.
+Nobody is at the agent's machine, so githost [asks you on the agent's page](claude-code-plugin.md#answer-from-your-phone), and
+the agent goes on with other work until you answer. Where githost can't ask you, the agent is told which rule it was, and to tell
+you what it would run and why. You can run it yourself, or change the rule. `allow` and `deny` rules work as they do anywhere.

@@ -319,6 +319,13 @@ describe("a question nothing holds", () => {
     });
   });
 
+  it("names a web page by its address, to the agent that hears of its answer", async () => {
+    const input = '{"url":"https://harbor.example/tides","prompt":"When?"}';
+    const id = await asked({ tool: "WebFetch", input });
+    await press(id, "no", { digest: await digestOf(input) });
+    expect(await saying()).toEqual(["No to `https://harbor.example/tides`."]);
+  });
+
   it("is closed by a no, which the agent hears with its words, and which is said when it asks again", async () => {
     const id = await asked();
     // Longer than a message may be, in bytes: refused while they can still shorten it.

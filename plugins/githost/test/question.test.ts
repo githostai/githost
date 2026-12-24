@@ -665,6 +665,30 @@ void test("nobody here to ask: the person is asked on githost, and nothing waits
   assert.deepEqual([g.used, g.over], [[], []]);
 });
 
+void test("a server's tool under a rule is asked about with what its server says it does, and a helper's names its helper", async () => {
+  const g = githost(undefined, (t) => t.replaceAll("hunter2", "[REDACTED]"));
+  const tool = "mcp__linear__create_issue";
+  const input = { title: "x" };
+  g.questions.unasked("t1", tool, "a1", input, "Makes an issue. hunter2");
+  assert.equal(await g.questions.unheld("t1", input, tool, inW), "asked");
+  assert.equal(g.opened.length, 1);
+  const { reason, helper, held, rule } = g.opened[0] ?? {};
+  assert.deepEqual(
+    { reason, helper, held, rule },
+    {
+      ...{ reason: "Makes an issue. [REDACTED]", helper: "a1" },
+      ...{ held: false, rule: tool },
+    },
+  );
+  // Its yes lets one call through, which ends as allowed when the tool has finished.
+  g.yeses.push("n1");
+  g.questions.unasked("t2", tool, undefined, input);
+  assert.equal(await g.questions.unheld("t2", input, tool, inW), "yes");
+  g.questions.finished("t2");
+  await settled();
+  assert.deepEqual(g.over, [["n1", "allowed"]]);
+});
+
 void test("a yes that waited lets one step through, however often it's checked, and githost hears that it ran", async () => {
   const g = githost();
   g.yeses.push("n1");

@@ -91,7 +91,8 @@ function nameOf(q: Pick<Permission.Val, "tool" | "input">): string {
         : undefined;
     return typeof v === "string" ? v : undefined;
   };
-  return codeOf(of("command") ?? of("file_path") ?? q.tool, NAMED_MOST);
+  const page = q.tool === "WebFetch" ? of("url") : undefined;
+  return codeOf(of("command") ?? of("file_path") ?? page ?? q.tool, NAMED_MOST);
 }
 
 /** What a person said about `q`, to the agent. In the transaction that keeps it. */

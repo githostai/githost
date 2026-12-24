@@ -410,6 +410,43 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "a rule about a server's tool: asked on githost, allowed, used once, and asked about again",
+    call: 'CALL Bash {"command":"ls"}',
+    mode: "dontAsk",
+    project: {
+      permissions: { allow: ["Bash"], ask: ["mcp__githost__send"] },
+    },
+    answer: (stub, q) => stub.answer(q, true),
+    // The made-up model makes a call once by its words, so each is spaced its own way.
+    keys: [0, 1, 2].flatMap((n): [number, string][] => [
+      [14 + n * 8, SEND.replace("{", `{${" ".repeat(n)}`)],
+      [16 + n * 8, "\r"],
+    ]),
+    seconds: 42,
+    holds: ({ read, stub }) => {
+      const [first, second] = stub.questions;
+      assert.equal(first?.args.held, false);
+      assert.equal(first.args.rule, "mcp__githost__send");
+      assert.match(String(first.args.reason), /^A message to an agent/);
+      assert.match(read, /your person has been asked on githost/);
+      assert.equal(first.over, "allowed");
+      assert.equal(stub.questions.length, 2, "one yes is for one step");
+      assert.equal(second?.over, undefined);
+    },
+  },
+  {
+    name: "a rule about a server's tool, and a githost that can't ask: refused, with whom to tell",
+    call: SEND,
+    mode: "dontAsk",
+    older: true,
+    project: { permissions: { ask: ["mcp__githost__send"] } },
+    seconds: 30,
+    holds: ({ read }) => {
+      assert.match(read, /`mcp__githost__send`, asks a person before this/);
+      assert.match(read, /nobody can be asked here/);
+    },
+  },
+  {
     // githost#918. The second time, Claude describes the command in other words, as a model does.
     name: "a rule that asks a person first: asked on githost, allowed, run once, and asked about again",
     call: 'CALL Bash {"command":"mkdir sub && cd sub"}',
