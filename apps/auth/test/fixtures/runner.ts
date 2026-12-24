@@ -165,6 +165,7 @@ const allowAgent = {
     allowed: [
       { allowedId: ACCOUNTS.agent, addedBy: ACCOUNTS.person, addedAt: 0 },
     ],
+    on: [],
   },
   match: ["createdBy"],
 } satisfies Fixture<null, Runner.AllowedList>;
@@ -178,8 +179,8 @@ const allowedList = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: null,
   status: 200,
-  answer: { createdBy: ACCOUNTS.person, allowed: [] },
-  match: ["createdBy", "allowed"],
+  answer: { createdBy: ACCOUNTS.person, allowed: [], on: [] },
+  match: ["createdBy", "allowed", "on"],
 } satisfies Fixture<null, Runner.AllowedList>;
 
 const takes = {
@@ -204,8 +205,8 @@ const disallow = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: null,
   status: 200,
-  answer: { createdBy: ACCOUNTS.person, allowed: [] },
-  match: ["createdBy", "allowed"],
+  answer: { createdBy: ACCOUNTS.person, allowed: [], on: [] },
+  match: ["createdBy", "allowed", "on"],
 } satisfies Fixture<null, Runner.AllowedList>;
 
 const rename = {

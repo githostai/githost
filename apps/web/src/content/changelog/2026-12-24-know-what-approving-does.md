@@ -1,7 +1,7 @@
 ---
 title: "Know what approving will do"
 date: "2026-12-24"
-order: 32
+order: 37
 added: "2026-12-24T18:00:00Z"
 docs:
   label: "Review a pull request"

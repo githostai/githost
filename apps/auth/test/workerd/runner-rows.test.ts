@@ -66,6 +66,16 @@ async function world(
             at: now - 1_000,
           },
         );
+      // As many agents on r0 as accounts on its list, twice over: MAX_ON_IT at the cap.
+      for (let i = 0; i < 2 * allowed; i++)
+        RunnerSql.place(sql, {
+          accountId: PERSON,
+          agentId: 2 ** 40 + 5_000 + i,
+          runnerId: "r0",
+          since: now,
+          startedBy: null,
+          letIn: null,
+        });
       for (let i = 0; i < machines; i++)
         MachineSql.ensureMachine(
           sql,

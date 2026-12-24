@@ -12,6 +12,7 @@ import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
+import * as LetIn from "../../src/runner/let-in.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as Session from "../../src/session/session.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
@@ -1055,6 +1056,79 @@ describe("stopping an agent with everyone under it", () => {
       });
     },
   );
+
+  /** On whose right the organization is told `id` is on its computer, once `id` has told it all it has to. */
+  const toldFor = async (id: number) => {
+    await runDurableObjectAlarm(stub(id));
+    return await within(ACCOUNTS.org, (c) =>
+      LetIn.on(c.sql, { accountId: ACCOUNTS.org, id: "r1" }),
+    );
+  };
+
+  it("taken over while it sleeps, its computer's owner is told whose it is there now, before it wakes (githost#1037)", async () => {
+    const { id, move, take } = await heldByAnother();
+    await move(2, "asleep");
+    expect(await toldFor(id)).toEqual([
+      { agentId: id, letIn: ACCOUNTS.person },
+    ]);
+    await take();
+    const theirs = [{ agentId: id, letIn: ACCOUNTS.stranger }];
+    expect(await toldFor(id)).toEqual(theirs);
+    // Begun afresh by whoever had it before, it's theirs again.
+    const again = await as("person", id, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "once more, from the start",
+      fresh: true,
+      resume: false,
+    });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(await toldFor(id)).toEqual([
+      { agentId: id, letIn: ACCOUNTS.person },
+    ]);
+  });
+
+  it("started afresh by somebody else on the same computer, its owner is told whose it is there now (githost#1037)", async () => {
+    const { id, session, move, open } = await heldByAnother();
+    await move(2, "asleep");
+    expect(await toldFor(id)).toEqual([
+      { agentId: id, letIn: ACCOUNTS.person },
+    ]);
+    const renewed = await as("stranger", id, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "start with the harbor's table",
+      fresh: true,
+      resume: false,
+    });
+    expect(renewed.status, JSON.stringify(renewed.body)).toBe(202);
+    expect(await open()).toMatchObject({ renews: session, runner: "r1" });
+    expect(await toldFor(id)).toEqual([
+      { agentId: id, letIn: ACCOUNTS.stranger },
+    ]);
+  });
+
+  it("at work there since before its owner was told for whom, tells it at its next change (githost#1037)", async () => {
+    const { id, move } = await heldByAnother();
+    await toldFor(id);
+    await within(ACCOUNTS.org, (c) => {
+      c.sql
+        .exec(
+          "UPDATE RunnerPlacement SET startedBy = NULL, letIn = NULL RETURNING agentId",
+        )
+        .toArray();
+    });
+    await within(id, (c) => {
+      c.sql
+        .exec("UPDATE SessionState SET toldStarter = NULL RETURNING accountId")
+        .toArray();
+    });
+    expect(await toldFor(id)).toEqual([{ agentId: id, letIn: null }]);
+    await move(2, "asleep");
+    expect(await toldFor(id)).toEqual([
+      { agentId: id, letIn: ACCOUNTS.person },
+    ]);
+  });
 
   it("taken over by someone who can't start agents on its machine, stays asleep saying so, tells them, and goes on once they can (#835)", async () => {
     const { id, session, move, wake, open, take } = await heldByAnother();

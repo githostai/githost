@@ -1,7 +1,7 @@
 ---
 title: "Work left in an old codespace is saved for you"
 date: "2026-12-24"
-order: 27
+order: 32
 added: "2026-12-24T19:00:00Z"
 docs:
   label: "Your codespaces"

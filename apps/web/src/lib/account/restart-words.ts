@@ -25,7 +25,7 @@ export function failedWords(
   const next =
     f.place !== "computer" || /restart (?:the|that) computer/i.test(text)
       ? null
-      : `If the next one fails too, restart ${on ?? "that computer"} first.`;
+      : `If the next one fails too, restart ${on === null ? "that computer" : `the computer ${on}`} first.`;
   const lead = `The restart${on === null ? "" : ` on ${on}`} failed`;
   // Its runner names the session by its id, and the command it tried: the session's page has them.
   if (/^session \S+ .*is still running\b/s.test(text))
