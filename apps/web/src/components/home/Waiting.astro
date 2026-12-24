@@ -63,12 +63,12 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
         const about = r.on === null ? "" : `, ${r.on.title}`;
         return (
           <li class="item-row wt-row" data-live-key={r.key} data-live-row={name ?? r.on?.title ?? "Something"} data-live-waits="">
-            <span class="wt-mark">{r.who === null ? <span class="wt-tile"><Icon name={r.computer === true ? "device-desktop" : "inbox"} /></span> : <IdentityMark name={r.who} kind={isAgent(r.who) ? "agent" : "user"} size={32} />}</span>
+            <span class="wt-mark">{r.who === null ? <span class="wt-tile"><Icon name={r.computer !== undefined ? "device-desktop" : "inbox"} /></span> : <IdentityMark name={r.who} kind={isAgent(r.who) ? "agent" : "user"} size={32} />}</span>
             <div class="item-main">
               <p class="wt-who">
                 {r.who !== null ? <><a class="wt-name" href={pageOf(r.who)} title={r.who}>{name}</a>{isAgent(r.who) && <span class="sr-only"> (agent)</span>}</> : r.on !== null && <a class="wt-name" href={r.on.href}>{r.on.title}</a>}
                 {r.startedBy !== null && <span class="ink-links">started by <a href={pageOf(r.startedBy)}>{agentShown(r.startedBy, r.who?.split("/").at(0))}</a></span>}
-                {r.since !== null && <span class="wt-since">{r.computer === true ? "first used " : r.going ? "working, asked " : "waiting "}<Time at={r.since} format={r.going || r.computer === true ? "words" : "lasting"} /></span>}
+                {r.since !== null && <span class="wt-since">{r.computer === "several" ? "the newest first used " : r.computer === "one" ? "first used " : r.going ? "working, asked " : "waiting "}<Time at={r.since} format={r.going || r.computer !== undefined ? "words" : "lasting"} /></span>}
               </p>
               {r.quote !== null && <p class="wt-quote">“{askShown(statusWords(r.quote))}”</p>}
               {r.step !== undefined && <p class="wt-quote"><code>{r.step}</code></p>}
