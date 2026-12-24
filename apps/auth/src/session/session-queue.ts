@@ -4,7 +4,7 @@
 // githost-wake: the agent's Inbox has a delivery waiting and nothing takes it (`wake`), something
 // took again after one (`took`), nothing has listened for a while (`gone`), or lines only others
 // asked for wait (`cover`: let in when a budget covers the agent, POST /session/covered then the
-// Inbox's POST /let-in). Per wake: the agent's Account says whether its session wakes (POST
+// Inbox's POST /let-in), or a pull request it opened was merged or needs changes (`pull`: 1, POST /goal/pull). Per wake: the agent's Account says whether its session wakes (POST
 // /session/wake-check), whoever caused it; then the runner's RunnerQueue gets the wake. ≤ 2 calls a
 // message; a took or a gone is 1 (POST /session/heard).
 //
@@ -29,6 +29,7 @@ import type { Env } from "../cloudflare.ts";
 import { STUCK_FROM, keptDelay, retryDelay } from "../queue-retry.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
+import * as GoalClient from "../goal/goal-client.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import * as RepoStandsClient from "../repo-stands/repo-stands-client.ts";
 import { tellStuckMessage } from "../stuck/stuck-queue.ts";
@@ -90,6 +91,18 @@ async function wakeOne(
         ? { window: true }
         : {}),
       ...(message.kind === "gave-up" ? { gaveUp: true } : {}),
+    });
+    return { heard: true };
+  }
+  if (message.kind === "pull") {
+    const { what, by, repoId, repo, number, at } = message;
+    await GoalClient.pullOnGoal(access, ref, {
+      what,
+      by,
+      repoId,
+      repo,
+      number,
+      at,
     });
     return { heard: true };
   }

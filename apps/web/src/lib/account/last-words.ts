@@ -34,9 +34,22 @@ export function stoppedSince(
 }
 
 /**
- * Its last words, where they tell its reader something: it has stopped, they're newer than its status, and they aren't
- * under a message on the page already. A status it said only when githost then asked for one doesn't hide them: the
- * two are one ending, told twice, and the words are the ones written for a person (githost#1032). Null also for a reader who may not read its conversation, and nothing says so.
+ * Whether a status is newer than the words and said of its own accord, so that it's what the agent said last. One it
+ * said only when githost then asked for it isn't: the two are one ending, told twice, and the words are the ones
+ * written for a person (githost#1032).
+ */
+export const outdone = (
+  words: { readonly at: number; readonly remindedAt?: number | undefined },
+  status: { readonly at: number } | null,
+): boolean =>
+  status !== null &&
+  status.at >= words.at &&
+  (words.remindedAt === undefined || status.at < words.remindedAt);
+
+/**
+ * Its last words, where they tell its reader something: it has stopped, its status hasn't outdone them, and they
+ * aren't under a message on the page already. Null also for a reader who may not read its conversation, and nothing
+ * says so.
  */
 export function wordsToShow(
   words: LastWords | undefined,
@@ -45,12 +58,7 @@ export function wordsToShow(
   under: ReadonlyMap<string, Under>,
 ): LastWords | null {
   if (words === undefined || words.at === null || stopped === null) return null;
-  if (
-    status !== null &&
-    status.at >= words.at &&
-    (words.remindedAt === undefined || status.at < words.remindedAt)
-  )
-    return null;
+  if (outdone({ ...words, at: words.at }, status)) return null;
   for (const u of under.values())
     if (
       u.kind === "said" &&

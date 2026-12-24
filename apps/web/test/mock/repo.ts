@@ -4830,7 +4830,19 @@ const TEAM: readonly Listing.Listed[] = [
 ];
 const BELOW_LEDGER: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 7, "csv-reader", 2, { creatorId: LEDGER }),
-  teamRow(2 ** 40 + 8, "csv-writer", 2, { creatorId: LEDGER }),
+  // Asleep since it asked ada to review its pull request: it asked in no message or comment (githost#981).
+  teamRow(2 ** 40 + 8, "csv-writer", 2, {
+    creatorId: LEDGER,
+    run: {
+      state: "asleep",
+      since: now - H,
+      session: "s8",
+      resting: null,
+      rests: { who: ADA, on: ["review"], until: null, started: null },
+      cause: null,
+      last: null,
+    },
+  }),
 ];
 
 /**

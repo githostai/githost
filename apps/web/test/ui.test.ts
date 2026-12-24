@@ -2761,6 +2761,11 @@ void describe("server rendering", () => {
     });
     assert.equal(below.status, 200);
     const belowPage = await below.text();
+    // One that waits for her review waits for her, as its own page says (githost#981).
+    assert.match(
+      belowPage,
+      />csv-writer<\/a>(?:(?!<\/li>)[\s\S])*Waiting for you/,
+    );
     assert.match(belowPage, /<h1[^>]*>Started by ledger-bot</);
     // What they all spent, as Spend says it: more than those listed did, since one has retired.
     assert.match(
@@ -9161,6 +9166,12 @@ void describe("server rendering", () => {
       other,
       /Model<\/dt><dd[^>]*>Opus 5\.5, medium effort \(set to Opus 5\.5, hihg effort\)</,
     );
+    // Deleting the transcript is folded under Details, away from the box somebody writes in.
+    assert.match(
+      other,
+      /<details[^>]*ss-details(?:(?!<\/details>)[^])*Delete this transcript…/,
+    );
+    assert.equal(other.split("Delete this transcript…").length, 2);
     assert.doesNotMatch(live, /<span[^>]*ss-differs/);
     const list = await (await get("/agents/ada/builder-1?tab=sessions")).text();
     assert.equal(list.split("Ran at medium effort, not hihg").length, 2);
@@ -11392,6 +11403,19 @@ void describe("server rendering", () => {
       going,
       /Large files stream now\.[^]*href="\/acceptance\/atlas\/issues\/3"[^>]*>#3<[^]*Your lead said this/,
     );
+    // One that stopped without writing to them: what it said last in its session says why (githost#157).
+    const stopped = await (
+      await fetch(`${base}/new/program/${"a".repeat(32)}`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(stopped, /What your lead said last, <time/);
+    assert.match(stopped, /the March file has two totals/);
+    assert.match(stopped, />See it in its session</);
+    assert.match(stopped, /Your lead has stopped\./);
+    assert.match(stopped, />What should your lead do next\?</);
+    assert.doesNotMatch(stopped, /hasn't started on what you asked/);
+    assert.doesNotMatch(going, /What your lead said last/);
     // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
     const tell = (body: string, id: string) =>
       fetch(base + at(9), {

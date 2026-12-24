@@ -21,6 +21,7 @@ import { startModel } from "./answers-model.ts";
 
 export const minutes = 45;
 const BOX = "w1014-studio";
+const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
 /**
  * The system's shell runs the command that signs Claude Code in to githost's tools. While /tmp/cut is there, that
  * command fails before it reaches githost-runner.
@@ -113,7 +114,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
       "-e",
       "DISABLE_AUTOUPDATER=1",
-      "mcr.microsoft.com/devcontainers/typescript-node:latest",
+      IMAGE,
       "node",
       "-e",
       forward,
@@ -285,6 +286,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const pressed = Date.now();
     const r = await api("POST", `${at(could)}/sessions/${session}/renew`, {
       resume: true,
+      message: "Please say goodbye 6.",
     });
     check("the restart is taken", r.status < 300, r.status);
     const SAYS = /Claude Code has stopped answering[^"\\]*/;
@@ -301,30 +303,75 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await reads("its page after");
     await shot("c-restart-failed", true);
     step("restarts the computer, as it says, and writes to the agent");
-    docker("restart", "-t", "2", BOX);
+    // A container that comes back usually has another set of process numbers, by which Claude Code can't tell that the
+    // session it was cut off from is over (githost#1043). One started in between takes the old set's name.
+    const processes = (): string =>
+      as("root", "readlink /proc/self/ns/pid").trim();
+    const old = processes();
+    docker("stop", "-t", "2", BOX);
+    docker(
+      "run",
+      "-d",
+      "--name",
+      `${BOX}-between`,
+      "--entrypoint",
+      "sleep",
+      IMAGE,
+      "3600",
+    );
+    docker("start", BOX);
     await sleep(3000);
+    check(
+      "the computer is back, with other process numbers",
+      processes() !== old,
+      `${old} ${processes()}`,
+    );
     await standsBy();
     await page.goto(`${base}/agents/${could}`);
     await page.locator("#write-text").fill("Please say goodbye 5.");
     await page.getByRole("button", { name: "Send", exact: true }).tap();
     await page.waitForURL(/done=|#sent/, { timeout: 60_000 });
-    await page
-      .getByRole("link", { name: /Start it again/ })
-      .first()
-      .tap();
-    const start = page.locator('button[name="action"][value="start"]');
-    await start.waitFor({ timeout: 60_000 });
-    await reads("the form that starts it");
-    await shot("d-start-it-again", true);
-    const started = Date.now();
-    await start.tap();
+    // From the person it answers to, the message starts it again by itself. Where it hasn't, they press the button.
+    let started = Date.now();
+    for (const end = started + 90_000; !heard("5"); await sleep(1000))
+      if (Date.now() > end) break;
+    if (heard("5")) console.log("    the message started it, with no press");
+    else {
+      await page.goto(`${base}/agents/${could}`);
+      await page
+        .getByRole("link", { name: /Start it again/ })
+        .first()
+        .tap();
+      const start = page.locator('button[name="action"][value="start"]');
+      await start.waitFor({ timeout: 60_000 });
+      await reads("the form that starts it");
+      await shot("d-start-it-again", true);
+      started = Date.now();
+      await start.tap();
+    }
     await until("it reads what waited", 240, () => heard("5"));
-    console.log(`    goodbye 5: heard ${seconds(started)} s after the press`);
-    const now = await sessions(could);
+    console.log(`    goodbye 5: heard ${seconds(started)} s after that`);
+    await until("it hears what the restart was given to say", 60, () =>
+      heard("6"),
+    );
+    // githost-runner says so once Claude Code has answered, which can be after the agent has heard the message.
+    const newest = async (): Promise<Record<string, unknown>> =>
+      obj(arr((await sessions(could))["sessions"])[0]);
+    let now = await newest();
+    for (const end = Date.now() + 60_000; now["resumed"] !== true;) {
+      if (Date.now() > end) break;
+      await sleep(3000);
+      now = await newest();
+    }
     check(
       "it goes on with the same conversation",
       now["resumed"] === true,
-      JSON.stringify([now["state"], now["resumed"], now["fresh_why"]]),
+      JSON.stringify([
+        now["state"],
+        now["resumes"],
+        now["resumed"],
+        now["fresh_why"],
+      ]),
     );
     await sleep(10_000);
     await page.goto(`${base}/agents/${could}`);
@@ -354,10 +401,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const gone = await api("DELETE", `/user/runners/${computer}`);
       check("the computer is removed", gone.status === 204, gone.status);
     }
-    try {
-      docker("rm", "-f", BOX);
-    } catch {
-      /* It never started. */
-    }
+    for (const box of [BOX, `${BOX}-between`])
+      try {
+        docker("rm", "-f", box);
+      } catch {
+        /* It never started. */
+      }
   }
 }

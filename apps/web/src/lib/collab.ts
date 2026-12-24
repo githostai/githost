@@ -496,7 +496,7 @@ export interface Pull {
     state: "failing" | "pending" | "passing";
     failing: { name: string; required: boolean; url: string | null }[];
   } | null;
-  /** Approved, its head's checks in a word (GET pull and its page): whether it's ready in truth. Null where it isn't approved, none reported, or the viewer may not read them. */
+  /** While it waits to be merged or reviewed, its head's checks in a word (GET pull and its page): whether it's ready in truth. Null where it waits for neither, none reported, or the viewer may not read them. */
   approved_checks?: ChecksState | null;
   /** The base's CODEOWNERS as read for this change (GET pull; docs/api/pulls.md "Code owners"): `error` when it couldn't be. */
   code_owners?: { file: string | null; error?: string };

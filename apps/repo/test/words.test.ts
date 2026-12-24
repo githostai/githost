@@ -6,9 +6,10 @@
 // tests/system/erased-words.test.ts the whole system's.
 import { describe, expect, it } from "vitest";
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { MODS_ID } from "@githost/directory/read";
 import eventTitles from "../migrations/event-titles/0001-out-of-the-log.sql";
 import * as EventsSql from "../src/events/events-sql.ts";
-import { mentionedBy, replacedTitle } from "../src/events/words.ts";
+import { mentionedBy, replacedTitle, written } from "../src/events/words.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesXref from "../src/issues/issues-xref.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
@@ -394,5 +395,36 @@ describe("words taken back leave every copy", () => {
       out.after.slice(out.now.length).map((e) => [e.type, e.payload]),
     ).toEqual(out.other);
     expect(out.rowsWritten).toBe(0);
+  });
+
+  it("quotes a mod's comment from what it says, not the label githost puts over it (#881)", async () => {
+    const label =
+      "<sub>**Automatic message, set up by ana** · mod [triage/greet](/a/b)</sub>";
+    const said = "The build broke on main.\n\n@mara, can you look?";
+    const quoted = await withCollab((access) => {
+      const number = openIssue(access);
+      const { commentId } = IssuesOps.commentOn(
+        access,
+        owner,
+        { number, body: label + "\n\n" + said, mentions: [], now: [] },
+        T0,
+      );
+      const { sql } = access.context;
+      const event = {
+        subject: { kind: "issue-comment", id: String(commentId) },
+        payload: {},
+      } as const;
+      const person = written(sql, event);
+      sql.exec(
+        "UPDATE issue_comments SET author_id = ? WHERE comment_id = ?",
+        MODS_ID,
+        commentId,
+      );
+      return { person, mod: written(sql, event) };
+    });
+    expect(quoted.mod?.excerpt).toEqual({ text: said, truncated: false });
+    expect(quoted.mod?.passages).toEqual(["@mara, can you look?"]);
+    // Somebody who writes the same line themselves is quoted as they wrote it.
+    expect(quoted.person?.excerpt.text).toBe(label + "\n\n" + said);
   });
 });

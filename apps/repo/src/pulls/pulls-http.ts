@@ -205,14 +205,16 @@ async function readsChecks(access: Repo.ContextAccess): Promise<boolean> {
   }
 }
 
-/** An approved pull's head checks in a word, so nobody is told it's ready while one runs. At most 5 rows. */
+/** Its head's checks in a word, while it waits to be merged or reviewed, so nobody is told it's ready while one runs. At most 5 rows. */
 async function approvedChecks(
   access: Repo.ContextAccess,
   pull: Pulls.Stored,
 ): Promise<Pulls.ApprovedChecks> {
   return {
     approvedChecks:
-      pull.waitingOn.kind === "merger" && (await readsChecks(access))
+      (pull.waitingOn.kind === "merger" ||
+        pull.waitingOn.kind === "reviewers") &&
+      (await readsChecks(access))
         ? CiSql.headState(access.context.sql, pull.head.oid)
         : null,
   };

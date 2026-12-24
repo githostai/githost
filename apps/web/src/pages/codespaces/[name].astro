@@ -71,7 +71,7 @@ const left = folder === undefined || folder.session ? undefined : {
 };
 const mark = agent === undefined ? critter(left?.login ?? codespace.name, false, 64, critterId()) : critter(agent.login, false, 64, critterId());
 // What the two last said, read before its place opens: the machine tells only what's said from then on.
-const before = agent === undefined ? undefined : await lastExchange(services, agent.login);
+const before = agent === undefined ? undefined : await lastExchange(services, agent.login, agent.session);
 // Not running: its files show from its repository while it starts, so opening it is never an empty page.
 const repo = shut ? undefined : await repoOf(services, codespace);
 const standIn = shut ? undefined : standInOf(codespace, repo);
