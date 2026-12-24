@@ -747,6 +747,38 @@ void test("a fine-grained token's permissions are words, and one made with a tok
   );
 });
 
+void test("a token is said by its name: made, renamed and revoked, by its person or by another", () => {
+  const me = { kind: "account", id: 101 } as const;
+  const ci = { token: "t1", name: "ci", full: true, permissions: null };
+  const said = (e: Partial<Parameters<typeof listed>[0]>, viewer = "mona") =>
+    rowOf(
+      "geo",
+      listed({ what: "token", who: me, on: me, ...e }),
+      false,
+      viewer,
+    );
+  const made = said({ before: null, after: ci });
+  strictEqual(made.sentence, "You made the token “ci”");
+  strictEqual(
+    made.changes.some((c) => c.before === "ci" || c.after === "ci"),
+    false,
+  );
+  strictEqual(
+    said({ before: ci, after: null }).sentence,
+    "You revoked the token “ci”",
+  );
+  const renamed = said({ before: ci, after: { ...ci, name: "deploys" } });
+  strictEqual(renamed.sentence, "You changed the token “ci”");
+  strictEqual(renamed.changes[0]?.after, "deploys");
+  // Another's hand, on hers.
+  strictEqual(
+    said({ before: ci, after: null, by: 102 }).sentence.endsWith(
+      "revoked your token “ci”",
+    ),
+    true,
+  );
+});
+
 void test("a token's access is said as the Tokens page says it", () => {
   const me = { kind: "account", id: 101 } as const;
   const access = (full: boolean) =>
