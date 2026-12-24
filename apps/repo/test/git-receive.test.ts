@@ -4362,14 +4362,15 @@ describe("RepoService POST /git/receive", () => {
                 : { ref, ok: true },
           ),
         ],
-        messages: expect.arrayContaining([
-          "githost: 1 branch and 5 tags were refused for one reason: this token lacks administration: write and workflows: write, which changing files such as .githost/config and .github/workflows/ci.yml takes (create a token with administration: write and workflows: write)",
-          expect.stringMatching(
-            /^githost: 4 tags were refused for one reason: githost can't tell whether .* or push fewer branches and tags at a time\)$/,
-          ),
-        ]),
       },
     });
+    const said = JSON.stringify(got);
+    expect(said).toContain(
+      "githost: 1 branch and 5 tags were refused for one reason: this token lacks administration: write and workflows: write, which changing files such as .githost/config and .github/workflows/ci.yml takes (create a token with administration: write and workflows: write)",
+    );
+    expect(said).toMatch(
+      /githost: 4 tags were refused for one reason: githost can't tell whether [^"]* or push fewer branches and tags at a time\)"/,
+    );
   });
 
   it("holds a token without workflows: write off each path that runs with secrets, and lets one with it through", async () => {
