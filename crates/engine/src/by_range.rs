@@ -419,12 +419,16 @@ pub(crate) fn has_haves(body: &[u8]) -> bool {
 /// then refused at the caps anyway. Commits lie together in a pack, newest first, so a page is a
 /// few gets read ahead.
 fn log(store: &Store, o: &Value) -> Res<Out> {
-    let caps = Counted { store, started: std::time::Instant::now(), read: 0.into(), hit: None.into() };
+    log_within(store, o, api::LOG_TIME)
+}
+
+fn log_within(store: &Store, o: &Value, time: std::time::Duration) -> Res<Out> {
+    let caps = Counted { store, time, started: std::time::Instant::now(), read: 0.into(), hit: None.into() };
     let page = api::log_page(&caps, store, o);
     if let Some(cap) = caps.hit.get() {
         let what = "listing this page of history";
         eprintln!("{what}: over the {cap:?} cap after {} commits, {:?}, by range", caps.read.get(), caps.started.elapsed());
-        return Ok(Out::Json(422, crate::code::timeout_json(what, (cap, api::LOG_TIME, api::LOG_COMMITS, caps.read.get(), caps.started.elapsed()), api::LOG_ADVICE)));
+        return Ok(Out::Json(422, crate::code::timeout_json(what, (cap, time, api::LOG_COMMITS, caps.read.get(), caps.started.elapsed()), api::LOG_ADVICE)));
     }
     Ok(Out::Json(200, Value::Array(page?)))
 }
@@ -432,6 +436,7 @@ fn log(store: &Store, o: &Value) -> Res<Out> {
 /// A store whose commit reads count against the log's caps (code.rs `Caps`, over the cache).
 struct Counted<'a> {
     store: &'a Store<'a>,
+    time: std::time::Duration,
     started: std::time::Instant,
     read: std::cell::Cell<usize>,
     hit: std::cell::Cell<Option<crate::code::Cap>>,
@@ -439,7 +444,9 @@ struct Counted<'a> {
 
 impl gix::objs::Find for Counted<'_> {
     fn try_find<'b>(&self, id: &gix::oid, buffer: &'b mut Vec<u8>) -> gix::Result<Option<gix::objs::Data<'b>>> {
-        let over = if self.started.elapsed() > api::LOG_TIME {
+        // Not the time a get stood still: a history of five commits was answered "took too long",
+        // and to start nearer, when storage had kept one small read waiting.
+        let over = if self.started.elapsed().saturating_sub(self.store.stalled()) > self.time {
             Some(crate::code::Cap::Time)
         } else if self.read.get() >= api::LOG_COMMITS {
             Some(crate::code::Cap::Commits)
@@ -655,6 +662,54 @@ mod tests {
         let out = std::process::Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@t.invalid"]).args(args).output().unwrap();
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    /// A pack read as from storage, its first get standing still for `stall`.
+    struct Stalls {
+        path: std::path::PathBuf,
+        stall: std::time::Duration,
+        gets: AtomicUsize,
+    }
+
+    impl crate::ranged::Ranges for Stalls {
+        fn read(&self, _: &str, start: u64, end: u64) -> crate::Res<(Vec<u8>, u64)> {
+            if self.gets.fetch_add(1, Ordering::Relaxed) == 0 {
+                std::thread::sleep(self.stall);
+            }
+            let all = std::fs::read(&self.path)?;
+            Ok((all[start as usize..all.len().min(end as usize)].to_vec(), all.len() as u64))
+        }
+    }
+
+    /// One get that stands still isn't a long history: the page is answered, late. A walk that
+    /// takes too long by itself is still told so.
+    #[test]
+    fn a_short_history_is_answered_though_storage_stood_still() {
+        let root = std::env::temp_dir().join(format!("stalled-log-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q"]);
+        for i in 0..5 {
+            git(&root, &["commit", "-q", "--allow-empty", "-m", &format!("commit {i}")]);
+        }
+        let head = git(&root, &["rev-parse", "HEAD"]);
+        git(&root, &["repack", "-adq"]);
+        let idx = std::fs::read_dir(root.join(".git/objects/pack")).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|x| x == "idx")).unwrap();
+        let page = |stall: u64, time: u64| {
+            let ranges = Stalls { path: idx.with_extension("pack"), stall: std::time::Duration::from_millis(stall), gets: AtomicUsize::new(0) };
+            let cache = Default::default();
+            let file = gix_pack::index::File::at(&idx, gix::hash::Kind::Sha1).unwrap();
+            let store = crate::ranged::Store::new(vec![crate::ranged::Pack::new("r/a.pack", file, None)], &ranges, &cache);
+            match super::log_within(&store, &json!({"start": [head]}), std::time::Duration::from_millis(time)).unwrap() {
+                crate::api::Out::Json(status, v) => (status, v),
+                _ => panic!("not json"),
+            }
+        };
+        let (status, v) = page(4_000, 2_500);
+        assert_eq!((status, v.as_array().map(Vec::len)), (200, Some(5)), "{v}");
+        let (status, v) = page(0, 0);
+        assert_eq!((status, v["cap"].as_str()), (422, Some("time")), "{v}");
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// Bytes that don't compress.
