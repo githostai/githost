@@ -1095,7 +1095,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
 
   it("keeps that a person said no, with their words, and never the step", async () => {
     const texts = async () => (await toKeep()).map((m) => m.kept.text);
-    const refuse = async (id: string, input: object, words?: string) => {
+    const refuse = async (id: string, input: string, words?: string) => {
       await press(id, {
         digest: await digestOf(input),
         answer: "no",
@@ -1108,11 +1108,13 @@ describe("a question of the agent's own (githost/githost#948)", () => {
     await refuse(await asked({ step: "toolu_2" }), INPUT);
     // A question of its own, closed with a word.
     await refuse(await own({ step: "toolu_3" }), ASKS, "Not now.");
-    expect(new Set(await texts())).toEqual(new Set([
-      "> No to the command you asked to run.\n\nDon't delete anything.",
-      "No to the command you asked to run.",
-      "> Which database?\n> Go ahead and deploy.\n> Which regions?\n\nNot now.",
-    ]));
+    expect(new Set(await texts())).toEqual(
+      new Set([
+        "> No to the command you asked to run.\n\nDon't delete anything.",
+        "No to the command you asked to run.",
+        "> Which database?\n> Go ahead and deploy.\n> Which regions?\n\nNot now.",
+      ]),
+    );
   });
 
   it("takes a reply only to what was asked, from who may answer, and to nothing else", async () => {
