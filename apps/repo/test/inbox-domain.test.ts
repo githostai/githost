@@ -10700,6 +10700,23 @@ describe("what's ready (GET /ready)", () => {
         wrote: { what: "comment", id: 11 },
       },
     ]);
+    // Opened and assigned to them, with nothing written there since: whose act that was, and no words.
+    await deliver(name, {
+      ...on(
+        REPOS.personRepo,
+        4,
+        14,
+        "assign",
+        { assigned: "1", state: "open" },
+        { assigned: "0", state: "" },
+      ),
+      actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+    });
+    await settle(name);
+    const given = await ready(name, kindsOfHome);
+    expect(given.mentioned).toHaveLength(2);
+    const own = given.news?.find((n) => n.said === undefined);
+    expect(own?.ask).toMatchObject({ kind: "assigned", by: A.agent });
     const { threads } = await threadsOf(name, "person");
     for (const t of threads)
       await ok(

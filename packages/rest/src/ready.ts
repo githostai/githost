@@ -187,7 +187,8 @@ export interface ReadyShape {
 export interface MentionNews {
   readonly title: string;
   readonly author: string;
-  readonly quote: string;
+  /** Null where all that's unread is that they assigned it to the caller. */
+  readonly quote: string | null;
   /** The page the words are on, opened at them. */
   readonly html_url: string;
 }
@@ -367,7 +368,7 @@ export async function readyThrough(
             ({ repoId, ask, said: wrote }): MentionNews[] => {
               const r = found.get(repoId);
               if (r === undefined || r.archived) return [];
-              const { subject, mention } = askShape(
+              const { subject, mention, by } = askShape(
                 origin,
                 ask,
                 r.ownerLogin + "/" + r.name,
@@ -376,13 +377,15 @@ export async function readyThrough(
               // On what's theirs, words that name nobody are for them too.
               const shown =
                 mention ??
-                (wrote === undefined || wrote.words === ""
-                  ? null
-                  : {
-                      author: names?.accounts.get(wrote.by)?.login ?? null,
-                      quote: wrote.words,
-                      html_url: subject.html_url + anchorOf(wrote.wrote),
-                    });
+                (wrote === undefined
+                  ? { author: by, quote: null, html_url: subject.html_url }
+                  : wrote.words === ""
+                    ? null
+                    : {
+                        author: names?.accounts.get(wrote.by)?.login ?? null,
+                        quote: wrote.words,
+                        html_url: subject.html_url + anchorOf(wrote.wrote),
+                      });
               return shown === null || shown.author === null
                 ? []
                 : [

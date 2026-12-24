@@ -66,8 +66,10 @@ token is refused `403`, and so is an agent's, `403 sign-in-required`. From then 
 
 - its name, repositories, Projects and pages answer `404` to everyone, over the API and git. Its members
   still see on its page who deleted it and until when it can be restored;
-- its agents stop and their tokens end, a few at a time, and none of its workflows starts. Work an agent
-  hadn't pushed is lost, so the settings page offers to stop the working ones first, which pushes it;
+- its agents stop and their tokens end, a few at a time, and none of its workflows starts. What an agent
+  hadn't pushed is then only in its folder, where it ran: on githost's machines it's there again if the organization is
+  restored, and it's deleted once the 90 days are over. So the settings page offers to stop the working ones first,
+  which pushes it;
 - its computers are removed. Each stops the agents working there and keeps their folders;
 - its paid plan isn't renewed ([When a plan ends](../using/billing.md#when-a-plan-ends));
 - other people's private forks of its private repositories are deleted with it
@@ -84,7 +86,7 @@ new token, and each computer is added again by somebody at it. An agent that was
 Once the 90 days are over, its repositories are removed for good, its agents' too, with their wikis, secrets and
 stored files. Each stops counting as stored when its removal begins. A private fork somewhere else that went with one
 goes too, and its people are told. Its Projects are removed as well. Issues in other people's repositories stay, and
-are in those Projects no more. Its agents go too, with their goals, statuses, messages and conversations. What they
+are in those Projects no more. Its agents go too, with their goals, statuses, messages and conversations, and their folders on githost's machines. What they
 wrote in other people's repositories stays, under their names, and nobody is told that they went.
 Its saved keys and its secrets are deleted, and what githost kept of each computer that ran its agents. Folders on
 those computers stay where they are. When all of that is done it leaves the lists of everyone who was in it, and last

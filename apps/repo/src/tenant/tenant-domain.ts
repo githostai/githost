@@ -527,7 +527,10 @@ function idsOf(body: Json): readonly number[] {
   return isIds(body.ids) ? body.ids : contract("ids must be a list of ids");
 }
 
-/** POST /reach/roles' `chains`, by account: each at most MAX_CHAIN links, for at most its accounts. */
+/**
+ * POST /reach/roles' `chains`, by account, for at most its accounts: each everyone above it and its owner, who is
+ * one more than the longest chain where that's an organization (the Inbox's ChainSql.linksOf).
+ */
 function chainsOf(v: unknown): ReadonlyMap<number, readonly number[]> {
   const chains = new Map<number, readonly number[]>();
   if (v === undefined) return chains;
@@ -538,11 +541,11 @@ function chainsOf(v: unknown): ReadonlyMap<number, readonly number[]> {
       !isObject(c) ||
       !isInt(c.accountId) ||
       !isIds(c.chain) ||
-      c.chain.length > MAX_CHAIN
+      c.chain.length > MAX_CHAIN + 1
     )
       return contract(
         "a chain names its accountId, and at most " +
-          String(MAX_CHAIN) +
+          String(MAX_CHAIN + 1) +
           " ids",
       );
     chains.set(c.accountId, c.chain);
