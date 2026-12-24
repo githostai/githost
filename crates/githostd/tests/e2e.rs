@@ -4205,7 +4205,7 @@ fn every_clone_comes_files_first_and_a_sleep_keeps_them() {
         .into_iter()
         .flatten()
         .flatten()
-        .any(|e| e.file_name() == "history");
+        .any(|e| e.file_name().to_string_lossy().starts_with("history"));
     assert!(!asking, "a history came before the other clone's files");
     fake.release("quick");
     there("the small one never came whole", &|| {

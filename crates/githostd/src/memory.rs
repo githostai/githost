@@ -2269,13 +2269,60 @@ mod tests {
         git(a, &[set, packs, "clone", "-q", "--depth=1", &url, &to]);
         let by = whole.display().to_string();
         git(a, &[set, packs, "clone", "-q", "--bare", &url, &by]);
-        assert_eq!(crate::history::join(&clone, &whole), Ok(true));
+        assert_eq!(crate::history::join(&clone, &whole, || ()), Ok(true));
         crate::history::keep_apart(&clone.join(".git"));
         fs::write(clone.join("mine.txt"), "mine").unwrap();
         git(&clone, &["add", "."]);
         git(&clone, &["commit", "-qm", "mine"]);
         all_there(&clone);
         git(&clone, &["log", "--format=%s"])
+    }
+
+    /// githost#1013: a save that listed a clone before its history came, and read it after, kept commits without their
+    /// parents. The join waits for the save.
+    #[test]
+    fn a_history_joined_as_a_save_goes_on_is_saved_whole_or_not_at_all() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        static READING: AtomicBool = AtomicBool::new(false);
+        let (a, b, c, store) = (dir("a"), dir("b"), dir("c"), Fake::default());
+        home_with_a_clone(&a);
+        with_history(&a);
+        // The same repository again, cloned with its newest commit alone.
+        let clone = a.join(CLONE);
+        fs::remove_dir_all(&clone).unwrap();
+        let url = format!("file://{}", a.join("cache/seed").display());
+        let [set, packs] = crate::history::IN_PACKS;
+        let (to, whole) = (clone.display().to_string(), a.join("cache/whole"));
+        git(&a, &[set, packs, "clone", "-q", "--depth=1", &url, &to]);
+        let by = whole.display().to_string();
+        git(&a, &[set, packs, "clone", "-q", "--bare", &url, &by]);
+
+        let m = Mutex::new(mem(&a, &store));
+        std::thread::scope(|scope| {
+            let mut saving = m.lock().unwrap();
+            saving.open = |path| {
+                // Listed by now. Time enough for a join that didn't wait.
+                if !READING.swap(true, SeqCst) {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }
+                Ok(Box::new(fs::File::open(path)?))
+            };
+            let joined = scope.spawn(|| {
+                while !READING.load(SeqCst) {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                crate::history::join(&clone, &whole, || m.lock().unwrap())
+            });
+            saving.save().unwrap();
+            drop(saving);
+            assert_eq!(joined.join().unwrap(), Ok(true));
+        });
+        assert!(mem(&b, &store).restore().unwrap());
+        git(&b.join(CLONE), &["fsck", "--full"]);
+        assert_eq!(git(&b.join(CLONE), &["log", "--format=%s"]).trim(), "three");
+        m.lock().unwrap().save().unwrap();
+        assert!(mem(&c, &store).restore().unwrap());
+        all_there(&c.join(CLONE));
     }
 
     const CLONE: &str = "githostd/agents/o/n/repo";

@@ -5825,7 +5825,7 @@ impl Runner {
         ]
         .map(String::from);
         clone_tried(&args, env, by, live)?;
-        if crate::history::join(work, by)? {
+        if crate::history::join(work, by, || self.memory_within(None))? {
             return Ok(());
         }
         // Its branch was rewritten since its files came. githost may still have what it was made on, and git asks for it.
@@ -8836,8 +8836,9 @@ impl Runner {
             return;
         };
         let live = || self.still_up(s);
-        let by =
-            staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join("history");
+        // Not where one from before a wake may still be ending, as in `clone_behind`.
+        let by = staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session))
+            .join(format!("history.{}", s.woken));
         let _ = std::fs::remove_dir_all(&by);
         let began = Instant::now();
         let git_dir = work.join(".git");
@@ -8855,7 +8856,8 @@ impl Runner {
         let _ = std::fs::remove_dir_all(&by);
         if r.is_ok() {
             let _ = std::fs::remove_file(&mark);
-            if brought {
+            // Those a machine that went in the middle of this had brought, too.
+            if git_dir.join(crate::history::PACKS).exists() {
                 crate::history::keep_apart(&git_dir);
             }
         }
