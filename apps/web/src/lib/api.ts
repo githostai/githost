@@ -72,6 +72,8 @@ export interface RepoDetail {
   name: string;
   /** The repository's own description, or null when it has none. */
   description?: string | null;
+  /** Its website, as it was given (website.ts websiteLink links it). */
+  homepage?: string | null;
   /** Its topics, in the order they were given; none for none. */
   topics: readonly string[];
   /** `owner/name`, and the owning account (`acceptance` for acceptance repositories). */
@@ -300,6 +302,8 @@ export interface Compare {
   files: DiffFile[] | null;
   filesTruncated: boolean;
   totalFiles: number | null;
+  /** Some of the files' syntax colors weren't ready; a later read has them (lib/late-colors.ts). */
+  hlLate?: true | undefined;
   /** The change has more than `totalFiles` (3,000) files. */
   totalFilesCapped?: boolean | undefined;
   /** Sums over `files`; `partial` when that isn't every file. */

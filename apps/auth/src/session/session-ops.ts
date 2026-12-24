@@ -1104,6 +1104,15 @@ function heldAskOf(
     : null;
 }
 
+/**
+ * Whether a wake held on a computer asks nobody: the computer went offline under the agent, so it goes on once that's
+ * back, or starts somewhere else, and nobody has to turn the computer on or start the agent again (githost#237).
+ */
+const goesOnItself = (
+  ask: Session.MachineAsk,
+  live: Session.Val | undefined,
+): boolean => ask.reason === "offline" && lostAsleep(live) !== undefined;
+
 /** `kept`, where it stands for `live`'s ask (heldAskOf). */
 function standing(
   kept: Session.MachineAsk | null,
@@ -1137,7 +1146,8 @@ function recordRun(
   const now = Date.now();
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
-  const held = standing(ask, live);
+  const holds = standing(ask, live);
+  const held = holds !== null && goesOnItself(holds, live) ? null : holds;
   // A question open in its session comes before what its last turn's end said: that turn is over.
   const asks =
     held === null
@@ -1682,6 +1692,33 @@ interface SessionRenewed {
 }
 
 /**
+ * `ref` goes on after all: its renewal `renewal` didn't start. The agent's Inbox was told at that start that `ref` was
+ * left, and refuses it since, so it's told the other way round, and `ref` answers again for what it took in
+ * (githost#1018). In the transaction that puts `ref` back, after it: nothing is said where `ref` wasn't put back.
+ */
+function goesOnAfterAll(
+  context: Account.Context,
+  ref: Session.Ref,
+  renewal: string,
+  now: number,
+): void {
+  const live = SessionSql.selectLive(context.sql, ref.accountId);
+  if (live?.id !== ref.id) return;
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/left", session: renewal, at: now, next: { to: ref.id } },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+  );
+  // Asleep, it asks for nothing itself: what came for the one that didn't start is judged now, and wakes it.
+  if (live.state === "asleep")
+    QueueSql.enqueue(
+      context.sql,
+      { type: "session/asleep", session: ref.id, at: now },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+    );
+}
+
+/**
  * Undo a start: the session ended, a renewed one as it was, and a stop it lifted back as it stood.
  * An agent stopped, revoked or retired meanwhile has its renewed session stopped instead. A start that was itself asked
  * to stop isn't undone: call it only for one still starting. Synchronous: one transaction.
@@ -1715,6 +1752,7 @@ function undo(
           { id: endedBy ?? undefined, login: stopped?.by },
           now,
         );
+      else goesOnAfterAll(context, renewed.ref, ref.id, now);
     }
     endSeals(context, now);
     if (StopOps.restore(context, ref.id)) AgentsOps.bumpVersion(context, now);
@@ -5353,25 +5391,37 @@ async function offlineOf(
 ): Promise<Session.Offline | null> {
   if (
     (open?.state !== "asleep" && open?.state !== "running") ||
-    open.place !== "computer" ||
-    Machine.onMachine(open.runner)
+    !runsOnComputer(open)
   )
     return null;
+  const gone = await computerGone(access, open);
+  return gone === null
+    ? null
+    : {
+        account: open.runnerOwnerId,
+        computer: mayName(access, open.runnerOwnerId) ? gone.name : null,
+        since: gone.at,
+      };
+}
+
+/** Whether it's on somebody's computer, under `githost-runner`: a computer can go away without a word. */
+const runsOnComputer = (s: Session.Val): boolean =>
+  s.place === "computer" && !Machine.onMachine(s.runner);
+
+/** What its computer is called and when it left, while it's offline, as its queue says (1 call); null too when that can't be read. */
+async function computerGone(
+  access: RunnerAccess,
+  session: Session.Val,
+): Promise<RunnerQueue.Placement["gone"]> {
   try {
     const queue = await runnerQueueAccess(access, "session");
     const { online, gone } = await RunnerQueueClient.placement(queue, {
-      runnerId: open.runner,
+      runnerId: session.runner,
     });
-    return online || gone === null
-      ? null
-      : {
-          account: open.runnerOwnerId,
-          computer: mayName(access, open.runnerOwnerId) ? gone.name : null,
-          since: gone.at,
-        };
+    return online ? null : gone;
   } catch (error) {
-    // Its page is read all the same, without this.
-    console.error("session/list: whether its computer is online:", error);
+    // Whoever asks goes on without it: a page is read, and a session nothing takes for is marked.
+    console.error("session: whether its computer is online:", error);
     return null;
   }
 }
@@ -7956,9 +8006,7 @@ function heldOf(
   if (agent.type !== "Bot") return null;
   const ask = heldAskOf(context, open);
   if (ask === null) return null;
-  // Its computer went offline under it: `lost` says so, and that it starts somewhere else by itself. A wake held there
-  // asks nobody to turn that computer on, or to start the agent again (githost#237).
-  if (ask.reason === "offline" && lostAsleep(open) !== undefined) return null;
+  if (goesOnItself(ask, open)) return null;
   const theirs = viewer === ask.account;
   // Its owner's, and its owner isn't the person it answers to: an organization's.
   const shared = ask.on === "computer" && isShared(context, agent, ask.account);
@@ -9227,8 +9275,9 @@ async function sessionMoved(
         StopOps.factOf(context) === null &&
         agent.revokedAt === null &&
         agent.retiredAt === null;
+      const renewal = SessionSql.selectLastRenewal(context.sql, ref);
       if (
-        SessionSql.isRenewalStopped(context.sql, ref) ||
+        (renewal !== undefined && renewal.stoppingAt !== null) ||
         (mayWork && beganUnderAnother(context, session))
       )
         // Its runner may have been told of the renewal's stop alone, as when its person stops everything on a computer.
@@ -9236,6 +9285,9 @@ async function sessionMoved(
       else if (mayWork) {
         SessionSql.revert(context.sql, ref, body.state, now);
         caught.notRenewed = true;
+        // There is one: only a start that renews `ref` puts it in the stopping this takes it out of.
+        if (renewal !== undefined)
+          goesOnAfterAll(context, ref, renewal.id, now);
         // Asleep on its owner's limit: the wake at its reset may have come and gone meanwhile.
         if (body.state === "asleep" && session.waitsUntil !== null)
           QueueSql.enqueue(
@@ -9386,12 +9438,8 @@ async function sessionMoved(
     const ended =
       after?.state === "ended" &&
       SessionSql.selectOpen(context.sql, ref.accountId) === undefined;
-    if (
-      after?.state === "asleep" ||
-      (caught.notRenewed && body.state === "asleep") ||
-      caught.resaid ||
-      ended
-    )
+    // One put back asleep has been said so already (goesOnAfterAll).
+    if (after?.state === "asleep" || caught.resaid || ended)
       QueueSql.enqueue(
         context.sql,
         {
@@ -9739,12 +9787,25 @@ function lookAfterWake(
  * The session/coming-up message, COMING_UP_MS after the session came up: if it still runs and what
  * asked for the mark still holds (no take since the wake, or no word from its plugin), it's marked. One
  * that slept and came up again since has its own time to come up (markUnheard).
+ *
+ * One on a computer that's offline isn't marked (1 call): a mark offers a restart, which does nothing there, and its
+ * computer's queue puts it to sleep soon, saying why (githost#926).
  */
-function lookUnheard(
+async function lookUnheard(
   context: Account.Context,
   message: { readonly session: string; readonly wake: number | null },
   now: number,
-): void {
+): Promise<void> {
+  const before = SessionSql.selectLive(context.sql, context.entity.accountId);
+  if (
+    before?.id === message.session &&
+    before.state === "running" &&
+    before.unheardAt === null &&
+    runsOnComputer(before) &&
+    !heardFor(context, before, message.wake) &&
+    (await computerGone({ context, rid: crypto.randomUUID() }, before)) !== null
+  )
+    return;
   context.storage.transactionSync(() => {
     const { accountId } = context.entity;
     const live = SessionSql.selectLive(context.sql, accountId);
@@ -9765,14 +9826,21 @@ function lookUnheard(
         now + Math.max(Session.COMING_UP_MS, now - live.wokenAt),
       );
     if (live.state !== "running") return;
-    const heard =
-      message.wake === null
-        ? heardSinceUp(live)
-        : message.wake <=
-          (SessionSql.selectState(context.sql, accountId)?.heardAt ?? 0);
-    if (!heard) markUnheard(context, live, message.wake, now);
+    if (!heardFor(context, live, message.wake))
+      markUnheard(context, live, message.wake, now);
   });
 }
+
+/** Whether something took for it since `wake`; for null, whether its plugin has said anything since it came up. */
+const heardFor = (
+  context: Account.Context,
+  live: Session.Val,
+  wake: number | null,
+): boolean =>
+  wake === null
+    ? heardSinceUp(live)
+    : wake <=
+      (SessionSql.selectState(context.sql, live.accountId)?.heardAt ?? 0);
 
 /**
  * Whether its plugin has said anything since the session last came up: a turn or a call
@@ -9918,7 +9986,7 @@ function gaveUpOn(
  * Inbox's to say, after its mutes and its roles.
  * With no live session, one someone canceled may be gone on with (wakeCanceled).
  * Running: nothing takes its deliveries, so it's marked unheard (unless a take came since, and once it's
- * had time to come up), never woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
+ * had time to come up, and on somebody's computer once that would be known to be offline), never woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
  */
 async function wakeCheck(
   access: Account.ContextAccess,
@@ -9995,10 +10063,18 @@ async function wakeCheck(
   if (live.state === "running") {
     // A take since this wake was said: it's listening, whatever came first.
     const state = SessionSql.ensureState(context.sql, agent.accountId);
-    if (body.at > state.heardAt)
-      context.storage.transactionSync(() =>
-        markUnheard(context, live, body.at, now),
-      );
+    if (body.at > state.heardAt && live.unheardAt === null)
+      context.storage.transactionSync(() => {
+        // Its computer may be what's gone, and nobody knows that until it has been silent for some minutes.
+        if (runsOnComputer(live))
+          lookAfterWake(
+            context,
+            live,
+            body.at,
+            now + Session.COMPUTER_SILENT_MS,
+          );
+        else markUnheard(context, live, body.at, now);
+      });
     return { wake: false, why: "running" };
   }
   if (beganUnderAnother(context, live))
@@ -11104,6 +11180,23 @@ async function tellAsleep(
   });
 }
 
+/**
+ * Whether `session` was put back since its Inbox was to hear that `next` went on from it (goesOnAfterAll): it's the
+ * one at work, or was renewed again since, and what it took in isn't the failed one's.
+ */
+function wasPutBack(
+  context: Account.Context,
+  session: string,
+  next: { readonly since: number } | { readonly to: string },
+): boolean {
+  const { accountId } = context.entity;
+  if (SessionSql.selectLive(context.sql, accountId)?.id === session)
+    return true;
+  if ("since" in next) return false;
+  const to = SessionSql.select(context.sql, { accountId, id: next.to });
+  return to?.renews === session && to.state === "ended" && to.nativeId === null;
+}
+
 /** session/left: tell the agent's Inbox another session went on from this one (githost#742). */
 async function tellLeft(
   context: Account.Context,
@@ -11118,6 +11211,7 @@ async function tellLeft(
   const agent = context.entity;
   if (agent.type !== "Bot") return;
   const attempt = message.attempt ?? 0;
+  if (attempt > 0 && wasPutBack(context, message.session, message.next)) return;
   let done: boolean;
   try {
     const token = await signService({

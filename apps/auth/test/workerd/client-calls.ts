@@ -1014,6 +1014,8 @@ const CALLS = {
     QuestionClient.listQuestions(account(f, sent), refOf(f)),
   "POST /questions": (f: Fixture<Question.OpenBody, unknown>, sent: Sent[]) =>
     QuestionClient.openQuestion(account(f, sent), refOf(f), f.body),
+  "GET /questions/allowed": (f: AnyFixture, sent: Sent[]) =>
+    QuestionClient.listAllowed(account(f, sent), refOf(f)),
   "POST /questions/use": (
     f: Fixture<Question.UseBody, unknown>,
     sent: Sent[],

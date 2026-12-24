@@ -180,7 +180,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <summary>It can also take its work from an issue</summary>
       <div class="field">
         <label for="start-goal">Issue <span class="muted">(optional)</span></label>
-        <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? ""} autocomplete="off" spellcheck="false" placeholder={`${roles?.repo ?? "owner/repo"}#12`} aria-describedby={at("goal") !== undefined ? "start-goal-why start-goal-hint" : "start-goal-hint"} aria-invalid={at("goal") !== undefined ? "true" : undefined} {...(at("goal") !== undefined ? { "data-focus-on-load": "" } : {})} />
+        <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? ""} autocomplete="off" spellcheck="false" placeholder={`${roles?.repo ?? "owner/repo"}#12`} aria-describedby={at("goal") === undefined ? "start-goal-hint" : addTo === undefined ? "start-goal-why start-goal-hint" : "start-goal-why"} aria-invalid={at("goal") !== undefined ? "true" : undefined} {...(at("goal") !== undefined ? { "data-focus-on-load": "" } : {})} />
         {at("goal") !== undefined && <span class="sf-why" id="start-goal-why">{at("goal")}</span>}
         {addTo !== undefined && (
           <fieldset class="sf-add" data-sf-add={addTo}>
@@ -189,7 +189,8 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
             {ADD_ROLES.map((r, i) => <label><input type="radio" name="gives" value={r.key} checked={i === 0} /><span>{r.label}<span class="sf-detail">It can {r.does}.</span></span></label>)}
           </fieldset>
         )}
-        <span class="hint" id="start-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like (<code>owner/repo#12: only the mobile half</code>), or what it's for in words. An issue is better when there is one: its comments reach the agent. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
+        {/* What to write there, left out while the form asks about what was. */}
+        {addTo === undefined && <span class="hint" id="start-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like (<code>owner/repo#12: only the mobile half</code>), or what it's for in words. An issue is better when there is one: its comments reach the agent. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>}
       </div>
     </details>
     )}
