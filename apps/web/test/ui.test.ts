@@ -13581,3 +13581,25 @@ void describe("in a browser", () => {
     await ctx.close();
   });
 });
+
+void test("Home is no wider than a phone, however long the words it quotes from a mention (githost#157)", async (t) => {
+  if (browser === undefined) return t.skip(browserError);
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  await ctx.addCookies([
+    { name: "githost_session", value: SESSION, url: base },
+  ]);
+  const page = await ctx.newPage();
+  await page.goto(`${base}/`);
+  const quoted = page.getByRole("link", { name: /Shall I give the reviews/ });
+  assert.match(
+    (await quoted.getAttribute("href")) ?? "",
+    /\/issues\/3#issuecomment-42$/,
+  );
+  assert.equal(
+    await page.evaluate<number>("document.documentElement.scrollWidth"),
+    390,
+  );
+  await ctx.close();
+});
