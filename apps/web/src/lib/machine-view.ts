@@ -4,6 +4,7 @@
 
 import type * as Session from "@githost/auth/session";
 import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
+import type { Standing } from "@githost/lib/standing";
 
 /**
  * Why githost closed a WebSocket into the machine for good, in the words it closed it with; undefined for any
@@ -357,11 +358,21 @@ export const whoseKey = (whose: Whose): string =>
 /** The title a terminal has while githost-runner runs in it (githostd's standing_by.rs). */
 export const RUNNER_TITLE = "githost-runner";
 
-/**
- * What an agent is about. `asks`: it has stopped until the viewer answers. `asked`: it asked them and works on meanwhile. `resting`: between
- * turns.
- */
-export type AgentDoing = "asks" | "asked" | "working" | "resting";
+/** How an agent is, as Home, the lists and its own page say it (githost#981), in words for the viewer. */
+export interface AgentStands {
+  readonly is: Standing;
+  readonly words: string;
+  /** Its mark and color, as a StateLabel's session state (components/states.ts), where it's drawn as a label. */
+  readonly mark: string | null;
+  /** The viewer has something to do before it goes on. */
+  readonly yours: boolean;
+  /** It asked them something and works on meanwhile. */
+  readonly asked: boolean;
+  /** Something keeps it from working or hearing until somebody acts. */
+  readonly trouble: boolean;
+  /** It's as true while its session sleeps. */
+  readonly lasts: boolean;
+}
 
 /** What an agent asked the viewer: a message's words, or a comment's and where to answer it. */
 export interface AskedHere {
@@ -399,13 +410,8 @@ export interface AgentThere {
    * there, which comes by itself.
    */
   readonly needs: "sign-in" | "runner" | "room" | null;
-  /**
-   * What keeps it from working or hearing, as githost knows it and its machine doesn't: "Not getting messages for 6
-   * minutes", "Out of budget". Null for nothing, and where githost couldn't say.
-   */
-  readonly trouble: string | null;
-  /** What it's about, as Home and the Agents list have it (lib/workspace/doing.ts); null where they don't say. */
-  readonly doing: AgentDoing | null;
+  /** How it is, as githost has it (lib/workspace/doing.ts); null where githost couldn't say. */
+  readonly stands: AgentStands | null;
   /** What it asked the viewer, where they haven't answered; null for nothing, and where githost has no words of it. */
   readonly question: AskedHere | null;
   /** Where it waits for room: how many agents work there at a time. */
