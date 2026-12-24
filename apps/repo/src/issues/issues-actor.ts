@@ -147,12 +147,13 @@ const issuesPolicies: Queue.Policies<IssuesMessage> = {
     why: "A page of a squash-merged pull's own commits read for closing keywords (issues-closing.ts), which the squash commit doesn't carry: queued by the closing pass in its transaction, a page a step, PULL_COMMITS_MAX in all. A failed read is retried. Lost, the issues those commits name would stay open.",
     // A fork head's loan, the engine's log and the directory's owner login.
     cost: 3,
-    // Its items are the issues the commits name, CLOSES_PER_STEP at most: closing one is about 61 read
-    // and 16 written.
+    // Its items are the issues the commits name, CLOSES_PER_STEP at most: closing one is 68 read and
+    // 15 written, measured with 50. 3 of those read find the pull request that closed it, for what it offers to try
+    // (issues-offers.ts), and one that's there to read may be a row more.
     rows: {
       read: 20,
       written: 10,
-      each: { read: 65, written: 18, most: IssuesClosing.CLOSES_PER_STEP },
+      each: { read: 72, written: 18, most: IssuesClosing.CLOSES_PER_STEP },
     },
   },
 };
