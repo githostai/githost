@@ -129,6 +129,8 @@ export interface AgentHead {
     readonly at: number;
     readonly unread: boolean;
   } | null;
+  /** A review it waited for is in, and it hasn't gone on: what the review said, and on what. Said whatever holds it now. */
+  readonly reviewed: Extract<RestShown, { kind: "waiting" }>["reviewed"];
   readonly login: string;
   readonly short: string;
   readonly name: string | null;
@@ -505,6 +507,10 @@ export function headerOf(
     rested && head.state.live && a.resting?.kind === "waiting"
       ? a.resting.wroteBack
       : null;
+  const reviewed =
+    rested && head.state.live && a.resting?.kind === "waiting"
+      ? a.resting.reviewed
+      : null;
   const wroteBack =
     back === null
       ? null
@@ -518,6 +524,7 @@ export function headerOf(
       resting: null,
       asksNow: asksNowOf(a.resting, head.state, live),
       wroteBack,
+      reviewed,
       until,
     };
   // It said whose answer it can't go on without: that, never "Resting".
@@ -527,11 +534,12 @@ export function headerOf(
     resting: a.resting,
     asksNow: null,
     wroteBack,
+    reviewed,
     until,
     state:
       asking === null
-        ? // Their words wait for it, so it isn't resting, and nothing says it's at work on them.
-          wroteBack === null
+        ? // Their words or their review wait for it, so it isn't resting, and nothing says it's at work on them.
+          wroteBack === null && reviewed === null
           ? head.state
           : { ...head.state, state: "waiting", label: undefined, at: null }
         : {

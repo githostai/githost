@@ -27,6 +27,24 @@ export interface RestWhat {
   readonly at?: number | undefined;
   /** When whoever it asked wrote back since: it waits for them no more. */
   readonly answeredAt?: number | undefined;
+  /** For a review it asked for: what came of it since, by the pull request itself (`restReviewed`). */
+  readonly reviewed?: Reviewed | undefined;
+}
+
+/** What a review the agent asked for said, or that its pull request is merged. */
+export type Reviewed =
+  | "commented"
+  | "approved"
+  | "changes_requested"
+  | "merged";
+
+/** A pull request of the agent's as it is now: whose review it waits for, and what its reviews said. */
+export interface PullNow {
+  readonly repoId: number;
+  readonly number: number;
+  readonly state: "open" | "closed" | "merged";
+  readonly reviewers: readonly number[];
+  readonly review: "none" | "commented" | "approved" | "changes_requested";
 }
 
 /** What the page reads of a rest. A rest kept before `what` was has none. */
@@ -141,6 +159,45 @@ export function restAsLeft(
   return { ...rest, on: rest.on.filter((k) => !gone(k)), what };
 }
 
+/**
+ * A rest as its pull requests are now. The agent said whose review it waits for as its turn ended, and hears that the
+ * review is in only when it wakes (githost#1028). A review the pull request no longer waits for is over: with what the
+ * reviews said, or, where there's none, left out. One waiting on somebody else now waits on them. A pull request the
+ * page hasn't read stays as the agent said it.
+ */
+export function restReviewed(
+  rest: RestRead | null,
+  pulls: readonly PullNow[],
+): RestRead | null {
+  if (rest === null || rest.what === undefined) return rest;
+  const what = rest.what.flatMap((w): RestWhat[] => {
+    if (w.on !== "review") return [w];
+    const now = pulls.find(
+      (p) => p.repoId === w.repoId && w.thing === `pull/${String(p.number)}`,
+    );
+    if (now === undefined) return [w];
+    const [next] = now.reviewers;
+    if (now.state === "open" && next !== undefined)
+      return w.account !== null && now.reviewers.includes(w.account)
+        ? [w]
+        : [{ ...w, account: next }];
+    if (now.state === "merged") return [{ ...w, reviewed: "merged" }];
+    return now.state === "closed" || now.review === "none"
+      ? []
+      : [{ ...w, reviewed: now.review }];
+  });
+  return {
+    ...rest,
+    on: rest.on.filter(
+      (k) =>
+        k !== "review" ||
+        rest.what?.some((w) => w.on === k) !== true ||
+        what.some((w) => w.on === k),
+    ),
+    what,
+  };
+}
+
 /** A link in a clause. */
 export interface RestLink {
   readonly text: string;
@@ -187,6 +244,14 @@ export type RestShown =
         readonly login: string;
         readonly at: number;
       } | null;
+      /**
+       * A review it waited for is in, and it hasn't gone on: what the review said, and on which pull request. Null
+       * where there's none, or the reader can't be told which.
+       */
+      readonly reviewed: {
+        readonly said: Reviewed;
+        readonly on: RestLink;
+      } | null;
     }
   | { readonly kind: "idle" | "stalled"; readonly since: number };
 
@@ -226,10 +291,12 @@ export function restWords(
     (last, w) => ((w.answeredAt ?? 0) > (last?.answeredAt ?? 0) ? w : last),
     undefined,
   );
-  // What only somebody who has written back was asked isn't waited on any more.
+  const isOver = (w: RestWhat): boolean =>
+    w.answeredAt !== undefined || w.reviewed !== undefined;
+  // What only somebody who has written back, or reviewed, was asked isn't waited on any more.
   const over = (k: string): boolean => {
     const on = what.filter((w) => w.on === k);
-    return on.length > 0 && on.every((w) => w.answeredAt !== undefined);
+    return on.length > 0 && on.every(isOver);
   };
   const clauseFor = (
     k: (typeof ORDER)[number],
@@ -252,7 +319,7 @@ export function restWords(
     (k) =>
       clauseFor(
         k,
-        what.find((x) => x.on === k && x.answeredAt === undefined),
+        what.find((x) => x.on === k && !isOver(x)),
       ),
   );
   const askedKind = ORDER.find((k) => k === asked?.on);
@@ -264,7 +331,14 @@ export function restWords(
     writer === undefined || back?.answeredAt === undefined
       ? null
       : { login: writer.login, at: back.answeredAt };
-  return clauses.length === 0 && wroteBack === null
+  const reviewed = what.reduce<
+    Extract<RestShown, { kind: "waiting" }>["reviewed"]
+  >((first, w) => {
+    if (first !== null || w.reviewed === undefined) return first;
+    const { on } = clauseFor("review", w);
+    return on === null ? null : { said: w.reviewed, on };
+  }, null);
+  return clauses.length === 0 && wroteBack === null && reviewed === null
     ? null
     : {
         kind: "waiting",
@@ -286,6 +360,7 @@ export function restWords(
                     : null,
               },
         wroteBack,
+        reviewed,
       };
 }
 
