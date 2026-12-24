@@ -105,6 +105,10 @@ export default async function walk(w: Walk): Promise<void> {
         );
       await page.goto(pull, { waitUntil: early ? "commit" : "load" });
       if (!early) await page.waitForTimeout(500);
+      // Folded until it's asked for, on a pull request of your own agent's (githost#1038).
+      await page
+        .locator(".review-form details.rf-again:not([open]) > summary")
+        .press("Enter");
       await approve.press("Space");
       await review.fill(EARLY);
       // Away before the page's script has run: nothing kept them.
@@ -118,6 +122,10 @@ export default async function walk(w: Walk): Promise<void> {
         (await review.inputValue()) === EARLY &&
           (await approve.isChecked()) === !early,
         { left: await left(), state: await state() },
+      );
+      w.check(
+        "review: and they're in sight, not folded away",
+        await review.isVisible(),
       );
       await page.evaluate("sessionStorage.clear()");
     }

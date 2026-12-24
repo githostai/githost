@@ -195,7 +195,10 @@ export default async function walk(w: Walk): Promise<void> {
         await page.locator(".station").innerText(),
       ),
     );
-    await page.locator(".station .btn-merge").scrollIntoViewIfNeeded();
+    // Not green while there's something to know first, so it's found by its name.
+    await page
+      .locator(".station button", { hasText: "Merge into" })
+      .scrollIntoViewIfNeeded();
     await shot(`review-merge-${name}`);
     const line = page.locator(".review-form", {
       hasText: "You approved an earlier commit",
