@@ -312,6 +312,8 @@ interface NamedAnswer {
     readonly title: string;
     readonly isPull: boolean;
     readonly state: "open" | "closed" | "merged";
+    /** When it was merged, or else closed; null while it's open. */
+    readonly closedAt: number | null;
     readonly landed?: Said.Landed | undefined;
   }[];
   /** In a repository the reader reads, and not looked up: past MAX_NAMED_REPOS, or it didn't answer. */

@@ -1568,7 +1568,15 @@ export default {
               : { landed: { pulls: 1, commits: 12, more: false } }),
           },
         ],
-        [12, { title: "Cache the tiles", isPull: true, state: "merged" }],
+        [
+          12,
+          {
+            title: "Cache the tiles",
+            isPull: true,
+            state: "merged",
+            closedAt: Date.now() - 14 * 60_000,
+          },
+        ],
       ]);
       return json({
         found: body.refs.flatMap((r, ref) => {
@@ -5339,7 +5347,16 @@ const TENANTS: Record<
           agents: [{ agentId: SCOUT, status: null, actedAt: null }],
           next: null,
         },
-        led: { agents: [], more: false, quiet: 0, away: [], opened: [] },
+        led: {
+          agents: [],
+          more: false,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          teams: [],
+          away: [],
+          opened: [],
+        },
       } satisfies Listing.Said);
     // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
@@ -6304,6 +6321,9 @@ const TENANTS: Record<
           ],
           more: false,
           quiet: 0,
+          quietIds: [],
+          whole: true,
+          teams: [],
           // Its computer has been gone three days, and its goal is still open (githost#944).
           away: [
             {

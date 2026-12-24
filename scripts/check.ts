@@ -14,7 +14,8 @@
 // the packages those are in, and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Four kinds
 // of change bring a guard of their own, since a miss reaches stored data or stops everyone's build:
 // - apps/repo's code or migrations: every Domain's alarm budget, that an export accounts for
-//   every table, and that no aspect leaves the migrations;
+//   every table, that no aspect leaves the migrations, and that the longest queued steps stay within the rows
+//   they declare, which a read added several imports away can break;
 // - any migration: packages/rest's suite, which runs its queries on the directory's real schema;
 // - crates/: clippy over the workspace, and the touched crates' own tests.
 // - Cargo.lock, or the code reads' cache: whether an answer it keeps changed and its version didn't.
@@ -298,7 +299,7 @@ const repo = changed.some((f) =>
   /^apps\/repo\/(?:src|migrations)\/.*\.(?:ts|sql)$/.test(f),
 );
 if (repo && !noTests)
-  for (const t of ["alarms", "export"])
+  for (const t of ["alarms", "export", "queued-limits"])
     chosen.add(`apps/repo/test/${t}.test.ts`);
 // The tests that read a Worker's whole route table: its clients, contract, declared rows, and lists of routes. A route table is near
 // so many tests that bearing keeps only those named for it: auth's stop routes landed with no client case, and the

@@ -170,10 +170,11 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --prefer-offline
       # The ui suite drives Google Chrome (tests/ui/run.ts: Playwright's `chrome` channel, at
-      # /opt/google/chrome), which GitHub's runners carry and githost's job image doesn't: without it
-      # every ui part fails at launch. Only the part that runs ui, and only where it's missing.
+      # /opt/google/chrome), and so do paths' tests of scripts/live.ts. GitHub's runners carry it and
+      # githost's job image doesn't: without it they fail at launch. Only the parts that run either, and
+      # only where it's missing.
       - name: Chrome
-        if: contains(format(',{0},', matrix.part), ',ui,')
+        if: contains(format(',{0},', matrix.part), ',ui,') || contains(format(',{0},', matrix.part), ',paths,')
         run: |
           if [ ! -x /opt/google/chrome/chrome ]; then
             deb="$(mktemp -d)/chrome.deb"

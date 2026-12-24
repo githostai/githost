@@ -2,7 +2,8 @@
 /**
  * The agents the reader leads directly and that don't wait for them, on Home (lib/home/led.ts): a line or two each, in
  * the agent's own words, with when it said them. One that has stopped says that and why, in place of its last words,
- * which aren't current. One that has never said anything says what it opened. With `goals`, where no Project's order says what the work is for, each opens
+ * which aren't current. One that isn't at work says so first, and since when: its last words are from before that, and
+ * "Next: the opening hours" reads as if it were on them (githost#157). One that has never said anything says what it opened. With `goals`, where no Project's order says what the work is for, each opens
  * with the goal it was set, which leads to where the agent's page has it. Those that wait for the reader are above these, in Waiting.
  *
  * @example <LedAgents agents={atWork} goals={orders.length === 0} me={me} who={home.who} />
@@ -57,7 +58,9 @@ const rows = agents.flatMap((a) => {
         {r.wroteBack !== null && r.stopped === null && <p class="hl-back"><WroteBack back={r.wroteBack} self={self} shown={r.shown} /></p>}
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.act === "fund" ? "Out of budget" : `${r.stopped.chosen ? "Stopped " : "Can't go on: "}${r.stopped.why}`}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
-        ) : r.said === null ? (
+        ) : <>
+          {r.rests !== null && r.held === null && r.wroteBack === null && <p class="hl-none">{r.rests.words} <Time at={r.rests.since} format={r.rests.happened ? "words" : "lasting"} />{r.team === "working" && ", while agents it started work"}.{r.said !== null && r.said.at <= r.rests.since && " Before that, it said:"}</p>}
+          {r.said === null ? (
           r.held === null && (r.unstarted ? (
             <div class="hl-asked hl-start" data-live-key="unstarted">
               <p>githost hasn't started it yet.</p>
@@ -69,12 +72,14 @@ const rows = agents.flatMap((a) => {
               <p class="meta-line facts-line"><span><Time at={r.opened.at} /></span><span>{r.opened.kind === "pull" ? "a pull request" : "an issue"} in {r.opened.repo}</span></p>
             </div>
           ) : <p class="hl-none">It hasn't said anything yet.</p>)
-        ) : (
+          ) : (
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
             <p class="meta-line facts-line ink-links"><span><Time at={r.said.at} /></span>{r.said.issue !== null && !names(r.said.text, r.said.issue) && <span>on <a href={issueHref(r.said.issue)}>#{r.said.issue.number} in {r.said.issue.repo}</a></span>}</p>
+            {r.since.length > 0 && <p class="hl-since ink-links">{r.since.map((d, i) => <>{i > 0 && " "}<a href={(d.isPull ? pullPath : issuePath)(d.repo, d.number)} title={d.title}>#{d.number}</a> was {d.merged ? "merged" : "closed"} <Time at={d.at} format="words" />.</>)}</p>}
           </>
-        )}
+          )}
+        </>}
       </div>
     </li>
   ))}
@@ -95,6 +100,8 @@ const rows = agents.flatMap((a) => {
   .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .hl-agent .hl-back { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
+  /* What githost knows has happened since, in ink: the words above it may still wait for it. */
+  .hl-agent .hl-since { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; }
   .hl-stopped { color: var(--fg-attention); }
   .hl-stopped.hl-chosen, .hl-none { color: var(--fg-muted); }
   .hl-agent .meta-line { margin-top: var(--space-pair); }

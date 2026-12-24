@@ -557,8 +557,9 @@ async function said(
   });
   const rank = (r: Listing.Row): number =>
     waitsOnCaller(r) ? 0 : Listing.isLiveRun(r.run.state) ? 1 : 2;
-  const shown = scanned
-    .filter((r) => !quiet(r))
+  const still = scanned.filter(quiet);
+  const current = scanned.filter((r) => !quiet(r));
+  const shown = current
     // Stable: within a rank, the order they last said something in.
     .toSorted((a, b) => rank(a) - rank(b))
     .slice(0, led);
@@ -567,7 +568,13 @@ async function said(
     led: {
       agents: await listedOf(access, shown, false),
       more: places.length > led,
-      quiet: scanned.filter(quiet).length,
+      quiet: still.length,
+      quietIds: still.map((r) => r.accountId),
+      // Of those left out for being still, too: "none is working" speaks for their teams as well.
+      teams: [...shown, ...still].flatMap(
+        (r) => ListingSql.teamOf(sql, r) ?? [],
+      ),
+      whole: places.length <= Listing.LED_SCAN && current.length <= led,
       away,
       opened: openedBy(
         access,

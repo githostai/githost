@@ -105,6 +105,8 @@ interface SaidIssueNow {
   readonly title: string;
   readonly isPull: boolean;
   readonly state: "open" | "closed" | "merged";
+  /** When it was merged, or else closed; null while it's open. */
+  readonly closedAt: number | null;
   /** Only where it was asked for, of an issue. */
   readonly landed?: SaidLanded | undefined;
 }
