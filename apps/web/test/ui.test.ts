@@ -7129,6 +7129,31 @@ void describe("server rendering", () => {
       headers: { cookie },
     });
     assert.deepEqual(await poll.json(), { state: "ready" });
+    // What to call it, filled in with what it calls itself. Another computer's name adds nothing, and keeps what was typed.
+    assert.match(
+      await get(joinPath),
+      /<label for="jc-name"[^>]*>Name<\/label>\s*<input id="jc-name" name="name"[^>]* value="Sam(?:'|&#39;)s MacBook"/,
+    );
+    const same = await post(joinPath, {
+      action: "add",
+      words: "apple river stone",
+      name: "rack",
+      others: "ada/builder-1",
+    });
+    assert.equal(same.status, 422);
+    const sameHtml = await same.text();
+    assert.match(
+      sameHtml,
+      /Not added yet\. There(?:'|&#39;)s already a computer called rack\. Choose another name\./,
+    );
+    assert.match(sameHtml, /name="name"[^>]* value="rack"/);
+    assert.match(sameHtml, /name="others"[^>]* value="ada\/builder-1"/);
+    const called = await post(joinPath, {
+      action: "add",
+      words: "apple river stone",
+      name: "Studio",
+    });
+    assert.match(await called.text(), /Studio is added</);
     // A yes only to the words the page showed.
     const wrong = await post(joinPath, {
       action: "add",
@@ -7228,6 +7253,15 @@ void describe("server rendering", () => {
     assert.equal(
       await told({ action: "allow", login: "ada/builder-1" }),
       "ada/builder-1 can start agents on this computer.",
+    );
+    assert.match(one, /value="rename"/);
+    assert.equal(
+      await told({ action: "rename", name: "Studio" }),
+      "This computer is called Studio on githost.",
+    );
+    assert.equal(
+      await told({ action: "rename", name: "rack" }),
+      "There's already a computer called rack. Choose another name.",
     );
     assert.equal(
       await told({ action: "allow", login: "nobody-here" }),
@@ -7335,10 +7369,10 @@ void describe("server rendering", () => {
     assert.match(mine, /ada\/builder-1/);
     assert.match(mine, /Builder/);
     assert.match(mine, /ada\/old-bot/);
-    // Each one's repositories and latest act, from ada's Tenant (GET /feed/agents).
+    // The most each may do, leading to where that's changed, and its latest act, from ada's Tenant (GET /feed/agents).
     assert.match(
       mine,
-      /Added to<\/dt><dd[^>]*><a[^>]*>2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
+      /Role<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1#may-h"[^>]*>Up to Write in 2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
     );
     // Revoked last, saying when it was created: its roles stay while it's
     // revoked, so no count reads as none.
@@ -7358,10 +7392,18 @@ void describe("server rendering", () => {
       /Your organizations' agents[\s\S]*href="\/orgs\/acceptance\/settings\/agents"[^>]*>acceptance's settings</,
     );
     // An org's agents, for its owner: the same panel, on the org's Account, in its settings.
+    const theirs = pathsAsText(await get("/orgs/acceptance/settings/agents"));
+    assert.match(theirs, /acceptance\/scout/);
+    // One with a role on every repository was added to none: it's the one that says the most, never nothing (#404).
     assert.match(
-      await get("/orgs/acceptance/settings/agents"),
-      /acceptance\/scout/,
+      theirs,
+      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*class="ap-every"[^>]*>Admin in every repository<\/a>/,
     );
+    assert.match(
+      theirs,
+      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*>scout<\/a>\s*has Admin in every repository\./,
+    );
+    assert.doesNotMatch(mine, /in every repository/);
     const orgMade = await post("/orgs/acceptance/settings/agents", {
       action: "create",
       login: "triage",
@@ -11276,6 +11318,12 @@ void describe("server rendering", () => {
     // conversations are a choice of their own beside it, off at first (githost/githost#479).
     const facts = html.slice(0, html.indexOf('value="githost"'));
     assert.match(facts, /What.s said from your yes on/);
+    // What it hears either way, and how to answer from a phone only once that would do something (githost/githost#1005).
+    assert.match(
+      facts,
+      /When an agent asks you something in Claude Code there, githost is told that it does, so it can tell you too, and not what\./,
+    );
+    assert.doesNotMatch(html, /githost-answers/);
     assert.match(facts, /its page says the rest stayed on the computer/);
     // Pictures go with it, and nothing is hidden in one: said above the buttons, and named by the form
     // (githost/githost#764).
@@ -11417,6 +11465,10 @@ void describe("server rendering", () => {
     assert.match(
       html,
       /The pictures your agents look at, and what their subagents do, stay on the computer\./,
+    );
+    assert.match(
+      html,
+      /Away from [^?]+\?<\/strong>[^]*?<code[^>]*>\/githost-answers on<\/code>/,
     );
     const offers = "Send pictures and subagents(?:&#39;|') work too";
     assert.match(html, new RegExp(`go once you choose <strong[^>]*>${offers}`));

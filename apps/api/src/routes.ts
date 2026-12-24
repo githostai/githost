@@ -5462,6 +5462,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/user/runners/:runner_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{name}: what to call the computer on githost, in place of what it calls itself: auth's PATCH /runners/:id (1), the creator's name (1). The runner. 422 for a name another of the owner's computers has.",
+  },
+  {
+    aspect: "principals",
     method: "DELETE",
     path: "/api/v3/user/runners/:runner_id",
     accepts: [raw],
@@ -5531,6 +5540,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "One runner with what it last reported: auth's runner and its RunnerQueue's view together (2), the names (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/orgs/:org/runners/:runner_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{name}: what to call the computer on githost, in place of what it calls itself: auth's PATCH /runners/:id (1), an org's id from the directory (1), the creator's name (1). The runner. 422 for a name another of the owner's computers has.",
   },
   {
     aspect: "principals",

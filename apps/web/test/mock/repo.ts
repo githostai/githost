@@ -5189,6 +5189,20 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    // scout has a role on every repository, so it was added to none.
+    if (method === "GET" && url.pathname === "/feed/agents")
+      return json({
+        agents: [
+          {
+            agentId: SCOUT,
+            lastAt: now - H,
+            lastPushAt: null,
+            repos: 0,
+            roles: { every: "admin", highest: null },
+            now: null,
+          },
+        ],
+      });
     if (method === "GET" && url.pathname === "/usage/machines/workflow")
       return json(workflowUse(url));
     // acceptance/tidy's (auth.ts TIDY), read by an owner of its organization: it said nothing.
@@ -6144,6 +6158,7 @@ const TENANTS: Record<
             lastAt: now - H,
             lastPushAt: now - 2 * H,
             repos: 2,
+            roles: { every: null, highest: "write" },
             shared: [{ repoId: 10, name: "ada/notes", role: "writer" }],
             sharedMore: true,
             now: null,
