@@ -49,6 +49,19 @@ export function agentOf(subject: {
   return /^\/agents\/([^/]+\/[^/]+)$/.exec(pathname)?.[1]?.toLowerCase();
 }
 
+/**
+ * The agent whose question or step a line of the Inbox still asks its reader about, by login, lowercase: the line says
+ * which, so the agent's own row, that a question is open in its session, says it a second time (githost#1004).
+ */
+export const askingIn = (t: {
+  readonly asks: string | null;
+  readonly subject: { readonly type: string };
+  readonly actor: { readonly login: string } | null;
+}): string | undefined =>
+  t.subject.type === "PermissionAsk" && t.asks === "permission"
+    ? t.actor?.login.toLowerCase()
+    : undefined;
+
 /** A page on this host from a full URL: its path and fragment, so it opens here whatever the origin. */
 export const localOf = (url: string): string =>
   url.startsWith("http")
