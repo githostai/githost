@@ -1262,6 +1262,8 @@ mod tests {
                     {
                         crate::retire_pack(&cfg, "r", n.trim());
                     }
+                    // Lets go of `pack_files` for a moment: it's the process's, and other tests wait for it.
+                    std::thread::sleep(std::time::Duration::from_micros(200));
                 }
             });
             for f in fills {
