@@ -159,7 +159,7 @@ const note = flash(Astro.url);
       {runs ? (
         <RunningPage repo={name} repoId={found.repoId} ref={at} version={current} path={path} changes={hist?.commits ?? []} allChanges={hist?.next === null} />
       ) : preview ? (
-        <Document html={preview.html} facts={frontMatter(blob.encoding === "utf-8" ? blob.content : null)} truncated={preview.truncated ? `${blobPath(name, at, path)}&plain=1` : null} />
+        <Document html={preview.html} leftOut={preview.leftOut} facts={frontMatter(blob.encoding === "utf-8" ? blob.content : null)} truncated={preview.truncated ? `${blobPath(name, at, path)}&plain=1` : null} />
       ) : lfs !== undefined && lfsHere === true ? (
         <>
           <h2 class="sr-only">Contents</h2>

@@ -51,6 +51,22 @@ export default async function walk(w: Walk): Promise<void> {
     /Is DESKTOP-7F2KQ1L yours\?.*the tokens of the 2 agents used on it.*harbor\/release-notes-old.*Revoke….*harbor\/reviewer.*Revoke…/,
   );
   await four("computer");
+  await page.getByRole("link", { name: "Rename" }).click();
+  await page.getByLabel("What to call it on githost").fill("Not mine, I think");
+  await page.getByRole("button", { name: /^Save name$/ }).click();
+  await page.waitForURL(/done=/);
+  await says(
+    "it goes by her name, and says what it calls itself",
+    /This computer is called Not mine, I think on githost\..*You gave it this name\. It calls itself DESKTOP-7F2KQ1L\./,
+  );
+  await four("computer-named");
+  await page.getByLabel("What to call it on githost").fill("DESKTOP-7F2KQ1L");
+  await page.getByRole("button", { name: /^Save name$/ }).click();
+  await page.waitForURL(/done=/);
+  await says(
+    "called what it calls itself again",
+    /The name is what the computer calls itself/,
+  );
   await main.getByRole("link", { name: "Remove computer…" }).click();
   await page.waitForURL(/confirm=remove/);
   await says(

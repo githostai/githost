@@ -67,10 +67,13 @@ const settled = !open && stands.kind !== "sending" && stands.kind !== "kept";
 const shows = open || stands.kind === "kept";
 /** What it reaches for is somewhere else, so the computer it asks from is said under the heading: "use create_issue on linear on laptop" reads as one place. */
 const reaches = runs.kind === "web" || runs.kind === "server";
+/** What was sent to an agent that had gone to sleep, as its reader knows it: somebody else's answer isn't theirs. */
+const saidOf = (t: { readonly answered: boolean; readonly by: { readonly you: boolean } }): string =>
+  t.answered ? (t.by.you ? "your answer" : "the answer") : t.by.you ? "what you wrote" : "what they wrote";
 const title =
   untold && open ? `${short} is asking something on ${there}`
   : untold && stands.kind === "elsewhere" ? `This was answered on ${there}.`
-  : stands.kind === "told" ? `${stands.answered ? "Answered" : "Closed"}. ${stands.read === true ? `${short} has read ${stands.answered ? "your answer" : "what you wrote"}.` : stands.read === false ? `${short} hasn't read ${stands.answered ? "your answer" : "what you wrote"} yet.` : `${short} gets ${stands.answered ? "your answer" : "what you wrote"} as a message.`}`
+  : stands.kind === "told" ? `${stands.answered ? "Answered" : "Closed"}. ${stands.read === true ? `${short} has read ${saidOf(stands)}.` : stands.read === false ? `${short} hasn't read ${saidOf(stands)} yet.` : `${short} gets ${saidOf(stands)} as a message.`}`
   : stands.kind === "closed-late" ? `Closed. ${short} isn't told, and sleeps on.`
   : asks && stands.kind === "allowed" ? `Answered. ${short} has gone on with your answer.`
   : asks && stands.kind === "refused" ? `Closed. ${short} goes on with its best guess.`
@@ -165,7 +168,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
         {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
         <OwnQuestion short={short} asks={runs.asks} answerable id={ID} titled={titled} />
       </form>}
-      {may.reply && <p class="ask-about">{late ? `${short} has gone to sleep since. Your answer goes to it as a message, with the question, and wakes it.` : `Kept as a message to ${short}, with the question.`}</p>}
+      {may.reply && <p class="ask-about" data-beside-answer>{late ? `${short} has gone to sleep since. Your answer goes to it as a message, with the question, and wakes it.` : `Kept as a message to ${short}, with the question.`}</p>}
       <div class="ask-acts">
         {may.reply && <div class="ask-yes"><Button type="submit" form={`${ID}-form`} name="answer" value="reply">Answer</Button></div>}
         {may.refuse && (
@@ -231,6 +234,31 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
     </div>
   )}
 </section>
+<script>
+  // Written as an answer and then closed: the words go along in the one box that's left, where they can be changed.
+  document.addEventListener(
+    "toggle",
+    (e) => {
+      const closing = e.target;
+      if (!(closing instanceof HTMLDetailsElement) || !closing.open || !closing.matches(".ask-no")) return;
+      const box = closing.querySelector<HTMLTextAreaElement>("textarea[name=words]");
+      const wrote = [...(closing.closest(".ask-form")?.querySelectorAll<HTMLTextAreaElement>(".ask-own textarea") ?? [])].flatMap((t) => (t.value.trim() === "" ? [] : [t.value.trim()]));
+      if (box !== null && box.value.trim() === "" && wrote.length > 0) box.value = wrote.join("\n\n");
+      closing.closest(".ask")?.scrollIntoView({ block: "nearest" });
+    },
+    true,
+  );
+  // Cancel goes back to the answer as it was, and not to the page read again without it.
+  document.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const cancel = e.target instanceof Element ? e.target.closest(".ask-no .ask-send a") : null;
+    const closing = cancel?.closest("details");
+    if (closing === null || closing === undefined) return;
+    e.preventDefault();
+    closing.open = false;
+    closing.querySelector("summary")?.focus();
+  });
+</script>
 <style>
   .ask { background: var(--bg-canvas); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
   .ask-note code { white-space: nowrap; }
@@ -273,6 +301,9 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   .ask-send { display: flex; gap: var(--space-inline); }
   /* While somebody writes what should happen instead, there's no yes to press by mistake. */
   .ask-acts:has(.ask-no[open]) > .ask-yes { display: none; }
+  /* Closing a question takes one box: the choices, and the words beside them, come back with Cancel. */
+  .ask-form:has(.ask-no[open]) > :is(.ask-own, [data-beside-answer]) { display: none; }
+  .ask-form:has(.ask-no[open]):has(> .ask-own) { padding-block-start: 0; }
   .ask-no[open] > summary:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
   /* Apart, so a thumb that means one doesn't press the other. */
   .ask-acts { display: flex; flex-wrap: wrap; gap: var(--gap-columns); padding-top: var(--space-inline); }
