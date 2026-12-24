@@ -16,7 +16,7 @@ import type { GoalActed } from "../../lib/account/goal-row";
 import type { Sent, Writing } from "../../lib/account/steer-row";
 import type { Question } from "../../lib/home/ready";
 import type { SpokePage, StoppedNow } from "../../lib/account/spoke";
-import { asksYou, byDay, idleForYou, justAnswered, mentionOf, spokeAt, waitsOnYou, type Spoke } from "../../lib/account/spoke-words";
+import { asksYou, byDay, goalWaitsOn, idleForYou, justAnswered, mentionOf, spokeAt, waitsOnYou, type Spoke } from "../../lib/account/spoke-words";
 import { accountPath, agentNamed, agentShown, dayHeading, pageWhere } from "../../lib/format";
 import type { RefsNow } from "../../lib/status-refs";
 
@@ -131,8 +131,13 @@ const dayName = (at: number) => dayHeading(at, now);
 const longestFirst = (since: (r: Spoke) => number | null) => rows.filter((r) => since(r) !== null).sort((x, y) => (since(x) ?? 0) - (since(y) ?? 0));
 const answers = before === undefined && selfId !== null ? longestFirst((r) => waitsOnYou(r, selfId, self)) : [];
 // One whose question only their Inbox has comes after those, in its order: the newest first. One that waits for their Done as well shows both, once.
-const inboxAsks = new Map((questions === "unread" || before !== undefined ? [] : questions).map((x) => [x.login.toLowerCase(), x]));
-const inboxAskOf = (r: Spoke) => (asksYou(r, selfId) || r.retired ? undefined : inboxAsks.get(r.login.toLowerCase()));
+// A question comes before a review the same agent asks for.
+const inboxAsks = new Map((questions === "unread" || before !== undefined ? [] : questions).toReversed().map((x) => [x.login.toLowerCase(), x]));
+// With its goal said to be done, the work to look at is on that line already.
+const inboxAskOf = (r: Spoke) => {
+  const ask = inboxAsks.get(r.login.toLowerCase());
+  return asksYou(r, selfId) || r.retired || (ask?.review === true && r.goal !== null && goalWaitsOn(r.goal, r.creator, self)) ? undefined : ask;
+};
 const askedOnly = rows.filter((r) => inboxAskOf(r) !== undefined && !answers.includes(r));
 // Asked, by an agent this page doesn't reach: named, with where it asked.
 const elsewhere = [...inboxAsks.values()].filter((x) => !rows.some((r) => same(r.login, x.login)) && (only === null || same(ownerOf(x.login), only)));
@@ -203,7 +208,7 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
         {asking.length > 0 && <ol class="said-list">
           {asking.map((a) => <AgentStatus agent={a} inboxAsk={inboxAskOf(a)} viewer={self} selfId={selfId} askedIn={askedIn} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
         </ol>}
-        {elsewhere.length > 0 && <p class="ags-note ags-also ink-links">{asking.length > 0 ? "Also: " : ""}{elsewhere.slice(0, NAMED).map((x, i) => <>{i > 0 && "; "}<a href={accountPath(x.login, "agent")}>{agentShown(x.login, ownerOf(x.login))}</a> asked you on <a href={x.href}>{x.title}</a></>)}{elsewhere.length > NAMED && <>, and <a href="/notifications">{elsewhere.length - NAMED} more</a></>}.</p>}
+        {elsewhere.length > 0 && <p class="ags-note ags-also ink-links">{asking.length > 0 ? "Also: " : ""}{elsewhere.slice(0, NAMED).map((x, i) => <>{i > 0 && "; "}<a href={accountPath(x.login, "agent")}>{agentShown(x.login, ownerOf(x.login))}</a> {x.review === true ? "asks you to look at" : "asked you on"} <a href={x.href}>{x.title}</a></>)}{elsewhere.length > NAMED && <>, and <a href="/notifications">{elsewhere.length - NAMED} more</a></>}.</p>}
       </section>
     )}
     {days.map((d, i) => (

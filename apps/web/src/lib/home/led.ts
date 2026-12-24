@@ -27,6 +27,7 @@ import {
   type StatusRef,
   refKey,
   statusRefs,
+  type SaidStatus,
 } from "../status-refs.ts";
 
 /**
@@ -404,7 +405,7 @@ const MOST_SINCE = 2;
  * stays up long after its reader has (githost#157). An agent seldom says more once that's done.
  */
 export const doneSince = (
-  said: LedAgent["said"],
+  said: (SaidStatus & { readonly at: number }) | null,
   links: RefsNow,
 ): readonly DoneSince[] =>
   said === null

@@ -309,8 +309,9 @@ answer, that it's off their list once they've read it, and to ask with `asks: tr
 somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its oldest open question
 to them and never what it sent them since (looked for among its questions alone, for those rows only), so a list shows what it asked. An answer
 written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
-unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, or the
-comment it asked in. The Account tells it with `account/run`, again only
+unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, the
+comment it asked in, or the pull request it asks the reader to look at, which only their Inbox has (`reviewsIn`,
+[#981](https://githost.ai/githost/githost/issues/981)). The Account tells it with `account/run`, again only
 when the answer changes, so a turn's end that says the same costs nothing. It's withheld with `stop`, since why it
 waits is its own words. The lists put those asking the reader first within the page they already read (Agents) or
 among the agents shown (Home), with no index and no order of their own, so a reader it's withheld from sees nothing move.

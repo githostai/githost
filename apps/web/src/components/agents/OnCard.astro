@@ -16,11 +16,12 @@
  * @example <OnCard status={a.stream.latest} links={a.links} login="ines/builder-7" short="builder-7" state={agentState(f)} viewer="ines" />
  */
 import { onMachine } from "@githost/auth/machine";
-import { agentPath, issuePath, orgPeoplePath, sessionAtPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, issuePath, orgPeoplePath, pullPath, sessionAtPath, sessionPath, sessionsPath } from "../../lib/format";
 import type { StreamEntry, StreamStatus } from "../../lib/account/profile";
 import { REACH, TRYING_READS, atRest, notHeard, restartWords, type AgentState } from "../../lib/account/agent-state";
 import type { Under } from "../../lib/account/answers";
 import type { LastWords } from "../../lib/account/last-words";
+import { doneSince } from "../../lib/home/led";
 import type { SaidTo } from "../../lib/said-to";
 import { saidUnder } from "../../lib/account/last-words";
 import { closedThere, linkDown, type AgentSession } from "../../lib/sessions";
@@ -97,7 +98,7 @@ const NOTES_FIRST = ["notes", "said"] as const;
 const SAID_FIRST = ["said", "notes"] as const;
 // The newest it read: out of Claude usage, the agent never got to answer that one (githost#1049).
 const read = lines.find((n) => n.heard !== null);
-const outOfUsage = !gone && (shown.limited === true || (shown.next === "wait" && shown.trying !== true));
+const outOfUsage = !gone && shown.state === "exhausted" && shown.next === "wait";
 const unbegun = gone ? null : (shown.neverBegan?.asked ?? null);
 // A line it hasn't taken yet, newest, with nothing said since: on its way, never "received",
 // which reads as if the agent had it; past REACH's typical time, still so; asleep past its worst, githost couldn't bring it back (githost#145), or it's been
@@ -136,6 +137,8 @@ const last = (!shown.live || unfunded) && status !== null;
 // Said before it stopped, its status isn't what it's on now, though the words may say "Next: …" (githost#157).
 const old = !gone && stoppedAt !== null && status !== null && status.at <= stoppedAt;
 const quiet = !gone && stoppedAt !== null && atRest(shown) ? stoppedAt : null;
+// What its status names that was merged or closed since, as Home says it: the words may still wait for that (githost#1032).
+const since = gone || status === null ? [] : doneSince(status, links);
 // What sits under it, if anything: a retired agent has no box, and a rule over nothing is noise.
 const box = await filled(Astro.slots);
 // The page's own reason, in place of the session's.
@@ -181,6 +184,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
           <p class="on-meta" data-at={status.at} data-new-kind="status" data-new-here>
             {gone && "Last said "}<SaidAt login={login} at={status.at} session={status.session} />
           </p>
+          {since.length > 0 && <p class="on-since-then ink-links">{since.map((d, i) => <>{i > 0 && " "}<a href={(d.isPull ? pullPath : issuePath)(d.repo, d.number)} title={d.title}>#{d.number}</a> was {d.merged ? "merged" : "closed"} <Time at={d.at} format="words" />.</>)}</p>}
         </>
       ) : (gone || words === null) && (
         <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
@@ -279,6 +283,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   /* The older status stands apart from the last words and their time. */
   [data-last-words] + .on-stopped, .on-notes + .on-stopped { margin-top: var(--space-parts); }
   .on-stopped.on-replied { margin-top: var(--space-parts); }
+  .on-since-then { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .on-end { margin-top: var(--space-inline); }
   .on-text.on-old { font-size: var(--text-sm); color: var(--fg-muted); }
   .on-stopped { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
