@@ -15150,11 +15150,13 @@ mod tests {
             (".claude/projects/-w/n1.jsonl".into(), gone()),
             ("plan".into(), gone()),
         ]);
+        // As this system writes a path: `\plan` on Windows (githost#1034).
+        let plan = format!("{} (an older", r.home.join("plan").display());
         let right = |told: &str| {
             let (own, rest) = told.split_once(OLDER_CONVERSATION).unwrap();
             assert!(own.trim().is_empty() || own == "Go\n\n", "{told}");
             assert!(
-                rest.contains("/plan (an older") && !rest.contains("n1"),
+                rest.contains(&plan) && !rest.contains("n1"),
                 "{told}"
             );
         };
