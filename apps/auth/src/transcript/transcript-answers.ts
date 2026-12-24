@@ -45,7 +45,9 @@ type Step =
       readonly at: number | null;
     }
   | { readonly kind: "said"; readonly place: AnswersSql.Place }
-  | { readonly kind: "worked" };
+  | { readonly kind: "worked" }
+  /** From here it stays on its computer (githost/githost#987). */
+  | { readonly kind: "kept-back" };
 
 const isObj = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -75,6 +77,23 @@ const textIn = (parts: readonly Readonly<Record<string, unknown>>[]): string =>
     )
     .join("\n\n")
     .trim();
+
+/**
+ * githost-runner's own line where the conversation stays on its computer, for a data rule or for not knowing of
+ * one (crates/githostd/src/said.rs). The plugin's, from before somebody said yes, is of what was said before.
+ */
+const keepsBack = (line: Readonly<Record<string, unknown>>): boolean =>
+  line["type"] === "githost" &&
+  (line["kept"] === "data-rule" || line["kept"] === "rules-unknown");
+
+/** When a line was written, by the clock where it was; undefined where it doesn't say. */
+function writtenAt(
+  line: Readonly<Record<string, unknown>>,
+): number | undefined {
+  const { timestamp } = line;
+  const at = typeof timestamp === "string" ? Date.parse(timestamp) : Number.NaN;
+  return Number.isNaN(at) ? undefined : at;
+}
 
 /** The agent's words in a line; "" for none. */
 function wordsIn(line: Readonly<Record<string, unknown>>): string {
@@ -106,10 +125,9 @@ function stepsOf(
   start: number,
   length: number,
 ): readonly Step[] {
-  const { type, timestamp } = line;
-  const written =
-    typeof timestamp === "string" ? Date.parse(timestamp) : Number.NaN;
-  const at = Number.isNaN(written) ? null : written;
+  if (keepsBack(line)) return [{ kind: "kept-back" }];
+  const { type } = line;
+  const at = writtenAt(line) ?? null;
   if (type === "assistant") {
     const said: Step[] =
       wordsIn(line) === ""
@@ -170,6 +188,11 @@ function note(
       for (const a of open.values()) if (!a.worked) put({ ...a, worked: true });
       return;
     }
+    if (step.kind === "kept-back") {
+      for (const a of open.values())
+        if (!a.keptBack) put({ ...a, keptBack: true });
+      return;
+    }
     if (step.kind === "said") {
       for (const a of open.values())
         put({
@@ -194,6 +217,7 @@ function note(
         last: null,
         worked: false,
         open: true,
+        keptBack: false,
       });
     }
   };
@@ -207,6 +231,42 @@ function note(
     from = end + 1;
   }
   for (const a of changed.values()) AnswersSql.put(sql, ref, a);
+}
+
+/**
+ * What of the conversation has stayed on its computer once `stored` is appended at `start`; undefined where that
+ * says nothing new. Call it before the append is recorded: what stays begins after the newest line githost had.
+ * The first of it to the last, whatever came between: a message read there that did come has its own row.
+ */
+function keptBackBy(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+  start: number,
+  stored: Uint8Array,
+  now: number,
+): TranscriptSql.KeptBack | undefined {
+  const before = TranscriptSql.selectKeptBack(sql, ref);
+  const text = new TextDecoder().decode(stored);
+  if (before.keptBack?.to !== null && !text.includes('"kept"'))
+    return undefined;
+  let last = before.lastSaidAt;
+  let kept = before.keptBack;
+  for (const l of text.split("\n")) {
+    const line = l === "" ? undefined : parsed(l);
+    if (line === undefined) continue;
+    if (keepsBack(line)) {
+      kept = {
+        from: kept?.from ?? last ?? (start === 0 ? 0 : now),
+        to: null,
+      };
+      continue;
+    }
+    const at = writtenAt(line);
+    if (at === undefined) continue;
+    last = Math.min(at, now);
+    if (kept?.to === null) kept = { from: kept.from, to: last };
+  }
+  return kept === before.keptBack ? undefined : kept;
 }
 
 /** Its first `MAX_WORDS` characters, never half of one. */
@@ -241,4 +301,4 @@ async function wordsAt(
   return words === "" ? undefined : { ...cutTo(words), at, from: start };
 }
 
-export { MAX_WORDS, note, wordsAt };
+export { keptBackBy, MAX_WORDS, note, wordsAt };
