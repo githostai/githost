@@ -4,8 +4,7 @@ import type { AgentSession } from "../sessions";
 import { restingSince } from "./agent-state.ts";
 import { SETTLES_MS, type Under } from "./answers.ts";
 
-export interface LastWords {
-  readonly session: string;
+interface Words {
   /** All of it, or how it begins where it's `cut`: `end` is then how it ends. */
   readonly text: string;
   readonly cut: boolean;
@@ -13,8 +12,14 @@ export interface LastWords {
   readonly at: number | null;
   /** Where its line starts in the conversation. */
   readonly from: number;
-  /** When githost asked it to say its status, after these words; absent where it hasn't since. */
+}
+
+export interface LastWords extends Words {
+  readonly session: string;
+  /** When githost asked for its status or about its goal, after these words; absent where it hasn't since. */
   readonly remindedAt?: number | undefined;
+  /** What it then said to githost about its goal. */
+  readonly reply?: Words | undefined;
 }
 
 /** Since when it has done nothing in this session; null while it's at work there, or on its way up or down. */
@@ -47,27 +52,23 @@ export const outdone = (
   (words.remindedAt === undefined || status.at < words.remindedAt);
 
 /**
- * Its last words, where they tell its reader something: it has stopped, its status hasn't outdone them, and they
- * aren't under a message on the page already. Null also for a reader who may not read its conversation, and nothing
- * says so.
+ * Its last words, where they tell its reader something: it has stopped, and its status hasn't outdone them. Null also
+ * for a reader who may not read its conversation, and nothing says so.
  */
 export function wordsToShow(
   words: LastWords | undefined,
   stopped: number | null,
   status: { readonly at: number } | null,
-  under: ReadonlyMap<string, Under>,
 ): LastWords | null {
   if (words === undefined || words.at === null || stopped === null) return null;
-  if (outdone({ ...words, at: words.at }, status)) return null;
-  for (const u of under.values())
-    if (
-      u.kind === "said" &&
-      u.session === words.session &&
-      u.words.some((w) => w.from === words.from)
-    )
-      return null;
-  return words;
+  return outdone({ ...words, at: words.at }, status) ? null : words;
 }
+
+/** Whether these words are what's drawn under a message: they're then said there, and not a second time. */
+export const saidUnder = (words: LastWords, u: Under | undefined): boolean =>
+  u?.kind === "said" &&
+  u.session === words.session &&
+  u.words.some((w) => w.from === words.from);
 
 /** When a page drawn just as it stopped reads itself again: its last lines may take that long to come. */
 export const settledBy = (stopped: number | null, now: number): number | null =>
