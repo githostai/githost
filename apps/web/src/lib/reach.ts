@@ -238,7 +238,12 @@ export function statePieces(
       if (r.limited_until !== null)
         return [
           ...limitPieces("", r.limited_until),
-          { text: " It reads this then." },
+          {
+            // What its person writes has it try once, whatever date Claude gave (auth's personAskedSince).
+            text: r.manage
+              ? " Once you post this, it tries Claude again. If its usage isn't back yet, it reads this then."
+              : " It reads this then.",
+          },
         ];
       p.push({ text: " is resting." });
       break;
@@ -402,8 +407,12 @@ export function assignedPieces(
       { text: " isn't running yet. " },
       ...heldPieces(r.held, r.state, viewer),
     ];
-  if (r.state === "away" || (r.state === "asleep" && r.limited_until !== null))
-    return statePieces(login, r, here, viewer);
+  if (r.state === "asleep" && r.limited_until !== null)
+    return [
+      ...limitPieces("", r.limited_until),
+      { text: " It reads this then." },
+    ];
+  if (r.state === "away") return statePieces(login, r, here, viewer);
   // Assigning it is what wakes or starts it, unless whoever assigned it couldn't: then it soon says so.
   if (r.starting || (!isWorking(r.state) && since < COMING_MS))
     return [{ text: " is waking. It reads this as it starts." }];

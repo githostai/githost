@@ -101,7 +101,18 @@ export interface NotAtWork {
   readonly since: number;
   /** `words` say something that happened then; otherwise it has gone on since. */
   readonly happened: boolean;
+  /** `words` say that it waits for the reader. */
+  readonly forReader: boolean;
 }
+
+/**
+ * How one rests that waited for the reader, once nothing in all that waits for them is its: they've done what it asked,
+ * and it hasn't taken that in yet. The page says that nobody waits for them, so its row can't say it does (githost#981).
+ */
+export const onceDone = <T extends Pick<LedAgent, "rests">>(a: T): T =>
+  a.rests?.forReader === true
+    ? { ...a, rests: { ...a.rests, words: "Resting", forReader: false } }
+    : a;
 
 /** Those a row says nothing of beside its status: it's at work, or something else on the row has said it. */
 const SAID_ELSEWHERE: ReadonlySet<StandingName> = new Set([
@@ -132,6 +143,7 @@ function notAtWork(
       words: "Waiting for a place to run",
       since: a.machine.since,
       happened: false,
+      forReader: false,
     };
   const stands = Standing.ofRow(a, now);
   if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
@@ -143,6 +155,8 @@ function notAtWork(
         : standingWords(stands, viewerId).label,
     since: stands.since,
     happened,
+    forReader:
+      stands.is === "waiting" && viewerId !== null && stands.who === viewerId,
   };
 }
 
