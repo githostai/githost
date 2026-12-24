@@ -94,10 +94,12 @@ export async function getRepo(
   return await withNetwork(deps, d, view);
 }
 
-/** What its ETag stands for: the repository's row, and the counts shown with it, which change without it. */
+/** What its ETag stands for: the repository's row, and what's shown with it that changes without a new version. */
 const versionOf = (view: RepoView): string =>
   [
     view.repo.version,
+    view.repo.pushedAt ?? 0,
+    view.repo.gitBytes,
     view.forksCount ?? 0,
     (view.openIssues ?? 0) + view.openPulls,
     view.subscribersCount ?? 0,

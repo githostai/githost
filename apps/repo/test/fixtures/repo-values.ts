@@ -55,6 +55,7 @@ const repo: Repo.Val = {
   wikiOf: null,
   wikiId: null,
   madeBy: null,
+  gitBytes: 0,
 };
 
 const fork: Repo.Val = {

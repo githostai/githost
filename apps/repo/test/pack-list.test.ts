@@ -8,13 +8,16 @@ import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { type RepoDomain } from "../src/repo/repo-domain.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
+import * as StoredSql from "../src/stored/stored-sql.ts";
 import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
 const REPO = 9590;
 const EVERY_WAY = 9591;
+const SIZED = 9592;
 
 const stub = (repo = REPO): DurableObjectStub<RepoDomain> =>
   env.RepoDomain.getByName("r" + String(repo)) as DurableObjectStub<RepoDomain>;
@@ -192,5 +195,52 @@ describe("the pack list an object keeps", () => {
       expect(forgets(c, () => PacksSql.deletePack(c.sql, pack(0)))).toBe(true);
       expect(keys(c)).toEqual([pack(2)]);
     }, EVERY_WAY);
+  });
+});
+
+describe("a repository's size (githost#44)", () => {
+  it("leaves out a hidden pack until a rewrite brings it out, while its owner pays for both", async () => {
+    await construct(SIZED);
+    await inRepo((c) => {
+      const at = (n: number): string => `r${String(SIZED)}/${String(n)}.pack`;
+      const sizes = () => ({
+        shown: RepoSql.select(c.sql)?.gitBytes,
+        paid: RepoSql.selectStored(c.sql).bytes,
+      });
+      const add = (n: number, bytes: number, hidden: boolean): void => {
+        listPack(
+          c.sql,
+          {
+            key: at(n),
+            objects: 10,
+            bytes,
+            duplicates: 0,
+            agent: "acme",
+            cut: null,
+            merged: null,
+            hidden,
+          },
+          Date.now(),
+        );
+      };
+      // Nothing a reader may see: it reads as empty, as git says.
+      add(1, 1000, true);
+      expect(sizes()).toEqual({ shown: 0, paid: 1000 });
+      add(2, 200, false);
+      add(3, 30, true);
+      expect(sizes()).toEqual({ shown: 200, paid: 1230 });
+      PacksSql.replaceInPlace(c.sql, at(1), {
+        key: at(4),
+        objects: 9,
+        bytes: 900,
+        deduplicated: 0,
+      });
+      expect(sizes()).toEqual({ shown: 1100, paid: 1130 });
+      // The sum says the same, and dropping a hidden one leaves the size as it was.
+      StoredSql.recount(c.sql);
+      expect(sizes()).toEqual({ shown: 1100, paid: 1130 });
+      PacksSql.deletePack(c.sql, at(3));
+      expect(sizes()).toEqual({ shown: 1100, paid: 1100 });
+    }, SIZED);
   });
 });
