@@ -1231,6 +1231,25 @@ export function register(on) {
     const home = "cd /Users/zoe\n"; // paths-ok
     const lines = await upload("ada/offered", "up.sh", bytesOf(home));
     ok(lines.includes("up.sh:1 names a folder"), lines);
+    // Every line is named at once, with what Windows calls a home, and a mark that a page doesn't show (githost#881).
+    const table = (name: string, mark: string) =>
+      bytesOf(
+        `| Mac | /Users/${name}/a.txt |${mark}\n| Windows | C:\\Users\\${name}\\a.txt |${mark}\n\n| Linux | /home/${name}/a.txt |${mark}\n`,
+      );
+    const where = await upload("ada/offered", "where.md", table("sam", ""));
+    ok(where.includes("where.md:1, 2, 4 each name a folder"), where);
+    ok(where.includes("(%USERPROFILE%\\ on Windows)"), where);
+    ok(where.includes("paths-ok --"), where);
+    // Both ways that the refusal gives to keep them go in.
+    strictEqual(await upload("ada/offered", "where.md", table("you", "")), "");
+    strictEqual(
+      await upload(
+        "ada/offered",
+        "sams.md",
+        table("sam", " <!-- paths-ok -->"),
+      ),
+      "",
+    );
     // So is a long page's, such as one with a photo pasted into it (githost#881).
     const pasted = `<img src="data:image/jpeg;base64,${"QUJD".repeat(20_000)}">\n`;
     const page = await upload(

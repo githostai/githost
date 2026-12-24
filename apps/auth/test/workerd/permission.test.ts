@@ -707,10 +707,69 @@ describe("a yes that waits", () => {
       same: null,
       openedWith: null,
       answeredBy: ACCOUNTS.person,
+      result: null,
+    });
+    // How it went comes once it's over, and the first word of it stands (githost#948).
+    for (const result of ["failed", "finished"])
+      expect(
+        (
+          await send(await plugin(), "POST", "/questions/" + id + "/over", {
+            how: "allowed",
+            result,
+          })
+        ).status,
+      ).toBe(204);
+    expect(await list()).toMatchObject({
+      ended: [{ id, ended: "allowed", result: "failed" }],
     });
     // Asked for once more, it's a new question.
     expect(await use({ step: "toolu_4" })).toBeNull();
     expect(await asked({ step: "toolu_4" })).not.toBe(id);
+  });
+
+  it("is pointed to from another folder, with nobody asked again, till it's used (githost#1004)", async () => {
+    const id = await allowed();
+    const opens = async (step: string, more: object = {}) =>
+      (await asks({ step, folder: "/srv", points: true, ...more })).body;
+    const pointed = {
+      moved: false,
+      id,
+      run: "cd /srv/harbor && make deploy",
+      held: false,
+      allowed: false,
+    };
+    expect(await opens("toolu_2")).toEqual(pointed);
+    expect(await list()).toMatchObject({ open: [{ id, state: "allowed" }] });
+    // Asked for again from there, once told, or by a plugin that can't read where: its person is asked, about that folder.
+    const again = await opens("toolu_2b", { folder: "/opt", points: false });
+    expect(again).toMatchObject({ allowed: false });
+    expect(again).not.toHaveProperty("run");
+    expect((await list()).open).toMatchObject([
+      { id, state: "allowed" },
+      { state: "open", folder: "/opt" },
+    ]);
+    // Nothing was allowed there.
+    expect(await use({ step: "toolu_2", folder: "/srv" })).toBeNull();
+    // Another command isn't it, and one that says this folder is meant for it: each is asked about.
+    for (const [step, command] of [
+      ["toolu_3", "make deploy-all"],
+      ["toolu_4", "cd /srv && make deploy"],
+    ] as const)
+      expect(await opens(step, { input: inputOf({ command }) })).toMatchObject({
+        allowed: false,
+        id: expect.not.stringMatching(id) as unknown,
+      });
+    // What it was told to run is the step allowed.
+    expect(
+      await use({
+        step: "toolu_5",
+        folder: "/srv",
+        input: inputOf({ command: pointed.run }),
+      }),
+    ).toEqual({ id });
+    expect(await opens("toolu_6", { folder: "/var" })).not.toHaveProperty(
+      "run",
+    );
   });
 
   it("is given whole to the agent's own live session, while its message says that it shows only the beginning (githost#1004)", async () => {
@@ -733,8 +792,7 @@ describe("a yes that waits", () => {
     expect(said).toMatch(
       /^Allowed, once, until tomorrow: `make deploy && git push origin main # x+…`\. That's only how it begins: the whole of it is in the call you made\. If you still need it, do exactly the same again, in `\/srv\/harbor`\.$/,
     );
-    // The message has the folder.
-    const yes = { id, tool: "Bash", input, folder: null };
+    const yes = { id, tool: "Bash", input, folder: "/srv/harbor" };
     expect(await whole()).toEqual({ allowed: [yes] });
     expect(Question.yesIn(id + Question.SAID_AS.yes)).toBe(id);
     for (const other of [id, id + Question.SAID_AS.no, "196f2eb85001182f"])

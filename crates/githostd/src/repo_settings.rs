@@ -67,8 +67,8 @@ pub fn json_of(file: &str, b: &[u8]) -> Res<Value> {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Rules {
     pub clone: PathBuf,
-    /// The repository's address: a clone of another one there has no say. None for a clone the session has begun in,
-    /// which was looked at then.
+    /// The repository's address: a clone of another one there has no say. None for a clone that was
+    /// there as this was decided.
     pub url: Option<String>,
     /// Its `.claude/settings.json`; null for none.
     pub at_start: Value,

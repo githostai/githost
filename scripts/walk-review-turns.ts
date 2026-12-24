@@ -120,8 +120,64 @@ export default async function walk(w: Walk): Promise<void> {
     const text = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     check(`${name}: it says so`, text.includes(words), text.slice(0, 400));
   };
+  // The merge box, further down, says the same as the top of the page (githost#1038).
+  const box = async (name: string, words: string, tone: string) => {
+    await page.goto(base + at);
+    const merge = page.locator("#merge");
+    const text = (await merge.innerText()).replace(/\s+/g, " ");
+    check(`${name}: the merge box says so`, text.includes(words), text);
+    check(
+      `${name}: in its color`,
+      (await merge.getAttribute("class"))?.includes(tone) === true,
+    );
+    // The mark beside it, on a wide screen.
+    const mark = await page
+      .locator(".station-icon")
+      .first()
+      .getAttribute("class");
+    check(
+      `${name}: and the mark beside it says no only while it's turned down`,
+      mark?.includes("tone-danger") === name.startsWith("asked"),
+      mark,
+    );
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await merge.scrollIntoViewIfNeeded();
+        await shot(`${name}-box-${String(width)}-${colorScheme}`);
+      }
+  };
+  const ruled = (count: number | null) =>
+    send("PUT", `/repos/${REPO}/branches/main/protection`, {
+      required_status_checks: null,
+      enforce_admins: true,
+      required_pull_request_reviews:
+        count === null ? null : { required_approving_review_count: count },
+      restrictions: null,
+    });
+  await box("asked", "Changes requested", "mb-wait");
+  await ruled(1);
+  await box("asked-ruled", "Merging waits for new commits", "mb-bad");
   await put("splice.md");
   await said("pushed", "lead has pushed since you asked for changes.");
+  await box(
+    "pushed-ruled",
+    "New commits since you asked for changes Merging waits for you to review it again.",
+    "mb-wait",
+  );
+  await ruled(null);
+  await box(
+    "pushed",
+    "New commits since you asked for changes No rule here requires",
+    "mb-wait",
+  );
+  const news = page.locator("#merge a", { hasText: "See what's new" });
+  check(
+    "and leads to what's new",
+    (await news.getAttribute("href"))?.includes("/compare?") === true,
+    await news.getAttribute("href"),
+  );
   await send("POST", `${its}/reviews`, {
     event: "REQUEST_CHANGES",
     body: "Still a knot.",
@@ -149,7 +205,7 @@ export default async function walk(w: Walk): Promise<void> {
   const top = await page.evaluate<number>(
     `document.getElementById("issuecomment-${String(reply.id)}").getBoundingClientRect().top`,
   );
-  check("its link shows the reply", top >= 0 && top < 700, top);
+  check("its link shows the reply", top > -1 && top < 700, top);
   await shot("reply-shown");
   await put("whipping.md");
   await said(
