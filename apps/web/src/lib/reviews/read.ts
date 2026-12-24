@@ -42,6 +42,8 @@ export interface ReviewsPage {
   readonly total?: ReadsClient.ReviewsAnswer["total"];
   /** A list of one person's open pull requests, newest first, stopped at a source's cap. */
   readonly incomplete: boolean;
+  /** How many of each owner's repositories it covers, those pushed to most recently, where the viewer reads more. */
+  readonly heldTo: number | undefined;
 }
 
 export interface ReviewsAsk {
@@ -147,8 +149,16 @@ export async function reviewsPage(
   const omitted = answer.omitted ?? 0;
   const counted = answer.total === undefined ? {} : { total: answer.total };
   const incomplete = answer.incomplete === true;
+  const { heldTo } = answer;
   if (entries.length === 0)
-    return { rows: [], next: answer.cursor, omitted, incomplete, ...counted };
+    return {
+      rows: [],
+      next: answer.cursor,
+      omitted,
+      incomplete,
+      heldTo,
+      ...counted,
+    };
   const [who, repo] = await Promise.all([
     people(s, reviewIds(entries)),
     repoNames(
@@ -161,6 +171,7 @@ export async function reviewsPage(
     next: answer.cursor,
     omitted,
     incomplete,
+    heldTo,
     ...counted,
   };
 }
@@ -173,3 +184,9 @@ export const leftOut = (omitted: number): string | null =>
   omitted > 0
     ? `Repositories under ${omitted === 1 ? "1 more account aren't" : `${omitted} more accounts aren't`} included here.`
     : null;
+
+/** The same where it keeps to some of an owner's repositories; null where the viewer reads no more than those. */
+export const heldToWords = (heldTo: number | undefined): string | null =>
+  heldTo === undefined
+    ? null
+    : `You can read more repositories than this covers: it keeps to the ${heldTo.toLocaleString("en-US")} pushed to most recently under each person or organization.`;

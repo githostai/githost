@@ -1,0 +1,24 @@
+---
+/**
+ * What a list across repositories leaves out, and where to look for it: accounts past the merged reads' 16
+ * sources, and an owner's repositories past those a list keeps to (lib/reviews/read.ts). Nothing where it has
+ * everything the viewer reads.
+ *
+ * @example <LeftOut omitted={page.omitted} heldTo={page.heldTo} search="is:pr is:open" involving />
+ */
+import { heldToWords, leftOut } from "../lib/reviews/read";
+import { searchPath } from "../lib/format";
+
+interface Props {
+  omitted: number;
+  heldTo: number | undefined;
+  /** The list as a search, which can be narrowed to what isn't here; absent on the search page itself. */
+  search?: string;
+  /** The list isn't only about the viewer: what is about them has a search of its own, which reaches further. */
+  involving?: boolean;
+}
+const { omitted, heldTo, search, involving = false } = Astro.props;
+const [accounts, repos] = [leftOut(omitted), heldToWords(heldTo)];
+---
+{accounts !== null && <p class="hint">{accounts} To look in one, add <code>org:</code> or <code>user:</code> and its name to {search === undefined ? "the search" : <a href={searchPath(search, "issues")}>a search</a>}.</p>}
+{repos !== null && <p class="hint">{repos} {involving && search !== undefined && <>What <a href={searchPath(`${search} involves:@me`, "issues")}>involves you</a> has a list of its own, from many more. </>}To look in another one, open it, or add <code>repo:</code> and its name to {search === undefined ? "the search" : <a href={searchPath(search, "issues")}>a search</a>}.</p>}

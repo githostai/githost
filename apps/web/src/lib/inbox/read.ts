@@ -454,7 +454,10 @@ export async function waitingOnYou(
   });
   return {
     items,
-    full: open.reviews.length >= WAITING_READ || open.cursor !== null,
+    full:
+      open.reviews.length >= WAITING_READ ||
+      open.cursor !== null ||
+      open.heldTo !== undefined,
   };
 }
 

@@ -104,6 +104,8 @@ interface PullAnswer {
   readonly withheld?: readonly string[] | undefined;
   /** Reviews: one person's newest first stopped at MAX_COUNT of theirs (Reviews.ReviewsAnswer's). Wikis: stopped before the last of the reader's pages. Events: EventsAnswer's. */
   readonly incomplete?: true | undefined;
+  /** Reviews: Reviews.ReviewsAnswer's. */
+  readonly heldTo?: number | undefined;
   /** The reader's role signature in this Tenant, as the rule computed it now; NO_SIG: never cache. */
   readonly sig: string;
   readonly epoch: number;
