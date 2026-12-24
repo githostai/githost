@@ -4990,6 +4990,24 @@ const SPOKEN: readonly Listing.Listed[] = [
   // Asleep since it asked ada in a comment on atlas#3, as agents mostly ask (githost#653).
   teamRow(2 ** 40 + 9, "scribe", 0, {
     saidAt: now - 95 * H,
+    // Ada merged the pull request that showed its goal done, which was her Done (githost#1038).
+    held: {
+      state: "done",
+      sentence: "The map's tiles are cached",
+      setBy: 101,
+      setAt: now - 99 * H,
+      claim: null,
+      lastCall: {
+        verdict: "done",
+        by: 101,
+        at: now - 96 * H,
+        reason: "Merged acceptance/atlas#12.",
+        evidence: [],
+        pull: { repo: "acceptance/atlas", number: 12 },
+      },
+      version: 1,
+      idleSince: null,
+    },
     creatorId: BUILDER,
     run: {
       state: "asleep",

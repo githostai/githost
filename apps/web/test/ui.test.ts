@@ -9591,6 +9591,12 @@ void describe("server rendering", () => {
     );
     assert.match(part("ledger-bot"), /Two refunds are still missing\./);
     assert.doesNotMatch(part("ledger-bot"), /name="verdict"/);
+    // Ada merged what shows scribe's goal done: it says what she did, and quotes her on nothing (githost#1038).
+    assert.match(
+      part("scribe"),
+      /You merged <a href="\/acceptance\/atlas\/pull\/12"[^>]*>acceptance\/atlas#12<\/a> <time/,
+    );
+    assert.doesNotMatch(part("scribe"), /You said so|Merged acceptance/);
     assert.doesNotMatch(part("quiet"), /class="gl/);
     // "Done" goes to auth with its reason and back to the row, opened; an answer with no reason asks
     // for one; an answer auth refuses says so on the row.

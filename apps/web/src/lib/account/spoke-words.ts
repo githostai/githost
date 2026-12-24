@@ -433,6 +433,11 @@ export interface HeldGoal {
     readonly by: string;
     readonly at: number;
     readonly reason: string;
+    /** Nobody pressed Done or Not yet: they merged this, or asked for changes on it (githost#1038). */
+    readonly pull: {
+      readonly repository: string;
+      readonly number: number;
+    } | null;
   } | null;
   /** The viewer may answer it: they stand over whoever set it. */
   readonly mayCall: boolean;
