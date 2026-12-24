@@ -12242,15 +12242,20 @@ void describe("server rendering", () => {
         ["s2", "ada/builder-1", "asleep", true, undefined],
       ],
     );
-    // In one's place, what keeps that one from working is asked of its home, and of nobody else's.
-    const troubled = await read(
+    // How each is, is asked of its home; null of one whose home doesn't answer for it. builder-1 works on, and waits for
+    // her word on its goal meanwhile.
+    const standing = await read(
       "/-/machine/agents?codespace=harbor-2222222222222222&place=ada/builder-1",
     );
     assert.deepEqual(
-      (JSON.parse(troubled.html) as { trouble: string | null }[]).map(
-        (a) => a.trouble,
+      (
+        JSON.parse(standing.html) as {
+          stands: { is: string; yours: boolean; asked: boolean } | null;
+        }[]
+      ).map(({ stands }) =>
+        stands === null ? null : [stands.is, stands.yours, stands.asked],
       ),
-      [null, null],
+      [null, ["working", false, true]],
     );
     // What builder-1 was in the middle of goes on, or its session ends: only one that's there, and only from here.
     const press = (what: string, from = base) =>
