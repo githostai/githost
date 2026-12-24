@@ -2,6 +2,7 @@
 // remembers, and says what the page can't. Whatever the frame sends is a stranger's: it's taken from that frame alone,
 // and as text and nothing else.
 import { COPY_MAX, KEEPS_MAX } from "./code/page-frame.ts";
+import { filesBeside, HANDED_MAX, type Outcome } from "./page-files.ts";
 import { LEFT, PAGES, keptBeside } from "./page-store.ts";
 import { isWebPage } from "./repo/file-names.ts";
 
@@ -51,10 +52,21 @@ const nameSaid = (s: string): string =>
 const hostSaid = (s: string): string =>
   s.length > SAID_MAX ? `…${s.slice(1 - SAID_MAX)}` : s;
 
-/** What the policy kept from loading, in words; undefined for what nobody needs to hear of. */
+/** What's said of a file beside the page that isn't in it, by how it turned out. */
+const NOT_HERE: Readonly<Record<Exclude<Outcome, "here">, string>> = {
+  missing: "isn't in the repository at this version",
+  failed: "couldn't be loaded just now. Reload to try again",
+  over: "isn't shown: the page names more files than githost loads here",
+};
+
+/**
+ * What the policy kept from loading, in words; undefined for what nobody needs to hear of. `beside`: how a file of the
+ * repository's turned out that the page's own source names; undefined for any other.
+ */
 export function blockedWords(
   said: unknown,
   githost: string,
+  beside?: Outcome,
 ): string | undefined {
   const [blocked, as] = [fieldOf(said, "blocked"), fieldOf(said, "as")];
   if (typeof blocked !== "string" || typeof as !== "string") return undefined;
@@ -62,8 +74,15 @@ export function blockedWords(
   const url = new URL(blocked);
   const what = KINDS[as] ?? "something";
   // Its own files are asked for beside it, at githost's address.
-  if (url.origin === githost)
-    return `This page asks for another file, ${nameSaid(url.pathname.split("/").at(-1) ?? "")}, which isn't loaded here. A page made as one file works.`;
+  if (url.origin === githost) {
+    if (beside === "here") return undefined;
+    const file = nameSaid(url.pathname.split("/").at(-1) ?? "");
+    if (beside !== undefined)
+      return `This page asks for ${file}, which ${NOT_HERE[beside]}.`;
+    return what === "a script"
+      ? `This page has a script in a file of its own, ${file}, which isn't run here, so parts of the page may not work.`
+      : `This page asks for ${what} in another file, ${file}, which isn't loaded here.`;
+  }
   return `This page asks for ${what} from ${hostSaid(url.host)}, which isn't loaded here.`;
 }
 
@@ -140,12 +159,24 @@ let printed: HTMLIFrameElement | undefined;
 let printer: "free" | "busy" | "soon" = "free";
 
 /** Prints the page as it stood when it asked: a copy in a frame where nothing runs, out of sight. */
-async function printCopy(html: string, src: string): Promise<void> {
+async function printCopy(
+  html: string,
+  src: string,
+  picture: (written: string) => string | undefined,
+): Promise<void> {
   const root = new DOMParser().parseFromString(
     html,
     "text/html",
   ).documentElement;
   for (const el of root.querySelectorAll(NOT_PRINTED)) el.remove();
+  // The page's script says how often each is there, so they have a limit too.
+  let left = HANDED_MAX;
+  for (const img of root.querySelectorAll("img")) {
+    const is = picture(img.getAttribute("src") ?? "");
+    if (is === undefined || is.length > left) continue;
+    left -= is.length;
+    img.src = is;
+  }
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-same-origin allow-modals");
   frame.setAttribute("aria-hidden", "true");
@@ -256,11 +287,19 @@ export function backTo(referrer: string, here: string): string | undefined {
 }
 
 function run(section: HTMLElement): void {
-  const { running: src, remembers, title } = section.dataset;
+  const { running: src, remembers, title, source, frame: at } = section.dataset;
   const place = section.querySelector<HTMLElement>("[data-page]");
   const says = section.querySelector<HTMLElement>("[data-says]");
   const forget = section.querySelector<HTMLButtonElement>("[data-forget]");
-  if (src === undefined || remembers === undefined || place === null) return;
+  if (
+    src === undefined ||
+    at === undefined ||
+    source === undefined ||
+    remembers === undefined ||
+    place === null
+  )
+    return;
+  const files = filesBeside(source, at);
   const key = PAGES + remembers;
   // This browser may keep nothing at all; the page still runs, and remembers until it's closed.
   let held: string | null = null;
@@ -315,15 +354,23 @@ function run(section: HTMLElement): void {
     frame.allow = "clipboard-write *; web-share *";
     // Before it's in the document: a name set later isn't there when the page starts.
     frame.name = held ?? "{}";
-    frame.src = src;
+    frame.src = at;
     // How often it said it was up, and how often something loaded in it.
     let ups = 0;
     let loads = 0;
+    /** How often it was handed the files: once for each time it loads, however often its script says it's up. */
+    let handed = 0;
     const heard = (e: MessageEvent<unknown>): void => {
       if (e.source !== frame.contentWindow) return;
       if (fieldOf(e.data, "up") === true) {
         ups++;
         up = Date.now();
+        if (handed > loads) return;
+        handed++;
+        // To any origin, since the page's is nobody's. The frame can go nowhere else: see its policy, and this page's.
+        files.tell((m) => {
+          frame.contentWindow?.postMessage(m, "*");
+        });
         return;
       }
       const kept = keptIn(e.data);
@@ -331,9 +378,13 @@ function run(section: HTMLElement): void {
         save(kept);
         return;
       }
-      const blocked = blockedWords(e.data, location.origin);
-      if (blocked !== undefined) {
-        say(blocked);
+      const asked = fieldOf(e.data, "blocked");
+      if (typeof asked === "string") {
+        // Refused at first even where it's about to be handed over, so nothing is said until that's known.
+        void files.outcome(asked.split("#")[0] ?? "").then((beside) => {
+          const blocked = blockedWords(e.data, location.origin, beside);
+          if (blocked !== undefined && frame.isConnected) say(blocked);
+        });
         return;
       }
       const print = printIn(e.data);
@@ -343,7 +394,7 @@ function run(section: HTMLElement): void {
         const go = (): void => {
           if (printer === "busy") return;
           printer = "busy";
-          printCopy(print, src)
+          printCopy(print, src, files.picture)
             .catch(() => {
               say("This page couldn't be printed from here.");
             })
@@ -369,6 +420,10 @@ function run(section: HTMLElement): void {
           go();
         });
         say("This page asks to be printed. ", yes);
+        return;
+      }
+      if (typeof fieldOf(e.data, "print") === "string") {
+        say("This page is too large to print from here.");
         return;
       }
       const to = linkIn(e.data);
