@@ -1,6 +1,6 @@
 [package]
 name = "githostd"
-version = "0.8.0"
+version = "0.9.0"
 edition.workspace = true
 license.workspace = true
 description = "githost's local runner: starts, wakes and stops a person's agent sessions on their own machine and Claude login, and cleans up after them."
@@ -19,6 +19,8 @@ gix = { version = "0.91", default-features = false, features = [
   "sha1",
   "index",
   "excludes",
+  # Which files a clone keeps in Git LFS (ended.rs): `.gitattributes`, read and never acted on.
+  "attributes",
   "revision",
 ] }
 # git's own line diff, for how many lines a file changed by, and which (changes.rs). The one gix itself uses.

@@ -292,6 +292,7 @@ type AuditWhat =
    * `declared` that, or gets the default), the agents they start, and the commit and pull request it came by. By whoever landed it, since they answer for what its hooks do.
    */
   | "mods"
+  /** Somebody who may start agents on a computer, `on` it (`name`, what it was called then). */
   | "computer-use"
   /** A computer offered to a repository's workflows, `who` the workflows, `on` the computer. */
   | "computer-workflows"
@@ -309,9 +310,10 @@ type AuditWhat =
    */
   | "codespace"
   /**
-   * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
+   * A computer itself, `on` it by its runner id, with the `name` it had then: added (`after`: `{name, kind, createdBy, madeWith}`, the id of the person's own
    * full-access token it was added with, null when they were signed in), and removed (`before`, with
    * `removedAs`: `owner`, `self`, or what ended it: `token` or `adder`). Never a token's value (githost#549).
+   * One used with Claude Code (`kind: "used"`, `on` it by its machine id) is only ever taken off its person's list.
    */
   | "computer"
   | "rule"

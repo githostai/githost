@@ -779,7 +779,7 @@ fn mask(text: &str) -> String {
 mod tests {
     use super::*;
 
-    const HOME: &str = "/Users/ada";
+    const HOME: &str = "/Users/ada"; // paths-ok
 
     /// The cases with their placeholders filled in: secrets are made here, so none is in the file.
     fn cases() -> Vec<Value> {

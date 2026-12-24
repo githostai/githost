@@ -232,6 +232,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       number: 7,
       event: "APPROVE",
       commit_id: "a".repeat(40),
+      base: "main",
     },
     merge_pull_request: { repo: "mona/kiosk", number: 7, sha: "a".repeat(40) },
     cancel_merge: { repo: "mona/kiosk", number: 7 },
@@ -1310,6 +1311,8 @@ function repoAnswer(s: Sent): Answer {
         },
         allowed: ["merge", "squash"],
         autoMerge: null,
+        approvalMerges: false,
+        baseSince: null,
         canMerge: false,
         canAutoMerge: false,
         suggestUpdate: false,
@@ -1348,6 +1351,7 @@ function repoAnswer(s: Sent): Answer {
       status: 200,
       body: {
         enabledBy: { accountId: 101, ownerId: null },
+        enabledAt: 0,
         method: methodOf(at(s.body, "method")),
         commitTitle: textOr(at(s.body, "commitTitle"), null),
         commitMessage: null,
@@ -4797,9 +4801,15 @@ describe("the pull request tools", () => {
       ["repo", "GET", "/pulls/7"],
       ["repo", "GET", "/pulls/7/reviews?limit=20&order=desc"],
       ["repo", "GET", "/pulls/7/threads?limit=20&order=desc"],
+      ["repo", "GET", "/pulls/7/merge"],
       ["directory", "BATCH", "2"],
     ]);
     const out = at(r.body, "result", "structuredContent");
+    expect([
+      at(out, "auto_merge"),
+      at(out, "approval_merges"),
+      at(out, "base_since"),
+    ]).toEqual([null, false, null]);
     expect(at(out, "author")).toBe("mona/scout");
     expect(at(out, "waiting_on")).toEqual({
       kind: "reviewers",
@@ -4807,6 +4817,54 @@ describe("the pull request tools", () => {
     });
     expect(at(out, "head")).toEqual({ ref: "fix", sha: HEAD, repo_id: 501 });
     expect(at(out, "url")).toMatch(/\/mona\/kiosk\/pull\/7$/);
+  });
+
+  it("pull_request says that approving it merges it, and what base its reader last read it on (githost#971, githost#972)", async () => {
+    const w = fakeWorld({
+      repo: (sent) => {
+        const a = repoAnswer(sent);
+        if (sent.path !== "/pulls/7/merge" || a.status !== 200) return a;
+        const box: Merge.MergeBox = {
+          ...(a.body as Merge.MergeBox),
+          autoMerge: {
+            enabledBy: { accountId: SCOUT, ownerId: 101 },
+            enabledAt: Date.UTC(2026, 11, 23),
+            method: "squash",
+            commitTitle: null,
+            commitMessage: null,
+          },
+          approvalMerges: true,
+          baseSince: {
+            ref: "low",
+            oid: BASE,
+            by: SCOUT,
+            at: Date.UTC(2026, 11, 22),
+            read: HEAD,
+            reviewId: 9,
+          },
+        };
+        return { ...a, body: box };
+      },
+    });
+    const r = await callTool(w, w.accounts.person.token, "pull_request", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      auto_merge: {
+        enabled_by: "mona/scout",
+        enabled_at: "2026-12-23T00:00:00.000Z",
+        method: "squash",
+      },
+      approval_merges: true,
+      base_since: {
+        base: { ref: "low", sha: BASE },
+        changed_by: "mona/scout",
+        changed_at: "2026-12-22T00:00:00.000Z",
+        read_sha: HEAD,
+        your_review: 9,
+      },
+    });
   });
 
   it("pull_request leaves its notification unread while the conversation has comments, which it doesn't give, and for an older page (githost#794)", async () => {
@@ -5239,6 +5297,7 @@ describe("comments on a pull request's lines", () => {
       review: 9,
       event: "APPROVE",
       commit_id: HEAD,
+      base: "main",
     });
     expect(at(done.body, "result", "structuredContent", "state")).toBe(
       "APPROVED",
@@ -5248,15 +5307,22 @@ describe("comments on a pull request's lines", () => {
         ?.body,
     ).toEqual({
       event: "APPROVE",
+      base: "main",
       mentions: [SCOUT],
       sentId: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
     });
     // Another review's id, no event, or line comments at submission: refused, nothing submitted.
     for (const args of [
-      { review: 8, event: "APPROVE", commit_id: HEAD },
+      { review: 8, event: "APPROVE", commit_id: HEAD, base: "main" },
       // An approval names the commit it read, and a draft is on one already.
       { review: 9, event: "APPROVE" },
-      { review: 9, event: "APPROVE", commit_id: "b".repeat(40) },
+      { review: 9, event: "APPROVE", commit_id: HEAD },
+      {
+        review: 9,
+        event: "APPROVE",
+        commit_id: "b".repeat(40),
+        base: "main",
+      },
       { review: 9 },
       {
         review: 9,
@@ -5281,7 +5347,7 @@ describe("comments on a pull request's lines", () => {
     ).toHaveLength(2);
   });
 
-  it("review_pull_request approves only the commit it's told was read, and says where that's found", async () => {
+  it("review_pull_request approves only the commit and base it's told were read, and says where they're found", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const refused = await callTool(
       w,
@@ -5297,14 +5363,26 @@ describe("comments on a pull request's lines", () => {
     expect(w.repoCalls().filter((s) => s.path === "/pulls/7/reviews")).toEqual(
       [],
     );
-    await callTool(w, w.accounts.person.token, "review_pull_request", {
-      ...at7,
-      event: "APPROVE",
-      commit_id: HEAD,
-    });
+    const half = await callTool(
+      w,
+      w.accounts.person.token,
+      "review_pull_request",
+      { ...at7, event: "APPROVE", commit_id: HEAD },
+    );
+    expect(JSON.stringify(at(half.body, "result", "content"))).toContain(
+      "base.ref",
+    );
+    const done = await callTool(
+      w,
+      w.accounts.person.token,
+      "review_pull_request",
+      { ...at7, event: "APPROVE", commit_id: HEAD, base: "main" },
+    );
     expect(
       w.repoCalls().find((s) => s.path === "/pulls/7/reviews")?.body,
-    ).toMatchObject({ event: "APPROVE", commitOid: HEAD });
+    ).toMatchObject({ event: "APPROVE", commitOid: HEAD, base: "main" });
+    // Which branch it's for.
+    expect(at(done.body, "result", "structuredContent", "base")).toBe("main");
   });
 
   it("review_pull_request finds each text's own people, and says which teams are past the review's ten", async () => {
@@ -6027,6 +6105,8 @@ describe("the supervisor tools", () => {
       agent: "scout",
       kinds: ["message", "status"],
       limit: 5,
+      // Says nothing of one agent, and small models send it all the same (githost#913).
+      depth: 1,
     });
     const onePaths = one.repoCalls().map((c) => c.path);
     expect(onePaths.some((p) => p.startsWith("/agents?"))).toBe(false);
@@ -6036,7 +6116,7 @@ describe("the supervisor tools", () => {
         "&kinds=message%2Cstatus&limit=5",
     );
     for (const bad of [
-      { agent: "scout", depth: 2 },
+      { agent: "scout", under: "scout" },
       { kinds: ["acts"] },
       { depth: 9 },
     ])
@@ -9317,6 +9397,18 @@ describe("the code tools", () => {
       base: BASE,
       head: HEAD,
       onto: "main",
+    });
+    // And the one it went into as it was read.
+    await callTool(w, w.accounts.person.token, "compare", {
+      repo: "mona/kiosk",
+      base: HEAD,
+      head: HEAD,
+      onto: "main",
+      was_onto: BASE,
+    });
+    expect(at(code(w).at(-1), "body", "params")).toMatchObject({
+      onto: "main",
+      wasOnto: BASE,
     });
     const p = await callTool(w, w.accounts.person.token, "pull_files", {
       repo: "mona/kiosk",

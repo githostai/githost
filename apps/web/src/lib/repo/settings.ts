@@ -326,6 +326,47 @@ export async function staysBehind(
   };
 }
 
+/** Who a repository is open to at an owner, from the moment it's there. */
+export interface ReachedAt {
+  readonly org: boolean;
+  /** What every member of an organization may do in each of its repositories; null for nothing. */
+  readonly base: Tenant.Reach.Role | null;
+  /** Its agents with a role on every repository; undefined where the owner's object doesn't say. */
+  readonly agents: number | undefined;
+}
+
+/** Who would reach a repository once it's `login`'s, for a move's confirmation: three calls. */
+export async function reachedAt(
+  s: Services,
+  login: string,
+): Promise<ReachedAt | undefined> {
+  s.budget.spend("directory account by login");
+  const to = await accountByLogin(await s.directory(), login);
+  if (to === undefined) return undefined;
+  const e = await s.env();
+  return s.withSeal(async (on) => {
+    s.budget.spend("tenant get");
+    s.budget.spend("tenant everywhere");
+    const t = { TenantDomain: e.TenantDomain, token: on ?? undefined };
+    const ref: Tenant.Ref = { tenantId: to.id };
+    const [tenant, everywhere] = await Promise.all([
+      Tenant.get(t, ref),
+      // An object of the release before 60 has no such list.
+      Tenant.getEverywhere(t, ref, { after: null, limit: 1 }).catch(
+        (x: unknown) => {
+          if (x instanceof HttpError && x.status === 404) return undefined;
+          throw x;
+        },
+      ),
+    ]);
+    return {
+      org: to.type === "Organization",
+      base: tenant.base,
+      agents: everywhere?.total,
+    };
+  });
+}
+
 export async function transferRepository(
   s: Services,
   repo: { readonly repoId: number; readonly ownerId: number },

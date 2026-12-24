@@ -2138,6 +2138,28 @@ describe("a turn its computer stopped under", () => {
     await ackOk(job);
   });
 
+  it("a renewal's job says that its agent worked before, as the one that asked said (githost#913)", async () => {
+    await buildWorld();
+    await ackOk(await handed());
+    const renewal = {
+      agentId: A.agent,
+      ownerId: A.person,
+      spec: {
+        kind: "fresh",
+        agent,
+        session: "s-2",
+        ends: "s-1",
+        worked_before: true,
+      },
+    };
+    await ok(RN1, "POST", "/jobs", session("session"), renewal);
+    expect(await handed()).toMatchObject({
+      kind: "fresh",
+      session: "s-2",
+      worked_before: true,
+    });
+  });
+
   it("puts it to sleep saying how, for its Account to wake, and fails it the third time in a row", async () => {
     const f = await buildWorld();
     await ackOk(await handed());
@@ -5733,6 +5755,85 @@ describe("a person's own codespace", () => {
       ["drop", "cs-1", undefined],
     ]);
     expect(f.forgets).toEqual([]);
+  });
+
+  it("saves it whatever the month has left, and charges nobody for the machine it brought up for that (githost#925)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const author = { name: "mona", email: "101+mona@noreply.githost.test" };
+    const keep = async (body: object) => {
+      const put = await call(
+        CS,
+        "PUT",
+        "/codespace/keep",
+        acting("codespace", A.person),
+        { id: "l-1", author, ...body },
+      );
+      expect(put.status).toBe(204);
+      await later(0);
+      expect(await ok(CS, "POST", "/jobs/take", seal, {})).toMatchObject({
+        job: { kind: "keep" },
+      });
+      // The month is used up as it works, and it's up long enough to be asked about.
+      f.limitedAt = Date.now() - 60_000;
+      await later(20 * 60_000);
+      await report({});
+      expect(await ok(CS, "GET", "/", seal)).toMatchObject({ limitedAt: null });
+    };
+    const ran = () => {
+      const to = Date.now();
+      return { start: to - 30 * 60_000, from: to - 30 * 60_000, to };
+    };
+
+    await keep({ downloads: "harbor" });
+    const first = ran();
+    await ok(CS, "POST", "/ran", seal, { ran: first });
+    await ok(CS, "POST", "/ended", seal, { ran: first });
+    // Told again, as the engine does until it's heard.
+    await ok(CS, "POST", "/ended", seal, { ran: first });
+    expect(f.charges).toEqual([]);
+
+    // One for whoever's repository it is, once its person's access ended: not stopped either, and charged as before.
+    await later(60_000);
+    await keep({ ref: "refs/heads/ended/mona/h/1", token: "ghm_x" });
+    await ok(CS, "POST", "/ended", seal, { ran: ran() });
+    expect(f.charges).toHaveLength(1);
+
+    // What its person starts after is theirs, and the month's limit counts there.
+    await later(60_000);
+    f.limitedAt = null;
+    await putOk({ press: true, start: true });
+    await later(0);
+    await ok(CS, "POST", "/jobs/take", seal, {});
+    await ok(CS, "POST", "/ended", seal, { ran: ran() });
+    expect(f.charges).toHaveLength(2);
+  });
+
+  it("charges the machine after one whose end was never heard (githost#925)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const put = await call(
+      CS,
+      "PUT",
+      "/codespace/keep",
+      acting("codespace", A.person),
+      {
+        id: "l-1",
+        author: { name: "mona", email: "101+mona@noreply.githost.test" },
+        downloads: "harbor",
+      },
+    );
+    expect(put.status).toBe(204);
+    await later(0);
+    await ok(CS, "POST", "/jobs/take", seal, {});
+    // The engine gave up on telling its end. The next machine asks for work, and there's no keep.
+    await later(60 * 60_000);
+    await ok(CS, "POST", "/jobs/take", seal, {});
+    const to = Date.now();
+    await ok(CS, "POST", "/ran", seal, {
+      ran: { start: to - 60_000, from: to - 60_000, to },
+    });
+    expect(f.charges).toHaveLength(1);
   });
 
   it("tells each held start's agent what it waits on its person for, again as that changes, and clears it once nothing holds it (program#474)", async () => {
@@ -9534,11 +9635,17 @@ describe("a container runner", () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await answered();
-    const report = (body: Record<string, number>) =>
+    const report = (body: Record<string, unknown>) =>
       ok(CN, "POST", "/report", seal, { sessions: [], folders: [], ...body });
     // 2 GB free is 25% of standard-1's nominal 8 GB, but 10% of the 20 GB disk it really has.
     await report({ disk_free: 2e9, disk_total: 20e9 });
     expect(f.disks).toMatchObject([{ free: 2e9, total: 20e9 }]);
+    // What takes the most of it goes along, where githostd has counted that.
+    const largest = [{ path: "~/harbor/target", bytes: 5e9 }];
+    await report({ disk_free: 1e8, disk_total: 20e9, disk_largest: largest });
+    expect(f.disks.splice(1)).toMatchObject([{ says: "full", largest }]);
+    await report({ disk_free: 19e9, disk_total: 20e9, disk_largest: largest });
+    expect(f.disks[1]).not.toHaveProperty("largest");
     // A total of 0 (unread) or under what's free isn't the disk's: the nominal one stands in.
     const g = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));

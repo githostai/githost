@@ -273,13 +273,15 @@ void test("a window's session, once ended, waits for somebody to type there: no 
 
 void test("an agent whose codespace was deleted didn't fail, and waits for a press: no message starts it (githost#860)", () => {
   const deleted = { why: "person", at: 2, found: null } as const;
-  const of = (stopCause: string) =>
+  const of = (stopCause: string, nativeId: string | null = "n1") =>
     headerOf(
       facts({
         sessions: {
           sessions: [
             {
               ...endedSession,
+              nativeId,
+              message: "Read the tide tables",
               endedWhy: "its codespace was deleted",
               stopCause,
               deletedWith: deleted,
@@ -306,7 +308,15 @@ void test("an agent whose codespace was deleted didn't fail, and waits for a pre
       notHeard(head.state, 2_000),
       "Not read yet. It reads this once it's started again.",
     );
+    assert.equal(head.state.neverBegan, undefined);
   }
+  // Before it began there, it had done nothing: what it was asked is kept for the next start (githost#983).
+  const unbegun = of("codespace-deleted", null);
+  assert.equal(unbegun.state.label, "Didn't start");
+  assert.equal(unbegun.state.next, "restart");
+  assert.deepEqual(unbegun.state.neverBegan, {
+    asked: { words: "Read the tide tables", by: null, at: 500 },
+  });
 });
 
 void test("its box says when it reads what's written: working, resting, and nothing it can't know", () => {
@@ -814,6 +824,48 @@ void test("a start refused once it was written to isn't Waking: the header says 
     "Whoever answers for it now can't start agents on the machine it was on",
   );
   assert.equal(head.state.next, "restart");
+});
+
+void test("a session its computer won't wake is renewed, and a message sent to it isn't waking it (githost#468)", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    wokenAt: null,
+    asleepWhy: Ending.endingOf({
+      state: "asleep",
+      endedWhy: null,
+      wakeRefused: "failed: its session came up twice without githost's plugin",
+      waitsUntil: null,
+      wakeAgainAt: null,
+      exhausted: false,
+      by: null,
+      place: "computer",
+      cause: "no-plugin",
+    }),
+  };
+  const head = headerOf(
+    facts({
+      sessions: {
+        sessions: [asleep],
+        compact: { state: "asleep", since: 1_000, session: "s1" },
+        live: asleep,
+        budget: null,
+        yourLogin: false,
+      },
+    }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 3_000, sentAt: 2_000 },
+    [],
+  );
+  assert.equal(head.state.label, "Failed");
+  assert.equal(
+    head.state.why,
+    "Its session came up without githost's plugin, which keeps it to its budget",
+  );
+  assert.equal(head.state.next, "renew");
 });
 
 void test("its computer offline, it waits: never waking or failed, and an open page reads itself again as it moves", () => {

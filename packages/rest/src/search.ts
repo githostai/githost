@@ -1245,7 +1245,8 @@ export async function searchIssues(
       (a) =>
         a.total?.capped === true ||
         (a.omitted ?? 0) > 0 ||
-        a.incomplete === true,
+        a.incomplete === true ||
+        a.heldTo !== undefined,
     ) ||
     (sorted !== read && total > read.length);
   // Where the next page starts: the read's cursor, after this page's last row.

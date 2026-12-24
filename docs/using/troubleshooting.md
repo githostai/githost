@@ -391,6 +391,9 @@ A `repo:` names a repository you can't read, or isn't `owner/name`.
 
 An index is still being built, or the search ran out of time. Ask again in a moment.
 
+If a search for issues and pull requests keeps saying it, you can read more repositories than one search covers. Add
+`repo:` and a repository's name, or keep to what involves you with `involves:@me`, which covers many more.
+
 ## The MCP server
 
 ### `githost can't deliver messages here right now`

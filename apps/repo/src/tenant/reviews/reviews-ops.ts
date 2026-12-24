@@ -15,9 +15,14 @@ const MAX_SCAN = 1000;
 const STEP = 100;
 /**
  * The most repositories one page takes entries from, for a reader who doesn't read every one here: the most
- * recently pushed. Past them the answer says it's incomplete.
+ * recently pushed. Past them the answer says so (`heldTo`).
  */
 const MAX_READABLE = 50;
+/**
+ * The same where a list is about one person: of those they're in, found from their own rows (ReviewsSql.reposOf).
+ * As many as an owner may have unless an administrator raises it (UsageOps.MAX_REPOSITORIES).
+ */
+const MAX_PERSONS = 1_000;
 
 const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
@@ -291,7 +296,18 @@ function list(
   // A repository or an owner that's named is one a visitor may read too, as the directory has it.
   const visits = q.repoId !== null || q.narrow?.ownerId !== undefined;
   const rank = DirectoryOps.readerRank(reader, visits);
-  const readable = readableFor(context, reader, q, kinds, closed);
+  const authorId = q.filter === "authored" ? self : null;
+  const involvedId = q.filter === "involved" ? self : null;
+  const readable = readableFor(context, reader, q, {
+    kinds,
+    closed,
+    authorId,
+    involvedId,
+  });
+  // More repositories than a page takes entries from: what it lists and counts isn't all there is.
+  const heldTo = readable?.heldTo;
+  const partial = heldTo !== undefined;
+  const aside = { ...withheld, ...(partial ? { heldTo } : {}) };
   // The repositories a page is held to are within a token's already, or public where a visitor's are read.
   const granted = readable === null ? DirectoryOps.readerGrants(reader) : null;
   const within = readable?.repos.map((r) => r.repoId) ?? null;
@@ -310,7 +326,7 @@ function list(
       ...(narrow.count === true
         ? { total: totalOf({ n: 0, cut: false }) }
         : {}),
-      ...withheld,
+      ...aside,
     };
   const match =
     q.q === null
@@ -322,8 +338,8 @@ function list(
     state: waiting ? "open" : q.state,
     repoId: q.repoId,
     kind: pulls ? "pull" : q.kind,
-    authorId: q.filter === "authored" ? self : null,
-    involvedId: q.filter === "involved" ? self : null,
+    authorId,
+    involvedId,
     match,
     narrow,
     closed,
@@ -360,8 +376,6 @@ function list(
     person === null
       ? (namedFrom(false) ?? (readable === null ? undefined : namedFrom(true)))
       : undefined;
-  // More repositories than a page takes entries from: what it lists and counts isn't all there is.
-  const partial = readable?.more === true;
   // Counted on a first page only (a later page's reader already has it), once the page knows where its
   // entries come from: from an index's few, their number.
   const countOf = (
@@ -413,8 +427,7 @@ function list(
       reviews: listed,
       cursor: i < keyed.length && last !== null ? cursorOf(last, order) : null,
       ...(counted === undefined ? {} : { total: counted }),
-      ...(partial ? { incomplete: true } : {}),
-      ...withheld,
+      ...aside,
     };
   };
   if (named !== undefined) return fromNamed(named);
@@ -456,8 +469,8 @@ function list(
           ? cursorOf(after, order)
           : null,
       ...(readable === null ? withTotal() : personTotal()),
-      ...(person.capped || partial ? { incomplete: true } : {}),
-      ...withheld,
+      ...(person.capped ? { incomplete: true } : {}),
+      ...aside,
     };
   }
   if (readable !== null && order !== "waiting") {
@@ -481,10 +494,8 @@ function list(
       ...(page.matched === undefined
         ? {}
         : { total: totalOf({ n: page.matched, cut: page.cut || partial }) }),
-      ...(partial || (page.more && page.keys.length < q.limit)
-        ? { incomplete: true }
-        : {}),
-      ...withheld,
+      ...(page.more && page.keys.length < q.limit ? { incomplete: true } : {}),
+      ...aside,
     };
   }
   let scanned = 0;
@@ -527,8 +538,7 @@ function list(
         reviews: out,
         cursor: null,
         ...withTotal(),
-        ...(partial ? { incomplete: true } : {}),
-        ...withheld,
+        ...aside,
       };
   }
   // Short with more to walk, for author: or involves:: the person's own entries, when they're few, say
@@ -549,8 +559,8 @@ function list(
     reviews: out,
     cursor: after === null ? null : cursorOf(after, order),
     ...total,
-    ...(short || partial ? { incomplete: true as const } : {}),
-    ...withheld,
+    ...(short ? { incomplete: true as const } : {}),
+    ...aside,
   };
 }
 
@@ -574,8 +584,8 @@ interface Readable {
     readonly repoId: number;
     readonly isPublic: boolean;
   }[];
-  /** They read more than MAX_READABLE. */
-  readonly more: boolean;
+  /** How many those are, where they read more than a page takes entries from. */
+  readonly heldTo: number | undefined;
 }
 
 /**
@@ -587,22 +597,42 @@ function readableFor(
   context: Tenant.Context,
   reader: Directory.Reader,
   q: Reviews.Query,
-  kinds: readonly Reviews.Entry["kind"][],
-  closed: readonly Reviews.Entry["kind"][],
+  {
+    kinds,
+    closed,
+    authorId,
+    involvedId,
+  }: {
+    readonly kinds: readonly Reviews.Entry["kind"][];
+    readonly closed: readonly Reviews.Entry["kind"][];
+    readonly authorId: number | null;
+    readonly involvedId: number | null;
+  },
 ): Readable | null {
   if (closed.length === 0 && DirectoryOps.readsAll(context, reader))
     return null;
   const archived = q.narrow?.archived ?? (q.repoId === null ? false : "any");
+  // Whether they're in one the reader can't open changes nothing told: it's only looked up and left out.
+  const of =
+    q.repoId === null
+      ? ReviewsSql.reposOf(context.sql, {
+          authorId,
+          involvedId,
+          narrow: q.narrow ?? {},
+        })
+      : null;
+  const limit = of === null ? MAX_READABLE : MAX_PERSONS;
   const repos = DirectoryOps.readable(context, reader, {
+    ...(of === null ? {} : { of }),
     visits: q.repoId !== null || q.narrow?.ownerId !== undefined,
     ...(q.repoId === null ? {} : { only: q.repoId }),
     archived: archived === "any" ? null : archived,
     isPublic: kinds.every((k) => closed.includes(k)) ? true : null,
-    limit: MAX_READABLE + 1,
+    limit: limit + 1,
   });
   return {
-    repos: repos.slice(0, MAX_READABLE),
-    more: repos.length > MAX_READABLE,
+    repos: repos.slice(0, limit),
+    heldTo: repos.length > limit ? limit : undefined,
   };
 }
 
@@ -681,7 +711,7 @@ function walkedReadable(
   };
 }
 
-/** A count cut short where it leaves out repositories (Readable's `more`). */
+/** A count cut short where it leaves out repositories (Readable's `heldTo`). */
 const countedOf = (
   c: { readonly n: number; readonly cut: boolean },
   partial: boolean,

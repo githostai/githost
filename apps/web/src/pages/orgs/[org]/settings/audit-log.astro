@@ -30,7 +30,7 @@ const narrowed = what !== null || why !== null;
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={`Audit log`} current="audit-log">
   <PageHeader title="Audit log">
-    <Fragment slot="description">Who changed what in {o.login} and its repositories, newest first: people, teams and roles, agents and what they may do, tokens and keys, branch rules and when one was skipped. Only owners see it.</Fragment>
+    <Fragment slot="description">Who changed what in {o.login} and its repositories, newest first: people, teams and roles, agents and what they may do, computers, tokens and keys, webhooks, branch rules and when one was skipped. Only owners see it.</Fragment>
   </PageHeader>
   <div class="stack-lg">
     <AuditNarrow typed={typed} whose={whose} what={what} why={why} where={`${o.login} and its repositories`} />

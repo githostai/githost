@@ -55,6 +55,8 @@ interface Props {
   keyOf?: string | undefined;
   /** It runs on the reader's own saved sign-in, for Remote Control. */
   yourLogin?: boolean | undefined;
+  /** The computer each of its sessions runs or ran on, by the session's id, as the reader knows it; one left out goes unnamed. */
+  computers?: Readonly<Record<string, string>> | undefined;
   /** Notes to it since `before`, newest first, with whether it heard them. */
   notes?: readonly Extract<StreamEntry, { kind: "note" }>[] | undefined;
   /** What it said back to those it read, by the note's id. */
@@ -68,7 +70,7 @@ interface Props {
   /** Its status before this one, shown under the notes when there are some. */
   before?: StreamStatus | null | undefined;
 }
-const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, comments = [], before = null, live, afresh = false } = Astro.props;
+const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, computers, comments = [], before = null, live, afresh = false } = Astro.props;
 const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
@@ -82,6 +84,7 @@ const lines = [
   ...notes.map((n) => ({ id: n.id, answer: under?.get(n.id), from: n.from, via: n.via, at: n.at, words: n.text, heard: n.heard, on: null })),
   ...comments.map((x) => ({ id: "", answer: undefined, from: viewer, via: null, at: x.at, words: x.words, heard: x.heard, on: { name: `${x.repo}#${x.issue}`, href: `${issuePath(x.repo, x.issue)}#issuecomment-${x.commentId}` } })),
 ].sort((a, b) => b.at - a.at);
+const unbegun = gone ? null : (shown.neverBegan?.asked ?? null);
 // A line it hasn't taken yet, newest, with nothing said since: on its way, never "received",
 // which reads as if the agent had it; past REACH's typical time, still so; past its worst, githost couldn't bring it back (githost#145), or it's been
 // running all along and isn't taking what's sent to it, which only a restart mends (githost#280). A stopped
@@ -95,7 +98,7 @@ const closed = closedThere(live);
 // Only between turns is githost bringing it back: working, it's acting already, and with a question open it takes
 // nothing until that's answered.
 const asksFirst = shown.question !== undefined && !shown.question.asleep;
-const reaching = pending !== undefined && !asksFirst && !stopped && !unfunded && !waits && !closed && shown.lost === undefined && shown.held === undefined && (atRest(shown) || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
+const reaching = pending !== undefined && !asksFirst && !stopped && !unfunded && shown.next !== "renew" && !waits && !closed && shown.lost === undefined && shown.held === undefined && (atRest(shown) || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
 // What the viewer wrote just now: where the page lands after Send (#sent), so it's seen to have gone.
 const sent = lines.find((n) => n.from === viewer && now - n.at < 60_000);
 const late = reaching && now - pending.at >= REACH.worstMs;
@@ -109,6 +112,7 @@ const pendingWords = (at: number): string => (now - at < REACH.typicalMs ? "On i
 const next =
   !canAct || !showState ? null
   : shown.next === "fund" ? { label: "Fund…", href: `${sessionsPath(login, { fund: "1" })}#fund` }
+  : shown.next === "renew" ? { label: "Renew…", href: renew }
   : shown.next === "restart" && !shown.live ? { label: "Start it again…", href: sessionsPath(login, { start: "1" }) }
   : null;
 // Not going on (stopped, out of budget, failed): its status is what it said last, not what it's on now.
@@ -143,8 +147,15 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {/* Who may save an organization's isn't known here, so it's said and not linked: its settings are its owners' alone. */}
   {shown.keyRefused === true && keyOf !== undefined && <p class="on-why ink-links">An <a href={orgPeoplePath(keyOf)}>owner of {keyOf}</a> saves a new key in {keyOf}'s settings, under Codespaces secrets.</p>}
   {shown.signInRefused === true && canAct && !yourLogin && <p class="on-why">Whoever turned on this agent's Remote Control can save a new sign-in, in their own settings under Codespaces secrets.</p>}
-  {lines.length > 0 && (
+  {(lines.length > 0 || unbegun !== null) && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
+      {/* What a start that never began was asked: it's on the start form too, and nothing else on this page has it. */}
+      {unbegun !== null && (
+        <li class="on-note">
+          {unbegun.by !== null && <IdentityMark name={unbegun.by} kind={unbegun.by.includes("/") ? "Bot" : "User"} size={20} />}
+          <p><strong>{unbegun.by === null ? "Asked" : unbegun.by === viewer ? "You asked" : `${unbegun.by} asked`}</strong>, <Time at={unbegun.at} />: <span class="on-asked">{unbegun.words}</span> <span class="on-heard is-not">{short} never began on this.</span></p>
+        </li>
+      )}
       {lines.map((n) => (
         <li class="on-note" id={n === sent ? "sent" : undefined}>
           <IdentityMark name={n.from} kind={n.from.includes("/") ? "Bot" : "User"} size={20} />
@@ -156,7 +167,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
             : reaching && !late ? <span class="on-heard" data-reaching={String(n.at)} data-typical={String(REACH.typicalMs)} data-worst={String(REACH.worstMs)} role="status">{pendingWords(n.at)}</span>
             : <span class="on-heard is-not">{notHeard(shown, n.at)}</span>
           ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? notHeard(shown, n.at) : <>{n.heard.session !== null ? <a href={sessionAtPath(login, n.heard.session, n.heard.at, "message")}>Read</a> : "Read"} <Time at={n.heard.at} /></>}</span>}</p>
-          {n.answer !== undefined && <div class="on-answer"><Answer under={n.answer} of={n.id} login={login} short={short} /></div>}
+          {n.answer !== undefined && <div class="on-answer"><Answer under={n.answer} of={n.id} login={login} short={short} computers={computers} /></div>}
         </li>
       ))}
     </ul>
@@ -225,6 +236,9 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   .on-note strong { font-weight: var(--fw-semibold); }
   .on-answer { grid-column: 2; min-width: 0; }
   .on-note .on-answer :global(p) { white-space: normal; }
+  /* Long words are whole on the start form. */
+  .on-asked { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+  .on-asked + .on-heard { margin-left: 0; }
   .on-heard { color: var(--fg-muted); margin-left: var(--space-pair); }
   /* Not read yet is a fact, in ink; attention only where it said something newer without taking the note in. */
   .on-heard.is-not { color: var(--fg-default); font-weight: var(--fw-medium); }

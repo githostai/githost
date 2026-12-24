@@ -15,6 +15,7 @@ const MARKS: Readonly<Record<Standing, string>> = {
   unheard: "unheard",
   resting: "done",
   ended: "none",
+  "didnt-start": "none",
   "not-started": "none",
   stopped: "none",
   revoked: "none",

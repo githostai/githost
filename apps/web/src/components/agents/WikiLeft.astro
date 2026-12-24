@@ -1,0 +1,96 @@
+---
+/**
+ * The wiki pages an agent left unpublished, on its session's page (lib/account/wiki-left.ts, githost#968): what each
+ * would change, with Publish and Discard… for whoever may. Pages that changed on the wiki since, in the same lines,
+ * are shown both ways, with asking the agent to bring its own up to date.
+ *
+ * @example <WikiLeft left={left} short="scout" here="/agents/mona/scout/sessions/1" discarding={false} canAsk published={[]} />
+ */
+import { askToMerge, type WikiLeft } from "../../lib/account/wiki-left-words";
+import { blobPath, comparePath, counted } from "../../lib/format";
+import { bareName, isPageFile, PUBLISH_GUIDE, titleOf, wikiPath, wikiRecentPath } from "../../lib/wiki";
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import Flash from "../Flash.astro";
+
+interface Props {
+  left: WikiLeft;
+  short: string;
+  /** The session's page. */
+  here: string;
+  /** Discard… was pressed: it asks. */
+  discarding: boolean;
+  /** The agent can be written to. */
+  canAsk: boolean;
+  /** The files of the pages a Publish just published, as its answer's address names them. */
+  published: readonly string[];
+}
+const { left, short, here, discarding, canAsk } = Astro.props;
+const published = Astro.props.published.filter(isPageFile);
+const { clash } = left;
+const changes = comparePath(left.wiki, left.into, left.branch);
+const written = left.total - left.others;
+const other = counted(left.others, written === 0 ? "wiki file" : "other file");
+const pages = left.others === 0 ? counted(written, "wiki page") : written === 0 ? other : `${counted(written, "wiki page")} and ${other}`;
+const titleOfFile = (path: string) => (isPageFile(path) ? titleOf(bareName(path)) : path);
+const them = left.total === 1 ? "it" : "them";
+---
+<div class="wiki-left" id="wiki-left">
+  {left.published && published.length > 0 ? (
+    <Flash variant="success" title="Published." focus>
+      {published.map((path, i) => <>{i === 0 ? "" : i === published.length - 1 ? " and " : ", "}<a href={wikiPath(left.repo, bareName(path))}>{titleOfFile(path)}</a></>)}{published.length === 1 ? " is" : " are"} in the wiki now, for all its readers.
+    </Flash>
+  ) : left.published ? (
+    <p class="wl-line">The wiki pages {short} left are published. <a href={wikiRecentPath(left.repo)}>The wiki's latest changes</a></p>
+  ) : (
+    <>
+      <h3 class="wl-h">{short} left {pages} unpublished</h3>
+      <p class="wl-line">Readers of <a href={wikiPath(left.repo)}>{left.repo}'s wiki</a> don't see {them} yet.</p>
+      <ul role="list" class="wl-pages">
+        {left.pages.map((p) => <li><a href={`${changes}&${new URLSearchParams({ file: p.path })}`}>{p.title}</a> <span class="muted">{p.change}</span></li>)}
+        {left.total > left.pages.length && <li><a href={changes}>And {(left.total - left.pages.length).toLocaleString("en-US")} more</a></li>}
+      </ul>
+      {/* One commit is what the list shows. In more, something may have been written and taken out again. */}
+      <p class="wl-line muted">The wiki's history will show {short} as the author{left.commits > 1 && <>, and all <a href={changes}>{counted(left.commits, "version")}</a> {short} saved</>}.</p>
+      {clash !== null && (
+        <Flash variant="attention" title="Not published." focus>
+          <p class="wl-line">{clash.length === 1 ? "A page has" : "Pages have"} changed on the wiki since {short} left {them}, in the same lines{clash.length > 0 ? ":" : "."}</p>
+          {clash.length > 0 && <ul class="wl-both">
+            {clash.map((path) => <li>{titleOfFile(path)}: <a href={blobPath(left.wiki, left.branch, path)}>what {short} left</a>, <a href={isPageFile(path) ? wikiPath(left.repo, bareName(path)) : blobPath(left.wiki, left.into, path)}>the wiki now</a></li>)}
+          </ul>}
+          {canAsk ? (
+            <form method="post" action={here}>
+              <input type="hidden" name="text" value={askToMerge(left, clash)} />
+              <Button type="submit" name="action" value="message">Ask {short} to merge and publish {them}</Button>
+            </form>
+          ) : <p class="wl-line"><a href={PUBLISH_GUIDE}>How to merge {them} yourself</a></p>}
+        </Flash>
+      )}
+      {left.mayDiscard && discarding ? (
+        <Confirm neutral level={4} title={`Discard the ${left.total === 1 && left.others === 0 ? "wiki page" : pages} ${short} left?`} action={here} value="discard-wiki" confirm="Discard" cancel={`${here}#wiki-left`}>
+          <input slot="fields" type="hidden" name="wiki" value={left.wiki} />
+          <input slot="fields" type="hidden" name="branch" value={left.branch} />
+          The wiki stays as it is. For 90 days, the wiki's Branches page can restore what {short} left.
+        </Confirm>
+      ) : left.mayPublish && (
+        <form method="post" action={here} class="wl-acts">
+          <input type="hidden" name="wiki" value={left.wiki} />
+          <input type="hidden" name="branch" value={left.branch} />
+          <input type="hidden" name="tip" value={left.tip} />
+          {left.pages.filter((p) => p.reads).map((p) => <input type="hidden" name="page" value={p.path} />)}
+          {/* Refused a moment ago: it would be again, until the two are merged. */}
+          {clash === null && <Button type="submit" name="action" value="publish-wiki">Publish</Button>}
+          {left.mayDiscard && <a href={`${here}?confirm=discard-wiki#wiki-left`}>Discard…</a>}
+        </form>
+      )}
+    </>
+  )}
+</div>
+<style>
+  .wiki-left { display: grid; gap: var(--space-inline); margin-block-start: var(--space-parts); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .wl-h { margin: 0; font-size: var(--text-sm); }
+  .wl-line { margin: 0; }
+  .wl-pages { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); }
+  .wl-both { margin: var(--space-pair) 0 var(--space-inline); padding-inline-start: var(--space-parts); }
+  .wl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
+</style>

@@ -2449,6 +2449,39 @@ fn what_an_agent_said_before_a_long_command_reaches_githost_while_it_runs() {
     assert!(!kept.contains("step 2"), "it waited for the next line");
 }
 
+/// On a person's own computer the sessions are looked at every 15 seconds, and an answer doesn't wait for the next look
+/// (githost#874): here the looks are a minute apart.
+#[test]
+fn what_an_agent_answered_reaches_githost_seconds_after_its_turn() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({ "tick_secs": 60 }), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "idleMs": 60000 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": { "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" }, "session": "s-finn-1" }));
+    let a = ack_of(&fake, "f1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let here = |f: &Fake| {
+        let state = f.state.0.lock().unwrap();
+        state
+            .transcripts
+            .get("s-finn-1")
+            .is_some_and(|t| String::from_utf8_lossy(t).contains("done for now"))
+    };
+    while !here(&fake) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "it waited for the next look"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
 #[test]
 fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     let fake = Fake::start();
@@ -3265,6 +3298,8 @@ fn a_session_without_a_sign_of_its_plugin_is_stopped_and_refused_only_after_the_
         said.contains("came up twice without githost's plugin"),
         "{a}"
     );
+    // So githost offers a fresh session (githost#468).
+    assert_eq!(a["cause"], "no-plugin", "{a}");
 }
 
 /// Woken with nothing to be told, as for a message its plugin fetches, on a machine where its process takes
@@ -5645,6 +5680,29 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
         fake.state.0.lock().unwrap().jobs.len(),
         1,
         "a job taken after a keep"
+    );
+}
+
+/// What was saved before a delete is answered too late, and refused: its machine, which nobody pays for, takes nothing
+/// after it all the same (githost#925).
+#[test]
+fn a_save_whose_answer_is_refused_leaves_its_machine_to_sleep() {
+    let fake = Fake::start();
+    fake.state.0.lock().unwrap().keeps_refused = true;
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "work", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    let _c = Contained::start_as(&fake, &home(), &[("GITHOST_MACHINE", "codespace")]);
+    fake.push_job(json!({ "id": "k1", "kind": "keep", "downloads": "Quiet harbor", "author": { "name": "mara", "email": "1+mara@noreply.githost.test" } }));
+    let answer = fake.wait_call(120, |c| c.1 == "/api/runner/keep/k1").2;
+    assert!(answer["downloads"].is_array(), "{answer}");
+    fake.push_job(json!({ "id": "j2", "kind": "start", "agent": { "login": "kim", "name": "kim" }, "session": "s-kim" }));
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(fake.calls("/api/runner/keep/k1").len(), 1, "asked again");
+    assert_eq!(
+        fake.state.0.lock().unwrap().jobs.len(),
+        1,
+        "a job taken after a save"
     );
 }
 

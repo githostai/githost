@@ -210,11 +210,14 @@ export async function settingsWrite(
     project: found,
   });
   try {
-    if (action === "delete") {
-      // GitHub's: the Project's name, typed, says it's this one.
+    const publishing = action === "visibility" && form.get("public") === "true";
+    if (action === "delete" || publishing) {
+      // The Project's name, typed, says it's this one: neither deleting nor publishing can be taken back in one step.
       const verify = formText(form, "verify").trim();
       if (verify !== formText(form, "expect").trim() || verify === "")
-        return `${here}?${new URLSearchParams({ confirm: "delete", typed: verify.slice(0, 200) })}#danger`;
+        return `${here}?${new URLSearchParams({ confirm: publishing ? "public" : "delete", typed: verify.slice(0, 200) })}#danger`;
+    }
+    if (action === "delete") {
       await onProject(s, "project delete", (a) =>
         ProjectsClient.remove(a, found.id),
       );
@@ -237,7 +240,7 @@ export async function settingsWrite(
                 : null,
             }
           : action === "visibility"
-            ? { ...NO_CHANGE, public: form.get("public") === "true" }
+            ? { ...NO_CHANGE, public: publishing }
             : action === "template"
               ? { ...NO_CHANGE, template: form.get("template") === "true" }
               : { ...NO_CHANGE, closed: form.get("closed") === "true" };

@@ -17,17 +17,14 @@ import { asksYou, isQuestion, type Spoke } from "../account/spoke-words.ts";
 
 /**
  * What a state is to a codespace's page. A state left out doesn't compile.
- * - `answer`: somebody has something to do before it goes on, and the page marks it where that's who reads it.
  * - `trouble`: something keeps it from working or hearing until somebody acts.
  * - `session`: said of its session alone, which its codespace knows sooner than the agent's row does.
- * - `waits`: it goes on by itself, or when somebody else has done something.
+ * - `waits`: for somebody, for something, or for a time.
  */
-const KINDS: Readonly<
-  Record<Standing, "answer" | "trouble" | "session" | "waits">
-> = {
-  asking: "answer",
-  "says-done": "answer",
-  "goal-not-done": "answer",
+const KINDS: Readonly<Record<Standing, "trouble" | "session" | "waits">> = {
+  asking: "waits",
+  "says-done": "waits",
+  "goal-not-done": "waits",
   stuck: "trouble",
   unheard: "trouble",
   stopped: "trouble",
@@ -38,6 +35,7 @@ const KINDS: Readonly<
   starting: "session",
   resting: "session",
   ended: "session",
+  "didnt-start": "session",
   "not-started": "session",
   waiting: "waits",
   "goes-on": "waits",
@@ -56,7 +54,7 @@ export function standsThere(
   now = Date.now(),
 ): AgentStands {
   const theirs = s.who === viewer;
-  const yours = theirs && KINDS[s.is] === "answer";
+  const yours = theirs && s.is !== "working";
   const { label } = standingWords(s, viewer);
   const mark = standsMark(s, theirs);
   // Amber and red are for what somebody has to act on. Anything else is plain, so that those stand out.

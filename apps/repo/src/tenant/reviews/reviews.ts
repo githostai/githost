@@ -370,6 +370,11 @@ interface ReviewsAnswer {
    * was full. The cursor goes on from where it stopped. Absent otherwise.
    */
   readonly incomplete?: true | undefined;
+  /**
+   * The reader reads more repositories here than a page takes entries from: this many, those pushed to most
+   * recently. What's in the others isn't listed or counted, on this page or a later one. Absent otherwise.
+   */
+  readonly heldTo?: number | undefined;
 }
 
 /**

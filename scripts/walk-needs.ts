@@ -183,5 +183,30 @@ export default async function walk(w: Walk): Promise<void> {
       new URL(page.url()).pathname + new URL(page.url()).search,
     );
   }
+  // One whose computer is off, as the page after the press has it: it isn't back, and its row says what it waits for.
+  await page.goto(`${base}/agents/restarted?agent=harbor/reef-build&since=0`);
+  const off = await page.locator("h1").innerText();
+  const row = await page.locator(".said-list > li").innerText();
+  check(
+    "one whose computer is off isn't said to be back",
+    off === "reef-build isn't back" && /waiting for laptop/i.test(row),
+    { off, row },
+  );
+  await four(
+    "restarted-off",
+    "/agents/restarted?agent=harbor/reef-build&since=0",
+  );
+  // Some back and one not: which is which has to be seen at a glance.
+  const some = `/agents/restarted?${["team-pages", "reef-build", "agent-page"].map((a) => `agent=harbor/${a}`).join("&")}&since=0`;
+  await page.goto(base + some);
+  const each = await page.locator(".sr-since").allInnerTexts();
+  check(
+    "each row says first whether that one is back",
+    each.length === 3 &&
+      each.includes("Running again") &&
+      each.includes("Not back"),
+    each,
+  );
+  await four("restarted-some", some);
   await four("none", "/agents/needs?need=stuck&why=disk-full");
 }

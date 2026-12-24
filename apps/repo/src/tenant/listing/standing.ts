@@ -19,7 +19,7 @@ interface RowFacts {
   readonly retiredAt: number | null;
   readonly run: Pick<
     Listing.Run,
-    "state" | "since" | "resting" | "rests" | "last"
+    "state" | "since" | "resting" | "rests" | "last" | "unbegun"
   >;
   readonly asks: Pick<Listing.Asks, "account" | "at" | "on" | "thing"> | null;
   readonly held: {
@@ -30,6 +30,8 @@ interface RowFacts {
     readonly claim: { readonly at: number } | null;
   } | null;
   readonly stop: { readonly at: number } | null;
+  /** What it last said: one that has said something has begun, whether or not the row knows a session of its. */
+  readonly status?: object | null | undefined;
   readonly incident: Pick<Listing.Incident, "cause" | "since" | "until"> | null;
   /** The computer it sleeps on is offline. */
   readonly offline: { readonly since: number } | null;
@@ -144,9 +146,11 @@ function factsOf(r: RowFacts): StandingFacts<number> {
           },
     session: {
       state:
-        run.state === "none" && run.last === null
+        run.state === "none" && run.last === null && r.status == null
           ? "never"
-          : SESSION[run.state],
+          : run.state === "none" && run.unbegun === true
+            ? "unbegun"
+            : SESSION[run.state],
       since: run.since,
     },
     // A rest is told once it has lasted most of a minute, so a turn just over still reads as one here. An unheard

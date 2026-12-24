@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
+import * as MergeClient from "../src/merge/merge-client.ts";
 import * as TenantClient from "../src/tenant/tenant-client.ts";
 
 /** An object that answers every call with `answer`. */
@@ -14,6 +15,25 @@ const answering = (answer: unknown) => ({
 const tenant = (answer: unknown) => ({
   TenantDomain: answering(answer),
   token: undefined,
+});
+
+describe("a repository on the version before", () => {
+  it("hasn't said whether an approval merges, or what its base changed since it was read", async () => {
+    const read = (answer: unknown) =>
+      MergeClient.readMergeBox(
+        { RepoDomain: answering(answer), token: undefined },
+        1,
+        2,
+      );
+    const box = { canMerge: false };
+    expect(await read(box)).toEqual({
+      ...box,
+      approvalMerges: false,
+      baseSince: null,
+    });
+    const said = { ...box, approvalMerges: true, baseSince: null };
+    expect(await read(said)).toEqual(said);
+  });
 });
 
 describe("a Tenant on the version before", () => {
@@ -49,7 +69,7 @@ describe("a Tenant on the version before", () => {
     ).toEqual([null, false]);
   });
 
-  it("hasn't said how many agents spent, or when each last did", async () => {
+  it("hasn't said how many agents spent, when each last did, or who is now", async () => {
     const answer = {
       team: { microUsd: 3, days: [1, 2] },
       since: 1,
@@ -63,8 +83,9 @@ describe("a Tenant on the version before", () => {
     );
     expect(read).toEqual({
       ...answer,
-      agents: answer.agents.map((a) => ({ ...a, lastAt: null })),
+      agents: answer.agents.map((a) => ({ ...a, lastAt: null, now: false })),
       agentsCount: null,
+      spendingNow: null,
     });
   });
 });

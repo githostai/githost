@@ -18,7 +18,7 @@ import { gist } from "../../lib/feedrows";
 import { askShown } from "../../lib/account/ask-words.ts";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
-import { wentWords } from "../../lib/account/left-work";
+import { wentUnbegunWords, wentWords } from "../../lib/account/left-work";
 import { atRest, beganFresh, NOT_STARTED, UNAVAILABLE, questionWords, restartWords, type AgentState } from "../../lib/account/agent-state";
 import type { Stands } from "@githost/lib/standing";
 import { standsLabel } from "../../lib/account/stands";
@@ -207,7 +207,7 @@ const meanwhile = state.state === "running" ? " It's still working meanwhile." :
 // Up with its last turn refused by Claude, Wake begins another; one that takes no messages is started again instead, and one
 // whose model isn't there, on another.
 const retries = state.refused === "wake";
-const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.limited !== true && state.trying !== true && !noKey && live !== undefined && live.state === "asleep" && !closedThere(live);
+const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.next !== "renew" && state.limited !== true && state.trying !== true && !noKey && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = stands?.is === "working" && live !== undefined && !waitsOnGoal && heldHere === null ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
@@ -266,7 +266,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* Its session ended and nothing else holds it: a message from whoever may write to it starts it again, going on
           from the session that ended (githost#279, seen on githost.ai). Start it again does the same, beside it. */}
       {/* What went with its codespace, before the button that starts it: said to every reader, in counts (githost#860). */}
-      {state.went !== undefined && !halted && stateKnown && <p class="ah-need">{wentWords(short, state.went)}{steer && <> Start {short} again and a new conversation begins, on the same goal.</>}</p>}
+      {state.went !== undefined && !halted && stateKnown && <p class="ah-need">{state.neverBegan !== undefined ? wentUnbegunWords(short, state.went) : wentWords(short, state.went)}{steer && state.neverBegan === undefined && <> Start {short} again and a new conversation begins, on the same goal.</>}</p>}
       {endedOnly && <p class="ah-need">{startsAgain ? `${short} is starting again, and reads what you sent first.` : <>{short} isn't running. {afresh ? `Write to ${short} or start it: ${short} begins a fresh conversation, on the same goal.` : state.windowEnded === true ? "Its session was a Claude Code window on somebody's computer: type there to go on with it, or start it again here." : "Write to it and it starts again, going on with its conversation."}</>}</p>}
       {/* Waiting for the month to turn: whose limit, until when, and the way to raise it or who can (githost#739). */}
       {state.limited === true && stateKnown && (limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
@@ -368,6 +368,8 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
         </form>
       )}
+          {/* Its session can't be woken as it is: a fresh one can (githost#468). */}
+          {steer && !halted && state.next === "renew" && <Button data-live-key="fresh" href={`${sessionsPath(login, { confirm: "renew" })}#renew`} icon="history">Renew…</Button>}
           {steer && !halted && state.refused === "model" && <Button data-live-key="model" href={sessionsPath(login, { start: "1" })} icon="play">Choose another model…</Button>}
           {/* Taking nothing in: it ends, and goes on with the same conversation (githost#888). A window is its person's to restart. */}
           {mayRestart && (

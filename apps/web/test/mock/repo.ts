@@ -1432,6 +1432,10 @@ export default {
         url.searchParams.get("filter") === "authored" && kind === "issue";
       return json({
         reviews,
+        // Past `c1.held` the viewer reads more repositories than the list takes entries from.
+        ...(url.searchParams.get("cursor") === "c1.held"
+          ? { heldTo: 1000 }
+          : {}),
         // The viewer's own (author:@me) stops before it has looked at everything, so it has a cursor, and is
         // counted whole; a closed one has a cursor and no count (Older then stays).
         cursor: ownIssues ? "more" : null,
@@ -3185,6 +3189,8 @@ export class RepoDomain {
         },
         allowed: ["merge", "squash", "rebase"],
         autoMerge: null,
+        approvalMerges: false,
+        baseSince: null,
         canMerge: false,
         canAutoMerge: false,
         suggestUpdate: false,
@@ -3332,7 +3338,10 @@ export class RepoDomain {
                 },
               }
             : null,
-        // Through the queue, not by this caller (the merge_queue blocker is scope "you").
+        // ada's approval is all that #7 waits for.
+        approvalMerges: p.number === 7,
+        baseSince: null,
+        // #2 through the queue, not by this caller (the merge_queue blocker is scope "you").
         canMerge: !conflict && ![2, 6, 7].includes(p.number),
         canAutoMerge: true,
         suggestUpdate: false,
@@ -4590,6 +4599,8 @@ const atlasRelease02 = {
 
 /** An agent of the acceptance org (directory id, past AGENT_IDS): acceptance/scout. */
 const SCOUT = 2 ** 40 + 2;
+/** ada/old-scribe, retired (repo-worker.ts has its directory row). */
+const OLD_SCRIBE = 2 ** 40 + 40;
 /**
  * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what
  * it finished: a pull request merged, and an issue closed with its words.
@@ -5112,6 +5123,11 @@ function blocksOf(method: string, url: URL): Response | undefined {
   return new Response(null, { status: 204 });
 }
 
+/** What a workflow used of its account's month: ci.yml some, any other none. */
+const workflowUse = (url: URL) =>
+  url.searchParams.get("path")?.endsWith("/ci.yml") === true
+    ? { jobs: 31, ms: 9 * 3_600_000, micros: 1_140_000 }
+    : null;
 /** A Tenant's answers by its object's name: t1, the acceptance org; t101, ada's home. */
 const TENANTS: Record<
   string,
@@ -5147,6 +5163,8 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    if (method === "GET" && url.pathname === "/usage/machines/workflow")
+      return json(workflowUse(url));
     // acceptance/tidy's (auth.ts TIDY), read by an owner of its organization: it said nothing.
     if (
       method === "GET" &&
@@ -6034,7 +6052,9 @@ const TENANTS: Record<
               ? BELOW_LEDGER
               : url.searchParams.get("below") === String(BUILDER)
                 ? builderMade()
-                : TEAM,
+                : url.searchParams.get("below") === String(OLD_SCRIBE)
+                  ? []
+                  : TEAM,
         next: null,
         total: null,
         // More than ledger-bot's two spent: a third has retired. From a midnight, as Spend counts days.
@@ -6047,7 +6067,10 @@ const TENANTS: Record<
                 since: null,
               },
             }
-          : {}),
+          : // Everyone old-scribe started has retired, as it has.
+            url.searchParams.get("below") === String(OLD_SCRIBE)
+            ? { spent: { microUsd: 330_000, own: [], since: null } }
+            : {}),
       } satisfies Listing.Page);
     if (method === "GET" && url.pathname === "/agents/incidents")
       return json({
@@ -6319,11 +6342,14 @@ const TENANTS: Record<
         retainedSince: 0,
         unheard: 1,
       });
-    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
+    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing. Nor has
+    // ada/plover (PLOVER), which never began.
     if (
       method === "GET" &&
       url.pathname === "/timeline" &&
-      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+      [2 ** 40 + 40, 2 ** 40 + 43].includes(
+        Number(url.searchParams.get("accountId")),
+      )
     )
       return json({
         latest: null,
@@ -6794,10 +6820,12 @@ function agentsSpent(url: URL): Response {
           ...one,
           below: 0,
           lastAt: Date.now() - 6 * 3_600_000 - 60_000,
+          now: false,
           on: [{ goal: "", ...one }],
         },
       ],
       agentsCount: 1,
+      spendingNow: { agents: 0, more: false, who: [] },
       goals: [{ goal: "", ...one }],
     });
   }
@@ -6823,6 +6851,7 @@ function agentsSpent(url: URL): Response {
         ...spent(12),
         below: 5_000_000,
         lastAt: Date.now(),
+        now: true,
         on: [
           { goal: issue, ...spent(9) },
           { goal: "", ...spent(3) },
@@ -6835,10 +6864,19 @@ function agentsSpent(url: URL): Response {
         ...spent(5, 1),
         below: 0,
         lastAt: null,
+        now: false,
         on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
       },
     ],
     agentsCount: 4,
+    // Those not in the list are, too.
+    spendingNow: {
+      agents: 6,
+      more: false,
+      who: ["ledger-bot", "tern", "plover", "knot", "dunlin"].map(
+        (login, i) => ({ accountId: i === 0 ? 201 : 210 + i, login }),
+      ),
+    },
     goals: [
       { goal: issue, ...spent(9) },
       { goal: '"Tidy the <docs>"', ...spent(5, 1) },
@@ -7980,7 +8018,7 @@ function auditPage(now: number, by: string | null): Audit.Page {
     entry: {
       v: 1,
       act,
-      at: now - (5 - seq) * H,
+      at: now - (7 - seq) * H,
       by: {
         kind: "user",
         id: act === "accept" ? 103 : 101,
@@ -7994,8 +8032,25 @@ function auditPage(now: number, by: string | null): Audit.Page {
     },
   });
   const hopper = { kind: "account", id: 103 } as const;
+  const laptop = { kind: "computer", id: "d03051aa6c7643e3" } as const;
+  const added = { name: "sams-laptop", kind: "local", createdBy: 101 };
+  const { entry: left, ...leftIn } = entry(7, "leave", {
+    what: "computer",
+    who: null,
+    on: laptop,
+    before: { ...added, removedAs: "self" },
+    after: null,
+  });
   return {
     entries: [
+      { ...leftIn, entry: { ...left, by: null, through: null } },
+      entry(6, "join", {
+        what: "computer",
+        who: null,
+        on: laptop,
+        before: null,
+        after: added,
+      }),
       entry(5, "admin", {
         what: "role",
         who: hopper,

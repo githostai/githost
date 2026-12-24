@@ -209,6 +209,8 @@ type PullReviewState = "none" | "commented" | "approved" | "changes_requested";
 
 interface PullAutoMerge {
   readonly enabledBy: Repo.Actor;
+  /** Absent from 59's answers. */
+  readonly enabledAt?: Repo.Millis | undefined;
   readonly method: PullMergeMethod;
   readonly commitTitle: string | null;
   readonly commitMessage: string | null;
@@ -614,6 +616,23 @@ interface PullViewer extends Issues.Viewer {
   readonly pull: Readonly<Record<PullViewerAction, Issues.Allowance>>;
 }
 
+/**
+ * A pull request's base has changed since its reader last read it: at their latest review, or, with none, as its
+ * commits were pushed. What merging it does now that it didn't is `compare` of `read` and its head, with `onto` its
+ * base and `wasOnto` this `oid`.
+ */
+interface PullBaseSince {
+  /** The branch it went into then, and that branch's commit; null where that isn't known any more. */
+  readonly ref: string;
+  readonly oid: Repo.Oid | null;
+  /** The latest change of its base: whose (null: githost's own), and when. */
+  readonly by: Repo.AccountId | null;
+  readonly at: Repo.Millis;
+  /** The commit they read, and their review of it; null: they've reviewed none. */
+  readonly read: Repo.Oid;
+  readonly reviewId: number | null;
+}
+
 /** A page of reviews or threads: oldest first, or newest first. */
 type PageOrder = "asc" | "desc";
 
@@ -636,12 +655,25 @@ const MAX_THREAD_BYTES = 4 * 1024 * 1024;
 const PAGE_VERDICTS = 100;
 
 /**
+ * A reviewer's verdict; one that was dismissed says what it was and what ended it, for as long as its version is kept: a new `base`,
+ * a push (`stale`) or somebody (`dismiss`). Absent from 59's answers.
+ */
+interface PullVerdict extends ReviewVal {
+  readonly ended?:
+    | {
+        readonly was: "APPROVED" | "CHANGES_REQUESTED";
+        readonly by: "base" | "stale" | "dismiss";
+      }
+    | undefined;
+}
+
+/**
  * Each reviewer's standing review: their latest approval or change request (dismissed, when it was),
  * or their latest comment while they've given neither. The most recent first, at most PAGE_VERDICTS;
  * `total` counts every reviewer who has one.
  */
 interface PullVerdicts {
-  readonly items: readonly ReviewVal[];
+  readonly items: readonly PullVerdict[];
   readonly total: number;
 }
 
@@ -717,6 +749,7 @@ export type {
   PullRef as Ref,
   PullDef as Def,
   PullStored as Stored,
+  PullBaseSince as BaseSince,
   PullListed as Listed,
   PullApprovedChecks as ApprovedChecks,
   PullChecksState as ChecksState,
@@ -750,6 +783,7 @@ export type {
   PullViewer as Viewer,
   PullPageRead as PageRead,
   PullView as View,
+  PullVerdict as Verdict,
   PullVerdicts as Verdicts,
   ProposalTarget,
   Applied,

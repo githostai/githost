@@ -117,6 +117,16 @@ void test("the row says who waits for its person first, also in a codespace that
     ),
     ["Goal not done", true, "target attention"],
   );
+  // So does one that waits for their review, though it asked nothing.
+  assert.deepEqual(
+    drawn(
+      how({
+        stands: stands("waiting", { who: ADA.id, waits: review }),
+        state: "asleep",
+      }),
+    ),
+    yours,
+  );
   // Asked of somebody else, it isn't theirs to answer.
   assert.deepEqual(drawn(how({ stands: stands("asking", { who: 8 }) })), [
     "waiting for somebody",

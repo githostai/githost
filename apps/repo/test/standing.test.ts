@@ -137,6 +137,19 @@ describe("how an agent stands, from its row", () => {
     expect(says({ run: run({ rests }) })[0]).toBe("Waiting for you");
   });
 
+  it("says that it didn't start where its session went before it began", () => {
+    const gone = run({
+      state: "none",
+      resting: null,
+      rests: undefined,
+      last: "s1",
+    });
+    expect(says({ run: gone, held: null })[0]).toBe("Session ended");
+    expect(says({ run: { ...gone, unbegun: true }, held: null })[0]).toBe(
+      "Didn't start",
+    );
+  });
+
   it("waits for a place while its machine is queued, and a list alone says so", () => {
     const starting = run({
       state: "starting",

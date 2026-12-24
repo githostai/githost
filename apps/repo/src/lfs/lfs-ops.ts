@@ -83,16 +83,28 @@ async function batch(
 ): Promise<Lfs.Batched> {
   if (asked.files.length > MAX_BATCH) tooMany();
   countItems(asked.files.length);
-  if (asked.operation === "upload")
-    return await expectAll(
+  const { sql } = access.context;
+  if (asked.operation === "upload") {
+    const told = await expectAll(
       access.context,
       authorOf(await mayPush(access, asked.ref)),
       asked.files,
       mostBytes(access.context),
       now,
     );
+    return "overLimit" in told
+      ? told
+      : {
+          ...told,
+          // git-lfs sends it again, as somebody asked it to. A save of a clone that still has it doesn't.
+          files: told.files.map((file) =>
+            file.is === "wanted"
+              ? { ...file, removed: LfsSql.selectRemoved(sql, file.oid)?.at }
+              : file,
+          ),
+        };
+  }
   await allows(access, "contents:read");
-  const { sql } = access.context;
   return {
     most: mostBytes(access.context),
     files: once(asked.files).map((file) => {

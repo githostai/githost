@@ -18,6 +18,8 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
+import { withBrief } from "@githost/lib/start-words";
+import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
 import {
@@ -1148,6 +1150,7 @@ function recordRun(
       ...restsOf(compact, resting, live, rest),
       cause: compact.cause,
       last: compact.last,
+      ...(compact.unbegun === true ? { unbegun: true } : {}),
       ...(held !== null
         ? {
             asks: held.account,
@@ -1211,10 +1214,15 @@ function restsOf(
     ),
   );
   const [who] = whose;
+  // Nor is a kind whose every asker's question they've answered, as its page says (web's rest-words.ts).
+  const over = (kind: string): boolean => {
+    const on = waits?.what.filter((w) => w.on === kind) ?? [];
+    return on.length > 0 && on.every((w) => w.answeredAt !== undefined);
+  };
   return {
     rests: {
       ...(whose.size === 1 && who !== undefined ? { who } : {}),
-      on: waits?.on.filter((k) => !TOLD_APART.has(k)) ?? [],
+      on: waits?.on.filter((k) => !TOLD_APART.has(k) && !over(k)) ?? [],
       until: wakeAt,
       // A plugin that said only that something still runs didn't count it: one at least.
       started:
@@ -2811,10 +2819,13 @@ async function startAs(
       ? null
       : Goal.briefOf(itsGoal.body);
   const tellsBrief = brief !== null && brief !== body.message;
-  // As the words of whoever starts it, where they wrote it; else as its goal's, once this start is recorded.
+  // With words of whoever starts it, before them, saying where it's somebody else's. Alone, it's told as the words of
+  // whoever wrote it: this start's, or its goal's, once this start is recorded.
+  const briefIsTheirs = itsGoal !== undefined && itsGoal.setBy !== by.id;
+  const saysMore = body.message !== null && body.message.trim() !== "";
   const message =
-    tellsBrief && itsGoal?.setBy === by.id
-      ? Goal.withBrief(body.message, brief)
+    tellsBrief && (saysMore || !briefIsTheirs)
+      ? withBrief(body.message, brief, briefIsTheirs)
       : body.message;
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.
@@ -2876,6 +2887,12 @@ async function startAs(
       message: message ?? undefined,
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
+      // Told that what stands under its name is its own. Not one taken over, which is told whom it answers to now.
+      ...(resumes === undefined &&
+      !theirs &&
+      SessionSql.everBegan(sql, accountId)
+        ? { worked_before: true as const }
+        : {}),
       // Resumed, it's in the folder it has, with the clones it kept there.
       repos: reposOf(repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
@@ -2976,7 +2993,7 @@ async function startAs(
         by: notYet.by,
         now,
       });
-    if (tellsBrief && itsGoal !== undefined && itsGoal.setBy !== by.id)
+    if (tellsBrief && itsGoal !== undefined && briefIsTheirs && !saysMore)
       SessionSql.setGoal(sql, ref, {
         goal,
         message: brief,
@@ -4918,14 +4935,18 @@ function goneComputer(session: Session.Val): string | undefined {
 }
 
 /**
- * How long an agent waits for its computer, from when githost found it offline, before anything that wakes it
+ * How long an agent waits for its computer, from when it went offline, before anything that wakes it
  * starts it somewhere else: most of these gaps are a closed lid or a dropped network, and a move begins a new
  * conversation (githost#237, product-head). A person's start that names another place doesn't wait.
  */
 const LOST_WAIT_MS = 15 * 60_000;
 
-/** When `lost`, asleep on a computer that's offline, may be moved. */
-const movesAt = (lost: Session.Val): number => lost.since + LOST_WAIT_MS;
+/**
+ * When `lost`, asleep on a computer that's offline, may be moved: counted from when the computer left, which is what its
+ * page says, and not from when githost gave the session up some minutes later (githost#926).
+ */
+const movesAt = (lost: Session.Val): number =>
+  (lost.offlineAt ?? lost.since) + LOST_WAIT_MS;
 
 /** Something woke `lost` before it may move: asked again then, once, whatever else wakes it meanwhile. */
 function moveLater(context: Account.Context, lost: Session.Val): void {
@@ -8592,6 +8613,19 @@ async function runnerRemoved(
 /** Bytes as people read a disk: GB, one decimal place. */
 const gb = (bytes: number): string => (bytes / 1e9).toFixed(1) + " GB";
 
+/** What takes the most of a disk, as a sentence; nothing where that wasn't counted. */
+function largestWords(folders: readonly DiskFolder[] | undefined): string {
+  if (folders === undefined) return "";
+  const named = folders.map((f) => f.path + " (" + gb(f.bytes) + ")");
+  return (
+    (named.length === 1
+      ? "Its largest folder is "
+      : "Its largest folders are ") +
+    new Intl.ListFormat("en").format(named) +
+    ". "
+  );
+}
+
 /**
  * POST /session/disk: what the agent's container's disk came to (repo's disk-ops.ts). The agent hears
  * that it's filling, so it can free space while it still can (1). Whoever made it, who can start it again
@@ -8631,6 +8665,7 @@ async function runnerDisk(
     " (" +
     String(Math.floor((body.free / body.total) * 100)) +
     "%). ";
+  const largest = largestWords(diskLargestOf(body.largest));
   const makerHears = body.says !== "low" || asleep;
   if (body.says !== "still-low")
     await TellingOps.tellAbout(
@@ -8639,6 +8674,7 @@ async function runnerDisk(
       agent.accountId,
       "Your" +
         is +
+        largest +
         "Free space now: remove clones, build output and caches you no longer need. Once it's full, " +
         "nothing can run, rm included, and your work since the last save can't be kept. " +
         (makerHears
@@ -8662,6 +8698,7 @@ async function runnerDisk(
         : asleep
           ? "It's asleep, so it isn't freeing any. "
           : "It has been told to free space. ") +
+      largest +
       "To give it more, stop it and start it again with a larger size. It keeps its files and its " +
       "conversation, but anything it's running is cut off.",
     "disk",
@@ -9576,6 +9613,8 @@ function noteDeleted(
   if (ended && deleted.found === null && !leftUnsaved(session))
     return undefined;
   SessionSql.setDeletedWith(sql, session, deleted);
+  // Its home was told of its end before: that it never began is news there (githost#981).
+  if (ended && session.nativeId === null) recordNow(context);
   return ended &&
     entity.type === "Bot" &&
     entity.retiredAt === null &&

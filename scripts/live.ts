@@ -58,6 +58,13 @@ import {
 import type { Walk } from "./look.ts";
 import { type SlowLine, slowLine } from "./slow-line.ts";
 
+/** What githost's REST API answered a walk. */
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+  readonly next?: string | undefined;
+}
+
 /** What a walk works with. */
 export interface LiveWalk extends Pick<
   Walk,
@@ -65,12 +72,11 @@ export interface LiveWalk extends Pick<
 > {
   /** What the walk is doing now, which is how a failure is told. */
   step: (what: string) => void;
-  /** githost's REST API as the account being walked. Answers whatever the status; `body` is undefined if it isn't JSON. */
-  api: (
-    method: string,
-    path: string,
-    body?: unknown,
-  ) => Promise<{ status: number; body: unknown }>;
+  /**
+   * githost's REST API as the account being walked. Answers whatever the status; `body` is undefined if it isn't JSON,
+   * and the text of a page of JSON lines (a transcript's), with `next` the path of the page after it.
+   */
+  api: (method: string, path: string, body?: unknown) => Promise<Answer>;
   /** Everything between the browser and githost takes `each` ms longer each way, and up to `uneven` more. Needs --slow. */
   slow: SlowLine["slow"];
 }
@@ -190,7 +196,7 @@ async function main(): Promise<void> {
       method: string,
       path: string,
       body?: unknown,
-    ): Promise<{ status: number; body: unknown }> => {
+    ): Promise<Answer> => {
       const r = await fetch(`${origin}/api/v3${path}`, {
         method,
         headers: {
@@ -201,6 +207,11 @@ async function main(): Promise<void> {
         signal: AbortSignal.timeout(60_000),
       });
       const text = await r.text();
+      if (r.headers.get("content-type")?.includes("ndjson") === true) {
+        const link = r.headers.get("link") ?? "";
+        const next = /<[^>]*\/api\/v3(\/[^>]+)>; rel="next"/.exec(link)?.[1];
+        return { status: r.status, body: text, next };
+      }
       try {
         return { status: r.status, body: JSON.parse(text) as unknown };
       } catch {
@@ -315,10 +326,9 @@ async function main(): Promise<void> {
           return await call(token, method, path, body);
         },
         keep: async (name, full, of) => {
-          // capture.ts is Chrome's screencast, which keeps no display awake. WebKit's own screenshots don't either.
-          const png = safari
-            ? await of.screenshot({ fullPage: full })
-            : await capture(of, { full }).catch(() => capture(of, { full }));
+          const png = await capture(of, { full }).catch(() =>
+            capture(of, { full }),
+          );
           writeFileSync(join(dir, `${mark}${name}.png`), png);
           console.log(`live: ${join(dir, `${mark}${name}.png`)}`);
         },

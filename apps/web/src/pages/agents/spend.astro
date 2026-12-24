@@ -11,6 +11,7 @@ import CouldntRead from "../../components/CouldntRead.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import ListState from "../../components/ListState.astro";
 import PageHeader from "../../components/PageHeader.astro";
+import AgentLinks from "../../components/agents/AgentLinks.astro";
 import SpendDays from "../../components/agents/SpendDays.astro";
 import SpendRows from "../../components/agents/SpendRows.astro";
 import SpentOn from "../../components/agents/SpentOn.astro";
@@ -19,7 +20,7 @@ import Layout from "../../layouts/Layout.astro";
 import { myOrgs } from "../../lib/account/orgs";
 import { switches } from "../../lib/account/billing";
 import { readSpent, today } from "../../lib/account/spent";
-import { type Period, besideDay, dateWords, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, stoppedAt, spentBy, whenWords } from "../../lib/account/spent-words.ts";
+import { type Period, besideDay, dateWords, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, spendingNow, spentBy, whenWords } from "../../lib/account/spent-words.ts";
 import { usualWords } from "../../lib/account/usual-day.ts";
 import { agentPath, agentShown, plural } from "../../lib/format";
 import { orUnread, UNREAD } from "../../lib/home/read";
@@ -63,10 +64,16 @@ const whole = period.key === "month" ? "All of this month" : `All ${span} days`;
 const agents = s?.agents.filter((a) => shows(a.usd)) ?? [];
 /** How many agents spent something: past those named, as the Tenants count them. */
 const many = s === null ? null : !shows(s.agents_rest_usd) ? plural(agents.length, "agent") : s.agents_count === null ? `More than ${plural(agents.length, "agent")}` : plural(s.agents_count, "agent");
+/** How many of those aren't named, where they're counted. */
+const others = s === null || s.agents_count === null || s.agents_count <= agents.length ? "Other agents" : plural(s.agents_count - agents.length, "other agent");
+/** Who is spending now, whichever days are shown: not beside a day that's over. */
+const spending = s === null || (day !== null && day !== now) ? undefined : spendingNow(s);
 const goals = s?.goals.filter((g) => shows(g.usd)) ?? [];
 /** An agent by its name alone where every one here is one owner's, or the reader's own. */
 const owner = s === null ? undefined : ownerOf(s.agents);
-const short = (login: string) => agentShown(login, owner ?? me?.name);
+/** Whose agents go by their name alone. */
+const nameOwner = owner ?? me?.name;
+const short = (login: string) => agentShown(login, nameOwner);
 /** Who started whom shows one owner's agents: those that spent the most, where the reader picked nobody's. */
 const theirs = org ?? (mine ? undefined : orgs.find((o) => o.org === agents.find((a) => a.agent.login !== null)?.agent.login?.split("/")[0]));
 const tree = `/agents/tree?${theirs === undefined ? "mine=1" : new URLSearchParams({ org: theirs.org }).toString()}`;
@@ -104,6 +111,11 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
         <>
           <section class="sheet padded sp-total" aria-label="In all">
             <p class="sp-big">{shows(s.total_usd) ? usd(s.total_usd) : "Nothing spent"} <span>{over}</span></p>
+            {spending !== undefined && (
+              <div class:list={["sp-now", spending.logins.length + spending.unnamed > 0 && "on"]}>{spending.text}{spending.logins.length > 0 && <>: <AgentLinks logins={spending.logins} beside={nameOwner} ends={spending.folded.length + spending.unnamed === 0} /></>}{spending.folded.length === 0
+                ? spending.unnamed > 0 && spending.logins.length > 0 && ` and ${plural(spending.unnamed, "other")}`
+                : <>{" "}<details><summary>and {plural(spending.folded.length + spending.unnamed, "other")}</summary><p><AgentLinks logins={spending.folded} beside={nameOwner} ends={spending.unnamed === 0} />{spending.unnamed > 0 && ` and ${String(spending.unnamed)} more`}</p></details></>}</div>
+            )}
             {usual !== null && <p class:list={["sp-usual", (usual.high || usual.since !== null) && "high"]}>{usualWords(usual)}</p>}
             <SpendDays days={s.days} day={day} href={(d) => href(whose, span, d)} />
             {beside !== null && (
@@ -119,11 +131,13 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
           {shows(s.total_usd) && <div class="sp-two">
             <section aria-labelledby="who-h">
               <div class="sec-head"><h2 id="who-h">Which agents <span class="count-quiet">{many}</span></h2><a class="see-all" href={tree}>Who started whom</a></div>
-              <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords={day === null ? "Other agents, which spent less each" : "Other agents"}>
+              <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords={day === null ? `${others}, which spent less each` : others}>
                 {(from: number, to: number) => agents.slice(from, to).map((a) => {
                   const when = day !== null ? null : whenWords(dates, a.days);
-                  /** When it last spent, where that's a while ago: the one that spent the most may be done, and the next still at it. */
-                  const last = day === now ? stoppedAt(a.last_spent_at, Date.now()) : null;
+                  /** The one that spent the most may be done, and the next still at it: each of today's says which. */
+                  const still = spending !== undefined && a.spending_now;
+                  const last = day === now && !still && a.last_spent_at !== null ? Date.parse(a.last_spent_at) : null;
+                  const said = [a.retired ? "retired" : null, when].filter((x) => x !== null).join(" · ");
                   const on = a.goals.filter((g) => shows(g.usd));
                   return (
                     <li class="item-row sp-row">
@@ -132,7 +146,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                           {a.agent.login === null
                             ? <span class="muted">A deleted agent</span>
                             : <><IdentityMark name={a.agent.login} kind="agent" size={20} /><a class="sp-name" href={agentPath(a.agent.login)} title={a.agent.login}>{short(a.agent.login)}</a></>}
-                          {(a.retired || when !== null || last !== null) && <span class="sp-when">{a.retired && "retired"}{a.retired && (when !== null || last !== null) && " · "}{when}{last !== null && <>last spent <Time at={last} format="words" /></>}</span>}
+                          {(said !== "" || still || last !== null) && <span class="sp-when">{said}{said !== "" && (still || last !== null) && " · "}{still && <span class="sp-still">spending now</span>}{last !== null && <>last spent <Time at={last} format="words" /></>}</span>}
                         </span>
                         <span class="sp-amt">{usdRow(a.usd)} <span>{shareWords(a.usd, s.total_usd)}</span></span>
                       </div>
@@ -187,6 +201,13 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
   .sp-pick { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-inline) var(--gap-columns); }
   .sp-total { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .sp-big { margin: 0; font-size: var(--text-xl); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
+  .sp-now { margin: calc(var(--space-pair) - var(--gap-rows)) 0 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .sp-now.on { color: var(--fg-default); }
+  .sp-now.on::before, .sp-still::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-inline-end: 0.4em; border-radius: var(--radius-full); background: var(--fg-success); vertical-align: 0.1em; } /* spacing: a mark that scales with its text */
+  .sp-now details, .sp-now summary { display: inline; }
+  .sp-now summary { margin-inline-start: var(--space-pair); cursor: pointer; color: var(--fg-accent); }
+  .sp-now details p { margin: var(--space-pair) 0 0; }
+  .sp-still { color: var(--fg-success); }
   .sp-usual { margin: calc(var(--space-pair) - var(--gap-rows)) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .sp-usual.high { color: var(--fg-attention); font-weight: var(--fw-medium); }
   .sp-days { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--gap-columns); font-size: var(--text-sm); line-height: 24px; }

@@ -37,6 +37,7 @@ import type { CodeSearch, SearchCommit, SearchPage } from "../api.ts";
 import { fileQuery, repoPath } from "../format.ts";
 import type { Person } from "../directory/people.ts";
 import type { TreeCommits } from "../api.ts";
+import { unpublishedOf, type SavedWork } from "../repo/saved.ts";
 import {
   INLINE,
   bodyOf,
@@ -549,6 +550,8 @@ export function codeReads(d: CodeReadDeps) {
         files?: false;
         /** The branch a pull request goes into, `base` and `head` being two heads it has had. */
         onto?: string | undefined;
+        /** With `onto`: the commit of the branch it went into as it was read at `base`, when that was another. */
+        wasOnto?: string | undefined;
         /** `head` is a branch of this repository (`owner/name`), in the same fork network. */
         headRepo?: string | null;
       },
@@ -561,6 +564,7 @@ export function codeReads(d: CodeReadDeps) {
           base: q.base,
           head: q.head,
           onto: q.onto,
+          wasOnto: q.wasOnto,
           page: q.page,
           perPage: 250,
           hl: q.hl === 1 ? true : undefined,
@@ -766,6 +770,12 @@ export function codeReads(d: CodeReadDeps) {
         })),
       };
     },
+    /** The work saved here that the default branch doesn't have, latest first, of the 100 latest (lib/repo/saved.ts). */
+    unpublished: async (r: string): Promise<readonly SavedWork[]> =>
+      unpublishedOf(
+        (await json(d, r, "branches", { page: 1, perPage: 100, q: "ended/" }))
+          .branches,
+      ),
     /** A page of tags, newest commit first, each with its tip author's account and its published release. */
     tags: async (r: string, q: { page?: number; per_page?: number } = {}) => {
       const out: CodeBranches = await json(

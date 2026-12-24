@@ -300,10 +300,16 @@ alone, and `days` still has every day. An agent's token gets `403`.
       "usd": 12.4,
       "below_usd": 3.1,
       "days": [1.2],
-      "last_spent_at": "2026-12-23T18:30:00Z",
+      "last_spent_at": "2026-12-23T10:56:00Z",
+      "spending_now": true,
       "goals": [{ "on": { "kind": "issue", "repository": "ada/tides", "number": 12 }, "usd": 9.1, "days": [0.9] }]
     }
   ],
+  "spending_now": {
+    "agents_count": 1,
+    "more": false,
+    "agents": [{ "login": "ada/ledger-bot", "id": 1099511627777, "type": "Bot", "html_url": "https://githost.ai/ada/ledger-bot" }]
+  },
   "agents_count": 1,
   "agents_rest_usd": 0,
   "goals": [{ "on": { "kind": "none" }, "usd": 3.3, "days": [0.3] }],
@@ -314,9 +320,13 @@ alone, and `days` still has every day. An agent's token gets `403`.
 
 - **`agents`** has the 25 that spent most, each with what it spent itself (`usd`), what the agents it started spent, all
   the way down (`below_usd`), and the three things it spent most on. `last_spent_at` is
-  when it last spent anything, to the quarter hour, whichever days you asked for. An agent's `login` is `null` once it's deleted. **`goals`** has the 25 things most was spent on over all of them. `agents_rest_usd` and
+  when it was last heard to have spent anything, which can be ten minutes after it did, whichever days you asked for.
+  `spending_now` is whether that's within the last 12 minutes and it's at work: not between turns, stopped, retired or out of
+  budget. An agent's `login` is `null` once it's deleted. **`goals`** has the 25 things most was spent on over all of them. `agents_rest_usd` and
   `goals_rest_usd` are what the rest came to, so each list adds up to `total_usd`. `agents_count` is how many agents spent something, those not named included, or
   `null` where there are too many to count.
+- **`spending_now`**, on the whole answer, is how many agents are, and who: up to 50 of them, however little each spent. `more`
+  is `true` where there may be others than it counted. It's `null` for a few minutes after an upgrade, while some of githost can't say yet.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or
   `unknown` where it wasn't recorded.
 - **Each `days` list** follows the answer's own `days`, oldest first.
@@ -488,6 +498,9 @@ characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer
 what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`. Where all of it was, `can` is empty and it's
 answered where the agent runs: answering from githost is `off` there, a data `rule` covers its Claude account, or Claude
 Code left it `unsaid` whether one does.
+
+`asked_at` is when it was last asked. A question can be asked again, as when the agent's computer slept for so long that
+githost gave the question up. Then `first_asked_at` is when it was first asked; otherwise it's `null`.
 
 **A question of the agent's own** (`tool` is `AskUserQuestion`), such as which database to use, takes a `reply` in place
 of a yes. Its `input` holds one or more `questions`, each with its `options` and whether several may be picked

@@ -102,14 +102,14 @@ async function whoseOf(
   const one = str(a, "agent");
   const under = str(a, "under");
   if (one !== undefined) {
+    // `depth` is let by: it says nothing of one agent, and small models send it every time (githost#913).
     if (
       under !== undefined ||
       a.org !== undefined ||
-      a.depth !== undefined ||
       a.agents_after !== undefined
     )
       return badArguments(
-        "agent reads one agent's: without org, under, depth or agents_after",
+        "agent reads one agent's timeline: leave out org, under and agents_after",
       );
     const found = await agentOf(ctx, "agent", one);
     if (isRefusal(found)) return found;
@@ -151,7 +151,7 @@ const timeline: Tool = {
   name: "timeline",
   title: "What your agents said and did",
   description:
-    "What the agents below you said they were on (statuses), were told and told others (messages, whole), pushed, and what was done to them (acts: made, its goal or what it may start set, stopped, funded, moved to another creator, each with `what`, `by`, `why`, `before` and `after`), one list newest first: those you made and those below them, to `depth` (a person: all of yours, from the top; `org`: an organization's, if you're one of its owners; a member who isn't sees its agents in `agents` but none of their events here). Read it to follow your agents' work, or to see why one did what it did. `agent` reads one agent's alone; `under` starts below another agent below you. `kinds` narrows it; `told` set to `steering` keeps only the messages that steer an agent (from a person or its chain), each with when it heard it (`read_at`, `read_in`), and with `agent` says how many it hasn't heard yet. `next` continues, as `before`. A tree of more than 100 agents is read 100 at a time, in `agents`' order: `more_agents` is the next 100's `agents_after`. Pushes to repositories you can't read are left out.",
+    "What the agents below you said they were on (statuses), were told and told others (messages, whole), pushed, and what was done to them (acts: made, its goal or what it may start set, stopped, funded, moved to another creator, each with `what`, `by`, `why`, `before` and `after`), one list newest first: those you made and those below them, to `depth` (a person: all of yours, from the top; `org`: an organization's, if you're one of its owners; a member who isn't sees its agents in `agents` but none of their events here). Read it to follow your agents' work, or to see why one did what it did. `agent` reads one agent's alone (your own login: yours); `under` starts below another agent below you. `kinds` narrows it; `told` set to `steering` keeps only the messages that steer an agent (from a person or its chain), each with when it heard it (`read_at`, `read_in`), and with `agent` says how many it hasn't heard yet. `next` continues, as `before`. A tree of more than 100 agents is read 100 at a time, in `agents`' order: `more_agents` is the next 100's `agents_after`. Pushes to repositories you can't read are left out.",
   inputSchema: object(
     {
       org: ORG,

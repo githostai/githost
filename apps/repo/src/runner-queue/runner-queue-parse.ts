@@ -4,6 +4,7 @@
 import { isCodespaceShut } from "@githost/lib/codespace-shut";
 import * as Inbound from "@githost/lib/inbound";
 import { cannotStartOf } from "@githost/lib/cannot-start";
+import { diskLargestOf } from "@githost/lib/disk-largest";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { machineUnsavedOf } from "@githost/lib/machine-unsaved";
 import { agentFoldersOf } from "@githost/lib/agent-folders";
@@ -82,8 +83,8 @@ const isJobKind = (v: unknown): v is JobKind =>
  */
 const MAX_TEXT = 4096;
 /**
- * What an agent is told as it starts, or was told by the conversation it left: what whoever starts it says,
- * with the goal's brief after it. auth holds each to 10,000 characters (session.ts MAX_MESSAGE) and refuses a
+ * What an agent is told as it starts, or was told by the conversation it left: the goal's brief, and after it
+ * what whoever starts it says. auth holds each to 10,000 characters (session.ts MAX_MESSAGE) and refuses a
  * longer one while there's somebody to hear it. A start refused here ends instead, so this has room for both
  * and what's put around them; auth's goal.test.ts holds the longest to it. The harness is given it as one
  * argument, which Linux keeps under 128 KB.
@@ -451,6 +452,7 @@ function specOf(v: unknown): JobSpec {
     moved_from: movedFromOf(v.moved_from),
     stopped_on: movedFromOf(v.stopped_on),
     taken_over: takenOverOf(v.taken_over),
+    worked_before: v.worked_before === true ? true : undefined,
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
     moved: v.kind === "stop" && v.moved === true ? true : undefined,
@@ -806,6 +808,7 @@ function parseReport(body: Json): Report {
       isCount(body.disk_total) && body.disk_total > 0
         ? body.disk_total
         : undefined,
+    disk_largest: diskLargestOf(body.disk_largest),
     // Not said is no: a budget nothing keeps is worse than a refusal.
     budgets: body.budgets === true,
     conditions: conditionsOf(body.conditions),

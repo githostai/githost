@@ -166,10 +166,13 @@ export async function agentsThere(
       ...x.there,
       stands: standsThere(
         Tenant.Standing.ofRow(
-          // What a held start waits for is known here, and said, more closely than its row has it (`needs`).
-          left.asks === null || isHeldStart(left.asks)
-            ? { ...row, asks: null }
-            : row,
+          left.asks === null && row.asks !== null
+            ? // They've answered, and its row says it waits for them until it reads that.
+              { ...row, asks: null, run: { ...row.run, rests: undefined } }
+            : left.asks !== null && isHeldStart(left.asks)
+              ? // What a held start waits for is known here, and said, more closely (`needs`).
+                { ...row, asks: null }
+              : row,
           now,
         ),
         viewer.id,

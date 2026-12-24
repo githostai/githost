@@ -291,6 +291,8 @@ function objectOf(
       return {
         oid,
         size,
+        // githost's own, which git-lfs passes over: githost-runner doesn't put back what an administrator removed.
+        ...(file.removed === undefined ? {} : { removed: true }),
         actions: {
           upload: action(file.to, here + oid + query),
           verify: { href: here + "verify" + query },

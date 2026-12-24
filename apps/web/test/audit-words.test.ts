@@ -245,8 +245,8 @@ void test("an agent's grant is said in words, never as it's stored", () => {
     }),
   );
   deepStrictEqual(capped.changes, [
-    { name: "Can start agents on", before: "any", after: "Sonnet 5.5" },
-    { name: "Starts agents at most at", before: "any", after: "high" },
+    { name: "Models it may give them", before: "any", after: "Sonnet 5.5" },
+    { name: "Highest effort it may give them", before: "any", after: "high" },
   ]);
   const lifted = rowOf(
     "geo",
@@ -445,6 +445,85 @@ void test("a codespace an owner stopped is said whose, in the organization's log
       "geo/atlas",
     ).sentence,
     "mona stopped your codespace",
+  );
+});
+
+void test("a computer and a codespace are named as they were then, with who removed one", () => {
+  const said = (
+    before: Audit.State | null,
+    after: Audit.State | null,
+    more: Partial<Audit.Entry> = {},
+  ) => {
+    const row = rowOf(
+      "geo",
+      listed(
+        {
+          what: "computer",
+          on: { kind: "computer", id: "d03051aa6c7643e3" },
+          before,
+          after,
+          ...more,
+        },
+        { repository: "orbit" },
+      ),
+    );
+    deepStrictEqual(row.changes, []);
+    return row.sentence;
+  };
+  const local = { name: "sams-laptop", kind: "local", createdBy: 101 };
+  const by = { by: null };
+  strictEqual(said(null, local), "mona added the computer sams-laptop");
+  strictEqual(
+    said({ ...local, removedAs: "owner" }, null),
+    "mona removed the computer sams-laptop",
+  );
+  strictEqual(
+    said({ ...local, removedAs: "self" }, null, by),
+    "The computer sams-laptop was removed, from the computer itself",
+  );
+  strictEqual(
+    said({ ...local, removedAs: "token" }, null, by),
+    "githost removed the computer sams-laptop",
+  );
+  // Recorded before names were kept.
+  strictEqual(
+    said({ kind: "local", removedAs: "self" }, null, by),
+    "A computer (d03051aa) was removed, from the computer itself",
+  );
+  strictEqual(
+    said(
+      null,
+      { kind: "local" },
+      { ...by, from: { act: null, why: "already-there" } },
+    ),
+    "A computer (d03051aa) was here",
+  );
+  const codespace = { name: "tidy-kite", kind: "codespace" };
+  strictEqual(said(null, codespace), "mona made the codespace tidy-kite");
+  strictEqual(said(codespace, null), "mona deleted the codespace tidy-kite");
+  const uses = {
+    what: "computer-use",
+    who: { kind: "account", id: AGENT },
+  } as const;
+  strictEqual(
+    said(null, { name: "desk" }, uses),
+    "mona let geo/atlas start agents on the computer desk",
+  );
+  strictEqual(
+    said({ name: "desk" }, null, uses),
+    "mona stopped geo/atlas starting agents on the computer desk",
+  );
+  const runs = {
+    what: "computer-workflows",
+    who: { kind: "workflows", id: "r7" },
+  } as const;
+  strictEqual(
+    said(null, { name: "desk" }, runs),
+    "mona let geo/orbit's workflows run on the computer desk",
+  );
+  strictEqual(
+    said({ name: "desk" }, null, runs),
+    "mona stopped geo/orbit's workflows running on the computer desk",
   );
 });
 
@@ -880,4 +959,48 @@ void test("one agent's log says when it did nothing, and narrowing it further ke
     narrowedTo(new URL(`${at}?by=harbor%2Fscribe&id=12`), "what", "role"),
     "/settings/security-log?by=harbor%2Fscribe&id=12&what=role",
   );
+});
+
+void test("a webhook's entry says where it sends, and leads to the webhooks", () => {
+  const hook = {
+    webhookId: 3,
+    host: "deploy.example",
+    events: ["push"],
+    active: true,
+    insecureSsl: false,
+    hasSecret: false,
+    version: 1,
+  };
+  const row = (before: Audit.State | null, after: Audit.State | null) =>
+    rowOf("geo", listed({ what: "webhook", before, after }));
+  const added = row(null, hook);
+  strictEqual(added.sentence, "mona added a webhook for deploy.example to geo");
+  deepStrictEqual(added.place, {
+    href: "/orgs/geo/settings/hooks",
+    label: "Webhooks",
+  });
+  deepStrictEqual(
+    added.changes.map((c) => c.name),
+    ["Events", "Active"],
+  );
+  strictEqual(
+    row(hook, { ...hook, host: "other.example", version: 2 }).sentence,
+    "mona changed the webhook for other.example on geo",
+  );
+  // Only its count of edits moved: the entry never keeps a path or a secret, so it says it was one of them.
+  const secret = row(hook, { ...hook, version: 2 });
+  strictEqual(
+    secret.sentence,
+    "mona changed the address or secret of the webhook for deploy.example on geo",
+  );
+  deepStrictEqual(secret.changes, []);
+  deepStrictEqual(row(hook, { ...hook, events: ["*"] }).changes, [
+    { name: "Events", before: "push", after: "everything" },
+  ]);
+  const removed = row(hook, null);
+  strictEqual(
+    removed.sentence,
+    "mona removed the webhook for deploy.example from geo",
+  );
+  strictEqual(removed.place, null);
 });

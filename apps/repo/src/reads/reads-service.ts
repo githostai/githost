@@ -399,6 +399,8 @@ async function mergedPage<T, R>(
   readonly withheld: Withheld;
   /** Whether a source's list stopped at its cap (Reviews.ReviewsAnswer's `incomplete`). */
   readonly incomplete: boolean;
+  /** Reviews: how many of a source's repositories its list keeps to, where the reader reads more. */
+  readonly heldTo: number | undefined;
 }> {
   const before = Merge.decodeCursor(q.cursor);
   const { ids, omitted, sigs } = await sourcesOf(
@@ -426,6 +428,7 @@ async function mergedPage<T, R>(
       missed: false,
       withheld: {},
       incomplete: false,
+      heldTo: undefined,
     };
   const answer = await ReadsClient.sources(
     { RepoService: ports.self, token: await onSeal(env, reader, "sources") },
@@ -507,6 +510,8 @@ async function mergedPage<T, R>(
     missed: answer.pages.some((p) => p.page === null),
     withheld: withheldOf(answer.pages.map((p) => p.page)),
     incomplete: answer.pages.some((p) => p.page?.incomplete === true),
+    heldTo: answer.pages.find((p) => p.page?.heldTo !== undefined)?.page
+      ?.heldTo,
   };
 }
 
@@ -2028,6 +2033,7 @@ async function routeReadsService(
         ...page.withheld,
         ...omittedOf(page.omitted),
         ...(page.incomplete ? { incomplete: true } : {}),
+        ...(page.heldTo === undefined ? {} : { heldTo: page.heldTo }),
       };
       return json(answer);
     }

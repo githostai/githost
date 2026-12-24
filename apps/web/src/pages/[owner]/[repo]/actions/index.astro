@@ -2,8 +2,9 @@
 // The Actions tab: workflow runs, newest first, filtered by workflow, status, branch and actor.
 // Every filter is a URL. On repo's CI client (lib/ci/read.ts): the repository (2), the workflows
 // and a page of runs (2), and the people they name (1): 5 subrequests, 6 with an actor (its login
-// looked up). For someone who can write, one workflow's page has Run workflow: its file on the default
-// branch says whether it runs by hand and what it asks (1 more), and running it is one call. It reads as the pull
+// looked up), and 1 more for a workflow past those listed. For someone who can write, one workflow's page has Run workflow: its file on the default
+// branch says whether it runs by hand and what it asks (1 more), and running it is one call. To whoever pays
+// for its machines, that page says what it used of them this month (1 more). It reads as the pull
 // request and issue lists do (ListSheet, ListRow): the workflows down the left, as on GitHub; each
 // run is its state, its name and number, then what started it, where, on which commit and who;
 // what holds it (a waiting runner, an approval) where a list says whose move it is; how long it took
@@ -28,6 +29,9 @@ import Layout from "../../../../layouts/Layout.astro";
 import { actionsPath, ciState, ciWord, runTitle, commitPath, ms, runPath, took as tookOf, DIDNT_START, repoParam, repoSettingsPath } from "../../../../lib/format";
 import { flash, load, loadFound } from "../../../../lib/page";
 import { HttpError } from "@githost/lib/http-error";
+import { workflowUseOf } from "../../../../lib/account/billing";
+import { jobsTook } from "../../../../lib/billing";
+import { usdRow } from "../../../../lib/money";
 import { viewerCan } from "../../../../lib/can";
 import { withParam } from "../../../../lib/paging";
 import { cameOf, pressed, pressedAt } from "../../../../lib/press";
@@ -76,8 +80,15 @@ const follows = (since !== undefined && theirs === undefined) || runs.some((r) =
 const now = theirs === undefined ? undefined : `${runTitle(theirs)}: ${ciWord(ciState(theirs.status, theirs.conclusion))}`;
 const note = flash(Astro.url);
 const defaultBranch = found.view.empty ? null : found.view.repo.defaultBranch;
-const inputs = wf !== undefined && defaultBranch !== null && viewerCan(repo, "actions:write") ? await load(Astro, () => manualInputs(Astro.locals.services, name, defaultBranch, wf.path)) : null;
+const { ownerId } = found.view.repo;
+/** Who may see what its account spends: the person whose it is, or an organization's owners, who are among its administrators. */
+const pays = repo.ownerIsOrg ? viewerCan(repo, "members:admin") : Astro.locals.services.viewerId === ownerId;
+const [inputs, used] = await Promise.all([
+  wf !== undefined && defaultBranch !== null && viewerCan(repo, "actions:write") ? load(Astro, () => manualInputs(Astro.locals.services, name, defaultBranch, wf.path)) : null,
+  wf !== undefined && pays ? load(Astro, () => workflowUseOf(Astro.locals.services, ownerId, { repoId: found.repoId, path: wf.path })) : null,
+]);
 if (inputs instanceof Response) return inputs;
+if (used instanceof Response) return used;
 /** What its page says while it has no runs. */
 const unrun = wf === undefined ? undefined : noRuns(wf, inputs !== null);
 let refused: { error: string; ref: string; values: Record<string, string> } | undefined;
@@ -143,6 +154,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
         {wf && inputs !== null && defaultBranch !== null && <RunWorkflow slot="actions" action={at({ workflow: String(wf.id) })} branch={defaultBranch} inputs={inputs} refused={refused} />}
         {wf && <Fragment slot="description"><span class="mono">{wf.path}</span></Fragment>}
       </PageHeader>
+      {used !== null && used.micros > 0 && <p class="wf-used ink-links">{usdRow(used.micros / 1e6)} on <a href={`${repo.ownerIsOrg ? `/orgs/${encodeURIComponent(repo.owner ?? "")}` : ""}/settings/billing#machines`}>cloud machines</a> this month: {jobsTook(used)}</p>}
       {wf && wf.unsupported_events.length > 0 && (
         <Flash variant={wf.can_start ? "default" : "attention"} title={wf.can_start ? "Some of its events start nothing." : "Nothing starts this workflow."}>
           {wf.can_start ? "It runs on the others in its file, but githost doesn't start workflows for " : "Its file asks only for events githost doesn't start workflows for: "}
@@ -221,6 +233,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
   .wf-idle { align-self: center; display: inline-flex; }
   .wf-nav .nav-list a .wf-idle :global(.octicon) { color: var(--fg-attention); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .wf-file { margin-left: auto; font-size: var(--text-xs); color: var(--fg-muted); }
+  .wf-used { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
   .run-search { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: var(--space-inline); }
   /* The fields as tall as the Filter button beside them (a small button: 28px). */
   /* 9rem each beside the tabs; on a phone, see below. */

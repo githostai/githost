@@ -73,7 +73,7 @@ place among the stopped (`isTrying` in auth's `ending.ts`). After the last try i
 person ended reads "Session ended", with Start it again, whether or not someone has written to it since. Asleep,
 starting and unreachable are never shown.
 
-Ending a session isn't stopping the agent, so it reads "Session ended". So does an agent whose codespace was deleted: nothing failed. Its header then says what went with the codespace, in counts and never by name, since more people read the page than may open the codespace, and says a loss or its absence only where githost looked (`wentWords` in `left-work.ts`). A start begins a new conversation there, and a message doesn't start one. How long an agent may take to answer before the
+Ending a session isn't stopping the agent, so it reads "Session ended". So does an agent whose codespace was deleted: nothing failed. Its header then says what went with the codespace, in counts and never by name, since more people read the page than may open the codespace, and says a loss or its absence only where githost looked (`wentWords` in `left-work.ts`). Where that codespace went before a conversation began in it, the agent reads **Didn't start**, and what it was asked is shown and offered on the start form. A start begins a new conversation there, and a message doesn't start one. How long an agent may take to answer before the
 page says something is wrong is `REACH`, in the same file and nowhere else.
 
 ## An open page keeps up
@@ -120,8 +120,9 @@ An agent answers in its session, where it read the message, so the page asks aut
 the newest messages a person wrote, at most `Session.MAX_ANSWERS`; `read-answers.ts`). Auth keeps where the words are and never the words, and answers
 only for a session the reader may open, saying nothing of any other, so the page then says only that the message was read.
 `answers.ts` decides what goes under which message, with no request of its own: the first words after it, then the turn's
-last; words that several of somebody's messages share go under the newest, and the others lead to it; two people have them each. While a turn
-goes on, and for 30 seconds after, the open page's small question asks about those messages too, and the page is read
+last; words that several of somebody's messages share go under the newest, and the others lead to it; two people have them each. Where what the agent says stays on its
+own computer, as under a data rule, that goes there instead, by the computer's name where the page knows it. While a turn
+goes on, and for 30 seconds after (two minutes where nothing of it has come), the open page's small question asks about those messages too, and the page is read
 again when there's more.
 
 ## An agent's page has three readers
@@ -380,7 +381,9 @@ suggested over the other.
 
 **An agent's goal** is one quiet line under its words in a list, and nothing goes in front of the words. An agent never
 changes its own goal. When it says the goal is done, the question opens on its line, **Done** or **Not yet** with a reason,
-which goes to the agent as words it can act on.
+which goes to the agent as words it can act on. Once Done has counted,
+`StillHolds.astro` says under it what the agent still has and offers **Retire…**. It's a server island, so Done waits for none of
+its reads, and it stays as it was read while the page keeps up.
 
 ## Checking a change
 

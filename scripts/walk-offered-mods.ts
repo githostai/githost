@@ -100,6 +100,28 @@ export default async function walk(w: Walk): Promise<void> {
   console.log("after adding: " + page.url());
   await shot("added");
   check("it's added, or on a branch to open", true, await here());
+  // In a long list, the message leads to the new one, by the name it was added under.
+  await tabTo("the way to what was added", /^a See it below/);
+  await page.keyboard.press("Enter");
+  const row = page.locator("#mod-no-large-files\\.ts");
+  await page.waitForTimeout(500);
+  const top = (await row.boundingBox())?.y ?? -1;
+  check(
+    "it's on the screen, clear of the edge, under its own name",
+    top >= 8 &&
+      top < 700 &&
+      (await row.locator("h2").innerText()).startsWith("Keep large files out"),
+    { top, row: await row.innerText() },
+  );
+  await shot("added-row");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(`${mods}#mod-no-large-files.ts`);
+  await shot("added-row-390");
+  await page.goto(`${mods}?confirm=take-out&file=no-large-files.ts#take-out`);
+  const asks = (await page.locator("#take-out").boundingBox())?.y ?? -1;
+  check("the question is on the screen, clear of the edge", asks >= 8, asks);
+  await shot("take-out-390");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // And the question that takes one out.
   await page.goto(mods);

@@ -7,8 +7,8 @@ import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import Flash from "../../components/Flash.astro";
 import Follow from "../../components/Follow.astro";
 import PageHeader from "../../components/PageHeader.astro";
-import { agentsRestarted, sinceOf } from "../../lib/account/needing";
-import { sinceWords } from "../../lib/account/restart-words";
+import { agentsRestarted } from "../../lib/account/needing";
+import { rowSays, sinceOf, sinceWords } from "../../lib/account/restart-words";
 import { needsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 import { pressedAt } from "../../lib/press";
@@ -21,9 +21,9 @@ if (logins.length === 0) return Astro.redirect("/agents", 303);
 const { agents, unread, links } = await agentsRestarted(services, logins, me.name);
 const self = me.name.toLowerCase();
 const justPressed = pressedAt(Astro.url) !== undefined;
-const words = sinceWords(agents.map((f) => ({ name: f.agent.login.slice(f.agent.login.indexOf("/") + 1), since: sinceOf(f, unread) })), !justPressed);
+const words = sinceWords(agents.map((f) => ({ name: f.agent.login.slice(f.agent.login.indexOf("/") + 1), since: sinceOf(f.agent, unread.includes(f.owner)) })), !justPressed);
 // One that runs again and still gets nothing is known about a minute after, so for a while an answer isn't the last.
-const follows = agents.some((f) => sinceOf(f, unread) !== "back") || justPressed;
+const follows = agents.some((f) => sinceOf(f.agent, unread.includes(f.owner)) !== "back") || justPressed;
 const note = flash(Astro.url);
 const NOT_HEARD = needsPath("unheard", "late");
 ---
@@ -40,7 +40,7 @@ const NOT_HEARD = needsPath("unheard", "late");
       <div data-live-part="restarted">
         <PageHeader title={words.title} description={words.detail} />
         <ol class="said-list" aria-label="Agents">
-          {agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restarted />)}
+          {agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restarted={rowSays(sinceOf(f.agent, unread.includes(f.owner)), !justPressed, f.agent.waiting)} />)}
         </ol>
         {unread.length > 0 && <p class="hint">What {new Intl.ListFormat("en-US").format(unread)}'s agents are doing couldn't be read just now.</p>}
       </div>

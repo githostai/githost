@@ -165,6 +165,10 @@ pub struct Job {
     /// For `start` and `fresh`: somebody took the agent over since its last conversation began (githost#835).
     #[serde(default)]
     pub taken_over: Option<TakenOver>,
+    /// For `start` and `fresh`: the agent has had a conversation under its name before, and this start begins without
+    /// it (githost#913). Never with `taken_over`: whoever it answers to now may not read what came before.
+    #[serde(default)]
+    pub worked_before: bool,
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,

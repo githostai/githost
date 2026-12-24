@@ -2135,6 +2135,25 @@ async function getTenantMachinesMost(
   ).json<MachineTime.Most>();
 }
 
+/** `GET /usage/machines/workflow` (a principal): what one workflow used of it; null when it used none. */
+async function getTenantMachinesWorkflow(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  workflow: { readonly repoId: number; readonly path: string },
+): Promise<MachineTime.WorkflowUse | null> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/usage/machines/workflow?repoId=" +
+        String(workflow.repoId) +
+        "&path=" +
+        encodeURIComponent(workflow.path),
+    )
+  ).json<MachineTime.WorkflowUse | null>();
+}
+
 /** `PUT /usage/machines/own` (a principal): the most the account lets them cost a month itself. */
 async function setTenantOwnMachineLimit(
   access: Tenant.DomainAccess,
@@ -2350,16 +2369,21 @@ async function tenantSpent(
         (of === undefined ? "" : "&of=" + String(of)),
     )
   ).json<
-    Older<Omit<Spent.Val, "agents">, "agentsCount"> & {
-      readonly agents: readonly Older<Spent.Agent, "lastAt">[];
+    Older<Omit<Spent.Val, "agents">, "agentsCount" | "spendingNow"> & {
+      readonly agents: readonly Older<Spent.Agent, "lastAt" | "now">[];
     }
   >();
   // For a few minutes after a deploy, a Tenant still on the version before this doesn't count the agents, or say when
-  // each last spent: nobody said.
+  // each last spent, or who is spending now: nobody said.
   return {
     ...spent,
     agentsCount: spent.agentsCount ?? null,
-    agents: spent.agents.map((a) => ({ ...a, lastAt: a.lastAt ?? null })),
+    spendingNow: spent.spendingNow ?? null,
+    agents: spent.agents.map((a) => ({
+      ...a,
+      lastAt: a.lastAt ?? null,
+      now: a.now ?? false,
+    })),
   };
 }
 
@@ -3182,6 +3206,7 @@ export {
   getTenantAgentTime as agentTime,
   getTenantMachines as machines,
   getTenantMachinesMost as machinesMost,
+  getTenantMachinesWorkflow as machinesWorkflow,
   getTenantPlaces as places,
   setTenantMachineLimit as setMachineLimit,
   setTenantOwnMachineLimit as setOwnMachineLimit,

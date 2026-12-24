@@ -10,6 +10,7 @@ import type { MachineUnsaved } from "@githost/lib/machine-unsaved";
 import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type * as Inbound from "@githost/lib/inbound";
 import type { CannotStart } from "@githost/lib/cannot-start";
+import type { DiskFolder } from "@githost/lib/disk-largest";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { AgentFolders } from "@githost/lib/agent-folders";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
@@ -451,6 +452,8 @@ interface Job {
   readonly stopped_on?: JobMovedFrom | undefined;
   /** A start's or a renew's, of an agent somebody took over since its last conversation began (githost#835). */
   readonly taken_over?: JobTakenOver | undefined;
+  /** A start's or a renew's that begins without the conversation its agent had before (githost#913). */
+  readonly worked_before?: true | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;
@@ -756,6 +759,8 @@ interface Report {
   readonly disk_free?: number | undefined;
   /** The filesystem's whole size, as githostd reads it; left out, the size's nominal disk. */
   readonly disk_total?: number | undefined;
+  /** The largest folders in its home, as githostd counts them once while under 15% is free. */
+  readonly disk_largest?: readonly DiskFolder[] | undefined;
   /** It has githost's plugin, which counts what an agent spends and stops it at its budget. */
   readonly budgets: boolean;
   /** What stands on it, a sentence each (RunnerQueueVal's `conditions`); left out, none. */

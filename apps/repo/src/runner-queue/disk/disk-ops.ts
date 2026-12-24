@@ -1,4 +1,4 @@
-// A container's disk, as its githostd reports it each minute: when free space drops past a mark (15%,
+// A container's disk, as its githostd reports it, every few minutes and as it passes a mark: when free space drops past a mark (15%,
 // 5%, then 1%), the agent hears it, while there's still room to act (keys-lead's filled unseen,
 // 2026-12-16, and then nothing in it could run, `rm` included). Told once on the way down past each mark,
 // and forgotten only once there's clearly room again (RECOVER), so a disk hovering at a mark isn't told
@@ -10,9 +10,10 @@
 // (session-ops.ts runnerDisk).
 //
 // - await ports.sendDisk: at most one queue send a report, and only when there's something new to say. A
-//   send that fails is tried again on the next report, a minute on: nothing is kept until it's sent.
+//   send that fails is tried again on the next report, some minutes on: nothing is kept until it's sent.
 
 import { AGENT_SIZE_DISK, DEFAULT_AGENT_SIZE } from "@githost/lib/agent-size";
+import type { DiskFolder } from "@githost/lib/disk-largest";
 import type * as Inbound from "@githost/lib/inbound";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as RunnerSql from "../runner-queue-sql.ts";
@@ -43,6 +44,8 @@ async function noteFree(
   context: Ctx.Context,
   free: number,
   reported: number | undefined,
+  /** The largest folders there, where githostd has counted them. */
+  largest: readonly DiskFolder[] | undefined,
   now: number,
 ): Promise<void> {
   const runner = context.entity;
@@ -79,6 +82,7 @@ async function noteFree(
       runner: runner.runnerId,
       free,
       total,
+      ...(says === "room" || largest === undefined ? {} : { largest }),
       at: now,
     });
   } catch (error) {
