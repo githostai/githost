@@ -1017,7 +1017,7 @@ export function register(on) {
     strictEqual(refused.length, 1, JSON.stringify(sizes));
     match(
       refused[0] ?? "",
-      /^big\.bin is 10\.0 MB, and files here stay under 10 MB\. Take it out of the commit that adds it/,
+      /^big\.bin is 10\.0 MB, and files here stay under 10 MB\. Leave it out, or keep it on a release instead\. If you're pushing with git, take it out of the commit that adds it/,
     );
     // On a branch that adds one and takes it out again: a trial says what the push would have met (githost#988).
     const goes = await push(adas, "topic-5", {
@@ -1049,7 +1049,7 @@ export function register(on) {
     ok(!again.ok, again.said);
     match(
       again.said,
-      /a\.bin is 10\.0 MB, b\.bin is 12\.0 MB, and files here stay under 10 MB\. Take them out of the commits that add them/,
+      /a\.bin is 10\.0 MB, b\.bin is 12\.0 MB, and files here stay under 10 MB\. Leave them out, or keep them on a release instead\. If you're pushing with git, take them out of the commits that add them/,
     );
     // Deleting them in a commit on top leaves them in the history, so it's refused as well, naming the commit
     // that adds them (githost#988). One commit that never had them goes in.
@@ -1140,7 +1140,7 @@ export function register(on) {
     ok(!named.ok, named.said);
     match(
       named.said,
-      /run\.sh:2 names a folder on somebody's computer\. In the commit that adds it, write ~\/ or a path/,
+      /run\.sh:2 names a folder on somebody's computer\. Write ~\/ there, or a path/,
     );
     ok(!named.said.includes("zoe"), named.said);
     const put = (await git(adas, "rev-parse", "--short=7", "HEAD")).said.trim();
