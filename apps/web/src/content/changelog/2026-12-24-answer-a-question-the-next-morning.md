@@ -8,5 +8,7 @@ docs:
   href: "/docs/using/when-an-agent-asks-you#if-you-dont-answer"
 ---
 
-A question of its own that an agent in your codespace asked you now stays on its page after the agent has gone to sleep. Answer it the next morning, or
-later, and your answer goes to the agent as a message and wakes it. Closing the question lets the agent sleep on.
+When an agent on your own computer or in your codespace asks you a question of its own, the question now stays on its
+page after the agent has gone to sleep. Answer it the next morning, or later, and your answer goes to the agent as a
+message and wakes it. If your computer is off, the agent gets the answer once it's back. Closing the question lets the
+agent sleep on.
