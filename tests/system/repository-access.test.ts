@@ -1402,7 +1402,10 @@ const AREAS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^\/github-import\b/, ["issues", "pull_requests", "administration"]],
   // Asking for a key the agent lacks reads none, so anyone with a role there may ask; answering takes secrets.
   [/^\/keys\/asks\b/, ["contents", "secrets"]],
-  [/^\/(actions|codespaces|mods)\/secrets|^\/keys\b/, ["secrets"]],
+  [
+    /^\/(actions|codespaces|mods)\/(organization-)?secrets|^\/keys\b/,
+    ["secrets"],
+  ],
   [/^\/actions\/variables/, ["variables"]],
   [
     /^\/actions\/(permissions|cache\/usage-policy)/,

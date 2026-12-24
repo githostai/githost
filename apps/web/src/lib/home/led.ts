@@ -106,6 +106,8 @@ export interface NotAtWork {
   readonly forReader: boolean;
   /** It has ended a turn, whose last words are on its page: not one that hasn't begun, for want of a place. */
   readonly ended: boolean;
+  /** `words` say that it wrote to the reader, in one of these; null where it didn't. */
+  readonly wrote: Standing.WroteIn | null;
 }
 
 /**
@@ -148,9 +150,20 @@ function notAtWork(
       happened: false,
       forReader: false,
       ended: false,
+      wrote: null,
     };
   const stands = Standing.ofRow(a, now);
   if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
+  const wrote = Standing.wroteTo(a, viewerId, now);
+  if (wrote !== null)
+    return {
+      words: "Wrote to you, then ended its turn with its goal not done",
+      since: stands.since,
+      happened: true,
+      forReader: false,
+      ended: true,
+      wrote,
+    };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
   return {
     words:
@@ -162,6 +175,7 @@ function notAtWork(
     forReader:
       stands.is === "waiting" && viewerId !== null && stands.who === viewerId,
     ended: true,
+    wrote: null,
   };
 }
 
@@ -258,6 +272,10 @@ export function openedReadable(
 export const waitsSince = (
   a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped">,
 ): number | null => (a.stopped !== null ? null : (a.asksYou ?? a.saysDone));
+
+/** It wrote to the viewer and stopped there: nothing but a word from them gets it going (githost#1041). */
+const wroteFirst = (a: Pick<LedAgent, "rests" | "stopped">): boolean =>
+  a.stopped === null && a.rests !== null && a.rests.wrote !== null;
 
 /** Whether it asked the viewer something and goes on working, so no time is lost until they answer. */
 export const goesOn = (
@@ -665,7 +683,7 @@ export function ledOf(
       };
     })
     // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. After those that
-    // have stopped for it, those that asked and go on. Then
+    // have stopped for it, those that asked and go on. Then those that wrote to the viewer and stopped (githost#1041), then
     // those at work, then the rest: agents here seldom say what they're on, so when they last spoke alone
     // would put one stopped days ago before those working now (githost#157).
     .sort((a, b) =>
@@ -675,11 +693,13 @@ export function ledOf(
           goesOn(a) !== goesOn(b)
           ? Number(goesOn(a)) - Number(goesOn(b))
           : (waitsSince(a) ?? Infinity) - (waitsSince(b) ?? Infinity)
-        : a.working !== b.working
-          ? Number(b.working) - Number(a.working)
-          : a.saidAt === b.saidAt
-            ? b.agentId - a.agentId
-            : b.saidAt - a.saidAt,
+        : wroteFirst(a) !== wroteFirst(b)
+          ? Number(wroteFirst(b)) - Number(wroteFirst(a))
+          : a.working !== b.working
+            ? Number(b.working) - Number(a.working)
+            : a.saidAt === b.saidAt
+              ? b.agentId - a.agentId
+              : b.saidAt - a.saidAt,
     );
   return {
     agents: all.slice(0, shown),

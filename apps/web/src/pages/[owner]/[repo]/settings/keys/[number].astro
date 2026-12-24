@@ -22,6 +22,7 @@ import { viewerCan } from "../../../../../lib/can";
 import { accountPath, dateValue, longDate, repoParam, repoSettingsPath } from "../../../../../lib/format";
 import { formText } from "../../../../../lib/form";
 import { PASTE_AGAIN, firstProblem, readKey, readTyped, readUntil, readWhere, refusal, samePlace, typedOf, type KeyProblems } from "../../../../../lib/keys-form";
+import { removedPath } from "../../../../../lib/keys-removed";
 import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyPushers, keyUses, removeKey, takeFromEveryone, takeKey, takeMirror, takeWorkflows, type KeyUser } from "../../../../../lib/repo/keys";
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
@@ -79,7 +80,7 @@ if (posted !== undefined) {
   const held = key;
   if (action === "remove") {
     await removeKey(services, found, number);
-    return Astro.redirect(`${list}?${new URLSearchParams({ did: "removed", key: held.name })}`, 303);
+    return Astro.redirect(removedPath(list, { name: held.name, hosts: held.where.hosts }), 303);
   }
   if (action === "take-all") {
     await takeFromEveryone(services, found, number);

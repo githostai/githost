@@ -27,6 +27,7 @@ import * as Listing from "./listing.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import * as ListingSql from "./listing-sql.ts";
 import * as RetiredSql from "./retired-sql.ts";
+import * as Standing from "./standing.ts";
 import * as WordsOps from "./words-ops.ts";
 
 const invalid = (message: string): HttpError =>
@@ -535,6 +536,10 @@ async function said(
   const waitsOnCaller = (r: Listing.Row): boolean =>
     Listing.asksOf(r.asks, caller) ||
     (r.held?.state === "says_done" && mayCallOf(r, caller));
+  // One that wrote to them and stopped has only them to go on by, however long ago that was (githost#1041).
+  const wrote = new Set(
+    scanned.filter((r) => Standing.wroteTo(r, caller, now) !== null),
+  );
   const quiet = (r: Listing.Row): boolean =>
     !Listing.isLiveRun(r.run.state) &&
     !waitsOnCaller(r) &&
@@ -556,7 +561,13 @@ async function said(
       : [];
   });
   const rank = (r: Listing.Row): number =>
-    waitsOnCaller(r) ? 0 : Listing.isLiveRun(r.run.state) ? 1 : 2;
+    waitsOnCaller(r)
+      ? 0
+      : wrote.has(r)
+        ? 1
+        : Listing.isLiveRun(r.run.state)
+          ? 2
+          : 3;
   const still = scanned.filter(quiet);
   const current = scanned.filter((r) => !quiet(r));
   const shown = current
