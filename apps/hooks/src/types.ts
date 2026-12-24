@@ -394,6 +394,8 @@ export interface EngineGithost {
   /** `.githost/register.ts`, where mods were before (githost#573), and whether this push put it there or changed it. */
   register?: { oid: string; changed: boolean } | undefined;
   config?: EngineConfig | undefined;
+  /** Why nothing here can be taken as it is: a folder lists one name twice. */
+  error?: string | undefined;
 }
 
 export interface EngineHooks {
