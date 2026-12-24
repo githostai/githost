@@ -417,6 +417,52 @@ describe("an agent's session on a person's own machine", () => {
     expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
   });
 
+  it("goes by the name its person gives it, and keeps what it calls itself (githost#928)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    await begin();
+    const path = "/machines/" + MACHINE.id;
+    const rename = async (as: string, name: unknown) =>
+      await call(PERSON, as, "PATCH", path, { name });
+    const listed = async () =>
+      (
+        (await call(PERSON, await person(), "GET", "/machines", null)).body as {
+          machines: { name: string; callsItself: string | null }[];
+        }
+      ).machines.map((m) => [m.name, m.callsItself]);
+    for (const as of [await stranger(), await agent()])
+      expect((await rename(as, "Mine")).status).toBe(404);
+    for (const name of ["", " ", 7, "x".repeat(101)])
+      expect((await rename(await person(), name)).status).toBe(422);
+    expect(await rename(await person(), " Boat  shed ")).toMatchObject({
+      status: 200,
+      body: { name: "Boat shed", callsItself: MACHINE.name },
+    });
+    // An agent connecting there again says the computer's own name, which changes neither.
+    await begin();
+    expect(await listed()).toEqual([["Boat shed", MACHINE.name]]);
+    // Given its own name again, it has only that.
+    await rename(await person(), MACHINE.name);
+    expect(await listed()).toEqual([[MACHINE.name, null]]);
+    expect(
+      await runInDurableObject(stubOf("person"), (_i, state) =>
+        state.storage.sql
+          .exec<{ entry: string }>(
+            "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-name' ORDER BY seq",
+          )
+          .toArray()
+          .map((row): unknown => JSON.parse(row.entry)),
+      ),
+    ).toMatchObject([
+      {
+        by: { kind: "user", id: PERSON },
+        on: { kind: "computer", id: MACHINE.id },
+        before: { name: MACHINE.name },
+        after: { name: "Boat shed" },
+      },
+      { before: { name: "Boat shed" }, after: { name: MACHINE.name } },
+    ]);
+  });
+
   it("says which agents were at work there, and when each last was, whatever its person chose for it (githost#916)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const kept = async (): Promise<Machine.Val> => {

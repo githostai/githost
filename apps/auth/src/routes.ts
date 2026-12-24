@@ -2704,6 +2704,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "machine",
+    method: "PATCH",
+    path: "/machines/:id",
+    accepts: [principal, service(FRONTS, "machines")],
+    subrequests: 0,
+    summary:
+      "{name}: what the person calls one of their computers, in place of what it calls itself, which stays beside it (`callsItself`). In their audit log. The machine. The person themselves only (404 to anyone else); 422 for no name, or one too long.",
+    rows: { read: 25, written: 20 },
+  },
+  {
+    aspect: "machine",
     method: "DELETE",
     path: "/machines/:id",
     accepts: [principal, service(FRONTS, "machines")],

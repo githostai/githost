@@ -284,7 +284,8 @@ When an agent works in your own Claude Code window, through [githost's plugin](c
 stays on your computer until you say otherwise. Each such computer is listed under **Settings › Computers**, and
 its page there says what would be sent and who could read it before you choose. Both say when an agent first used the
 computer, and which used it last and when, so you can tell your own old laptop from one you don't know. The computer's page
-lists every agent used on it, up to the last 100, each with its tokens. The name proves nothing: it's what the computer calls itself. A session kept on it links there too.
+lists every agent used on it, up to the last 100, each with its tokens. The name proves nothing: it's what the computer calls itself. Give it one of your own on that page, under **Name**,
+and only you see it. The page goes on showing what the computer calls itself. A session kept on it links there too.
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Waiting for you**.
 A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
 says the rest stayed on your computer. The window says so as its conversation starts going to githost, and as it stops. Earlier conversations, including any from while your answer was no, go only if

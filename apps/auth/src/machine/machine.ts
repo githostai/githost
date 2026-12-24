@@ -23,6 +23,8 @@ interface MachineUse {
 type MachineVal = {
   readonly machineId: string;
   readonly name: string;
+  /** What it calls itself, where its person gave it another name; null where that's its name. */
+  readonly callsItself: string | null;
   readonly answer: MachineAnswer;
   /**
    * With `githost`: what was said before the yes goes too, including while the answer was no. Off,

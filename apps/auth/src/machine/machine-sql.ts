@@ -12,6 +12,7 @@ import migration0008 from "../../migrations/session-machines/0008-old-plugin.sql
 import migration0009 from "../../migrations/session-machines/0009-pictures.sql";
 import migration0010 from "../../migrations/session-machines/0010-subagents.sql";
 import migration0011 from "../../migrations/session-machines/0011-used.sql";
+import migration0012 from "../../migrations/session-machines/0012-given-name.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -70,10 +71,17 @@ const machineMigrations: readonly Migration[] = [
     name: "used",
     sql: migration0011,
   },
+  {
+    aspect: "session-machines",
+    version: 12,
+    name: "given-name",
+    sql: migration0012,
+  },
 ];
 
+/** The row's `name` is what the computer calls itself; Machine.Val's is its person's where they gave one. */
 const COLUMNS =
-  "machineId, name, answer, earlier, pictures, subagents, askedAt, answeredAt, used, usedAll";
+  "machineId, COALESCE(givenName, name) AS name, IIF(givenName IS NULL, NULL, name) AS callsItself, answer, earlier, pictures, subagents, askedAt, answeredAt, used, usedAll";
 
 /** A MachineAnswer row as SQL has it: what a yes covers is 0 or 1, and who used it JSON. */
 type MachineRow = Omit<
@@ -196,6 +204,7 @@ function ensureMachine(
     kept: {
       machineId: machine.id,
       name: machine.name,
+      callsItself: null,
       answer: "unasked",
       earlier: false,
       pictures: false,
@@ -233,6 +242,21 @@ function setUsed(
     machine.usedAll && used.length <= Machine.MAX_USED ? 1 : 0,
     accountId,
     machine.machineId,
+  );
+}
+
+/** What its person calls it (1 W): what it calls itself, and it goes by that again. */
+function renameMachine(
+  sql: SqlStorage,
+  accountId: number,
+  machineId: string,
+  name: string,
+): void {
+  sql.exec(
+    "UPDATE MachineAnswer SET givenName = NULLIF(?, name) WHERE accountId = ? AND machineId = ?",
+    name,
+    accountId,
+    machineId,
   );
 }
 
@@ -635,6 +659,7 @@ export {
   selectSessionMachine,
   selectSubagentsGo,
   setAnswer,
+  renameMachine,
   setUsed,
   setMachineAnswer,
   setPluginOld,

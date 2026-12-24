@@ -13,6 +13,7 @@ import * as CredentialSql from "../credential/credential-sql.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import * as Machine from "./machine.ts";
 import type * as MachineActor from "./machine-actor.ts";
 import * as MachineClient from "./machine-client.ts";
@@ -111,6 +112,11 @@ function parseAnswerBody(body: unknown): Machine.AnswerBody {
     pictures: flagOf(body, "pictures"),
     subagents: flagOf(body, "subagents"),
   };
+}
+
+/** PATCH /machines/:id's body: what its person calls it. */
+function parseNameBody(body: unknown): string {
+  return RunnerOps.parseName(isObj(body) ? body["name"] : undefined);
 }
 
 /** Only the person themselves reads or answers for their machines; to anyone else there are none. */
@@ -422,6 +428,36 @@ function answerMachine(
 }
 
 /**
+ * PATCH /machines/:id: the person gives one of their computers a name, which only they are shown (githost#928).
+ * What it calls itself stays beside it. In their audit log, as another computer's new name is.
+ */
+function renameMachine(
+  access: Account.ContextAccess,
+  machineId: string,
+  name: string,
+  now: number,
+): Machine.Val {
+  const accountId = requirePerson(access);
+  const { context } = access;
+  const before = MachineSql.selectMachine(context.sql, accountId, machineId);
+  if (before === undefined) throw notFound();
+  if (before.name === name) return before;
+  AuditActs.byCaller(access, now, () => {
+    MachineSql.renameMachine(context.sql, accountId, machineId, name);
+    AuditSql.entry(context.sql, {
+      what: "computer-name",
+      who: null,
+      on: { kind: "computer", id: machineId },
+      before: { name: before.name },
+      after: { name },
+    });
+  });
+  const kept = MachineSql.selectMachine(context.sql, accountId, machineId);
+  if (kept === undefined) throw notFound();
+  return kept;
+}
+
+/**
  * DELETE /machines/:id: the person takes a machine off their list, and their answer for it goes (githost#830).
  * What was sent stays. A yes for one agent alone is kept at the agent's object, and is over at that agent's next
  * piece or connection; a no there stands (answerOf). An agent that connects from it again has it kept anew, unasked.
@@ -596,6 +632,8 @@ export {
   listChoices,
   listMachines,
   removeMachine,
+  renameMachine,
+  parseNameBody,
   parseAnswerBody,
   parseChoiceBody,
   setChoice,
