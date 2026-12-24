@@ -109,6 +109,8 @@ export interface AccessView {
   readonly invites: AccessInvite[];
   /** The Tenant had more invitations than it lists at once (100). */
   readonly invitesMore: boolean;
+  /** The Tenant refused them, so whether anyone is invited isn't known. */
+  readonly invitesUnread: boolean;
   readonly teams: RepoTeam[];
   /** The org's teams not granted it yet, for the add menu; null when the owner isn't an org. */
   readonly orgTeams: { slug: string; name: string }[] | null;
@@ -331,6 +333,7 @@ export async function accessView(
           ];
     }),
     invitesMore: invitations?.more ?? false,
+    invitesUnread: invitations === null,
     // The repository's teams, which its maintainers and admins read.
     teams: (repoTeams?.teams ?? []).map((t) => ({
       slug: t.slug,

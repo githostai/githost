@@ -690,6 +690,13 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
   const acts = (over: Partial<Parameters<typeof waysFor>[0]> = {}) =>
     ways(over)?.map((w) => w.act);
 
+  void it("makes the codespace on the one repository the agent writes in", () => {
+    assert.equal(
+      ways({ repo: "mona/tides" })?.[0]?.href,
+      "/codespaces/new?agents=1&repo=mona%2Ftides",
+    );
+  });
+
   void it("offers a person a codespace first, then their own computer, then an API key", () => {
     assert.deepEqual(
       ways()?.map((w) => [w.act, w.href]),

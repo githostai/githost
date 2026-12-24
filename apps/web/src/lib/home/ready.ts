@@ -39,11 +39,8 @@ const ASKED = {
 } as const;
 type Asked = keyof typeof ASKED;
 
-/**
- * The kinds Home asks for. Without `permission` for one deploy (githost#931): an Inbox on the version before refuses a
- * kind it doesn't know, and nothing sends one yet.
- */
-const KINDS = Object.keys(ASKED).filter((k) => k !== "permission");
+/** The kinds Home asks for. */
+const KINDS = Object.keys(ASKED);
 
 /** The same, once it's known who asked (githost#388): a kind that isn't here keeps its words above. */
 const ASKED_BY: Partial<Record<Asked, (who: string) => string>> = {
