@@ -353,8 +353,14 @@ function troubleOf(
           detail: `${they} ${n === 1 ? "starts" : "start"} when another agent there finishes.`,
           act: null,
         };
-      // Asleep or still up, it goes on in the same conversation: Wake is on its page (githost#915).
-      if (i.cause === "turn-refused")
+      // Asleep or still up, it goes on in the same conversation: Wake is on its page (githost#915). So does whatever a
+      // message wakes: a new session wouldn't have what it was asked (githost#1009).
+      if (
+        i.cause === "turn-refused" ||
+        (i.cause !== null &&
+          isCause(i.cause) &&
+          causeRow(i.cause).messageWakes === true)
+      )
         return {
           ...base,
           title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
