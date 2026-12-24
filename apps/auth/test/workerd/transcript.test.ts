@@ -2707,8 +2707,15 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     expect(await last("admin")).toBeUndefined();
     // Claude refused its next turn: Claude Code writes that as the agent's words, and they aren't.
     await write(
-      says(8, "API Error: 529 overloaded_error") +
-        says(8, "You've hit your weekly limit · resets 2am (UTC)"),
+      [
+        "API Error: 529 overloaded_error",
+        "You've hit your weekly limit · resets 2am (UTC)",
+        "You've hit your 5-hour limit",
+        "This agent's budget is spent.",
+        "Not logged in · Please run /login",
+      ]
+        .map((refused) => says(8, refused))
+        .join(""),
     );
     expect(await last()).toMatchObject({ text: "I've stopped there." });
     // Said before somebody's yes, and sent now: it comes after what's newer.

@@ -282,10 +282,11 @@ function note(
 }
 
 /**
- * What Claude Code writes as the agent's words where Claude refused its turn. The senders leave out what marks them, so
- * they're known by how they begin.
+ * What Claude Code writes as the agent's words where Claude refused its turn, or githost did for its budget. The
+ * senders leave out what marks them, so they're known by how they begin.
  */
-const REFUSED = /^(?:API Error: |You've hit your [\w ]*limit)/;
+const REFUSED =
+  /^(?:API Error: |You've hit your [\w .-]*limit|This agent's budget is spent|(?:Login expired|Not logged in) · Please run \/login)/;
 
 const STAMPED = /"timestamp":"(\d{4}-\d\d-\d\dT[^"]{1,20})"/;
 
@@ -311,7 +312,11 @@ function lastWordsIn(
       const line = parsed(text);
       const words = line === undefined ? "" : wordsIn(line);
       if (words !== "" && !REFUSED.test(words))
-        newest = { at: stamped, start: start + from, length: end - from };
+        newest = {
+          at: (line === undefined ? undefined : writtenAt(line)) ?? stamped,
+          start: start + from,
+          length: end - from,
+        };
     }
     end = from - 1;
   }
