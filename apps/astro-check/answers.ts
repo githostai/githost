@@ -89,18 +89,7 @@ const ON_PURPOSE: readonly {
   /** The file it's declared in. */
   readonly declared: string;
   readonly why: string;
-}[] = [
-  ...["event", "by"].map((field) => ({
-    field,
-    declared: "apps/repo/src/pushhooks/pushhooks-about.ts",
-    why: "What 62 wrote in a mod's first line, read only from a message the same object queued seconds before. Taking 63 back with one waiting is the only way 62 meets it without them: that hook's comment then fails, and its run says so. Goes in the deploy after 63 (githost#881)",
-  })),
-  {
-    field: "issues",
-    declared: "apps/repo/src/releases/releases.ts",
-    why: "62 always answers it, and its type said it might not, for a repository still on 61. Goes in the deploy after 63 (githost#1008)",
-  },
-];
+}[] = [];
 
 const GROUPS = ["apps", "packages"];
 const LEFT_OUT = new Set(["node_modules", "test", "dist"]);
