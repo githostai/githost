@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedTool, mayAllow, sameStep } from "../src/asked-tool.ts";
+import { askedTool, mayAllow, partOf, sameStep } from "../src/asked-tool.ts";
 
 const asked = (tool: string, input: object) =>
   askedTool(tool, JSON.stringify(input));
@@ -221,6 +221,41 @@ void test("two steps are the same by what they do, not by how the agent describe
     sameStep("X", '{"a":{"c":[2,{"e":4,"d":3}],"b":1}}'),
   );
   assert.equal(sameStep("Bash", "make deploy"), undefined);
+});
+
+void test("a command asked for by itself is part of the longer one that ran it (githost/githost#1004)", () => {
+  const push = "git push origin HEAD:main";
+  const within = (part: string, whole: string, tool = "Bash") =>
+    partOf(
+      { tool: "Bash", input: JSON.stringify({ command: part }) },
+      { tool, input: JSON.stringify({ command: whole, description: "x" }) },
+    );
+  for (const whole of [
+    `git add -A && git commit -m "Tides" && ${push}`,
+    `cd tides; ${push} 2>&1; echo "exit=$?"`,
+    `${push} | tail -3`,
+    `npm test\n${push}\ngit status`,
+    `(${push})`,
+  ])
+    assert.ok(within(push, whole), whole);
+  for (const whole of [
+    push,
+    `${push}-2`,
+    `${push} --force`,
+    `echo ${push}`,
+    `sudo ${push}`,
+    "git add -A && git commit",
+  ])
+    assert.ok(!within(push, whole), whole);
+  // One that comes twice counts where it stands by itself.
+  assert.ok(within("make", "make deploy && make"));
+  // The longer one is no part of the shorter, and nothing is part of another tool's step or of what can't be read.
+  assert.ok(!within(`npm test && ${push}`, push));
+  assert.ok(!within(push, `npm test && ${push}`, "Monitor"));
+  assert.ok(!within("", "npm test"));
+  assert.ok(
+    !partOf({ tool: "Bash", input: "{}" }, { tool: "Bash", input: null }),
+  );
 });
 
 void test('a server\'s tool names its server, and one named like githost is only "the server" (githost/githost#948)', () => {
