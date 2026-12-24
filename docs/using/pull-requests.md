@@ -54,6 +54,10 @@ review, you're told so until you give it, even if you've left a comment meanwhil
   does, so a link you share shows the same thing.
   A changed picture is drawn before and after, side by side, or one above the other on a phone, wherever githost
   shows a diff. An SVG shows its changed lines, and **Show before and after** above those lines draws the SVG.
+  A character that doesn't show, such as a zero-width space, is drawn as its code (`\u200B`), in a diff, on a file's page
+  and in its blame. A warning above names the lines whose hidden characters turn the reading order around, which can make
+  code look like it says something else. Copying a line still copies it as it is. The joiners in emoji and the marks that
+  Arabic, Hebrew and Persian are written with are left alone.
   From the keyboard, a diff's lines are one Tab stop: the arrow keys move between them, and Home and End go
   to the first and the last.
 - **Other branches changing these files:** other branches changing the same paths (see below).
