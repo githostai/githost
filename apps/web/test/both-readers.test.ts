@@ -229,14 +229,14 @@ const MOMENTS: Readonly<
   ],
   "its computer is offline, and it moves later": [
     account(session(ASLEEP), {
-      lost: { computer: "studio", since: 380, movesAt: NOW * 2 },
+      lost: { called: "studio", named: true, since: 380, movesAt: NOW * 2 },
     }),
     row({ run: ASLEEP_RUN, offline: { since: 380 } }),
     "Waiting",
   ],
   "its computer is offline, with nowhere to move": [
     account(session(ASLEEP), {
-      lost: { computer: "studio", since: 380, movesAt: null },
+      lost: { called: "studio", named: true, since: 380, movesAt: null },
     }),
     row({ run: ASLEEP_RUN, offline: { since: 380 } }),
     "Waiting",
@@ -346,7 +346,7 @@ const MOMENTS: Readonly<
   ],
   "asleep on a computer that's offline": [
     account(session({ ...ASLEEP }), {
-      lost: { computer: "studio", since: 350, movesAt: null },
+      lost: { called: "studio", named: true, since: 350, movesAt: null },
       ...goal("idle", 300),
     }),
     row({
@@ -358,7 +358,7 @@ const MOMENTS: Readonly<
   ],
   "it asked ada, and then its computer went offline": [
     account(session({ ...ASLEEP }), {
-      lost: { computer: "studio", since: 350, movesAt: null },
+      lost: { called: "studio", named: true, since: 350, movesAt: null },
       ...resting({ asking: "ada" }),
     }),
     row({ run: ASLEEP_RUN, offline: { since: 350 }, ...asks("message", null) }),

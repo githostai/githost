@@ -542,7 +542,7 @@ void test("one that asked and goes on comes after those that have stopped for th
 });
 
 void test("one waiting for its computer isn't stopped, and Home asks nobody to do anything (githost#944)", () => {
-  const away = { offline: { computer: "laptop", since: 7 } };
+  const away = { offline: { account: 1, computer: "laptop", since: 7 } };
   const c = conditionOf(row(1, 5, away), null);
   assert.equal(c.state, "away");
   assert.equal(
@@ -550,15 +550,21 @@ void test("one waiting for its computer isn't stopped, and Home asks nobody to d
     "its computer, laptop, is offline, and it goes on when laptop is back",
   );
   assert.equal(c.since, 7);
+  const theirs = { offline: { account: 8, computer: null, since: 7 } };
+  assert.equal(
+    conditionOf(row(1, 5, theirs), null).why,
+    "its computer is offline, and it goes on when that's back",
+  );
   assert.equal(one(away)?.stopped, null);
 });
 
 void test("the agents of one computer that's been gone a day are one line, the longest gone first (githost#944)", () => {
-  const away = (accountId: number, computer: string, since: number) => ({
-    accountId,
-    computer,
-    since,
-  });
+  const away = (
+    accountId: number,
+    computer: string | null,
+    since: number,
+    account = 1,
+  ) => ({ accountId, account, computer, since });
   const page = (of: ReturnType<typeof away>[]) => ({
     agents: [],
     more: false,
@@ -574,8 +580,8 @@ void test("the agents of one computer that's been gone a day are one line, the l
       null,
     ).away,
     [
-      { name: "studio", since: 40, agents: [2] },
-      { name: "laptop", since: 60, agents: [1, 3] },
+      { name: "studio", of: 1, since: 40, agents: [2] },
+      { name: "laptop", of: 1, since: 60, agents: [1, 3] },
     ],
   );
   // One that asked the reader something, or was stopped, doesn't go on when its computer is back.
@@ -598,5 +604,13 @@ void test("the agents of one computer that's been gone a day are one line, the l
     null,
     asks.account,
   ).away;
-  assert.deepEqual(kept, [{ name: "laptop", since: 60, agents: [2] }]);
+  assert.deepEqual(kept, [{ name: "laptop", of: 1, since: 60, agents: [2] }]);
+  // Two people's computers whose names aren't the reader's to know are two lines, each by whose it is (githost#994).
+  assert.deepEqual(
+    ledOf([page([away(1, null, 40, 8), away(2, null, 50, 9)])], null).away,
+    [
+      { name: null, of: 8, since: 40, agents: [1] },
+      { name: null, of: 9, since: 50, agents: [2] },
+    ],
+  );
 });

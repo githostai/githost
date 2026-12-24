@@ -99,6 +99,41 @@ async function sessions(): Promise<
   );
 }
 
+/** The run its home was last told (account/run). */
+async function lastRunTold(): Promise<unknown> {
+  await runInDurableObject(
+    env.AccountDomain.getByName(Account.objectName({ accountId: AGENT })),
+    async (instance) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      await StreamOps.deliverNow(context, "test");
+    },
+  );
+  const runs = (await sentTo(env.TenantDomain, "t" + String(PERSON))).flatMap(
+    (s): unknown[] => {
+      const body: unknown = s.body;
+      const events =
+        typeof body === "object" && body !== null && "events" in body
+          ? body.events
+          : [];
+      const list: readonly unknown[] = Array.isArray(events) ? events : [];
+      return list.filter(
+        (e: unknown) =>
+          typeof e === "object" &&
+          e !== null &&
+          "type" in e &&
+          e.type === "account/run",
+      );
+    },
+  );
+  return runs.at(-1);
+}
+
 /** How many of the agent's sessions are live: never more than one. */
 async function liveCount(): Promise<number> {
   return (await sessions()).filter((s) => s.state !== "ended").length;
@@ -711,6 +746,28 @@ describe("an agent's session on a person's own machine", () => {
       "x\n",
     );
     expect(byRunner.body).toEqual({ refused: "no-session" });
+  });
+
+  it("tells its home which computer its window is on, only while it's asleep there (githost#981)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const { session } = await begin();
+    expect(await lastRunTold()).toMatchObject({ state: "running" });
+    expect(await lastRunTold()).not.toHaveProperty("window");
+    const away = await call(
+      AGENT,
+      await agent(),
+      "POST",
+      "/session/machine/end",
+      { session, how: "away" },
+    );
+    expect(away.status).toBe(204);
+    expect(await lastRunTold()).toMatchObject({
+      state: "asleep",
+      window: { account: PERSON, computer: MACHINE.name },
+    });
+    await begin();
+    expect(await lastRunTold()).toMatchObject({ state: "running", session });
+    expect(await lastRunTold()).not.toHaveProperty("window");
   });
 
   it("sleeps when the plugin goes away, wakes on the same conversation, and a new conversation moves it there", async () => {
@@ -1374,43 +1431,10 @@ describe("an agent's session on a person's own machine", () => {
     );
     expect(closed.status).toBe(204);
     expect(await liveCount()).toBe(0);
-    const told = async (): Promise<unknown> => {
-      await runInDurableObject(
-        env.AccountDomain.getByName(Account.objectName({ accountId: AGENT })),
-        async (instance) => {
-          if (!(instance instanceof AccountDomain))
-            throw new Error("not an Account");
-          const context = instance.initContext(
-            reads(env.directory),
-            reads(env.signin),
-          );
-          if (context === undefined) throw new Error("not constructed");
-          await StreamOps.deliverNow(context, "test");
-        },
-      );
-      const runs = (
-        await sentTo(env.TenantDomain, "t" + String(PERSON))
-      ).flatMap((s): unknown[] => {
-        const body: unknown = s.body;
-        const events =
-          typeof body === "object" && body !== null && "events" in body
-            ? body.events
-            : [];
-        const list: readonly unknown[] = Array.isArray(events) ? events : [];
-        return list.filter(
-          (e: unknown) =>
-            typeof e === "object" &&
-            e !== null &&
-            "type" in e &&
-            e.type === "account/run",
-        );
-      });
-      return runs.at(-1);
-    };
-    expect(await told()).toMatchObject({ state: "none" });
+    expect(await lastRunTold()).toMatchObject({ state: "none" });
     // Its person types in A: A's own run again, and its home hears it running.
     expect(await begin()).toMatchObject({ session: a.session, again: true });
-    expect(await told()).toMatchObject({
+    expect(await lastRunTold()).toMatchObject({
       state: "running",
       session: a.session,
     });

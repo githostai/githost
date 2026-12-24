@@ -2292,13 +2292,21 @@ async function tenantFeedAgents(
   ).json<Feed.AgentsAnswer>();
 }
 
-/** The rows as an object still on the version before answers them, for a few minutes after a deploy: no `offline`. */
-type OlderListed = Older<Listing.Listed, "offline">;
+/** The rows as an object still on the version before answers them, for a few minutes after a deploy: no `offline`, or not whose it is. */
+type OlderListed = Omit<Listing.Listed, "offline"> & {
+  readonly offline?: Older<Listing.Offline, "account"> | null | undefined;
+};
 
 const listedFrom = (
   agents: readonly OlderListed[],
 ): readonly Listing.Listed[] =>
-  agents.map((a) => ({ ...a, offline: a.offline ?? null }));
+  agents.map((a) => ({
+    ...a,
+    offline:
+      a.offline === undefined || a.offline === null
+        ? null
+        : { ...a.offline, account: a.offline.account ?? null },
+  }));
 
 /**
  * `GET /agents/listing`: a page of the owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), in tree order (or

@@ -31,7 +31,7 @@ const MOST: Most = Most {
 /// The digest of the clone `clone` in the agent's folder `workdir`. None where all of it couldn't be read by `until`,
 /// so the answer is never of a part. A linked worktree has none: its branch, index and stashes are in another clone.
 pub fn digest(workdir: &Path, clone: &Path, until: Instant) -> Option<String> {
-    of(workdir, clone, until, MOST)
+    crate::pages::read(|| of(workdir, clone, until, MOST)).flatten()
 }
 
 /// A folder still to walk: where it is, and its path in the clone with `/` between names.

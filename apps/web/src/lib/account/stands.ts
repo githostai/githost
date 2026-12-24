@@ -2,7 +2,6 @@
 // agent's page, its sessions and whatever else reads its account say how it is from here. Its owner's home has a reader
 // of its own, for the lists. What a viewer isn't told is not known here, and never "no".
 import * as Ending from "@githost/auth/ending";
-import type * as Session from "@githost/auth/session";
 import { isCause } from "@githost/lib/causes";
 import {
   standingWords,
@@ -16,6 +15,7 @@ import {
 import type { AgentSession, Budget } from "../sessions";
 import { didntStart, restingSince, workingSince } from "./agent-state.ts";
 import type { HeldShown } from "./agent-header";
+import type { LostComputer } from "./away-computer";
 import type { AgentHalt } from "./profile";
 import type { RestShown } from "./rest-words";
 import { standsMark } from "./stands-mark.ts";
@@ -38,7 +38,7 @@ export interface AccountRead {
     readonly budget: Budget | null;
   } | null;
   readonly neverRan: boolean;
-  readonly lost: Session.Lost | null;
+  readonly lost: LostComputer | null;
   /** Its start waits on a machine, or gave up waiting (agent-header.ts heldOf, askedOf). */
   readonly held: HeldShown | null;
   /** Since when it's being woken, or funded and on its way up; null for neither. */

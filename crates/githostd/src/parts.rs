@@ -19,6 +19,7 @@ use githost_commit::{PackWriter, encode_tree, pack_entry};
 use gix::ObjectId;
 use gix::bstr::{BString, ByteSlice};
 use gix::objs::{Kind, TreeRefIter};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -58,6 +59,8 @@ pub struct Unit {
 /// All that githost doesn't have, in the order it's sent: each commit after its parents.
 pub struct Plan<'a> {
     pub repo: &'a gix::Repository,
+    /// Set where an object of the clone's couldn't be read.
+    broken: &'a Cell<bool>,
     /// The objects that aren't in the clone.
     pub made: HashMap<ObjectId, (Kind, Vec<u8>)>,
     /// The worktree's files that the clone's history doesn't have.
@@ -87,9 +90,21 @@ pub struct Part {
     pub last: bool,
 }
 
+/// The clone's own object `id`, which is what it was made as: a disk that fails may give anything, and what's saved
+/// under that name would look fine.
+pub(crate) fn held(repo: &gix::Repository, id: &ObjectId) -> Res<(Kind, Vec<u8>)> {
+    let mut o = repo
+        .find_object(*id)
+        .map_err(|x| format!("object {id}: {x}"))?;
+    if hash(o.kind, &o.data)? != *id {
+        return Err(format!("object {id} isn't what it was made as"));
+    }
+    Ok((o.kind, std::mem::take(&mut o.data)))
+}
+
 /// `commits` with each after its parents, the same way every time, and what's committed later comes later: so a save
 /// that stopped halfway still goes on from there.
-fn oldest_first(repo: &gix::Repository, commits: &[ObjectId]) -> Vec<ObjectId> {
+pub(crate) fn oldest_first(repo: &gix::Repository, commits: &[ObjectId]) -> Vec<ObjectId> {
     let all: HashSet<ObjectId> = commits.iter().copied().collect();
     let mut out = Vec::with_capacity(commits.len());
     let mut seen = HashSet::new();
@@ -164,9 +179,11 @@ impl<'a> Plan<'a> {
         commits: &[ObjectId],
         known: &HashSet<ObjectId>,
         without: &HashSet<ObjectId>,
+        broken: &'a Cell<bool>,
     ) -> Res<Plan<'a>> {
         let mut plan = Plan {
             repo,
+            broken,
             made: HashMap::new(),
             files: HashMap::new(),
             units: Vec::new(),
@@ -178,8 +195,10 @@ impl<'a> Plan<'a> {
             let was = crate::ended::parents(repo, &c);
             let parents: Vec<ObjectId> =
                 was.iter().map(|p| *plan.anew.get(p).unwrap_or(p)).collect();
-            let old_tree = crate::ended::tree_of(repo, &c)
-                .ok_or_else(|| format!("commit {c} can't be read"))?;
+            let old_tree = crate::ended::tree_of(repo, &c).ok_or_else(|| {
+                broken.set(true);
+                format!("commit {c} can't be read")
+            })?;
             let tree = if without.is_empty() {
                 old_tree
             } else {
@@ -248,11 +267,23 @@ impl<'a> Plan<'a> {
         if let Some(data) = self.files.get(id) {
             return Ok((Kind::Blob, (*data).into()));
         }
-        let mut o = self
-            .repo
-            .find_object(*id)
-            .map_err(|x| format!("object {id}: {x}"))?;
-        Ok((o.kind, std::mem::take(&mut o.data).into()))
+        held(self.repo, id)
+            .map(|(kind, data)| (kind, data.into()))
+            .inspect_err(|_| self.broken.set(true))
+    }
+
+    /// How large a file is, without reading it.
+    fn size(&self, id: &ObjectId) -> Res<u64> {
+        if let Some(data) = self.files.get(id) {
+            return Ok(data.len() as u64);
+        }
+        self.repo.find_header(*id).map_or_else(
+            |x| {
+                self.broken.set(true);
+                Err(format!("object {id}: {x}"))
+            },
+            |h| Ok(h.size()),
+        )
     }
 
     fn entries(&self, tree: &ObjectId) -> Res<Vec<(BString, u32, ObjectId)>> {
@@ -343,14 +374,7 @@ impl<'a> Plan<'a> {
     pub fn too_large(&self, sizes: Sizes) -> Res<Vec<(ObjectId, String, u64)>> {
         let mut out = Vec::new();
         for (path, _, id) in self.units.iter().flat_map(|u| &u.files) {
-            let size = match self.files.get(id) {
-                Some(data) => data.len() as u64,
-                None => self
-                    .repo
-                    .find_header(*id)
-                    .map_err(|x| format!("object {id}: {x}"))?
-                    .size(),
-            };
+            let size = self.size(id)?;
             if size <= sizes.object as u64 {
                 continue;
             }
@@ -377,16 +401,7 @@ impl<'a> Plan<'a> {
             if mode & 0o170000 != 0o100000 {
                 continue;
             }
-            let small = match self.files.get(id) {
-                Some(data) => data.len() < crate::lfs::MAX_POINTER,
-                None => {
-                    self.repo
-                        .find_header(*id)
-                        .map_err(|x| format!("object {id}: {x}"))?
-                        .size()
-                        < crate::lfs::MAX_POINTER as u64
-                }
-            };
+            let small = self.size(id)? < crate::lfs::MAX_POINTER as u64;
             if small
                 && let Some(p) = crate::lfs::pointer(&self.read(id)?.1)
                 && seen.insert(p.oid.clone())

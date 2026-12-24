@@ -110,6 +110,13 @@ import {
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import {
+  awayIds,
+  awayOf,
+  lostOf,
+  type AwayComputer,
+  type LostComputer,
+} from "./away-computer";
+import {
   answersUnder,
   doingOf,
   toAsk,
@@ -606,9 +613,9 @@ export interface AgentProfile {
   /** The subagents at work in its session, from the same list (auth's `tasks`, githost#884); null for none. */
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
-  readonly lost: Session.Lost | null;
+  readonly lost: LostComputer | null;
   /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
-  readonly offline: Session.Offline | null;
+  readonly offline: AwayComputer | null;
   /** It has never had a session here, one since let go included. */
   readonly neverRan: boolean;
   /** Nothing shows it was ever at work, here or anywhere else (auth's `begun`). */
@@ -1287,6 +1294,8 @@ async function profileOf(
     ...streamEvents.flatMap((e) => (e.kind === "status" ? [e.status] : [])),
   ];
   const ids = [
+    // First, since only so many are named, and its header says whose computer it waits for.
+    ...awayIds(list?.lost ?? null, list?.offline ?? null),
     ...eventIds(kept),
     ...streamEvents.flatMap((e) =>
       e.kind === "message"
@@ -1590,8 +1599,8 @@ async function profileOf(
     machineHeld: list?.held ?? null,
     timer: list?.timer ?? null,
     tasks: list?.tasks ?? null,
-    lost: list?.lost ?? null,
-    offline: list?.offline ?? null,
+    lost: lostOf(list?.lost ?? null, loginOf),
+    offline: awayOf(list?.offline ?? null, loginOf),
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,

@@ -341,11 +341,21 @@ void test("its box says when it reads what's written: working, resting, and noth
       waitsFor({
         ...head,
         stateKnown: true,
-        offline: "laptop",
+        offline: { called: "laptop", named: true },
         state: { ...head.state, state, why: null },
       }),
       "scout's computer, laptop, is offline. scout reads this once laptop is back, or when it starts somewhere else.",
     );
+  // To a reader who isn't told its name: whose it is (githost#994).
+  assert.equal(
+    waitsFor({
+      ...head,
+      stateKnown: true,
+      offline: { called: "mona's computer", named: false },
+      state: { ...head.state, state: "done", why: null },
+    }),
+    "mona's computer is offline. scout reads this once mona's computer is back, or when it starts somewhere else.",
+  );
   // Out of budget waits for money; out of Claude usage doesn't (githost#470).
   assert.equal(
     at("exhausted", { next: "fund" }),
@@ -631,7 +641,7 @@ void test("asleep on a computer that's off, its wake waits for as long as that t
   );
   assert.equal(waitsFor(head), "scout reads this once studio is back.");
   // It went offline without a word: the page says that, and that it may move.
-  const lost = of({ computer: "studio", since: 5, movesAt: 900 });
+  const lost = of({ called: "studio", named: true, since: 5, movesAt: 900 });
   assert.equal(lost.held, null);
   assert.equal(
     waitsFor(lost),
@@ -886,7 +896,10 @@ void test("its computer offline, it waits: never waking or failed, and an open p
     yourLogin: false,
   };
   const head = headerOf(
-    facts({ lost: { computer: "studio", since: 5, movesAt: 900 }, sessions }),
+    facts({
+      lost: { called: "studio", named: true, since: 5, movesAt: 900 },
+      sessions,
+    }),
     { id: 1, login: "ada" },
     { fundedAt: null, now: 9, sentAt: 7 },
     [],
