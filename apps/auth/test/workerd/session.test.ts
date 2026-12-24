@@ -9823,6 +9823,58 @@ describe("the wake check", () => {
     expect((await live())?.unheardAt).toBeNull();
   });
 
+  it("doesn't mark a session whose plugin reported before its runner said that it runs (#981)", async () => {
+    await world();
+    const id = await started();
+    const state = async (): Promise<string> =>
+      (await inAccount(AGENT, (c) => SessionOps.compactOf(c))).state;
+    for (const from of ["starting", "asleep"]) {
+      if (from === "asleep") {
+        await move(moveOf(id, 2, "asleep"));
+        expect(await wakeCheck({ at: Date.now() })).toMatchObject({
+          wake: true,
+        });
+      }
+      expect(
+        await inAccount(
+          AGENT,
+          (c) => SessionSql.selectLive(c.sql, AGENT)?.state,
+        ),
+      ).toBe(from);
+      const said = await call(
+        AGENT,
+        await seal("agent"),
+        "POST",
+        "/session/usage",
+        {
+          session: id,
+          turns: [
+            { turn: "t-" + from, state: "working", at: Date.now(), usage: [] },
+          ],
+        },
+      );
+      expect(said.status, JSON.stringify(said.body)).toBe(200);
+      // The runner's word comes seconds later, as when three agents on one computer are restarted.
+      await new Promise((r) => setTimeout(r, 20));
+      await move(moveOf(id, from === "asleep" ? 3 : 1, "running"));
+      // Its first step is a long one, so its plugin says nothing more before the look a minute on.
+      await inAccount(AGENT, (c) =>
+        SessionOps.lookUnheard(
+          c,
+          { session: id, wake: null },
+          Date.now() + Session.COMING_UP_MS,
+        ),
+      );
+      expect(await state(), from).toBe("running");
+      if (from === "starting")
+        // Its turn ends, so that the next one is heard as new.
+        await call(AGENT, await seal("agent"), "POST", "/session/usage", {
+          session: id,
+          turns: [{ turn: "end", state: "idle", at: Date.now(), usage: [] }],
+        });
+    }
+  });
+
   it("gives a session a minute to come up before it's marked unheard, then looks once more", async () => {
     await world();
     const id = await started();
