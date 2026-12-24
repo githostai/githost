@@ -441,6 +441,8 @@ pub struct Memory {
     first: fn(&str) -> bool,
     /// How a file is opened to be saved: a test's own, whose reads fail.
     open: fn(&Path) -> std::io::Result<Box<dyn Read>>,
+    /// How a link is read, the same way.
+    read_link: fn(&Path) -> std::io::Result<PathBuf>,
     /// Files whose reads failed partway, each with its size and change time then, and how often ([`FAILS`]).
     failed: BTreeMap<String, (u64, i64, usize)>,
     store: std::sync::Arc<dyn Store>,
@@ -1126,6 +1128,7 @@ impl Memory {
             only: None,
             first: |_| false,
             open: |path| Ok(Box::new(fs::File::open(path)?)),
+            read_link: |path| fs::read_link(path),
             failed: BTreeMap::new(),
             store: std::sync::Arc::from(store),
             pending: std::sync::Arc::default(),
@@ -1735,9 +1738,22 @@ impl Memory {
                 let e = if m.is_dir() {
                     Entry::Dir { mode: m.mode() }
                 } else if m.is_symlink() {
-                    let Some(to) = fs::read_link(&path).ok().and_then(|to| name_of(&to)) else {
-                        continue;
+                    let to = match (self.read_link)(&path) {
+                        Ok(to) => to,
+                        // As a file that can't be read, below.
+                        Err(e) => {
+                            let was = unread.names.len();
+                            unread.add(Some(rel.clone()), &e);
+                            if unread.names.len() > was
+                                && let Some(before @ Entry::Link { .. }) =
+                                    self.last.entries.get(rel)
+                            {
+                                next.entries.insert(rel.clone(), before.clone());
+                            }
+                            continue;
+                        }
                     };
+                    let Some(to) = name_of(&to) else { continue };
                     Entry::Link { to }
                 } else if let Some(e) = kept.remove(rel) {
                     saved.files += 1;
@@ -2619,6 +2635,39 @@ mod tests {
         fs::write(a.join("bad"), b"wednesday").unwrap();
         m.save().unwrap();
         assert_eq!(reads(), 2 * FAILS + 1);
+    }
+
+    /// Left out, it would be saved as if its agent had deleted it (githost#999).
+    #[test]
+    fn a_link_that_cant_be_read_is_kept_as_last_saved_and_told() {
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        let link = |f: &str, to: &str| std::os::unix::fs::symlink(to, a.join(f)).unwrap();
+        link("bad", "monday");
+        link("good", "monday");
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        m.save().unwrap();
+        for f in ["bad", "good"] {
+            fs::remove_file(a.join(f)).unwrap();
+            link(f, "tuesday");
+        }
+        link("new-bad", "tuesday");
+        m.read_link = |path| {
+            if path.to_string_lossy().ends_with("bad") {
+                return Err(std::io::Error::from_raw_os_error(libc::EIO));
+            }
+            fs::read_link(path)
+        };
+        m.save().unwrap();
+        let told = |older| Unsaved { older, gone: false };
+        assert_eq!(
+            *m.unsaved().lock().unwrap(),
+            BTreeMap::from([("bad".into(), told(true)), ("new-bad".into(), told(false))])
+        );
+        assert!(mem(&b, &store).restore().unwrap());
+        assert_eq!(fs::read_link(b.join("good")).unwrap(), Path::new("tuesday"));
+        assert_eq!(fs::read_link(b.join("bad")).unwrap(), Path::new("monday"));
+        assert!(fs::symlink_metadata(b.join("new-bad")).is_err());
     }
 
     #[test]

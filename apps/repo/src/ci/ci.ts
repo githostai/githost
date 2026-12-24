@@ -61,8 +61,16 @@ interface WorkflowVal extends WorkflowRef {
   readonly called: boolean;
   /** What it asks for there that starts nothing here: `release`, `pull_request: labeled`. */
   readonly unsupportedEvents: readonly string[];
+  /** When it was last turned off or on, and by whom; null for one that never was, or not since githost kept it. */
+  readonly turned: WorkflowTurned | null;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
+}
+
+interface WorkflowTurned {
+  /** Null for githost itself (a quiet repository's, a fork's) and for a workflow's token. */
+  readonly by: Repo.Actor | null;
+  readonly at: Repo.Millis;
 }
 
 /** Where a run's dispatch to a runner stands, while it isn't running yet. */
@@ -822,6 +830,7 @@ export type {
   CiConclusion as Conclusion,
   CiCause as Cause,
   WorkflowRef,
+  WorkflowTurned,
   WorkflowVal,
   CiDispatchState as DispatchState,
   CiApproval as Approval,
