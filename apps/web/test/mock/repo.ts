@@ -2859,6 +2859,23 @@ export class RepoDomain {
     this.deleted =
       ctx.id.name === "r11" || ctx.id.name === "r12" ? ctx.id.name : null;
   }
+  /** The repository's own secrets, and its organization's that reach it; undefined for any other call, or signed out. */
+  secrets(request: Request): Response | undefined {
+    const { pathname } = new URL(request.url);
+    if (request.headers.get("authorization") === null) return undefined;
+    // atlas's; no Codespaces one reaches empty-repo, whose Actions ones can't be read.
+    if (/^\/(ci|codespaces)\/organization-secrets$/.test(pathname))
+      return this.empty && pathname.startsWith("/ci/")
+        ? json({ type: "unavailable", message: "Try again" }, 503)
+        : orgSecretsAnswer(this.atlas, pathname.startsWith("/ci/"));
+    if (pathname === "/ci/secrets/public-key")
+      return secretsAnswer("GET", "/public-key");
+    if (pathname.startsWith("/ci/secrets"))
+      return secretsAnswer(request.method, pathname.slice("/ci".length));
+    return pathname.startsWith("/codespaces/")
+      ? secretsAnswer(request.method, pathname.slice("/codespaces".length))
+      : undefined;
+  }
   /** One id posts once, as the Repo has it (apps/repo/src/sends): "none" for what carries none, "made" the first time. */
   async sendOnce(request: Request): Promise<Response | "none" | "made"> {
     const { pathname } = new URL(request.url);
@@ -2948,6 +2965,8 @@ export class RepoDomain {
     }
     if (this.hidden)
       return json({ type: "not-found", message: "Not Found" }, 404);
+    const secrets = this.secrets(request);
+    if (secrets !== undefined) return secrets;
     if (this.empty) return emptyRepo(request);
     if (this.notes) return notesRepo(request);
     if (this.legacy) return legacyRepo(request);
@@ -3070,15 +3089,6 @@ export class RepoDomain {
       return (
         scoutToStrangers(url) ??
         json({ type: "not-found", message: "Not Found" }, 404)
-      );
-    if (url.pathname === "/ci/secrets/public-key")
-      return secretsAnswer("GET", "/public-key");
-    if (url.pathname.startsWith("/ci/secrets"))
-      return secretsAnswer(request.method, url.pathname.slice("/ci".length));
-    if (url.pathname.startsWith("/codespaces/"))
-      return secretsAnswer(
-        request.method,
-        url.pathname.slice("/codespaces".length),
       );
     if (request.method === "PUT" && url.pathname === "/ci/workflows/enabled") {
       const ask = (await request.json()) as {
@@ -7782,6 +7792,23 @@ const secretsKept = [
   selectedAgents: 0,
   ...x,
 }));
+/** An organization's secrets that reach one of its repositories, as its Repo names them: NPM_TOKEN is atlas's own too. */
+function orgSecretsAnswer(some: boolean, jobs: boolean): Response {
+  const names = !some
+    ? []
+    : jobs
+      ? ["NPM_TOKEN", "PAGERDUTY_INTEGRATION_KEY_FOR_ESCALATIONS"]
+      : ["ANTHROPIC_API_KEY", "NPM_TOKEN", "SENTRY_AUTH_TOKEN"];
+  return json({
+    totalCount: names.length,
+    secrets: names.map((name, i) => ({
+      name,
+      createdAt: now - 90 * H,
+      updatedAt: now - (i + 30) * H,
+    })),
+  });
+}
+
 /** A level's secrets, at `path` past its own prefix: `/public-key`, `/secrets[/NAME[/repositories|/agents]]`. */
 function secretsAnswer(method: string, path: string): Response {
   const [, at, name, rest] = path.split("/");

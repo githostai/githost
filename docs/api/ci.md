@@ -65,6 +65,7 @@ statuses too.
 - `PUT …/actions/secrets/:name` `{"encrypted_value", "key_id"}` (GitHub's: the value sealed to that key with libsodium's `crypto_box_seal`, base64, as `gh secret set` and Octokit do) → 201 created, 204 updated. 422 for a value in clear, a stale `key_id` or a box that doesn't open. Names are letters, digits and `_`, upper-cased, not starting with `GITHUB_`; values up to 48 KiB; at most 100 per repository.
 - `DELETE …/actions/secrets/:name` → 204. If the repository's mods might send it, they no longer may, even once it's set again.
 - `/orgs/:org/actions/secrets` takes the same, from the organization's owners, as GitHub's does: `visibility` (`all`, `private` or `selected`) and `selected_repository_ids` say which repositories' jobs get a secret, and `…/:name/repositories` reads and changes the selected ones, and changing them is 409 unless the secret is `selected`. A repository's own secret of the same name wins.
+- `GET …/actions/organization-secrets` → `{"total_count", "secrets": [{name, created_at, updated_at}]}`: the organization's that reach this repository's jobs, by name, paged, for whoever can list the repository's own. One with the same name as a repository's own is listed, and the repository's is used. A person's repository answers none.
 - No endpoint ever returns a value. Values go only to the runner, which masks them in every log line.
 
 ### Check runs and suites

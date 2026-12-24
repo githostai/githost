@@ -1866,6 +1866,13 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     // Mod secrets: …/mods/secrets[/:name] (mod-secrets-ops.ts).
     if (tail[0] === "mods" && tail[1] === "secrets")
       return await ModSecretsOps.repoRoute(call, b, c, tail.slice(2));
+    // Its organization's secrets that reach it: …/{actions,codespaces}/organization-secrets (codespaces-secrets-ops.ts).
+    if (
+      tail.length === 2 &&
+      (tail[0] === "actions" || tail[0] === "codespaces") &&
+      tail[1] === "organization-secrets"
+    )
+      return await CodespacesSecretsOps.reachingRoute(call, b, c, tail[0]);
     // Codespaces secrets: …/codespaces/secrets[/public-key|/:name] (codespaces-secrets-ops.ts).
     if (tail[0] === "codespaces" && tail[1] === "secrets")
       return await CodespacesSecretsOps.repoRoute(call, b, c, tail.slice(2));

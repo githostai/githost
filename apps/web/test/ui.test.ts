@@ -11145,6 +11145,61 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a repository's secrets pages name its organization's that come there, and which of its own is used instead", async () => {
+    const page = async (path: string) => {
+      const res = await fetch(base + path, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      assert.equal(res.status, 200, path);
+      return (await res.text()).replaceAll("&#39;", "'");
+    };
+    const jobs = await page("/acceptance/atlas/settings/secrets/actions");
+    assert.match(jobs, /Organization secrets/);
+    assert.match(jobs, /Set by acceptance\. Jobs in this repository/);
+    assert.match(jobs, /PAGERDUTY_INTEGRATION_KEY_FOR_ESCALATIONS/);
+    assert.match(
+      jobs,
+      /Not used here: this repository has its own NPM_TOKEN\./,
+    );
+    assert.match(jobs, /1 not used here/);
+    // An owner of the organization is given the way to change them.
+    assert.match(
+      jobs,
+      /href="\/orgs\/acceptance\/settings\/secrets\/actions"[^>]*>Manage acceptance's secrets</,
+    );
+    // What deleting the repository's own leaves its jobs with.
+    assert.match(
+      await page(
+        "/acceptance/atlas/settings/secrets/actions?confirm=delete&name=NPM_TOKEN",
+      ),
+      /Jobs that start from now on get acceptance's NPM_TOKEN instead/,
+    );
+    const machines = await page(
+      "/acceptance/atlas/settings/secrets/codespaces",
+    );
+    assert.match(machines, /SENTRY_AUTH_TOKEN/);
+    assert.match(machines, /For agents only\. No codespace is given it\./);
+    // None is said, and a failed read is never taken for none.
+    const none = await page(
+      "/acceptance/empty-repo/settings/secrets/codespaces",
+    );
+    assert.match(none, /No organization secrets come here\./);
+    const unread = await page(
+      "/acceptance/empty-repo/settings/secrets/actions",
+    );
+    assert.match(
+      unread,
+      /Couldn't read which of acceptance's secrets come here just now/,
+    );
+    assert.doesNotMatch(unread, /No organization secrets come here/);
+    assert.match(unread, /DEPLOY_TOKEN/);
+    // A person's repository has no organization to name.
+    assert.doesNotMatch(
+      await page("/ada/notes/settings/secrets/actions"),
+      /Organization secrets/,
+    );
+  });
+
   void test("a new secret never takes a name that's set, and a link asking for one opens its form", async () => {
     const cookie = `githost_session=${SESSION}`;
     const save = (path: string, name: string, more = {}) =>

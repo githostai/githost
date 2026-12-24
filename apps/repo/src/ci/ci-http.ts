@@ -34,6 +34,7 @@ import { CI_ROUTES } from "./ci-routes.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiReviewsOps from "./ci-reviews-ops.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
+import { orgSecretsReaching } from "../codespaces/codespaces-org.ts";
 import * as CiPumpOps from "./ci-pump-ops.ts";
 import * as CiStopOps from "./ci-stop-ops.ts";
 import * as CiCachesOps from "./ci-caches-ops.ts";
@@ -770,6 +771,24 @@ async function routeCi(
       return json(
         CiSecretsOps.listSecrets(
           access.context,
+          Parse.queryLimit(url, MAX_PAGE),
+          Parse.queryInt(url, "offset") ?? 0,
+        ),
+      );
+    }
+    case "GET /ci/organization-secrets": {
+      const { subject } = await can(access, "secrets:write");
+      if (subject.accountId === null)
+        throw new HttpError({
+          status: 403,
+          type: "forbidden",
+          message: "Secrets are listed for someone with an account",
+        });
+      return json(
+        await orgSecretsReaching(
+          access.context,
+          "actions",
+          subject.accountId,
           Parse.queryLimit(url, MAX_PAGE),
           Parse.queryInt(url, "offset") ?? 0,
         ),

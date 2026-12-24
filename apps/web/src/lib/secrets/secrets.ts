@@ -12,11 +12,13 @@
 //
 // Bounds, in subrequests: at an account auth's claim (1, shared by a request's reads; a write asks its own,
 // naming the secret), then each function's own: listSecrets, getSecret, publicKey and deleteSecret 1;
+// orgSecrets 2 (its Repo, and whether the viewer owns the organization);
 // putSecret 3 (what's selected checked: the agents in the directory, the repositories as the viewer reads
 // them; the store); chosenFor 4 (the repositories', the agents' ids, then each one's names); repoChoices and agentChoices 1, with no claim.
 import * as AgentsClient from "@githost/auth/agents-client";
 import * as CodespacesAuth from "@githost/auth/codespaces-client";
 import { namedByIds, ownerRepos } from "@githost/directory/read";
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { LOGIN_NAME, mayRunAgents } from "@githost/lib/secret-names";
 import * as CiClient from "@githost/repo/ci-client";
@@ -25,6 +27,8 @@ import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as CodespacesRepo from "@githost/repo/codespaces-repo-client";
 import * as ReadsClient from "@githost/repo/reads";
 import { checkSelections, heldBackPlace } from "@githost/rest/secrets";
+import * as Tenant from "@githost/repo/tenant";
+import { onTenant } from "../account/on-tenant";
 import { environmentSettingsPath } from "../format";
 import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
@@ -44,6 +48,10 @@ export type Level =
       readonly kind: "repository";
       readonly id: number;
       readonly name: string;
+      /** The organization it belongs to, whose secrets may reach it too; undefined: a person's, or an environment's page. */
+      readonly org?:
+        | { readonly id: number; readonly login: string }
+        | undefined;
       /** One of its environments, whose own (Actions) secrets these are; undefined: the repository's. */
       readonly environment?: string | undefined;
     };
@@ -232,6 +240,62 @@ export async function listSecrets(
     selectedAgents: 0 as const,
     forNoRepo: false,
   }));
+}
+
+/** An organization's secrets as one of its repositories' pages lists them. */
+export interface OrgSecrets {
+  readonly org: string;
+  /** Those that reach the repository, names and dates; undefined: they couldn't be read, which is never "none". */
+  readonly secrets:
+    | readonly { readonly name: string; readonly updatedAt: number }[]
+    | undefined;
+  /** Whether the viewer is one of the organization's owners, who change them. */
+  readonly mayChange: boolean;
+}
+
+/** Those of the repository's organization's that reach it, as its Repo answers them (2 calls); undefined where it has none. */
+export async function orgSecrets(
+  s: Services,
+  p: Place,
+): Promise<OrgSecrets | undefined> {
+  const l = p.level;
+  if (l.kind !== "repository" || l.org === undefined) return undefined;
+  const { id, login } = l.org;
+  const viewer = s.viewerId;
+  // Either one's failure leaves the repository's own list, which the page is for first.
+  const orUndefined = async <T>(
+    what: string,
+    read: Promise<T>,
+  ): Promise<T | undefined> => {
+    try {
+      return await read;
+    } catch (error) {
+      console.error(failureLine(`secrets page: ${what} wasn't read`, error));
+      return undefined;
+    }
+  };
+  const [reaching, which] = await Promise.all([
+    orUndefined(
+      "the organization's secrets",
+      onRepo(s, "repo organization secrets", (a) =>
+        p.kind === "actions"
+          ? CiClient.listOrgSecrets(a, l.id, SECRETS_LISTED, 0)
+          : CodespacesRepo.listOrg(a, l.id, SECRETS_LISTED, 0),
+      ),
+    ),
+    viewer === null
+      ? null
+      : // Null for someone outside the organization, who is no owner.
+        onTenant(s, "tenant members which", (t) =>
+          Tenant.membersWhich(t, { tenantId: id }, { ids: [viewer] }),
+        ),
+  ]);
+  return {
+    org: login,
+    secrets: reaching?.secrets,
+    mayChange:
+      viewer !== null && which !== null && which.owners.includes(viewer),
+  };
 }
 
 /** A person's Codespaces secrets as making an agent offers them (2 calls). */
