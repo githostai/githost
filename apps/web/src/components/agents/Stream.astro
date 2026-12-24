@@ -42,12 +42,14 @@ interface Props {
   places?: Readonly<Record<string, Ending.Place | null>>;
   /** The sessions it moved to from another computer (lib/account/moved.ts), by id. */
   moves?: ReadonlyMap<string, Moved>;
+  /** The computer each of its sessions runs or ran on, by the session's id, as the reader knows it; one left out goes unnamed. */
+  computers?: Readonly<Record<string, string>> | undefined;
   /** The newest messages to it, which are in the status card above and not in this list again: how many, and whether the reader wrote them all. */
   above?: { readonly count: number; readonly yours: boolean };
   /** A note it hasn't read yet, in the "On" card's words (agent-state.ts notHeard). */
   notHeard?: (sentAt: number) => string;
 }
-const { stream, links, login, short, viewer, places = {}, moves = new Map(), above = { count: 0, yours: false }, notHeard = () => "Not read yet" } = Astro.props;
+const { stream, links, login, short, viewer, places = {}, moves = new Map(), computers, above = { count: 0, yours: false }, notHeard = () => "Not read yet" } = Astro.props;
 type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
@@ -210,7 +212,7 @@ for (const e of stream.entries) {
               <><Icon name="check" />Read {e.heard.session !== null && <><a href={sessionAtPath(login, e.heard.session, e.heard.at, "message")}>in its session</a> </>}<Time at={e.heard.at} /></>
             )}
           </p>
-          {((u) => u !== undefined && <div class="sx-answer"><Answer under={u} of={e.id} login={login} short={short} /></div>)(stream.under.get(e.id))}
+          {((u) => u !== undefined && <div class="sx-answer"><Answer under={u} of={e.id} login={login} short={short} computers={computers} /></div>)(stream.under.get(e.id))}
         </article>
       </li>
     ) : (

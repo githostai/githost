@@ -3,6 +3,7 @@
 use githostd::ended::{Reach, sign_ins};
 use githostd::kept_zip::Out;
 use githostd::last_zips::{self, Folder, From, Sent};
+use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -410,6 +411,73 @@ fn commits_go_straight_into_the_download_and_one_that_cannot_be_read_is_said() {
     let zip = out.read(&sent[0].name);
     assert_eq!(zip["files/one.txt"], b"2");
     assert!(!zip.contains_key("commits.bundle"));
+}
+
+/// What git-lfs would commit in place of `text`: its pointer; and where it keeps its own copy.
+fn pointer_to(text: &str) -> (String, String) {
+    let sha: String = Sha256::digest(text)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    (
+        format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{sha}\nsize {}\n",
+            text.len()
+        ),
+        format!("objects/{}/{}/{sha}", &sha[..2], &sha[2..4]),
+    )
+}
+
+#[test]
+fn files_kept_in_git_lfs_come_with_the_commits_that_only_point_to_them() {
+    let d = dir("lfs");
+    let at = d.0.join("atlas");
+    clone(&at, "atlas");
+    let kept = at.join(".git/lfs");
+    // Two versions of one, both git-lfs's own; then its copy gone, and the file in its place; one nobody brought; and
+    // one that's been cut short.
+    let [old, new, placed, never, cut] = [
+        "the old map",
+        "the new map",
+        "in its place",
+        "elsewhere",
+        "cut short",
+    ]
+    .map(|t| (t, pointer_to(t)));
+    for (text, (pointer, copy)) in [&old, &new] {
+        commit(&at, "map.png", pointer);
+        put(kept.join(copy), text);
+    }
+    commit(&at, "chart.png", &placed.1.0);
+    commit(&at, "far.png", &never.1.0);
+    commit(&at, "cut.png", &cut.1.0);
+    put(kept.join(&cut.1.1), "cut");
+    put(at.join("chart.png"), placed.0);
+    let out = Stored::default();
+    let (sent, failed) = send(&[home(&d.0)], &[], &out);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!((sent[0].commits, sent[0].missing), (5, 1));
+    let zip = out.read(&sent[0].name);
+    for (text, (_, copy)) in [&old, &new, &placed] {
+        assert_eq!(zip[&format!("lfs/{copy}")], text.as_bytes());
+    }
+    let named = |name: &str| String::from_utf8(zip[name].clone()).unwrap();
+    for (_, (_, copy)) in [&never, &cut] {
+        assert!(!zip.contains_key(&format!("lfs/{copy}")));
+    }
+    assert!(named(NOTE).contains("git lfs checkout"));
+    assert!(named(NOTE).contains("far.png"));
+    assert!(!named(NOTE).contains("cut.png"));
+    assert!(named("Not here.txt").contains("cut.png (kept in Git LFS)"));
+
+    // Kept where the repository's settings say.
+    let elsewhere = d.0.join(".lfs-kept");
+    std::fs::rename(&kept, &elsewhere).unwrap();
+    git(&at, &["config", "lfs.storage", "../../.lfs-kept"]);
+    let out = Stored::default();
+    let (sent, _) = send(&[home(&d.0)], &[], &out);
+    let zip = out.read(&sent[0].name);
+    assert_eq!(zip[&format!("lfs/{}", old.1.1)], old.0.as_bytes());
 }
 
 #[test]

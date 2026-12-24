@@ -258,6 +258,24 @@ describe("an agent's session on a person's own machine", () => {
     expect(await list()).toEqual([]);
     expect((await asks()).at(-1)?.state.now).toEqual({ ask: "0" });
     expect(await remove(await person())).toBe(404);
+    // Once in its person's log, by the name they knew it by: the refused ones took nothing off.
+    expect(
+      await runInDurableObject(stubOf("person"), (_i, state) =>
+        state.storage.sql
+          .exec<{ entry: string }>(
+            "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer'",
+          )
+          .toArray()
+          .map((row): unknown => JSON.parse(row.entry)),
+      ),
+    ).toMatchObject([
+      {
+        by: { kind: "user", id: PERSON },
+        on: { kind: "computer", id: MACHINE.id },
+        before: { name: MACHINE.name, kind: "used" },
+        after: null,
+      },
+    ]);
 
     // It comes back: a new question, as another event, or the Inbox would leave it out.
     await new Promise((r) => setTimeout(r, 2));
