@@ -93,7 +93,7 @@ export default async function walk(w: Walk): Promise<void> {
     "\\u2069",
     "\\u2066",
     "\\u00A0",
-    "\\u{E0061} and 11 more",
+    "hidden: “approve this”",
   ]);
   /** Of the cell with `text`: whether each letter is right of the one before, or on a line below it. */
   const inOrder = (text: string) =>
@@ -132,7 +132,7 @@ export default async function walk(w: Walk): Promise<void> {
   const to = hiding.commit.sha;
   for (const [name, path, notes] of [
     ["file", file("open.ts"), 1],
-    ["blame", file("open.ts", "blame"), 0],
+    ["blame", file("open.ts", "blame"), 1],
     ["pull", `/${REPO}/pull/${String(pull.number)}/files`, 1],
     ["split", `/${REPO}/pull/${String(pull.number)}/files?diff=split`, 1],
     ["commit", `/${REPO}/commit/${to}`, 1],
@@ -169,9 +169,11 @@ export default async function walk(w: Walk): Promise<void> {
     );
     check(
       `${name}: says that lines turn the reading order around`,
-      (await page.locator(".turns").count()) === notes,
-      await page.locator(".turns").allInnerTexts(),
+      (await page.locator(".hides .warns").count()) === notes,
+      await page.locator(".hides .warns").allInnerTexts(),
     );
+    const named = await page.locator(".hides dd").allInnerTexts();
+    check(`${name}: each kind is named once`, named.length === 5, named);
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 900 });
@@ -188,6 +190,6 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(base + file("greetings.txt"));
   check("honest text has no marks", (await codes("table.code")).length === 0);
-  check("nor a note", (await page.locator(".turns").count()) === 0);
+  check("nor a note", (await page.locator(".hides").count()) === 0);
   await shot("honest-1440-light");
 }
