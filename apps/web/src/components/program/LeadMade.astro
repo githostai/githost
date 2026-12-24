@@ -1,0 +1,35 @@
+---
+/**
+ * What a program's lead made: what it pointed to as it said it's done. A page it made is a button, and the rest are links.
+ * Nothing where it pointed to nothing.
+ *
+ * @example <LeadMade made={undefined} pointed={[{ ref: "ada/site#12", href: "/ada/site/pull/12" }]} />
+ */
+import Button from "../Button.astro";
+
+interface Evidence {
+  readonly ref: string;
+  readonly href: string;
+}
+interface Props {
+  /** The page it made, if it pointed to one. */
+  made: Evidence | undefined;
+  /** Whatever else it pointed to. */
+  pointed: readonly Evidence[];
+  /** It's the first thing to press here. */
+  first?: boolean | undefined;
+}
+const { made, pointed, first = false } = Astro.props;
+const shownRef = (ref: string) => ref.replace(/^https:\/\//, "");
+---
+{made !== undefined && (
+  <div class="lm-open"><Button href={made.href} variant={first ? "primary" : "default"}>Open what your lead made</Button> <span class="lm-ref">{shownRef(made.ref)}</span></div>
+)}
+{pointed.length > 0 && (
+  <p class="lm-also">{made === undefined ? "Your lead points to" : "Your lead also points to"} {pointed.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{shownRef(e.ref)}</a></>)}</p>
+)}
+<style>
+  .lm-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); overflow-wrap: anywhere; min-width: 0; }
+  .lm-ref { color: var(--fg-muted); font-size: var(--text-sm); }
+  .lm-also { overflow-wrap: anywhere; }
+</style>

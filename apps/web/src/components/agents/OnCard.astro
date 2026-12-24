@@ -16,7 +16,7 @@
  * @example <OnCard status={a.stream.latest} links={a.links} login="ines/builder-7" short="builder-7" state={agentState(f)} viewer="ines" />
  */
 import { onMachine } from "@githost/auth/machine";
-import { agentPath, codespaceSecretsPath, issuePath, orgPeoplePath, sessionAtPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, issuePath, orgPeoplePath, sessionAtPath, sessionPath, sessionsPath } from "../../lib/format";
 import type { StreamEntry, StreamStatus } from "../../lib/account/profile";
 import { REACH, TRYING_READS, atRest, notHeard, restartWords, type AgentState } from "../../lib/account/agent-state";
 import type { Under } from "../../lib/account/answers";
@@ -51,12 +51,12 @@ interface Props {
   viewer: string;
   /** The viewer may start it again or fund it (the server still decides). */
   canAct?: boolean | undefined;
-  /** Whose key it runs on where Claude refused that: an organization's, or the reader's own (null); undefined for anybody else's. */
-  keyOf?: string | null | undefined;
-  /** The viewer is an owner of that organization, so they're the one to save it. */
-  keyMine?: boolean | undefined;
+  /** The organization whose key was refused, for a reader who can't save a new one there: who can is said. */
+  keyOf?: string | undefined;
   /** It runs on the reader's own saved sign-in, for Remote Control. */
   yourLogin?: boolean | undefined;
+  /** The computer each of its sessions runs or ran on, by the session's id, as the reader knows it; one left out goes unnamed. */
+  computers?: Readonly<Record<string, string>> | undefined;
   /** Notes to it since `before`, newest first, with whether it heard them. */
   notes?: readonly Extract<StreamEntry, { kind: "note" }>[] | undefined;
   /** What it said back to those it read, by the note's id. */
@@ -67,12 +67,10 @@ interface Props {
   live?: AgentSession | undefined;
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
-  /** Its header says what it waits for, so the card leaves that out. */
-  waitSaid?: boolean | undefined;
   /** Its status before this one, shown under the notes when there are some. */
   before?: StreamStatus | null | undefined;
 }
-const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, keyMine = false, yourLogin = false, notes = [], under, comments = [], before = null, live, afresh = false, waitSaid = false } = Astro.props;
+const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, computers, comments = [], before = null, live, afresh = false } = Astro.props;
 const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
@@ -144,10 +142,10 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   ) : (
     <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
   )}
-  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && !(waitSaid && shown.waitsFor !== undefined) && (showState || (!(unfunded || shown.limited === true || shown.trying === true) && shown.lost === undefined)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.trying === true ? <> githost tries again {shown.until != null && shown.until > now ? <Time at={shown.until} /> : "now"}.</> : shown.until != null && <> It goes on by itself where it left off, <Time at={shown.until} />.</>}{canAct && shown.refused !== undefined && (shown.refused === "model" ? " Start it again on another model." : shown.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}</p>}
+  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && showState && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.trying === true ? <> githost tries again {shown.until != null && shown.until > now ? <Time at={shown.until} /> : "now"}.</> : shown.until != null && <> It goes on by itself where it left off, <Time at={shown.until} />.</>}{canAct && shown.refused !== undefined && (shown.refused === "model" ? " Start it again on another model." : shown.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}</p>}
   {/* Who may save an organization's isn't known here, so it's said and not linked: its settings are its owners' alone. */}
-  {shown.keyRefused === true && keyOf !== undefined && <p class="on-why ink-links">{keyOf === null ? <a href={codespaceSecretsPath(null)}>Save a new key or sign-in</a> : keyMine ? <a href={codespaceSecretsPath(keyOf)}>Save a new key or sign-in for {keyOf}</a> : <>An <a href={orgPeoplePath(keyOf)}>owner of {keyOf}</a> saves it in {keyOf}'s settings, under Codespaces secrets.</>}</p>}
-  {shown.signInRefused === true && canAct && <p class="on-why ink-links">{yourLogin ? <a href={codespaceSecretsPath(null)}>Save a new sign-in</a> : "Whoever turned on this agent's Remote Control can save a new sign-in, in their own settings under Codespaces secrets."}</p>}
+  {shown.keyRefused === true && keyOf !== undefined && <p class="on-why ink-links">An <a href={orgPeoplePath(keyOf)}>owner of {keyOf}</a> saves a new key in {keyOf}'s settings, under Codespaces secrets.</p>}
+  {shown.signInRefused === true && canAct && !yourLogin && <p class="on-why">Whoever turned on this agent's Remote Control can save a new sign-in, in their own settings under Codespaces secrets.</p>}
   {(lines.length > 0 || unbegun !== null) && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {/* What a start that never began was asked: it's on the start form too, and nothing else on this page has it. */}
@@ -168,7 +166,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
             : reaching && !late ? <span class="on-heard" data-reaching={String(n.at)} data-typical={String(REACH.typicalMs)} data-worst={String(REACH.worstMs)} role="status">{pendingWords(n.at)}</span>
             : <span class="on-heard is-not">{notHeard(shown, n.at)}</span>
           ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? notHeard(shown, n.at) : <>{n.heard.session !== null ? <a href={sessionAtPath(login, n.heard.session, n.heard.at, "message")}>Read</a> : "Read"} <Time at={n.heard.at} /></>}</span>}</p>
-          {n.answer !== undefined && <div class="on-answer"><Answer under={n.answer} of={n.id} login={login} short={short} /></div>}
+          {n.answer !== undefined && <div class="on-answer"><Answer under={n.answer} of={n.id} login={login} short={short} computers={computers} /></div>}
         </li>
       ))}
     </ul>

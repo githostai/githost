@@ -13,6 +13,7 @@
 //   send that fails is tried again on the next report, a minute on: nothing is kept until it's sent.
 
 import { AGENT_SIZE_DISK, DEFAULT_AGENT_SIZE } from "@githost/lib/agent-size";
+import type { DiskFolder } from "@githost/lib/disk-largest";
 import type * as Inbound from "@githost/lib/inbound";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as RunnerSql from "../runner-queue-sql.ts";
@@ -43,6 +44,8 @@ async function noteFree(
   context: Ctx.Context,
   free: number,
   reported: number | undefined,
+  /** The largest folders there, where githostd has counted them. */
+  largest: readonly DiskFolder[] | undefined,
   now: number,
 ): Promise<void> {
   const runner = context.entity;
@@ -79,6 +82,7 @@ async function noteFree(
       runner: runner.runnerId,
       free,
       total,
+      ...(says === "room" || largest === undefined ? {} : { largest }),
       at: now,
     });
   } catch (error) {

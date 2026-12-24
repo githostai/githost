@@ -5,6 +5,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as AccountSql from "../../src/account/account-sql.ts";
+import * as Join from "../../src/join/join.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
 import {
@@ -22,6 +23,7 @@ import {
   storeToken,
   stubOf,
 } from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
 const SECRET = "5e".repeat(32);
 const OTHER_SECRET = "a7".repeat(32);
@@ -190,6 +192,34 @@ describe("adding a computer with a code", () => {
         createdBy: ACCOUNTS.person,
       },
     ]);
+  });
+
+  it("stays within its rows with as many others named as it takes, each in the log", async () => {
+    await world();
+    const { join } = await bothSaidYes();
+    const others = Array.from({ length: Join.MAX_OTHERS }, (_, i) => 9_000 + i);
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE ComputerJoin SET others = ? WHERE id = ?",
+        JSON.stringify(others),
+        join,
+      );
+    });
+    const count = await countRowsAt("person");
+    const collected = await collect("person", join);
+    const rows = count();
+    expect(collected.body).toMatchObject({ state: "joined" });
+    const logged = await runInDurableObject(
+      stubOf("person"),
+      (_i, state) =>
+        state.storage.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-use'",
+          )
+          .one().n,
+    );
+    expect(logged).toBe(Join.MAX_OTHERS);
+    expectWithinRoute("POST /joins/:id/collect", rows);
   });
 
   it("is one computer's: a second answer to the same code is the one 404", async () => {
