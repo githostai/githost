@@ -72,9 +72,10 @@ if (Astro.request.method === "POST") {
     }
   } else if (refused === undefined) return Astro.redirect(here, 303);
 }
+// Whether an agent can work here, unread, is taken as yes: "give one access first" would be a guess, and what's sent is checked.
 const [read, anyAgent] = await Promise.all([
   loadFound(Astro, "This repository's mods", () => modsHere(Astro.locals.services, found.repoId, { words: mayWrite, secrets: mayTakeBack })),
-  mayAsk ? assignableAgents(Astro.locals.services, name, "").then((a) => a.more || a.agents.length > 0, () => false) : false,
+  mayAsk ? assignableAgents(Astro.locals.services, name, "").then((a) => a.more || a.agents.length > 0, () => true) : false,
 ]);
 const accessHref = viewerCan(found.detail, "members:admin") ? repoSettingsPath(name, "access") : undefined;
 if (read instanceof Response) return read;
