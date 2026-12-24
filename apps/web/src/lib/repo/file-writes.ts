@@ -7,13 +7,13 @@
 
 import { HttpError } from "@githost/lib/http-error";
 import type * as Commits from "@githost/repo/commits";
+import { covers, type Covers } from "@githost/repo/patterns";
 import * as CommitsClient from "@githost/repo/commits-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import type { Services } from "../services/request";
 import { badBranchName } from "./branch-writes";
 import { onRepo } from "./collab";
-import { covers } from "./read";
 
 /** The most a commit from the page carries, in bytes: POST /commits' own limit (docs/api/code.md). */
 export const MAX_COMMIT_BYTES = 1024 * 1024;
@@ -42,11 +42,11 @@ export interface CommitFields {
 
 /** What the commit box offers on `branch`: committing directly only where no rule protects it. */
 export function commitOffer(
-  protectedPatterns: readonly string[],
+  rules: readonly Covers[],
   branch: string,
 ): { readonly direct: boolean } {
   return {
-    direct: !protectedPatterns.some((p) => covers(p, `refs/heads/${branch}`)),
+    direct: !rules.some((r) => covers(`refs/heads/${branch}`, r)),
   };
 }
 

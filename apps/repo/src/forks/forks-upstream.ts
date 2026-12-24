@@ -38,6 +38,7 @@ import * as BranchLand from "../merge/branch-land.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import { exempts, refusesMerges } from "../protection/protection-held.ts";
 import type * as Protection from "../protection/protection.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import type { Verdict } from "../pushhooks/pushhooks.ts";
@@ -76,14 +77,14 @@ const conflict = (message: string): never => {
  * known, it isn't said to hold them.
  */
 function holdsSync(
-  rule: Protection.Rule | undefined,
+  rule: Protection.Rule,
   who: {
     readonly accountId: number | null;
     readonly admin: boolean;
     readonly teams: readonly number[];
   },
 ): boolean {
-  if (rule === undefined || (who.admin && !rule.enforceAdmins)) return false;
+  if (exempts(rule, who.admin)) return false;
   if (rule.lock) return true;
   const named =
     (who.accountId !== null && rule.bypass.includes(who.accountId)) ||
@@ -117,11 +118,13 @@ async function standing(
     counts,
     ...(counts !== null &&
     counts.behind > 0 &&
-    holdsSync(MergeOps.ruleFor(context.sql, HEADS + branch)?.rule, {
-      accountId: subject.accountId,
-      admin: role === "admin",
-      teams,
-    })
+    MergeOps.rulesOn(context.sql, HEADS + branch).some((rule) =>
+      holdsSync(rule, {
+        accountId: subject.accountId,
+        admin: role === "admin",
+        teams,
+      }),
+    )
       ? { held: true as const }
       : {}),
   });
@@ -358,10 +361,10 @@ async function mergeUpstream(
         });
     }
   }
-  const rule = MergeOps.ruleFor(context.sql, ref)?.rule;
-  const linear =
-    rule?.linearHistory === true &&
-    (rule.enforceAdmins || allowed.role !== "admin");
+  const linear = refusesMerges(
+    MergeOps.rulesOn(context.sql, ref),
+    allowed.role === "admin",
+  );
 
   const receive = await BranchLand.hold(context);
   const login = subject.login ?? "githost";
@@ -484,7 +487,7 @@ async function mergeUpstream(
       verdict,
       forced: false,
       skipped: allowed.skipped,
-      bypasser: allowed.bypasser,
+      past: allowed.past,
       from: parentId,
       conflicts:
         "There are merge conflicts with the parent's branch: merge it by hand",

@@ -9,10 +9,17 @@ export const isOff = (rule: Protection.Rule): boolean => rule.off !== null;
 export const approvalsOf = (r: Protection.Reviews): number =>
   Math.max(r.count, r.lastPush ? 1 : 0);
 
+/** What its ruleset is called, which a tool that wrote it goes by; nothing for one that goes by its pattern. */
+const named = (rule: Protection.Rule): string[] =>
+  rule.name === null ? [] : [`Its ruleset is called “${rule.name}”.`];
+
 /** A rule as its page says it to anyone who reads the repository: what a change has to pass, a line each. */
 export function ruleWords(rule: Protection.Rule): string[] {
   const out: string[] = [];
   const r = rule.reviews;
+  const without = leavesOut(rule);
+  out.push(...named(rule));
+  if (without !== undefined) out.push(without);
   if (rule.lock) out.push("The branch is locked.");
   if (r !== null) {
     out.push(
@@ -35,6 +42,8 @@ export function ruleWords(rule: Protection.Rule): string[] {
         ? "These checks have to pass, with the branch up to date:"
         : "These checks have to pass:",
     );
+    if (rule.checksOnCreate)
+      out.push("A new branch starts from a commit that has passed them.");
   }
   if (rule.linearHistory) out.push("History stays linear: no merge commits.");
   if (rule.mergeQueue !== null)
@@ -74,6 +83,53 @@ const listed = (xs: readonly string[]): string =>
     ? xs.join("")
     : `${xs.slice(0, -1).join(", ")} and ${xs.slice(-1).join("")}`;
 
+/** A pattern as pages write it: a branch's without refs/heads/. */
+const short = (p: string): string => p.replace(/^refs\/heads\//, "");
+
+/** Which branches a rule leaves out of its pattern, or undefined for none. */
+const leavesOut = (rule: Protection.Rule): string | undefined =>
+  rule.exclude.length === 0
+    ? undefined
+    : `It doesn't cover ${listed(rule.exclude.map(short))}.`;
+
+/** The other rules in force that share branches with a rule, by pattern: every branch of its, or only some. */
+export interface Beside {
+  readonly whole: readonly string[];
+  readonly part: readonly string[];
+}
+
+const rulesFor = (patterns: readonly string[]): string =>
+  `${patterns.length === 1 ? "The rule" : "The rules"} for ${listed(patterns.map(short))}`;
+const cover = (patterns: readonly string[]): string =>
+  patterns.length === 1 ? "covers" : "cover";
+
+/** That other rules hold a pattern's branches as well, since each of them counts; undefined for none. */
+export function besideWords(pattern: string, b: Beside): string | undefined {
+  const all = b.whole.length + b.part.length === 1 ? "both" : "every one";
+  const said = [
+    ...(b.whole.length === 0
+      ? []
+      : [
+          `${rulesFor(b.whole)} ${cover(b.whole)} ${pattern} too, and a change there has to meet ${all}.`,
+        ]),
+    ...(b.part.length === 0
+      ? []
+      : [
+          `${rulesFor(b.part)} ${cover(b.part)} some of the same branches, and a change to those has to meet ${all}.`,
+        ]),
+  ];
+  return said.length === 0 ? undefined : said.join(" ");
+}
+
+/** What still holds `pattern`'s branches without a rule of its own, else what anyone could then do (`open`, onceDeleted's). */
+export function stillHeld(pattern: string, b: Beside, open: string): string {
+  if (b.whole.length > 0)
+    return `${rulesFor(b.whole)} still ${cover(b.whole)} ${pattern}.`;
+  return b.part.length === 0
+    ? open
+    : `${open} ${rulesFor(b.part)} still ${cover(b.part)} some of those branches.`;
+}
+
 /** What ruleInShort leaves out, for the administrators' list: what else the rule asks, what it lets through, and who may skip it. */
 export function ruleAlso(rule: Protection.Rule): string[] {
   const asks = [
@@ -81,6 +137,7 @@ export function ruleAlso(rule: Protection.Rule): string[] {
     ...(rule.reviews?.lastPush === true ? ["approval of the last push"] : []),
     ...(rule.conversationResolution ? ["resolved conversations"] : []),
     ...(rule.linearHistory ? ["no merge commits"] : []),
+    ...(rule.checksOnCreate ? ["passed checks before a new branch"] : []),
   ];
   const lets = [
     ...(rule.forcePushes ? ["force pushes"] : []),
@@ -88,7 +145,10 @@ export function ruleAlso(rule: Protection.Rule): string[] {
   ];
   const others = rule.bypass.length + rule.bypassTeams.length;
   const admins = !rule.enforceAdmins;
+  const without = leavesOut(rule);
   return [
+    ...named(rule),
+    ...(without === undefined ? [] : [without]),
     ...(asks.length > 0 ? [`Also asks for ${listed(asks)}.`] : []),
     ...(lets.length > 0 ? [`Allows ${listed(lets)}.`] : []),
     ...(admins ? ["It doesn't hold administrators."] : []),

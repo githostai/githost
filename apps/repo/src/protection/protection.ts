@@ -6,6 +6,10 @@ import type * as Repo from "../repo/repo.ts";
 
 /** At most this many rules per repository. */
 const MAX_RULES = 100;
+/** At most this many patterns a rule leaves out: each ref a push moves is tried against them. */
+const MAX_EXCLUDE = 50;
+/** At most this many required checks on a branch, all its rules' together: a write held by them looks up each. */
+const MAX_CHECKS = 50;
 /** At most this many accounts, and as many teams, who may skip a rule's pull request requirement. */
 const MAX_BYPASS = 100;
 
@@ -68,7 +72,13 @@ interface ProtectionRule {
   readonly bypassTeams: readonly ProtectionBypassTeam[];
   /** Merges into the branch go through its merge queue, or null. */
   readonly mergeQueue: ProtectionQueueConfig | null;
-  /** Null while the rule is on. Off, its pattern is as if it had no rule, so a broader one may cover it. */
+  /** A ref it covers is made only at a commit that has passed `checks` (a ruleset's `do_not_enforce_on_create`, off). */
+  readonly checksOnCreate: boolean;
+  /** The patterns it leaves out, normalized: a branch one of them matches isn't this rule's. */
+  readonly exclude: readonly string[];
+  /** What its ruleset is called; null for one nobody named, which goes by its pattern. */
+  readonly name: string | null;
+  /** Null while the rule is on. Off, it holds nobody; any other rule that covers a branch still does. */
   readonly off: ProtectionOff | null;
 }
 
@@ -116,6 +126,12 @@ interface ProtectionRuleWrite {
   readonly bypass: readonly Repo.AccountId[];
   readonly bypassTeams: readonly string[];
   readonly mergeQueue: ProtectionQueueConfig | null;
+  /** Absent: as the pattern's rule has it, off for a new one. */
+  readonly checksOnCreate?: boolean | undefined;
+  /** Absent: as the pattern's rule has it, none for a new one. */
+  readonly exclude?: readonly string[] | undefined;
+  /** Absent: as the pattern's rule has it, none for a new one. */
+  readonly name?: string | null | undefined;
   /**
    * The protected pattern this rule was until now, when the write moves it to another (GitHub's
    * ruleset update of its conditions): it keeps its number, so its ruleset id stays.
@@ -125,6 +141,7 @@ interface ProtectionRuleWrite {
 
 /** What can() and the push path need of a rule. */
 interface ProtectionSummary extends ProtectionRef {
+  readonly exclude: readonly string[];
   /** Changes go through a pull request (direct pushes refused, except for `bypass`). */
   readonly pr: boolean;
   readonly bypass: readonly Repo.AccountId[];
@@ -162,6 +179,9 @@ const MIGRATED: ProtectionRule = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  checksOnCreate: false,
+  exclude: [],
+  name: null,
   off: null,
 };
 
@@ -169,6 +189,7 @@ function protectionSummary(v: ProtectionVal): ProtectionSummary {
   const r = v.rule;
   return {
     pattern: v.pattern,
+    exclude: r.exclude,
     pr: r.reviews !== null,
     bypass: r.bypass,
     bypassTeams: r.bypassTeams.map((t) => t.id),
@@ -202,6 +223,8 @@ export type {
 export {
   MAX_RULES,
   MAX_BYPASS,
+  MAX_CHECKS,
+  MAX_EXCLUDE,
   MIGRATED,
   approvalsOf,
   protectionSummary as summary,

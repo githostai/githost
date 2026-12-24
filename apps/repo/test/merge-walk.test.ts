@@ -205,11 +205,7 @@ const computing = (sql: SqlStorage): number[] =>
     .map((r) => (JSON.parse(r.payload) as { number: number }).number);
 
 const gateOf = (access: Repo.ContextAccess, n: number): Merge.Gate =>
-  MergeOps.gate(
-    access,
-    { acting: null, bypass: false, reviewers: ALL_WRITE },
-    n,
-  );
+  MergeOps.gate(access, { acting: null, past: [], reviewers: ALL_WRITE }, n);
 
 describe("a moved base's walk", () => {
   it("leaves alone the pull requests it can't have changed, and computes the rest", async () => {

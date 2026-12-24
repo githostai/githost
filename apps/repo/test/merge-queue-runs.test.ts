@@ -44,14 +44,14 @@ const config = (
 
 const owner: MergeQueueOps.Enterer = {
   acting: acting(OWNER, "admin"),
-  bypass: false,
+  past: [],
   reviewers: ALL_WRITE,
 };
 
 const LANDS: Path.LandVerdict = {
   ok: true,
   acting: acting(OWNER, "admin"),
-  bypass: false,
+  past: [],
   reviewers: ALL_WRITE,
 };
 

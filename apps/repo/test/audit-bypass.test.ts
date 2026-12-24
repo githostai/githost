@@ -100,6 +100,7 @@ describe("a rule skipped", () => {
 describe("skippedRules", () => {
   const rule: Protection.Summary = {
     pattern: "refs/heads/main",
+    exclude: [],
     pr: true,
     bypass: [],
     bypassTeams: [],
@@ -214,5 +215,21 @@ describe("bypassWords", () => {
         checks: [],
       }),
     ).toBe("bypassing the rule: approval required");
+  });
+
+  it("names each rule skipped", () => {
+    const skipped = (...patterns: string[]) => ({
+      rule: "required_pull_request_reviews",
+      reason: "approval required",
+      patterns: patterns.map((p) => "refs/heads/" + p),
+    });
+    const words = (...of: ReturnType<typeof skipped>[]): string =>
+      bypassWords({ pattern: "refs/heads/main", skipped: of, checks: [] });
+    expect(words(skipped("**"))).toBe(
+      "bypassing the rule on `**`: approval required",
+    );
+    expect(words(skipped("main", "m*", "**"))).toBe(
+      "bypassing the rules on `main`, `m*` and `**`: approval required",
+    );
   });
 });

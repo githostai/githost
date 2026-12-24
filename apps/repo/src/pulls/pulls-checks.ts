@@ -1,5 +1,5 @@
 // A pull request's failing required checks: the contexts the base's protection rule requires that
-// are failing at the head, as the merge gate reads them (the most specific rule, CiSql's newest
+// are failing at the head, as the merge gate reads them (every rule that covers it, CiSql's newest
 // state per context). Rows only. Waiting-on (pulls-ops) and the Tenant's review entry
 // (replication-translate) both read it, so a list row can name the check its author must fix.
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -7,7 +7,8 @@ import * as CiSql from "../ci/ci-sql.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import type * as Protection from "../protection/protection.ts";
 import { approvalsOf } from "../protection/protection.ts";
-import { mostSpecific } from "../repo/patterns.ts";
+import { strictest } from "../protection/protection-held.ts";
+import { covering } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Pulls from "./pulls.ts";
 import {
@@ -21,19 +22,23 @@ interface PullAt {
   readonly headOid: Repo.Oid;
 }
 
-/** The status checks the most specific protection rule on `baseRef` requires, if any. */
+/** What the rules that cover `ref` ask together, or null. */
+const askedOf = (ref: string, rules: readonly Protection.Val[]) =>
+  strictest(covering(ref, rules).map((v) => v.rule));
+
+/** The status checks the rules on `baseRef` require between them, if any. */
 function requiredRule(
   sql: SqlStorage,
   baseRef: string,
 ): Protection.RequiredChecks | null {
   const base = baseRef.startsWith("refs/") ? baseRef : "refs/heads/" + baseRef;
-  return mostSpecific(base, ProtectionSql.applied(sql))?.rule.checks ?? null;
+  return askedOf(base, ProtectionSql.applied(sql))?.checks ?? null;
 }
 
-/** Whether the most specific protection rule on `baseRef` wants an approval, as the merge gate counts them. */
+/** Whether a rule on `baseRef` wants an approval, as the merge gate counts them. */
 function wantsApproval(sql: SqlStorage, baseRef: string): boolean {
   const base = baseRef.startsWith("refs/") ? baseRef : "refs/heads/" + baseRef;
-  const reviews = mostSpecific(base, ProtectionSql.applied(sql))?.rule.reviews;
+  const reviews = askedOf(base, ProtectionSql.applied(sql))?.reviews;
   return approvalsOf(reviews ?? null) > 0;
 }
 
@@ -111,7 +116,7 @@ function listedChecks(
     const base = p.baseRef.startsWith("refs/")
       ? p.baseRef
       : "refs/heads/" + p.baseRef;
-    const rule = mostSpecific(base, rules)?.rule.checks ?? null;
+    const rule = askedOf(base, rules)?.checks ?? null;
     const contexts = rule?.contexts ?? [];
     const required = new Set(contexts);
     const rolled = states[i];

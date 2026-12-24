@@ -160,7 +160,7 @@ function autoMerge(access: Repo.ContextAccess, n: number): void {
 
 const merger = {
   acting: acting(OWNER, "write"),
-  bypass: false,
+  past: [],
   reviewers: ALL_WRITE,
 };
 const reasons = (access: Repo.ContextAccess, n: number): string[] =>
@@ -205,7 +205,7 @@ describe("a reader's verdict", () => {
       review(access, n, PERSON, "read", "APPROVE");
       return MergePath.merge(
         access,
-        { acting: merger.acting, bypass: false, paths: pathGate([]) },
+        { acting: merger.acting, past: [], paths: pathGate([]) },
         n,
         { method: "merge" },
       );
@@ -511,7 +511,7 @@ describe("a verdict whose giver's access changed since", () => {
       };
       const merged = await MergePath.merge(
         gone.access,
-        { acting: merger.acting, bypass: false, paths: pathGate([]) },
+        { acting: merger.acting, past: [], paths: pathGate([]) },
         n,
         { method: "merge" },
       );
@@ -676,7 +676,7 @@ describe("a verdict whose giver's access changed since", () => {
       const { access } = tenant(base, null);
       const merge = await MergePath.merge(
         access,
-        { acting: merger.acting, bypass: false, paths: pathGate([]) },
+        { acting: merger.acting, past: [], paths: pathGate([]) },
         n,
         { method: "merge" },
       ).then(

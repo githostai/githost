@@ -10666,6 +10666,25 @@ void describe("server rendering", () => {
       ),
       /done=release\/\* is protected\./,
     );
+    // A pattern that covers main too: main's rule holds it as well, and the page says so. What it leaves out is one a line.
+    const broad = await get("/acceptance/atlas/settings/branches/**");
+    assert.match(broad, /Another rule counts here too\./);
+    assert.match(
+      broad,
+      /The rule for main covers some of the same branches, and a change to those has to meet both\./,
+    );
+    assert.doesNotMatch(main, /counts? here too/);
+    assert.match(broad, /<textarea id="except"/);
+    assert.doesNotMatch(main, /<textarea id="except"/);
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/**", [
+          ["except", "wip/*\r\nmain\r\n"],
+          ["action", "except"],
+        ]),
+      ),
+      /done=\*\* is protected\./,
+    );
     // A form that lost its boxes would read as turning them all off: it changes nothing, and says so.
     const lost = await post("/acceptance/atlas/settings/branches/release/*", [
       ["action", "lands"],

@@ -42,7 +42,7 @@ const editOf = (pattern: string) => (canEdit && isBranch(pattern) ? rulePath(nam
   <div class="stack-lg">
     <PageHeader title={one === undefined ? "Rules" : refName(one.pattern)}>
       {one !== undefined && editOf(one.pattern) !== undefined && <Button slot="actions" size="sm" href={editOf(one.pattern)} aria-label={`Edit the rule for ${refName(one.pattern)}`}>Edit</Button>}
-      <Fragment slot="description">What a change has to pass before it's merged here.{asked !== undefined && all.length > 1 && <> <a href={rulesPath(name)}>Every rule in {name}</a></>}</Fragment>
+      <Fragment slot="description">What a change has to pass before it's merged here.{all.length > 1 && " A branch that several rules cover has to meet every one."}{asked !== undefined && all.length > 1 && <> <a href={rulesPath(name)}>Every rule in {name}</a></>}</Fragment>
     </PageHeader>
     {rules.length === 0 ? (
       <Blankslate icon="shield-lock" level={2} title="No rules">Anyone who may write here can push straight to any branch.{canEdit && <Button slot="action" href={repoSettingsPath(name, "branches")}>Add a rule</Button>}</Blankslate>

@@ -228,7 +228,9 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
 
 - `GET|PUT|DELETE …/branches/{branch}/protection` (admins, or a token with `administration: write`, as on GitHub; maintain can't). `{branch}` may be
   a branch or a pattern (`release/*`, URL-encoded or not). GET returns the rule written for
-  that exact pattern, else the one that applies to the branch, else `404 Branch not protected`.
+  that exact pattern, else the most specific one that covers the branch, else `404 Branch not protected`.
+  It's one rule, and others may hold the branch too: `GET …/rules/branches/{branch}` has them all. So after a DELETE a
+  broader pattern's rule still holds what it covers.
   A rule that's off isn't answered here, and a PUT turns it on.
   PUT takes GitHub's body: `required_pull_request_reviews` (`required_approving_review_count`
   0–6, `dismiss_stale_reviews`, `require_last_push_approval`, `require_code_owner_reviews`,
@@ -252,8 +254,9 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   Each change emits `branch_protection_rule.created|edited|deleted`.
 - `GET …/rules/branches/{branch}` (anyone who can read): the rules that apply to a branch, as
   GitHub's rule objects (`pull_request`, `required_status_checks`, `non_fast_forward`,
-  `creation` for `block_creations`, `deletion`, `required_linear_history`, `update` for a locked branch), each with its
-  `pattern` and `ruleset_id`; `[]` if unprotected, or if its rule is off. Who may skip them isn't in it.
+  `creation` for `block_creations`, `deletion`, `required_linear_history`, `update` for a locked branch, and `required_conversation_resolution` where no pull request is asked for), each with its
+  `pattern` and `ruleset_id`; `[]` if unprotected, or if its rules are off. Every rule that covers the branch counts, so a type
+  may be there twice, once from each. Who may skip them isn't in it.
   Ask this before pushing.
 - `GET /api/v3/repos/{owner}/{repo}/rulesets` and `…/rulesets/{id}` (anyone who can read):
   each protected pattern's rule as GitHub's repository ruleset, `active`, or `disabled` while it's off, targeting
@@ -265,17 +268,21 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
 - `POST …/rulesets`, `PUT …/rulesets/{id}` and `DELETE …/rulesets/{id}` (admins, as on GitHub)
   write the same rule the branch rule page and classic protection do: one mechanism, two views.
   Rules: `merge_queue`, `pull_request`, `required_status_checks`, `non_fast_forward`, `creation`, `deletion`,
-  `update` and `required_linear_history`, on one `ref_name` include (`~DEFAULT_BRANCH`, `~ALL`, a
-  name or a pattern). A ruleset on a pattern that's already protected adds its rules to that
+  `update`, `required_linear_history` and `required_conversation_resolution`, on one `ref_name` include (`~DEFAULT_BRANCH`, `~ALL`, a
+  name or a pattern), less up to 50 names and patterns in `exclude`. A ruleset on a pattern that's already protected adds its rules to that
   pattern's rule, so a workflow that requires a queue on the default branch keeps its checks. PUT
   changes what it names, `rules` replaced whole, and a new include moves the rule. `enforcement: "disabled"`
   turns the rule off and keeps the rest of it, `active` turns it on again, and leaving it out leaves it as it was.
-  While it's off, the next most specific pattern's rule applies, if there is one. What the rule
-  can't hold is `422`, never dropped: more than one include, exclusions, `evaluate`,
+  While it's off, any other rule that covers a branch still holds it. What the rule
+  can't hold is `422`, never dropped: more than one include, an `exclude` that leaves nothing of it, `evaluate`,
   a `push` target, a rule's parameter githost doesn't have (named in the answer), one of
   `allowed_merge_methods` without the others, or a bypass actor other than the admin role
   (`RepositoryRole` 5) with `bypass_mode: "always"`.
-  The ruleset's `name` reads back as its pattern. Each write is in the repository's audit log.
+  A ruleset reads back as it was written, `name` included (1 to 255 characters). A rule made elsewhere, or added to one
+  that's there already, goes by its pattern until a PUT names it. `do_not_enforce_on_create: false` holds a new
+  branch to the required checks too, as it does on GitHub. Without it, a new branch isn't held, and the rule says `true`.
+  `required_conversation_resolution` is ours, for a rule that asks for resolved conversations and takes direct
+  pushes; with a `pull_request` rule it's that one's `required_review_thread_resolution`. Each write is in the repository's audit log.
 - **A required check's source** is GitHub's `app_id` on `checks` (`integration_id` in the
   `required_status_checks` rule of `GET …/rules/branches/{branch}`). `15368`, GitHub Actions'
   id, means githost's runner: only the check run githost's runner made for a workflow job of
@@ -288,7 +295,13 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   rule wants 15368, the merge is blocked by `required_check_source`, whose hint names the
   context and its reporter. The merge queue applies the same rule to a group's checks. Use
   15368 for a check your workflow runs (`gate.yml`'s `gate`), so that nobody can post it.
-- The most specific matching pattern wins: no wildcards first, then more literal characters.
+- **Every rule that covers a branch holds it**, as GitHub's rulesets do. A change has to meet each: the most approvals any of
+  them asks for, every required check, and a lock or a refused force push from any one. Each rule says for itself who goes
+  past it, so being on one's bypass list, or an administrator it doesn't hold, is no way past another. A refusal names the
+  rules it comes from when more than one covers the branch. A branch has at most 50 required checks, all its rules' together.
+  A branch lands through a merge queue if any of its rules has one, with the settings of the most specific of those: no
+  wildcards first, then more literal characters. A rule that refuses merge commits, and one whose queue lands by them, can't
+  cover the same branch: the second is `422`.
 - **Merges** (`PUT …/pulls/:n/merge`) follow the
   rule: approvals of the current head (or of any revision, when `dismiss_stale_reviews` is off;
   the last pusher's own approval doesn't count with `require_last_push_approval`), no
@@ -297,7 +310,7 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   base's tip when `strict`, and no
   `lock_branch`. `bypass_pull_request_allowances` users, and members of its teams, skip the
   review requirements (and may push directly);
-  repository admins skip the whole rule, a lock included, when `enforce_admins` is
+  repository admins skip the whole of a rule, a lock included, when its `enforce_admins` is
   off (never a draft or conflicts). A method the repository leaves out, or a merge commit under
   `required_linear_history`, is `405`; turning on auto-merge with one is refused too. A refused merge is `405` with `merge_blockers`. `GET …/pulls/:n` shows the same as
   `merge_blockers: [{rule, reason, hint, scope: "pull"|"you"}]` (scope `you`: only the caller is
@@ -309,7 +322,8 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   `enforce_admins` off). Without it, the branch can start with commits nobody reviewed, and a workflow
   that runs on it (`on: push` with `branches: [release/*]`) runs their code, with the secrets
   [its run gets](../using/ci.md#secrets-and-forks). A new branch isn't held to the rule's required
-  checks either: they hold its pull requests.
+  checks either, unless the rule says so (a ruleset's `do_not_enforce_on_create: false`): then it starts only
+  from a commit that has passed them.
 - **Pushes** to a branch under a rule: refused if it requires pull requests, unless the pusher is
   in its bypass list (or an admin with `enforce_admins` off); deletions need
   `allow_deletions`; `lock_branch` refuses everything; force pushes need `allow_force_pushes`;

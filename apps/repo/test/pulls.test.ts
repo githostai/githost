@@ -972,6 +972,9 @@ describe("pulls: reviews", () => {
             sql,
             "refs/heads/main",
             {
+              exclude: [],
+              checksOnCreate: false,
+              name: null,
               reviews: {
                 count: 1,
                 dismissStale: false,
@@ -1002,6 +1005,9 @@ describe("pulls: reviews", () => {
             sql,
             "refs/heads/main",
             {
+              exclude: [],
+              checksOnCreate: false,
+              name: null,
               reviews: {
                 count: 0,
                 dismissStale: false,

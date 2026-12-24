@@ -27,7 +27,7 @@ import { flash } from "../../../../../lib/page";
 import { LANDS, QUEUE_FIELDS, QUEUE_METHODS, SOURCES, boxesOver, checksAfter, defaultSource, landsOf, queueOf, rulePath, type RequiredRow, type Source } from "../../../../../lib/protection";
 import { repoPage } from "../../../../../lib/repo/page";
 import { branchesCovered, landsBy, queueView, removeRule, requiredRows, reviewsOf, ruleOf, ruleView, saveParts, saveQueue, saveRule, saveSkip, skipView, turnRule } from "../../../../../lib/repo/protection";
-import { onceDeleted } from "../../../../../lib/rule-words";
+import { besideWords, onceDeleted, stillHeld } from "../../../../../lib/rule-words";
 
 const handle = repoParam(Astro.params);
 const { services } = Astro.locals;
@@ -46,16 +46,16 @@ if (!viewerCan(repo, "rules:admin")) return Astro.rewrite("/404");
 const here = rulePath(name, pattern);
 const withQ = (q: Record<string, string>) => `${here}?${new URLSearchParams(q)}`;
 
-// The rule that applies may be a broader pattern's: this page edits the rule of this pattern, so
-// another pattern's rule is shown as where it starts from, and saving writes one for this pattern.
-const { found, own, under, jobs } = await ruleView(services, page, pattern);
+// This page edits the rule of this pattern alone. Every rule that covers a branch holds it, so the others that
+// cover its branches are named, and each is changed on its own page.
+const { found, beside, jobs } = await ruleView(services, page, pattern);
+const own = found !== null;
 const rows = requiredRows(found);
 const rule = ruleOf(found);
 const { dismissStale, lastPush, codeOwners } = reviewsOf(rule);
 const { conversationResolution: conversations, blockCreations, linearHistory, lock, enforceAdmins } = rule;
 const refuseForce = !rule.forcePushes;
 const refuseDelete = !rule.deletions;
-const shortName = (p: string) => p.replace(/^refs\/heads\//, "");
 const LOST = "That form came without all its boxes, so nothing changed.";
 
 let formError: string | null = null;
@@ -63,13 +63,15 @@ let formError: string | null = null;
 let typedLogin = "";
 let typedCheck = "";
 /** The box what was refused was typed in, which says why beside itself: the page's top is far above it. */
-let refusedIn: "login" | "check" | null = null;
+let refusedIn: "login" | "check" | "except" | null = null;
+let typedExcept: string | null = null;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
   const said = box(form, "strict");
   // Left alone, it stays as stored, whoever set it since the form opened.
   const strict = said?.changed === true ? said.on : found?.rule.checks?.strict === true;
+  const onCreate = box(form, "onCreate")?.on;
   const saved = Astro.redirect(withQ({ done: own ? "Saved." : `${pattern} is protected.` }), 303);
   // Every row as the form has it, in order: what it showed, which may be older than what's stored.
   // Each action applies only its own change to the stored list (checksAfter).
@@ -87,6 +89,19 @@ if (Astro.request.method === "POST") {
       else {
         await saveQueue(services, page, pattern, found, queue);
         return Astro.redirect(withQ({ done: "Pull requests land through the merge queue." }), 303);
+      }
+    } else if (action === "except") {
+      const said = form.get("except");
+      if (typeof said !== "string") formError = "That form had no list of branches, so nothing changed.";
+      else {
+        typedExcept = said;
+        refusedIn = "except";
+        const exclude = said.split(/\s+/).filter((p) => p !== "");
+        const kept = await saveParts(services, page, pattern, found, { exclude });
+        // A repository still on the release before drops the list, and the rule holds those branches after all.
+        if (exclude.length > 0 && kept.rule.exclude.length === 0)
+          return Astro.redirect(withQ({ failed: `The rule for ${pattern} still holds the branches you left out: githost is being updated. Try again in a few minutes.` }), 303);
+        return saved;
       }
     } else if (action === "lands") {
       const lands = landsOf(String(form.get("lands") ?? ""));
@@ -134,13 +149,13 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(withQ({ done: `${String(form.get("who") ?? "")} can't skip the approvals anymore.` }), 303);
     } else if (action === "off" || action === "on") {
       // Somebody deleted it since this page was opened: say so, and what holds the branch now.
-      if (!own || !found) return Astro.redirect(withQ({ failed: `The rule for ${pattern} was deleted, so it can't be turned ${action}. ${under === null ? `Nothing protects ${pattern} now.` : `The rule for ${shortName(under.pattern)} covers it now.`}` }), 303);
+      if (!own) return Astro.redirect(withQ({ failed: `The rule for ${pattern} was deleted, so it can't be turned ${action}. ${stillHeld(pattern, beside, `Nothing protects ${pattern} now.`)}` }), 303);
       const isOn = await turnRule(services, page, pattern, found, action === "on");
       if (isOn !== (action === "on")) return Astro.redirect(withQ({ failed: `The rule for ${pattern} is still ${isOn ? "on" : "off"}: githost is being updated. Try again in a few minutes.` }), 303);
       return Astro.redirect(withQ({ done: action === "on" ? "This rule is on again." : "This rule is off." }), 303);
     } else if (action === "delete") {
       if (own) await removeRule(services, page, pattern);
-      return Astro.redirect(`${repoSettingsPath(name, "branches")}?${new URLSearchParams({ done: under === null ? `The rule for ${pattern} is deleted.` : `The rule for ${pattern} is deleted. The rule for ${shortName(under.pattern)} covers it now.` })}`, 303);
+      return Astro.redirect(`${repoSettingsPath(name, "branches")}?${new URLSearchParams({ done: `The rule for ${pattern} is deleted. ${stillHeld(pattern, beside, "")}`.trim() })}`, 303);
     } else if (action.startsWith("remove:")) {
       const gone = action.slice(7);
       await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "remove", context: gone }), strict);
@@ -166,7 +181,10 @@ if (Astro.request.method === "POST") {
       formError = "There's no required check for an up-to-date branch to run. Add one first, or leave that box clear.";
     } else if (action === "save") {
       const sources = new Map(posted.map((r) => [r.context, r.source]));
-      await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "sources", sources }), strict);
+      const kept = await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "sources", sources }), strict, onCreate);
+      // A repository still on the release before drops this part.
+      if (onCreate === true && kept.rule.checks !== null && !kept.rule.checksOnCreate)
+        return Astro.redirect(withQ({ failed: `The checks for ${pattern} still don't hold a new branch: githost is being updated. Try again in a few minutes.` }), 303);
       return Astro.redirect(withQ({ done: own ? "Saved." : `${pattern} is protected.` }), 303);
     }
   } catch (e) {
@@ -184,27 +202,55 @@ const others = skip.skippers.length;
 const isDefault = !page.view.empty && page.view.repo.defaultBranch === pattern;
 const confirming = own ? Astro.url.searchParams.get("confirm") : null;
 const deleting = confirming === "delete";
-const off = own ? rule.off : null;
+const off = rule.off;
 const turningOff = confirming === "off" && off === null;
 /** What holds the branch while this rule is off, or gone. */
-const without = under === null ? onceDeleted(rule, pattern, isDefault, off !== null) : `The rule for ${shortName(under.pattern)} covers ${pattern} instead.`;
+const without = stillHeld(pattern, beside, onceDeleted(rule, pattern, isDefault, off !== null));
+/** That other rules hold these branches too: a change has to meet them all. */
+const also = besideWords(pattern, beside);
+const except = typedExcept ?? rule.exclude.map((p) => p.replace(/^refs\/heads\//, "")).join("\n");
 /** What can land by itself once the rule holds nobody, and what turning it on again wouldn't undo. */
 const lets = `Pull requests set to merge when they're ready stop waiting for what this rule asks${rule.mergeQueue === null ? "" : ", and its merge queue is emptied"}.`;
-const covers = turningOff && pattern.includes("*") ? await branchesCovered(services, page, pattern) : null;
+const covers = turningOff && found !== null && pattern.includes("*") ? await branchesCovered(services, page, found) : null;
 const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
 ---
 <SettingsLayout title={`Branch rule ${pattern}`} repo={{ name, detail: repo, openPulls: page.openPulls }} current="branches">
-  <PageHeader title={pattern} description={own ? "What a change must meet to land on the branches this rule protects." : found ? `No rule of its own yet: ${shortName(found.pattern)}'s applies. Saving gives ${pattern} its own.` : "Not protected yet. Saving any part below, or adding a check, protects it, the rest as shown."}>
+  <PageHeader title={pattern} description={own ? "What a change must meet to land on the branches this rule protects." : beside.whole.length > 0 ? "No rule of its own yet. Saving any part below, or adding a check, makes one, the rest as shown." : "Not protected yet. Saving any part below, or adding a check, protects it, the rest as shown."}>
     <Button slot="actions" href={repoSettingsPath(name, "branches")}>All rules</Button>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {formError && refusedIn === null && <Flash variant="danger" title="Couldn't save." focus>{formError}</Flash>}
+    {also !== undefined && off === null && <Flash title={beside.whole.length + beside.part.length === 1 ? "Another rule counts here too." : "Other rules count here too."}>{also}</Flash>}
     {off !== null && (
       <Flash variant="attention" title="This rule is off.">
         Turned off{skip.offBy !== null && <> by <Who name={skip.offBy.login} kind={skip.offBy.type} /></>}{" "}<Time at={off.at} />. Nothing in it holds {pattern} until it's turned on. {without} You can still change it here.
         <form slot="actions" method="post" action={here}><Button type="submit" name="action" value="on">Turn on</Button></form>
       </Flash>
+    )}
+
+    {pattern.includes("*") && (
+      <section class="set-sec" aria-labelledby="except-h">
+        <div class="set-head">
+          <h2 id="except-h">Branches it leaves out</h2>
+          {rule.exclude.length === 0 && <p class="set-count">None</p>}
+        </div>
+        <div class="set-sheet">
+          <form method="post" action={here}>
+            <div class="set-body">
+              <div class="field">
+                <label for="except">Except</label>
+                <textarea id="except" name="except" class="mono" rows="3" autocomplete="off" spellcheck="false" aria-describedby={refusedIn === "except" ? "except-why except-hint" : "except-hint"} {...(refusedIn === "except" ? { "aria-invalid": "true" as const, "data-focus-on-load": "" } : {})}>{except}</textarea>
+                {refusedIn === "except" && <p class="rq-why" id="except-why">{formError}</p>}
+                <span class="hint" id="except-hint">Branch names or patterns, one a line. Nothing in this rule holds a branch named here, though another rule that covers it still does. Pull requests into such a branch that are set to merge when they're ready stop waiting for what this rule asks, so some may merge at once.</span>
+              </div>
+            </div>
+            <div class="set-foot">
+              <Button type="submit" name="action" value="except">{own ? "Save" : "Protect " + pattern}</Button>
+            </div>
+          </form>
+        </div>
+      </section>
     )}
 
     <section class="set-sec" aria-labelledby="lands-h">
@@ -299,6 +345,11 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           {rows.length > 0 && <p class="hint rq-help" id="rq-help">“githost runs it”: only githost's own run of the workflow job counts, never a check run or status someone posts with its name. “Anyone with write can report it”: either counts.</p>}
           <BoxWas name="strict" on={strict} />
           <label class="rq-strict"><input type="checkbox" name="strict" checked={strict} /> The branch must be up to date before it merges, so checks run on what will merge</label>
+          {rows.length > 0 && <>
+            <BoxWas name="onCreate" on={rule.checksOnCreate} />
+            <label class="rq-strict"><input type="checkbox" name="onCreate" checked={rule.checksOnCreate} aria-describedby="on-create-hint" /> A new branch has to start from a commit that has passed them</label>
+            <span class="hint" id="on-create-hint">{pattern === "**" ? "Checks run once a commit is pushed, and this rule covers every branch, so nobody could start one with new commits." : "Checks run once a commit is pushed, so new commits have to pass on a branch this rule doesn't cover first."} An agent's saved work isn't held.</span>
+          </>}
         </div>
         <div class="set-foot">
           <Button type="submit" name="action" value="save">{own ? "Save checks" : "Protect " + pattern}</Button>
@@ -444,11 +495,11 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <div class="set-sheet">
           {deleting ? (
             <Confirm id="delete" title={`Delete the rule for ${pattern}?`} action={here} name="action" value="delete" confirm="Delete this rule" cancel={here}>
-              {off !== null ? "It's off, so nothing changes but that it can't be turned on again." : under === null ? onceDeleted(rule, pattern, isDefault) : `The rule for ${shortName(under.pattern)} covers ${pattern} from then on.`}{off === null && ` ${lets} Some may merge at once.`} The branch and its commits stay as they are.
+              {off !== null ? "It's off, so nothing changes but that it can't be turned on again." : without}{off === null && ` ${lets} Some may merge at once.`} The branch and its commits stay as they are.
             </Confirm>
           ) : (
             <div class="set-row skip-row">
-              <p class="gone-words">{off !== null ? "It's off now, and can be turned on again as long as it's kept." : under === null ? `Without this rule, nothing protects ${pattern}.` : `Without this rule, the one for ${shortName(under.pattern)} covers ${pattern}.`}</p>
+              <p class="gone-words">{off !== null ? "It's off now, and can be turned on again as long as it's kept." : stillHeld(pattern, beside, `Without this rule, nothing else protects ${pattern}.`)}</p>
               <Button size="sm" icon="trash" href={`${here}?confirm=delete#delete`}>Delete this rule…</Button>
             </div>
           )}

@@ -220,7 +220,7 @@ async function receiveMergeAuto(
       MergeQueueOps.enqueue(
         access,
         MergeQueuePath.domainPath,
-        { acting: actingOf(access, enabler), bypass: false, reviewers },
+        { acting: actingOf(access, enabler), past: [], reviewers },
         message.number,
         { expectedHead: pull.headOid },
         Date.now(),
@@ -272,7 +272,7 @@ async function receiveMergeAuto(
     access,
     {
       acting: actingOf(access, answer),
-      bypass: false,
+      past: [],
       paths: answer.paths,
       auto: true,
     },

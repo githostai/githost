@@ -14,7 +14,7 @@
 
 import { repoByName, type DirectoryRepo } from "@githost/directory/read";
 import { pairId, pairOf } from "@githost/github-shapes/ids";
-import { mostSpecific } from "@githost/repo/patterns";
+import { covering } from "@githost/repo/patterns";
 import type * as Protection from "@githost/repo/protection";
 import {
   deleteRule,
@@ -188,12 +188,15 @@ function ruleObjects(
           : {}),
       },
     });
+  else if (r.conversationResolution)
+    out.push({ type: "required_conversation_resolution" });
   if (r.checks !== null) {
     const runner = new Set(r.checks.runner);
     out.push({
       type: "required_status_checks",
       parameters: {
         strict_required_status_checks_policy: r.checks.strict,
+        do_not_enforce_on_create: !r.checksOnCreate,
         required_status_checks: r.checks.contexts.map((context) =>
           runner.has(context)
             ? { context, integration_id: RUNNER_APP_ID }
@@ -215,9 +218,13 @@ export const ruleCount = (v: Protection.Val): number =>
 export const enforcementOf = (v: Protection.Val): "active" | "disabled" =>
   v.rule.off === null ? "active" : "disabled";
 
-/** A pattern as a ruleset's name: a branch pattern without refs/heads/. */
-export const patternName = (p: string): string =>
+/** A pattern by its short name: a branch's without refs/heads/. */
+const patternName = (p: string): string =>
   p.startsWith(HEADS) ? p.slice(HEADS.length) : p;
+
+/** What a ruleset is called: as it was written, else its pattern. */
+export const rulesetName = (v: Protection.Val): string =>
+  v.rule.name ?? patternName(v.pattern);
 
 const iso = (ms: number | null): string | null =>
   ms === null ? null : new Date(ms).toISOString();
@@ -237,7 +244,7 @@ function rulesetShape(
   const id = rulesetId(d.id, v);
   return {
     id,
-    name: patternName(v.pattern),
+    name: rulesetName(v),
     target: v.pattern.startsWith("refs/tags/") ? "tag" : "branch",
     source_type: "Repository",
     source: d.owner + "/" + d.name,
@@ -272,7 +279,9 @@ function rulesetShape(
     },
     ...(o.whole
       ? {
-          conditions: { ref_name: { include: [v.pattern], exclude: [] } },
+          conditions: {
+            ref_name: { include: [v.pattern], exclude: v.rule.exclude },
+          },
           rules: ruleObjects(v.rule, o.actors),
         }
       : {}),
@@ -281,7 +290,10 @@ function rulesetShape(
   };
 }
 
-/** `GET /repos/:owner/:repo/rules/branches/:branch`: the rules on a branch, [] when none covers it. */
+/**
+ * `GET /repos/:owner/:repo/rules/branches/:branch`: the rules on a branch, [] when none covers it. Each ruleset
+ * that covers it holds it, so a type may be there twice, each with its ruleset's id.
+ */
 export async function branchRules(
   deps: Deps,
   owner: string,
@@ -291,18 +303,16 @@ export async function branchRules(
   const d = await repoOf(deps, owner, name);
   const { rules } = await readRules(deps.collab, d.id, false);
   const ref = branch.startsWith("refs/") ? branch : HEADS + branch;
-  const v = mostSpecific(
-    ref,
-    rules.filter((r) => enforcementOf(r) === "active"),
+  const active = rules.filter((r) => enforcementOf(r) === "active");
+  return covering(ref, active).flatMap((v) =>
+    ruleObjects(v.rule, false).map((o) => ({
+      ...o,
+      ruleset_source_type: "Repository",
+      ruleset_source: d.owner + "/" + d.name,
+      ruleset_id: rulesetId(d.id, v),
+      pattern: patternName(v.pattern),
+    })),
   );
-  if (v === null) return [];
-  const source = {
-    ruleset_source_type: "Repository",
-    ruleset_source: d.owner + "/" + d.name,
-    ruleset_id: rulesetId(d.id, v),
-    pattern: patternName(v.pattern),
-  };
-  return ruleObjects(v.rule, false).map((o) => ({ ...o, ...source }));
 }
 
 /** `GET /repos/:owner/:repo/rulesets`: one per protected pattern, in the order they were protected. */
@@ -337,6 +347,8 @@ const RULE_TYPES: ReadonlyMap<string, readonly string[]> = new Map([
   ["deletion", []],
   ["non_fast_forward", []],
   ["required_linear_history", []],
+  // Ours: a rule may ask for this and take direct pushes too, which GitHub's pull_request rule can't say.
+  ["required_conversation_resolution", []],
   [
     "pull_request",
     [
@@ -402,25 +414,28 @@ const objects = (b: Body, key: string): Body[] | undefined => {
   return v.map((x: object) => ({ ...x }));
 };
 
+/** Which refs a ruleset covers, as Repo stores them. */
+interface Conditions {
+  readonly pattern: string;
+  readonly exclude: readonly string[];
+}
+
 /**
- * `conditions.ref_name`'s one pattern, as Repo stores it. `~DEFAULT_BRANCH` is the default branch
- * now (`defaultBranch`, asked only then); `~ALL` every branch or tag. Exclusions, and more than
- * one pattern, aren't kept here: each is refused rather than answered with less than was asked.
+ * `conditions.ref_name`: its one pattern, and those left out of it. More than one pattern isn't kept here, so it's
+ * refused rather than answered with less than was asked.
  */
-async function patternOf(
+async function conditionsOf(
   b: Body,
   target: "branch" | "tag",
   defaultBranch: () => Promise<string>,
-): Promise<string> {
+): Promise<Conditions> {
   const ref = record(record(b, "conditions") ?? {}, "ref_name");
   if (ref === undefined)
     throw invalid("conditions.ref_name.include is required");
   const include = ref["include"];
-  const exclude = ref["exclude"];
-  if (Array.isArray(exclude) && exclude.length > 0)
-    throw invalid(
-      "conditions.ref_name.exclude isn't supported: a ruleset here covers one pattern, the most specific pattern wins",
-    );
+  const exclude = ref["exclude"] ?? [];
+  if (!Array.isArray(exclude) || exclude.some((p) => typeof p !== "string"))
+    throw invalid("conditions.ref_name.exclude must be a list of patterns");
   if (
     !Array.isArray(include) ||
     include.length !== 1 ||
@@ -430,7 +445,24 @@ async function patternOf(
     throw invalid(
       "conditions.ref_name.include takes one pattern here: create a ruleset for each",
     );
-  const p: string = include[0];
+  let named: Promise<string> | undefined;
+  const whole = (p: string): Promise<string> =>
+    patternOf(p, target, () => (named ??= defaultBranch()));
+  return {
+    pattern: await whole(include[0]),
+    exclude: await Promise.all(exclude.map((p) => whole(String(p)))),
+  };
+}
+
+/**
+ * One pattern of a condition, as Repo stores it. `~DEFAULT_BRANCH` is the default branch now (`defaultBranch`,
+ * asked only then); `~ALL` every branch or tag.
+ */
+async function patternOf(
+  p: string,
+  target: "branch" | "tag",
+  defaultBranch: () => Promise<string>,
+): Promise<string> {
   const prefix = target === "tag" ? "refs/tags/" : "refs/heads/";
   if (p === "~DEFAULT_BRANCH") {
     if (target === "tag") throw invalid("~DEFAULT_BRANCH is a branch");
@@ -440,11 +472,7 @@ async function patternOf(
   if (p.startsWith("refs/")) {
     if (!p.startsWith(prefix))
       throw invalid(
-        "conditions.ref_name.include: a " +
-          target +
-          " ruleset covers " +
-          prefix +
-          "*",
+        "conditions.ref_name: a " + target + " ruleset covers " + prefix + "*",
       );
     return p;
   }
@@ -542,6 +570,8 @@ function rulesOnto(
     named.has(t) ? true : whole ? false : undefined;
   const pr = named.get("pull_request");
   const checks = named.get("required_status_checks");
+  const unheld =
+    checks === undefined ? undefined : flag(checks, "do_not_enforce_on_create");
   const queue = named.get("merge_queue");
   const reviewsPart =
     pr !== undefined
@@ -566,6 +596,11 @@ function rulesOnto(
         : has("non_fast_forward") !== true,
     linearHistory: has("required_linear_history") ?? base.linearHistory,
     ...reviewsPart,
+    ...(named.has("required_conversation_resolution")
+      ? { conversationResolution: true }
+      : {}),
+    // Not said, a new branch isn't held, unless the rule holds one already.
+    ...(unheld === undefined ? {} : { checksOnCreate: !unheld }),
     checks:
       checks !== undefined
         ? checksOf({
@@ -586,6 +621,10 @@ function rulesOnto(
           : base.mergeQueue,
   };
 }
+
+/** Whether two lists name the same patterns, in whatever order. */
+const sameNames = (a: readonly string[], b: readonly string[]): boolean =>
+  [...new Set(a)].sort().join(" ") === [...new Set(b)].sort().join(" ");
 
 /** What a stored rule writes back as, unchanged. */
 function writeOf(r: Protection.Rule): Protection.RuleWrite {
@@ -611,6 +650,7 @@ const NOTHING: Protection.RuleWrite = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  checksOnCreate: false,
 };
 
 /** `enforcement`: whether the ruleset applies; undefined when it isn't given. */
@@ -623,6 +663,9 @@ function onOf(b: Body): boolean | undefined {
     );
   return enforcement === "active";
 }
+
+/** What a ruleset is to be called; undefined when it isn't given. */
+const nameOf = (b: Body): string | undefined => text(b, "name");
 
 /** `target` as kept here: branch or tag rules. */
 function targetOf(b: Body, now?: "branch" | "tag"): "branch" | "tag" {
@@ -656,7 +699,11 @@ export async function createRuleset(
   const d = await repoOf(deps, owner, name);
   const target = targetOf(b);
   const on = onOf(b) ?? true;
-  const pattern = await patternOf(b, target, defaultOf(deps, d));
+  const { pattern, exclude } = await conditionsOf(
+    b,
+    target,
+    defaultOf(deps, d),
+  );
   const rules = objects(b, "rules") ?? [];
   const { rules: stored } = await readRules(deps.collab, d.id, false);
   const was = stored.find((r) => r.pattern === pattern);
@@ -664,10 +711,17 @@ export async function createRuleset(
     throw invalid(
       `enforcement: ${pattern} has a ruleset already, ${on ? "switched off" : "in force"} (${String(rulesetId(d.id, was))}): change that one`,
     );
+  if (was !== undefined && !sameNames(exclude, was.rule.exclude))
+    throw invalid(
+      `conditions.ref_name.exclude: ${pattern} has a ruleset already, which leaves out ${was.rule.exclude.length === 0 ? "nothing" : was.rule.exclude.join(", ")} (${String(rulesetId(d.id, was))}): change that one`,
+    );
   const base = was === undefined ? NOTHING : writeOf(was.rule);
   const write = rulesOnto(
     {
       ...base,
+      // One added to a rule that's there is part of that one, which keeps its name.
+      ...(was === undefined ? { name: nameOf(b) } : {}),
+      exclude,
       on,
       enforceAdmins:
         b["bypass_actors"] === undefined && was !== undefined
@@ -700,15 +754,17 @@ export async function updateRuleset(
     b,
     was.pattern.startsWith("refs/tags/") ? "tag" : "branch",
   );
-  const pattern =
+  const { pattern, exclude } =
     b["conditions"] === undefined
-      ? was.pattern
-      : await patternOf(b, target, defaultOf(deps, d));
+      ? { pattern: was.pattern, exclude: was.rule.exclude }
+      : await conditionsOf(b, target, defaultOf(deps, d));
   const base = writeOf(was.rule);
   const rules = objects(b, "rules");
   const write = rulesOnto(
     {
       ...base,
+      name: nameOf(b) ?? base.name,
+      exclude,
       on: onOf(b) ?? base.on,
       enforceAdmins:
         b["bypass_actors"] === undefined

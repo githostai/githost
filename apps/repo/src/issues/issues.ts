@@ -595,8 +595,9 @@ type IssueStoppedAgent = {
 };
 
 /**
- * What a merge skipped of its base's rule (bypass): the rule's pattern; each blocker the merge box
- * would have listed for anyone else, by GitHub's rule name and the box's short reason; and the
+ * What a merge skipped of its base's rules (bypass): the pattern of the most specific one skipped; each
+ * blocker the merge box would have listed for anyone else, by GitHub's rule name and the box's short reason,
+ * with the patterns of the rules that asked for it (absent on a merge from when one rule held a branch); and the
  * required checks that hadn't passed at the head. A type literal, so it stays assignable to an
  * event's JSON.
  */
@@ -605,6 +606,7 @@ type IssueBypass = {
   readonly skipped: readonly {
     readonly rule: string;
     readonly reason: string;
+    readonly patterns?: readonly string[];
   }[];
   readonly checks: readonly {
     readonly context: string;

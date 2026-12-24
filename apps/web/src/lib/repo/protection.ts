@@ -11,7 +11,7 @@
 import * as CiClient from "@githost/repo/ci-client";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Protection from "@githost/repo/protection";
-import { matchesAny, mostSpecific } from "@githost/repo/patterns";
+import { covers, coversAll, overlaps } from "@githost/repo/patterns";
 import * as ProtectionClient from "@githost/repo/protection-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import * as Tenant from "@githost/repo/tenant";
@@ -23,7 +23,7 @@ import {
   type QueueForm,
   type RequiredRow,
 } from "../protection";
-import { approvalsOf, isOff } from "../rule-words";
+import { approvalsOf, isOff, type Beside } from "../rule-words";
 import type { Services } from "../services/request";
 import { onRepo, people } from "./collab";
 import type { FoundRepo } from "./page";
@@ -56,17 +56,18 @@ const NEW_RULE: Protection.Rule = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  checksOnCreate: false,
+  exclude: [],
+  name: null,
   off: null,
 };
 
 /** What the page reads for `pattern` (a branch name or pattern, refs/heads/ left off). */
 export interface RuleView {
-  /** This pattern's own rule, on or off; else the broader pattern's that applies; null when none does. */
+  /** This pattern's own rule, on or off; null when it has none. */
   readonly found: Protection.Val | null;
-  /** Whether `found` is this pattern's own rule. */
-  readonly own: boolean;
-  /** The rule that would hold the pattern without its own: a broader pattern's; null when none does. */
-  readonly under: Protection.Val | null;
+  /** The other rules in force on its branches: each holds them as well. */
+  readonly beside: Beside;
   /** The checks the default branch's workflow jobs made, by name, sorted. */
   readonly jobs: string[];
 }
@@ -79,6 +80,30 @@ async function access(s: Services, on: string | null): Promise<Access> {
 
 /** The pattern as Repo normalizes a branch's: `refs/heads/<pattern>`. */
 const full = (pattern: string): string => "refs/heads/" + pattern;
+
+/** Which of `others`, rules in force, cover branches `pattern`'s own rule does or would: all of them, or some. */
+function besideOf(
+  pattern: string,
+  own: Protection.Val | null,
+  others: readonly Protection.Val[],
+): Beside {
+  const it = full(pattern);
+  const shared = others.filter(
+    (o) =>
+      overlaps(o.pattern, it) &&
+      !coversAll(o.rule.exclude, it) &&
+      !coversAll(own?.rule.exclude ?? [], o.pattern),
+  );
+  const whole = shared.filter(
+    (o) =>
+      coversAll([o.pattern], it) &&
+      !o.rule.exclude.some((e) => overlaps(e, it)),
+  );
+  return {
+    whole: whole.map((o) => o.pattern),
+    part: shared.filter((o) => !whole.includes(o)).map((o) => o.pattern),
+  };
+}
 
 /** The rule for `pattern` and the default branch's job names. */
 export async function ruleView(
@@ -94,14 +119,16 @@ export async function ruleView(
       ProtectionClient.listRules(a, r.repoId),
       branch === null ? Promise.resolve([]) : jobNames(s, a, r.repoId, branch),
     ]);
-    // Its own rule, else the one that applies as merge and push choose it: the most specific
-    // pattern that matches, ties to the first in protection's stored order.
-    const own = rules.find((x) => x.pattern === full(pattern));
-    const under = mostSpecific(
-      full(pattern),
-      rules.filter((x) => x !== own && !isOff(x.rule)),
-    );
-    return { found: own ?? under, own: own !== undefined, under, jobs };
+    const found = rules.find((x) => x.pattern === full(pattern)) ?? null;
+    return {
+      found,
+      beside: besideOf(
+        pattern,
+        found,
+        rules.filter((x) => x !== found && !isOff(x.rule)),
+      ),
+      jobs,
+    };
   });
 }
 
@@ -164,11 +191,11 @@ export const turnRule = async (
 ): Promise<boolean> =>
   !isOff((await putRule(s, r, pattern, own.rule, [], on)).rule);
 
-/** How many branches a rule for `pattern` covers now, of the first COUNTED; null when there may be more. 1 subrequest. */
+/** How many branches `pattern`'s rule covers now, of the first COUNTED; null when there may be more. 1 subrequest. */
 export async function branchesCovered(
   s: Services,
   r: FoundRepo,
-  pattern: string,
+  own: Protection.Val,
 ): Promise<number | null> {
   return onRepo(s, "repo branches covered", async (a) => {
     const page = await RefsClient.listBranches(a, r.repoId, {
@@ -178,8 +205,7 @@ export async function branchesCovered(
     });
     return page.more
       ? null
-      : page.items.filter((b) => matchesAny(full(b.name), [full(pattern)]))
-          .length;
+      : page.items.filter((b) => covers(full(b.name), own)).length;
   });
 }
 
@@ -199,15 +225,15 @@ export function landsBy(found: Protection.Val | null): Lands {
   return reviews === null ? "push" : approvalsOf(reviews);
 }
 
-/** Writes the parts of `pattern`'s rule that one form holds; every other part goes back as it's stored. */
+/** Writes the parts of `pattern`'s rule that one form holds; every other part goes back as it's stored. Answers what was kept. */
 export async function saveParts(
   s: Services,
   r: FoundRepo,
   pattern: string,
   found: Protection.Val | null,
   parts: Partial<Omit<Protection.Rule, "bypass" | "bypassTeams">>,
-): Promise<void> {
-  await putRule(s, r, pattern, { ...ruleOf(found), ...parts });
+): Promise<Protection.Val> {
+  return putRule(s, r, pattern, { ...ruleOf(found), ...parts });
 }
 
 /** Writes `pattern`'s rule with `rows` as its required checks. */
@@ -218,8 +244,11 @@ export async function saveRule(
   found: Protection.Val | null,
   rows: RequiredRow[],
   strict: boolean,
-): Promise<void> {
-  await saveParts(s, r, pattern, found, {
+  /** Whether they hold a new branch too; undefined leaves it as it's stored. */
+  onCreate?: boolean,
+): Promise<Protection.Val> {
+  return saveParts(s, r, pattern, found, {
+    ...(onCreate === undefined ? {} : { checksOnCreate: onCreate }),
     checks:
       rows.length > 0
         ? {
