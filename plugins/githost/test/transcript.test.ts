@@ -1331,6 +1331,24 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     ]);
   });
 
+  void test("asked for between turns, a yes or a no given since is told, and taken in only by the next turn (#1005)", async () => {
+    const w = world({ answer: "unasked", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    assert.equal(await ship.yesNow(N1), false);
+    w.state.answer = "githost";
+    w.write(say("said under no"));
+    assert.equal(await ship.yesNow(N1), true);
+    assert.equal(await ship.saidYes(N1), false, "nothing is taken in yet");
+    await ship.ship(N1);
+    assert.equal(w.githost(), "");
+    await ship.hear(N1, true, forever);
+    assert.equal(await ship.saidYes(N1), true);
+    w.state.answer = "machine";
+    assert.equal(await ship.yesNow(N1), false);
+    assert.equal(await ship.saidYes(N1), true);
+  });
+
   void test("where no file was written as the yes was taken, what was typed before it stays, with that turn (#612)", async () => {
     const first = say("first", Date.now() + 60_000);
     for (const [typed, goes] of [

@@ -21,6 +21,7 @@ import Who from "../Who.astro";
 import { folderLines, mayLoseWork, moreFolders, workLeftBy } from "../../lib/folder-words";
 import { sessionPath, whoDid, plural } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
+import { inWords } from "../../lib/account/computer-name";
 import { names, onIt } from "../../lib/account/removal";
 import { runnerState } from "../../lib/runner-state";
 import { bytesWords, RUNNER_KIND } from "../../lib/sessions";
@@ -97,7 +98,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   </dl>
   {r.keyFound !== null && (
     <div class="flash flash-danger rv-key">
-      <p><strong>The key for {r.name} was {r.keyFound.where}, and it still works.</strong> Whoever holds it can act as that computer.{r.keyFound.kept ? ' It may still be there for others to read.' : ' githost kept it out of there, but whoever put it in had it.'} <span class="rv-small">Found <Time at={r.keyFound.at} />.</span></p>
+      <p><strong>The key for {inWords(r)} was {r.keyFound.where}, and it still works.</strong> Whoever holds it can act as that computer.{r.keyFound.kept ? ' It may still be there for others to read.' : ' githost kept it out of there, but whoever put it in had it.'} <span class="rv-small">Found <Time at={r.keyFound.at} />.</span></p>
       <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It first saves what your agents hadn't pushed from their repositories. Files they left anywhere else in their folders aren't saved, so look there before you delete them. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then add it again if you still want it.</p>
       <p><strong>Afterward, look through your agents,</strong> and at what they've done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
     </div>
@@ -146,7 +147,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                   {!asking && <span class="rv-off"><Button size="sm" href={`${here}?confirm=allowed-${a.id}#take-off`} aria-label={`Remove ${who}`}>Remove…</Button></span>}
                 </div>
                 {asking && (
-                  <Confirm neutral id="take-off" title={`Remove ${who} from ${r.name}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
+                  <Confirm neutral id="take-off" title={`Remove ${who} from ${inWords(r)}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
                     <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="allowed" value={String(a.id)} />{a.login !== null && <input type="hidden" name="login" value={a.login} />}</Fragment>
                     {who} can't start anything more on this computer. What they already started here keeps running: stop those sessions to end them.
                   </Confirm>
@@ -201,7 +202,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                     </div>
                     <p class="rv-small rv-words">{w.gone ? "This repository was deleted, so none of its jobs come here. Remove it to free its place on the list." : offerWords(w.fullName)}</p>
                     {removing && (
-                      <Confirm id="take-off-repo" neutral title={`Take ${w.fullName} off ${r.name}?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
+                      <Confirm id="take-off-repo" neutral title={`Take ${w.fullName} off ${inWords(r)}?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
                         <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="repo" value={w.fullName} /></Fragment>
                         Its workflows' jobs won't come to this computer from now on, and one running here is canceled. What it has already changed on the computer stays changed.
                       </Confirm>
@@ -212,7 +213,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
             </ul>
           )}
           {offering !== null ? (
-            <Confirm id="offer" title={`Run ${offering.repo}'s workflows on ${r.name}?`} action={here} value="workflows-offer" confirm={`Run ${offering.repo}'s workflows here`} cancel={`${here}#workflows`}>
+            <Confirm id="offer" title={`Run ${offering.repo}'s workflows on ${inWords(r)}?`} action={here} value="workflows-offer" confirm={`Run ${offering.repo}'s workflows here`} cancel={`${here}#workflows`}>
               <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repo" value={offering.repo} /></Fragment>
               {offerWords(offering.repo)}
             </Confirm>
@@ -341,7 +342,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
             {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
           </div>
           {confirm === "remove" && (
-            <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm={`Remove ${r.name}`} cancel={`${here}#danger`}>
+            <Confirm id="remove" title={`Remove ${inWords(r)}?`} action={here} value="remove" confirm={`Remove ${inWords(r)}`} cancel={`${here}#danger`}>
               <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} /></Fragment>
               {stoppable > 0 && (
                 <form slot="first" method="post" action={here} data-live-key="stop-first">

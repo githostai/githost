@@ -24,10 +24,12 @@ const API = [service(["api"], "export"), service(["api"], "admin")];
 /**
  * What dropping a snapshot costs (DELETE, a start replacing one, export/expire): SQLite reads the
  * whole schema for each trigger and table dropped, some hundreds of them, whatever the repository
- * holds; and a write for each pin and person. 230,843 read with #662's keyed tables, which keep two
- * tables and five triggers each where a copy was one table (export.test.ts, 1,000 pins).
+ * holds; and a write for each pin and person. 300,153 read on December 24, 2026 (export.test.ts, 1,000 pins), from
+ * 230,843 three days before: every table or index a migration adds is read once more for each drop, about 150
+ * rows for an index, and a new exported table is several drops more. So this moves with the schema, never with a
+ * repository, and is to be measured again when the test says so.
  */
-const DROP_ROWS = { read: 300_000, written: 5_000 };
+const DROP_ROWS = { read: 400_000, written: 5_000 };
 
 /**
  * What one step of counting reads (ExportSql.prepareStep): about 6 for each row it counts, measured

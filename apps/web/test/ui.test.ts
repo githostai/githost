@@ -480,9 +480,10 @@ void describe("server rendering", () => {
     const html = await res.text();
     // identify, the unread count; what's ready for her (her Inbox, her computers' questions in it), when she was last caught up, whose
     // agents she answers for; each owner's words and totals, and the owners' names (lib/home/read.ts);
-    // the people named. Fixed, however many agents or pull requests: well inside web's budget.
+    // the people named; the titles of what their goals name, in one (githost#157). Fixed, however many agents or pull
+    // requests: well inside web's budget.
     const used = Number(res.headers.get("x-githost-web-subrequests"));
-    assert.ok(used > 0 && used <= 17, `Home made ${String(used)} subrequests`);
+    assert.ok(used > 0 && used <= 18, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
       html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
     // No issue her agents are on is in a Project, so the goals of those she leads come after what
@@ -497,7 +498,7 @@ void describe("server rendering", () => {
     // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
       section("agents-h"),
-      /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?Out of budget/,
+      /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?>Search is slow<[\s\S]*?Out of budget/,
     );
     // Its goal leads to where its page has it, as it looks like it does (githost#267).
     assert.match(
@@ -2564,6 +2565,65 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a retired agent's page says that a download isn't complete, and which files it lacks, before it's pressed (githost#1023)", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "AccountDomain",
+      "githost-web",
+    );
+    const put = async (rows: readonly object[]) => {
+      const r = await ns
+        .get(ns.idFromName(`a${String(2 ** 40 + 40)}`))
+        .fetch("https://account/__left", {
+          method: "PUT",
+          body: JSON.stringify(rows),
+        });
+      assert.equal(r.status, 204);
+    };
+    const left = {
+      hidden: false,
+      why: "the push was refused",
+      bytes: 48_213,
+      files: 4,
+      goesAt: Date.now() + 27 * 86_400_000,
+      may: true,
+      who: null,
+    };
+    await put([
+      {
+        ...left,
+        id: 1,
+        folder: "week-numbers",
+        repository: "ada/week-numbers",
+        missing: {
+          files: 7,
+          names: ["notes/key.pem", "tides.bin"],
+          folders: false,
+        },
+      },
+      // As an account still on release 61 says it.
+      { ...left, id: 2, folder: "/files", repository: null },
+    ]);
+    try {
+      const html = await (
+        await fetch(`${base}/agents/ada/old-scribe`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      const said =
+        /<p[^>]*id="left-missing-1"[^>]*>[\s\S]*?This download isn(?:'|&#39;)t complete\. 7 files couldn(?:'|&#39;)t be read, so they(?:'|&#39;)re missing or cut short: notes\/key\.pem, tides\.bin and 5 more\./;
+      assert.match(html, said);
+      assert.match(
+        html,
+        /<a[^>]*href="\/agents\/ada\/old-scribe\/left\?of=1"[^>]*aria-describedby="left-missing-1"/,
+      );
+      assert.match(html, /href="\/agents\/ada\/old-scribe\/left\?of=2"/);
+      assert.doesNotMatch(html, /left-missing-2/);
+    } finally {
+      await put([]);
+    }
+  });
+
   void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
     const headers = { cookie: `githost_session=${SESSION}; tz=UTC` };
     // Home and the Agents page lead to it.
@@ -3357,6 +3417,18 @@ void describe("server rendering", () => {
       /<h2 id="g-ready"[^>]*>Ready for you<\/h2>[\s\S]*?Quote-aware CSV parsing[\s\S]*?<h2 id="g-info"[\s\S]*?Empty input crashes parse\(\)/,
     );
     assert.match(page, /<h2 id="g-info"[\s\S]*?used 80% of your plan/);
+    // A mention names whoever wrote the words under it, not whoever wrote there last (githost#157).
+    const row = page
+      .split('<li class="nt-row')
+      .find((li) => li.includes("Choose the export columns"))
+      ?.replace(/<[^>]*>/g, "")
+      .replace(/\s+/g, " ");
+    assert.match(
+      row ?? "",
+      /builder-1.* mentioned you on Choose the export columns/,
+    );
+    assert.match(row ?? "", /should the first column be the date\?/);
+    assert.doesNotMatch(row ?? "", /grace/);
     // Each line opens through its thread, which reads it and goes on to the one act it asks.
     // Said as /agents says it (lib/ready.ts): the sender, "requested your review on", the item, and a Review button.
     assert.match(
@@ -3398,6 +3470,42 @@ void describe("server rendering", () => {
       res.headers.get("x-githost-web-subrequests"),
       SUBREQUESTS_NOTIFICATIONS,
     );
+  });
+
+  void test("marking everything read is taken back from the line that says it's done (githost#157)", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const press = async (form: Record<string, string>) => {
+      const r = await fetch(`${base}/notifications`, {
+        method: "POST",
+        headers: { cookie, origin: base },
+        body: new URLSearchParams(form),
+        redirect: "manual",
+      });
+      return {
+        to: new URL(r.headers.get("location") ?? "", base),
+        // The notice shows only with the stamp its redirect sets (lib/flash.ts).
+        stamp: r.headers.get("set-cookie")?.split(";")[0] ?? "",
+      };
+    };
+    const said = (at: { to: URL }, key: string) =>
+      at.to.searchParams.get(key) ?? "";
+    const after = await press({ action: "read-all" });
+    assert.equal(said(after, "done"), "Marked everything read.");
+    const page = await (
+      await fetch(after.to, {
+        headers: { cookie: `${cookie}; ${after.stamp}` },
+      })
+    ).text();
+    const id =
+      /name="action" value="unread-all"[\s\S]{0,120}?name="id" value="(\d+)"/.exec(
+        page,
+      )?.[1] ?? "";
+    assert.equal(id, said(after, "undo"));
+    const undone = await press({ action: "unread-all", id });
+    assert.match(said(undone, "done"), /unread again/);
+    // One that something was marked read after says so, and nothing is claimed.
+    const late = await press({ action: "unread-all", id: "5" });
+    assert.match(said(late, "failed"), /can't be undone/);
   });
 
   void test("a message passed on from a retired agent says whom it was written to, and when (#741)", async () => {

@@ -4,10 +4,13 @@
 //
 // First come those who said that they can't go on without the reader, then what was asked of them that nobody says has
 // stopped anything (a review, an invitation), then a start that waits for an organization's computer, which may come back
-// by itself, and last an agent that asked and works on (githost#157, #716). In each, the longest waiting first. What the reader has answered isn't here, whether or not the agent has
+// by itself, then an agent that asked and works on, and last whether a
+// computer is theirs, which nothing waits on (githost#157, #716). In each, the longest waiting first. What the reader has answered isn't here, whether or not the agent has
 // read the answer.
 import { goalInMessage } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
+import { showsDone, type ShowsDone } from "../account/shows-done.ts";
+import type { RefsNow } from "../status-refs.ts";
 import {
   askInMessage,
   askWords,
@@ -27,7 +30,13 @@ import {
 } from "../account/spoke-words.ts";
 import { accountPath, issuePath, pullPath } from "../format.ts";
 import { messageAsked } from "../account/closed-question.ts";
-import { goesOn, waitsSince, type LedAgent } from "./led.ts";
+import {
+  goesOn,
+  saysDoneWords,
+  waitsSince,
+  type LedAgent,
+  type LedGoal,
+} from "./led.ts";
 import type { ReadyLine } from "./ready.ts";
 
 /** As many as have a row; the rest are named, or counted, under them. */
@@ -55,6 +64,8 @@ export interface WaitingRow {
   readonly session?: true | undefined;
   /** The command or the file it asks to be allowed, as it is and on one line; undefined for any other question. */
   readonly step?: string | undefined;
+  /** What an agent that says its goal is done gave as showing it: to look at before Done or Not yet (githost#157). */
+  readonly shows?: readonly ShowsDone[] | undefined;
   /** What it waits for, before `on`; "" where that says it all. */
   readonly words: string;
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
@@ -140,6 +151,10 @@ export interface WaitingFrom {
   readonly answered: ReadonlyMap<string, number>;
   /** The repositories the reader reads, by id. */
   readonly names: ReadonlyMap<number, string>;
+  /** The titles of what their goals name. */
+  readonly links: RefsNow;
+  /** This githost's own address. */
+  readonly origin: string;
   readonly self: number | null;
   /** The reader's login. */
   readonly reader: string;
@@ -175,24 +190,25 @@ function onIts(
   from: WaitingFrom,
   login: string,
   why: string | null,
-  goal: string | null = null,
+  goal: Pick<LedGoal, "sentence" | "titled"> | null = null,
 ): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> {
   const { words, label, at } = onItsPage(why);
   const id = from.needs?.agents.find(
     (a) => a.agent.login === login && a.need === "asks" && a.why === why,
   )?.message_id;
   const text = id == null ? undefined : from.messages.get(id);
-  const sentence =
+  const told = text === undefined ? null : goalInMessage(text);
+  const done =
     why === "goal"
-      ? (goal ?? (text === undefined ? null : goalInMessage(text)))
+      ? (goal ?? (told === null ? null : { sentence: told }))
       : null;
   const quote =
     why === "message" && text !== undefined ? askInMessage(text) : null;
   return {
     quote,
     words:
-      sentence !== null
-        ? `It says its goal is done: “${sentence}”, and waits for your Done or Not yet.`
+      done !== null
+        ? `It ${saysDoneWords(done)}, and waits for your Done or Not yet.`
         : quote !== null
           ? "In a message to you."
           : words,
@@ -240,9 +256,13 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
   };
   const itsPage = (why: string | null): WaitingRow => ({
     ...row,
-    ...onIts(from, a.login, why, a.goal?.sentence ?? null),
+    ...onIts(from, a.login, why, a.goal),
   });
-  if (a.asksYou === null) return itsPage("goal");
+  if (a.asksYou === null)
+    return {
+      ...itsPage("goal"),
+      shows: showsDone(a.goal?.shows ?? [], from.links, from.origin),
+    };
   const { ask } = a;
   if (ask === null) return itsPage(null);
   const held = heldAsk({ asks: ask, asleep: a.asleep }, ask.id);
@@ -452,12 +472,24 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     if (row !== undefined && a.need === "asks")
       agents.set(row.key, { ...row, others: a.other_questions_count });
   }
-  // What nobody knows the age of comes after what has waited longest.
+  // Nothing waits on whether a computer is theirs, so whoever asked comes first, one that works on meanwhile too. What
+  // nobody knows the age of comes after what has waited longest.
   const place = (r: WaitingRow): number =>
-    r.going ? STANDS.length : STANDS.indexOf(r.stands);
-  return [...agents.values(), ...things].sort((a, b) =>
+    r.computer !== undefined
+      ? STANDS.length + 1
+      : r.going
+        ? STANDS.length
+        : STANDS.indexOf(r.stands);
+  const rows = [...agents.values(), ...things].sort((a, b) =>
     place(a) === place(b)
       ? (a.since ?? LAST) - (b.since ?? LAST)
       : place(a) - place(b),
   );
+  // One they don't recognize can matter more than any question: it keeps a row, however many ask.
+  const computer = rows.findIndex((r) => r.computer !== undefined);
+  return computer < WAITING_SHOWN
+    ? rows
+    : rows
+        .toSpliced(computer, 1)
+        .toSpliced(WAITING_SHOWN - 1, 0, ...rows.slice(computer, computer + 1));
 }
