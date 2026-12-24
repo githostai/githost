@@ -134,7 +134,7 @@ export default async function walk(w: Walk): Promise<void> {
     ["file", file("open.ts"), 1],
     ["blame", file("open.ts", "blame"), 0],
     ["pull", `/${REPO}/pull/${String(pull.number)}/files`, 1],
-    ["split", `/${REPO}/pull/${String(pull.number)}/files?view=split`, 1],
+    ["split", `/${REPO}/pull/${String(pull.number)}/files?diff=split`, 1],
     ["commit", `/${REPO}/commit/${to}`, 1],
     ["compare", `/${REPO}/compare/${from}...${to}`, 1],
   ] as const) {
