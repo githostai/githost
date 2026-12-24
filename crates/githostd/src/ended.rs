@@ -1108,10 +1108,17 @@ fn keep_inner(
 
     // Tips: HEAD first, then every local branch. Those that can't be read, by name.
     let mut lost: Vec<String> = Vec::new();
-    let mut head = repo.head_id().ok().map(|i| i.detach());
     let before = match of {
         Git::Whole => Before::default(),
-        Git::Sound(_) => Before::of(&repo),
+        Git::Sound(bad) => Before::of(&repo, bad),
+    };
+    // What HEAD names, though that can't be read.
+    let named_by_head = || (repo.head().ok()).and_then(|h| h.id().map(gix::Id::detach));
+    let is_bad = |id: Option<ObjectId>| id.is_some_and(|id| before.is_bad(&id));
+    let mut head = if is_bad(named_by_head()) {
+        None
+    } else {
+        repo.head_id().ok().map(|i| i.detach())
     };
     let head_name = repo
         .head_name()
@@ -1120,8 +1127,11 @@ fn keep_inner(
         .map(|n| n.shorten().to_string());
     if head.is_none() && !repo.head().is_ok_and(|h| h.is_unborn()) {
         lost.push(head_name.clone().unwrap_or_else(|| "HEAD".into()));
-        // What it names, though that can't be read.
-        head = (repo.head().ok()).and_then(|h| h.id().map(gix::Id::detach));
+        if matches!(of, Git::Whole) {
+            broken.set(true);
+            return Err(BROKEN.into());
+        }
+        head = named_by_head();
     }
     let mut tips: Vec<(String, ObjectId)> = Vec::new();
     if let Some(h) = head {
@@ -1141,14 +1151,18 @@ fn keep_inner(
                         continue;
                     };
                     let name = r.name().shorten().to_string();
-                    match r.peel_to_id() {
-                        Ok(id) => {
-                            let id = id.detach();
+                    let id = if is_bad(r.target().try_id().map(ToOwned::to_owned)) {
+                        None
+                    } else {
+                        r.peel_to_id().ok().map(gix::Id::detach)
+                    };
+                    match id {
+                        Some(id) => {
                             if !tips.iter().any(|(_, t)| *t == id) {
                                 tips.push((name, id));
                             }
                         }
-                        Err(_) => {
+                        None => {
                             if let Some(id) = r.target().try_id().map(ToOwned::to_owned)
                                 && !tips.iter().any(|(_, t)| *t == id)
                             {
@@ -1187,6 +1201,8 @@ fn keep_inner(
     // The folder's branch behind githost's (work pushed another way, through githost's tools,
     // never fetched): the snapshot is the folder as it was, and says so.
     if let (Some(b), Some(h)) = (&head_name, head)
+        // Where some can't be read, that may be all there is to it.
+        && matches!(of, Git::Whole)
         && let Some((_, rid)) = advertised
             .iter()
             .find(|(n, _)| *n == format!("refs/heads/{b}"))
@@ -1251,7 +1267,9 @@ fn keep_inner(
         }
     }
     // Before HEAD moves to a commit that can be read.
-    let staged = head.and_then(|h| tree_of(&repo, &h));
+    let staged = head
+        .filter(|h| !before.is_bad(h))
+        .and_then(|h| tree_of(&repo, &h));
     if let Git::Sound(_) = of {
         let sound = Sound::of(&repo, &new_commits, &known, &hidden, &before);
         let mut to = |tips: &mut Vec<(String, ObjectId)>| {

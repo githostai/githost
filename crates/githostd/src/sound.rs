@@ -21,7 +21,12 @@ const LOOK: Duration = Duration::from_secs(30);
 /// parents can't be read. Only of commits made on top of another. An amend, a rebase or a reset replaces what was there,
 /// perhaps to take a password out, and what was replaced is never saved for want of the new one.
 #[derive(Default)]
-pub struct Before(HashMap<ObjectId, Was>);
+pub struct Before {
+    was: HashMap<ObjectId, Was>,
+    /// Objects in files of their own that can't be read. They aren't asked for again: a disk may take many seconds to
+    /// say no, each time.
+    bad: HashSet<ObjectId>,
+}
 
 enum Was {
     Parent(ObjectId),
@@ -30,7 +35,15 @@ enum Was {
 }
 
 impl Before {
-    pub fn of(repo: &gix::Repository) -> Before {
+    pub fn of(repo: &gix::Repository, bad: &[Bad]) -> Before {
+        let bad = bad
+            .iter()
+            .filter_map(|b| {
+                let (rest, file) = b.name.rsplit_once('/')?;
+                let (_, first) = rest.rsplit_once("objects/")?;
+                ObjectId::from_hex(format!("{first}{file}").as_bytes()).ok()
+            })
+            .collect();
         let mut logs = Vec::new();
         let mut next = vec![repo.common_dir().join("logs/refs/heads")];
         while let Some(d) = next.pop() {
@@ -74,16 +87,21 @@ impl Before {
                 }
             }
         }
-        Before(all)
+        Before { was: all, bad }
+    }
+
+    /// Whether `id` is known not to be readable, without asking for it.
+    pub fn is_bad(&self, id: &ObjectId) -> bool {
+        self.bad.contains(id)
     }
 
     /// `c`'s parents, or what it replaced where it can't be read.
     pub fn parents(&self, repo: &gix::Repository, c: &ObjectId) -> Vec<ObjectId> {
         let mut at = *c;
         // One amended many times over goes back as many.
-        for _ in 0..=self.0.len() {
-            match self.0.get(&at) {
-                _ if held(repo, &at).is_ok() => return parents(repo, &at),
+        for _ in 0..=self.was.len() {
+            match self.was.get(&at) {
+                _ if !self.is_bad(&at) && held(repo, &at).is_ok() => return parents(repo, &at),
                 Some(Was::Parent(was)) => return vec![*was],
                 Some(Was::Amended(was)) => at = *was,
                 None => return Vec::new(),
@@ -123,7 +141,12 @@ impl<'a> Sound<'a> {
             commits: HashMap::new(),
         };
         let stops = stops(repo);
-        for c in oldest_first(repo, commits) {
+        let read: Vec<ObjectId> = commits
+            .iter()
+            .filter(|c| !before.is_bad(c))
+            .copied()
+            .collect();
+        for c in oldest_first(repo, &read) {
             let whole = held(repo, &c).is_ok()
                 && tree_of(repo, &c).is_some_and(|t| it.object(t, true))
                 && (stops.contains(&c) || parents(repo, &c).iter().all(|p| it.commit(p)));
@@ -144,15 +167,16 @@ impl<'a> Sound<'a> {
         if let Some(whole) = self.objects.get(&id) {
             return *whole;
         }
-        let whole = match held(self.repo, &id) {
-            Err(_) => false,
-            Ok(_) if !tree => true,
-            Ok((_, data)) => TreeRefIter::from_bytes(&data, gix::hash::Kind::Sha1).all(|en| {
-                en.is_ok_and(|en| {
-                    en.mode.is_commit() || self.object(en.oid.to_owned(), en.mode.is_tree())
-                })
-            }),
-        };
+        let whole = !self.before.is_bad(&id)
+            && match held(self.repo, &id) {
+                Err(_) => false,
+                Ok(_) if !tree => true,
+                Ok((_, data)) => TreeRefIter::from_bytes(&data, gix::hash::Kind::Sha1).all(|en| {
+                    en.is_ok_and(|en| {
+                        en.mode.is_commit() || self.object(en.oid.to_owned(), en.mode.is_tree())
+                    })
+                }),
+            };
         self.objects.insert(id, whole);
         whole
     }
