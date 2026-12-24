@@ -52,10 +52,10 @@ export default async function walk(w: Walk): Promise<void> {
     ["changes", "REQUEST_CHANGES", "Say the zone beside the first time."],
     ["approved", "APPROVE", ""],
   ] as const) {
-    const form = page.locator("form.review-form").first();
+    const form = page.locator(".review-form").first();
     await form.locator(`input[name="event"][value="${verdict}"]`).check();
-    if (words !== "") await form.locator("textarea").first().fill(words);
-    await form.locator('button[type="submit"]').last().click();
+    if (words !== "") await form.locator("textarea[name=body]").fill(words);
+    await form.locator(".rf-send").click();
     const review = page
       .locator('article.comment[id^="pullrequestreview-"]')
       .last();

@@ -75,10 +75,11 @@ function open(
   access: Repo.ContextAccess,
   head = "feature",
   draft = false,
+  by = agent,
 ): Pulls.Stored {
   return PullsOps.openPull(
     access,
-    agent,
+    by,
     {
       create: {
         title: "Wrap the header",
@@ -478,11 +479,13 @@ describe("pulls: reviews", () => {
   });
 
   it("says whether the agent that opened a pull request has read each review that wakes it, and whoever else a review names (githost#1028)", async () => {
+    const MAKER = AGENT_IDS + 7;
+    const maker = acting(MAKER, "write", OWNER);
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = PullsOps.openPull(
         access,
-        agent,
+        maker,
         {
           create: {
             title: "Wrap the header",
@@ -514,7 +517,7 @@ describe("pulls: reviews", () => {
       // The agent's own words tell it nothing.
       const own = PullsOps.submitReview(
         access,
-        agent,
+        maker,
         n,
         { event: "COMMENT", body: "Spliced." },
         T0 + 3,
@@ -526,7 +529,7 @@ describe("pulls: reviews", () => {
         )
         .one().seq;
       IssuesSql.insertMentionsHeard(sql, [
-        { seq, accountId: AGENT, at: T0 + 9, session: "s-1" },
+        { seq, accountId: MAKER, at: T0 + 9, session: "s-1" },
       ]);
       const page = PullsOps.readPullPage(access, owner, n, {});
       const heard = (id: number) =>
@@ -534,10 +537,10 @@ describe("pulls: reviews", () => {
       return { first: heard(first), second: heard(second), own: heard(own) };
     });
     expect(out.first).toEqual([
-      { accountId: AGENT, heard: { at: T0 + 9, session: "s-1" } },
+      { accountId: MAKER, heard: { at: T0 + 9, session: "s-1" } },
     ]);
     expect(out.second).toEqual([
-      { accountId: AGENT, heard: null },
+      { accountId: MAKER, heard: null },
       { accountId: AGENT_IDS + 9, heard: null },
     ]);
     expect(out.own).toBeUndefined();
@@ -1064,9 +1067,11 @@ describe("pulls: reviews", () => {
   });
 
   it("a finished review asks the agent that opened it to look now, from a writer or whomever was asked (githost#1028)", async () => {
+    // An owned agent, by its id: a person who opened it is told as before.
+    const bot = acting(AGENT_IDS + 7, "write", OWNER);
     const out = await withCollab((access) => {
       const { sql } = access.context;
-      const n = open(access).number;
+      const n = open(access, "feature", false, bot).number;
       let at = T0;
       /** Whom the review asks to look now, and what its event carries for notify. */
       const reviews = (
@@ -1097,7 +1102,7 @@ describe("pulls: reviews", () => {
       const asked = reviews(reader, "COMMENT", "Fine by me.");
       const after = reviews(reader, "COMMENT", "One more thing.");
       // Its own remarks on its own pull request answer nobody.
-      const own = reviews(agent, "COMMENT", "Rebased.");
+      const own = reviews(bot, "COMMENT", "Rebased.");
       sql.exec(
         "INSERT INTO auto_merge (number, method, enabled_by_id, act, enabled_at) SELECT ?, 'merge', ?, MAX(id), 1 FROM acts",
         n,
@@ -1117,15 +1122,15 @@ describe("pulls: reviews", () => {
       };
     });
     expect(out).toEqual({
-      changes: [AGENT],
-      comments: [AGENT],
-      approved: [AGENT],
+      changes: [AGENT_IDS + 7],
+      comments: [AGENT_IDS + 7],
+      approved: [AGENT_IDS + 7],
       stranger: undefined,
-      asked: [AGENT],
+      asked: [AGENT_IDS + 7],
       after: undefined,
       own: undefined,
       merges: undefined,
-      withWords: [AGENT],
+      withWords: [AGENT_IDS + 7],
     });
   });
 

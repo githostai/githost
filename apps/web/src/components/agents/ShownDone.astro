@@ -1,0 +1,15 @@
+---
+/**
+ * What an agent gave as showing that its goal is done (lib/account/shows-done.ts), in a sentence that goes on: each with
+ * what it is before its name and, for a pull request, how it stands after it.
+ *
+ * @example <p>To check it, see <ShownDone shows={shows} />.</p>
+ */
+import type { ShowsDone } from "../../lib/account/shows-done";
+
+interface Props {
+  shows: readonly ShowsDone[];
+}
+const { shows } = Astro.props;
+---
+{shows.map((x, i) => <>{i > 0 && (i === shows.length - 1 ? " and " : ", ")}{x.before !== null && `${x.before} `}{x.href === null ? x.name : <a href={x.href}>{x.name}</a>}{x.after !== null && ` (${x.after})`}</>)}

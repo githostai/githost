@@ -5,7 +5,7 @@
  *
  * The whole card is its link, with an arrow, so that it looks like something to open.
  *
- * @example <ModCards mods={OFFERED} here="/acme/web/mods" />
+ * @example <ModCards mods={OFFERED} here="/acme/web/mods" isPublic={true} />
  */
 import Icon from "../Icon.astro";
 import type { Offered } from "../../lib/repo/mods-offered";
@@ -14,8 +14,10 @@ interface Props {
   mods: readonly Offered[];
   /** The Mods page. */
   here: string;
+  /** Whether anybody at all can read the repository, and so open an issue here. */
+  isPublic: boolean;
 }
-const { mods, here } = Astro.props;
+const { mods, here, isPublic } = Astro.props;
 ---
 <section class="mod-cards" aria-labelledby="mod-ready">
   <div class="sec-head"><h2 id="mod-ready">Ready to add</h2></div>
@@ -26,6 +28,7 @@ const { mods, here } = Astro.props;
           <h3 class="mod-card-name"><a class="item-title mod-card-a" href={`${here}/${m.id}`}>{m.title}</a></h3>
           <p class="mod-card-does">{m.does}</p>
           <p class="mod-card-writes">{m.writes}</p>
+          {m.outside && !isPublic && <p class="mod-card-writes">Nothing for it to do while this repository is private.</p>}
         </div>
         <Icon name="chevron-right" />
       </li>

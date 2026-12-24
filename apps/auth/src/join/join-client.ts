@@ -2,14 +2,7 @@
 import type * as Account from "../account/account.ts";
 import * as Client from "../client.ts";
 import { segment } from "../client.ts";
-import type { Older } from "@githost/lib/older";
 import type * as Join from "./join.ts";
-
-/** A join as an Account answers it that still runs release 60: it kept no name the page gave. */
-async function viewIn(response: { json<T>(): Promise<T> }): Promise<Join.View> {
-  const v = await response.json<Older<Join.View, "givenName">>();
-  return { ...v, givenName: v.givenName ?? null };
-}
 
 /** `POST /joins`: a code for one computer, shown this once. The owner, signed in. */
 async function make(
@@ -39,7 +32,7 @@ async function look(
     "/joins/" + segment(id),
     null,
   );
-  return viewIn(response);
+  return response.json<Join.View>();
 }
 
 /**
@@ -63,7 +56,7 @@ async function add(
     "/joins/" + segment(id) + "/add",
     { json: yes },
   );
-  return viewIn(response);
+  return response.json<Join.View>();
 }
 
 /** `POST /joins/:id/refuse`: not this computer. */

@@ -8,7 +8,12 @@ import { causeRow, isCause } from "@githost/lib/causes";
 import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
-import { isOffline, type LostComputer } from "./away-computer.ts";
+import {
+  type ClosedWindow,
+  isOffline,
+  type LostComputer,
+} from "./away-computer.ts";
+import { windowWords } from "./spoke-words.ts";
 
 /** Its state as a StateLabel's state and word, since when, and why it isn't working. */
 export interface AgentState {
@@ -247,6 +252,8 @@ export interface AgentStateFacts {
   readonly offMine?: boolean;
   /** Its computer went offline under it, from its sessions' list (auth's `lost`); null where it doesn't wait for one. */
   readonly lost?: LostComputer | null;
+  /** The Claude Code window it's asleep in, and what to call the agent; null where auth names none. */
+  readonly window?: (ClosedWindow & { readonly who: string }) | null;
 }
 
 /**
@@ -420,7 +427,7 @@ export function notHeard(st: AgentState, sentAt: number): string {
   if (st.question?.signIn === true)
     return "It can't answer this until you sign in to Claude on its computer.";
   if (st.question !== undefined && !st.question.asleep)
-    return `Not read yet. It reads this once ${st.question.mine ? "you've answered it" : "its question is answered"}.`;
+    return `Not read yet. It reads this once ${st.question.mine ? "you've answered its question" : "its question is answered"}.`;
   if (st.unheard !== undefined)
     return "Not read yet: nothing is taking its messages.";
   // Before what its session last said: at work or waking as githost last heard, it reads nothing there (githost#926).
@@ -759,7 +766,10 @@ export function agentState(f: AgentStateFacts): AgentState {
       why: out
         ? "Its budget is spent: it waits, its memory kept, until it's funded"
         : closed
-          ? CLOSED_THERE
+          ? f.window == null
+            ? CLOSED_THERE
+            : // `why` ends without its period: whoever shows it adds that.
+              windowWords(f.window.who, f.window).slice(0, -1)
           : null,
       session: compact.session,
       next: out ? "fund" : "none",

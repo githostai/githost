@@ -1034,6 +1034,7 @@ describe("an agent's goal", () => {
       },
       moved: false,
       remoteControlLive: false,
+      asked: [],
     });
     // Waiting on something, or said of a goal since changed: still working, and nobody hears.
     expect((await rest({ as: "waiting", on: ["check"] })).status).toBe(204);
@@ -1076,6 +1077,7 @@ describe("an agent's goal", () => {
       goal: null,
       moved: false,
       remoteControlLive: false,
+      asked: [],
     });
   });
 
@@ -1538,7 +1540,7 @@ describe("an agent's goal", () => {
       // word to whoever set the goal.
       idle: [17, 8],
       // Its state, and its home told.
-      takenUp: [11, 2],
+      takenUp: [12, 2],
     });
   });
 
@@ -1564,7 +1566,12 @@ describe("an agent's goal", () => {
             )
             .one().n,
       );
-    const left = { goal: null, moved: true, remoteControlLive: false };
+    const left = {
+      goal: null,
+      moved: true,
+      remoteControlLive: false,
+      asked: [],
+    };
     // A runner's session has no generation: a window is told it isn't the live one.
     expect((await asWindow(1)).body).toEqual(left);
     const live = await inAgent((c) => {
