@@ -18,7 +18,7 @@ import * as SessionClient from "@githost/auth/session-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { OwnedAgent } from "../agents";
 import type { Role } from "@githost/lib/agent-roles";
-import { listed, nowHas, type AddRole } from "./may-do";
+import { addRole, listed, nowHas, type AddRole } from "./may-do";
 import { formText } from "../form";
 import { sessionsPath } from "../format";
 import { nameTyped } from "./find-agents";
@@ -279,6 +279,8 @@ export interface SentAgent {
   readonly login: string;
   readonly name: string;
   readonly repos: readonly NamedRepo[];
+  /** Its role in each of them; undefined where none the form offers was sent. */
+  readonly role: AddRole | undefined;
   readonly runsOn: {
     readonly model: string;
     readonly effort: string;
@@ -422,6 +424,7 @@ export async function agentsAction(
     login,
     name: formText(form, "name").trim(),
     repos: typed.map((name) => ({ typed: name, why: null })),
+    role: addRole(formText(form, "gives")),
     runsOn: {
       model: formText(form, "model"),
       effort: formText(form, "effort"),
@@ -446,6 +449,9 @@ export async function agentsAction(
         return refuse(
           `Name at most ${String(MOST_NAMED)} repositories here. You can add more once it's made.`,
         );
+      const { role } = sent;
+      if (typed.length > 0 && role === undefined)
+        return refuse("Choose its role there: Write, Triage or Read.");
       ids = await idsOf(s, typed);
       // A making names at most MOST_OWNERS owners' repositories; each owner after them is named once it's made, one
       // request each (auth's POST /repositories), so at most MOST_NAMED more calls. An organization's own come first:
@@ -470,10 +476,12 @@ export async function agentsAction(
             name: login,
             displayName: sent.name !== "" ? sent.name : null,
             budget: null,
-            // It writes in each named (githost#648). With none named it has no role yet: it's given one by
+            // Its role in each named, as chosen (githost#557). With none named it has no role yet: it's given one by
             // whoever administers a repository, or on its own page.
             given:
-              firstIds.length === 0 ? null : { role: "write", repos: firstIds },
+              firstIds.length === 0 || role === undefined
+                ? null
+                : { role, repos: firstIds },
             models: null,
             effort: null,
             mayStart: true,
@@ -505,13 +513,16 @@ export async function agentsAction(
           ? [{ name, id: ids[k] ?? NO_REPOSITORY }]
           : [],
       );
-      const n = await nameForAgent(
-        s,
-        made.agent.accountId,
-        later,
-        at.org ? at.owner.login : null,
-        "write",
-      );
+      const n =
+        role === undefined
+          ? { notGiven: [], refused: [] }
+          : await nameForAgent(
+              s,
+              made.agent.accountId,
+              later,
+              at.org ? at.owner.login : null,
+              role,
+            );
       const notGiven = [
         ...(made.notGiven === "all" ? firstIds : made.notGiven),
         ...n.notGiven,
@@ -611,7 +622,7 @@ export interface AddedRepos {
 
 /**
  * Repositories typed in "Add a repository" under What it may do on agent `login` (githost#665): it's given `role` in
- * each, as naming it at New agent gives write (nameForAgent), and where that lowers it, the agents
+ * each, as naming it at New agent does (nameForAgent), and where that lowers it, the agents
  * below it are lowered too. Bounds, in
  * subrequests: the agent's login and the names in the directory (2), then one per owner, at most MOST_NAMED.
  */

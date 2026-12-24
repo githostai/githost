@@ -28,7 +28,7 @@ import {
   listsOf,
   type FoundAgents,
 } from "./find-agents";
-import { isCurrent, restartFailedOf } from "./page-parts";
+import { isCurrent, restartEndedOf, restartFailedOf } from "./page-parts";
 import { onAccount } from "./profile";
 import { listRunners } from "./runners";
 import type { Restarted } from "./restart-words.ts";
@@ -160,7 +160,13 @@ export async function restartsFailed(
       });
       // The one it goes on in leads the list, though the restart began after it.
       const current = page?.sessions.find(isCurrent);
-      const failed = current === undefined ? null : restartFailedOf(current);
+      const newest = page?.sessions[0];
+      const failed =
+        current !== undefined
+          ? restartFailedOf(current)
+          : newest === undefined
+            ? null
+            : restartEndedOf(newest);
       return failed === null ? [] : [[login.toLowerCase(), failed] as const];
     }),
   );

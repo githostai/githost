@@ -5661,6 +5661,20 @@ jobs:
           `${at}: an outsider's whole name finds nothing (${whole.status})`,
         );
       }
+      // An agent found and no repository: that's one quiet line, so the eye goes to the agent. Nothing found says so.
+      for (const [q, agent] of [
+        ["ada-b", true],
+        ["zzqq-nothing", false],
+      ] as const) {
+        const { html } = await b.get(`/search?q=${q}`);
+        const quiet = /<p class="sr-line"[^>]*>No repositories matched\./.test(
+          html,
+        );
+        expect(
+          quiet === agent && html.includes("Nothing matched") !== agent,
+          `/search?q=${q}: nothing found is said ${quiet ? "quietly" : "large"}`,
+        );
+      }
       for (const path of [
         "/search?q=ada-b",
         "/agents/find",
@@ -14122,6 +14136,7 @@ export function register(on) {
         login: "ada-nowhere",
         name: "Nowhere",
         repo: "acceptance/no-such-place, nowhere",
+        gives: "read",
       });
       expect(
         refused.status === 200 &&
@@ -14130,7 +14145,8 @@ export function register(on) {
             "No repository by that name that you can see.",
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
-          refused.html.includes('value="Nowhere"'),
+          refused.html.includes('value="Nowhere"') &&
+          /value="read" checked/.test(refused.html),
         `a repository that can't be given: ${refused.status} ${pathsAsText(
           refused.html,
         )
