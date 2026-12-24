@@ -135,6 +135,15 @@ describe("how an agent stands, from its row", () => {
     ]);
     const rests = { on: ["review"], until: null, started: null, who: ADA };
     expect(says({ run: run({ rests }) })[0]).toBe("Waiting for you");
+    // Asleep too, whatever it had started, which went with its machine (githost#981).
+    const sleeps = { state: "asleep", resting: null } as const;
+    expect(says({ run: run({ ...sleeps, rests }) })[0]).toBe("Waiting for you");
+    const started = { count: 1, kind: "command", since: null } as const;
+    expect(
+      says({
+        run: run({ ...sleeps, rests: { ...rests, on: [], started } }),
+      })[0],
+    ).toBe("Resting");
   });
 
   it("says that it didn't start where its session went before it began", () => {

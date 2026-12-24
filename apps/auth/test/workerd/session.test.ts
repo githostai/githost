@@ -12602,8 +12602,29 @@ describe("the owner's list", () => {
     expect(await restsOn({ account: person, answeredAt: 5 })).toMatchObject({
       on: [],
     });
+    // Asleep, it still waits for what it waited for, and what it started is gone (githost#981).
+    await restsOn({ account: person });
     await move(moveOf(id, 2, "asleep"));
-    expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
+    expect(await lastRun()).toMatchObject({
+      state: "asleep",
+      resting: null,
+      rests: { on: ["review"], who: person, started: null },
+    });
+    // The review is in, and githost couldn't wake it for that: its home hears that the wait is over (githost#1028).
+    const wrote = (number: number) =>
+      inAccount(AGENT, (c) => {
+        SessionOps.takeAnswers(c, [
+          { by: person, at: Date.now() + 1, on: { repoId: 1, number } },
+        ]);
+      });
+    await wrote(8);
+    expect(await lastRun()).toMatchObject({ rests: { on: ["review"] } });
+    await wrote(7);
+    expect(await lastRun()).toMatchObject({
+      state: "asleep",
+      rests: { on: [] },
+      answered: person,
+    });
     // Woken, its old turn's end isn't this session's rest.
     await move(moveOf(id, 3, "running"));
     await check(Date.now() + R);

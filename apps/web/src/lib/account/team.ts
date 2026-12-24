@@ -17,6 +17,7 @@ import {
   askedBy,
   askedWords,
   NOTHING_ASKED,
+  onceAnswered,
 } from "./asked-there.ts";
 import { heldAsk, machineOf } from "./spoke-words";
 import { conditionOf, type Condition } from "./condition.ts";
@@ -295,7 +296,7 @@ export async function readMembers(
     .map(({ a, own }): TeamAgent => {
       const st = a.status;
       const condition = conditionOf(a, viewer);
-      const asks = answeredOf(a, s.viewerId, there) ? null : a.asks;
+      const left = answeredOf(a, s.viewerId, there) ? onceAnswered(a) : a;
       return {
         id: a.accountId,
         login: `${owner.login}/${a.login}`,
@@ -303,7 +304,7 @@ export async function readMembers(
         started: a.created,
         condition,
         // The row still says it asks until the agent reads the answer: the viewer's own Inbox knows sooner.
-        stands: Tenant.Standing.ofRow({ ...a, asks }, now),
+        stands: Tenant.Standing.ofRow(left, now),
         said:
           st === null || st.text === ""
             ? null
@@ -318,7 +319,9 @@ export async function readMembers(
         wordsWithheld: a.statusWithheld,
         withheld: a.spendWithheld,
         waits:
-          asks === null ? null : waitOf(asks, condition.state === "asleep"),
+          left.asks === null
+            ? null
+            : waitOf(left.asks, condition.state === "asleep"),
         spent: a.spend === null ? null : micro(a.spend.spent),
         recent: own === undefined ? null : micro(own),
         budget:

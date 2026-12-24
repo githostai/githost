@@ -77,6 +77,30 @@ export const askedBy = (
   messages: rows.flatMap((r) => messageOf(r, viewer) ?? []),
 });
 
+/** What an answer in a comment or a message ends: a review it waits for besides is still waited for. */
+const ANSWERED: ReadonlySet<string> = new Set(["message", "mention"]);
+
+/**
+ * `row` once the viewer has answered what it asked them: it asks no more, and waits on no answer, though the row says
+ * both until the agent reads theirs (githost#981).
+ */
+export function onceAnswered<T extends Pick<Listing.Listed, "asks" | "run">>(
+  row: T,
+): T {
+  const { rests } = row.run;
+  return {
+    ...row,
+    asks: null,
+    run:
+      rests === undefined
+        ? row.run
+        : {
+            ...row.run,
+            rests: { ...rests, on: rests.on.filter((k) => !ANSWERED.has(k)) },
+          },
+  };
+}
+
 /**
  * Whether `viewer` has answered what `row` asked them, or put it away: it waits on nobody then, though its row still
  * says that it asks until the agent reads the answer (githost#388, #981).
