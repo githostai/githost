@@ -2758,6 +2758,11 @@ void describe("server rendering", () => {
     });
     assert.equal(below.status, 200);
     const belowPage = await below.text();
+    // One that waits for her review waits for her, as its own page says (githost#981).
+    assert.match(
+      belowPage,
+      />csv-writer<\/a>(?:(?!<\/li>)[\s\S])*Waiting for you/,
+    );
     assert.match(belowPage, /<h1[^>]*>Started by ledger-bot</);
     // What they all spent, as Spend says it: more than those listed did, since one has retired.
     assert.match(
