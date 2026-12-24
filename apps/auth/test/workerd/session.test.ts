@@ -1493,6 +1493,38 @@ describe("starting", () => {
     expect(after.body).toMatchObject({ id: first, state: "stopping" });
   });
 
+  it("says one that hears nothing still does, once restarting it has failed (#981)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const at = Date.now() - 60_000;
+    await inAccount(AGENT, (c) => {
+      SessionSql.markUnheard(c.sql, { accountId: AGENT, id: first }, at);
+    });
+    const unheard = async (): Promise<unknown> => {
+      const { body } = await call(
+        AGENT,
+        await seal("person"),
+        "GET",
+        "/session/" + first,
+        null,
+      );
+      return [field(body, "state"), field(body, "unheardAt")];
+    };
+    expect(await unheard()).toEqual(["running", at]);
+    const renew = await start({ fresh: true, goal: null });
+    expect(renew.status).toBe(202);
+    // While it's asked to stop, that's all that's said of it.
+    expect(await unheard()).toEqual(["stopping", null]);
+    await move(
+      moveOf(text(renew.body, "id"), 1, "ended", {
+        why: "failed: session " + first + " is still running",
+      }),
+    );
+    await move(moveOf(first, 2, "running", { why: Inbound.NOT_RENEWED }));
+    expect(await unheard()).toEqual(["running", at]);
+  });
+
   /** Its open session is ended by a person, with no stop left on the agent. */
   const endIt = async (): Promise<void> => {
     const answer = await call(

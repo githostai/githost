@@ -242,6 +242,8 @@ const ECHOED: &[&str] = &[
     "clone_back",
     "clones_back",
     "history_back",
+    "ended",
+    "seen_up",
     "at",
 ];
 

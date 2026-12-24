@@ -2493,6 +2493,51 @@ describe("gh repo list, release list and view, pr view --json files, repo create
     bounded(r);
   });
 
+  it("answers a pull request whose commits aren't here, as gh pr view asks one, without them (githost#605)", async () => {
+    const refused = {
+      status: 410,
+      body: {
+        message: "this pull request was copied from GitHub without its commits",
+      },
+    };
+    const asked =
+      "query PullRequestByNumber($owner: String!, $repo: String!, $pr_number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr_number) { number commits(first: 100) {totalCount nodes {commit {messageHeadline,oid}}} statusCheckRollup: commits(last: 1) {nodes {commit {statusCheckRollup {contexts(first:100) {nodes {__typename}}}}}} files(first: 100) {nodes {path}} } } }";
+    const on = {
+      owner: "acceptance",
+      repo: "pin",
+      pr_number: PULL.issue.number,
+    };
+    const answered = (pull: Pulls.Val) =>
+      gql(
+        fakeWorld({
+          repo: (s) =>
+            s.method === "GET" && (s.path.split("?")[0] ?? "").endsWith("/view")
+              ? { status: 200, body: { ...VIEW, pull } }
+              : graphqlRepo(s),
+          service: (s) => (s.path.startsWith("/code/") ? refused : undefined),
+        }),
+        asked,
+        on,
+      );
+    const copied = await answered({ ...PULL_VAL, commitsGone: "copied" });
+    expect(answerOf(copied)).toEqual({
+      data: {
+        repository: {
+          pullRequest: {
+            number: PULL_VAL.number,
+            commits: { totalCount: null, nodes: [] },
+            statusCheckRollup: { nodes: [] },
+            files: null,
+          },
+        },
+      },
+      errors: [],
+    });
+    bounded(copied);
+    // Refused for one whose commits are here, it's said.
+    expect(answerOf(await answered(PULL_VAL)).errors).not.toEqual([]);
+  });
+
   it("lists a pull request's commits with their messages and authors, as gh pr view --json commits asks", async () => {
     const w = world();
     // gh 2.107's prCommits, as `gh pr view --json commits` sends it.

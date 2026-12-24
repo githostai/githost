@@ -83,6 +83,10 @@ pub struct Config {
     /// Seconds by which a session's MCP must have asked for its token, from its launch or, where it
     /// was told something, from when it asks its model.
     pub wake_check_secs: u64,
+    /// How long one launched with words, or woken, may be listed with no process before it counts as gone: a busy
+    /// machine takes a while, and the words, or the turn it was woken for, would be lost with its container. One woken
+    /// for a message has `begin_secs` for as long as something of it runs.
+    pub listed_secs: u64,
     /// How long a session started or woken with something to do may go without asking its model, from
     /// when it was told or last wrote to its conversation, before it's stopped and told again. Twice
     /// this the second time, if what it was told isn't in its conversation yet.
@@ -161,6 +165,7 @@ impl Default for Config {
             report_secs: 240,
             link_look_secs: 60,
             wake_check_secs: 60,
+            listed_secs: 60,
             begin_secs: 180,
             begin_most_secs: 600,
             idle_sleep_secs: 300,

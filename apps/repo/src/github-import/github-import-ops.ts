@@ -33,6 +33,7 @@ import * as PullsCopied from "../pulls/pulls-copied.ts";
 import * as ReleasesCopied from "../releases/releases-copied.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { canStill } from "../repo/can.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
 import * as AsTheApp from "./as-the-app.ts";
@@ -511,6 +512,28 @@ const WRITE: {
   }),
 };
 
+/** What the repository there says it is, where this one says nothing yet. In the caller's transaction; the owner's lists hear as the copy ends. */
+function describe(
+  context: Repo.Context,
+  about: GithubRead.About,
+  now: Repo.Millis,
+): void {
+  const { entity, sql } = context;
+  const edit = {
+    ...((entity.description ?? "") === "" && about.description !== ""
+      ? { description: about.description }
+      : {}),
+    ...((entity.homepage ?? "") === "" && about.homepage !== ""
+      ? { homepage: about.homepage }
+      : {}),
+    ...(entity.topics.length === 0 && about.topics.length > 0
+      ? { topics: about.topics }
+      : {}),
+  };
+  if (Object.keys(edit).length > 0)
+    context.entity = RepoSql.update(sql, entity, edit, now);
+}
+
 /** One list's page, asked for and written with the place it leads to. */
 async function page<L extends GithubRead.List>(
   context: Repo.Context,
@@ -546,6 +569,10 @@ async function page<L extends GithubRead.List>(
       ? await GithubRead.readLatest(send, repository, token, Date.now())
       : undefined;
   const got = latest?.kind === "wait" ? latest : read;
+  const about =
+    list === "labels" && row.next === null && read.kind === "page"
+      ? await GithubRead.readAbout(send, repository, token, Date.now())
+      : undefined;
   storage.transactionSync(() => {
     const now = Date.now();
     if (got.kind === "refused") return end(context, row.run, got.why);
@@ -575,6 +602,7 @@ async function page<L extends GithubRead.List>(
       now,
       pull,
     );
+    if (about !== undefined) describe(context, about, now);
     if (latest?.kind === "latest" && latest.tag !== undefined)
       ReleasesCopied.markLatest(sql, latest.tag);
     // A pull request's reviews are read; the next one's follow.

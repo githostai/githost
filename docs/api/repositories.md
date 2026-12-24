@@ -104,7 +104,9 @@ What **Copy from GitHub** does ([Coming from GitHub](../start/github.md#its-issu
 - `DELETE …/github-import` (administrators) → `200`, the copy stopped. What came stays.
 
 In the API, someone whose words were copied is a `user` of type `Mannequin`, as GitHub's own importer has
-them: `login` is `octocat on GitHub`, `html_url` their page there, and `id` is theirs on GitHub, below zero.
+them: `login` is `github.com/octocat`, which no account here can have, `html_url` their page there, and `id` is
+theirs on GitHub, below zero. A copied pull request that came from a fork has no `head.repo`, and one whose
+commits aren't here lists none in GraphQL, where its `files` are `null`.
 
 ### Imports: `/api/repos/:owner/:repo/imports` (writers)
 
