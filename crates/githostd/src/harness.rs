@@ -747,13 +747,16 @@ impl Claude {
     }
 }
 
-/// Why a session couldn't be launched, for whoever runs the computer. With Claude Code's background service hung,
-/// nothing starts until it's gone. The person's own sessions run in it too, so ending it is theirs to do.
+/// Why nothing starts while Claude Code's background service hangs, and what to do. The person's own sessions run in
+/// it too, so ending it is theirs to do.
+pub(crate) const HUNG: &str = "Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again.";
+
+/// Why a session couldn't be launched, for its person.
 fn not_launched(ran: &str, code: i32, said: &str) -> String {
     if said.contains("reach the background service") {
-        return format!(
-            "Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again. (Claude Code said: {said})"
-        );
+        // Its own words are for whoever looks into it there: on the agent's page they would bury what to do.
+        eprintln!("githost-runner: {ran} exited {code}: {said}");
+        return HUNG.into();
     }
     format!("{ran} exited {code}: {said}")
 }
