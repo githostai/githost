@@ -57,14 +57,17 @@ interface Props {
   reads?: string | undefined;
   /** Done also closes the issue the program was started on. */
   closes?: boolean | undefined;
+  /** It was called done by what the reader did elsewhere, as by merging the pull request that shows it (githost#1038):
+   * Not yet alone is offered, to take that back. */
+  takeBack?: boolean | undefined;
   /** "change": the change (or next goal) form open from the start, as a page's own ?goal=1 asks. */
   open?: "change" | undefined;
 }
-const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false } = Astro.props;
+const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, takeBack = false } = Astro.props;
 const called = acted?.called ?? null;
 const owner = login.slice(0, login.indexOf("/"));
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
-const asks = g.state === "says_done" && g.mayCall;
+const asks = (g.state === "says_done" || takeBack) && g.mayCall;
 const mine = g.setBy.toLowerCase() === viewer;
 // After Done, the next goal, its sentence alone; otherwise a change to this one.
 const next = g.state === "done";
@@ -94,10 +97,10 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
 {called === "refused" && !changing && <p class="gf-note" role="status" tabindex="-1" data-focus-on-load>{words.refused}</p>}
 {asks ? (
   <div class="gf-acts">
-    {!mine && <p class="gf-other">{nameOf(g.setBy)} set it, and hasn't answered yet. You can answer for them.</p>}
+    {!mine && !takeBack && <p class="gf-other">{nameOf(g.setBy)} set it, and hasn't answered yet. You can answer for them.</p>}
     {/* What each answer does, said before it's opened: a reader choosing between two closed buttons can't see the forms' labels. */}
-    <p class="gf-other">{words.each}</p>
-    {(["done", "not_yet"] as const).map((verdict) => {
+    <p class="gf-other">{takeBack ? `Something still missing? Not yet sends ${shown} back to it, with what you say.` : words.each}</p>
+    {(takeBack ? (["not_yet"] as const) : (["done", "not_yet"] as const)).map((verdict) => {
       const field = id(verdict === "done" ? "done" : "why");
       const missing = called === "no-reason" && acted?.verdict === verdict;
       return (

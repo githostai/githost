@@ -14,6 +14,7 @@ import type {
   HookChanges,
 } from "@githost/engine/contract";
 import { env } from "cloudflare:workers";
+import { AGENT_IDS } from "@githost/directory/read";
 import { describe, expect, it, vi } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
 import { BRANCH_LOCKED } from "../src/repo/can.ts";
@@ -51,6 +52,7 @@ import {
   OWNER,
   acting,
   queued,
+  toldOf,
   withCollab,
 } from "./fixtures/collab-world.ts";
 import { writePacksByHand } from "./fixtures/packs.ts";
@@ -206,6 +208,7 @@ function openPull(
   access: Repo.ContextAccess,
   tip: Repo.Oid | null = A,
   head = 1001,
+  author = acting(AGENT, "write", OWNER),
 ): number {
   if (tip !== null)
     access.context.sql.exec(
@@ -214,7 +217,7 @@ function openPull(
     );
   return PullsOps.openPull(
     access,
-    acting(AGENT, "write", OWNER),
+    author,
     {
       create: {
         title: "Wrap the header",
@@ -1610,6 +1613,7 @@ describe("MergePath", () => {
         groupHead: C,
         method: "merge" as const,
         enqueuer: { accountId: OWNER, ownerId: null },
+        enqueuedAt: T0,
         by: actOf(OWNER),
       };
       // The enqueuer by name, as an ordinary merge names its merger.
@@ -1669,6 +1673,7 @@ describe("MergePath", () => {
           groupHead: C,
           method: "merge" as const,
           enqueuer: { accountId: OWNER, ownerId: null },
+          enqueuedAt: T0,
           by: { ...by, credential: { ...by.credential, paths } },
         };
         const verdict = await MergePath.queuePrepareLand(w.access, ask);
@@ -1775,6 +1780,7 @@ describe("MergePath", () => {
         groupHead: C,
         method: "merge" as const,
         enqueuer: { accountId: OWNER, ownerId: null },
+        enqueuedAt: T0,
         by: actOf(OWNER, null, { credential }),
       };
       const verdict = await MergePath.queuePrepareLand(access, ask);
@@ -1803,6 +1809,69 @@ describe("MergePath", () => {
         new: C,
       },
     });
+  });
+
+  it("a merge by auto-merge or the queue is told to the agent that opened it as of when somebody asked for it, a later press of Merge as of then (githost#1038)", async () => {
+    const BOT = AGENT_IDS + 7;
+    const told = (
+      how: (w: ReturnType<typeof world>, n: number) => Promise<unknown>,
+    ) =>
+      withCollab(async (base) => {
+        const w = world(base, () => merged());
+        const n = openPull(w.access, A, 1001, acting(BOT, "write", OWNER));
+        await how(w, n);
+        expect(PullsSql.selectRow(w.access.context.sql, n)?.mergedAt).not.toBe(
+          null,
+        );
+        return toldOf(w.access);
+      });
+    const enabled = (w: ReturnType<typeof world>, n: number) =>
+      MergeOps.enableAutoMerge(
+        w.access,
+        acting(OWNER, "admin"),
+        n,
+        { method: "merge" },
+        T0 + 7,
+      );
+    const auto = await told(async (w, n) => {
+      enabled(w, n);
+      const { context } = w.access;
+      await MergeActor.receive(
+        { context },
+        { type: "merge/compute", number: n },
+      );
+      await MergeActor.receive({ context }, { type: "merge/auto", number: n });
+    });
+    const queue = await told(async (w, n) => {
+      const ask = {
+        number: n,
+        base: "main",
+        head: B,
+        groupBase: A,
+        groupHead: C,
+        method: "merge" as const,
+        enqueuer: { accountId: OWNER, ownerId: null },
+        by: actOf(OWNER),
+        enqueuedAt: T0 + 9,
+      };
+      await MergePath.queuePrepareLand(w.access, ask);
+      expect(MergePath.queueApplyLand(w.access, ask)).toBe("ok");
+    });
+    const before = Date.now();
+    const pressed = await told(async (w, n) => {
+      enabled(w, n);
+      await MergePath.merge(w.access, asOwner, n, { method: "merge" });
+    });
+    const merge = {
+      type: "pulls/told",
+      what: "merged",
+      agentId: BOT,
+      by: OWNER,
+    };
+    expect(auto).toMatchObject([{ ...merge, at: T0 + 7 }]);
+    expect(queue).toMatchObject([{ ...merge, at: T0 + 9 }]);
+    expect(pressed).toMatchObject([merge]);
+    expect(pressed[0]?.at).toBeGreaterThanOrEqual(before);
   });
 
   it("merge/auto merges as the enabler once the gate passes", async () => {
@@ -2142,6 +2211,7 @@ describe("MergePath", () => {
           groupHead: C,
           method: "merge" as const,
           enqueuer: { accountId: AGENT, ownerId: OWNER },
+          enqueuedAt: T0,
           by: actOf(AGENT, OWNER, { chain: armedChain }),
         };
         const verdict = await MergePath.queuePrepareLand(access, ask);

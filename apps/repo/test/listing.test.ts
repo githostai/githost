@@ -4097,6 +4097,21 @@ describe("the owner's listing row", () => {
     expect(await mayCall(lead)).toMatchObject({ worker: true });
     await set({ lastCall: call_, setAt: 30 });
     expect(await mayCall(lead)).toMatchObject({ worker: true });
+    // What they did in place of a Done or Not yet goes with the call (githost#1038).
+    const merged = { repo: "mona/site", number: 12 };
+    await set({
+      state: "done",
+      lastCall: { ...call_, verdict: "done", pull: merged },
+    });
+    const listed = await call(
+      "GET",
+      "/agents/listing?sort=status",
+      await personSeal(),
+    );
+    const { agents: calledSo } = await listed.json<Listing.Page>();
+    expect(
+      calledSo.find((a) => a.login === "worker")?.held?.lastCall,
+    ).toMatchObject({ verdict: "done", pull: merged });
     // A cleared goal is nobody's to call.
     await set({ state: "cleared" });
     expect(await mayCall(personSeal())).toMatchObject({ worker: false });
