@@ -303,7 +303,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
         })()}</p>
       )}
       {/* After what it asked, which its person can act on. Beside the press that moves it, on every page under its tabs. */}
-      {heldHere === null && state.lost !== undefined && <LostComputer short={short} {...state.lost} movesAt={canMove ? state.lost.movesAt : null} />}
+      {heldHere === null && state.lost !== undefined && <LostComputer short={short} called={state.lost.called} since={state.lost.since} movesAt={canMove ? state.lost.movesAt : null} />}
       {closedNow && <p class="ah-need">Closed without an answer.</p>}
       {/* After what it asks: news that explains an agent that seems to have forgotten things, and asks nothing. */}
       {steer && !halted && fresh !== null && <p class="ah-need">{fresh}</p>}

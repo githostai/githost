@@ -802,6 +802,12 @@ export function listedShape(
       a.offline === null
         ? null
         : { computer: a.offline.computer, since: iso(a.offline.since) },
+    // The Claude Code window it's asleep in, which githost can't open: what's sent waits until it's open there. Whose
+    // computer that is, by id, and its name where that's the reader.
+    window:
+      a.window === undefined
+        ? null
+        : { owner_id: a.window.account, computer: a.window.computer },
     unreachable: unreachableOf(a.run),
     // Its codespace (docs/contributing/runners.md): GitHub's state, and the name GET /user/codespaces/{name} opens it
     // by; null while it has none.

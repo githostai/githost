@@ -907,7 +907,7 @@ const stands: AgentState = ((noWay || notHere !== null) && head !== null ? { ...
 // Nowhere else to go: what's written to it is read when its computer is back, and nothing on the page says otherwise.
 const st: AgentState = canMove || stands.lost === undefined ? stands : { ...stands, lost: { ...stands.lost, movesAt: null } };
 /** The computer it would leave behind if it's started somewhere else now. */
-const movesFrom = st.lost?.computer ?? st.stoppedOn;
+const movesFrom = st.lost?.called ?? st.stoppedOn;
 // Claude refused an organization's key: whether the reader is the owner who saves a new one, asked only then.
 const keyMine = tab === "overview" && st.keyRefused === true && canAct && asPerson && startOwner?.org === true && (await readOrg(s, startOwner.login))?.viewerRole === "owner";
 // Where this reader saves what replaces a refused key or sign-in: their own settings, or their organization's.

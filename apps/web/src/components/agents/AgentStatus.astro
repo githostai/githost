@@ -15,7 +15,7 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeAndRemedy, causeWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswered, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswered, questionLine, spokeAt, whenRead, windowWords, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, atWrote, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
@@ -189,7 +189,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
       </div>
     )}
     {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} creator={a.creator} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.waiting ? "waiting" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
-    {trouble?.kind === "away" && <p class="sr-chosen">{trouble.computer} is offline. {shown} goes on when it's back.</p>}
+    {trouble?.kind === "away" && <p class="sr-chosen">{trouble.computer ?? "Its computer"} is offline. {shown} goes on when it's back.</p>}
     {by !== null && <p class="sr-chosen">Stopped{by.top !== null && by.top.toLowerCase() !== a.login.toLowerCase() && <> with {by.top.includes("/") ? <a href={accountPath(by.top, "agent")}>{agentShown(by.top, owner)}</a> : `all of ${whoDid(by.top, viewer) === "you" ? "your" : `${by.top}'s`} agents`}</>} by {whoDid(by.by, viewer)}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
     {/* Most hear again within minutes, so nothing's asked of anybody yet (lib's unheard.ts, as Home says it). */}
     {soon && trouble?.kind === "unheard" && trouble.since !== null && <p class="sr-chosen">Stopped getting messages <Time at={trouble.since} format="words" />. It may come back by itself.</p>}
@@ -227,7 +227,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {idle !== null && (idleMine ? (
       <div class="sr-fault sr-wait">
         <Icon name="alert" />
-        <div class="sr-why"><p><strong>Goal not done.</strong> Its turn ended <Time at={idle} format="words" />, and nothing is in its way. Write to {shown}, or change its goal.</p></div>
+        <div class="sr-why"><p><strong>Goal not done.</strong> Its turn ended <Time at={idle} format="words" />{a.window === undefined ? <>, and nothing is in its way. Write to {shown}, or change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
         {box === null && (writable
           ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}

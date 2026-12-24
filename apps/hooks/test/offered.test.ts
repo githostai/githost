@@ -1,5 +1,5 @@
 // What the mods a repository is offered do (apps/web/src/content/mods), each run as githost runs it: the ones on an
-// event. The two on a schedule read githost as they run, and one judges a push, so tests/system/hooks.test.ts has them.
+// event. The one on a schedule reads githost as it runs, and two judge a push, so tests/system/hooks.test.ts has them.
 import { deepStrictEqual, ok } from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

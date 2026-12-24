@@ -65,6 +65,18 @@ interface NeedsAgent {
   readonly message: string | null;
   /** For one that asked: how many more of its questions the person hasn't answered. Absent in a word told before this was said. */
   readonly others?: number | undefined;
+  /**
+   * For one that's idle: the window it's asleep in on somebody's own computer, which githost can't open, so what's
+   * written to it waits (githost#981). Its name is there only where the computer is the person's told, as
+   * windowHeardBy has it. Absent where it isn't so, or isn't known.
+   */
+  readonly window?: NeedsWindow | undefined;
+}
+
+/** Whose computer a window is on, by account id, and that computer's name; null where it isn't theirs to read. */
+interface NeedsWindow {
+  readonly account: number;
+  readonly computer: string | null;
 }
 
 /**
@@ -199,6 +211,16 @@ function onOf(v: unknown): NeedsAgent["on"] | undefined {
     : undefined;
 }
 
+/** The window one is asleep in, as it was told; undefined for none, or in a shape this doesn't know. */
+function windowOf(v: unknown): NeedsWindow | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const account: unknown = Reflect.get(v, "account");
+  const computer: unknown = Reflect.get(v, "computer");
+  return isInt(account) && (computer === null || typeof computer === "string")
+    ? { account, computer }
+    : undefined;
+}
+
 /** The computer a group is stopped by, as it was told; undefined for what isn't one. */
 function runnerOf(v: unknown): NeedsGroup["runner"] | undefined {
   if (v === null) return null;
@@ -221,6 +243,8 @@ function agentOf(v: unknown): NeedsAgent | null {
   const startedBy = f("startedBy") ?? null;
   const on = onOf(f("on") ?? null);
   const message = f("message") ?? null;
+  const others = f("others");
+  const window = windowOf(f("window"));
   return isInt(agentId) &&
     isNeed(need) &&
     (why === null || typeof why === "string") &&
@@ -242,6 +266,8 @@ function agentOf(v: unknown): NeedsAgent | null {
         startedBy,
         on,
         message,
+        ...(isInt(others) ? { others } : {}),
+        ...(window === undefined ? {} : { window }),
       }
     : null;
 }
