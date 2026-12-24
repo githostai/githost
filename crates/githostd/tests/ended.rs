@@ -774,6 +774,108 @@ fn stashes_are_kept_and_come_back() {
     let _ = std::fs::remove_dir_all(&wd);
 }
 
+/// Git's own files are files too: one that another account made, or that a power cut left empty, costs the commits that
+/// need it and nothing else (githost#993).
+#[test]
+fn one_of_gits_own_files_that_cant_be_read_costs_only_what_needs_it() {
+    use std::os::unix::fs::PermissionsExt;
+    for (what, empty) in [
+        ("the last commit", false),
+        ("the last commit", true),
+        ("a file in it", false),
+        ("a file in it", true),
+        ("a branch", false),
+        ("a stash", true),
+        ("the index", false),
+        ("the index", true),
+    ] {
+        let fake = Fake::start();
+        fake.agent("alice", "t1");
+        let wd = tmp("wd");
+        let url = fake.repo("r1");
+        let repo = clone(&fake, &url, &wd, "alice", "t1");
+        let commit = |f: &str, says: &str| {
+            std::fs::write(repo.join(f), says).unwrap();
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-qm", f]);
+            git(&repo, &["rev-parse", "HEAD"])
+        };
+        let main = git(&repo, &["branch", "--show-current"]);
+        git(&repo, &["switch", "-qc", "side"]);
+        let side = commit("side.md", "on the side");
+        git(&repo, &["switch", "-q", &main]);
+        std::fs::write(repo.join("README.md"), "set aside").unwrap();
+        git(&repo, &["stash", "push", "-q"]);
+        let stash = git(&repo, &["rev-parse", "stash@{0}"]);
+        let first = commit("first.md", "the first");
+        let last = commit("last.md", "the last");
+        std::fs::write(repo.join("rest.md"), "the rest").unwrap();
+        // As it was committed, the folder would have what git can't read, and nothing would be lost.
+        std::fs::write(repo.join("last.md"), "changed since").unwrap();
+        let object = |id: &str| format!(".git/objects/{}/{}", &id[..2], &id[2..]);
+        let bad = match what {
+            "the last commit" => object(&last),
+            "a file in it" => object(&git(&repo, &["rev-parse", "HEAD:last.md"])),
+            "a branch" => ".git/refs/heads/side".into(),
+            "a stash" => object(&stash),
+            _ => ".git/index".into(),
+        };
+        let at = repo.join(&bad);
+        let mode = |to| std::fs::set_permissions(&at, std::fs::Permissions::from_mode(to)).unwrap();
+        mode(0o600);
+        if empty {
+            std::fs::write(&at, "").unwrap();
+        } else {
+            mode(0);
+            if std::fs::File::open(&at).is_ok() {
+                // Root reads it whatever its mode.
+                return;
+            }
+        }
+        let branch = "ended/alice/20261223T000002Z";
+        let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+        mode(0o600);
+        let case = format!("{what}, {}: {k:?}", if empty { "empty" } else { "closed" });
+        assert_eq!(k.result, "kept", "{case}");
+        // Nothing would be different the next time.
+        assert!(k.is_done(), "{case}");
+        let named = if empty { ".git" } else { &bad };
+        assert_eq!(k.left_out, [named], "{case}");
+        assert_eq!(
+            ended::unread_in(k.notes.iter().map(String::as_str)),
+            1,
+            "{case}"
+        );
+        let bare = fake.bare("r1");
+        git(&bare, &["fsck", "--strict", "--no-dangling"]);
+        let show = |f: &str| git(&bare, &["show", &format!("{branch}:{f}")]);
+        // The files are there whatever became of the commits that had them.
+        for (f, says) in [
+            ("first.md", "the first"),
+            ("last.md", "changed since"),
+            ("rest.md", "the rest"),
+        ] {
+            assert_eq!(show(f), says, "{case}");
+        }
+        let has = git(&bare, &["log", "--format=%H", branch]);
+        let lost = match what {
+            "the last commit" | "a file in it" => &last,
+            "a branch" => &side,
+            "a stash" => &stash,
+            _ => "none",
+        };
+        for (name, id) in [
+            ("main", &last),
+            ("first", &first),
+            ("side", &side),
+            ("stash", &stash),
+        ] {
+            assert_eq!(has.contains(id.as_str()), id != lost, "{name}; {case}");
+        }
+        let _ = std::fs::remove_dir_all(&wd);
+    }
+}
+
 /// What would go with the disk is looked for everywhere, a clone inside another's folder included, and a
 /// search that stops short says so.
 #[test]

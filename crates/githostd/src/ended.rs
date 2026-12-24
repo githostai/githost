@@ -29,11 +29,14 @@
 //! keeps the codespace's disk when a push is refused.
 
 use crate::memory::{name_of, path_of};
-use crate::parts::{By, Halfway, Part, Plan, Sizes, commit, hash};
+use crate::parts::{By, Halfway, Part, Plan, Sizes, commit, hash, held};
+use crate::sound::{Bad, Before, Sound};
 use crate::util::Real;
 use githost_commit::encode_tree;
 use gix::ObjectId;
 use gix::objs::Kind;
+use gix::worktree::IndexPersistedOrInMemory;
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -193,6 +196,9 @@ pub struct Kept {
     /// Commits githost doesn't have, stashes with them.
     #[serde(skip)]
     pub commits: usize,
+    /// The branches and stashes whose newest commits couldn't be read, and aren't in it, as people read them.
+    #[serde(skip)]
+    pub lost: Option<String>,
     /// What the clone held as this save began (clone_state.rs), where its answer is looked at again. Never sent.
     #[serde(skip)]
     pub holds: Option<String>,
@@ -225,6 +231,18 @@ impl Kept {
             || (self.result == "nothing" && self.notes.iter().any(|n| says_left_out(n)))
     }
 
+    /// The clone in `repo_dir`, with nothing read of it.
+    fn none_yet(workdir: &Path, repo_dir: &Path) -> Kept {
+        let rel = repo_dir.strip_prefix(workdir).unwrap_or(repo_dir);
+        let mut k = Kept::folder_failed(String::new());
+        if !rel.as_os_str().is_empty() {
+            k.repo = rel.to_string_lossy().into_owned();
+        }
+        k.result = "skipped";
+        k.notes.clear();
+        k
+    }
+
     /// The folder itself, and not one clone in it: what may be there wasn't kept, and `why`.
     pub fn folder_failed(why: String) -> Kept {
         Kept {
@@ -244,6 +262,7 @@ impl Kept {
             again: None,
             remote: None,
             commits: 0,
+            lost: None,
             holds: None,
         }
     }
@@ -770,38 +789,66 @@ fn stashes(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
         .collect()
 }
 
+/// Which of what git keeps in a clone a save takes.
+#[derive(Clone, Copy)]
+enum Git<'a> {
+    /// All of it. One that can't be read stops the save before anything is sent, or as it's sent.
+    Whole,
+    /// What holds together, where that couldn't be read whole: these are git's own files that can't be (sound.rs).
+    Sound(&'a [Bad]),
+}
+
 /// Keep one repository's unpushed work. Never panics on a hostile folder: every refusal is a
 /// `skipped` with a note.
 pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> Kept {
-    let rel = repo_dir
-        .strip_prefix(workdir)
-        .unwrap_or(repo_dir)
-        .to_string_lossy()
-        .into_owned();
-    let rel = if rel.is_empty() { ".".to_string() } else { rel };
-    let mut k = Kept {
-        repo: rel,
-        url: None,
-        began: crate::util::now_ms(),
-        result: "skipped",
-        ref_name: None,
-        sha: None,
-        notes: Vec::new(),
-        bundle: None,
-        bundle_bytes: None,
-        elsewhere: false,
-        because: None,
-        left_out: Vec::new(),
-        unread: Vec::new(),
-        again: None,
-        remote: None,
-        commits: 0,
-        // Before anything is read to save: what changes meanwhile then differs from it.
-        holds: ctx
-            .digests_until
-            .and_then(|until| crate::clone_state::digest(workdir, repo_dir, until)),
+    let broken = Cell::new(false);
+    let whole = crate::pages::read(|| keep_as(Git::Whole, workdir, repo_dir, ctx, http, &broken));
+    if let Some(k) = whole
+        && !broken.get()
+    {
+        return k;
+    }
+    // Something of git's own couldn't be read: the rest is saved without it, and it's named.
+    let bad = match contained(workdir, repo_dir) {
+        Ok(git) => {
+            let common = common_of(&git);
+            crate::sound::bad_files(workdir, repo_dir, &git, &common)
+        }
+        Err(_) => Vec::new(),
     };
-    match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
+    broken.set(false);
+    crate::pages::past(|| keep_as(Git::Sound(&bad), workdir, repo_dir, ctx, http, &broken))
+        .unwrap_or_else(|| {
+            let mut k = Kept::none_yet(workdir, repo_dir);
+            k.result = "failed";
+            k.notes.push(format!(
+                "git's own files there couldn't be read; its work is still in {} on the disk",
+                k.repo
+            ));
+            k
+        })
+}
+
+/// The folder a clone shares with its linked worktrees, from its git folder: most often that one.
+fn common_of(git: &Path) -> PathBuf {
+    std::fs::read_to_string(git.join("commondir"))
+        .map_or_else(|_| git.to_path_buf(), |to| git.join(to.trim()))
+}
+
+fn keep_as(
+    of: Git,
+    workdir: &Path,
+    repo_dir: &Path,
+    ctx: &Ctx,
+    http: &ureq::Agent,
+    broken: &Cell<bool>,
+) -> Kept {
+    let mut k = Kept::none_yet(workdir, repo_dir);
+    // Before anything is read to save: what changes meanwhile then differs from it.
+    k.holds = ctx
+        .digests_until
+        .and_then(|until| crate::clone_state::digest(workdir, repo_dir, until));
+    match keep_inner(of, workdir, repo_dir, ctx, http, broken, &mut k) {
         Ok(()) => {
             if let Some(why) = &k.again {
                 k.notes.insert(0, why.clone());
@@ -892,7 +939,13 @@ pub(crate) fn contained(workdir: &Path, repo_dir: &Path) -> Res<PathBuf> {
     // Nor anything in them: a link at one ref or one folder of objects reaches out as well.
     let mut dirs = vec![common, git.clone()];
     while let Some(d) = dirs.pop() {
-        for x in std::fs::read_dir(&d).map_err(e)?.flatten() {
+        let all = match std::fs::read_dir(&d) {
+            Ok(all) => all,
+            // Nothing in it is read, by whoever may not look in it.
+            Err(x) if shut(&x) => continue,
+            Err(x) => return Err(e(x)),
+        };
+        for x in all.flatten() {
             let t = x.file_type().map_err(e)?;
             if t.is_symlink() {
                 inside(&x.path(), &x.path().display().to_string())?;
@@ -955,11 +1008,14 @@ fn remote_of(repo: &gix::Repository) -> Option<String> {
     Some(u.to_bstring().to_string())
 }
 
+/// `broken` is set where something of git's own couldn't be read, whatever the answer.
 fn keep_inner(
+    of: Git,
     workdir: &Path,
     repo_dir: &Path,
     ctx: &Ctx,
     http: &ureq::Agent,
+    broken: &Cell<bool>,
     k: &mut Kept,
 ) -> Res<()> {
     let git_dir = contained(workdir, repo_dir)?;
@@ -1047,13 +1103,23 @@ fn keep_inner(
         .collect();
     let hidden = commits_from(&repo, &haves);
 
-    // Tips: HEAD first, then every local branch.
-    let head = repo.head_id().ok().map(|i| i.detach());
+    // Tips: HEAD first, then every local branch. Those that can't be read, by name.
+    let mut lost: Vec<String> = Vec::new();
+    let mut head = repo.head_id().ok().map(|i| i.detach());
+    let before = match of {
+        Git::Whole => Before::default(),
+        Git::Sound(_) => Before::of(&repo),
+    };
     let head_name = repo
         .head_name()
         .ok()
         .flatten()
         .map(|n| n.shorten().to_string());
+    if head.is_none() && !repo.head().is_ok_and(|h| h.is_unborn()) {
+        lost.push(head_name.clone().unwrap_or_else(|| "HEAD".into()));
+        // What it names, though that can't be read.
+        head = (repo.head().ok()).and_then(|h| h.id().map(gix::Id::detach));
+    }
     let mut tips: Vec<(String, ObjectId)> = Vec::new();
     if let Some(h) = head {
         tips.push((
@@ -1063,26 +1129,56 @@ fn keep_inner(
             h,
         ));
     }
-    if let Ok(refs) = repo.references()
-        && let Ok(iter) = refs.local_branches()
-    {
-        for mut r in iter.flatten() {
-            let name = r.name().shorten().to_string();
-            if let Ok(id) = r.peel_to_id() {
-                let id = id.detach();
-                if !tips.iter().any(|(_, t)| *t == id) {
-                    tips.push((name, id));
+    match repo.references() {
+        Ok(refs) => match refs.local_branches() {
+            Ok(iter) => {
+                for r in iter {
+                    let Ok(mut r) = r else {
+                        broken.set(true);
+                        continue;
+                    };
+                    let name = r.name().shorten().to_string();
+                    match r.peel_to_id() {
+                        Ok(id) => {
+                            let id = id.detach();
+                            if !tips.iter().any(|(_, t)| *t == id) {
+                                tips.push((name, id));
+                            }
+                        }
+                        Err(_) => {
+                            if let Some(id) = r.target().try_id().map(ToOwned::to_owned)
+                                && !tips.iter().any(|(_, t)| *t == id)
+                            {
+                                tips.push((name.clone(), id));
+                            }
+                            if !lost.contains(&name) {
+                                lost.push(name);
+                            }
+                        }
+                    }
                 }
             }
-        }
+            Err(_) => broken.set(true),
+        },
+        Err(_) => broken.set(true),
+    }
+    if !lost.is_empty() {
+        broken.set(true);
     }
     // Work set aside is work too. A linked worktree shares its repository's stashes, kept with that.
-    let stashed: Vec<(String, ObjectId)> = if repo.git_dir() != repo.common_dir() {
+    let mut stashed: Vec<(String, ObjectId)> = if repo.git_dir() != repo.common_dir() {
         Vec::new()
     } else {
         stashes(&repo)
             .into_iter()
-            .filter(|(_, id)| repo.has_object(*id) && !hidden.contains(id))
+            .filter(|(name, id)| {
+                let there = repo.has_object(*id);
+                if !there {
+                    lost.push(name.clone());
+                    broken.set(true);
+                }
+                there && !hidden.contains(id)
+            })
             .collect()
     };
     // The folder's branch behind githost's (work pushed another way, through githost's tools,
@@ -1098,7 +1194,7 @@ fn keep_inner(
             "githost's {b} is at {rid}, which this folder's clone doesn't have: commits pushed another way aren't in this snapshot"
         ));
     }
-    let unpushed: Vec<(String, ObjectId)> = tips
+    let mut unpushed: Vec<(String, ObjectId)> = tips
         .iter()
         .filter(|(_, t)| !hidden.contains(t))
         .cloned()
@@ -1109,15 +1205,29 @@ fn keep_inner(
 
     // And the commits githost has that what's sent builds on: a bundle's prerequisites.
     let mut prereqs: Vec<ObjectId> = Vec::new();
-    let new_commits = commits_between(
+    let (mut new_commits, missing) = commits_between(
         &repo,
         unpushed.iter().chain(&stashed).map(|(_, t)| *t),
         &hidden,
-        k,
+        &before,
     );
-    k.commits = new_commits.len();
+    if missing.iter().any(|(_, stops)| !stops) {
+        broken.set(true);
+    }
+    // Nothing is sent yet.
+    if matches!(of, Git::Whole) && (broken.get() || crate::pages::failed()) {
+        broken.set(true);
+        return Err(BROKEN.into());
+    }
+    for (c, stops) in &missing {
+        if *stops {
+            k.notes.push(format!(
+                "commit {c} is missing locally (a shallow clone?); the push may be refused"
+            ));
+        }
+    }
     for c in &new_commits {
-        for p in parents(&repo, c) {
+        for p in before.parents(&repo, c) {
             if hidden.contains(&p)
                 && let Some(t) = tree_of(&repo, &p)
             {
@@ -1137,6 +1247,54 @@ fn keep_inner(
             prereqs.push(h);
         }
     }
+    // Before HEAD moves to a commit that can be read.
+    let staged = head.and_then(|h| tree_of(&repo, &h));
+    if let Git::Sound(_) = of {
+        let sound = Sound::of(&repo, &new_commits, &known, &hidden, &before);
+        let mut to = |tips: &mut Vec<(String, ObjectId)>| {
+            let mut whole: Vec<(String, ObjectId)> = Vec::new();
+            for (name, tip) in std::mem::take(tips) {
+                if !sound.commit(&tip) && !lost.contains(&name) {
+                    lost.push(name.clone());
+                }
+                for c in sound.newest(tip) {
+                    if !hidden.contains(&c) && !whole.iter().any(|(_, t)| *t == c) {
+                        whole.push((name.clone(), c));
+                    }
+                }
+            }
+            *tips = whole;
+        };
+        to(&mut unpushed);
+        to(&mut stashed);
+        // What the folder's files are compared with: its branch as far as it can be read, else as githost has it.
+        head = match head {
+            Some(h) if sound.commit(&h) => Some(h),
+            h => h
+                .and_then(|h| sound.newest(h).first().copied())
+                .or_else(|| {
+                    let its = format!("refs/heads/{}", head_name.as_ref()?);
+                    let (_, tip) = advertised.iter().find(|(n, _)| *n == its)?;
+                    tree_of(&repo, tip).map(|_| *tip)
+                }),
+        };
+        let tips = unpushed.iter().chain(&stashed).map(|(_, t)| *t);
+        new_commits = commits_between(&repo, tips, &hidden, &before).0;
+        // Of each commit still sent, and of the one the files are compared with.
+        prereqs.retain(|p| {
+            head == Some(*p) || new_commits.iter().any(|c| parents(&repo, c).contains(p))
+        });
+        if let Some(h) = head
+            && hidden.contains(&h)
+            && let Some(t) = tree_of(&repo, &h)
+        {
+            mark_known(&repo, t, &mut known);
+            if !prereqs.contains(&h) {
+                prereqs.push(h);
+            }
+        }
+    }
+    k.commits = new_commits.len();
     // The worktree as it was.
     // The runner's own folder in the agent's (session_env's XDG folders) is never the agent's work,
     // though it often sits in the clone: git ignores it through the session's global config,
@@ -1148,8 +1306,26 @@ fn keep_inner(
     let mut unsent: Option<Unsent> = None;
     let own = OwnCopies::of(&repo, workdir);
     let mut noted = Vec::new();
+    let index = match (crate::pages::read(|| repo.index_or_empty()), of) {
+        (Some(Ok(index)), _) => IndexPersistedOrInMemory::Persisted(index),
+        (_, Git::Whole) => {
+            broken.set(true);
+            return Err(BROKEN.into());
+        }
+        // Then what was staged isn't known, and what's tracked is what was last committed.
+        (_, Git::Sound(_)) => IndexPersistedOrInMemory::InMemory(
+            staged
+                .or(head_tree)
+                .and_then(|t| repo.index_from_tree(&t).ok())
+                .unwrap_or_else(|| {
+                    let none = gix::index::State::new(repo.object_hash());
+                    gix::index::File::from_state(none, repo.index_path())
+                }),
+        ),
+    };
     let mut snap = snapshot(
         &repo,
+        &index,
         repo_dir,
         &apart,
         ctx.limits,
@@ -1168,6 +1344,7 @@ fn keep_inner(
             snap.data.clear();
             snap = snapshot(
                 &repo,
+                &index,
                 repo_dir,
                 &apart,
                 ctx.limits,
@@ -1191,6 +1368,40 @@ fn keep_inner(
     k.notes.append(&mut noted);
     let left_out = std::mem::take(&mut snap.left_out);
     k.unread = std::mem::take(&mut snap.unread);
+    let mut git_again = None;
+    if let Git::Sound(bad) = of {
+        // Nothing says which file it is where each can be read and one isn't what git wrote.
+        match bad {
+            [] if !lost.is_empty()
+                || matches!(index, IndexPersistedOrInMemory::InMemory(_))
+                || crate::pages::failed() =>
+            {
+                k.unread.push(".git".into())
+            }
+            bad => k.unread.extend(bad.iter().map(|b| b.name.clone())),
+        }
+        git_again = match bad.iter().find(|b| !shut(&b.why)) {
+            Some(b) => Some(format!(
+                "{} couldn't be read just now: {}",
+                said_path(&b.name),
+                b.why
+            )),
+            None if bad.is_empty() && crate::pages::failed() => {
+                Some("some of git's own files there couldn't be read just now".into())
+            }
+            None => None,
+        };
+        lost.sort();
+        lost.dedup();
+        if !lost.is_empty() {
+            let lost = named(&lost);
+            k.notes.push(format!(
+                "not all the commits of {lost} could be read, so the newest aren't in this: the files are, as they were \
+                 in the folder"
+            ));
+            k.lost = Some(lost);
+        }
+    }
     if !k.unread.is_empty() {
         let goes = if ctx.agents_own {
             ", and go with the machine"
@@ -1206,7 +1417,11 @@ fn keep_inner(
         .chain(&k.unread)
         .map(|n| said_path(n))
         .collect();
-    k.again = snap.again.take().filter(|_| !ctx.limits.past_unread);
+    k.again = snap
+        .again
+        .take()
+        .or(git_again)
+        .filter(|_| !ctx.limits.past_unread);
     let mut left = Beside {
         large: Vec::new(),
         changed: snap
@@ -1235,7 +1450,7 @@ fn keep_inner(
         snap,
     };
     let none = HashSet::new();
-    let whole = work.ready(&repo, &none, &k.notes)?;
+    let whole = work.ready(&repo, &none, &k.notes, broken)?;
     // No bundle and no branch for work githost may take on the next try. A file that was left out is work too.
     if let Some(why) = &untold
         && (whole.is_some() || k.notes.iter().any(|n| says_left_out(n)))
@@ -1351,9 +1566,14 @@ fn keep_inner(
                 k.left_out.push(name);
             }
         }
-        let slim = work.ready(&repo, &without, &notes)?;
+        let slim = work.ready(&repo, &without, &notes, broken)?;
         Some(slim)
     };
+    // What was read through a page that failed isn't sent.
+    if matches!(of, Git::Whole) && crate::pages::failed() {
+        broken.set(true);
+        return Err(BROKEN.into());
+    }
     let sending = slim.as_ref().map_or(Some(&whole), Option::as_ref);
     let mut branch = String::new();
     let mut parts = 0;
@@ -1923,8 +2143,9 @@ impl<'a> Work<'a> {
         repo: &'a gix::Repository,
         without: &HashSet<ObjectId>,
         notes: &[String],
+        broken: &'a Cell<bool>,
     ) -> Res<Option<Ready<'a>>> {
-        let mut plan = Plan::new(repo, &self.new_commits, &self.known, without)?;
+        let mut plan = Plan::new(repo, &self.new_commits, &self.known, without, broken)?;
         let now = |id: &ObjectId, plan: &Plan| *plan.anew.get(id).unwrap_or(id);
         let head = self.head.map(|h| now(&h, &plan));
         let head_tree = head.and_then(|h| plan.tree_of(&h));
@@ -2304,6 +2525,10 @@ fn fetched_from(repo: &gix::Repository, host: &str) -> Vec<(String, ObjectId)> {
 /// The files in the clone at `repo_dir` that are too large, or too many, for [`keep`] to save with the rest, by where
 /// each is in it: so they're only on this disk.
 pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<PathBuf>> {
+    crate::pages::read(|| too_many_or_large(workdir, repo_dir, limits)).ok_or(BROKEN)?
+}
+
+fn too_many_or_large(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<PathBuf>> {
     contained(workdir, repo_dir)?;
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated()).map_err(e)?;
     let apart = apart_in(repo_dir, workdir, &[]);
@@ -2312,8 +2537,10 @@ pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<Path
         .ok()
         .and_then(|h| tree_of(&repo, &h.detach()));
     let was = head.map(|t| files_of(&repo, t)).unwrap_or_default();
+    let index = repo.index_or_empty().map_err(e)?;
     let snap = snapshot(
         &repo,
+        &index,
         repo_dir,
         &apart,
         limits,
@@ -2322,6 +2549,9 @@ pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<Path
     )?;
     Ok(snap.left_out.iter().map(|p| path_of(p)).collect())
 }
+
+/// Why a save stops, to go on with what holds together ([`Git::Sound`]). Nobody hears it.
+const BROKEN: &str = "some of git's own files there couldn't be read";
 
 /// What the agent's pushes sign in with. Without a token, refused as githost refuses one that has ended.
 pub(crate) fn basic(ctx: &Ctx) -> Result<String, Refused> {
@@ -2604,31 +2834,33 @@ fn commits_from(repo: &gix::Repository, from: &[ObjectId]) -> HashSet<ObjectId> 
     seen
 }
 
-/// Commits reachable from `tips` but not from `hidden`, newest first; a missing parent (a shallow
-/// clone) ends the walk there with a note.
+/// Commits reachable from `tips` but not from `hidden`, newest first, and those that aren't there: each ends the walk,
+/// with whether that's where a shallow clone stops.
 fn commits_between(
     repo: &gix::Repository,
     tips: impl Iterator<Item = ObjectId>,
     hidden: &HashSet<ObjectId>,
-    k: &mut Kept,
-) -> Vec<ObjectId> {
+    before: &Before,
+) -> (Vec<ObjectId>, Vec<(ObjectId, bool)>) {
+    let stops = crate::sound::stops(repo);
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    let mut stack: Vec<ObjectId> = tips.collect();
-    while let Some(c) = stack.pop() {
+    let mut missing = Vec::new();
+    let mut stack: Vec<(ObjectId, bool)> = tips.map(|t| (t, false)).collect();
+    while let Some((c, stopped)) = stack.pop() {
         if hidden.contains(&c) || !seen.insert(c) {
             continue;
         }
         if !repo.has_object(c) {
-            k.notes.push(format!(
-                "commit {c} is missing locally (a shallow clone?); the push may be refused"
-            ));
+            missing.push((c, stopped));
+            stack.extend(before.parents(repo, &c).into_iter().map(|p| (p, false)));
             continue;
         }
         out.push(c);
-        stack.extend(parents(repo, &c));
+        let stopped = stops.contains(&c);
+        stack.extend(before.parents(repo, &c).into_iter().map(|p| (p, stopped)));
     }
-    out
+    (out, missing)
 }
 
 fn mark_known(repo: &gix::Repository, tree: ObjectId, known: &mut HashSet<ObjectId>) {
@@ -2637,8 +2869,10 @@ fn mark_known(repo: &gix::Repository, tree: ObjectId, known: &mut HashSet<Object
         if !known.insert(t) {
             continue;
         }
-        let Ok(o) = repo.find_object(t) else { continue };
-        for en in gix::objs::TreeRefIter::from_bytes(&o.data, gix::hash::Kind::Sha1).flatten() {
+        let Ok((_, data)) = held(repo, &t) else {
+            continue;
+        };
+        for en in gix::objs::TreeRefIter::from_bytes(&data, gix::hash::Kind::Sha1).flatten() {
             if en.mode.is_tree() {
                 stack.push(en.oid.to_owned());
             } else if !en.mode.is_commit() {
@@ -2748,13 +2982,13 @@ fn is_pointer(path: &Path, len: u64) -> bool {
 
 fn snapshot(
     repo: &gix::Repository,
+    index: &gix::index::File,
     root: &Path,
     apart: &[String],
     lim: Limits,
     reads: Reads,
     notes: &mut Vec<String>,
 ) -> Res<Snap> {
-    let index = repo.index_or_empty().map_err(e)?;
     let none = BTreeMap::new();
     let (was, reads, looked) = match reads {
         Reads::All(was, looked) => (was, true, looked),
@@ -2762,7 +2996,7 @@ fn snapshot(
     };
     let mut attributes = repo
         .attributes_only(
-            &index,
+            index,
             gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping,
         )
         .map_err(e)?;
@@ -2790,7 +3024,7 @@ fn snapshot(
     let mut tracked: HashSet<String> = HashSet::new();
     let mut gitlinks: BTreeMap<String, ObjectId> = BTreeMap::new();
     for en in index.entries() {
-        let Some(p) = name_of(&gix::path::from_bstr(en.path(&index)).map_err(e)?) else {
+        let Some(p) = name_of(&gix::path::from_bstr(en.path(index)).map_err(e)?) else {
             continue;
         };
         if en.mode == gix::index::entry::Mode::COMMIT {
@@ -2800,7 +3034,7 @@ fn snapshot(
     }
     let mut excludes = repo
         .excludes(
-            &index,
+            index,
             None,
             gix::worktree::stack::state::ignore::Source::WorktreeThenIdMappingIfNotSkipped,
         )
@@ -3202,7 +3436,15 @@ mod tests {
         let was = Files::from([("a.bin".to_string(), before)]);
         let look = |looked: &Looked| {
             let mut notes = Vec::new();
-            let snap = snapshot(&repo, &root, &[], lim, Reads::All(&was, looked), &mut notes);
+            let snap = snapshot(
+                &repo,
+                &repo.index_or_empty().unwrap(),
+                &root,
+                &[],
+                lim,
+                Reads::All(&was, looked),
+                &mut notes,
+            );
             (snap.unwrap(), notes)
         };
         let (snap, notes) = look(&Looked::new());

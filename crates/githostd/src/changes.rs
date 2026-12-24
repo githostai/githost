@@ -513,9 +513,20 @@ fn count(repo: &gix::Repository, tips: Vec<ObjectId>, hidden: Vec<ObjectId>) -> 
     Ok(n)
 }
 
+/// [`pending_in`], where git's files there can be read.
+pub(crate) fn pending(
+    root: &Path,
+    dir: &Path,
+    host: &str,
+    counted: &mut HashSet<std::path::PathBuf>,
+) -> Res<Pending> {
+    crate::pages::read(|| pending_in(root, dir, host, counted))
+        .ok_or("git's files there couldn't be read")?
+}
+
 /// What `dir`'s clone has that no remote does. Its branches and stashes are counted for the first folder that shares
 /// them (`counted`), as linked worktrees do.
-pub(crate) fn pending(
+fn pending_in(
     root: &Path,
     dir: &Path,
     host: &str,
@@ -627,7 +638,7 @@ pub fn changes(folder: &Path) -> serde_json::Value {
     let clones: Vec<_> = find_repos(&root)
         .iter()
         .take(MAX_CLONES)
-        .filter_map(|d| one(&root, d, &mut reader).ok())
+        .filter_map(|d| crate::pages::read(|| one(&root, d, &mut reader))?.ok())
         .collect();
     serde_json::json!({ "clones": clones })
 }
@@ -647,10 +658,14 @@ pub fn diff(folder: &Path, clone: &str, file: &str) -> Option<(Vec<u8>, bool)> {
     let dir = find_repos(&root)
         .into_iter()
         .find(|d| d.strip_prefix(&root).is_ok_and(|r| r == Path::new(clone)))?;
-    let c = opened(&root, &dir).ok()?;
+    crate::pages::read(|| diff_in(&root, &dir, file))?
+}
+
+fn diff_in(root: &Path, dir: &Path, file: &str) -> Option<(Vec<u8>, bool)> {
+    let c = opened(root, dir).ok()?;
     // A folder on the way that's a link would read somewhere else.
     let at = dir.join(file);
-    let is = within(&dir, file, &mut HashMap::new()).then_some(at.as_path());
+    let is = within(dir, file, &mut HashMap::new()).then_some(at.as_path());
     let Some((a, b)) = texts(&c, c.base.get(file).copied(), is) else {
         return Some((vec![], false));
     };
@@ -697,7 +712,7 @@ impl Watched {
             .into_iter()
             .take(MAX_CLONES)
             .filter_map(|dir| {
-                let clone = opened(&root, &dir).ok()?;
+                let clone = crate::pages::read(|| opened(&root, &dir))?.ok()?;
                 Some(Watched { dir, clone })
             })
             .collect()
@@ -716,7 +731,7 @@ impl Watched {
 
     /// `f` with a way to tell whether git is told to ignore a path, which holds only for paths it doesn't have.
     fn with_ignored<T>(&self, f: impl FnOnce(&mut dyn FnMut(&str, bool) -> bool) -> T) -> Res<T> {
-        let index = self.clone.repo.index_or_empty().map_err(e)?;
+        let index = self.index().ok_or("its index can't be read")?;
         let mut ignored = self
             .clone
             .repo
@@ -784,8 +799,13 @@ impl Watched {
                 .unwrap_or(false)
     }
 
+    /// Read again whenever git has written it.
+    fn index(&self) -> Option<gix::worktree::Index> {
+        crate::pages::read(|| self.clone.repo.index_or_empty().ok()).flatten()
+    }
+
     fn blob(&self, path: &str) -> Option<ObjectId> {
-        let index = self.clone.repo.index_or_empty().ok()?;
+        let index = self.index()?;
         index.entry_by_path(path.into()).map(|en| en.id)
     }
 
@@ -808,10 +828,12 @@ impl Watched {
             return Some(String::new());
         };
         let repo = &self.clone.repo;
-        if repo.find_header(id).ok()?.size() > MAX_FOLLOWED {
-            return None;
-        }
-        text(repo.find_object(id).ok()?.data.clone())
+        crate::pages::read(|| {
+            if repo.find_header(id).ok()?.size() > MAX_FOLLOWED {
+                return None;
+            }
+            text(repo.find_object(id).ok()?.data.clone())
+        })?
     }
 
     /// The files that hold something git doesn't have, and what.
@@ -821,7 +843,8 @@ impl Watched {
             left: MAX_LOOK,
             cut: false,
         };
-        now(&self.clone, &self.dir, &mut new, &mut reader)
+        crate::pages::read(|| now(&self.clone, &self.dir, &mut new, &mut reader).ok())
+            .flatten()
             .unwrap_or_default()
             .into_iter()
             .filter(|(path, held)| self.blob(path) != *held || held.is_none())

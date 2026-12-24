@@ -1,0 +1,257 @@
+//! Reading files that are mapped into memory, as gix maps git's own, where the disk may fail to read them.
+//!
+//! A page of a mapped file that can't be read comes as a signal, SIGBUS, and not as an error: from a bad patch of disk,
+//! or a file somebody cut shorter meanwhile. Unhandled, it ends the whole of githost-runner, with every agent it runs
+//! (githost#993). [`read`] puts an empty page there instead, so that whatever is reading goes on to its end, and then
+//! throws away what it made of it.
+//!
+//! gix reads a large index on threads of its own. A page that fails on one of those counts against every [`read`] under
+//! way, since nothing says whose it was: one it wasn't is only read again. With no [`read`] under way, SIGBUS does what
+//! it did before.
+
+/// What `f` answers, or None where a page it read couldn't be: then it may have read zeros there, and nothing it says
+/// holds. What it does meanwhile isn't undone, so before anything that lasts it asks [`failed`].
+pub fn read<T>(f: impl FnOnce() -> T) -> Option<T> {
+    imp::read(f)
+}
+
+/// What `f` answers, whichever pages it couldn't read: for one that checks what it reads some other way, as a git object
+/// against its name. None where it panicked over one.
+pub fn past<T>(f: impl FnOnce() -> T) -> Option<T> {
+    imp::past(f)
+}
+
+/// Whether a page couldn't be read since the innermost [`read`] on this thread began.
+pub fn failed() -> bool {
+    imp::failed()
+}
+
+#[cfg(windows)]
+mod imp {
+    // Windows raises an exception, not a signal, and lets nobody cut a mapped file shorter.
+    pub fn read<T>(f: impl FnOnce() -> T) -> Option<T> {
+        Some(f())
+    }
+
+    pub fn past<T>(f: impl FnOnce() -> T) -> Option<T> {
+        Some(f())
+    }
+
+    pub fn failed() -> bool {
+        false
+    }
+}
+
+#[cfg(unix)]
+mod imp {
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Threads inside [`read`].
+    static READING: AtomicUsize = AtomicUsize::new(0);
+    /// Pages that failed on other threads, ever.
+    static ELSEWHERE: AtomicUsize = AtomicUsize::new(0);
+    static PAGE: AtomicUsize = AtomicUsize::new(0);
+    /// What SIGBUS did before.
+    static BEFORE: OnceLock<Before> = OnceLock::new();
+
+    struct Before(libc::sigaction);
+    // SAFETY: plain values, only ever read.
+    unsafe impl Send for Before {}
+    // SAFETY: as above.
+    unsafe impl Sync for Before {}
+
+    thread_local! {
+        static DEPTH: Cell<usize> = const { Cell::new(0) };
+        static FAILED: Cell<bool> = const { Cell::new(false) };
+        /// [`ELSEWHERE`] as the innermost [`read`] began.
+        static BEGAN: Cell<usize> = const { Cell::new(0) };
+        /// The page last put in place: one that fails again at once isn't a page this can mend.
+        static LAST: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Leaves a [`read`] however it ends, with what the one around it knew: a page that failed here failed there too.
+    struct Inside {
+        was: bool,
+        began: usize,
+    }
+
+    impl Inside {
+        fn new() -> Inside {
+            READING.fetch_add(1, Ordering::SeqCst);
+            DEPTH.set(DEPTH.get() + 1);
+            LAST.set(0);
+            Inside {
+                was: FAILED.replace(false),
+                began: BEGAN.replace(ELSEWHERE.load(Ordering::SeqCst)),
+            }
+        }
+    }
+
+    impl Drop for Inside {
+        fn drop(&mut self) {
+            DEPTH.set(DEPTH.get() - 1);
+            // One around it began before, so it sees all that failed elsewhere by its own count.
+            BEGAN.set(self.began);
+            // The outermost starts afresh each time, as nobody asks between.
+            FAILED.set(DEPTH.get() > 0 && (self.was || FAILED.get()));
+            READING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    pub fn failed() -> bool {
+        FAILED.get() || (DEPTH.get() > 0 && BEGAN.get() != ELSEWHERE.load(Ordering::SeqCst))
+    }
+
+    pub fn read<T>(f: impl FnOnce() -> T) -> Option<T> {
+        past(|| {
+            let out = f();
+            (!failed()).then_some(out)
+        })
+        .flatten()
+    }
+
+    pub fn past<T>(f: impl FnOnce() -> T) -> Option<T> {
+        install();
+        let _inside = Inside::new();
+        match catch_unwind(AssertUnwindSafe(f)) {
+            Ok(out) => Some(out),
+            // Zeros where something else was expected.
+            Err(_) if failed() => None,
+            Err(panic) => resume_unwind(panic),
+        }
+    }
+
+    fn install() {
+        BEFORE.get_or_init(|| {
+            // SAFETY: plain calls into libc, with a zeroed sigaction, which is a valid one, filled in before it's used.
+            unsafe {
+                PAGE.store(libc::sysconf(libc::_SC_PAGESIZE) as usize, Ordering::SeqCst);
+                let mut now: libc::sigaction = std::mem::zeroed();
+                let mut before: libc::sigaction = std::mem::zeroed();
+                now.sa_sigaction = on_bus as *const () as libc::sighandler_t;
+                // On the stack Rust gives each thread for signals, as Rust's own handler is.
+                now.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+                libc::sigemptyset(&mut now.sa_mask);
+                libc::sigaction(libc::SIGBUS, std::ptr::null(), &mut before);
+                let before = Before(before);
+                libc::sigaction(libc::SIGBUS, &now, std::ptr::null_mut());
+                before
+            }
+        });
+    }
+
+    /// The empty page goes where the one that failed was, for as long as the file stays mapped: unmapping the file takes
+    /// it too. Everything called here is a system call, or a value set before.
+    extern "C" fn on_bus(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
+        // SAFETY: the kernel gives a valid siginfo. The page mapped over is one that couldn't be read.
+        unsafe {
+            // Reading goes on where it was, and may be about to look at errno.
+            let errno = errno();
+            let was = *errno;
+            if READING.load(Ordering::SeqCst) > 0 {
+                let size = PAGE.load(Ordering::SeqCst);
+                let page = (*info).si_addr() as usize & !(size - 1);
+                if page != 0 && LAST.replace(page) != page {
+                    let put = libc::mmap(
+                        page as *mut libc::c_void,
+                        size,
+                        libc::PROT_READ,
+                        libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_FIXED,
+                        -1,
+                        0,
+                    );
+                    if put != libc::MAP_FAILED {
+                        if DEPTH.get() > 0 {
+                            FAILED.set(true);
+                        } else {
+                            ELSEWHERE.fetch_add(1, Ordering::SeqCst);
+                        }
+                        *errno = was;
+                        return;
+                    }
+                }
+            }
+            // Not ours: as before, and what failed fails again on return.
+            match BEFORE.get() {
+                Some(before) => libc::sigaction(libc::SIGBUS, &before.0, std::ptr::null_mut()),
+                None => libc::raise(libc::SIGKILL),
+            };
+            *errno = was;
+        }
+    }
+
+    unsafe fn errno() -> *mut libc::c_int {
+        // SAFETY: each answers this thread's own errno, which lives as long as it does.
+        #[cfg(target_os = "linux")]
+        return unsafe { libc::__errno_location() };
+        #[cfg(not(target_os = "linux"))]
+        return unsafe { libc::__error() };
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::os::fd::AsRawFd;
+
+        /// Mapped past the end of its file: reading it is a SIGBUS, as on a disk that can't read it.
+        fn cut() -> &'static [u8] {
+            const LEN: usize = 1 << 18;
+            let dir = crate::util::TestDir::new("pages");
+            let path = dir.join("cut");
+            std::fs::write(&path, "short").unwrap();
+            let file = std::fs::File::open(&path).unwrap();
+            // SAFETY: a new mapping of an open file, never unmapped.
+            let at = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    LEN,
+                    libc::PROT_READ,
+                    libc::MAP_PRIVATE,
+                    file.as_raw_fd(),
+                    0,
+                )
+            };
+            assert_ne!(at, libc::MAP_FAILED);
+            // SAFETY: mapped above, for good, and past any page the file has.
+            unsafe { std::slice::from_raw_parts(at.cast::<u8>().add(LEN / 2), LEN / 2) }
+        }
+
+        fn sum(of: &[u8]) -> u64 {
+            of.iter()
+                // SAFETY: a plain read through a reference, which the compiler may not leave out.
+                .map(|b| u64::from(unsafe { std::ptr::read_volatile(b) }))
+                .sum()
+        }
+
+        #[test]
+        fn a_page_that_cannot_be_read_costs_only_what_read_it() {
+            assert_eq!(read(|| sum(&[1, 2])), Some(3));
+            assert_eq!(read(|| sum(cut())), None);
+            // One around it can't stand on it either, and the next starts afresh.
+            assert_eq!(read(|| read(|| sum(cut())).is_none()), None);
+            assert_eq!(read(failed), Some(false));
+            // One that checks for itself goes on, and what it did right stands.
+            assert_eq!(
+                past(|| {
+                    let bad = read(|| sum(cut()));
+                    (bad, failed(), sum(&[1, 2]))
+                }),
+                Some((None, true, 3))
+            );
+            // Garbage may make a reader panic; a panic of its own is still one.
+            assert_eq!(
+                read(|| assert_eq!(sum(cut()), 1, "not what was there")),
+                None
+            );
+            assert!(catch_unwind(|| read(|| panic!("its own"))).is_err());
+            assert_eq!(read(|| 1), Some(1));
+            // On a thread of the reader's own, as gix reads a large index.
+            let there = || std::thread::scope(|s| s.spawn(|| sum(cut())).join().unwrap());
+            assert_eq!(read(there), None);
+            assert_eq!(read(|| read(there).is_none()), None);
+        }
+    }
+}
