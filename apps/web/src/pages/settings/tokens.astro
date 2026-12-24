@@ -1,7 +1,8 @@
 ---
 // Your tokens (GitHub's Settings → Developer settings → Personal access tokens), fine-grained or
 // full access (your own only, made from your browser session: auth refuses any token, 403), or,
-// with `?for=<agent>`, the tokens of an agent you own. List, generate (`?new=1`; the secret is
+// with `?for=<agent>`, the tokens of an agent you own. List, generate (`?new=1`, filled in
+// where a link asks for a repository and permissions, lib/tokens.ts tokenAskQuery; the secret is
 // shown once, in this response, never in a URL), change in place (`?change=<id>`: its name, an earlier
 // end, and a person's fine-grained token's repositories and permissions), renew to a new end
 // (`?confirm=renew&id=`: a new secret, shown once), revoke (`?confirm=revoke&id=`), and see and revoke
@@ -25,7 +26,7 @@ import { myOrgs } from "../../lib/account/orgs";
 import { AGENTS_PICKED, changeToken, createFullToken, createToken, renewToken, revokeToken, revokeTokenAgents, tokenAgents, tokenOwner, tokenRepositories, tokensOf, type MadeToken } from "../../lib/account/tokens";
 import { agentPath, settingsPath, whoDid } from "../../lib/format";
 import { flash } from "../../lib/page";
-import { TOKEN_PERMISSIONS, expiresSoon, permitted, reach, type Access, type TokenPermission } from "../../lib/tokens";
+import { TOKEN_PERMISSIONS, expiresSoon, permitted, reach, tokenAsked, type Access, type TokenPermission } from "../../lib/tokens";
 
 const { services } = Astro.locals;
 const forParam = Astro.url.searchParams.get("for") ?? "";
@@ -55,8 +56,10 @@ try {
 
 let created: (MadeToken & { full: boolean; renewed: boolean }) | null = null;
 let formError: string | null = null;
+// What a link to the form asked for (`&repo=owner/name&contents=write`), to look over before it's made.
+const asked = tokenAsked(Astro.url.searchParams);
 // The form as it was sent, so an error or a change of mind loses nothing.
-let typed = { name: "", expires: "90", full: false, scope: "all", repos: "", permissions: { metadata: "read" } as Partial<Record<TokenPermission, Access>>, org: "" };
+let typed = { name: "", expires: "90", full: false, scope: asked.repo === "" ? "all" : "selected", repos: asked.repo, permissions: { metadata: "read", ...asked.permissions } as Partial<Record<TokenPermission, Access>>, org: "" };
 let orgs: { id: number; org: string }[] = [];
 let reviewing = false;
 let editing = false;
