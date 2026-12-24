@@ -793,8 +793,8 @@ interface SessionMachineHeld extends Pick<
 
 /** A session asleep because its computer went offline (githost#237), as a list of its sessions says it. */
 interface SessionLost {
-  /** Whose it is, by account id: a person's, or an organization's. */
-  readonly account: number;
+  /** Whose it is, by account id: a person's, or an organization's. Null where nobody has said, and then it's named. */
+  readonly account: number | null;
   /** Its name; null as SessionOffline's is. */
   readonly computer: string | null;
   /** When githost found it offline, in ms. */
@@ -825,8 +825,8 @@ interface SessionTasks {
 
 /** The computer an agent sleeps or works on, while it's offline (githost#926). */
 interface SessionOffline {
-  /** Whose it is, by account id: a person's, or an organization's. */
-  readonly account: number;
+  /** Whose it is, by account id: a person's, or an organization's. Null where nobody has said, and then it's named. */
+  readonly account: number | null;
   /** Its name; null to anyone but the person whose own it is (session-ops.ts mayName). An organization's is told to all. */
   readonly computer: string | null;
   /** Since when, in ms. */

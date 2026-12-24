@@ -18,14 +18,20 @@ type Told = Pick<Session.Offline, "account" | "computer">;
 
 /** Whom to name for it: whoever's it is, where its own name isn't told. */
 export const awayIds = (...told: readonly (Told | null)[]): number[] =>
-  told.flatMap((t) => (t !== null && t.computer === null ? [t.account] : []));
+  told.flatMap((t) =>
+    t !== null && t.computer === null && t.account !== null ? [t.account] : [],
+  );
 
 const calledOf = (
   { account, computer }: Told,
   who: (id: number) => string,
 ): AwayComputer =>
   computer === null
-    ? { called: `${who(account)}'s computer`, named: false }
+    ? {
+        called:
+          account === null ? "its computer" : `${who(account)}'s computer`,
+        named: false,
+      }
     : { called: computer, named: true };
 
 /** auth's `offline`, with `who` naming each account. */
