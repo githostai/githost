@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
+import type * as Reach from "../src/tenant/reach/reach.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as StartsConfig from "../src/starts/starts-config.ts";
 import * as StartsDevcontainer from "../src/starts/starts-devcontainer.ts";
@@ -158,6 +159,7 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
       role: "read" | null,
       visibility: "private" | "public" = "private",
       owner = 11,
+      cappedBy: Reach.CappedBy | null = null,
     ) =>
       withCollab(async (plain) => {
         const calls: string[] = [];
@@ -187,7 +189,7 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
                     countsAs: null,
                     named: false,
                     blocked: false,
-                    cappedBy: null,
+                    cappedBy,
                     version: null,
                     ended: false,
                     stopped: null,
@@ -215,6 +217,17 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
         return { body: await r.json(), calls };
       });
     expect(await asked(null)).toEqual({
+      body: { opens: false, days: null, error: null },
+      calls: [],
+    });
+    // Its own role is nothing while the person it works for has none here.
+    expect(
+      await asked(null, "private", 11, {
+        accountId: 11,
+        login: "mona",
+        role: null,
+      }),
+    ).toEqual({
       body: { opens: false, days: null, error: null },
       calls: [],
     });

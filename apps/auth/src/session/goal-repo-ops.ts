@@ -62,7 +62,7 @@ const unread = (login: string, goalRepo: string): HttpError =>
       login +
       " can't open " +
       goalRepo +
-      ": it has no role there, or there's no such repository. Nothing was changed: give it a role there first",
+      ": it has no access there, or there's no such repository. Nothing was changed: give it access first",
   });
 
 /**

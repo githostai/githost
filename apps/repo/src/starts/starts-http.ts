@@ -83,8 +83,12 @@ async function transcripts(
     try {
       await canNow(access, actor, "contents:read", {}, chain);
     } catch (error) {
-      // Any other refusal, such as a suspension's, is the start's own to say.
-      if (error instanceof HttpError && error.status === 404)
+      // No role, or one that's nothing because the person it works for has none here. Any other refusal, such as a
+      // suspension's, is the start's own to say.
+      if (
+        error instanceof HttpError &&
+        (error.status === 404 || error.code === "role_required")
+      )
         return { opens: false, days: null, error: null };
       if (!(error instanceof HttpError) || error.status >= 500) throw error;
     }
