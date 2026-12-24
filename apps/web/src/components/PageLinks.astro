@@ -13,10 +13,11 @@ interface Props {
 }
 const { path, pages: { before, after } } = Astro.props;
 const name = path.slice(path.lastIndexOf("/") + 1);
+const was = after === undefined ? "See the page as it was" : "As it was before";
 ---
 <p class="pl">
-  {after !== undefined && <a href={after}>See the page<span class="sr-only">, {name}</span></a>}
-  {before !== undefined && <a href={before}>{after === undefined ? "See the page as it was" : "As it was before"}<span class="sr-only">, {name}</span></a>}
+  {after !== undefined && <a href={after} aria-label={`See the page, ${name}`}>See the page</a>}
+  {before !== undefined && <a href={before} aria-label={`${was}, ${name}`}>{was}</a>}
 </p>
 <style>
   .pl { display: flex; flex-wrap: wrap; gap: 0 var(--gap-rows); margin: 0; padding: var(--space-inline) var(--gap-rows); border-bottom: 1px solid var(--border-default); font-size: var(--text-meta); }
