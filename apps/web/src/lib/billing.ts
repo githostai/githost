@@ -146,3 +146,19 @@ export function planEndsWords(b: BillingView | null): string | null {
     ? `${isnt}.`
     : `${isnt}. If you restore the organization before ${longDate(s.currentPeriodEnd * 1000)}, it has the plan until then.`;
 }
+
+/** What a workflow's jobs took on cloud machines: "312 jobs, 41 hours", or in minutes below an hour and a half. */
+export function jobsTook({
+  jobs,
+  ms,
+}: {
+  readonly jobs: number;
+  readonly ms: number;
+}): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const time =
+    minutes < 90
+      ? `${String(minutes)} min`
+      : `${Math.round(minutes / 60).toLocaleString("en-US")} hours`;
+  return `${jobs.toLocaleString("en-US")} ${jobs === 1 ? "job" : "jobs"}, ${time}`;
+}
