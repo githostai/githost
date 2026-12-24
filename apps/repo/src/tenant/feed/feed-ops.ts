@@ -2,7 +2,7 @@
 // head, its agents' activity, and the fed-views pull (org-views-design.md): one page of
 // repositories, reviews or events for the merge, with the reader's role signature. Each is a bounded
 // read: a page scans at most MAX_SCAN rows of the feed's own index, and ranks the reader by the one
-// rule on at most MAX_RANKED of their repositories, each once, so an event shows only where its
+// rule on at most MAX_RANKED of their repositories, each once (MAX_ACTED where it goes by repository), so an event shows only where its
 // repository does.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
@@ -194,24 +194,24 @@ function withheldFrom(
     : { withheld: [...lacks] };
 }
 
-/** An actor's events here in the repositories the reader reads, one after another as the feed has them. */
+/** An actor's events, or everybody's, here in the repositories the reader reads, one after another as the feed has them. */
 interface Acted {
   /** The next of them, at most `limit`; fewer once there are no more. */
   readonly next: (limit: number) => readonly FeedSql.FeedRow[];
   readonly more: () => boolean;
-  /** They acted in more than MAX_ACTED repositories. */
+  /** They're in more than MAX_ACTED repositories. */
   readonly incomplete: boolean;
 }
 
 /**
- * One actor's events past `from`, for one reader. The repositories they acted in come first, and the reader's
+ * One actor's events past `from`, or everybody's (null), for one reader. The repositories they acted in come first, and the reader's
  * rank on each: only the events of those the reader reads are walked. So nothing in the answer, a cursor
  * or a short page included, rests on what they did anywhere else.
  */
 function actedBy(
   context: Tenant.Context,
   q: {
-    readonly actorId: number;
+    readonly actorId: number | null;
     readonly repoId: number | null;
     readonly from: number | null;
     readonly way: FeedSql.Way;
@@ -226,6 +226,9 @@ function actedBy(
     q.repoId !== null
       ? [q.repoId]
       : FeedSql.actorRepos(sql, actorId, MAX_ACTED + 1);
+  // Everybody's are read some other way where they're in too many, so nobody's rank is asked for.
+  if (actorId === null && acted.length > MAX_ACTED)
+    return { incomplete: true, more: () => false, next: () => [] };
   for (const [id, held] of FeedSql.repoRanks(
     sql,
     acted.slice(0, MAX_ACTED),
@@ -309,11 +312,14 @@ function events(
   const rank = DirectoryOps.readerRank(as, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(as);
   const lacks = EventPermissions.missing(as);
-  const ranks = new Map<number, FeedSql.RepoRank>();
+  let ranks = new Map<number, FeedSql.RepoRank>();
   const out: Feed.Item[] = [];
   const kinds = q.kinds === undefined ? null : new Set(q.kinds);
   let scanned = 0;
-  const acted =
+  let last: number | undefined;
+  /** Whether the scan met a repository the reader doesn't read. */
+  let unread = false;
+  let acted =
     q.actorId === null
       ? null
       : actedBy(
@@ -324,8 +330,32 @@ function events(
           ranks,
         );
   const said = acted?.incomplete === true ? { incomplete: true as const } : {};
-  while (out.length < q.limit && scanned < MAX_SCAN) {
-    const step =
+  /**
+   * From here on, only the repositories the reader reads are walked: the scan came up short for what's in the
+   * others, which a page would otherwise be blank for (githost#869). False where they're too many to know.
+   */
+  const byRepository = (): boolean => {
+    if (q.repoId !== null) return false;
+    const held = new Map<number, FeedSql.RepoRank>();
+    const only = actedBy(
+      context,
+      { actorId: null, repoId: null, from: before, way: "older" },
+      rank,
+      granted,
+      held,
+    );
+    if (only.incomplete) return false;
+    ranks = held;
+    acted = only;
+    scanned = 0;
+    return true;
+  };
+  while (out.length < q.limit) {
+    if (scanned >= MAX_SCAN) {
+      if (acted !== null || !unread || !byRepository()) break;
+      continue;
+    }
+    const step: readonly FeedSql.FeedRow[] =
       acted === null
         ? FeedSql.eventsPage(context.sql, {
             before,
@@ -338,6 +368,8 @@ function events(
     for (const r of rows) {
       scanned++;
       before = r.seq;
+      last = r.at;
+      unread ||= !DirectoryOps.readerSees(r, granted);
       // One about a deleted issue is passed over, as one the reader can't see is, and one of another kind.
       const item =
         there.has(r) &&
@@ -353,13 +385,17 @@ function events(
         return { events: out, cursor: null, ...said };
       continue;
     }
-    if (cut) break;
+    if (cut) {
+      if (out.length === q.limit || !byRepository()) break;
+      continue;
+    }
     if (step.length < STEP && out.length < q.limit)
       return { events: out, cursor: null };
   }
   return {
     events: out,
     cursor: before === null ? null : String(before),
+    ...(last === undefined ? {} : { readTo: last }),
     ...said,
   };
 }

@@ -11933,7 +11933,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       );
   });
 
-  it("ranks an outsider on at most 50 repositories a page, beside events in 100 and in 600", async () => {
+  it("ends an outsider's page at once beside events in 100 repositories, and stops at 50 of them beside 600 or 700", async () => {
     const t = tenantName("org");
     const stub = env.TenantDomain.getByName(t);
     /** Private repositories `from`..`to` of org's, an event in each. */
@@ -11969,11 +11969,15 @@ describe("the feed and reviews, as a reader sees them", () => {
     const few = await page();
     await more(100, 600);
     const many = await page();
-    console.info(JSON.stringify({ few, many }));
-    // It stops after 50 repositories, with a cursor: the events of the 51st on are the next page's.
-    expect(few).toMatchObject({ shown: 0, cursor: "51" });
+    await more(600, 700);
+    const most = await page();
+    console.info(JSON.stringify({ few, many, most }));
+    // Up to 500 repositories are ranked, so it knows that nothing in them is the reader's.
+    expect(few).toMatchObject({ shown: 0, cursor: null });
+    // Past those it stops after 50, with a cursor: the events of the 51st on are the next page's.
     expect(many).toMatchObject({ shown: 0, cursor: "551" });
-    expect(many.read).toBeLessThanOrEqual(few.read + 2);
+    expect(most).toMatchObject({ shown: 0, cursor: "651" });
+    expect(most.read).toBeLessThanOrEqual(many.read + 2);
   });
 
   it("reads an outsider's page at both caps at once: 1,000 events over 50 repositories, then 60", async () => {
@@ -12023,10 +12027,12 @@ describe("the feed and reviews, as a reader sees them", () => {
     console.info(JSON.stringify({ fifty, more60 }));
     // The feed that's followed all day is held here: its routes declare what one actor's events
     // read (feed-actor.test.ts), ten times as much.
-    for (const way of ["page", "tail"] as const) {
-      expect(more60[way].read, way).toBeLessThanOrEqual(fifty[way].read + 2);
-      expect(fifty[way].read, way).toBeLessThanOrEqual(1_500);
-    }
+    expect(more60.tail.read).toBeLessThanOrEqual(fifty.tail.read + 2);
+    expect(fifty.tail.read).toBeLessThanOrEqual(1_500);
+    // A page that finds nothing goes on to ask which repositories are the reader's: a few rows for
+    // each, in 500 at most.
+    expect(fifty.page.read).toBeLessThanOrEqual(1_800);
+    expect(more60.page.read).toBeLessThanOrEqual(fifty.page.read + 60 * 8);
   });
 
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
@@ -16234,7 +16240,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(tail.events.map((e) => e.kind)).toEqual(["issues.commented"]);
   });
 
-  it("answers a cursor past a full scan that found nothing the reader sees, never a false end", async () => {
+  it("ends the feed for a reader who sees none of it, however much there is, and pages it for a member", async () => {
     const t = tenantName("org");
     // 2,100 events on org's private repository: the stranger sees none of them.
     for (let b = 0; b < 21; b++)
@@ -16249,23 +16255,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       await ok(t, "GET", "/feed/events?limit=10", as("stranger")),
     );
     expect(first.events).toEqual([]);
-    // The scan stopped at 1,000 rows (seqs 2,100 down to 1,101): the cursor resumes below them.
-    expect(first.cursor).toBe("1101");
-    const last = eventsOf(
-      await ok(
-        t,
-        "GET",
-        "/feed/events?limit=10&cursor=" + String(first.cursor),
-        as("stranger"),
-      ),
-    );
-    // The next 1,000 (1,100 down to 101), then the last hundred and the end.
-    expect(last).toEqual({ events: [], cursor: "101" });
-    expect(
-      eventsOf(
-        await ok(t, "GET", "/feed/events?limit=10&cursor=101", as("stranger")),
-      ),
-    ).toEqual({ events: [], cursor: null });
+    // The end, not a cursor for a scan that ran out: there's nothing of theirs to page to.
+    expect(first.cursor).toBeNull();
     // A member who reads the repository gets full pages.
     const member = eventsOf(
       await ok(t, "GET", "/feed/events?limit=10", as("member")),

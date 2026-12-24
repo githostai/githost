@@ -299,7 +299,8 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         {open && (isMine ? (
           <NextBand tone="author" icon="person" mine>
             <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${agentNamed(moving[0].by.login, undefined, naming.where, naming.me).shown}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map((u) => sentenceName(u, naming)))}.</> : null}
-            <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
+            {/* To the box itself, not the card around it: a browser puts the cursor in a field it's sent to. */}
+            {can.can_comment.ok && <a slot="action" class="btn btn-sm" href="#comment-body">Comment</a>}
           </NextBand>
         ) : moving[0] ? (
           <NextBand tone="progress" icon="git-pull-request">
