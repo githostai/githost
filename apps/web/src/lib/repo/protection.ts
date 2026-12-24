@@ -23,7 +23,7 @@ import {
   type QueueForm,
   type RequiredRow,
 } from "../protection";
-import { isOff } from "../rule-words";
+import { approvalsOf, isOff } from "../rule-words";
 import type { Services } from "../services/request";
 import { onRepo, people } from "./collab";
 import type { FoundRepo } from "./page";
@@ -151,14 +151,18 @@ export const ruleOf = (found: Protection.Val | null): Protection.Rule =>
 export const reviewsOf = (rule: Protection.Rule): Protection.Reviews =>
   rule.reviews ?? NEW_REVIEWS;
 
-/** Turns `pattern`'s own rule on, or off for a while: all of it stays as it is. */
-export const turnRule = (
+/**
+ * Turns `pattern`'s own rule on, or off for a while: all of it stays as it is. Answers whether it's on now, as
+ * the repository says: one still on an older release takes the write, and leaves the rule on.
+ */
+export const turnRule = async (
   s: Services,
   r: FoundRepo,
   pattern: string,
   own: Protection.Val,
   on: boolean,
-): Promise<void> => putRule(s, r, pattern, own.rule, [], on);
+): Promise<boolean> =>
+  !isOff((await putRule(s, r, pattern, own.rule, [], on)).rule);
 
 /** How many branches a rule for `pattern` covers now, of the first COUNTED; null when there may be more. 1 subrequest. */
 export async function branchesCovered(
@@ -192,7 +196,7 @@ export function requiredRows(found: Protection.Val | null): RequiredRow[] {
 /** How a change lands under the rule; a new rule's when there's none. */
 export function landsBy(found: Protection.Val | null): Lands {
   const { reviews } = ruleOf(found);
-  return reviews === null ? "push" : reviews.count;
+  return reviews === null ? "push" : approvalsOf(reviews);
 }
 
 /** Writes the parts of `pattern`'s rule that one form holds; every other part goes back as it's stored. */
@@ -293,7 +297,10 @@ export async function skipView(
 ): Promise<SkipView> {
   const rule = ruleOf(found);
   const [who, page] = await Promise.all([
-    people(s, [...(rule.off?.by == null ? [] : [rule.off.by]), ...rule.bypass]),
+    people(s, [
+      ...(rule.off?.byId == null ? [] : [rule.off.byId]),
+      ...rule.bypass,
+    ]),
     orNull(
       onTenant(s, "tenant teams", (t) =>
         Tenant.teams(
@@ -315,7 +322,7 @@ export async function skipView(
       names.set(t.teamId, t.name);
   const listed = new Set(rule.bypassTeams.map((t) => t.id));
   return {
-    offBy: rule.off?.by == null ? null : who(rule.off.by),
+    offBy: rule.off?.byId == null ? null : who(rule.off.byId),
     skippers: [
       ...rule.bypass.map((id): Skipper => ({
         kind: "account",
@@ -411,7 +418,7 @@ async function putRule(
   rule: Protection.Rule,
   addTeams: readonly string[] = [],
   on?: boolean,
-): Promise<void> {
+): Promise<Protection.Val> {
   const teams = rule.bypassTeams;
   const now = new Map(
     (teams.length === 0
@@ -431,7 +438,7 @@ async function putRule(
       ...new Set([...teams.map((t) => now.get(t.id) ?? t.slug), ...addTeams]),
     ],
   };
-  await onRepo(s, "repo protection put", (a) =>
+  return onRepo(s, "repo protection put", (a) =>
     ProtectionClient.putRule(a, r.repoId, full(pattern), write),
   );
 }

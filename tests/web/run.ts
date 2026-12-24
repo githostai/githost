@@ -5395,6 +5395,11 @@ jobs:
       );
       const gone = await b.post(path, { action: "delete" });
       expect(gone.status === 303, `rule deleted: status ${gone.status}`);
+      const late = await b.post(path, { action: "on" });
+      expect(
+        (late.location ?? "").includes("failed="),
+        "turning on a rule that was deleted says it's on",
+      );
     },
   );
 

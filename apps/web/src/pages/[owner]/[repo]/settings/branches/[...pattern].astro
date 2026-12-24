@@ -133,7 +133,10 @@ if (Astro.request.method === "POST") {
       await saveSkip(services, page, pattern, found, { kind: "remove", of: form.get("kind") === "team" ? "team" : "account", id: Number(form.get("id")) });
       return Astro.redirect(withQ({ done: `${String(form.get("who") ?? "")} can't skip the approvals anymore.` }), 303);
     } else if (action === "off" || action === "on") {
-      if (own && found) await turnRule(services, page, pattern, found, action === "on");
+      // Somebody deleted it since this page was opened: say so, and what holds the branch now.
+      if (!own || !found) return Astro.redirect(withQ({ failed: `The rule for ${pattern} was deleted, so it can't be turned ${action}. ${under === null ? `Nothing protects ${pattern} now.` : `The rule for ${shortName(under.pattern)} covers it now.`}` }), 303);
+      const isOn = await turnRule(services, page, pattern, found, action === "on");
+      if (isOn !== (action === "on")) return Astro.redirect(withQ({ failed: `The rule for ${pattern} is still ${isOn ? "on" : "off"}: githost is being updated. Try again in a few minutes.` }), 303);
       return Astro.redirect(withQ({ done: action === "on" ? "This rule is on again." : "This rule is off." }), 303);
     } else if (action === "delete") {
       if (own) await removeRule(services, page, pattern);
@@ -185,6 +188,8 @@ const off = own ? rule.off ?? null : null;
 const turningOff = confirming === "off" && off === null;
 /** What holds the branch while this rule is off, or gone. */
 const without = under === null ? onceDeleted(rule, pattern, isDefault, off !== null) : `The rule for ${shortName(under.pattern)} covers ${pattern} instead.`;
+/** What can land by itself once the rule holds nobody, and what turning it on again wouldn't undo. */
+const lets = `Pull requests set to merge when they're ready stop waiting for what this rule asks${rule.mergeQueue === null ? "" : ", and its merge queue is emptied"}.`;
 const covers = turningOff && pattern.includes("*") ? await branchesCovered(services, page, pattern) : null;
 const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
 ---
@@ -421,7 +426,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <div class="set-sheet">
           {turningOff ? (
             <Confirm id="off" title={`Turn off the rule for ${pattern}?`} action={here} name="action" value="off" confirm="Turn off this rule" cancel={here} neutral>
-              {covers !== null && `It covers ${covers === 0 ? "no branch" : covers === 1 ? "1 branch" : `${covers} branches`} now. `}{without} The rule is kept as it is, and shown as off, until somebody turns it on.
+              {covers !== null && `It covers ${covers === 0 ? "no branch" : covers === 1 ? "1 branch" : `${covers} branches`} now. `}{without} {lets} Some may merge at once, and turning the rule on again undoes none of that. The rule is kept as it is, and shown as off, until somebody turns it on.
             </Confirm>
           ) : (
             <div class="set-row skip-row">
@@ -439,7 +444,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <div class="set-sheet">
           {deleting ? (
             <Confirm id="delete" title={`Delete the rule for ${pattern}?`} action={here} name="action" value="delete" confirm="Delete this rule" cancel={here}>
-              {off !== null ? "It's off, so nothing changes but that it can't be turned on again." : under === null ? onceDeleted(rule, pattern, isDefault) : `The rule for ${shortName(under.pattern)} covers ${pattern} from then on.`} The branch and its commits stay as they are.
+              {off !== null ? "It's off, so nothing changes but that it can't be turned on again." : under === null ? onceDeleted(rule, pattern, isDefault) : `The rule for ${shortName(under.pattern)} covers ${pattern} from then on.`} {off === null && `${lets} Some may merge at once.`} The branch and its commits stay as they are.
             </Confirm>
           ) : (
             <div class="set-row skip-row">

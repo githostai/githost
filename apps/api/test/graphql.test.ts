@@ -73,6 +73,14 @@ const RULES: Protection.Rules = {
       updatedBy: 101,
       updatedAt: 0,
     },
+    {
+      pattern: "refs/tags/v*",
+      number: 4,
+      rule: RULE,
+      migrated: false,
+      updatedBy: 101,
+      updatedAt: 0,
+    },
   ],
   actors: false,
 };
@@ -2667,8 +2675,12 @@ describe("rulesets (gh ruleset list)", () => {
       data: {
         level: {
           rulesets: {
-            totalCount: 2,
-            nodes: [ruleset(1, "main", 2), ruleset(3, "release/*", 1)],
+            totalCount: 3,
+            nodes: [
+              ruleset(1, "main", 2),
+              ruleset(3, "release/*", 1),
+              { ...ruleset(4, "refs/tags/v*", 2), target: "TAG" },
+            ],
             pageInfo: { hasNextPage: false },
           },
         },
@@ -2691,7 +2703,7 @@ describe("rulesets (gh ruleset list)", () => {
     expect(first).toMatchObject({
       level: {
         rulesets: {
-          totalCount: 2,
+          totalCount: 3,
           nodes: [ruleset(1, "main", 2)],
           pageInfo: { hasNextPage: true },
         },
@@ -2706,7 +2718,7 @@ describe("rulesets (gh ruleset list)", () => {
       level: {
         rulesets: {
           nodes: [ruleset(3, "release/*", 1)],
-          pageInfo: { hasNextPage: false },
+          pageInfo: { hasNextPage: true },
         },
       },
     });

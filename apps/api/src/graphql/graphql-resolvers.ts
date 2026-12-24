@@ -1527,7 +1527,7 @@ class RepositoryNode {
       rules.map((v) => ({
         databaseId: rulesetId(r.dir.id, v),
         name: patternName(v.pattern),
-        target: "BRANCH",
+        target: v.pattern.startsWith("refs/tags/") ? "TAG" : "BRANCH",
         enforcement: enforcementOf(v) === "active" ? "ACTIVE" : "DISABLED",
         source: this,
         rules: { totalCount: ruleCount(v) },

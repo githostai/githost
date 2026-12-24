@@ -4572,7 +4572,7 @@ void describe("server rendering", () => {
       assert.doesNotMatch(held, /Sync fork/);
       assert.match(
         held,
-        /Its rule doesn(?:'|&#39;)t let a sync change it: <a[^>]*href="\/ada\/notes\/compare[^"]+"[^>]*>open a pull request<\/a> instead\./,
+        /The rule for <[^>]+>(?:<[^>]+>)*main(?:<[^>]+>)* doesn(?:'|&#39;)t let a sync change it: <a[^>]*href="\/ada\/notes\/compare[^"]+"[^>]*>open a pull request<\/a> instead\./,
       );
       await standing(2_500);
       const began = Date.now();
@@ -10450,7 +10450,7 @@ void describe("server rendering", () => {
     assert.match(main, /href="[^"]*\?confirm=off#off"/);
     assert.match(
       said(await get("/acceptance/atlas/settings/branches/main?confirm=off")),
-      /Turn off the rule for main\?.*Anyone who can write here, agents included, can then .*The rule is kept as it is/,
+      /Turn off the rule for main\?.*Anyone who can write here, agents included, can then .*Pull requests set to merge when they(?:'|&#39;)re ready stop waiting for what this rule asks\. Some may merge at once, and turning the rule on again undoes none of that\. The rule is kept as it is/,
     );
     assert.match(
       where(
@@ -10467,6 +10467,24 @@ void describe("server rendering", () => {
       said(off),
       /This rule is off\. Turned off by \S+ .*Nothing in it holds spell\/\* until it(?:'|&#39;)s turned on\./,
     );
+    // A repository still on an older release takes the write and leaves the rule on: it isn't said to be off.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/spell/*", [
+          ["action", "off"],
+        ]),
+      ),
+      /failed=The rule for spell\/\* is still on: githost is being updated\./,
+    );
+    // Turning on a rule somebody deleted meanwhile protects nothing, and says so.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/gone", [
+          ["action", "on"],
+        ]),
+      ),
+      /failed=The rule for gone was deleted, so it can't be turned on\. Nothing protects gone now\./,
+    );
     // Its page for whoever can read here says the same.
     assert.match(
       said(await get("/acceptance/atlas/rules")),
@@ -10476,7 +10494,7 @@ void describe("server rendering", () => {
     assert.match(list, /2 rules, 1 off/);
     assert.match(
       list,
-      /spell\/\* ?Off ?.*Holds nobody until it(?:'|&#39;)s turned on\./,
+      /spell\/\* ?Off ?.*Off, so it holds nobody\. When it(?:'|&#39;)s on:/,
     );
   });
 

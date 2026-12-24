@@ -523,7 +523,10 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         ? <p class="mb-why ink-links"><Icon name="info" /> <span>Merge when ready needs auto-merge, which is off for this repository. Its admins turn it on in <a href={`${repoSettingsPath(repo)}#pulls-h`}>Settings › General</a>, under Pull requests.</span></p>
         : <p class="mb-why"><Icon name="info" /> <span>{named(qa.enqueue.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>)
     ) : !can.ok && !repeats && readies === null && !(free && caveat === null && q === null) && Astro.locals.me !== null && <p class="mb-why"><Icon name="info" /> <span>{named(can.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>}
-    {direct && (
+    {direct && methods.length === 0 && (
+      <p class="mb-why"><Icon name="info" /> <span>There's no way to merge it here: this repository's pull requests land only by a merge commit, which the rule for <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> refuses. An administrator can allow squash or rebase merging, or change the rule.</span></p>
+    )}
+    {direct && methods.length > 0 && (
       <form method="post" class="stack mb-form" data-live-key={skips.length > 0 ? "bypass" : "merge"}>
         <input type="hidden" name="action" value="merge" />
         <input type="hidden" name="head" value={pull.head.sha} />

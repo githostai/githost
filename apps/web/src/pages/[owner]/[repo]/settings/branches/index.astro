@@ -66,7 +66,7 @@ if (Astro.request.method === "POST") {
                 <span class="set-icon" aria-hidden="true"><Icon name="shield-lock" /></span>
                 <div class="set-row-main">
                   <p class="set-row-h"><a class="bp-ref" title={p} href={isTag(p) ? rulesPath(name) : rulePath(name, refName(p))}>{refName(p)}</a>{defaultBranch !== null && p === `refs/heads/${defaultBranch}` && <span class="bp-default"> default</span>}{isOff(r.rule) && <>{" "}<Label size="sm" variant="attention">Off</Label></>}</p>
-                  {isOff(r.rule) && <p class="set-row-d">Holds nobody until it's turned on. It asks for:</p>}
+                  {isOff(r.rule) && <p class="set-row-d">Off, so it holds nobody. When it's on:</p>}
                   {linesOf(r).map((line) => <p class="set-row-d">{line}</p>)}
                 </div>
               </div>

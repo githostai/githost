@@ -48,7 +48,7 @@ interface ProtectionBypassTeam {
 
 /** A rule switched off: who did it and when. It's kept whole, and nothing in it is applied (githost#603). */
 interface ProtectionOff {
-  readonly by: Repo.AccountId | null;
+  readonly byId: Repo.AccountId | null;
   readonly at: Repo.Millis;
 }
 
@@ -180,6 +180,10 @@ function protectionSummary(v: ProtectionVal): ProtectionSummary {
   };
 }
 
+/** The approvals a rule asks for: that somebody other than the last pusher approves asks for one, whatever the count. */
+const approvalsOf = (r: ProtectionReviews | null): number =>
+  r === null ? 0 : Math.max(r.count, r.lastPush ? 1 : 0);
+
 export type {
   ProtectionRef as Ref,
   ProtectionVal as Val,
@@ -193,4 +197,10 @@ export type {
   ProtectionBypassTeam as BypassTeam,
   ProtectionSummary as Summary,
 };
-export { MAX_RULES, MAX_BYPASS, MIGRATED, protectionSummary as summary };
+export {
+  MAX_RULES,
+  MAX_BYPASS,
+  MIGRATED,
+  approvalsOf,
+  protectionSummary as summary,
+};

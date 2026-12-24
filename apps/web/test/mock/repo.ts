@@ -3140,7 +3140,7 @@ export class RepoDomain {
         ...r,
         number: 2,
         pattern: "refs/heads/spell/*",
-        rule: { ...r.rule, lock: true, off: { by: 101, at: now - 3 * H } },
+        rule: { ...r.rule, lock: true, off: { byId: 101, at: now - 3 * H } },
       }));
       const all = [...rules, ...kept];
       return json(rulesOnly ? { rules: all } : all);
@@ -3149,15 +3149,20 @@ export class RepoDomain {
       const pattern = decodeURIComponent(
         url.pathname.slice("/protection/".length),
       );
-      const b: unknown = await request.json();
+      const { on, ...b } = (await request.json()) as { on?: boolean };
       const text = JSON.stringify(b);
+      // spell/*'s answers as a release from before a rule could be off: it takes `on`, and leaves the rule on.
+      const off =
+        on === false && pattern !== "refs/heads/spell/*"
+          ? { byId: 101, at: now }
+          : null;
       const kept =
         pattern !== "refs/heads/main" ||
         (text.includes('"count":1') && text.includes('"bypassTeams":["core"]'));
       return kept
         ? json({
             pattern,
-            rule: b,
+            rule: { ...b, off },
             migrated: false,
             updatedBy: 101,
             updatedAt: now,

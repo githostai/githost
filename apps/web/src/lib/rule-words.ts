@@ -7,14 +7,14 @@ export const isOff = (rule: Protection.Rule): boolean =>
   (rule.off ?? null) !== null;
 
 /** The approvals a rule asks for: asking for one from other than the last pusher asks for one. */
-const approvalsOf = (r: Protection.Reviews): number =>
+export const approvalsOf = (r: Protection.Reviews): number =>
   Math.max(r.count, r.lastPush ? 1 : 0);
 
 /** A rule as its page says it to anyone who reads the repository: what a change has to pass, a line each. */
 export function ruleWords(rule: Protection.Rule): string[] {
   const out: string[] = [];
   const r = rule.reviews;
-  if (rule.lock) out.push("The branch is locked: nothing can be pushed to it.");
+  if (rule.lock) out.push("The branch is locked.");
   if (r !== null) {
     out.push(
       approvalsOf(r) === 0
@@ -46,9 +46,12 @@ export function ruleWords(rule: Protection.Rule): string[] {
   return out;
 }
 
-/** What a change needs to get in under a rule, in a line, for the list of them; the rest is on the rule's own page. */
+/** What a change needs to get in under a rule, in a line, for the administrators' list of them; the rest is on the rule's own page. */
 export function ruleInShort(rule: Protection.Rule): string {
-  if (rule.lock) return "Locked: nothing can be pushed to it";
+  if (rule.lock)
+    return rule.enforceAdmins
+      ? "Locked: nothing can be pushed to it"
+      : "Locked: only administrators can push to it";
   const r = rule.reviews;
   const checks = rule.checks?.contexts.length ?? 0;
   const needs = [
@@ -114,7 +117,10 @@ export function onceDeleted(
   const checks = (rule.checks?.contexts.length ?? 0) > 0;
   const without = [
     ...(rule.reviews !== null
-      ? ["a pull request", ...(rule.reviews.count > 0 ? ["an approval"] : [])]
+      ? [
+          "a pull request",
+          ...(approvalsOf(rule.reviews) > 0 ? ["an approval"] : []),
+        ]
       : []),
     ...(checks ? ["a passing check"] : []),
   ];
@@ -124,7 +130,7 @@ export function onceDeleted(
           `push straight to ${branch}${without.length === 0 ? "" : `, without ${listed(without).replace(" and ", " or ")}`}`,
         ]
       : checks
-        ? [`merge into ${branch} while its checks fail`]
+        ? [`push or merge into ${branch} while its checks fail`]
         : []),
     ...(rule.reviews === null && rule.mergeQueue !== null
       ? ["merge without the merge queue"]

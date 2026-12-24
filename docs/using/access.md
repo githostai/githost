@@ -563,11 +563,13 @@ The rule's page sets all of this, and two things more:
   that off: then none of it holds them, a lock included. The audit log says what each of them went past.
 
 **Turn a rule off for a while** at the bottom of its page. The page asks first, and says what anyone who can write could
-then do and how many branches it covers. The rule is kept as it is and marked **Off** wherever rules are listed, and its
-page leads with who turned it off, when, and **Turn on**. If a broader pattern's rule covers the branch, that one holds it
-meanwhile. The audit log has both.
+then do and how many branches it covers. Pull requests set to merge when they're ready stop waiting for what the rule
+asks, so some may merge at once, and its merge queue is emptied. Turning the rule on again undoes none of that. The rule is
+kept as it is and marked **Off** wherever rules are listed, and its page leads with who turned it off, when, and **Turn
+on**. If a broader pattern's rule covers the branch, that one holds it meanwhile. The audit log has both.
 
-Deleting a rule asks first, and says what anyone who can write could then do. A rule on tags is set through
+Deleting a rule asks first, and says what anyone who can write could then do. It lets waiting pull requests merge as
+turning it off does. A rule on tags is set through
 GitHub's branch protection API (`PUT /api/v3/repos/<owner>/<repo>/branches/<pattern>/protection`), which sets
 everything the page does. Ask what a branch asks for before
 you push: `GET /api/v3/repos/<owner>/<repo>/rules/branches/<branch>`.

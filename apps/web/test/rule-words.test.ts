@@ -61,6 +61,13 @@ void test("a rule says each thing a change has to pass", () => {
   );
 });
 
+void test("a locked branch says so to any reader, and not who may push all the same", () => {
+  for (const enforceAdmins of [true, false])
+    assert.deepEqual(ruleWords({ ...open, lock: true, enforceAdmins }), [
+      "The branch is locked.",
+    ]);
+});
+
 void test("no approval asked for, no word of approvals", () => {
   assert.deepEqual(
     ruleWords({
@@ -137,8 +144,12 @@ void test("a rule in a line says what a change needs to get in", () => {
       "A pull request with 1 approval. New branches are refused",
     ],
     [
-      { lock: true, reviews: reviews(1) },
+      { lock: true, reviews: reviews(1), enforceAdmins: true },
       "Locked: nothing can be pushed to it",
+    ],
+    [
+      { lock: true, enforceAdmins: false },
+      "Locked: only administrators can push to it",
     ],
   ];
   for (const [o, line] of said) assert.equal(ruleInShort(rule(o)), line);
@@ -207,6 +218,15 @@ void test("deleting a rule says what anyone who can write could then do", () => 
       "docs",
       false,
     ),
-    "Anyone who can write here, agents included, can then merge into docs while its checks fail.",
+    "Anyone who can write here, agents included, can then push or merge into docs while its checks fail.",
+  );
+  // Asking only for the last push's approval is asking for one.
+  assert.match(
+    onceDeleted(
+      { ...open, reviews: { ...one, count: 0, lastPush: true } },
+      "docs",
+      false,
+    ),
+    /without a pull request or an approval/,
   );
 });

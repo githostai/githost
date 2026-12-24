@@ -186,6 +186,8 @@ export const merges = (): {
   reviews: PullReview[];
   can: Can;
   overlaps?: PullOverlap[];
+  /** Its own branch has a rule that takes no update from here. */
+  headRuled?: boolean;
 }[] => [
   {
     title: "Review required",
@@ -264,6 +266,24 @@ export const merges = (): {
     }),
     reviews: [review(sam, "CHANGES_REQUESTED")],
     can: no("waiting for required checks at 7a8b7a8: gate"),
+  },
+  {
+    title: "Behind, from a branch whose own rule takes no update",
+    note: "attention: no Update branch to press, and the way to bring it up to date",
+    pull: pull({
+      merge_blockers: UNMET.filter((b) => b.rule === "strict"),
+      waiting_on: { kind: "author", logins: ["builder-7"] },
+    }),
+    reviews: [review(rhea, "APPROVED")],
+    can: no("the head is behind main"),
+    headRuled: true,
+  },
+  {
+    title: "Ready, with no way to merge it",
+    note: "the rule refuses the only method the repository allows: why, in place of the methods",
+    pull: pull({ merge_methods: [] }),
+    reviews: [review(rhea, "APPROVED")],
+    can: yes,
   },
   {
     title: "Conflicts",

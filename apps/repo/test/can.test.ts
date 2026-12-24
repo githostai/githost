@@ -1523,7 +1523,7 @@ describe("can: branch protection", () => {
       ...MIGRATED,
       reviews: null,
       lock: true,
-      off: { by: OWNER, at: 1 },
+      off: { byId: OWNER, at: 1 },
     };
     const pushes = (
       patterns: readonly string[],

@@ -924,6 +924,36 @@ describe("pulls: reviews", () => {
           );
           return waits(n);
         })(),
+        // Asking only that somebody other than the last pusher approves asks for one too.
+        byAnother: (() => {
+          Rules.put(
+            sql,
+            "refs/heads/main",
+            {
+              reviews: {
+                count: 0,
+                dismissStale: false,
+                lastPush: true,
+                codeOwners: false,
+              },
+              checks: null,
+              enforceAdmins: false,
+              linearHistory: false,
+              forcePushes: false,
+              deletions: false,
+              blockCreations: false,
+              lock: false,
+              conversationResolution: false,
+              bypass: [],
+              bypassTeams: [],
+              mergeQueue: null,
+              off: null,
+            },
+            OWNER,
+            T0,
+          );
+          return waits(n);
+        })(),
       };
     });
     const merging = { kind: "merger", accounts: [] };
@@ -934,6 +964,7 @@ describe("pulls: reviews", () => {
       answered: { kind: "reviewers", accounts: [OTHER] },
       approvedAgain: merging,
       ruled: { kind: "reviewers", accounts: [] },
+      byAnother: { kind: "reviewers", accounts: [] },
     });
   });
 

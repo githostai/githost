@@ -47,7 +47,7 @@ const roomy = sync && (came || "late" in at);
         {" "}
       </>}
       <a href={repoPath(parent)}>{parent}</a>.
-      {sync && at.behind > 0 && at.held && <span class="muted"> Its rule doesn't let a sync change it: <a class="link" href={comparePath(name, at.branch, headSpec({ ref: at.branch, elsewhere: parent }, name))}>open a pull request</a> instead.</span>}
+      {sync && at.behind > 0 && at.held && <span class="muted"> The rule for <Ref name={at.branch} max={40} /> doesn't let a sync change it: <a class="link" href={comparePath(name, at.branch, headSpec({ ref: at.branch, elsewhere: parent }, name))}>open a pull request</a> instead.</span>}
       {sync && !at.held && at.behind > 0 && at.ahead > 0 && <span class="muted"> Syncing merges the two.</span>}
     </p>
   )}

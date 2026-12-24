@@ -781,7 +781,7 @@ function tellStopped(stopped: Issues.StoppedAgent): Events.Json {
     : [{ accountId: stopped.accountId, reason: "state_change" }];
 }
 
-/** MergePath refused auto-merge (a push hook, or the enabler's path grants): it's turned off, with why. */
+/** Auto-merge can't land it (a push hook, the enabler's path grants, or a method that's no longer taken): it's turned off, with why. */
 function autoMergeRefused(
   access: Repo.ContextAccess,
   number: number,
@@ -789,7 +789,7 @@ function autoMergeRefused(
   now: number,
 ): void {
   const reason =
-    refusal.refused === "paths"
+    refusal.refused !== "hooks"
       ? refusal.reason
       : refusal.lines.length === 0
         ? null

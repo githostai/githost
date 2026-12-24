@@ -225,7 +225,7 @@ describe("a protection rule's writes", () => {
         ).rule;
       const locked = await put({}, T0);
       expect(locked.off).toBe(null);
-      const off = { by: OWNER, at: T0 + 1 };
+      const off = { byId: OWNER, at: T0 + 1 };
       expect(await put({ on: false }, T0 + 1)).toEqual({ ...locked, off });
       // Kept and listed, and applied nowhere.
       expect(ProtectionSql.list(sql).length).toBe(1);

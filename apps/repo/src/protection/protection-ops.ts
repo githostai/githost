@@ -238,7 +238,7 @@ async function putRule(
         ? was
         : write.on
           ? null
-          : (was ?? { by: acting.actor.accountId, at: now });
+          : (was ?? { byId: acting.actor.accountId, at: now });
     const whole: Protection.Rule = { ...rule, blockCreations, off };
     const why = off === null ? cantLand(context.entity.settings, whole) : null;
     const before = (had ?? moved)?.rule;

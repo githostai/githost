@@ -312,7 +312,7 @@ interface MergeRefused {
  */
 type Refusal =
   | { readonly refused: "hooks"; readonly lines: readonly string[] }
-  | { readonly refused: "paths"; readonly reason: string };
+  | { readonly refused: "paths" | "method"; readonly reason: string };
 
 export type {
   MergeRequest as Request,
