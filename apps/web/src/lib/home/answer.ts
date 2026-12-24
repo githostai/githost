@@ -118,6 +118,10 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
     "can't go on: its session came up without githost's plugin",
     "can't go on: their sessions came up without githost's plugin",
   ],
+  "no-githost": [
+    "can't work: it couldn't sign in to githost where it runs",
+    "can't work: they couldn't sign in to githost where they run",
+  ],
   "no-key": [
     "can't go on: there's no Claude secret for it to use",
     "can't go on: there's no Claude secret for them to use",
@@ -254,6 +258,20 @@ function troubleOf(
         detail: saveNew,
         // It's one person's own. For an organization's agent that may be somebody else, whom its page names.
         act: i.owner === viewer ? { kind: "sign-in" } : many,
+      };
+    case "no-githost":
+      // On a computer, something there kept its tools from githost-runner: a new one is the first thing to try (githost#1009).
+      return {
+        ...base,
+        title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
+        detail:
+          i.machine === null
+            ? null
+            : `Update githost-runner on ${n === 1 ? "its" : "their"} computer, then start ${n === 1 ? "it" : "them"} again.`,
+        act:
+          i.machine === null && one !== null
+            ? { kind: "restart", agent: one }
+            : there,
       };
     case "disk-full":
       return {

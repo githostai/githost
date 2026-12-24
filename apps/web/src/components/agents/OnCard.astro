@@ -91,7 +91,7 @@ const unbegun = gone ? null : (shown.neverBegan?.asked ?? null);
 // or unfunded one reads it when that's put right, said as that.
 const now = Date.now();
 const pending = lines.find((n) => n.heard === null && (status === null || status.at < n.at));
-const stopped = shown.label === "Stopped" || (shown.state === "failed" && !shown.live);
+const stopped = shown.label === "Stopped" || (shown.state === "failed" && !shown.live) || shown.sendWaits === true;
 const unfunded = shown.next === "fund";
 const waits = shown.next === "wait";
 const closed = closedThere(live);
