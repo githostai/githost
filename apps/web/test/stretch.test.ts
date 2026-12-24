@@ -8,6 +8,7 @@ import {
   chosen,
   dayChoices,
   lengthWord,
+  momentWords,
   stretchOf,
   stretchPath,
   stretchWords,
@@ -54,6 +55,7 @@ void test("a link opens on the same stretch elsewhere, said in that reader's tim
   inZone("America/Los_Angeles");
   assert.equal(stretchWords(s, now), "Today, 2 AM to 3 AM PST");
   assert.deepEqual(choiceOf(s), { day: "2026-12-23", hour: "2" });
+  assert.equal(momentWords(s.from - 5 * 3_600_000, now), "yesterday at 9 PM");
   inZone("Asia/Kolkata");
   assert.equal(stretchWords(s, now), "Today, 3:30 PM to 4:30 PM GMT+5:30");
   for (const q of [

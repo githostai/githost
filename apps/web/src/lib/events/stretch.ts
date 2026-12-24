@@ -161,10 +161,18 @@ const time = (ms: number, zoned: boolean): string =>
     .format(ms)
     .replace(":00", "");
 
+/** The day a moment fell on, within a sentence: "today", "yesterday", "Dec 20". */
+const dayInWords = (ms: number, now: number): string =>
+  dayHeading(ms, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase());
+
+/** A moment within a sentence, by the day's name as the heading says it: "yesterday at 3:52 PM". */
+export const momentWords = (ms: number, now = Date.now()): string =>
+  `${dayInWords(ms, now)} at ${time(ms, false)}`;
+
 /** A stretch as its heading says it, with the zone it's told in: "Today, 2 AM to 3 AM PST"; a day's is its name. */
 export function stretchWords(s: Stretch, now = Date.now()): string {
   const day = dayHeading(s.from, now);
   if (isDay(s)) return day;
-  const end = dayHeading(s.to - 1, now);
-  return `${day}, ${time(s.from, false)} to ${end === day ? "" : `${end.replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}, `}${time(s.to, true)}`;
+  const sameDay = dayHeading(s.to - 1, now) === day;
+  return `${day}, ${time(s.from, false)} to ${sameDay ? "" : `${dayInWords(s.to - 1, now)}, `}${time(s.to, true)}`;
 }
