@@ -118,7 +118,7 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
   });
 
   it("reads .githost/config at the default branch's tip when asked, in one engine call, and none before a commit", async () => {
-    const asked = (config: CodeConfig | null, pushed: boolean, q = "") =>
+    const asked = (config: CodeConfig | null, pushed: boolean) =>
       withCollab(async (plain) => {
         const calls: string[] = [];
         if (pushed) push(plain, ZERO, A, T0);
@@ -132,8 +132,8 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
           iss: "auth",
         };
         const r = await routeStarts(access, {
-          request: new Request("https://repo/starts/transcripts" + q),
-          url: new URL("https://repo/starts/transcripts" + q),
+          request: new Request("https://repo/starts/transcripts"),
+          url: new URL("https://repo/starts/transcripts"),
         } as Parameters<typeof routeStarts>[1]);
         return { body: await r.json(), calls };
       });
@@ -147,21 +147,80 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
       body: { opens: true, days: 7, error: null },
       calls: ["config " + A],
     });
-    // For an agent with no role in this private repository, none of it is read or said (githost#1002).
-    expect(
-      await asked(
-        { keys: { transcripts_days: "7" }, warnings: [] },
-        true,
-        "?owner=1&chain=1",
-      ),
-    ).toEqual({
-      body: { opens: false, days: null, error: null },
-      calls: [],
-    });
     expect(await asked({ error: "line 2: x" }, true)).toEqual({
       body: { opens: true, days: null, error: "line 2: x" },
       calls: ["config " + A],
     });
+  });
+
+  it("says that an agent with no role in a private repository can't open it, and nothing else (githost#1002)", async () => {
+    const asked = (
+      role: "read" | null,
+      visibility: "private" | "public" = "private",
+    ) =>
+      withCollab(async (plain) => {
+        const calls: string[] = [];
+        push(plain, ZERO, A, T0);
+        const read = configured(
+          plain,
+          { keys: { transcripts_days: "7" }, warnings: [] },
+          calls,
+        );
+        const { ports } = read.context;
+        const access: Repo.ContextAccess = {
+          ...read,
+          context: {
+            ...read.context,
+            entity: { ...read.context.entity, visibility },
+            ports: {
+              ...ports,
+              tenant: {
+                ...ports.tenant,
+                role: () =>
+                  Promise.resolve({
+                    role,
+                    inside: true,
+                    epoch: 1,
+                    refs: [],
+                    paths: [],
+                    countsAs: null,
+                    named: false,
+                    blocked: false,
+                    cappedBy: null,
+                    version: null,
+                    ended: false,
+                    stopped: null,
+                    teams: [],
+                    shutOut: false,
+                    org: false,
+                  }),
+              },
+            },
+          },
+          claims: {
+            kind: "service",
+            purpose: "session",
+            acting: { kind: "for", id: 44 },
+          },
+          iss: "auth",
+        };
+        const url = new URL("https://repo/starts/transcripts?owner=1&chain=1");
+        const r = await routeStarts(access, {
+          request: new Request(url),
+          url,
+        } as Parameters<typeof routeStarts>[1]);
+        return { body: await r.json(), calls };
+      });
+    expect(await asked(null)).toEqual({
+      body: { opens: false, days: null, error: null },
+      calls: [],
+    });
+    // Anybody can read a public one.
+    for (const said of [await asked("read"), await asked(null, "public")])
+      expect(said).toEqual({
+        body: { opens: true, days: 7, error: null },
+        calls: ["config " + A],
+      });
   });
 });
 
