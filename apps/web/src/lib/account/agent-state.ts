@@ -279,15 +279,29 @@ export const asleepOff = (
     s.asleepWhy.detail === "its computer was stopped by its person");
 
 /**
- * What's said of an agent asleep on a computer that's off: its state's word, and what starts it again. `stopped`:
- * the viewer stopped githost-runner there themselves while the agent was at work (githost#237).
+ * What's said of an agent asleep on a computer that's off: its state's word, and what starts it again. `was`: at
+ * rest it has nothing to go on with, so it's never said to; at work, `workingByYou` where the viewer stopped githost-runner
+ * there themselves (githost#237).
  */
-export const offWords = (off: string, stopped = false) => ({
+export const offWords = (
+  off: string,
+  was: "resting" | "working" | "workingByYou",
+) => ({
   label: `Asleep: ${off} is off`,
-  goesOn: stopped
-    ? `You stopped githost-runner on ${off}. It carries on when you run it again`
-    : `It goes on once githost-runner runs on ${off} again`,
+  goesOn: {
+    resting: `It reads what's sent to it once githost-runner runs on ${off} again`,
+    working: `It goes on once githost-runner runs on ${off} again`,
+    workingByYou: `You stopped githost-runner on ${off}. It carries on when you run it again`,
+  }[was],
 });
+
+/** Whether an agent asleep on a computer that's off was at work as that stopped, for offWords. */
+export const offWas = (
+  s: Pick<AgentSession, "asleepWhy">,
+  /** The computer is the viewer's own: a stop of it was theirs. */
+  mine: boolean,
+): "resting" | "working" | "workingByYou" =>
+  s.asleepWhy === null ? "resting" : mine ? "workingByYou" : "working";
 
 /** What an agent that starts away from `computer`, which is off, takes with it, and what stays there (githost#237).
  * `when`: how it gets there, as its page's own press says it. */
@@ -618,23 +632,22 @@ export function agentState(f: AgentStateFacts): AgentState {
       newest?.id === compact.session &&
       compact.state === "asleep" &&
       asleepOff(newest, f.off ?? null)
-    )
+    ) {
+      const words = offWords(f.off ?? "", offWas(newest, f.offMine === true));
       return {
         state: "asleep",
-        label: offWords(f.off ?? "").label,
+        label: words.label,
         at: compact.since,
         live: true,
         by: null,
-        why: offWords(
-          f.off ?? "",
-          f.offMine === true && newest.asleepWhy !== null,
-        ).goesOn,
+        why: words.goesOn,
         session: compact.session,
         next: "none",
         ...(newest.asleepWhy === null || f.off == null
           ? {}
           : { stoppedOn: f.off }),
       };
+    }
     // Asleep with something against it isn't resting: its last turn was refused, or it waits
     // on its Claude usage. Why is its session's to say, as its session page does.
     const against =
