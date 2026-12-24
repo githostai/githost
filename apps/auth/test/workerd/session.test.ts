@@ -1272,6 +1272,29 @@ describe("starting", () => {
     expect(await jobs()).toEqual([]);
   });
 
+  it("doesn't say what a restart was given once somebody stopped that restart (githost#1014)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const restart = text(
+      (
+        await start({
+          fresh: true,
+          resume: true,
+          goal: null,
+          message: "Try the tides.",
+        })
+      ).body,
+      "id",
+    );
+    await call(AGENT, await seal("person"), "DELETE", "/session", null);
+    await move(moveOf(first, 2, "ended", { why: "renewed", cause: "renewed" }));
+    await move(moveOf(restart, 1, "ended", { why: "stopped", nativeId: null }));
+    const again = await start({ resume: true, goal: null });
+    expect(again.body).toMatchObject({ resumes: first });
+    expect(JSON.stringify((await jobs()).at(-1))).not.toContain("tides");
+  });
+
   it("restarts the live session on its runner, going on with its conversation (githost#888)", async () => {
     await world();
     const first = await started({ runner: "r1" });

@@ -2821,11 +2821,14 @@ async function startAs(
   const without = resumes === undefined && !theirs ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   // A start that was to go on from it and never ran leaves what it was given to do for this one.
-  // One that goes on with that conversation takes only what such a start was given: it has heard its own.
+  // One that goes on with that conversation takes only what such a start was given, and not where somebody
+  // stopped that start, words and all: the conversation has heard its own.
   const toldLast =
     body.goal === null && body.message === null && last !== undefined && !theirs
       ? [SessionSql.selectNeverWentOn(sql, accountId, last), without].find(
-          (s) => typeof s?.message === "string",
+          (s) =>
+            typeof s?.message === "string" &&
+            (resumes === undefined || s.endedBy === null),
         )
       : undefined;
   /** The agent's own goal, where that's what it starts on. */
