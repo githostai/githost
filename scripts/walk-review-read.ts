@@ -119,4 +119,72 @@ export default async function walk(w: Walk): Promise<void> {
     await reviewers.scrollIntoViewIfNeeded();
     await shot(`merged-${String(width)}`);
   }
+
+  // One that was never started reads nothing until somebody starts it, so the page says that too.
+  const send = async <T>(
+    method: string,
+    path: string,
+    body: unknown,
+    token = seed.token,
+  ): Promise<T> => {
+    const r = await fetch(`${base}/api/v3${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${text}`);
+    return JSON.parse(text) as T;
+  };
+  await send("POST", "/user/repos", {
+    name: "ropes",
+    private: true,
+    auto_init: true,
+  });
+  const hand = await send<{ token: string }>("POST", "/user/agents", {
+    name: "new-hand",
+    repositories: ["mara/ropes"],
+    role: "write",
+  });
+  const made = await send<{ commit: { sha: string } }>(
+    "PUT",
+    "/repos/mara/ropes/contents/ropes.md",
+    { message: "Ropes", content: "VGVuLgo=" },
+  );
+  await send("POST", "/repos/mara/ropes/git/refs", {
+    ref: "refs/heads/rope",
+    sha: made.commit.sha,
+  });
+  await send(
+    "PUT",
+    "/repos/mara/ropes/contents/south.md",
+    { message: "The south slip", content: "VGVuLgo=", branch: "rope" },
+    hand.token,
+  );
+  const pull = await send<{ number: number }>(
+    "POST",
+    "/repos/mara/ropes/pulls",
+    { title: "New rope for the south slip", head: "rope", base: "main" },
+    hand.token,
+  );
+  await send("POST", `/repos/mara/ropes/pulls/${String(pull.number)}/reviews`, {
+    event: "REQUEST_CHANGES",
+    body: "Splice it, please.",
+  });
+  await page.goto(`${base}/mara/ropes/pull/${String(pull.number)}`);
+  await page.locator(".heard-not .reach-go").waitFor();
+  const never = (
+    await page.locator(".comment-heard").last().innerText()
+  ).replace(/\s+/g, " ");
+  check(
+    "one never started: it says so, and leads to starting it",
+    never.includes(
+      "hasn't read it yet. new-hand isn't running, and reads it when it next starts. Start it…",
+    ),
+    never,
+  );
+  await pictures("never-started");
 }
