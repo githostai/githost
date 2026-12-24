@@ -16,6 +16,7 @@ import * as CodespaceActor from "../../src/codespace/codespace-actor.ts";
 import * as CodespaceLastSql from "../../src/codespace/codespace-last-sql.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import {
   ACCOUNTS,
   type Account as FixtureAccount,
@@ -340,6 +341,62 @@ describe("a codespace nobody uses", () => {
     expect((await notices())[0]).not.toContain("never pushed");
     await pass(2 * DAY);
     expect(await read()).toBeUndefined();
+  });
+
+  it("says which agents never began there, whether or not there's work to download", async () => {
+    const waiting =
+      " An agent there hasn't begun, as you never signed in to Claude there. What the agent was asked stays on its page.";
+    const place = (agentId: number) =>
+      inPerson((c) =>
+        RunnerSql.place(c.sql, {
+          accountId: c.entity.accountId,
+          agentId,
+          runnerId: ID,
+          since: Date.now(),
+        }),
+      );
+    await place(9001);
+    const read = await inPerson((c) => {
+      const unknown = CodespaceSql.selectById(c.sql, ID);
+      CodespaceSql.setSignedIn(c.sql, ID, false);
+      return { unknown, no: CodespaceSql.selectById(c.sql, ID) };
+    });
+    if (read.unknown === undefined || read.no === undefined)
+      throw new Error("no codespace");
+    // Its machine hadn't said whether anybody is signed in: nothing is claimed.
+    expect(Codespace.unbegunWords(read.unknown)).toBe("");
+    expect(Codespace.unbegunWords({ ...read.no, agents: 2 })).toBe(
+      " 2 agents there haven't begun, as you never signed in to Claude there. What they were asked stays on their pages.",
+    );
+    await pass(4.1 * DAY);
+    await answer([]);
+    await pass(1.5 * DAY);
+    expect(await notices()).toHaveLength(1);
+    expect((await notices())[0]).toContain(waiting);
+  });
+
+  it("says it beside the work there is to download, and not once somebody had signed in", async () => {
+    await inPerson((c) => {
+      RunnerSql.place(c.sql, {
+        accountId: c.entity.accountId,
+        agentId: 9001,
+        runnerId: ID,
+        since: Date.now(),
+      });
+      CodespaceSql.setSignedIn(c.sql, ID, false);
+    });
+    await pass(4.1 * DAY);
+    await answer([LOOSE]);
+    expect((await notices())[0]).toMatch(
+      /in no repository\. An agent there hasn't begun/,
+    );
+    const after = await inPerson((c) => {
+      CodespaceSql.setSignedIn(c.sql, ID, true);
+      CodespaceSql.setSignedIn(c.sql, ID, false);
+      return CodespaceSql.selectById(c.sql, ID);
+    });
+    if (after === undefined) throw new Error("no codespace");
+    expect(Codespace.unbegunWords(after)).toBe("");
   });
 
   it("gives nothing and opens to nobody while its files are saved", async () => {

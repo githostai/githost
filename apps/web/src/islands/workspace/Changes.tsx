@@ -12,6 +12,7 @@ import {
 } from "../../lib/machine-view";
 import type { ChangedFile, Clone } from "../MachineChanges.tsx";
 import { commitPath } from "../../lib/format";
+import { whoseCommits } from "../../lib/workspace/commit";
 import { Commit, type Went } from "./Commit.tsx";
 
 const many = (n: number, one: string): string =>
@@ -100,6 +101,8 @@ export function Changes({
   short,
   mine,
   pushes,
+  pushesAs,
+  login,
   askToPush,
   repo,
   before,
@@ -117,7 +120,10 @@ export function Changes({
   mine: ReadonlySet<string>;
   /** Whether a commit can go out from here as this person. */
   pushes: boolean;
-  /** Where it can't: who can. */
+  /** In an agent's folder, whether what's committed there can go out as this person when they press for it. */
+  pushesAs: boolean;
+  login: string;
+  /** Where it can't, or was refused: who can. */
   askToPush: AskToPush | undefined;
   /** One's own codespace: its repository, `owner/name`, cloned at the folder's top. */
   repo: string | undefined;
@@ -200,7 +206,8 @@ export function Changes({
         // An agent's place doesn't push from the page; a person's own codespace does (pages/codespaces).
         <p>
           These are {short}'s files. A commit you make here is under your name,
-          and goes out when {short} pushes.
+          and goes out when{" "}
+          {pushesAs ? `you or ${short} push` : `${short} pushes`}.
         </p>
       ) : null}
       {some.map((c) => {
@@ -215,6 +222,32 @@ export function Changes({
           (mine.has(path) || (mine.size === 0 && isPersons(whose)));
         const going = loose.filter((f) => ticked(at(f)));
         const waiting = c.commits.filter((x) => !x.pushed);
+        /** More than the list has, where there are many. */
+        const count = Math.max(waiting.length, c.unpushed?.commits ?? 0);
+        /** In an agent's folder, theirs to send with their own, in a press of its own that says whose they are. */
+        const together =
+          pushes || !pushesAs || waiting[0] === undefined || c.branch === null
+            ? undefined
+            : {
+                shown: { branch: c.branch, tip: waiting[0].id },
+                whose:
+                  count > waiting.length
+                    ? undefined
+                    : whoseCommits(waiting, login, short),
+              };
+        const ask = askToPush !== undefined && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() =>
+              askToPush.ask(
+                `Please push ${count === 1 ? "the commit" : `the ${String(count)} commits`} on ${c.branch ?? "your branch"}${c.path === "" ? "" : ` in ${c.path}`}.`,
+              )
+            }
+          >
+            Ask {askToPush.short} to push {count === 1 ? "it" : "them"}
+          </button>
+        );
         return (
           <section
             key={c.path}
@@ -229,8 +262,10 @@ export function Changes({
               clone={c.path}
               branch={c.branch}
               files={going.map((f) => f.path)}
-              waiting={waiting.length}
+              waiting={count}
               pushes={pushes}
+              together={together}
+              instead={pushes ? undefined : ask}
               before={() => before(going.map(at))}
               onWent={setWent}
               onDone={onCommitted}
@@ -254,7 +289,10 @@ export function Changes({
             />
             {waiting.length > 0 && (
               <>
-                <h2>{many(waiting.length, "commit")} not pushed</h2>
+                <h2>{many(count, "commit")} not pushed</h2>
+                {count > waiting.length && (
+                  <p>These are the newest {String(waiting.length)}.</p>
+                )}
                 <ul className="ws-ch-commits">
                   {waiting.map((x) => (
                     <li key={x.id}>
@@ -267,21 +305,7 @@ export function Changes({
                     </li>
                   ))}
                 </ul>
-                {!pushes && askToPush !== undefined && (
-                  // Only the agent's sign-in is in its folder, so nobody else can push from there.
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() =>
-                      askToPush.ask(
-                        `Please push ${waiting.length === 1 ? "the commit" : `the ${String(waiting.length)} commits`} on ${c.branch ?? "your branch"}${c.path === "" ? "" : ` in ${c.path}`}.`,
-                      )
-                    }
-                  >
-                    Ask {askToPush.short} to push{" "}
-                    {waiting.length === 1 ? "it" : "them"}
-                  </button>
-                )}
+                {!pushes && together === undefined && ask}
               </>
             )}
             {held.length > 0 && (
