@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { migrationChanges } from "./compare.ts";
+import { codeMigrationsIn, migrationChanges } from "./compare.ts";
 
 /** A repository whose commits hold just the migrations named, and what `use` finds between two of them. */
 function changes(
@@ -68,5 +68,22 @@ void test("files folded into the last one, and a whole aspect gone, are fine; on
   assert.deepEqual(
     changes(live, ["ci/0001-tables.sql", "ci/0003-logs.sql"]).problems,
     [`${at("ci/0002-runs.sql")} is live, and gone here`],
+  );
+});
+
+void test("a migration written in code is found by its `run`, and one in SQL isn't among them", () => {
+  assert.deepEqual(
+    codeMigrationsIn(`[
+  { aspect: "runner", version: 4, name: "tables", sql: migration0004 },
+  {
+    aspect: "runner-audit",
+    version: 2,
+    name: "who-may-use-one",
+    // Said why here.
+    run: moveListChanges,
+  },
+  { aspect: "stop", version: 1, name: "unnamed", run(storage) {} },
+]`),
+    ["runner-audit 2, who-may-use-one", "stop 1, unnamed"],
   );
 });

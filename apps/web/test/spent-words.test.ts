@@ -9,8 +9,8 @@ import {
   periodOf,
   refsIn,
   shareWords,
+  spendingNow,
   spentBy,
-  stoppedAt,
   whenWords,
 } from "../src/lib/account/spent-words.ts";
 
@@ -96,6 +96,7 @@ void describe("where the money went, in words", () => {
       retired: false,
       below_usd: 0,
       last_spent_at: null,
+      spending_now: false,
       days: [],
       goals: [{ on, usd, days: [] }],
     });
@@ -152,12 +153,43 @@ void describe("where the money went, in words", () => {
   });
 });
 
-void it("an agent that hasn't spent for a while says since when, and one still at it doesn't", () => {
-  const now = Date.parse("2026-12-23T18:40:00Z");
-  assert.equal(stoppedAt("2026-12-23T18:15:00Z", now), null);
-  assert.equal(
-    stoppedAt("2026-12-23T12:30:00Z", now),
-    Date.parse("2026-12-23T12:30:00Z"),
-  );
-  assert.equal(stoppedAt(null, now), null);
+void it("says how many are spending now, the first few by name, and that nobody is", () => {
+  const agents = (...now: boolean[]) =>
+    now.map((spending_now, i) => ({
+      agent: {
+        login: "ada/a" + String(i),
+        id: i,
+        type: "Bot" as const,
+        html_url: null,
+      },
+      usd: 1,
+      retired: false,
+      below_usd: 0,
+      last_spent_at: null,
+      days: [],
+      goals: [],
+      spending_now,
+    }));
+  const said = (count: number, more: boolean, ...now: boolean[]) =>
+    spendingNow({
+      agents: agents(...now),
+      spending_now: { agents_count: count, more },
+    });
+  assert.deepEqual(said(0, false, false), {
+    text: "No agent is spending now",
+    logins: [],
+    others: 0,
+  });
+  assert.deepEqual(said(1, false, false, true), {
+    text: "1 agent is spending now",
+    logins: ["ada/a1"],
+    others: 0,
+  });
+  assert.deepEqual(said(6, false, true, true, true, true), {
+    text: "6 agents are spending now",
+    logins: ["ada/a0", "ada/a1", "ada/a2"],
+    others: 3,
+  });
+  assert.equal(said(200, true)?.text, "More than 200 agents are spending now");
+  assert.equal(spendingNow({ agents: [], spending_now: null }), undefined);
 });

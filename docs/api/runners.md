@@ -56,7 +56,8 @@ On the web, it's **Settings › Codespaces**, and **Settings › Computers** lin
   minutes, it finishes its turn. Stopping or retiring an agent always works.
 - **It has a headless Chrome,** started fresh for each connection on the container's loopback: over
   DevTools at `$GITHOST_BROWSER` (`ws://127.0.0.1:7700/chromium`; Playwright's `chromium.connectOverCDP`,
-  Puppeteer, any version), and through Playwright's own server at `$GITHOST_PLAYWRIGHT`
+  Puppeteer, any version; `playwright-core` is there to `import` from
+  `/opt/githost/browsers/node_modules/playwright-core/index.mjs`), and through Playwright's own server at `$GITHOST_PLAYWRIGHT`
   (`ws://127.0.0.1:7701/`; `chromium.connect`) for a client at `$GITHOST_PLAYWRIGHT_VERSION`, the
   version the image carries, since Playwright's protocol changes between minor versions. An agent
   started with `"image": "web"` has WebKit too, Safari's engine, from the same server
