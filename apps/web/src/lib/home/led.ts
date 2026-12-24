@@ -124,6 +124,8 @@ function notAtWork(
 export interface LedAgent extends AgentSaid {
   /** How it stands where it isn't at work; null where it is, or `stopped` says it. */
   readonly rests: NotAtWork | null;
+  /** Whether any agent below it is at work: "unknown" past those Home's read looks at; null where none answers to it. */
+  readonly team: "working" | "still" | "unknown" | null;
   /** What its status names that is done since (doneSince). */
   readonly since: readonly DoneSince[];
   /** Where it has said nothing: what it opened, which is what there is to see of it (githost/program#474). */
@@ -433,6 +435,15 @@ export function awayOf(
     .toSorted((a, b) => a.since - b.since);
 }
 
+const teamOf = (t: Listing.Team | undefined): LedAgent["team"] =>
+  t === undefined
+    ? null
+    : t.working === null
+      ? "unknown"
+      : t.working
+        ? "working"
+        : "still";
+
 /**
  * How many of `agents` work and how many don't, of those that don't wait for the viewer, and when one last stopped.
  * Undefined where one can't be told: it may be at work with a token alone.
@@ -444,6 +455,8 @@ export function movingOf(agents: readonly LedAgent[]):
       readonly last: number | null;
       /** The one, where it's one. */
       readonly only: LedAgent | null;
+      /** Of those that don't work, whether any agent below them does, as LedAgent's `team`. */
+      readonly team: LedAgent["team"];
     }
   | undefined {
   let working = 0;
@@ -459,6 +472,10 @@ export function movingOf(agents: readonly LedAgent[]):
     working,
     not: stopped.length,
     last: known.length === 0 ? null : Math.max(...known),
+    team:
+      (["working", "unknown", "still"] as const).find((t) =>
+        counted.some((a) => a.rests !== null && a.team === t),
+      ) ?? null,
     only: counted.length === 1 ? (counted[0] ?? null) : null,
   };
 }
@@ -484,6 +501,9 @@ export function ledOf(
     pages.flatMap((p) =>
       p.opened.map(({ accountId, ...o }) => [accountId, o] as const),
     ),
+  );
+  const teams = new Map(
+    pages.flatMap((p) => p.teams.map((t) => [t.accountId, t] as const)),
   );
   const all = pages
     .flatMap((p) => p.agents)
@@ -528,6 +548,7 @@ export function ledOf(
         stopped: stoppedOf(a, viewer),
         rests: notAtWork(a, viewerId, now),
         since: [],
+        team: teamOf(teams.get(a.accountId)),
         working:
           Listing.isLiveRun(a.run.state) &&
           (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),

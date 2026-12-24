@@ -2024,6 +2024,30 @@ describe("the owner's listing row", () => {
     // Shown or still, those are all it leads: Home counts who works only then (githost#157).
     expect(first.led.quietIds).toEqual([id(6)]);
     expect(first.led.whole).toBe(true);
+    // Of the one with agents of its own, whether any of those is at work: not between turns, nor with a question open.
+    const team = async (
+      state: string,
+      resting: number | null,
+      on: string | null,
+    ) => {
+      await within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET run_state = ?, run_resting = ?, run_asks_on = ? WHERE account_id = ?",
+          state,
+          resting,
+          on,
+          id(7),
+        );
+      });
+      return (await ask()).led.teams;
+    };
+    const works = (working: boolean) => [{ accountId: id(0), working }];
+    expect(first.led.teams).toEqual(works(false));
+    expect(await team("running", null, null)).toEqual(works(true));
+    expect(await team("running", null, "session")).toEqual(works(false));
+    expect(await team("running", 5, null)).toEqual(works(false));
+    expect(await team("starting", null, null)).toEqual(works(true));
+    expect(await team("none", null, null)).toEqual(works(false));
     // One that has never said anything: what it opened, its open pull request before a newer issue, where the caller
     // reads the repository (githost/program#474). One that has spoken says that.
     expect(first.led.opened).toEqual([]);

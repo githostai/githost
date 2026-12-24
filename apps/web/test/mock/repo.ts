@@ -5353,6 +5353,7 @@ const TENANTS: Record<
           quiet: 0,
           quietIds: [],
           whole: true,
+          teams: [],
           away: [],
           opened: [],
         },
@@ -6322,6 +6323,7 @@ const TENANTS: Record<
           quiet: 0,
           quietIds: [],
           whole: true,
+          teams: [],
           // Its computer has been gone three days, and its goal is still open (githost#944).
           away: [
             {

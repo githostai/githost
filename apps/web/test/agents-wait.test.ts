@@ -10,6 +10,7 @@ const at = {
   stopped: null,
   rests: null,
   since: [],
+  team: null,
   goal: null,
   ask: null,
   asleep: false,

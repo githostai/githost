@@ -971,6 +971,7 @@ void test("whether anything is moving is said after who waits, and never that no
       last?: null;
       quiet?: true;
       all?: false;
+      team?: "working" | "still" | "unknown";
     } = {},
   ) =>
     say(needs([]), null, {
@@ -982,6 +983,7 @@ void test("whether anything is moving is said after who waits, and never that no
         name: null,
         quiet: false,
         all: true,
+        team: null,
         ...more,
       },
     });
@@ -1029,6 +1031,29 @@ void test("whether anything is moving is said after who waits, and never that no
     `${none}.|None of those you lead yourself is working now.`,
   );
   assert.equal(says(0, 0, { all, last: null }), `${none}.|`);
+  // A lead rests while its team works: "it stopped" alone would say that everything had.
+  for (const [team, one, several] of [
+    ["working", "but agents it started are", "but agents they started are"],
+    [
+      "unknown",
+      "but agents it started may be",
+      "but agents they started may be",
+    ],
+    [
+      "still",
+      "and neither is any agent it started",
+      "and neither is any agent they started",
+    ],
+  ] as const) {
+    assert.equal(
+      says(0, 1, { all, name, team }),
+      `${none}.|quayside isn't working now, ${one}.`,
+    );
+    assert.equal(
+      says(0, 2, { all, team }),
+      `${none}.|None of those you lead yourself is working now, ${several}.`,
+    );
+  }
   // Beside one that waits, the same of the others.
   const names = ["scout"];
   const waits = "scout is waiting for you.|";

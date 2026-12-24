@@ -28,6 +28,7 @@ import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql"
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingMachineLive0001 from "../../../migrations/listing-machine-live/0001-index.sql";
 import listingMachineLive0002 from "../../../migrations/listing-machine-live/0002-drop.sql";
+import listingTeamLive0001 from "../../../migrations/listing-team-live/0001-index.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
 import listingOfflineOf0001 from "../../../migrations/listing-offline-of/0001-of.sql";
@@ -265,6 +266,12 @@ const listingMigrations: readonly Migration[] = [
     sql: listingOfflineOf0001,
   },
   // A machine that comes with a live session: the indexes the codespace lists walk, after agent_listing's run_state.
+  {
+    aspect: "listing-team-live",
+    version: 1,
+    name: "index",
+    sql: listingTeamLive0001,
+  },
   {
     aspect: "listing-machine-live",
     version: 1,
@@ -1936,6 +1943,36 @@ function deletionCounts(sql: SqlStorage): Counted {
     .one();
 }
 
+/** Whether anybody below `lead` is at work; undefined where nobody answers to it. Reads one of them, and at most TEAM_LOOK + 1 with a session up. */
+function teamOf(
+  sql: SqlStorage,
+  lead: Pick<Listing.Row, "accountId" | "path">,
+): Listing.Team | undefined {
+  const { from, to } = CreatorPath.subtreeRange(lead.path);
+  const any = sql
+    .exec(
+      "SELECT 1 FROM agent_listing INDEXED BY agent_listing_path WHERE path > ? AND path < ? LIMIT 1",
+      from,
+      to,
+    )
+    .toArray();
+  if (any.length === 0) return undefined;
+  const { up, working } = sql
+    .exec<{ up: number; working: number | null }>(
+      "SELECT COUNT(*) AS up, MAX(run_state = 'starting' OR (run_resting IS NULL AND run_asks_on IS NOT 'session')) AS working " +
+        "FROM (SELECT run_state, run_resting, run_asks_on FROM agent_listing INDEXED BY agent_listing_team_live " +
+        "WHERE path > ? AND path < ? AND run_state IN ('starting', 'running') LIMIT ?)",
+      from,
+      to,
+      Listing.TEAM_LOOK + 1,
+    )
+    .one();
+  return {
+    accountId: lead.accountId,
+    working: working === 1 ? true : up > Listing.TEAM_LOOK ? null : false,
+  };
+}
+
 /** What a row adds to agent_listing_counts. */
 interface Counted {
   readonly agents: number;
@@ -2003,6 +2040,7 @@ function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
 
 export type { BudgetsAbove };
 export {
+  teamOf,
   selectClaudeWaits,
   beforeOf,
   deletionCounts,

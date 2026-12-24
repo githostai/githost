@@ -43,12 +43,14 @@ describe("an owner's agents, from a Tenant on the version before", () => {
       opened: [],
       quietIds: [],
       whole: false,
+      teams: [],
     });
     const said = {
       ...led,
       opened: [{ accountId: 5, number: 2 }],
       quietIds: [6],
       whole: true,
+      teams: [{ accountId: 5, working: null }],
     };
     expect((await read(said)).led).toEqual(said);
   });

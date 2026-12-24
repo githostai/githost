@@ -76,6 +76,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   stopped: null,
   rests: null,
   since: [],
+  team: null,
   ...over,
 });
 const line = (

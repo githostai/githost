@@ -848,6 +848,8 @@ export interface Moving {
   readonly name: string | null;
   /** Others stopped or were done a day ago or more, and aren't in the counts. */
   readonly quiet: boolean;
+  /** Whether any agent that those not at work started, at any depth, is: "unknown" where Home can't tell; null for none started. */
+  readonly team: "working" | "still" | "unknown" | null;
   /** Whether that's every agent of theirs, or some that Home doesn't read were started by those. */
   readonly all: boolean;
 }
@@ -888,6 +890,16 @@ const countsWords = ({ working, not }: Moving): string =>
     ? `All ${String(working)} are working now.`
     : `${areWorking(working)}, and ${String(not)} ${not === 1 ? "isn't" : "aren't"}.`;
 
+/** After one or several that don't work: a lead rests while its team works, and "it stopped" alone would say it all had. */
+const teamWords = (team: Moving["team"], they: "it" | "they"): string =>
+  team === "working"
+    ? `, but agents ${they} started are`
+    : team === "unknown"
+      ? `, but agents ${they} started may be`
+      : team === "still"
+        ? `, and neither is any agent ${they} started`
+        : "";
+
 /** Of somebody whose agents started others, only what those they lead do: a single lead by its name. */
 function ofThoseLed(m: Moving, others: boolean): readonly string[] {
   const { working, last, name } = m;
@@ -897,13 +909,13 @@ function ofThoseLed(m: Moving, others: boolean): readonly string[] {
     return working === 1
       ? [`${name} is working now.`]
       : [
-          `${name} isn't working now.`,
-          last === null ? "" : `It stopped ${last}.`,
+          `${name} isn't working now${teamWords(m.team, "it")}.`,
+          last === null || m.team !== null ? "" : `It stopped ${last}.`,
         ];
   if (working === 0)
     return [
-      `None of ${others ? "the others" : "those"} you lead yourself is working now.`,
-      last === null ? "" : `The last one stopped ${last}.`,
+      `None of ${others ? "the others" : "those"} you lead yourself is working now${teamWords(m.team, "they")}.`,
+      last === null || m.team !== null ? "" : `The last one stopped ${last}.`,
     ];
   return [
     `Of ${m.quiet ? (others ? "the others" : "those") : `the ${String(n)}${others ? " others" : ""}`} you lead yourself, ${areWorking(working)}.`,
