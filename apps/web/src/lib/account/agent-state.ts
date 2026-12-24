@@ -35,9 +35,11 @@ export interface AgentState {
   readonly next: "restart" | "renew" | "fund" | "wait" | "none";
   /**
    * It stopped the same way several times in a row while it worked (Claude Code crashing, its machine
-   * stopping), and githost gave up waking it: a person starts it, by a press.
+   * stopping, its tools never signing in to githost), and githost gave up waking it: a person starts it, by a press.
    */
   readonly keptFailing?: true;
+  /** What puts it right before it's started again, where that's something to do elsewhere: a sentence. */
+  readonly first?: string;
   /** Claude refused the key it runs on: a person saves a new one, and where is the page's to say (githost#470). */
   readonly keyRefused?: true;
   /** Claude refused the sign-in its person saved for its Remote Control: they save another, in their own settings. */
@@ -651,6 +653,13 @@ export function agentState(f: AgentStateFacts): AgentState {
         next: against.next,
         ...(KEPT_FAILING.has(against.cause) && against.next === "restart"
           ? { keptFailing: true as const }
+          : {}),
+        ...(against.cause === "no-githost" && newest?.place === "computer"
+          ? {
+              keptFailing: true as const,
+              first:
+                "Update githost-runner on that computer, then start it again.",
+            }
           : {}),
         ...(against.cause === "key-refused"
           ? { keyRefused: true as const }

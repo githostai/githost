@@ -259,6 +259,20 @@ function troubleOf(
         // It's one person's own. For an organization's agent that may be somebody else, whom its page names.
         act: i.owner === viewer ? { kind: "sign-in" } : many,
       };
+    case "no-githost":
+      // On a computer, something there kept its tools from githost-runner: a new one is the first thing to try (githost#1009).
+      return {
+        ...base,
+        title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
+        detail:
+          i.machine === null
+            ? null
+            : `Update githost-runner on ${n === 1 ? "its" : "their"} computer, then restart ${n === 1 ? "it" : "them"}.`,
+        act:
+          i.machine === null && one !== null
+            ? { kind: "restart", agent: one }
+            : there,
+      };
     case "disk-full":
       return {
         ...base,

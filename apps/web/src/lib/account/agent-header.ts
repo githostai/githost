@@ -210,6 +210,7 @@ const REFUSED: ReadonlySet<string> = new Set([
   "not-theirs",
   "no-key",
   "no-plugin",
+  "no-githost",
 ]);
 
 /** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
