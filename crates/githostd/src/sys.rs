@@ -5,7 +5,8 @@
 //! (`TerminateProcess`), as SIGKILL would. That is what githostd does with a session's process once
 //! `claude stop` has had its chance, so nothing is lost by it.
 
-/// Whether process `pid` is alive. One this user can't look into (another's) counts as alive.
+/// Whether process `pid` is alive. One this user can't look into (another's) counts as alive. One that has ended
+/// doesn't, even while its parent hasn't noticed (a zombie), which a parent that hangs never does.
 pub fn alive(pid: i64) -> bool {
     if pid <= 0 {
         return false;
@@ -50,7 +51,32 @@ mod imp {
         };
         // SAFETY: signal 0 only checks that the process exists.
         let found = unsafe { libc::kill(pid, 0) } == 0;
-        found || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+        (found && !ended(pid))
+            || (!found && std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+    }
+
+    /// Whether `pid`, which the system still lists, has ended and only waits for its parent.
+    #[cfg(target_os = "macos")]
+    fn ended(pid: libc::pid_t) -> bool {
+        // SAFETY: zeroed bytes are a proc_bsdinfo, and the call writes no more than the size it's given.
+        let got = unsafe {
+            let mut info: libc::proc_bsdinfo = std::mem::zeroed();
+            let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            let into = (&raw mut info).cast();
+            libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, into, size)
+        };
+        // A Mac has nothing to tell of one that has ended.
+        got <= 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+    }
+
+    /// Whether `pid`, which the system still lists, has ended and only waits for its parent.
+    #[cfg(not(target_os = "macos"))]
+    fn ended(pid: libc::pid_t) -> bool {
+        // The state follows the closing parenthesis of the command's name.
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+            s.rsplit_once(')')
+                .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
+        })
     }
 
     fn signal(pid: i64, sig: libc::c_int) {
@@ -146,6 +172,15 @@ mod tests {
         let pid = i64::from(c.id());
         assert!(alive(pid));
         kill(pid);
+        // Ended, though its parent (this) hasn't asked after it yet.
+        let by = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while alive(pid) {
+            assert!(
+                std::time::Instant::now() < by,
+                "{pid} still counts as alive"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         c.wait().unwrap();
         assert!(!alive(pid));
         assert!(!alive(0) && !alive(-1));

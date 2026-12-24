@@ -5278,6 +5278,40 @@ describe("the pull request tools", () => {
     expect(none.repoCalls().filter((s) => s.path === "/pulls")).toEqual([]);
   });
 
+  it("open_pull_request asks whom it names to look, and says it's open though they were refused", async () => {
+    const open = async (
+      w: ReturnType<typeof fakeWorld>,
+      more: Record<string, unknown>,
+    ) => {
+      const r = await callTool(w, w.accounts.agent.token, "open_pull_request", {
+        repo: "mona/kiosk",
+        head: "fix",
+        base: "main",
+        title: "Fix",
+        ...more,
+      });
+      expect(at(r.body, "result", "isError")).not.toBe(true);
+      return JSON.stringify(at(r.body, "result"));
+    };
+    const asks = (w: ReturnType<typeof fakeWorld>) =>
+      w
+        .repoCalls()
+        .filter((c) => c.path.endsWith("/requested_reviewers"))
+        .map((c) => [c.method, at(c.body, "reviewers")]);
+    const named = fakeWorld({ repo: repoAnswer });
+    expect(await open(named, { reviewers: ["mona"] })).not.toContain("nobody");
+    expect(asks(named)).toEqual([["POST", [101]]]);
+    const refused = fakeWorld({
+      repo: (s) =>
+        s.path.endsWith("/requested_reviewers")
+          ? { status: 422, body: { type: "validation", message: "no" } }
+          : repoAnswer(s),
+    });
+    expect(await open(refused, { reviewers: ["mona"] })).toContain(
+      "but nobody was asked to look at it",
+    );
+  });
+
   it("update_pull_request sends a new base with its tip; review_pull_request needs a body to ask for changes", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     await callTool(w, w.accounts.person.token, "update_pull_request", {

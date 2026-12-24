@@ -391,7 +391,15 @@ function code(action: string, p: Record<string, unknown>): Response {
         page: Number(p.page ?? 1),
         perPage: Number(p.perPage ?? 250),
         commits: same ? [] : commits.slice(0, 2).reverse(),
-        files: same ? [] : pullDiff,
+        // Its colors are never ready at once, so a page that doesn't wait asks again.
+        files: same
+          ? []
+          : pullDiff.map((f) =>
+              p.hl === true && p.hlWait !== 0
+                ? { ...f, hl: colorsOf(f.patch) }
+                : f,
+            ),
+        ...(p.hl === true && p.hlWait === 0 && !same ? { hlLate: true } : {}),
         filesTruncated: false,
         totalFiles: same ? 0 : 1,
       });
@@ -6805,6 +6813,8 @@ function agentsHome(url: URL, org: boolean): Response {
               words: "You can read a file by its columns' names.",
               href: "https://www.atlas.example/try",
               image: { src: "/acceptance/atlas/images/header", alt: "A table" },
+              comment: null,
+              pull: 9,
             },
             {
               repoId: 999,
@@ -6816,6 +6826,8 @@ function agentsHome(url: URL, org: boolean): Response {
               words: "You can open the vault.",
               href: "/acceptance/vault/wiki",
               image: null,
+              comment: null,
+              pull: null,
             },
           ]
         : [],
@@ -7322,7 +7334,20 @@ export class InboxDomain {
     // What her agents asked her in a comment, which she has read (GET /asked, lib/account/asked-in.ts).
     if (request.method === "GET" && path === "/asked")
       return json({
-        messages: [],
+        // What builder-1 asked her in a message, and one that she has answered (githost#955).
+        messages: (url.searchParams.get("messages") ?? "")
+          .split(",")
+          .flatMap((id) =>
+            id === "b0a5ced1" || id === "b0a5ced2"
+              ? [
+                  {
+                    id,
+                    text: "Should distances be in meters or feet?",
+                    answeredAt: id === "b0a5ced2" ? now : null,
+                  },
+                ]
+              : [],
+          ),
         asked: (url.searchParams.get("on") ?? "")
           .split(",")
           .includes("7.Issue.3")

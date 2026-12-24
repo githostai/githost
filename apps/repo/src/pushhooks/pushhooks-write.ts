@@ -38,8 +38,11 @@ interface Write {
   readonly admin: boolean;
   /** The paths the write changes, when the route knows them all; null: unknown (judged). */
   readonly paths?: readonly string[] | null;
-  /** The write's own pack, stored and not yet listed: the engine reads it. */
-  readonly pack?: string | null;
+  /**
+   * Every pack holding what the write brings, stored and not yet listed, for the engine to read: its own, and one
+   * for each file uploaded ahead of a commit (githost#1020). None when all of it is here already.
+   */
+  readonly packs: readonly string[];
   /** The engine's push-hooks answer, when the call that made the commit carried it (a merge's). */
   readonly given?:
     | (HookChanges & { readonly error?: string | undefined })
@@ -89,7 +92,7 @@ function leafOf(context: Repo.Context): HooksService {
 /** The engine's push-hooks answer for `w`, or why there is none (fail closed). */
 async function engineAnswer(
   access: Repo.ContextAccess,
-  w: Pick<Write, "ref" | "old" | "new" | "pack">,
+  w: Pick<Write, "ref" | "old" | "new" | "packs">,
   mods: readonly Mod[],
   /** Also what only its commits in between hold, though they're here already: a trial of a push. */
   between = false,
@@ -99,7 +102,7 @@ async function engineAnswer(
   const headOid = RefsSql.select(context.sql, headRef)?.oid;
   const spec = PushHooksJudge.specOf(mods);
   const got = await context.ports.engine.code<HookChanges>(
-    await grantWith(context, null, "code", w.pack == null ? [] : [w.pack]),
+    await grantWith(context, null, "code", w.packs),
     "push-hooks",
     {
       ...(spec === null

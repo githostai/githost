@@ -169,6 +169,9 @@ const FACETS: Partial<Readonly<Record<Inbox.AskKind, string>>> = {
 
 const ASKING: ReadonlySet<string> = new Set(Object.values(FACETS));
 
+/** A review's facet's tag where its author's answer asks for it again, and nobody's request does. */
+const BY_ANSWER = "answer";
+
 /** Whether an ask is read from facet `k`, so the slot keeps whose act set it. */
 const asks = (k: string): boolean => ASKING.has(k) || k.startsWith(APPROVAL);
 
@@ -215,6 +218,7 @@ const newestOf = (now: Held): number =>
 export type { AskOf };
 export {
   ANSWER,
+  BY_ANSWER,
   ASK_KINDS,
   CLOSED,
   askOf,

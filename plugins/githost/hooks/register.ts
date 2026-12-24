@@ -257,6 +257,8 @@ export interface Message {
   otherOwner: boolean;
   /** The program a person sent it through, their token's name (githost#112); "" for their own. */
   via: string;
+  /** The one message of the agent's own that this answers or is about, by the id `send` gave it (githost#955). */
+  about: string | undefined;
   text: string;
 }
 
@@ -348,6 +350,7 @@ function parseMessage(x: Obj): Message | undefined {
     yourPerson: x.from.your_person === true,
     otherOwner: x.from.other_owner === true,
     via: str(x.from, "via") ?? "",
+    about: str(x, "about_message"),
     text,
   };
 }
@@ -507,7 +510,13 @@ export function renderMessage(m: Message, meantFor = "", sent = ""): string {
   const quoted = quotedLines(text).map((line) => `  ${line}`);
   const to = meantFor === "" ? "" : ` ${forRetired(meantFor)}`;
   const when = sent === "" ? "" : `, sent ${sent}`;
-  return [`- Message from ${from} (${who})${to}${when}:`, ...quoted].join("\n");
+  // Which of its own messages it answers, or is about: it may have asked several things (githost#955).
+  const about =
+    m.about === undefined ? "" : `, about your message ${flat(m.about, 64)}`;
+  return [
+    `- Message from ${from} (${who})${to}${when}${about}:`,
+    ...quoted,
+  ].join("\n");
 }
 
 const MINUTE = 60_000;
