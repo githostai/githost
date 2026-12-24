@@ -446,7 +446,8 @@ another open pull request into.
 draft turns auto-merge off and takes it out of the merge queue.
 
 **A new base** given here dismisses every approval: each was given to what the pull request changed on the old one,
-so ask for a new review. Change requests stand. The pull request leaves the merge queue, and
+so ask for a new review; an approval of a commit pushed before the change is
+[refused once](#getpost-apiv3reposownerrepopullsnumberreviews-getput-reviewsid), saying what's different. Change requests stand. The pull request leaves the merge queue, and
 auto-merge turns off unless whoever changed the base is its enabler. The base it already has changes
 nothing. Its author, assignees and subscribers are told (`state_change`).
 
@@ -686,7 +687,8 @@ It counts only if they could write when they gave it and still can when it merge
 `commit_id`, if given, is one of the pull request's heads, now or earlier (`422` otherwise); without it, the review is on the current head. Without `event`, the review is pending (below).
 **When the base has changed since that commit was pushed,** the pull request may change something else than what the
 reviewer read. So each reviewer's first `APPROVE` after it is `422`, which names both bases, and the same request sent
-again is taken. Another change of base says it once more. githost's own page sends the base it showed, and is refused only when that isn't the
+again is taken. It also says what merging the pull request does now that it didn't when they read it, by the names of up to
+five files, or that githost can't tell. Another change of base says it once more. githost's own page sends the base it showed, and is refused only when that isn't the
 base now. The same holds for a pending review's `APPROVE`, and for `gh pr review --approve`.
 These are the reviews API's verdicts: APPROVE is `approve`,
 REQUEST_CHANGES `reject`. PUT edits the body (its author). At most 1,000 reviewers approve or request

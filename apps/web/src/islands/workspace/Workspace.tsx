@@ -293,6 +293,8 @@ export default function Workspace({
       paths.every((p) => had.has(p)) ? had : new Set([...had, ...paths]),
     );
   const [clonesFailed, setClonesFailed] = useState(false);
+  /** The machine says that a push from here goes out as this person, in an agent's folder too. */
+  const [pushesAs, setPushesAs] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [finding, setFinding] = useState(false);
   const [names, setNames] = useState<
@@ -557,7 +559,9 @@ export default function Workspace({
     const said = await res.text();
     if (said === lastChanges.current) return false;
     lastChanges.current = said;
-    setClones((JSON.parse(said) as { clones: Clone[] }).clones);
+    const read = JSON.parse(said) as { clones: Clone[]; pushes?: boolean };
+    setClones(read.clones);
+    setPushesAs(read.pushes === true);
     return true;
   }, [whose]);
   const changedHere = useCallback((): void => {
@@ -1198,6 +1202,8 @@ export default function Workspace({
           short={short}
           mine={mine}
           pushes={pushes}
+          pushesAs={pushesAs}
+          login={login}
           askToPush={askToPush}
           repo={repo}
           before={async (paths) => {

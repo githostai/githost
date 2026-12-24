@@ -9,7 +9,7 @@
  */
 import { AGENT_SIZES, AGENT_SIZE_WORDS } from "@githost/lib/agent-size";
 import type { MachineTimeView } from "../lib/account/billing";
-import { MACHINE_LIMIT_ACTION } from "../lib/billing";
+import { MACHINE_LIMIT_ACTION, jobsTook } from "../lib/billing";
 import AgentName from "./AgentName.astro";
 import Button from "./Button.astro";
 import Flash from "./Flash.astro";
@@ -41,10 +41,6 @@ const [whose, Whose, tells] = org
 const computer = `a computer of ${org ? "someone's" : "your"} own`;
 /** As many as fit without scrolling past the rest of the page; the others open beneath them. */
 const SHOWN = 5;
-const hours = (ms: number) => {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  return minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 60).toLocaleString("en-US")} hours`;
-};
 const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
 ---
 <section class="set-sec" id="machines" aria-labelledby="machines-h">
@@ -104,7 +100,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
                   {u.kind === "workflow" ? (
                     <span class="set-row-main">
                       <span class="set-row-h">{u.repo === null ? u.name : <a href={`/${u.repo}/actions?workflow=${encodeURIComponent(u.file)}`}>{u.name}</a>}</span>
-                      <span class="set-row-d">Workflow{u.name !== u.file && ` ${u.file}`}{u.repo === null ? ", in a repository that's gone" : ` in ${u.repo}`} · {u.jobs.toLocaleString("en-US")} {u.jobs === 1 ? "job" : "jobs"}, {hours(u.ms)}</span>
+                      <span class="set-row-d">Workflow{u.name !== u.file && ` ${u.file}`}{u.repo === null ? ", in a repository that's gone" : ` in ${u.repo}`} · {jobsTook(u)}</span>
                     </span>
                   ) : <span class="set-row-h">{u.kind === "codespace" ? <>Codespace {u.name}</> : u.login === null ? "An agent that's gone" : <AgentName login={u.login} />}</span>}
                   <span class="mt-val">{usdRow(u.micros / 1e6)}</span>

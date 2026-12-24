@@ -19,6 +19,9 @@ const session = (over: Partial<AgentSession> = {}): AgentSession =>
     state: "running",
     since: 100,
     endedAt: null,
+    nativeId: "n1",
+    deletedWith: null,
+    message: null,
     endedWhy: null,
     endedBy: null,
     stopCause: null,
@@ -94,6 +97,23 @@ void test("up isn't at work: between turns it says what its goal and its own wor
   assert.equal(says(written)[0], "Resting");
   // Just up, and nothing said of a turn yet.
   assert.deepEqual(says(read(session())), ["Working", 100]);
+});
+
+void test("a session that went with its codespace before it began didn't start; one that had begun ended (githost#983)", () => {
+  const gone = session({
+    state: "ended",
+    endedAt: 400,
+    endedWhy: "its codespace was deleted",
+    stopCause: "codespace-deleted",
+    deletedWith: { why: "person", at: 400, found: null },
+  });
+  const lastOf = (newest: AgentSession) =>
+    read(undefined, { sessions: { live: undefined, newest, budget: null } });
+  assert.deepEqual(says(lastOf(gone)), ["Session ended", 400]);
+  assert.deepEqual(says(lastOf({ ...gone, nativeId: null })), [
+    "Didn't start",
+    400,
+  ]);
 });
 
 void test("what it waits for: a command by its own time, or whatever else its turn's end said", () => {

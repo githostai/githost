@@ -1411,7 +1411,7 @@ async function getBudget(call: RestCall, login: string): Promise<Response> {
       usd_last_day: usd(view.pace.lastDay),
     },
     runs_out_at: iso(runsOutAt(view, Date.now())),
-    low_since: iso(view.lowAt),
+    low: view.lowAt !== null,
     funded_by: fundedOut(view.funded, nameOf),
     spends_from: nameOf(view.spendsFrom),
     ledger: view.ledger.map((e) => entryOut(e, nameOf)),

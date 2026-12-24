@@ -22,6 +22,7 @@ import { type Cause, causeRow } from "./causes.ts";
  * - `unheard`: its session is up and takes nothing that's sent to it. It may still be at work.
  * - `resting`: between turns, with nothing left to do.
  * - `ended`: its last session ended and none has begun since.
+ * - `didnt-start`: its last session went with its codespace before it began there (githost#983).
  * - `not-started`: it has never had a session.
  * - `stopped`: somebody pressed Stop. The word is that button's alone.
  * - `unavailable`: something keeps it from running, and the reader isn't told what.
@@ -38,6 +39,7 @@ const STANDINGS = [
   "unheard",
   "resting",
   "ended",
+  "didnt-start",
   "not-started",
   "stopped",
   "revoked",
@@ -119,13 +121,17 @@ interface StandingFacts<W extends Who = Who> {
   readonly ask: StandingAsk<W> | null | undefined;
   readonly goal: StandingGoal<W> | null | undefined;
   readonly session: {
-    /** `none`: it had one, and none is live. `never`: it hasn't had one. */
+    /**
+     * `none`: it had one, and none is live. `unbegun`: the same, and that one went before a conversation began in it.
+     * `never`: it hasn't had one.
+     */
     readonly state:
       | "starting"
       | "running"
       | "asleep"
       | "stopping"
       | "none"
+      | "unbegun"
       | "never";
     readonly since: number | null;
   };
@@ -273,6 +279,8 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
     return { ...NOTHING, is: "working", since: session.since };
   if (session.state === "never")
     return { ...NOTHING, is: "not-started", since: null };
+  if (session.state === "unbegun")
+    return { ...NOTHING, is: "didnt-start", since: session.since };
   if (session.state === "none")
     return { ...NOTHING, is: "ended", since: session.since };
   const rested =
@@ -383,6 +391,7 @@ const WORDS: Readonly<
   unheard: both("Not getting messages", "isn't getting messages"),
   resting: both("Resting", "is resting"),
   ended: both("Session ended", "has no session now"),
+  "didnt-start": both("Didn't start", "didn't start"),
   "not-started": both("Not started", "hasn't started yet"),
   stopped: both("Stopped", "is stopped"),
   revoked: both("Revoked", "is revoked"),

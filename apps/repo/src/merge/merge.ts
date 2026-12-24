@@ -203,6 +203,10 @@ interface MergeBox {
   /** The methods the repository allows. */
   readonly allowed: readonly Pulls.MergeMethod[];
   readonly autoMerge: Pulls.AutoMerge | null;
+  /** Auto-merge is on, something holds the pull, and nothing would once the caller approves it: it merges then, or joins the merge queue. */
+  readonly approvalMerges: boolean;
+  /** The caller hasn't read it since its base changed: what they read (pulls-base-read.ts). Null too once it's merged or closed. */
+  readonly baseSince: Pulls.BaseSince | null;
   /** The caller may merge now (no blocker left for them). */
   readonly canMerge: boolean;
   /** The caller may turn auto-merge on or off (the repository allows it and they may merge). */

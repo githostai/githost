@@ -16,7 +16,7 @@ import {
   type Stands,
 } from "@githost/lib/standing";
 import type { AgentSession, Budget } from "../sessions";
-import { restingSince, workingSince } from "./agent-state.ts";
+import { didntStart, restingSince, workingSince } from "./agent-state.ts";
 import type { HeldShown } from "./agent-header";
 import type { AgentHalt } from "./profile";
 import type { RestShown } from "./rest-words";
@@ -176,10 +176,14 @@ function sessionOf(a: AccountRead): StandingFacts["session"] {
   const { sessions, neverRan, wakingSince } = a;
   const live = sessions?.live;
   if (wakingSince !== null) return { state: "starting", since: wakingSince };
-  if (live === undefined)
-    return neverRan
-      ? { state: "never", since: null }
-      : { state: "none", since: sessions?.newest?.endedAt ?? null };
+  if (live === undefined) {
+    if (neverRan) return { state: "never", since: null };
+    const newest = sessions?.newest;
+    return {
+      state: newest !== undefined && didntStart(newest) ? "unbegun" : "none",
+      since: newest?.endedAt ?? null,
+    };
+  }
   const { state, since } = live;
   return {
     state: state === "ended" ? "none" : state,
@@ -232,6 +236,7 @@ const MARKS: Readonly<Record<Standing, string>> = {
   unheard: "unheard",
   resting: "done",
   ended: "none",
+  "didnt-start": "none",
   "not-started": "none",
   stopped: "none",
   revoked: "none",
