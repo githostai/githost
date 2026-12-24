@@ -91,7 +91,7 @@ describe("asking GitHub as the app", () => {
       "",
       "https://api.github.com/user",
       "https://api.github.com/rate_limit",
-      "https://api.github.com/repos/mona/hello",
+      "https://api.github.com/repos/mona",
       "https://api.github.com/repos/mona/hello/contents/a",
       "https://api.github.com/repos/mona/hello/issues/../../../user",
       "https://api.github.com/repos/mona/hello/issues/%2e%2e/keys",
@@ -102,10 +102,14 @@ describe("asking GitHub as the app", () => {
     ])
       await expect(ask(MINA, url), url).rejects.toMatchObject({ status: 422 });
     expect(asked).toHaveLength(0);
-    for (const rest of ["pulls/7/reviews?per_page=100", "releases/latest"])
+    for (const rest of [
+      "",
+      "/pulls/7/reviews?per_page=100",
+      "/releases/latest",
+    ])
       expect(
         statusOf(
-          await ask(MINA, "https://api.github.com/repos/mona/hello/" + rest),
+          await ask(MINA, "https://api.github.com/repos/mona/hello" + rest),
         ),
       ).toBe("200");
   });

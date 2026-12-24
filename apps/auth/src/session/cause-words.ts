@@ -65,7 +65,7 @@ export function causeAndRemedy(
   if (cause === "no-githost")
     return {
       why: causeWords(cause, until, asleep),
-      remedy: `If that's a computer of yours, update githost-runner there, then restart ${who}`,
+      remedy: `Restart ${who}. If this happens again on a computer of yours, update githost-runner there`,
     };
   if (!Ending.isLack(cause))
     return { why: causeWords(cause, until, asleep), remedy: null };

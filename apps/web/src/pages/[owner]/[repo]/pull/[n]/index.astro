@@ -495,7 +495,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <Follow on={follows} now={stands}>
   <div class="stack-lg">
-    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} answered={answeredTo(Astro.locals.me?.name, pull.head.sha, reviews.items)} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} answered={answeredTo(Astro.locals.me?.name, pull.user.login, pull.head.sha, { reviews: reviews.items, comments, lines: reviewComments.items })} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">

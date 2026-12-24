@@ -35,6 +35,13 @@ interface GithubRepository {
   readonly name: string;
 }
 
+/** What a repository says it is: "" and none where it says nothing. */
+interface GithubAbout {
+  readonly description: string;
+  readonly homepage: string;
+  readonly topics: readonly string[];
+}
+
 type GithubList =
   | "issues"
   | "comments"
@@ -302,24 +309,28 @@ const reviewedAt = (url: string): number =>
 const latestAddress = ({ owner, name }: GithubRepository): string =>
   `${API}/repos/${owner}/${name}/releases/latest`;
 
+/** The repository itself: what it says it is. */
+const aboutAddress = ({ owner, name }: GithubRepository): string =>
+  `${API}/repos/${owner}/${name}`;
+
 /** The newest issue or pull request alone, whose number is the highest: a page of `issues`. */
 const newestPage = ({ owner, name }: GithubRepository): string =>
   `${API}/repos/${owner}/${name}/issues?state=all&sort=created&direction=desc&per_page=1`;
 
-/** An address on GitHub's API, as fetch reads it, and what follows the repository in its path; undefined for any other. */
+/** An address on GitHub's API, as fetch reads it, and what follows the repository in its path, "" for the repository itself; undefined for any other. */
 function onApi(
   text: string,
 ): { readonly href: string; readonly rest: string } | undefined {
   if (!URL.canParse(text)) return undefined;
   const url = new URL(text);
-  const rest = /^\/(?:repositories\/\d+|repos\/[^/]+\/[^/]+)\/(.+)$/.exec(
+  const rest = /^\/(?:repositories\/\d+|repos\/[^/]+\/[^/]+)(?:\/(.+))?$/.exec(
     url.pathname,
-  )?.[1];
+  );
   return url.origin === API &&
     url.username === "" &&
     url.password === "" &&
-    rest !== undefined
-    ? { href: url.href, rest }
+    rest !== null
+    ? { href: url.href, rest: rest[1] ?? "" }
     : undefined;
 }
 
@@ -341,13 +352,14 @@ function nextOf(
 }
 
 /**
- * The address to fetch for `url` where it's one a copy reads: a page of a list, or a repository's latest release.
+ * The address to fetch for `url` where it's one a copy reads: a page of a list, a repository's latest release, or the repository itself.
  * auth asks for nothing else as githost's own app (its github-page-ops.ts).
  */
 function copied(url: string): string | undefined {
   const at = onApi(url);
   return at !== undefined &&
-    (at.rest === "releases/latest" ||
+    (at.rest === "" ||
+      at.rest === "releases/latest" ||
       Object.values(LISTS).some(({ path }) => path.test(at.rest)))
     ? at.href
     : undefined;
@@ -741,7 +753,37 @@ async function readLatest(
   }
 }
 
+/** What the repository says it is: nothing where GitHub won't say, or not now. One call. */
+async function readAbout(
+  send: GithubSend,
+  repository: GithubRepository,
+  token: string | null,
+  now: number,
+): Promise<GithubAbout> {
+  const nothing: GithubAbout = { description: "", homepage: "", topics: [] };
+  const got = await ask(send, aboutAddress(repository), token, now);
+  if (got.kind !== "answer") return nothing;
+  try {
+    const text = await textWithin(got.res, MAX_PAGE_BYTES, {
+      status: 413,
+      type: "too-large",
+      message: "GitHub's repository is too large",
+    });
+    const about: unknown = text === null ? null : JSON.parse(text);
+    const homepage = textOf(at(about, "homepage")) ?? "";
+    return {
+      description: textOf(at(about, "description")) ?? "",
+      // GitHub keeps whatever was typed there.
+      homepage: /^https?:\/\//i.test(homepage) ? homepage : "",
+      topics: listOf(at(about, "topics")).map(textOf).filter(present),
+    };
+  } catch {
+    return nothing;
+  }
+}
+
 export type {
+  GithubAbout as About,
   GithubComment as Comment,
   GithubIssue as Issue,
   GithubItems as Items,
@@ -764,6 +806,7 @@ export {
   firstPage,
   newestPage,
   nextOf,
+  readAbout,
   readLatest,
   readPage,
   repositoryOf,

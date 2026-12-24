@@ -13,6 +13,7 @@ import migration0016 from "../../migrations/credential/0016-made-with-token.sql"
 import migration0017 from "../../migrations/credential/0017-web-session.sql";
 import migration0018 from "../../migrations/credential/0018-token-browsers.sql";
 import migration0019 from "../../migrations/credential/0019-used.sql";
+import migration0020 from "../../migrations/credential/0020-token-named.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -70,6 +71,12 @@ const credentialMigrations: readonly Migration[] = [
     sql: migration0018,
   },
   { aspect: "credential", version: 19, name: "used", sql: migration0019 },
+  {
+    aspect: "credential",
+    version: 20,
+    name: "token-named",
+    sql: migration0020,
+  },
 ];
 
 const TOKEN_COLUMNS =

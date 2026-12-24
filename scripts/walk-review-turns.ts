@@ -120,19 +120,40 @@ export default async function walk(w: Walk): Promise<void> {
     const text = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     check(`${name}: it says so`, text.includes(words), text.slice(0, 400));
   };
-  await send(
+  await put("splice.md");
+  await said("pushed", "lead has pushed since you asked for changes.");
+  await send("POST", `${its}/reviews`, {
+    event: "REQUEST_CHANGES",
+    body: "Still a knot.",
+  });
+  const reply = await send<{ id: number }>(
     "POST",
     `/repos/${REPO}/issues/${String(pull.number)}/comments`,
     { body: "A knot is quicker to redo at sea. Is that all right?" },
     lead,
   );
+  // Enough after it that the reply is well down the page.
+  for (let i = 0; i < 6; i++)
+    await send(
+      "POST",
+      `/repos/${REPO}/issues/${String(pull.number)}/comments`,
+      { body: `Rope ${String(i + 1)} is measured.` },
+      lead,
+    );
   await said(
     "words",
-    "lead answered the changes you asked for, and has pushed nothing new.",
+    "lead replied about the changes you asked for, and has pushed nothing new.",
   );
-  await put("splice.md");
+  await page.getByRole("link", { name: "lead replied" }).click();
+  await page.waitForTimeout(500);
+  const top = await page.evaluate<number>(
+    `document.getElementById("issuecomment-${String(reply.id)}").getBoundingClientRect().top`,
+  );
+  check("its link shows the reply", top >= 0 && top < 700, top);
+  await shot("reply-shown");
+  await put("whipping.md");
   await said(
-    "commits",
-    "lead answered the changes you asked for, and has pushed since.",
+    "both",
+    "lead replied about the changes you asked for, and has pushed since.",
   );
 }

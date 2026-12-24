@@ -298,6 +298,8 @@ interface AgentsTree {
   /** Its owner, a person or an organization. */
   readonly ownerId: number;
   readonly retired: TreeRetired | null;
+  /** When it was revoked; null: it isn't. Absent, as `stopped` is, for whoever doesn't see it among its owner's agents. */
+  readonly revokedAt?: number | null | undefined;
   readonly cascade: TreeCascade | null;
   /** Absent for whoever doesn't see it among its owner's agents, stopped or not. Null: it isn't. */
   readonly stopped?: TreeStopped | null | undefined;
