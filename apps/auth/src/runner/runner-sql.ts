@@ -11,6 +11,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/runner/0004-tables.sql";
 import migration0005 from "../../migrations/runner/0005-revoked-by.sql";
 import migration0006 from "../../migrations/runner/0006-ends.sql";
+import migration0007 from "../../migrations/runner/0007-let-in.sql";
 import back0001 from "../../migrations/runner-back/0001-by-agents.sql";
 import said0001 from "../../migrations/runner-said/0001-columns.sql";
 import said0002 from "../../migrations/runner-said/0002-taken.sql";
@@ -26,6 +27,7 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner", version: 4, name: "tables", sql: migration0004 },
   { aspect: "runner", version: 5, name: "revoked-by", sql: migration0005 },
   { aspect: "runner", version: 6, name: "ends", sql: migration0006 },
+  { aspect: "runner", version: 7, name: "let-in", sql: migration0007 },
   // Where a computer's credential was found leaked: a table, and an aspect, of its own.
   {
     aspect: "runner-key-found",
@@ -143,7 +145,8 @@ const KEY_FOUND_AGAIN_MS = 24 * 3600_000;
 
 const RUNNER_COLUMNS =
   "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt, madeWith, endsAt, claudeSignedIn, conditions, cannotStart, callsItself";
-const PLACEMENT_COLUMNS = "accountId, agentId, runnerId, since";
+const PLACEMENT_COLUMNS =
+  "accountId, agentId, runnerId, since, startedBy, letIn";
 
 function selectRunner(
   sql: SqlStorage,
@@ -596,13 +599,16 @@ function placeSession(
     .exec<Runner.Placement>(
       "INSERT INTO RunnerPlacement (" +
         PLACEMENT_COLUMNS +
-        ") VALUES (?, ?, ?, ?) ON CONFLICT (accountId, agentId) DO UPDATE SET " +
-        "runnerId = excluded.runnerId, since = excluded.since RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, agentId) DO UPDATE SET " +
+        "runnerId = excluded.runnerId, since = excluded.since, startedBy = excluded.startedBy, " +
+        "letIn = excluded.letIn RETURNING " +
         PLACEMENT_COLUMNS,
       placement.accountId,
       placement.agentId,
       placement.runnerId,
       placement.since,
+      placement.startedBy,
+      placement.letIn,
     )
     .one();
 }
@@ -649,6 +655,20 @@ function selectAllowed(sql: SqlStorage, ref: Runner.Ref): Runner.Allowed[] {
       ref.accountId,
       ref.id,
       Runner.MAX_ALLOWED,
+    )
+    .toArray();
+}
+
+/** The agents with a live session on the computer, with who started each and on whose right (let-in.ts `on`). */
+function selectPlaced(sql: SqlStorage, ref: Runner.Ref): Runner.Placement[] {
+  return sql
+    .exec<Runner.Placement>(
+      "SELECT " +
+        PLACEMENT_COLUMNS +
+        " FROM RunnerPlacement WHERE accountId = ? AND runnerId = ? ORDER BY agentId LIMIT ?",
+      ref.accountId,
+      ref.id,
+      Runner.MAX_ON_IT,
     )
     .toArray();
 }
@@ -755,6 +775,7 @@ export {
   selectRunnerLoads as selectLoads,
   selectCodespaceLoads,
   placeSession as place,
+  selectPlaced,
   selectPlacement,
   unplaceSession as unplace,
 };

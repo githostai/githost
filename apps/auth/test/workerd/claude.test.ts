@@ -50,6 +50,8 @@ async function startCloning(
     readonly only: number | null;
     readonly hidden?: boolean;
     readonly stranger?: Stranger;
+    /** Chosen for its person's codespace, which brings its own machine. */
+    readonly inCodespace?: boolean;
   } = {
     only: null,
   },
@@ -102,6 +104,13 @@ async function startCloning(
     },
   );
   expect(started.status).toBe(202);
+  if (home.inCodespace === true)
+    await runInDurableObject(stubOf("agent"), (_instance, state) => {
+      state.storage.sql.exec("UPDATE Session SET place = 'codespace'");
+      state.storage.sql.exec(
+        "UPDATE SessionPrepare SET job = json_remove(job, '$.container')",
+      );
+    });
   await runDurableObjectAlarm(stubOf("agent"));
   const runnerId = String(field(started.body, "runner"));
   return {
@@ -502,6 +511,42 @@ describe("a start's pick", () => {
     });
     expect(await begins(["mona/site", "mona/other"])).toBeUndefined();
   });
+
+  it.each([undefined, "agent"] as const)(
+    "says it in its person's codespace too, and sends nothing of the setup there (#1034), for %s",
+    async (stranger) => {
+      const { sent } = await startCloning(["mona/site"], {
+        only: null,
+        inCodespace: true,
+        ...(stranger === undefined ? {} : { stranger }),
+      });
+      const { spec, container } = (
+        sent as { body: { spec: object; container?: unknown } }
+      ).body;
+      expect(spec).toMatchObject({
+        begins_in: {
+          url: expect.stringMatching(/\/mona\/site\.git$/) as string,
+          ...(stranger === undefined ? {} : { stranger }),
+        },
+      });
+      expect(spec).not.toHaveProperty("devcontainer");
+      expect(container).toBeUndefined();
+      await runInDurableObject(
+        env.RepoDomain.getByName("r902"),
+        async (_instance, state) =>
+          expect(await state.storage.get("devcontainerFor")).toMatchObject({
+            codespace: true,
+          }),
+      );
+      expect(
+        await runInDurableObject(stubOf("agent"), (_instance, state) =>
+          state.storage.sql
+            .exec("SELECT machineRepoId FROM SessionState")
+            .toArray(),
+        ),
+      ).toEqual([{ machineRepoId: null }]);
+    },
+  );
 
   it.each([
     ["only a message", null],

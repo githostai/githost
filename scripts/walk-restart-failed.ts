@@ -123,7 +123,7 @@ export default async function walk(w: Walk): Promise<void> {
     check(
       "the restart page says why, and what to do",
       after.includes("couldn't stop its current session") &&
-        after.includes("restart studio first"),
+        after.includes("restart the computer studio first"),
       after,
     );
     const own = await four("page", `/agents/${LOGIN}`);
@@ -154,7 +154,9 @@ export default async function walk(w: Walk): Promise<void> {
       const said = await four(name, at);
       check(
         `${name} says the computer's words, and not Claude Code's own`,
-        said.includes("Restart studio, then start the agent again.") &&
+        said.includes(
+          "Restart the computer studio, then start the agent again.",
+        ) &&
           said.includes("The restart on studio failed") &&
           !said.includes("background service"),
         said,
@@ -229,8 +231,15 @@ export default async function walk(w: Walk): Promise<void> {
         `${name} says why, and which computer to restart`,
         said.includes(lead) &&
           said.includes("stopped answering on studio") &&
-          said.includes("Restart studio, then start the agent again.") &&
+          said.includes(
+            "Restart the computer studio, then start the agent again.",
+          ) &&
           !/this computer|background service/.test(said),
+        said,
+      );
+      check(
+        `${name} offers to start the agent, and calls that no restart`,
+        said.includes("Start it again…") && !said.includes("Restart…"),
         said,
       );
     }

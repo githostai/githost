@@ -78,15 +78,20 @@ pub fn under(githost: Value, mut theirs: Map<String, Value>, closed: &[String]) 
     out
 }
 
-/// The rule against Claude Code changing `path` (a file, or a pattern), as its rules name a whole path.
+/// The rule against Claude Code changing `path` (a file, or a pattern).
 pub fn no_edit(path: &Path) -> String {
+    format!("Edit({})", whole(path))
+}
+
+/// A whole path, as Claude Code's rules name one.
+pub fn whole(path: &Path) -> String {
     let p = path.display().to_string().replace('\\', "/");
     // A drive's letter is its first folder there: //c.
     match p.split_once(':') {
         Some((drive, rest)) if drive.len() == 1 => {
-            format!("Edit(//{}{rest})", drive.to_ascii_lowercase())
+            format!("//{}{rest}", drive.to_ascii_lowercase())
         }
-        _ => format!("Edit(/{p})"),
+        _ => format!("/{p}"),
     }
 }
 

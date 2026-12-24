@@ -19,7 +19,7 @@ import Time from "../Time.astro";
 import { goalWaitsOn, type HeldGoal } from "../../lib/account/spoke-words";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalForms from "./GoalForms.astro";
-import { accountPath, agentShown, profilePath } from "../../lib/format";
+import { accountPath, agentShown, profilePath, pullPath } from "../../lib/format";
 import { goalWords, onlyRef, refKey, type RefsNow } from "../../lib/status-refs";
 
 interface Props {
@@ -64,6 +64,7 @@ const hrefOf = (who: string) => (who.includes("/") ? accountPath(who, "agent") :
 const asks = goalWaitsOn(g, creator, viewer);
 const mine = me(g.setBy);
 const call = g.lastCall;
+const onPull = call?.pull == null ? null : `${call.pull.repository}#${String(call.pull.number)}`;
 const heading = g.state === "says_done" ? "It says its goal is done" : g.state === "done" ? "Its goal is done" : "Its goal";
 const Who = (login: string) => (me(login) ? "You" : nameOf(login));
 ---
@@ -78,11 +79,11 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
   <div class="gl-open">
     <p class="gl-sentence">{sentence}</p>
     {g.state === "done" && call?.verdict === "done" ? (
-      <p class="gl-by" {...calledNow}>{Who(call.by)} said so <Time at={call.at} format="words" />. It finishes anything else it was given, then sleeps until somebody gives it more.</p>
+      <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said so" : <>merged <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />. It finishes anything else it was given, then rests until somebody gives it more.</p>
     ) : (
       <p class="gl-by">Set by {mine ? "you" : <a href={hrefOf(g.setBy)}>{nameOf(g.setBy)}</a>} <Time at={g.setAt} format="words" />{g.state === "says_done" && g.claimedAt !== null && <>; it said it's done <Time at={g.claimedAt} format="words" /></>}.</p>
     )}
-    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} said not yet <Time at={call.at} format="words" />: “{call.reason}”</p>}
+    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said not yet" : <>asked for changes on <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />{call.pull === null ? <>: “{call.reason}”</> : "."}</p>}
     <GoalForms goal={{ ...g, body: undefined }} login={login} agentId={agentId} shown={shown} viewer={viewer} mayChange={mayChange} session={session} action={action} acted={acted} />
   </div>
 </details>

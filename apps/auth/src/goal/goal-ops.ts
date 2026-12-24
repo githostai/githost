@@ -206,13 +206,13 @@ function parseAskedBody(body: unknown): Goal.AskedBody {
 }
 
 /** POST /goal/pull's body. */
-function parsePullBody(body: unknown): Goal.OnPull {
+function parsePullBody(body: unknown): Goal.PullBody {
   const message: unknown = isRecord(body)
     ? { ...body, kind: "pull", agentId: 1 }
     : body;
   if (!Inbound.isWakeQueueMessage(message) || message.kind !== "pull")
     throw invalid(
-      "{what: merged | changes, by, repoId, repo: owner/name, number, at}",
+      "{what: merged | landed | changes, by, repoId, repo: owner/name, number, at}",
     );
   const { what, by, repoId, repo, number, at } = message;
   return { what, by, repoId, repo, number, at };
@@ -807,13 +807,13 @@ function answerOnPull(
 
 /**
  * POST /goal/pull (the wake consumer): somebody else merged a pull request the agent opened, or asked for changes there.
- * Merged, it waits for a review of that one no more, whoever did. What whoever set the goal did is kept beside it, since
+ * Merged, it waits for a review of that one no more, whoever did, or however its commits landed. What whoever set the goal did is kept beside it, since
  * it may answer the goal now or once the agent says it's done (answerOnPull). A repeat changes nothing. Nobody is woken
  * for it, a goal given back included: what a merge or a review wakes for is the Inbox's.
  */
 function onPull(
   access: Account.ContextAccess,
-  did: Goal.OnPull,
+  did: Goal.PullBody,
   now: number,
 ): void {
   const { context } = access;
@@ -822,7 +822,9 @@ function onPull(
   if (context.entity.type !== "Bot" || did.by === accountId) return;
   const { login } = SessionOps.refreshAgent(context);
   context.storage.transactionSync(() => {
-    if (did.what === "merged") SessionOps.takeMerge(context, did);
+    const { what, ...act } = did;
+    if (what !== "changes") SessionOps.takeMerge(context, act, now);
+    if (what === "landed") return;
     const goal = GoalSql.select(context.sql, accountId);
     if (
       goal === undefined ||
@@ -831,7 +833,7 @@ function onPull(
       did.at <= goal.setAt ||
       goal.pulls.some(
         (p) =>
-          p.what === did.what &&
+          p.what === what &&
           p.by === did.by &&
           p.repoId === did.repoId &&
           p.number === did.number &&
@@ -842,7 +844,7 @@ function onPull(
     const kept = GoalSql.setPulls(
       context.sql,
       accountId,
-      [did, ...goal.pulls]
+      [{ what, ...act }, ...goal.pulls]
         .toSorted((a, b) => b.at - a.at)
         .slice(0, Goal.MAX_PULLS),
     );

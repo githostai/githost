@@ -113,6 +113,7 @@ import * as EndingOps from "../credential/ending-ops.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
 import type * as Codespace from "../codespace/codespace.ts";
 import * as LeftOps from "../left/left-ops.ts";
+import * as LetIn from "../runner/let-in.ts";
 import * as PickRefused from "../runner/pick-refused.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
@@ -395,7 +396,7 @@ function parseHeardBody(body: unknown): Session.HeardBody {
 /** PUT /session/listed's body: what the runner's placement needs, and nothing else. */
 function parseListedBody(body: unknown): Session.ListedBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, generation, compact, runner } = body;
+  const { agentId, generation, compact, runner, startedBy = null } = body;
   if (!isId(agentId)) throw invalid("agentId: an agent's id");
   if (
     typeof generation !== "number" ||
@@ -408,6 +409,8 @@ function parseListedBody(body: unknown): Session.ListedBody {
     (typeof runner !== "string" || !RUNNER_ID.test(runner))
   )
     throw invalid("runner: a runner's id or null");
+  if (startedBy !== null && !isId(startedBy))
+    throw invalid("startedBy: an account's id or null");
   if (
     !Session.isRecord(compact) ||
     !Session.isCompactState(compact.state) ||
@@ -424,6 +427,7 @@ function parseListedBody(body: unknown): Session.ListedBody {
       session: compact.session,
     },
     runner,
+    startedBy,
   };
 }
 
@@ -643,7 +647,8 @@ function compactNow(context: Account.Context): Session.Compact {
  * the run it was last told (SessionState's told columns), and each session that ended since, once
  * (SessionSql.takeUntold): an end with another session after it is told as its own run first, so
  * nothing that reads runs loses its conclusion. A blip between two tellings (running, asleep, running
- * again) is told as where it came to. Its owner hears only that the computer it runs on changed: then
+ * again) is told as where it came to. Its owner hears only that the computer it runs on changed, or whom it
+ * was started for there, as a renewal by somebody else changes it (githost#1037): then
  * the listed mark is set, and the one session/listed message queued if it wasn't. SessionState is
  * written only when it's told or a mark changes. Call it in the transaction of the change, or from
  * session/told for a runner's move (sessionMoved). Whether its home is told, which queues the stream's
@@ -718,13 +723,25 @@ function recompact(
     before.last !== next.last;
   // Between turns is said of the session as it was: a move of its state is past it.
   const resting = moved ? null : row.restingSince;
+  const owned = context.entity.type === "Bot";
+  const elsewhere = moved && before.computer !== computer;
+  // Whom it's for changes with its session, or when it's taken over, which forgets whom was told (handOver). It's
+  // worked out only then, since that reads its chain and a runner's every move comes through here.
+  const starter =
+    owned &&
+    computer !== null &&
+    open !== undefined &&
+    (elsewhere || before.session !== next.session || row.toldStarter === null)
+      ? startsFor(context, open)
+      : null;
   const listed =
-    moved && context.entity.type === "Bot" && before.computer !== computer;
+    owned && (elsewhere || (starter !== null && row.toldStarter !== starter));
   if (said !== row.stopped || heldAt !== row.heldAt || listed || told)
     SessionSql.writeState(sql, accountId, {
       stopped: said,
       heldAt,
       listed,
+      starter,
       told: told ? { ...next, computer } : undefined,
     });
   if (moved && row.restingSince !== null)
@@ -1435,10 +1452,14 @@ function takeAnswers(
   });
 }
 
-/** Somebody merged a pull request of the agent's: it waits for a review of it no more, whoever that was asked of. In the caller's transaction. */
+/**
+ * Somebody merged a pull request of the agent's: it waits for a review of it no more, whoever that was asked of. The
+ * wait ends now, and not when they turned on the auto-merge that did it. In the caller's transaction.
+ */
 function takeMerge(
   context: Account.Context,
-  merge: Pick<Goal.OnPull, "by" | "repoId" | "number" | "at">,
+  merge: Pick<Goal.OnPull, "by" | "repoId" | "number">,
+  now: number,
 ): void {
   const live = SessionSql.selectLive(context.sql, context.entity.accountId);
   const rest =
@@ -1453,7 +1474,7 @@ function takeMerge(
   setRest(context, live, {
     ...rest,
     what: rest.what.map((w) =>
-      ended(w) ? { ...w, account: merge.by, answeredAt: merge.at } : w,
+      ended(w) ? { ...w, account: merge.by, answeredAt: now } : w,
     ),
   });
 }
@@ -3299,7 +3320,12 @@ async function tellPrepare(
     );
     // Side by side: what's said of the wiki adds nothing to the wait for the other.
     const [read, wiki] = await Promise.all([
-      withDevcontainer(context, access.rid, kept),
+      withDevcontainer(
+        context,
+        access.rid,
+        kept,
+        open()?.place === "codespace",
+      ),
       wikiBeside(context, access.rid, kept),
     ]);
     const job =
@@ -3699,29 +3725,39 @@ async function withOnlyRepo(
  * Only for githost's own container, whose machine it configures, and only as a session begins: a wake
  * keeps what its start read, as a codespace keeps its config until it's rebuilt. A repository the agent
  * can't read (gone, or not its own) starts without one, as its clone will fail and say so. For another owner's repository, or a fork, the Repo answers one that applies nothing.
+ * In its person's codespace it brings only whose the files are, for its session to begin in the clone (githost#1034).
  */
 async function withDevcontainer(
   context: Account.Context,
   rid: string,
   job: PrepareJob,
+  inCodespace: boolean,
 ): Promise<PrepareJob> {
   const { spec, container } = job;
   const agent = context.entity;
   const goal = spec.goal;
-  if (container === undefined || !BEGINS.has(spec.kind) || agent.type !== "Bot")
+  if (
+    (container === undefined && !inCodespace) ||
+    !BEGINS.has(spec.kind) ||
+    agent.type !== "Bot"
+  )
     return job;
+  // Its machine is its person's codespace, whose repository, setup and size are the person's.
+  const noteRepo = (id: number | null): void => {
+    if (container !== undefined) noteMachineRepo(context, id);
+  };
   const of =
     goal !== undefined && "repo" in goal
       ? goal.repo
       : onlyRepo(spec.repos, context.env.PUBLIC_ORIGIN);
   if (of === undefined) {
-    noteMachineRepo(context, null);
+    noteRepo(null);
     return job;
   }
   const [owner = "", name = ""] = of.split("/");
   const repo = await repoByName(context.directory, owner, name);
   // What its codespace is of, as GitHub's is of one repository: the one this start is for.
-  noteMachineRepo(context, repo?.id ?? null);
+  noteRepo(repo?.id ?? null);
   if (repo === undefined) return job;
   // Read as the agent alone, with its chain: the file goes only into its machine, which clones the repository anyway,
   // and who may start it was judged at the start with the starter's own claims. A read as the starter guards nothing
@@ -3740,6 +3776,7 @@ async function withDevcontainer(
       repo.id,
       null,
       { ownerId: agent.ownerId, chain: chainOf(context) },
+      inCodespace ? "codespace" : "githost",
     );
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) {
@@ -3768,7 +3805,7 @@ async function withDevcontainer(
           },
         };
   const setup = read.devcontainer;
-  if (setup === null) return begun;
+  if (setup === null || container === undefined) return begun;
   if (setup.size !== undefined) noteMachineSizeAtLeast(context, setup.size);
   return {
     ...begun,
@@ -6145,6 +6182,12 @@ function handOver(
       stopped,
       stoppedOn: { name: window.name, why: "window" },
     };
+  }
+  // On the same computer still, for somebody else from now on: its owner hears whom (githost#1037).
+  // Forgotten too, so its next session is told again whoever that is for.
+  if (open !== undefined && !stopped && person !== to.was) {
+    SessionSql.forgetStarter(sql, entity.accountId);
+    relist(context);
   }
   return {
     loginOf,
@@ -9750,7 +9793,7 @@ async function sessionMoved(
         now,
       );
   }
-  // Each time a wait begins: at most once a reset, since it must have run since the last.
+  // Each time a wait begins: once a reset, and once more for each try its person asked for before it.
   else if (until !== null && session.waitsUntil === null && !backAsleep)
     await TellingOps.tellWaiting(access, context.entity, until, now);
 }
@@ -10099,6 +10142,28 @@ const triedAlready = (live: Session.Val, newest: number | undefined): boolean =>
   needsNews(live);
 
 /**
+ * Whether the person it answers to has written to it since `since`: they may know that its Claude limit has lifted
+ * early, so it tries once (githost#1049). Refused again, it sleeps from then, until the date Claude gives now. Not
+ * for an agent's message: agents write often, and each would be another refused try. `asked` names only the newest
+ * from anyone it answers to, so an agent above it writing just after its person would hide them: their own message
+ * is looked for as well.
+ */
+function personAskedSince(
+  context: Account.Context,
+  agent: Account.BotDef,
+  { asked, wrote = [] }: Session.WakeCheckBody,
+  since: number,
+): boolean {
+  const said = [
+    ...(asked === undefined ? [] : [asked]),
+    ...wrote.filter((w) => w.on === null),
+  ].filter((w) => w.at > since);
+  if (said.length === 0) return false;
+  const person = personOf(context, agent);
+  return said.some((w) => w.by === person);
+}
+
+/**
  * When its Inbox tries next, kept as each try is judged, whatever that comes to. Not for one whose computer went
  * offline: that one waits for the computer, and moves (movesAt).
  */
@@ -10205,7 +10270,7 @@ async function wakeCheck(
       ownerId: agent.ownerId,
       agent: jobAgentOf(context, agent),
     };
-  if (up() === undefined) return await wakeCanceled(access, body, now);
+  if (up() === undefined) return await wakeCanceled(access, agent, body, now);
   const budget = await BudgetSpendOps.standing(context, access.rid);
   // After the await: its session as it stands now.
   const live = up();
@@ -10221,7 +10286,8 @@ async function wakeCheck(
   if (
     live.state === "asleep" &&
     live.waitsUntil !== null &&
-    now < live.waitsUntil
+    now < live.waitsUntil &&
+    !personAskedSince(context, agent, body, live.since)
   )
     return { wake: false, why: "waiting" };
   if (triedAlready(live, body.newest)) return { wake: false, why: "tried" };
@@ -10422,6 +10488,7 @@ function afreshRefused(
  */
 async function wakeCanceled(
   access: Account.ContextAccess,
+  bot: Account.BotDef,
   body: Session.WakeCheckBody,
   now: number,
 ): Promise<Session.WakeCheck> {
@@ -10443,7 +10510,17 @@ async function wakeCanceled(
   if (asked === undefined) return not("nobody it answers to asked");
   const canceled = goesOnAfter(context, asked);
   if (typeof canceled === "string") return not(canceled);
-  if (canceled.waitsUntil !== null && now < canceled.waitsUntil)
+  // Its person's word since it was stopped has it try.
+  if (
+    canceled.waitsUntil !== null &&
+    now < canceled.waitsUntil &&
+    !personAskedSince(
+      context,
+      bot,
+      body,
+      SessionSql.selectStoppedAt(context.sql, canceled) ?? Infinity,
+    )
+  )
     return not("waiting", { wake: false, why: "waiting" });
   const budget = await BudgetSpendOps.standing(context, access.rid);
   if (budget.spentAt !== null)
@@ -11263,6 +11340,7 @@ async function tellListed(
     generation: row.listedGeneration,
     compact: compactNow(context),
     runner: runnerOf(live),
+    startedBy: live === undefined ? null : startsFor(context, live),
   };
   let told: boolean;
   try {
@@ -11583,11 +11661,12 @@ function putListed(
     if (body.runner === null)
       RunnerSql.unplace(context.sql, accountId, body.agentId);
     else
-      RunnerSql.place(context.sql, {
+      LetIn.place(context.sql, {
         accountId,
         agentId: body.agentId,
         runnerId: body.runner,
         since: body.compact.since ?? now,
+        startedBy: body.startedBy,
       });
   });
 }

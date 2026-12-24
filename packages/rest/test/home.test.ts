@@ -192,6 +192,7 @@ void describe("homeStatuses", () => {
         by: "mona",
         at: "2023-11-14T22:14:10Z",
         reason: "One is red.",
+        pull: null,
       },
       may_call: true,
       version: 7,

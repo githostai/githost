@@ -46,6 +46,7 @@ import linkTold0001 from "../../migrations/session-link-told/0001-told.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
 import moments0001 from "../../migrations/session-moments/0001-gone.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
+import told0002 from "../../migrations/session-told/0002-starter.sql";
 import waits0001 from "../../migrations/session-waits/0001-waits.sql";
 import type * as Started from "./started.ts";
 import asking0001 from "../../migrations/session-asking/0001-asking.sql";
@@ -208,6 +209,9 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-repos", version: 1, name: "repos", sql: repos0001 },
   // When the computer it sleeps on for being offline left (githost#944): a column of Session, after session-repos.
   { aspect: "session-offline", version: 1, name: "offline", sql: offline0001 },
+  // Whom its live session was started for, as the computer's owner was told (githost#1037): a column of SessionState,
+  // after everything that remade that table.
+  { aspect: "session-told", version: 2, name: "starter", sql: told0002 },
 ];
 
 /**
@@ -258,7 +262,7 @@ const SELECT =
 
 const STATE_COLUMNS =
   "accountId, heardAt, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
-  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold, machineAsk, owed";
+  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold, machineAsk, owed, toldStarter";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -2215,7 +2219,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -2244,24 +2248,38 @@ interface SessionStateChange {
   readonly told: Session.Told | undefined;
   /** The owner is to hear where it runs: the listed mark is set, and the generation goes up. */
   readonly listed: boolean;
+  /** Whom the session is for that the owner is to hear of, kept where `listed`. */
+  readonly starter: number | null;
+}
+
+/** The computer's owner is to be told afresh whom the agent's session is for. */
+function forgetStarter(sql: SqlStorage, accountId: number): void {
+  sql
+    .exec(
+      "UPDATE SessionState SET toldStarter = NULL WHERE accountId = ? RETURNING accountId",
+      accountId,
+    )
+    .toArray();
 }
 
 /** Keep the agent's marks, in one write of the row the caller has read (ensureState). */
 function writeState(
   sql: SqlStorage,
   accountId: number,
-  { stopped, heldAt, listed, told }: SessionStateChange,
+  { stopped, heldAt, listed, starter, told }: SessionStateChange,
 ): void {
   sql
     .exec(
       "UPDATE SessionState SET stopped = ?1, heldAt = ?2, " +
-        "listedGeneration = listedGeneration + ?3, listedDirty = max(listedDirty, ?3)" +
-        (told === undefined ? "" : ", " + toldSet(5)) +
+        "listedGeneration = listedGeneration + ?3, listedDirty = max(listedDirty, ?3), " +
+        "toldStarter = CASE ?3 WHEN 1 THEN ?5 ELSE toldStarter END" +
+        (told === undefined ? "" : ", " + toldSet(6)) +
         " WHERE accountId = ?4 RETURNING accountId",
       stopped,
       heldAt,
       listed ? 1 : 0,
       accountId,
+      starter,
       ...toldParams(told),
     )
     .toArray();
@@ -2706,6 +2724,7 @@ export {
   clearListed,
   clearWoken,
   ensureState,
+  forgetStarter,
   insertSession as insert,
   selectModStart,
   insertModStart,

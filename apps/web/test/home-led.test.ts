@@ -203,6 +203,57 @@ void test("a goal that's only an issue is said by the issue's title, where the r
   assert.equal(said(null), "mona/bakery#1");
 });
 
+void test("a merge that made its goal done is said, to whoever merged it alone (githost#1038)", () => {
+  const done = held("done");
+  const agent = (by: number, pull = true) =>
+    ledOf(
+      [
+        {
+          agents: [
+            row(1, 5, {
+              ...done,
+              mayCall: true,
+              held: {
+                ...done.held!,
+                lastCall: {
+                  verdict: "done",
+                  by,
+                  at: 9,
+                  reason: "Merged geo/orbit#12.",
+                  evidence: [],
+                  ...(pull ? { pull: { repo: "geo/orbit", number: 12 } } : {}),
+                },
+              },
+            }),
+          ],
+          more: false,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          teams: [],
+          away: [],
+          opened: [],
+        },
+      ],
+      "mara",
+      1,
+    ).agents[0]!;
+  const a = agent(1);
+  assert.deepEqual(goalRefs([a]), [{ repo: "geo/orbit", number: 12 }]);
+  const read = {
+    repo: "geo/orbit",
+    title: "Retry a lost order",
+    isPull: true,
+    state: "closed" as const,
+  };
+  const title = (to: typeof read | null) =>
+    goalNamed(a, new Map([["geo/orbit#12", to]])).goal?.merged?.title;
+  assert.equal(title(read), "Retry a lost order");
+  assert.equal(title(null), null);
+  assert.equal(agent(2).goal?.merged, undefined);
+  assert.equal(agent(1, false).goal?.merged, undefined);
+});
+
 /** Its budget, spent since 4. */
 const BROKE = { spent: 5, budget: 5, allotted: 0, exhaustedAt: 4 };
 

@@ -882,7 +882,7 @@ describe("an agent's goal", () => {
   describe("a merge by whoever set it is their Done (githost#1038)", () => {
     const PULL: Goal.Evidence = { kind: "pull_request", ref: "mona/site#12" };
     /** Merged by `by`, `after` ms from now. */
-    const merge = async (more: Partial<Goal.OnPull> = {}) => {
+    const merge = async (more: Partial<Goal.PullBody> = {}) => {
       const response = await stubOf("agent").fetch("https://auth/goal/pull", {
         method: "POST",
         headers: {
@@ -1075,7 +1075,7 @@ describe("an agent's goal", () => {
     it("and changes they ask for there are their Not yet, which the review itself tells the agent", async () => {
       await start(null);
       await set();
-      const changes = (more: Partial<Goal.OnPull> = {}) =>
+      const changes = (more: Partial<Goal.PullBody> = {}) =>
         merge({ what: "changes", ...more });
       // Before it says it's done, there's nothing to send back.
       await changes();
@@ -1188,11 +1188,35 @@ describe("an agent's goal", () => {
       await rest({ as: "waiting", on: ["review"], what: [wait] });
       await merge({ number: 13 });
       expect((await lastRest())?.what).toEqual([wait]);
-      const at = Date.now() + 1;
-      await merge({ by: ACCOUNTS.stranger, at });
-      expect((await lastRest())?.what).toEqual([
-        { ...wait, account: ACCOUNTS.stranger, answeredAt: at },
-      ]);
+      // By auto-merge turned on a while ago, the wait still ends now.
+      const before = Date.now();
+      await merge({ by: ACCOUNTS.stranger, at: before - 60_000 });
+      const [ended] = (await lastRest())?.what ?? [];
+      expect(ended).toMatchObject({ ...wait, account: ACCOUNTS.stranger });
+      expect(ended?.answeredAt).toBeGreaterThanOrEqual(before);
+    });
+
+    it("merged only because its commits came with another's merge, answers nothing, and ends that wait", async () => {
+      await start(null);
+      await set();
+      await rest({
+        as: "waiting",
+        on: ["review"],
+        what: [
+          {
+            on: "review",
+            account: ACCOUNTS.person,
+            repoId: SITE,
+            thing: "pull/12",
+          },
+        ],
+      });
+      await claim([PULL]);
+      await merge({ what: "landed", at: Date.now() + 5 });
+      expect(await goalState()).toBe("says_done");
+      expect((await lastRest())?.what[0]?.answeredAt).toEqual(
+        expect.any(Number),
+      );
     });
   });
 
