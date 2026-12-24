@@ -4,6 +4,7 @@ import * as Box from "./box-draft";
 import { cameBack, justDone } from "./came-back";
 import { letGo, wasLetGo } from "./let-go";
 import { WRITTEN } from "./live-page";
+import { sentFrom } from "./pass-over.ts";
 import { newSendId, SEND_ID } from "./sent";
 
 type Field = HTMLTextAreaElement | HTMLInputElement;
@@ -172,8 +173,9 @@ export function keepBoxes(store: Storage, login: string): void {
       a.addEventListener("change", () => {
         save();
       });
-    box.form?.addEventListener("submit", () => {
+    box.form?.addEventListener("submit", (e) => {
       save(true);
+      if (e.currentTarget instanceof HTMLFormElement) sentFrom(e.currentTarget);
     });
     for (const a of box.form?.querySelectorAll("[data-keep-cancel]") ?? [])
       a.addEventListener("click", () => {
