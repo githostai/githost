@@ -316,7 +316,7 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
         {propose === "not-branches" && <p class="where-more">Pull requests are between branches: choose a branch on each side to propose one.</p>}
         {propose === "no-access" && <p class="where-more">{from.elsewhere === null ? <>Opening a pull request from a branch here takes write access to {name}.</> : <>Sign in to open a pull request from {from.elsewhere}.</>}</p>}
         {saved !== null && proposes && <p class="where-more">{file === null && `${changedWords(cmp)}. `}Readers of the wiki don't see this until it's published.</p>}
-        {saved === null && propose === "wiki" && between && proposes && <p class="where-more">Readers of the wiki see <Ref name={repo.defaultBranch ?? base} /> only, and a wiki takes no pull requests. <a href={PUBLISH_GUIDE}>How to publish a branch</a></p>}
+        {saved === null && propose === "wiki" && between && proposes && <p class="where-more ink-links">Readers of the wiki see <Ref name={repo.defaultBranch ?? base} /> only, and a wiki takes no pull requests. <a href={PUBLISH_GUIDE}>How to publish a branch</a></p>}
         {unpublished !== null && <Flash variant="danger" title="Not published." focus>{unpublished}</Flash>}
         {undiscarded !== null && <Flash variant="danger" title="Not discarded." focus>{undiscarded}</Flash>}
         {mayDiscard && discarding ? (
