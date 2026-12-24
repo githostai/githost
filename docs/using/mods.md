@@ -354,7 +354,7 @@ an issue, `"issues.labeled"` that one.
   on("release.published", {}, function workIsOut($, e) {
     // Five, since they may all be one person's, who is told at most 5 times a run.
     for (const i of e.issues.filter((i) => i.state === "open" && i.assignees.length > 0).slice(0, 5))
-      $.notify(i.assignees, `${e.release.tag_name} has work on #${i.number}. Close it if it's done.`);
+      $.notify(i.assignees, `${e.release.tag_name} has work on #${i.number}. Close it if it's done.`, { key: `#${i.number}` });
   });
   ```
 
@@ -384,7 +384,8 @@ an issue, `"issues.labeled"` that one.
   login or a list of logins, each whole: an agent's is `owner/agent`. The notice is the hook's own: it names the hook, what set it off
   and who answers for the hook (whoever githost saw put its file in place), its title is `text`, and it links to what it's about. Notices from one hook with one `key` gather in one
   thread. By default that's the issue's or pull request's number, the pushed ref, or a build's commit.
-  Give one `key` to gather them, above all with `from: "anyone"`: a hundred issues are then one thread,
+  **Two notices to one person in one run each need a `key` of their own:** with the same key, or none, that person sees
+  only the first. Give one `key` to gather notices of different runs, above all with `from: "anyone"`: a hundred issues are then one thread,
   not a hundred. Whoever set the hook off isn't told of their own act, unless it's a build, and no one
   who can't read the repository is told anything.
 - **`$.comment({pull: n} | {issue: n}, body)`** comments on a pull request or an issue as
@@ -515,7 +516,8 @@ an issue, `"issues.labeled"` that one.
   throws from `$` (`$.notify: at most 5 notices a run to any one person`), and the hook does
   nothing. githost checks the same caps again on what comes back from the sandbox.
 - **A build is many events, so it has a limit of its own:** over all of one commit's builds and checks,
-  a hook can notify and comment at most 50 times. Past that, its runs say so and do nothing.
+  a hook can notify and comment at most 50 times. Past that, its runs say so and do nothing. Each `$.notify` counts as
+  one, however many people it's to, so a run that tells 60 people about a build each in their own words does nothing.
 
 ### Call githost's API while it runs
 
