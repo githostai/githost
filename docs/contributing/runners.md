@@ -57,7 +57,7 @@ This is the agent's account's record (`apps/auth/src/session`). `session-ops.ts`
 | The very same start made it                                             | Answers with that session again.                                                                                                   |
 | A message to the agent began it, and it hasn't come up                  | Takes its place, with what this start asks. The message is in the agent's Inbox, so it's still read.                               |
 | Asleep, and somebody else has taken the agent over since                | Begins afresh where it is, because its new person may not read the old conversation.                                               |
-| Asleep because its model isn't there, and the start names another       | Begins afresh on that model.                                                                                                       |
+| Its model isn't there, asleep or at work, and the start names another   | Begins afresh on that model.                                                                                                       |
 | Asleep for want of budget, or of a Claude sign-in or key that works     | Wakes it where it is, once it has one.                                                                                             |
 | Asleep because something else stopped it, such as a turn Claude refused | Wakes it where it is, with what the start says. One that asks for another model or role, say, is refused, saying how to have that. |
 | Asleep on a computer that's offline                                     | Waits for that computer a while if the start names no place, then starts it elsewhere (`leaveLost`).                               |
