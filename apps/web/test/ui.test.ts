@@ -3610,10 +3610,7 @@ void describe("server rendering", () => {
     // Its file isn't read: there's no running it by hand.
     assert.equal(offPage.headers.get("x-githost-web-subrequests"), "9");
     const isOff = await offPage.text();
-    assert.match(
-      isOff,
-      /This workflow is off: nothing starts it, on any branch\./,
-    );
+    assert.match(isOff, /This workflow is off, on every branch\./);
     assert.match(isOff, /Turned off by/);
     // One of its runs is still going, and the page leads to it.
     assert.match(
@@ -3629,10 +3626,7 @@ void describe("server rendering", () => {
       { headers: { cookie: `githost_session=${AGENT_SESSION}` } },
     );
     const seen = await readerSees.text();
-    assert.match(
-      seen,
-      /This workflow is off: nothing starts it, on any branch\./,
-    );
+    assert.match(seen, /This workflow is off, on every branch\./);
     assert.doesNotMatch(seen, /name="action" value="o/);
     // Nobody who only reads turns it, whatever they send.
     await turn(AGENT_SESSION, "on");

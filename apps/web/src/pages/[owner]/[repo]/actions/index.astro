@@ -172,11 +172,12 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
         {wf && <Fragment slot="description"><span class="mono">{wf.path}</span></Fragment>}
       </PageHeader>
       {wf && wf.off !== null && (
-        <Flash variant="attention" title={wf.called ? "This workflow is off: only a workflow that calls it still runs it." : "This workflow is off: nothing starts it, on any branch."}>
+        <Flash variant="attention" title="This workflow is off, on every branch.">
           {wf.off === "quiet" ? <>It runs on a schedule, and nobody had worked in this repository for 60 days, so githost turned it off{turned !== null && <>{" "}<Time at={turned.at} /></>}.</>
             : wf.off === "forked" ? "It runs on a schedule and came with the fork, so it starts turned off."
             : turned === null ? "Somebody who can write here turned it off."
             : <>Turned off by {turned.by === null ? "a workflow's token" : <Who name={turned.by.login} kind={turned.by.type === "Bot" ? "Bot" : "User"} forWhom={turned.by.agent_owner?.login} />} <Time at={turned.at} />.</>}
+          {wf.called && " Another workflow that calls it still runs it: turn that one off too."}
           {(note?.kind === "ok" || runs.some((r) => r.status !== "completed")) && <>{" "}A run that had already started carries on until somebody cancels it: see those <a href={at({ workflow: String(wf.id), status: "in_progress" })}>in progress</a> and <a href={at({ workflow: String(wf.id), status: "queued" })}>queued</a>.</>}
         </Flash>
       )}
