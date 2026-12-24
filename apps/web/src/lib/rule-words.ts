@@ -2,18 +2,26 @@
 // node --test runs it as it is (test/rule-words.test.ts).
 import type * as Protection from "@githost/repo/protection";
 
+/** Whether the rule is switched off: kept, and holding nobody. A Repo from before rules could be off answers without it. */
+export const isOff = (rule: Protection.Rule): boolean =>
+  (rule.off ?? null) !== null;
+
+/** The approvals a rule asks for: asking for one from other than the last pusher asks for one. */
+export const approvalsOf = (r: Protection.Reviews): number =>
+  Math.max(r.count, r.lastPush ? 1 : 0);
+
 /** A rule as its page says it to anyone who reads the repository: what a change has to pass, a line each. */
 export function ruleWords(rule: Protection.Rule): string[] {
   const out: string[] = [];
   const r = rule.reviews;
-  if (rule.lock) out.push("The branch is locked: nothing can be pushed to it.");
+  if (rule.lock) out.push("The branch is locked.");
   if (r !== null) {
     out.push(
-      r.count === 0
+      approvalsOf(r) === 0
         ? "Changes go through a pull request."
-        : `Changes go through a pull request with ${r.count === 1 ? "1 approval" : `${String(r.count)} approvals`}.`,
+        : `Changes go through a pull request with ${approvalsOf(r) === 1 ? "1 approval" : `${String(r.count)} approvals`}.`,
     );
-    if (r.count > 0 && r.dismissStale)
+    if (approvalsOf(r) > 0 && r.dismissStale)
       out.push("A new push takes back the approvals given before it.");
     if (r.lastPush)
       out.push("Someone other than whoever pushed last has to approve.");
@@ -38,14 +46,17 @@ export function ruleWords(rule: Protection.Rule): string[] {
   return out;
 }
 
-/** What a change needs to get in under a rule, in a line, for the list of them; the rest is on the rule's own page. */
+/** What a change needs to get in under a rule, in a line, for the administrators' list of them; the rest is on the rule's own page. */
 export function ruleInShort(rule: Protection.Rule): string {
-  if (rule.lock) return "Locked: nothing can be pushed to it";
+  if (rule.lock)
+    return rule.enforceAdmins
+      ? "Locked: nothing can be pushed to it"
+      : "Locked: only administrators can push to it";
   const r = rule.reviews;
   const checks = rule.checks?.contexts.length ?? 0;
   const needs = [
-    ...(r !== null && r.count > 0
-      ? [r.count === 1 ? "1 approval" : `${String(r.count)} approvals`]
+    ...(r !== null && approvalsOf(r) > 0
+      ? [approvalsOf(r) === 1 ? "1 approval" : `${String(r.count)} approvals`]
       : []),
     ...(checks > 0
       ? [checks === 1 ? "1 check" : `${String(checks)} checks`]
@@ -81,9 +92,10 @@ export function ruleAlso(rule: Protection.Rule): string[] {
   return [
     ...(asks.length > 0 ? [`Also asks for ${listed(asks)}.`] : []),
     ...(lets.length > 0 ? [`Allows ${listed(lets)}.`] : []),
-    ...(admins || others > 0
+    ...(admins ? ["It doesn't hold administrators."] : []),
+    ...(others > 0
       ? [
-          `${admins ? "Administrators" : ""}${admins && others > 0 ? " and " : ""}${others > 0 ? `${String(others)} ${admins ? (others === 1 ? "other" : "others") : others === 1 ? "person or team" : "people or teams"}` : ""} can skip it.`,
+          `${String(others)} ${others === 1 ? "person or team" : "people or teams"} can skip its approvals.`,
         ]
       : []),
   ];
@@ -97,13 +109,18 @@ export function onceDeleted(
   rule: Protection.Rule,
   pattern: string,
   isDefault: boolean,
+  /** The rule holds nobody already, being off. */
+  already = false,
 ): string {
   const many = pattern.includes("*");
   const branch = many ? `any branch that ${pattern} covers` : pattern;
   const checks = (rule.checks?.contexts.length ?? 0) > 0;
   const without = [
     ...(rule.reviews !== null
-      ? ["a pull request", ...(rule.reviews.count > 0 ? ["an approval"] : [])]
+      ? [
+          "a pull request",
+          ...(approvalsOf(rule.reviews) > 0 ? ["an approval"] : []),
+        ]
       : []),
     ...(checks ? ["a passing check"] : []),
   ];
@@ -113,7 +130,7 @@ export function onceDeleted(
           `push straight to ${branch}${without.length === 0 ? "" : `, without ${listed(without).replace(" and ", " or ")}`}`,
         ]
       : checks
-        ? [`merge into ${branch} while its checks fail`]
+        ? [`push or merge into ${branch} while its checks fail`]
         : []),
     ...(rule.reviews === null && rule.mergeQueue !== null
       ? ["merge without the merge queue"]
@@ -126,9 +143,10 @@ export function onceDeleted(
       : [many ? "delete such a branch" : `delete ${pattern}`]),
     ...(rule.blockCreations && many ? ["start a new one"] : []),
   ];
+  const then = already ? "" : " then";
   return can.length === 0
-    ? `Anyone who can write here can then change ${branch} freely.`
-    : `Anyone who can write here, agents included, can then ${can.length === 1 ? can.join("") : `${can.slice(0, -1).join("; ")}; and ${can.slice(-1).join("")}`}.`;
+    ? `Anyone who can write here can${then} change ${branch} freely.`
+    : `Anyone who can write here, agents included, can${then} ${can.length === 1 ? can.join("") : `${can.slice(0, -1).join("; ")}; and ${can.slice(-1).join("")}`}.`;
 }
 
 /** The line of ruleWords that the rule's check names follow. */

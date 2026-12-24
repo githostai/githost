@@ -360,7 +360,7 @@ export interface IssueEvent {
   via?: string | null | undefined;
   event: string;
   created_at: string;
-  /** removed_from_merge_queue: GitHub's removal reason (CI_FAILURE, MANUAL, …); auto_merge_refused: the push hook's lines. */
+  /** removed_from_merge_queue: GitHub's removal reason (CI_FAILURE, MANUAL, …); auto_merge_refused: why it can't land (a push hook's lines, its enabler's path grants, its method). */
   reason?: string | null;
   /** removed_from_merge_queue: what the removal's reason was about (a push hook's lines, the rules' hints). */
   detail?: string | null;
@@ -541,6 +541,8 @@ export interface Pull {
     >
   >;
   viewer?: Viewer;
+  /** How it may land, as the repository's settings and the base's rule say: the first is the one to offer. */
+  merge_methods?: readonly ("merge" | "squash" | "rebase")[];
   /** The base has a merge queue: merging is "Merge when ready" (docs/api/pulls.md "Merge queue"). */
   merge_queue_required?: boolean;
   /** Its entry in that queue, or null. */

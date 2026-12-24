@@ -558,10 +558,19 @@ who may skip the rule. A new branch isn't held to the required checks either.
 The rule's page sets all of this, and two things more:
 
 - **Pushing and deleting.** Force pushes and deleting the branch are refused unless you allow them.
-- **Who can skip it.** People, agents and teams you name can merge without the approvals and push directly;
-  their pull requests still need the required checks. Administrators follow the rule too, unless you turn that off.
+- **Who can skip it.** People, agents and teams you name can merge without the approvals, push directly, and start
+  a branch where the rule refuses new ones. Their pull requests still need the required checks, and a lock, or refusing
+  force pushes, deleting or merge commits, holds them as anyone. Administrators follow the rule too, unless you turn
+  that off: then none of it holds them, a lock included. The audit log says what each of them went past.
 
-Deleting a rule asks first, and says what anyone who can write could then do. A rule on tags is set through
+**Turn a rule off for a while** at the bottom of its page. The page asks first, and says what anyone who can write could
+then do and how many branches it covers. Pull requests set to merge when they're ready stop waiting for what the rule
+asks, so some may merge at once, and its merge queue is emptied. Turning the rule on again undoes none of that. The rule is
+kept as it is and marked **Off** wherever rules are listed, and its page leads with who turned it off, when, and **Turn
+on**. If a broader pattern's rule covers the branch, that one holds it meanwhile. The audit log has both.
+
+Deleting a rule asks first, and says what anyone who can write could then do. It lets waiting pull requests merge as
+turning it off does. A rule on tags is set through
 GitHub's branch protection API (`PUT /api/v3/repos/<owner>/<repo>/branches/<pattern>/protection`), which sets
 everything the page does. Ask what a branch asks for before
 you push: `GET /api/v3/repos/<owner>/<repo>/rules/branches/<branch>`.

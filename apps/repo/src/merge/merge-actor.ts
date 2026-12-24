@@ -227,8 +227,27 @@ async function receiveMergeAuto(
     }
     return;
   }
-  if (MergeSql.selectAutoMerge(access.context.sql, message.number) === null) {
+  const waiting = MergeSql.selectAutoMerge(access.context.sql, message.number);
+  if (waiting === null) {
     MergeSql.clearAttempt(access.context.sql, message.number);
+    return;
+  }
+  // The base's rule, or the repository, stopped taking its method since it was turned on. Nothing the pull
+  // waits for changes that, so it goes off with the words turning it on would be refused with.
+  const refused = MergeOps.methodRefused(
+    access,
+    pull.baseRef,
+    waiting.method,
+    () => false,
+  );
+  if (refused !== null) {
+    MergeSql.clearAttempt(access.context.sql, message.number);
+    MergeOps.autoMergeRefused(
+      access,
+      message.number,
+      { refused: "method", reason: refused },
+      now,
+    );
     return;
   }
   const due = MergeOps.attemptDue(

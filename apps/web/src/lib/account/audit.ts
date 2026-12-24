@@ -22,7 +22,7 @@ import {
   settingsPath,
   whoDid,
 } from "../format.ts";
-import { branch, ruleWords } from "./rule-words.ts";
+import { branch, isRuleOff, ruleWords } from "./rule-words.ts";
 import type { Services } from "../services/request";
 
 /** Entries a page lists. */
@@ -562,6 +562,9 @@ const SKIPPED: Readonly<Record<string, string>> = {
   pull_request: "changes only through a pull request",
   non_fast_forward: "no force pushes",
   creation: "who may create it",
+  update: "a lock",
+  deletion: "no deleting",
+  required_linear_history: "no merge commits",
   ended_work: "ended work stays as it was saved",
   required_status_checks: "required checks",
 };
@@ -937,7 +940,19 @@ function sentenceOf(
             : `${by} changed what the environment ${environment} asks for on ${r.on}`;
       const p = (after ?? before)?.["pattern"] ?? (after ?? before)?.["refs"];
       const on = typeof p === "string" ? ` for ${branch(p)}` : "";
-      return `${by} ${made ? "added" : gone ? "removed" : "changed"} a branch rule on ${r.on}${on}`;
+      // Turning one off or on changes nothing else in it.
+      const wasOff = isRuleOff(before?.["rule"]);
+      const nowOff = isRuleOff(after?.["rule"]);
+      const did = made
+        ? "added"
+        : gone
+          ? "removed"
+          : wasOff === nowOff
+            ? "changed"
+            : nowOff
+              ? "turned off"
+              : "turned on";
+      return `${by} ${did} a branch rule on ${r.on}${on}`;
     }
     case "secret": {
       const st = after ?? before;

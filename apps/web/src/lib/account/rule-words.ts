@@ -17,6 +17,9 @@ const names = (xs: readonly string[]): string =>
     ? (xs[0] ?? "")
     : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]!}`;
 
+/** Whether a branch rule, as an entry keeps it, is switched off. */
+export const isRuleOff = (v: unknown): boolean => obj(obj(v)?.["off"]) !== null;
+
 /** An environment's rules (githost#579): the reviewers are counted, since the entry has their ids. */
 function environmentWords(r: Record<string, unknown>): string {
   const refs = obj(r["refs"]);
@@ -91,20 +94,26 @@ export function ruleWords(v: unknown): string {
   if (r["deletions"] === true) also.push("it can be deleted");
   if (r["blockCreations"] === true)
     also.push("creating a matching branch is refused");
+  // Accounts are named by id.
   const skip =
-    strings(r["bypass"]).length +
+    (Array.isArray(r["bypass"]) ? r["bypass"].length : 0) +
     (Array.isArray(r["bypassTeams"]) ? r["bypassTeams"].length : 0);
   if (r["enforceAdmins"] === true)
     also.push(
       skip > 0
-        ? `${String(skip)} may skip it, and administrators may not`
+        ? `${String(skip)} may skip its approvals`
         : "nobody may skip it, administrators included",
     );
-  else if (skip > 0)
-    also.push(`administrators and ${String(skip)} more may skip it`);
+  else
+    also.push(
+      skip > 0
+        ? `administrators aren't held to it, and ${String(skip)} may skip its approvals`
+        : "administrators aren't held to it",
+    );
   const ask =
     asks.length === 0
       ? "Asks nothing before a merge"
       : `Asks for ${names(asks)}`;
-  return also.length === 0 ? `${ask}.` : `${ask}; ${names(also)}.`;
+  const words = also.length === 0 ? `${ask}.` : `${ask}; ${names(also)}.`;
+  return !isRuleOff(r) ? words : `Off. ${words}`;
 }

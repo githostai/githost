@@ -142,7 +142,7 @@ export function protectionShape(
 export type ProtectionEventRule = Omit<
   ProtectionFacts["rule"],
   "bypass" | "bypassTeams" | "mergeQueue"
-> & { readonly mergeQueue: boolean };
+> & { readonly mergeQueue: boolean; readonly on: boolean };
 
 /** What a `branch_protection_rule` webhook is about. */
 export interface ProtectionEventFacts {
@@ -184,6 +184,8 @@ function ruleFields(r: ProtectionEventRule) {
     create_protected: r.blockCreations,
     authorized_actors_only: false,
     authorized_actor_names: [],
+    // Ours, in a ruleset's words: a rule switched off is kept, and holds nobody.
+    enforcement: r.on ? "active" : "disabled",
   };
 }
 
