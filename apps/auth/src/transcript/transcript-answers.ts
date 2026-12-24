@@ -8,6 +8,7 @@
 import type { R2Bucket, SqlStorage } from "@cloudflare/workers-types";
 import type * as Session from "../session/session.ts";
 import type * as Transcript from "./transcript.ts";
+import { GOAL_REMINDER, REMINDER } from "./reminders.ts";
 import * as AnswersSql from "./transcript-answers-sql.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 
@@ -290,22 +291,10 @@ const REFUSED =
 
 const STAMPED = /"timestamp":"(\d{4}-\d\d-\d\dT[^"]{1,20})"/;
 
-/**
- * How a turn begins that githost's plugin began to ask the agent for its status (its register.ts), as Claude Code
- * writes it in the conversation.
- */
-const REMINDER =
-  /^The [\w-]+ plugin sent a message[^\n]*:\s+githost: (?:there's work under your name on githost|you've changed files here|Still on this\?|your goal changed)/;
 /** What such a turn is for: the status, and finding the tool to say it with. Any other tool, and it's at work. */
 const FOR_STATUS =
   /^(?:ToolSearch|mcp__(?:plugin_)?githost(?:_githost)?__status)$/;
 
-/**
- * githost's own words from its stop hook, which ask about the agent's goal (register.ts renderNudge and renderAsks). By
- * its words, since a repository may have a stop hook too, and what the agent says after that one is about its work.
- */
-const GOAL_REMINDER =
-  /^Stop hook feedback:\s+githost: (?:you stopped with your goal not yet called done|before you stop, this still waits on you)/;
 /** What answers that: these, and asking somebody. */
 const FOR_GOAL =
   /^(?:ToolSearch|mcp__(?:plugin_)?githost(?:_githost)?__(?:status|goal_done|watch))$/;
