@@ -11276,6 +11276,12 @@ void describe("server rendering", () => {
     // conversations are a choice of their own beside it, off at first (githost/githost#479).
     const facts = html.slice(0, html.indexOf('value="githost"'));
     assert.match(facts, /What.s said from your yes on/);
+    // What it hears either way, and how to answer from a phone only once that would do something (githost/githost#1005).
+    assert.match(
+      facts,
+      /When an agent asks you something in Claude Code there, githost is told that it does, so it can tell you too, and not what\./,
+    );
+    assert.doesNotMatch(html, /githost-answers/);
     assert.match(facts, /its page says the rest stayed on the computer/);
     // Pictures go with it, and nothing is hidden in one: said above the buttons, and named by the form
     // (githost/githost#764).
@@ -11417,6 +11423,10 @@ void describe("server rendering", () => {
     assert.match(
       html,
       /The pictures your agents look at, and what their subagents do, stay on the computer\./,
+    );
+    assert.match(
+      html,
+      /Away from [^?]+\?<\/strong>[^]*?<code[^>]*>\/githost-answers on<\/code>/,
     );
     const offers = "Send pictures and subagents(?:&#39;|') work too";
     assert.match(html, new RegExp(`go once you choose <strong[^>]*>${offers}`));
