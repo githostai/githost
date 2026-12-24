@@ -13,7 +13,12 @@ import {
 import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
-import { patternName, ruleCount, rulesetId } from "@githost/rest/branches";
+import {
+  enforcementOf,
+  patternName,
+  ruleCount,
+  rulesetId,
+} from "@githost/rest/branches";
 import { accountLogin } from "@githost/rest/search-query";
 import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
 import {
@@ -1523,7 +1528,7 @@ class RepositoryNode {
         databaseId: rulesetId(r.dir.id, v),
         name: patternName(v.pattern),
         target: "BRANCH",
-        enforcement: "ACTIVE",
+        enforcement: enforcementOf(v) === "active" ? "ACTIVE" : "DISABLED",
         source: this,
         rules: { totalCount: ruleCount(v) },
       })),

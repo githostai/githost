@@ -58,6 +58,23 @@ async function resolveTeams(
   return slugs.map((slug) => ({ id: ids.get(slug) ?? 0, slug }));
 }
 
+/** A rule that refuses merge commits leaves pull requests some way to land, as GitHub asks of it. */
+function landsSomehow(s: Repo.Settings, rule: Protection.Rule): void {
+  if (!rule.linearHistory) return;
+  if (!s.allowSquashMerge && !s.allowRebaseMerge)
+    fail(
+      422,
+      "validation",
+      "linearHistory: this repository's pull requests land only by a merge commit, which this refuses. Allow squash or rebase merging first",
+    );
+  if (rule.mergeQueue?.method === "MERGE")
+    fail(
+      422,
+      "validation",
+      "linearHistory: the merge queue lands pull requests by a merge commit, which this refuses. Set the queue to squash or rebase",
+    );
+}
+
 /** Queue protection/changed's first step for `pattern`. Call inside the write's transaction. */
 function changed(
   access: Repo.ContextAccess,
@@ -96,6 +113,7 @@ function settingsOf(r: Protection.Rule): Events.Json {
     conversationResolution: r.conversationResolution,
     mergeQueue: r.mergeQueue !== null,
     blockCreations: r.blockCreations,
+    on: r.off === null,
   };
 }
 
@@ -141,8 +159,19 @@ async function putRule(
   write: Protection.RuleWrite,
   now: number,
 ): Promise<Protection.Val> {
+  if (
+    normalizePattern(pattern).startsWith("refs/tags/") &&
+    (write.reviews !== null ||
+      write.mergeQueue !== null ||
+      write.conversationResolution)
+  )
+    fail(
+      422,
+      "validation",
+      "a tag isn't changed by a pull request: a rule on tags holds who creates, moves and deletes them, and their checks",
+    );
   const bypassTeams = await resolveTeams(access, write.bypassTeams);
-  const rule: Omit<Protection.Rule, "blockCreations"> = {
+  const rule: Omit<Protection.Rule, "blockCreations" | "off"> = {
     reviews: write.reviews,
     checks: write.checks,
     enforceAdmins: write.enforceAdmins,
@@ -199,7 +228,16 @@ async function putRule(
     // nor one moved to another pattern.
     const blockCreations =
       write.blockCreations ?? (had ?? moved)?.rule.blockCreations ?? false;
-    const whole: Protection.Rule = { ...rule, blockCreations };
+    // Nor does it turn one on or off. Who turned it off, and when, stays through every other change.
+    const was = (had ?? moved)?.rule.off ?? null;
+    const off =
+      write.on === undefined
+        ? was
+        : write.on
+          ? null
+          : (was ?? { by: acting.actor.accountId, at: now });
+    const whole: Protection.Rule = { ...rule, blockCreations, off };
+    if (off === null) landsSomehow(context.entity.settings, whole);
     ProtectionSql.put(
       sql,
       pattern,

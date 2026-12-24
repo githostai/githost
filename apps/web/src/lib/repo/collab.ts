@@ -1694,6 +1694,7 @@ export function withMergeBox(
   return {
     ...pull,
     merge_blockers: unmet.map(blockerOf),
+    merge_methods: box.allowed,
     done_with: box.doneWith,
     missing_branch: box.missing,
     suggest_update: box.suggestUpdate,

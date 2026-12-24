@@ -518,7 +518,9 @@ async function openReceive(
   // naming nothing. Choose another default first (settings), then delete it.
   const current = "refs/heads/" + access.context.entity.defaultBranch;
   // Once for every ref, not once for each (CanParams.rules).
-  const rules = ProtectionSql.list(access.context.sql).map(Protection.summary);
+  const rules = ProtectionSql.applied(access.context.sql).map(
+    Protection.summary,
+  );
   for (const c of req.commands) {
     const checked = !isRefName(c.ref)
       ? { error: "funny refname" }
@@ -1122,7 +1124,7 @@ function applyReceive(
       changed: new Map(o.changed.map((c) => [c.ref, c.changed])),
     };
     const changed = facts.changed;
-    const stored = ProtectionSql.list(sql);
+    const stored = ProtectionSql.applied(sql);
     const rules = stored.map(Protection.summary);
     const refusals: RefReport[] = [];
     const going: Refs.Command[] = [];
@@ -1160,11 +1162,12 @@ function applyReceive(
           )
         : null;
       // What anyone may add to a save of their own. can() let an administrator past what holds ended work, which
-      // is past nothing here, unless a rule on the branch asks for a pull request.
+      // is past nothing here, unless a rule locks the branch or asks for a pull request.
       const ownSave = addsTo(c) && grow === null;
+      const over = mostSpecific(normalizePattern(c.ref), rules);
       const bypassed =
         bypass.has(c.ref) &&
-        !(ownSave && mostSpecific(normalizePattern(c.ref), rules)?.pr !== true);
+        !(ownSave && over?.pr !== true && over?.lock !== true);
       const own =
         updateRefusal(
           c,

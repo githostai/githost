@@ -23,6 +23,7 @@ const open = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  off: null,
   blockCreations: false,
 };
 
@@ -109,6 +110,7 @@ void test("a rule in a line says what a change needs to get in", () => {
     bypass: [],
     bypassTeams: [],
     mergeQueue: null,
+    off: null,
     ...o,
   });
   const reviews = (count: number) => ({
@@ -167,12 +169,13 @@ void test("the administrators' list says what else a rule holds, and nothing of 
     [
       "Also asks for code owners' approval, resolved conversations and no merge commits.",
       "Allows force pushes and deleting the branch.",
-      "Administrators and 2 others can skip it.",
+      "It doesn't hold administrators.",
+      "2 people or teams can skip its approvals.",
     ],
   );
   assert.deepEqual(
     ruleAlso({ ...open, forcePushes: false, deletions: false, bypass: [7] }),
-    ["1 person or team can skip it."],
+    ["1 person or team can skip its approvals."],
   );
 });
 

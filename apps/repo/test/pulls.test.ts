@@ -917,6 +917,7 @@ describe("pulls: reviews", () => {
               bypass: [],
               bypassTeams: [],
               mergeQueue: null,
+              off: null,
             },
             OWNER,
             T0,

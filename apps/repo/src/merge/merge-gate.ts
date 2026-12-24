@@ -87,7 +87,6 @@ const UNSKIPPABLE: ReadonlySet<Merge.BlockerRule> = new Set([
   "draft",
   "unknown",
   "conflict",
-  "lock_branch",
 ]);
 
 /** What a listed bypasser (by account or team) skips: the review requirements. */
@@ -307,7 +306,11 @@ function evaluate(input: GateInput): Merge.Gate {
   for (const [side, { login, n }] of sides)
     if (login === "" || (!authors.has(side) && !pushers.has(side) && n < 2))
       sides.delete(side);
-  const required = reviews?.count ?? 0;
+  // Asking that somebody other than the last pusher approves asks for an approval, whatever the count.
+  const required = Math.max(
+    reviews?.count ?? 0,
+    reviews?.lastPush === true ? 1 : 0,
+  );
   if (reviews !== null) {
     if (input.verdictsCut)
       add({

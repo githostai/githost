@@ -74,7 +74,7 @@ function ruleFor(
   sql: Repo.Context["sql"],
   baseRef: string,
 ): { readonly pattern: string; readonly rule: Protection.Rule } | null {
-  const best = mostSpecific(fullRef(baseRef), ProtectionSql.list(sql));
+  const best = mostSpecific(fullRef(baseRef), ProtectionSql.applied(sql));
   return best === null ? null : { pattern: best.pattern, rule: best.rule };
 }
 
@@ -657,6 +657,12 @@ function enableAutoMerge(
     const issue = IssuesSql.selectRow(context.sql, number);
     if (issue?.state !== "open" || pull.mergedAt !== null)
       invalid("this pull request is closed");
+    // It lands by the rule, whoever turned it on; through a queue, by the queue's own method.
+    const refused =
+      ruleFor(context.sql, pull.baseRef)?.rule.mergeQueue != null
+        ? null
+        : methodRefused(access, pull.baseRef, enable.method, () => false);
+    if (refused !== null) invalid(refused);
     const prior = MergeSql.selectAutoMerge(context.sql, number);
     keep(access, acting, number, prior, "enable", now);
     MergeSql.putAutoMerge(context.sql, number, auto, acting.act, now);
@@ -979,13 +985,48 @@ function listedStatus(
   }));
 }
 
-function allowedMethods(entity: Repo.Context["entity"]): Pulls.MergeMethod[] {
+/** Whether `rule` doesn't hold `acting` at all, `bypass` theirs to use: an admin where it doesn't enforce admins. */
+const exempt = (
+  rule: Protection.Rule | undefined,
+  acting: Issues.Acting | null,
+  bypass: boolean,
+): boolean =>
+  bypass && acting?.role === "admin" && rule?.enforceAdmins === false;
+
+/**
+ * How a pull request may land under `rule`, the first the one to offer: the methods the repository
+ * allows. A rule that refuses merge commits leaves out making one, or for whoever it doesn't hold
+ * (`free`) puts it last.
+ */
+function allowedMethods(
+  entity: Repo.Context["entity"],
+  rule: Protection.Rule | undefined,
+  free: boolean,
+): Pulls.MergeMethod[] {
   const s = entity.settings;
+  const linear = rule?.linearHistory === true;
+  const merge = s.allowMergeCommit ? ["merge" as const] : [];
   return [
-    ...(s.allowMergeCommit ? ["merge" as const] : []),
+    ...(linear ? [] : merge),
     ...(s.allowSquashMerge ? ["squash" as const] : []),
     ...(s.allowRebaseMerge ? ["rebase" as const] : []),
+    ...(linear && free ? merge : []),
   ];
+}
+
+/** Why `method` may not land on `baseRef`, or null: the repository leaves it out, or the branch's rule does. */
+function methodRefused(
+  access: Repo.ContextAccess,
+  baseRef: string,
+  method: Pulls.MergeMethod,
+  free: (rule: Protection.Rule | undefined) => boolean,
+): string | null {
+  const { sql, entity } = access.context;
+  const rule = ruleFor(sql, baseRef)?.rule;
+  if (allowedMethods(entity, rule, free(rule)).includes(method)) return null;
+  return allowedMethods(entity, undefined, false).includes(method)
+    ? `protected: merge commits are not allowed on ${baseRef.replace(/^refs\/heads\//, "")} (required_linear_history): squash or rebase instead`
+    : `Merge method ${method} is not allowed on this repository`;
 }
 
 /** GET /pulls/:n/merge: the pull page's merge section for `who`. */
@@ -1000,11 +1041,17 @@ function mergeBox(
   const { sql } = access.context;
   const pull = PullsSql.selectRow(sql, number);
   const open = IssuesSql.selectRow(sql, number)?.state === "open";
+  const rule =
+    pull === undefined ? undefined : ruleFor(sql, pull.baseRef)?.rule;
   const writer = who.acting !== null && IssuesOps.atLeast(who.acting, "write");
   return {
     gate: g,
     notCounted: notCounted(access.context.sql, number, who.reviewers),
-    allowed: allowedMethods(access.context.entity),
+    allowed: allowedMethods(
+      access.context.entity,
+      rule,
+      exempt(rule, who.acting, who.bypass),
+    ),
     autoMerge: MergeSql.selectAutoMerge(access.context.sql, number),
     approvalMerges: approvalMerges(access, who, teams, number),
     baseSince:
@@ -1147,6 +1194,8 @@ export {
   standing,
   listedStatus,
   allowedMethods,
+  methodRefused,
+  exempt,
   pullVal,
   sweep,
   opened,

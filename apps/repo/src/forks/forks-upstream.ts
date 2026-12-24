@@ -323,8 +323,10 @@ async function mergeUpstream(
         });
     }
   }
+  const rule = MergeOps.ruleFor(context.sql, ref)?.rule;
   const linear =
-    MergeOps.ruleFor(context.sql, ref)?.rule.linearHistory === true;
+    rule?.linearHistory === true &&
+    (rule.enforceAdmins || allowed.role !== "admin");
 
   const receive = await BranchLand.hold(context);
   const login = subject.login ?? "githost";
@@ -446,6 +448,8 @@ async function mergeUpstream(
       linear: linear ? "rebase this branch onto its parent's instead" : null,
       verdict,
       forced: false,
+      skipped: allowed.skipped,
+      bypasser: allowed.bypasser,
       from: parentId,
       conflicts:
         "There are merge conflicts with the parent's branch: merge it by hand",

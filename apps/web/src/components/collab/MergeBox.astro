@@ -185,13 +185,19 @@ const clean = pull.mergeable === true;
 type M = "merge" | "squash" | "rebase";
 // "unavailable": a rebase past the engine's cap (merge and squash still answer); not offered first.
 const conflictIn = (m: M) => pull.mergeability?.[m]?.state === "conflict" || pull.mergeability?.[m]?.state === "unavailable";
-const preferred: M = pull.merge_method === "squash" || pull.merge_method === "rebase" ? pull.merge_method : "merge";
-const method: M = !conflictIn(preferred) ? preferred : ((["merge", "squash", "rebase"] as M[]).find((m) => !conflictIn(m)) ?? preferred);
+const allowed: readonly M[] = pull.merge_methods ?? ["merge", "squash", "rebase"];
+const method = allowed.find((m) => !conflictIn(m)) ?? allowed[0];
+// A merge commit comes last only where the base's rule refuses one and the viewer isn't held by it.
+const pastRule = allowed.length > 1 && allowed.at(-1) === "merge";
 const methods: { m: M; label: string; hint: string }[] = [
-  { m: "merge", label: "Create a merge commit", hint: "all commits, joined by a merge commit" },
-  { m: "squash", label: "Squash and merge", hint: `one commit, authored by ${pull.user.login}` },
-  { m: "rebase", label: "Rebase and merge", hint: `each commit replayed onto ${REF}` },
-];
+  {
+    m: "merge" as const,
+    label: "Create a merge commit",
+    hint: pastRule ? `the rule for ${REF} asks for a squash or a rebase, and doesn't hold you` : "all commits, joined by a merge commit",
+  },
+  { m: "squash" as const, label: "Squash and merge", hint: `one commit, authored by ${pull.user.login}` },
+  { m: "rebase" as const, label: "Rebase and merge", hint: `each commit replayed onto ${REF}` },
+].filter((x) => allowed.includes(x.m)).toSorted((a, b) => allowed.indexOf(a.m) - allowed.indexOf(b.m));
 const why = (m: M) => {
   const c = pull.mergeability?.[m];
   return c?.state === "conflict" ? `conflicts${c.conflicts?.length ? ` in ${c.conflicts.join(", ")}` : ""}` : c?.state === "unavailable" ? "too many commits to replay one by one" : c?.state === "fast-forward" && m === "rebase" ? "a fast-forward: the base moves to the head" : null;

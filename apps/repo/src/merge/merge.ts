@@ -101,6 +101,7 @@ type BlockerRule =
   | "required_status_checks"
   | "required_check_source"
   | "strict"
+  | "required_linear_history"
   | "merge_queue"
   | "head_gone";
 
@@ -200,7 +201,7 @@ interface MergeBox {
    * here when they gave it, or (where the base's rule asks for reviews) can't now.
    */
   readonly notCounted: readonly Repo.AccountId[];
-  /** The methods the repository allows. */
+  /** How it may land, by the repository and the base's rule: the first is the one to offer. */
   readonly allowed: readonly Pulls.MergeMethod[];
   readonly autoMerge: Pulls.AutoMerge | null;
   /** Auto-merge is on, something holds the pull, and nothing would once the caller approves it: it merges then, or joins the merge queue. */

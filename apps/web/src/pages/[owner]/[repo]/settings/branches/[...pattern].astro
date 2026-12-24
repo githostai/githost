@@ -18,6 +18,7 @@ import LoginBox from "../../../../../components/LoginBox.astro";
 import Icon from "../../../../../components/Icon.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import Who from "../../../../../components/Who.astro";
+import Time from "../../../../../components/Time.astro";
 import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../../lib/can";
@@ -110,7 +111,7 @@ if (Astro.request.method === "POST") {
       if (is === null) formError = LOST;
       else {
         await saveParts(services, page, pattern, found, is);
-        return Astro.redirect(withQ({ done: is.enforceAdmins ? "Administrators follow this rule too." : "Administrators can skip this rule." }), 303);
+        return Astro.redirect(withQ({ done: is.enforceAdmins ? "Administrators follow this rule too." : "This rule doesn't hold administrators." }), 303);
       }
     } else if (action === "skip-account") {
       const login = String(form.get("login") ?? "").trim().replace(/^@/, "");
@@ -131,6 +132,9 @@ if (Astro.request.method === "POST") {
     } else if (action === "skip-remove") {
       await saveSkip(services, page, pattern, found, { kind: "remove", of: form.get("kind") === "team" ? "team" : "account", id: Number(form.get("id")) });
       return Astro.redirect(withQ({ done: `${String(form.get("who") ?? "")} can't skip the approvals anymore.` }), 303);
+    } else if (action === "off" || action === "on") {
+      if (own && found) await turnRule(services, page, pattern, found, action === "on");
+      return Astro.redirect(withQ({ done: action === "on" ? "This rule is on again." : "This rule is off." }), 303);
     } else if (action === "delete") {
       if (own) await removeRule(services, page, pattern);
       return Astro.redirect(`${repoSettingsPath(name, "branches")}?${new URLSearchParams({ done: under === null ? `The rule for ${pattern} is deleted.` : `The rule for ${pattern} is deleted. The rule for ${shortName(under.pattern)} covers it now.` })}`, 303);
@@ -155,6 +159,8 @@ if (Astro.request.method === "POST") {
           303,
         );
       }
+    } else if (action === "save" && rows.length === 0 && strict) {
+      formError = "There's no required check for an up-to-date branch to run. Add one first, or leave that box clear.";
     } else if (action === "save") {
       const sources = new Map(posted.map((r) => [r.context, r.source]));
       await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "sources", sources }), strict);
@@ -173,7 +179,13 @@ const queue = queueView(found);
 const skip = await skipView(services, page, found);
 const others = skip.skippers.length;
 const isDefault = !page.view.empty && page.view.repo.defaultBranch === pattern;
-const deleting = own && Astro.url.searchParams.get("confirm") === "delete";
+const confirming = own ? Astro.url.searchParams.get("confirm") : null;
+const deleting = confirming === "delete";
+const off = own ? rule.off ?? null : null;
+const turningOff = confirming === "off" && off === null;
+/** What holds the branch while this rule is off, or gone. */
+const without = under === null ? onceDeleted(rule, pattern, isDefault) : `The rule for ${shortName(under.pattern)} covers ${pattern} instead.`;
+const covers = turningOff && pattern.includes("*") ? await branchesCovered(services, page, pattern) : null;
 const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
 ---
 <SettingsLayout title={`Branch rule ${pattern}`} repo={{ name, detail: repo, openPulls: page.openPulls }} current="branches">
@@ -183,6 +195,12 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {formError && refusedIn === null && <Flash variant="danger" title="Couldn't save." focus>{formError}</Flash>}
+    {off !== null && (
+      <Flash variant="attention" title="This rule is off.">
+        Turned off{skip.offBy !== null && <> by <Who name={skip.offBy.login} kind={skip.offBy.type} /></>} <Time at={off.at} />. Nothing in it holds {pattern} until it's turned on. {without} You can still change it here.
+        <form slot="actions" method="post" action={here}><Button type="submit" name="action" value="on">Turn on</Button></form>
+      </Flash>
+    )}
 
     <section class="set-sec" aria-labelledby="lands-h">
       <div class="set-head"><h2 id="lands-h">How a change gets in</h2></div>
@@ -194,7 +212,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
             <select id="lands" name="lands" aria-describedby="lands-hint">
               {LANDS.map((l) => <option value={l.key} selected={l.key === String(lands)}>{l.label}</option>)}
             </select>
-            <span class="hint" id="lands-hint">Authors can't approve their own pull requests, so if you work here alone, choose no approval needed. Required checks hold pull requests, not pushes.</span>
+            <span class="hint" id="lands-hint">Authors can't approve their own pull requests, so if you work here alone, choose no approval needed. Required checks hold a push too: its commit has to have passed them.</span>
           </div>
           <div class="lands-approvals stack-sm">
             <div class="mq-toggle">
@@ -239,7 +257,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           <div class="mq-toggle">
             <BoxWas name="lock" on={lock} />
             <label class="mq-on"><input type="checkbox" name="lock" checked={lock} aria-describedby="lock-hint" /> Lock the branch</label>
-            <span class="hint" id="lock-hint">Nobody can push or merge into it, administrators included, until it's unlocked here.</span>
+            <span class="hint" id="lock-hint">{enforceAdmins ? "Nobody can push or merge into it, administrators included, until it's unlocked here." : "Only administrators can push or merge into it, since this rule doesn't hold them, until it's unlocked here."}</span>
           </div>
         </div>
         <div class="set-foot">
@@ -311,7 +329,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           <div class="mq-toggle">
             <BoxWas name="enforceAdmins" on={enforceAdmins} />
             <label class="mq-on"><input type="checkbox" name="enforceAdmins" checked={enforceAdmins} aria-describedby="admins-hint" /> Administrators follow this rule too</label>
-            <span class="hint" id="admins-hint">Without this, anyone with the Admin role here, an agent included, can merge without the approvals or checks, and push or force-push directly. A lock, deleting and merge commits are the same for everyone.</span>
+            <span class="hint" id="admins-hint">Without this, nothing in the rule holds anyone with the Admin role here, an agent included: they can push, force-push, merge and delete, past a lock too. The audit log says what they went past.</span>
           </div>
         </div>
         <div class="set-foot">
@@ -344,7 +362,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
             <Button type="submit" name="action" value="skip-account">Add</Button>
           </div>
           {refusedIn === "login" && <p class="rq-why" id="skip-login-why">{formError}</p>}
-          <span class="hint" id="skip-login-hint">They can merge without the approvals, and push directly. Their pull requests still need the required checks. They need Write here, and an agent is named as <code>owner/name</code>. To limit which branches somebody can push to, use <a href={repoSettingsPath(name, "access")}>Collaborators</a>.</span>
+          <span class="hint" id="skip-login-hint">They can merge without the approvals, push directly, and start a branch where the rule refuses new ones. Their pull requests still need the required checks; what they push directly doesn't. A lock, and refusing force pushes, deleting and merge commits, hold them as anyone. They need Write here, and an agent is named as <code>owner/name</code>. To limit which branches somebody can push to, use <a href={repoSettingsPath(name, "access")}>Collaborators</a>.</span>
         </div>
       </form>
       {skip.teams.length > 0 && (
@@ -397,17 +415,35 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
       </div>
     </section>
 
+    {own && off === null && (
+      <section class="set-sec" aria-labelledby="off-h">
+        <div class="set-head"><h2 id="off-h">Turn off for a while</h2></div>
+        <div class="set-sheet">
+          {turningOff ? (
+            <Confirm id="off" title={`Turn off the rule for ${pattern}?`} action={here} name="action" value="off" confirm="Turn off this rule" cancel={here} neutral>
+              {covers !== null && `It covers ${covers === 0 ? "no branch" : covers === 1 ? "1 branch" : `${covers} branches`} now. `}{without} The rule is kept as it is, and shown as off, until somebody turns it on.
+            </Confirm>
+          ) : (
+            <div class="set-row skip-row">
+              <p class="gone-words">The rule is kept as it is, and holds nobody until it's turned on again.</p>
+              <Button size="sm" href={`${here}?confirm=off#off`}>Turn off…</Button>
+            </div>
+          )}
+        </div>
+      </section>
+    )}
+
     {own && (
       <section class="set-sec" aria-labelledby="gone-h">
         <div class="set-head"><h2 id="gone-h">Delete this rule</h2></div>
         <div class="set-sheet">
           {deleting ? (
             <Confirm id="delete" title={`Delete the rule for ${pattern}?`} action={here} name="action" value="delete" confirm="Delete this rule" cancel={here}>
-              {under === null ? onceDeleted(rule, pattern, isDefault) : `The rule for ${shortName(under.pattern)} covers ${pattern} from then on.`} The branch and its commits stay as they are.
+              {off !== null ? "It's off, so nothing changes but that it can't be turned on again." : under === null ? onceDeleted(rule, pattern, isDefault) : `The rule for ${shortName(under.pattern)} covers ${pattern} from then on.`} The branch and its commits stay as they are.
             </Confirm>
           ) : (
             <div class="set-row skip-row">
-              <p class="gone-words">{under === null ? `Without this rule, nothing protects ${pattern}.` : `Without this rule, the one for ${shortName(under.pattern)} covers ${pattern}.`}</p>
+              <p class="gone-words">{off !== null ? "It's off now, and can be turned on again as long as it's kept." : under === null ? `Without this rule, nothing protects ${pattern}.` : `Without this rule, the one for ${shortName(under.pattern)} covers ${pattern}.`}</p>
               <Button size="sm" icon="trash" href={`${here}?confirm=delete#delete`}>Delete this rule…</Button>
             </div>
           )}

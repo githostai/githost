@@ -10328,6 +10328,35 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/settings/branches/main?confirm=delete"),
       /Delete the rule for main\?[\s\S]*Anyone who can write here, agents included, can then /,
     );
+    // Turning it off asks first, and says how many branches it covers; one that's off says so first, with the way back.
+    const said = (html: string) =>
+      html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    assert.match(main, /href="[^"]*\?confirm=off#off"/);
+    assert.match(
+      said(await get("/acceptance/atlas/settings/branches/main?confirm=off")),
+      /Turn off the rule for main\? .*Anyone who can write here, agents included, can then .*The rule is kept as it is/,
+    );
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/main", [
+          ["action", "off"],
+        ]),
+      ),
+      /done=This rule is off\./,
+    );
+    const off = await get("/acceptance/atlas/settings/branches/spell/*");
+    assert.match(off, /name="action" value="on"/);
+    assert.doesNotMatch(off, /confirm=off/);
+    assert.match(
+      said(off),
+      /This rule is off\. Turned off by \S+ .*Nothing in it holds spell\/\* until it(?:'|&#39;)s turned on\./,
+    );
+    const list = said(await get("/acceptance/atlas/settings/branches"));
+    assert.match(list, /2 rules, 1 off/);
+    assert.match(
+      list,
+      /spell\/\* Off .*Holds nobody until it(?:'|&#39;)s turned on\./,
+    );
   });
 
   void test("a repository's Access settings read and change its owner's Tenant: grants, invitations, teams", async () => {

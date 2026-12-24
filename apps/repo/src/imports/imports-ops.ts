@@ -388,7 +388,7 @@ function importChecks(
   const { sql } = context;
   const headRef = "refs/heads/" + context.entity.defaultBranch;
   const headOid = RefsSql.select(sql, headRef)?.oid;
-  const rules = ProtectionSql.list(sql).map(Protection.summary);
+  const rules = ProtectionSql.applied(sql).map(Protection.summary);
   return {
     updates:
       asked?.map((u): [string, string, string] => [
@@ -445,7 +445,7 @@ async function commit(
     for (const c of wanted)
       refused.push({ ref: c.ref, error: TOO_MANY_IMPORT_UPDATES });
   // Once for every ref, not once for each (CanParams.rules).
-  const rules = over ? [] : ProtectionSql.list(sql).map(Protection.summary);
+  const rules = over ? [] : ProtectionSql.applied(sql).map(Protection.summary);
   for (const c of over ? [] : wanted) {
     const checked = !isRefName(c.ref)
       ? { error: "funny refname" }

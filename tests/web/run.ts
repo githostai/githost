@@ -5314,6 +5314,53 @@ jobs:
   );
 
   await check(
+    "repository settings: a branch rule turns off for a while and on again, said on its page, in Branches and in the audit log",
+    async () => {
+      // A pattern no branch has, so no other check sees its rule.
+      const list = "/acceptance/atlas/settings/branches";
+      const path = `${list}/off-look`;
+      const made = await b.post(path, { action: "save", strict_was: "off" });
+      expect(made.status === 303, `rule made: status ${made.status}`);
+      const words = (html: string): string =>
+        html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      const asks = await b.get(`${path}?confirm=off`);
+      expect(
+        words(asks.html).includes("Turn off the rule for off-look?"),
+        "turning off doesn't ask first",
+      );
+      const off = await b.post(path, { action: "off" });
+      expect(off.status === 303, `rule off: status ${off.status}`);
+      const shown = await b.get(path);
+      expect(
+        words(shown.html).includes("This rule is off.") &&
+          shown.html.includes('value="on"'),
+        "the rule's page doesn't say it's off, with the way back",
+      );
+      const all = await b.get(list);
+      expect(
+        words(all.html).includes("1 off"),
+        "Branches doesn't say one is off",
+      );
+      for (const [at, html] of [
+        [path, shown.html],
+        [list, all.html],
+      ] as const) {
+        const v = await audit(at, html);
+        expect(v.length === 0, `${at}: ${v.join("\n    ")}`);
+      }
+      const on = await b.post(path, { action: "on" });
+      expect(on.status === 303, `rule on: status ${on.status}`);
+      const back = await b.get(path);
+      expect(
+        !words(back.html).includes("This rule is off."),
+        "the rule still says it's off",
+      );
+      const gone = await b.post(path, { action: "delete" });
+      expect(gone.status === 303, `rule deleted: status ${gone.status}`);
+    },
+  );
+
+  await check(
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
     async () => {
       const g = await b.get("/acceptance/atlas/settings");

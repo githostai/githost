@@ -84,7 +84,7 @@ function chooseDefault(
   const was = context.entity.defaultBranch;
   const name = [was, "main", "master"].find((n) => made.includes(n)) ?? made[0];
   if (name === undefined || name === was) return;
-  const rules = ProtectionSql.list(context.sql).map(protectionSummary);
+  const rules = ProtectionSql.applied(context.sql).map(protectionSummary);
   if (mostSpecific(HEADS + was, rules) !== null) return;
   setDefault(context, name, write.act, now);
 }
@@ -689,7 +689,7 @@ async function deletionAllowed(
   access: Repo.ContextAccess,
   ref: string,
 ): Promise<Awaited<ReturnType<typeof can>>> {
-  const covered = mostSpecific(ref, ProtectionSql.list(access.context.sql));
+  const covered = mostSpecific(ref, ProtectionSql.applied(access.context.sql));
   if (covered === null)
     return can(access, "contents:write", { ref, delete: true });
   await can(access, "contents:write");
@@ -825,7 +825,7 @@ function mergedHead(
   if (RefsSql.select(sql, ref)?.oid !== head.oid) return undefined;
   const rule = mostSpecific(
     ref,
-    ProtectionSql.list(sql).map(protectionSummary),
+    ProtectionSql.applied(sql).map(protectionSummary),
   );
   return rule !== null && (rule.lock || !rule.deletions) ? undefined : ref;
 }
@@ -873,7 +873,7 @@ function deleteMergedHead(
 
 /** Whether a rule covers each branch: the most specific pattern matching it, as can() finds it. */
 function protectedOf(sql: SqlStorage): (ref: string) => boolean {
-  const rules = ProtectionSql.list(sql);
+  const rules = ProtectionSql.applied(sql);
   return (ref) => mostSpecific(ref, rules) !== null;
 }
 

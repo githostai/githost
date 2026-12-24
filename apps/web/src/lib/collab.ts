@@ -536,6 +536,8 @@ export interface Pull {
     >
   >;
   viewer?: Viewer;
+  /** How it may land, as the repository's settings and the base's rule say: the first is the one to offer. */
+  merge_methods?: readonly ("merge" | "squash" | "rebase")[];
   /** The base has a merge queue: merging is "Merge when ready" (docs/api/pulls.md "Merge queue"). */
   merge_queue_required?: boolean;
   /** Its entry in that queue, or null. */

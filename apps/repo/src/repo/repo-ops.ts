@@ -71,6 +71,19 @@ const invalid = (field: string, message: string): never => {
   });
 };
 
+/** A repository's pull requests keep some way to land, under each rule that's on too (protection-ops.ts landsSomehow). */
+function methodsLeft(sql: Repo.Context["sql"], s: Repo.Settings): void {
+  if (s.allowSquashMerge || s.allowRebaseMerge) return;
+  if (!s.allowMergeCommit)
+    invalid("settings", "at least one merge method must be allowed");
+  const linear = ProtectionSql.applied(sql).find((v) => v.rule.linearHistory);
+  if (linear !== undefined)
+    invalid(
+      "settings",
+      `the rule for ${linear.pattern.replace(/^refs\/heads\//, "")} refuses merge commits, so squash or rebase merging stays allowed`,
+    );
+}
+
 /** The row as this transaction sees it, live; not-found otherwise. */
 function liveRow(context: Repo.Context): Repo.Val {
   const row = RepoSql.select(context.sql);
@@ -225,7 +238,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     permission: answer.role,
     empty: !RefsSql.hasRefs(sql),
     // Bounded: at most Protection.MAX_RULES rows.
-    protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
+    protectedRefs: ProtectionSql.applied(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
     openIssues: IssuesListSql.selectStateCounts(sql, "issues").open,
     // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index), or
@@ -393,6 +406,12 @@ async function editRepo(
     const current = liveRow(context);
     if (hooks !== null) PushHooksWrite.commitSwitch(access, hooks, act, now);
     const after = RepoSql.update(context.sql, current, edit, now);
+    if (
+      current.settings.allowMergeCommit !== after.settings.allowMergeCommit ||
+      current.settings.allowSquashMerge !== after.settings.allowSquashMerge ||
+      current.settings.allowRebaseMerge !== after.settings.allowRebaseMerge
+    )
+      methodsLeft(context.sql, after.settings);
     // Another default branch: another front page.
     if (hooks !== null) CodeFront.noteTip(context.sql, now);
     RecordEvent.event(

@@ -18,9 +18,8 @@ import type * as Merge from "../merge/merge.ts";
 
 /**
  * Why `c` may not move its protected ref, or null. Creations and deletions are can()'s. `admin`:
- * the writer is an admin, who may force-push past a rule that doesn't enforce admins, as on GitHub
- * and as can()'s own `force` check allows; a pull request bypass doesn't cover force pushes, and
- * linear history holds for everyone.
+ * the writer is an admin, whom a rule that doesn't enforce admins doesn't hold at all, as can() has it;
+ * a pull request bypass covers neither force pushes nor merge commits.
  */
 function protectedPush(
   c: Command,
@@ -29,11 +28,12 @@ function protectedPush(
   admin = false,
 ): string | null {
   if (c.old === ZERO_OID || c.new === ZERO_OID) return null;
+  if (admin && !rule.enforceAdmins) return null;
   // The engine checks every update within one budget per push; past it, a protected ref is
   // refused rather than moved unchecked.
   if (check === undefined)
     return "protected: more updates than this host checks in one push";
-  if (check.forced && !rule.forcePushes && !(admin && !rule.enforceAdmins))
+  if (check.forced && !rule.forcePushes)
     return "protected: force pushes are not allowed (allow_force_pushes)";
   // Fails closed: anything but a definite "no merges" refuses.
   if (rule.linearHistory && check.merges !== false)
@@ -44,10 +44,9 @@ function protectedPush(
 }
 
 /**
- * The parts of its branch's rule an allowed update was let past, by GitHub's rule names: the pull
- * request requirement when can() let the pusher bypass it (for a new branch, that the rule refuses
- * its creation), and a force push an admin may make where
- * the rule doesn't enforce admins (protectedPush).
+ * The parts of its branch's rule an allowed update was let past, by GitHub's rule names: what can() let
+ * the pusher bypass (a lock, the pull request requirement, that the rule refuses creating or deleting the
+ * branch), and the force push or merge commits of an admin the rule doesn't hold (protectedPush).
  */
 function skippedRules(
   c: Command,
@@ -61,20 +60,25 @@ function skippedRules(
   // Ended work an administrator moved, as nobody else may: audited as that, not a rule's.
   if (bypassed && !ownSave && c.ref.startsWith(ENDED) && c.old !== ZERO_OID)
     return ["ended_work"];
-  if (bypassed && c.old === ZERO_OID) return ["creation"];
-  const skipped = bypassed ? ["pull_request"] : [];
   const rule = mostSpecific(normalizePattern(c.ref), rules);
-  if (
-    rule !== null &&
-    admin &&
-    !rule.enforceAdmins &&
-    !rule.forcePushes &&
-    c.old !== ZERO_OID &&
-    c.new !== ZERO_OID &&
-    facts.protect.get(c.ref)?.forced === true
-  )
-    skipped.push("non_fast_forward");
-  return skipped;
+  if (rule === null) return [];
+  const locked = bypassed && rule.lock ? ["update"] : [];
+  if (c.new === ZERO_OID)
+    return bypassed && !rule.deletions ? [...locked, "deletion"] : locked;
+  if (c.old === ZERO_OID)
+    return bypassed && rule.blockCreations ? [...locked, "creation"] : locked;
+  const exempt = admin && !rule.enforceAdmins;
+  const check = facts.protect.get(c.ref);
+  return [
+    ...locked,
+    ...(bypassed && rule.pr ? ["pull_request"] : []),
+    ...(exempt && !rule.forcePushes && check?.forced === true
+      ? ["non_fast_forward"]
+      : []),
+    ...(exempt && rule.linearHistory && check?.merges === true
+      ? ["required_linear_history"]
+      : []),
+  ];
 }
 
 /**
@@ -104,6 +108,9 @@ function unmetChecks(
 
 /** Each skipped rule in GitHub's words, as its push prints them; githost's own in plain words. */
 const SKIPPED_WORDS: Readonly<Record<string, string>> = {
+  update: "Cannot update this protected ref.",
+  deletion: "Cannot delete this protected branch.",
+  required_linear_history: "This branch must not contain merge commits.",
   pull_request: "Changes must be made through a pull request.",
   non_fast_forward: "Cannot force-push to this branch.",
   creation: "Cannot create ref due to creations being restricted.",

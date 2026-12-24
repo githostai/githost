@@ -26,13 +26,13 @@ function requiredRule(
   baseRef: string,
 ): Protection.RequiredChecks | null {
   const base = baseRef.startsWith("refs/") ? baseRef : "refs/heads/" + baseRef;
-  return mostSpecific(base, ProtectionSql.list(sql))?.rule.checks ?? null;
+  return mostSpecific(base, ProtectionSql.applied(sql))?.rule.checks ?? null;
 }
 
 /** Whether the most specific protection rule on `baseRef` wants an approval, as the merge gate counts them. */
 function wantsApproval(sql: SqlStorage, baseRef: string): boolean {
   const base = baseRef.startsWith("refs/") ? baseRef : "refs/heads/" + baseRef;
-  const reviews = mostSpecific(base, ProtectionSql.list(sql))?.rule.reviews;
+  const reviews = mostSpecific(base, ProtectionSql.applied(sql))?.rule.reviews;
   return (reviews?.count ?? 0) > 0;
 }
 
@@ -101,7 +101,7 @@ function listedChecks(
   sql: SqlStorage,
   pulls: readonly PullAt[],
 ): Pulls.ListedChecks[] {
-  const rules = ProtectionSql.list(sql);
+  const rules = ProtectionSql.applied(sql);
   const states = CiSql.commitStates(
     sql,
     pulls.map((p) => p.headOid),

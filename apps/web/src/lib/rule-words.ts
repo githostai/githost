@@ -2,6 +2,14 @@
 // node --test runs it as it is (test/rule-words.test.ts).
 import type * as Protection from "@githost/repo/protection";
 
+/** Whether the rule is switched off: kept, and holding nobody. A Repo from before rules could be off answers without it. */
+export const isOff = (rule: Protection.Rule): boolean =>
+  (rule.off ?? null) !== null;
+
+/** The approvals a rule asks for: asking for one from other than the last pusher asks for one. */
+const approvalsOf = (r: Protection.Reviews): number =>
+  Math.max(r.count, r.lastPush ? 1 : 0);
+
 /** A rule as its page says it to anyone who reads the repository: what a change has to pass, a line each. */
 export function ruleWords(rule: Protection.Rule): string[] {
   const out: string[] = [];
@@ -9,11 +17,11 @@ export function ruleWords(rule: Protection.Rule): string[] {
   if (rule.lock) out.push("The branch is locked: nothing can be pushed to it.");
   if (r !== null) {
     out.push(
-      r.count === 0
+      approvalsOf(r) === 0
         ? "Changes go through a pull request."
-        : `Changes go through a pull request with ${r.count === 1 ? "1 approval" : `${String(r.count)} approvals`}.`,
+        : `Changes go through a pull request with ${approvalsOf(r) === 1 ? "1 approval" : `${String(r.count)} approvals`}.`,
     );
-    if (r.count > 0 && r.dismissStale)
+    if (approvalsOf(r) > 0 && r.dismissStale)
       out.push("A new push takes back the approvals given before it.");
     if (r.lastPush)
       out.push("Someone other than whoever pushed last has to approve.");
@@ -44,8 +52,8 @@ export function ruleInShort(rule: Protection.Rule): string {
   const r = rule.reviews;
   const checks = rule.checks?.contexts.length ?? 0;
   const needs = [
-    ...(r !== null && r.count > 0
-      ? [r.count === 1 ? "1 approval" : `${String(r.count)} approvals`]
+    ...(r !== null && approvalsOf(r) > 0
+      ? [approvalsOf(r) === 1 ? "1 approval" : `${String(r.count)} approvals`]
       : []),
     ...(checks > 0
       ? [checks === 1 ? "1 check" : `${String(checks)} checks`]
@@ -81,9 +89,10 @@ export function ruleAlso(rule: Protection.Rule): string[] {
   return [
     ...(asks.length > 0 ? [`Also asks for ${listed(asks)}.`] : []),
     ...(lets.length > 0 ? [`Allows ${listed(lets)}.`] : []),
-    ...(admins || others > 0
+    ...(admins ? ["It doesn't hold administrators."] : []),
+    ...(others > 0
       ? [
-          `${admins ? "Administrators" : ""}${admins && others > 0 ? " and " : ""}${others > 0 ? `${String(others)} ${admins ? (others === 1 ? "other" : "others") : others === 1 ? "person or team" : "people or teams"}` : ""} can skip it.`,
+          `${String(others)} ${others === 1 ? "person or team" : "people or teams"} can skip its approvals.`,
         ]
       : []),
   ];

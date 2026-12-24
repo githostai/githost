@@ -162,11 +162,11 @@ interface CanAnswer {
    */
   readonly inside: boolean;
   readonly subject: CanSubject;
-  /** The protection pattern whose pull request requirement this write bypasses, if any. */
+  /** The protection pattern whose rule this write goes past, if any. */
   readonly bypass: string | null;
   /**
    * What of that pattern's rule a write to `ref` is let past, by GitHub's rule names
-   * (`pull_request`, `non_fast_forward`, `creation`): written to the audit log with the move. [] for none, or
+   * (`pull_request`, `non_fast_forward`, `creation`, `update` for a lock, `deletion`): written to the audit log with the move. [] for none, or
    * without a ref.
    */
   readonly skipped: readonly string[];
@@ -1234,9 +1234,7 @@ function queueOwns(rules: readonly Protection.Summary[], ref: string): boolean {
 }
 
 /**
- * What of its rule a write to `ref` that checkRef let through skipped: a force push the rule
- * doesn't allow (an admin's, where admins aren't held to it), and the pull request requirement; or
- * that it creates no branches.
+ * What of its rule a write to `ref` that checkRef let through skipped, by GitHub's rule names.
  */
 function skippedAt(
   rules: readonly ProtectionSummary[],
@@ -1250,13 +1248,35 @@ function skippedAt(
   )
     return ["ended_work"];
   const p = mostSpecific(ref, rules);
-  if (p === null || params.delete === true) return [];
-  if (params.create === true) return p.blockCreations ? ["creation"] : [];
+  return p === null ? [] : againstRule(p, params);
+}
+
+/** What of rule `p` a write goes against, by GitHub's rule names: what lets it past, or refuses it. */
+function againstRule(p: ProtectionSummary, params: CanParams): string[] {
   return [
-    ...(p.pr ? ["pull_request"] : []),
-    ...(params.force === true && !p.forcePushes ? ["non_fast_forward"] : []),
+    ...(p.lock ? ["update"] : []),
+    ...(params.delete === true
+      ? p.deletions
+        ? []
+        : ["deletion"]
+      : params.create === true
+        ? p.blockCreations
+          ? ["creation"]
+          : []
+        : [
+            ...(p.pr ? ["pull_request"] : []),
+            ...(params.force === true && !p.forcePushes
+              ? ["non_fast_forward"]
+              : []),
+          ]),
   ];
 }
+
+/** An administrator where the rule doesn't hold them: nothing in it does (githost#603). */
+const exemptAdmin = (
+  role: Role,
+  p: Pick<ProtectionSummary, "enforceAdmins">,
+): boolean => role === "admin" && !p.enforceAdmins;
 
 /**
  * A named ref's checks: review refs, ended work, ref scopes, the merge queue's refs, then protection.
@@ -1354,6 +1374,8 @@ function checkRef(
   const p = mostSpecific(ref, rules);
   if (p === null) return endedByAdmin ? ENDED + "*" : null;
   const short = ref.replace(/^refs\/heads\//, "");
+  if (exemptAdmin(role, p))
+    return againstRule(p, params).length > 0 ? p.pattern : null;
   if (p.lock)
     refuse(
       403,
@@ -1377,15 +1399,9 @@ function checkRef(
   const teams = f.reach?.teams ?? [];
   const bypass =
     (id !== null && p.bypass.includes(id)) ||
-    p.bypassTeams.some((t) => teams.includes(t)) ||
-    (role === "admin" && !p.enforceAdmins);
-  // Force pushes past the rule are an admin's alone where admins aren't enforced, as on GitHub: a
-  // pull request bypass doesn't cover them.
-  if (
-    params.force === true &&
-    !p.forcePushes &&
-    !(role === "admin" && !p.enforceAdmins)
-  )
+    p.bypassTeams.some((t) => teams.includes(t));
+  // Whoever the rule names skips its pull request, not what it says of force pushes.
+  if (params.force === true && !p.forcePushes)
     refuse(
       403,
       "forbidden",
@@ -1408,7 +1424,7 @@ function checkRef(
       );
     return p.pattern;
   }
-  if (!p.pr) return params.force === true && !p.forcePushes ? p.pattern : null;
+  if (!p.pr) return null;
   if (!bypass)
     refuse(
       403,
@@ -1423,7 +1439,8 @@ function checkRef(
 /**
  * A merge into `ref` (pulls:merge): the branch's rule, when the caller may bypass it (listed, in a
  * listed team, or an admin where admins aren't enforced), so the gate shows its blockers as
- * bypassed; null otherwise, and the gate enforces them. A locked branch takes no merge at all.
+ * bypassed; null otherwise, and the gate enforces them. A locked branch takes a merge only from an
+ * admin the rule doesn't hold.
  */
 function mergeBypass(
   f: CanFacts,
@@ -1433,7 +1450,7 @@ function mergeBypass(
 ): string | null {
   const p = mostSpecific(ref, rules);
   if (p === null) return null;
-  if (p.lock)
+  if (p.lock && !exemptAdmin(role, p))
     refuse(
       403,
       "forbidden",
@@ -1451,7 +1468,7 @@ function bypassesRule(f: CanFacts, role: Role, p: ProtectionSummary): boolean {
   return (
     (id !== null && p.bypass.includes(id)) ||
     p.bypassTeams.some((t) => teams.includes(t)) ||
-    (role === "admin" && !p.enforceAdmins)
+    exemptAdmin(role, p)
   );
 }
 
@@ -1467,7 +1484,11 @@ function mergerBypass(
 ): string | null {
   if (rank(role) < rank("write")) return null;
   const p = mostSpecific(ref, rules);
-  return p === null || p.lock || !bypassesRule(f, role, p) ? null : p.pattern;
+  return p === null ||
+    (p.lock && !exemptAdmin(role, p)) ||
+    !bypassesRule(f, role, p)
+    ? null
+    : p.pattern;
 }
 
 /**
@@ -1929,7 +1950,7 @@ async function canAs(
   const rules = (): readonly ProtectionSummary[] =>
     (read ??=
       params.rules ??
-      ProtectionSql.list(access.context.sql).map(protectionSummary));
+      ProtectionSql.applied(access.context.sql).map(protectionSummary));
   const on = (ref: string, how: CanParams = {}): string | null =>
     rule.ref === undefined
       ? null

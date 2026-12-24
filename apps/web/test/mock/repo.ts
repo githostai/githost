@@ -3120,7 +3120,13 @@ export class RepoDomain {
           updatedAt: now - 24 * H,
         },
       ];
-      return json(rulesOnly ? { rules } : rules);
+      // Turned off, so it's only in the list that has every rule.
+      const kept = rules.map((r) => ({
+        ...r,
+        pattern: "refs/heads/spell/*",
+        rule: { ...r.rule, lock: true, off: { by: 101, at: now - 3 * H } },
+      }));
+      return json(rulesOnly ? { rules } : [...rules, ...kept]);
     }
     if (request.method === "PUT" && url.pathname.startsWith("/protection/")) {
       const pattern = decodeURIComponent(
