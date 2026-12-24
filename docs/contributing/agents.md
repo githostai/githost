@@ -219,8 +219,9 @@ test run or a web server, and githost can't tell which, so a page says that it r
 be in any number of organizations, and a page can't ask each one. So each owner's Tenant tells the person's own Tenant
 how things stand there, and Home reads one place (`GET /views/needs`, `GET /user/home/needs` in REST):
 
-- The row's `needs` says it, worked out by `needOf` (`tenant/needs/needs.ts`) as the row changes: `stuck` until
-  somebody acts, `asks` for somebody's word, `idle` when it stopped with its goal not done, `waits` until a time and then goes on by itself, or `unheard`, when
+- The row's `needs` says it, worked out as the row changes by the row's own reader of how an agent stands
+  (`tenant/listing/standing.ts`, on the one function in `packages/lib/src/standing.ts` that every page uses, githost/githost#981): `stuck` until
+  somebody acts, `asks` for somebody's word, `idle` when its turn ended with its goal not done, `waits` until a time and then goes on by itself, or `unheard`, when
   it's running but takes no messages. Home says that as the other pages do, "isn't getting messages", since the agent
   may well be at work. Nothing for an agent somebody stopped.
 - **An `unheard` agent is `recent` for 20 minutes, then `late`** (`packages/lib/src/unheard.ts`, githost/githost#388). Of the 48 on

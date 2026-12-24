@@ -364,7 +364,7 @@ const MOMENTS: Readonly<
     row({ run: ASLEEP_RUN, offline: { since: 350 }, ...asks("message", null) }),
     "Waiting for you",
   ],
-  "githost tries again by itself": [
+  "githost wakes it again for what it has not read, its goal idle": [
     account(session({ ...ASLEEP, wokeUnread: NOW + 9 }), goal("idle", 300)),
     row({
       run: ASLEEP_RUN,
