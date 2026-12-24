@@ -117,7 +117,10 @@ interface AskedToRun {
   readonly saidNo: { readonly you: boolean; readonly at: number } | null;
   /** Why not all of it is here: a secret masked, too long to carry, or answering here is off in that window. */
   readonly hidden: Question.Hidden | null;
+  /** When it was asked, or asked again: which messages it had read goes by this. */
   readonly since: number;
+  /** When it was first asked, which is how long it has been held up: its computer may have slept since. */
+  readonly firstAsked: number;
   /** What may be answered here now, as the write will judge it. */
   readonly may: {
     readonly allow: boolean;
@@ -306,6 +309,7 @@ function shownOf(
       helper: q.helper,
       hidden: q.hidden,
       since: q.askedAt,
+      firstAsked: q.firstAskedAt ?? q.askedAt,
       held: q.held,
       rule: q.rule,
       saidNo:
