@@ -1699,8 +1699,8 @@ fn with_claude_codes_service_hung_a_session_ends_and_a_start_says_what_to_do() {
     assert_eq!(a["ok"], false, "{a}");
     let said = a["error"].as_str().unwrap();
     assert!(
-        said.contains("has stopped answering on this computer")
-            && said.contains("Restart the computer"),
+        said.contains("has stopped answering on the agent's computer")
+            && said.contains("Restart that computer"),
         "{a}"
     );
 }
@@ -4331,6 +4331,65 @@ fn a_wake_makes_the_clones_its_session_slept_before() {
     assert!(again.contains(&format!("{slow} into")), "{again}");
     assert!(!again.contains(&format!("{quick} into")), "{again}");
     assert!(!c.folder("wren").join("quick").exists());
+}
+
+/// githost#1013: on a person's computer a clone goes on while its agent sleeps, and a wake meanwhile doesn't make it twice.
+#[test]
+fn a_clone_goes_on_while_its_agent_sleeps_on_a_persons_computer() {
+    let fake = Fake::start();
+    let slow = fake.repo("slow");
+    fake.hold("slow");
+    struct Release<'a>(&'a Fake);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            self.0.release("slow");
+        }
+    }
+    let release = Release(&fake);
+    fake.agent("wren", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    let folder = r.home.join("agents/wren");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "wren" });
+    let asleep = |n: usize| {
+        let until = Instant::now() + Duration::from_secs(60);
+        let path = "/api/runner/sessions/s-wren-1/state";
+        while fake
+            .calls(path)
+            .iter()
+            .filter(|c| c.2["state"] == "asleep")
+            .count()
+            < n
+        {
+            assert!(Instant::now() < until, "never asleep {n}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    fake.push_job(json!({ "id": "w1", "kind": "start", "agent": agent,
+        "session": "s-wren-1", "message": "Begin.", "repos": [{ "url": slow }] }));
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    fake.wait_held(60);
+    asleep(1);
+    fake.push_job(
+        json!({ "id": "w2", "kind": "wake", "agent": agent, "session": "s-wren-1",
+        "by": "owner", "message": "Go on." }),
+    );
+    assert_eq!(ack_of(&fake, "w2", 60)["ok"], true);
+    asleep(2);
+    assert_eq!(fake.held(), 1, "the clone was begun again");
+
+    drop(release);
+    let until = Instant::now() + Duration::from_secs(60);
+    while !folder.join("slow/README.md").exists() {
+        assert!(Instant::now() < until, "the clone never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!folder.join("slow.clone-failed").exists());
 }
 
 /// githost#1013: an agent with several repositories has the files of each before the history of any. One whose machine

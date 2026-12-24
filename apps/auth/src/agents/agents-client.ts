@@ -165,6 +165,8 @@ async function listAgents(
     readonly creator: number | null;
     /** Agents to pass over first. */
     readonly skip?: number | null;
+    /** Only those that can work, or only the revoked. */
+    readonly state?: "active" | "revoked" | null;
   },
 ): Promise<Agents.Page> {
   const response = await Client.callAccount(
@@ -175,6 +177,22 @@ async function listAgents(
     null,
   );
   return response.json<Agents.Page>();
+}
+
+/** `GET /tree/named`: the owner's agents with `part` anywhere in their name, revoked ones too. */
+async function listNamed(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  q: { readonly part: string; readonly limit: number },
+): Promise<Agents.Named> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/tree/named" + query(q),
+    null,
+  );
+  return response.json<Agents.Named>();
 }
 
 /** `GET /agents?tree=1`: a page of the agents below `under` (or from the top), nested. */
@@ -439,6 +457,7 @@ export {
   createAgentWithoutToken,
   agentTree,
   listAgents,
+  listNamed,
   revokeAccount,
   markAgentListed,
   rechainAgent,

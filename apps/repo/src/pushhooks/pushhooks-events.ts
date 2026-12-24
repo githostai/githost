@@ -6,7 +6,8 @@
 //
 // `pushhooks/event`, one event and one mod: the body (names 1, engine ≤ 2), a push's changed paths (engine 1),
 // for a hook with `work: true` the other work's pushers' logins (directory 1, only when there's
-// work; the work itself is the overlaps rows', local SQL), the leaf's /event (1). A draft release's
+// work; the work itself is the overlaps rows', local SQL), a published release's issues (engine ≤ 2,
+// directory 1; pushhooks-release.ts), the leaf's /event (1). A draft release's
 // asks whether whoever landed the file may see it (1). Each hook's run is recorded once however often this runs, and what it
 // asked for is its own message (pushhooks-effects.ts), queued with it.
 // A hook that may call out isn't run here: its run is recorded as going, and queued (pushhooks-runs.ts).
@@ -65,6 +66,7 @@ import { type After, carryOut, NO_MOVE } from "./pushhooks-after.ts";
 import * as PushHooksJudge from "./pushhooks-judge.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
+import { releasedIssues } from "./pushhooks-release.ts";
 import * as PushHooksRuns from "./pushhooks-runs.ts";
 import type { Landing } from "./pushhooks.ts";
 
@@ -466,7 +468,10 @@ function coveredBy(
 const CUT =
   "couldn't see all of this push (over 1,000 changed paths, or too large a tree); set partial: true to see part of it";
 
-/** What `hooks` are given of the event: for a push that one with `work` hears, the logins (1). */
+/**
+ * What `hooks` are given of the event: for a push that one with `work` hears, the logins (1), and for a
+ * release that's out, the issues its commits name (≤ 3).
+ */
 async function inputOf(
   context: Repo.Context,
   mod: Mod,
@@ -479,10 +484,13 @@ async function inputOf(
   return {
     event: nameOf(e.w),
     key: facts.about.key.slice(0, KEY_CHARS),
-    payload:
-      moved === null
-        ? facts.payload
-        : { ...facts.payload, pulls: pullsOf(context, moved.ref) },
+    payload: {
+      ...facts.payload,
+      ...(moved === null ? {} : { pulls: pullsOf(context, moved.ref) }),
+      ...(nameOf(e.w) === "release.published"
+        ? await releasedIssues(context, facts.payload)
+        : {}),
+    },
     changed,
     work:
       moved === null || changed === null

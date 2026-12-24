@@ -49,21 +49,16 @@ export function roleWords(
 }
 
 /**
- * Who has a role on every repository, and which, the highest first: "kite has Admin in every repository, and snipe has
- * Write." At most `named` are named. In the order it's read: words, and an agent's login where its name goes. Empty
- * where there are none.
+ * Who has a role on every repository, and which, in the order given, the highest first: "kite has Admin in every
+ * repository, and snipe has Write." `total` is how many there are, those not in `shown` included. In the order it's
+ * read: words, and an agent's login where its name goes. Empty where there are none.
  */
 export function everywhereWords(
-  agents: readonly Pick<OwnedAgent, "login" | "revoked" | "roles">[],
-  named: number,
+  shown: readonly { readonly login: string; readonly role: Role }[],
+  total: number,
 ): (string | { readonly login: string })[] {
-  const all = ROLES.toReversed().flatMap((role) =>
-    agents
-      .filter((a) => !a.revoked && a.roles?.every === role)
-      .map(({ login }) => ({ login, role })),
-  );
-  const shown = all.slice(0, named);
-  const more = all.length - shown.length;
+  if (shown.length === 0) return [];
+  const more = Math.max(0, total - shown.length);
   const clauses: (string | { readonly login: string })[][] = [];
   for (const role of new Set(shown.map((a) => a.role))) {
     const those = shown.filter((a) => a.role === role);

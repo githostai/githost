@@ -2271,6 +2271,7 @@ class TenantDomain extends DurableObject<Env> {
             access,
             url.searchParams.get("after"),
             limitParam(url, ReachOps.EVERYWHERE_PAGE),
+            url.searchParams.get("working") === "1",
           ),
         );
       case "GET /reach/approvers":
