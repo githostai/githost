@@ -998,6 +998,11 @@ export function register(on) {
       `${commit}:refs/heads/beside`,
     );
     ok(beside.ok, beside.said);
+    // Whoever pushed it is told (githost#1022).
+    match(
+      beside.said.replace(/\s*\nremote:\s*/g, " "),
+      /warning: folder [0-9a-f]{10} lists "a\.ts" twice\. git show gives one/,
+    );
     const tried = await fetch(`${base}/api/v3/repos/ada/twice/mods/try`, {
       method: "POST",
       headers: {
