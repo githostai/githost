@@ -29,6 +29,7 @@ import {
   needsAWay,
   offOf,
   restingSince,
+  triesSooner,
   workingSince,
   type AgentState,
   MONTHLY,
@@ -683,9 +684,7 @@ export function waitsFor(
     return `${h.short} reads this once ${h.state.question.signIn ? (h.state.question.mine ? "you've signed in to Claude on its computer" : "somebody has signed in to Claude on its computer") : h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
-  // What's sent has githost try sooner than it was going to.
-  if (h.state.trying === true)
-    return `Once you send this, githost tries to start ${h.short} again, within a minute or so.`;
+  if (h.state.trying === true) return triesSooner(h.short);
   if (!h.stateKnown || h.state.why !== null) return null;
   // Asleep, woken and not started, or at work as githost last heard: its computer isn't there to read it (githost#926).
   if (h.offline !== null)
