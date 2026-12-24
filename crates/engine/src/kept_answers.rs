@@ -60,7 +60,12 @@ const COMMENT: &str = "@ada, @a-bot and @nobody see #3, #4, #99, ada/notes#4 and
 fn git(dir: &Path, at: u32, args: &[&str]) -> String {
     // Its own settings alone and a clock of its own, so every machine makes the same ids.
     let when = format!("{} +0000", 1_700_000_000 + at * 3600);
-    let out = std::process::Command::new("git")
+    let mut command = std::process::Command::new("git");
+    // What this runs in may name an author for git, or give it settings, and both win over its own.
+    for (name, _) in std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("GIT_")) {
+        command.env_remove(name);
+    }
+    let out = command
         .arg("-C")
         .arg(dir)
         .args(["-c", "user.name=Ada", "-c", "user.email=ada@example.invalid"])

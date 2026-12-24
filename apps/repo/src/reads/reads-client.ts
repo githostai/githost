@@ -8,6 +8,7 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import * as DirectoryNarrow from "../tenant/directory/directory-narrow.ts";
 import * as ReviewsNarrow from "../tenant/reviews/reviews-narrow.ts";
 import * as WikiTextQuery from "../tenant/wiki-text/wiki-text-query.ts";
@@ -189,14 +190,26 @@ async function readReadable(
   ).json<Reads.ReadableAnswer>();
 }
 
+/** A repo Worker on the version before doesn't say when each was merged or closed (githost#157). */
+type OlderNamed = Omit<Reads.NamedAnswer, "found"> & {
+  readonly found: readonly Older<
+    Reads.NamedAnswer["found"][number],
+    "closedAt"
+  >[];
+};
+
 /** `POST /reads/named` (a front's `reads`): what ≤ 100 references point to, one the reader can't see answered as a missing one. */
 async function readNamed(
   access: Reads.Access,
   body: Reads.NamedBody,
 ): Promise<Reads.NamedAnswer> {
-  return (
+  const { found, ...rest } = await (
     await callReads(access, "POST", "/reads/named", body)
-  ).json<Reads.NamedAnswer>();
+  ).json<OlderNamed>();
+  return {
+    ...rest,
+    found: found.map((f) => ({ ...f, closedAt: f.closedAt ?? null })),
+  };
 }
 
 /** `POST /reads/readable/part` (repo `readable`): the readable read's child. */

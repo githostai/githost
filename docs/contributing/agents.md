@@ -241,7 +241,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
   does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
   nothing the agent waits on (`stoppedAgain`). While it's in a turn or starting, it isn't `idle` whoever woke it, though
-  its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so "none of your agents is stuck" stays true.
+  its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so that none waits for you stays true.
   The agent's home hears of a turn's end 45 seconds after it, so a turn the word itself starts isn't missed. The message
   to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
@@ -257,7 +257,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   so they never hide that the rest are the person's own to put right. A group says who can put it right only where that's the person told or
   the agent that made them. Anybody else who funds an agent isn't named.
   It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
-  clear it, which is why "none is stuck" is read from here and not from notifications.
+  clear it, which is why whether any needs somebody is read from here and not from notifications.
 - Home also names the reader's repositories whose default branch is failing, whether or not anybody's words name them: each
   owner's `GET /agents/home` lists up to 10 by id, pushed to within two weeks (`selectFailing`), and they go first in the one
   `readable` read Home makes (githost/githost#157). Repositories of owners where the reader isn't one aren't looked through.

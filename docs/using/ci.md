@@ -498,6 +498,15 @@ Node 24 and npm, Python 3.12, gcc and make, curl, wget, jq, zip and zstd. It has
 GitHub's image, so install the rest in a step: `sudo apt-get install`, or a setup action. `rustup` is
 there without a toolchain, and Docker starts when a job first uses it.
 
+**There's no browser,** only the system libraries one needs. Playwright and Puppeteer download their own. For tests
+that open an installed Chrome, such as Karma's `ChromeHeadless` or Playwright's `chrome` channel, add a step:
+
+```yaml
+- run: |
+    curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    sudo apt-get update && sudo apt-get install -y /tmp/chrome.deb
+```
+
 ### Artifacts
 
 **actions/upload-artifact** (any version) zips files and stores them with the run:
