@@ -2749,6 +2749,18 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     );
     expect(await last()).toMatchObject({ text: "I mended a link in #3." });
     expect(await last()).not.toHaveProperty("remindedAt");
+    // Somebody writes to it in such a turn, and it answers in words alone.
+    await write(
+      woke(35, 'githost: Still on this? "The guide."') +
+        midTurn(36, words(1, "Is it long?")) +
+        says(37, "Two pages."),
+    );
+    expect(await last()).toMatchObject({ text: "Two pages." });
+    // Sent late, from before those words: the turn that goes on now isn't githost's.
+    await write(woke(6, 'githost: Still on this? "The guide."'));
+    await write(says(38, "It has a map too."));
+    expect(await last()).toMatchObject({ text: "It has a map too." });
+    expect(await last()).not.toHaveProperty("remindedAt");
     // A person who writes the same words isn't githost.
     await write(
       line("user", 40, { message: { content: "githost: Still on this?" } }) +

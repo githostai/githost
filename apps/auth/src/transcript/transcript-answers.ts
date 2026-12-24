@@ -359,13 +359,17 @@ function lastSaidIn(
       remindedAt = undefined;
       continue;
     }
-    // Claude Code's own lines in a turn begin none.
-    if (line["type"] !== "user" || line["isMeta"] === true) continue;
-    if (!stepsOf(line, 0, 0).some((s) => s.kind === "given" && s.turn))
-      continue;
-    inReminder = REMINDER.test(textIn(partsOf(line["message"])));
-    // One sent late is from before those words.
-    if (inReminder && at >= (words?.at ?? 0)) remindedAt ??= at;
+    // Claude Code's own lines in a turn begin none, and one sent late is from before those words.
+    if (line["isMeta"] === true || at < (words?.at ?? 0)) continue;
+    for (const step of stepsOf(line, 0, 0)) {
+      if (step.kind !== "given") continue;
+      if (step.turn) {
+        inReminder = REMINDER.test(textIn(partsOf(line["message"])));
+        if (inReminder) remindedAt ??= at;
+      }
+      // Somebody wrote to it meanwhile: what it says then may be its answer.
+      else if (step.rings.length > 0) inReminder = false;
+    }
   }
   return { words, remindedAt, inReminder };
 }
