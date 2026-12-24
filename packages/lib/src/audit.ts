@@ -298,6 +298,8 @@ type AuditWhat =
   | "computer-workflows"
   /** Whether the owner's other repositories may call this one's workflows (githost#578), `on` it: `{allowed}`. */
   | "workflow-calls"
+  /** A workflow turned off or on by somebody, `on` its repository: its file's `path`, and the `state` it's in. */
+  | "workflow"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
   /** Whether people who write to an organization's private repositories may bring their own agents there (githost#648): its setting (everyone). */

@@ -726,9 +726,9 @@ const CI_ROUTES: readonly Route[] = [
     accepts: jobWrite,
     subrequests: 1,
     summary:
-      "A workflow on or off (actions:write): {workflow (as a workflow_dispatch names it), enabled}. Off, nothing starts it: no push, event, schedule, hand or re-run. Ci.WorkflowVal; 404 no such workflow.",
-    // Its schedules started or stopped: at most MAX_SCHEDULES (50) a workflow, a few rows each.
-    rows: { read: 20 + 4 * 50, written: 4 + 4 * 50 },
+      "A workflow on or off (actions:write): {workflow (as a workflow_dispatch names it), enabled}. Off, nothing starts it: no push, event, schedule, hand or re-run. Kept with it, and in the audit log, who did and when. Ci.WorkflowVal; 404 no such workflow.",
+    // Its schedules started or stopped: at most MAX_SCHEDULES (50) a workflow, a few rows each. Its audit entry.
+    rows: { read: 32 + 4 * 50, written: 16 + 4 * 50 },
   },
   {
     aspect: "ci",
