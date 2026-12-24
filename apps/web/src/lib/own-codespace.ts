@@ -184,6 +184,24 @@ export async function agentsThere(
   });
 }
 
+/** Whether `agent`'s last start failed, so that a folder it has may be one it never worked in. False where that can't be read. Bounds: 1. */
+export async function couldntStart(
+  s: Services,
+  agent: { readonly id: number; readonly ownerId: number },
+): Promise<boolean> {
+  const page = await onTenant(s, "tenant agent row", (access) =>
+    Tenant.listingRows(access, { tenantId: agent.ownerId }, [agent.id], true),
+  ).catch((e: unknown) => {
+    if (e instanceof HttpError) return null;
+    throw e;
+  });
+  const row = page?.agents[0];
+  return (
+    row !== undefined &&
+    Tenant.Standing.ofRow(row, Date.now()).cause === "start-failed"
+  );
+}
+
 /**
  * Let the agent whose session `session` is held in the viewer's codespace `c` go on, or end that session, with
  * what waited dropped and its machine left as it is. Its person's own act, and that agent's alone. Bounds: 3.

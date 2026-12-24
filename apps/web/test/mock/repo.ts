@@ -2424,6 +2424,13 @@ const ciJobs = [
 // Jobs whose logs are only live parts: 23's runner died four hours ago, its log never stored; 24
 // runs. Not in run 11's list.
 const ciLiveJobs = [
+  // Somebody deleted its run; what it said stays at its commit.
+  ciCheck(27, {
+    key: "gone",
+    name: "gone",
+    conclusion: "failure",
+    runId: 99,
+  }),
   ciCheck(23, {
     key: "deploy",
     name: "deploy",

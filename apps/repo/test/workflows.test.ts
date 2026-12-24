@@ -751,8 +751,7 @@ describe("a hook on an issue", () => {
       reach: "send",
       state: {
         now: {
-          "said:triage/tell":
-            "when wren opened #1 · ada answers for it\nlook at #1",
+          "said:triage/tell": "when wren opened #1 · set up by ada\nlook at #1",
         },
       },
     });
@@ -2082,7 +2081,7 @@ describe("a hook that starts an agent", () => {
       ]);
       expect(new Set(got.told.map((d) => d.subject.id)).size).toBe(2);
       expect(got.told[0]?.state?.now["said:triage/fix"]).toBe(
-        "when wren labeled #1 · ada answers for it\n" +
+        "when wren labeled #1 · set up by ada\n" +
           "This would have started you on octo/flows#1, but you were already at work, so your goal is still the one you had\n\n" +
           long,
       );

@@ -1,7 +1,7 @@
 ---
 title: "Mods read longer files"
 date: "2026-12-24"
-order: 6
+order: 10
 added: "2026-12-24T23:30:00Z"
 docs:
   label: "Limits for mods"
