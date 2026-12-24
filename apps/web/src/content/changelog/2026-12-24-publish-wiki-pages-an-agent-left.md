@@ -12,3 +12,6 @@ When an agent's session ends with wiki pages it hadn't published, the session's 
 changed. If you can write the wiki, **Publish** puts them there in one press, and an administrator can discard them. If
 somebody has changed the same lines of the wiki since, nothing is overwritten: you see both versions, and can ask the
 agent to merge them.
+
+The wiki tells you too: its Home page says when an agent, or somebody's codespace, left changes that aren't published, and
+**Recent edits** lists them.
