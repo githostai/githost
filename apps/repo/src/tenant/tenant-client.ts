@@ -2436,8 +2436,9 @@ async function tenantAgentsSaid(
     )
   ).json<
     Omit<Listing.Said, "led"> & {
-      readonly led: Omit<Older<Listing.Led, "away">, "agents"> & {
+      readonly led: Omit<Listing.Led, "away" | "agents"> & {
         readonly agents: readonly OlderListed[];
+        readonly away?: readonly Older<Listing.Away, "account">[] | undefined;
       };
     }
   >();
@@ -2446,7 +2447,11 @@ async function tenantAgentsSaid(
     led: {
       ...said.led,
       agents: listedFrom(said.led.agents),
-      away: said.led.away ?? [],
+      // Not whose, from an object still on the version before: it named the computer to every reader.
+      away: (said.led.away ?? []).map((a) => ({
+        ...a,
+        account: a.account ?? null,
+      })),
     },
   };
 }
