@@ -58,6 +58,7 @@ let created: (MadeToken & { full: boolean; renewed: boolean }) | null = null;
 let formError: string | null = null;
 // What a link to the form asked for (`&repo=owner/name&contents=write`), to look over before it's made.
 const asked = tokenAsked(Astro.url.searchParams);
+const filledIn = Astro.request.method === "GET" && (asked.repo !== "" || Object.keys(asked.permissions).length > 0);
 // The form as it was sent, so an error or a change of mind loses nothing.
 let typed = { name: "", expires: "90", full: false, scope: asked.repo === "" ? "all" : "selected", repos: asked.repo, permissions: { metadata: "read", ...asked.permissions } as Partial<Record<TokenPermission, Access>>, org: "" };
 let orgs: { id: number; org: string }[] = [];
@@ -316,6 +317,8 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
         <form method="post" action={here} class="set-sheet">
           <div class="set-body">
             {formError && <Flash variant="danger" title="Couldn't save." focus>{formError}</Flash>}
+            {/* A stranger's link can fill the form in too, and this is the only sign that the choices were somebody else's. */}
+            {filledIn && <p class="token-made-note">The link you followed filled in some of this form. Check what the token can do, and where, before you generate it.</p>}
             <div class="token-two">
               <div class="field">
                 <label for="token-name">Name</label>
