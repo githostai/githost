@@ -13,6 +13,7 @@ import {
   titleFrom,
   shownOf,
   understoodAt,
+  wholeAt,
   nextGoal,
 } from "../src/lib/start-program.ts";
 
@@ -114,6 +115,9 @@ void test("the lead is told its issue, its budget, and what a chat understood as
     ),
   );
   ok(firstMessage({ ...of, understood: "Birds" }).includes("> Birds"));
+  // One comment says the whole of it, and an answer only what changed (githost#1000).
+  ok(plain.includes("edit it so it's true again"));
+  ok(plain.includes("only what's different now"));
 });
 
 void test("what the lead understood is its newest under that heading, else its first words", () => {
@@ -124,6 +128,9 @@ void test("what the lead understood is its newest under that heading, else its f
   strictEqual(understoodAt([you("### What I understood")]), -1);
   strictEqual(understoodAt([you("Hello"), lead("On it."), lead("More")]), 1);
   strictEqual(understoodAt([first, you("Nesting ones"), lead("Yes.")]), 0);
+  // First words under no such heading aren't the whole of it.
+  strictEqual(wholeAt([you("Hello"), lead("On it.")]), -1);
+  strictEqual(wholeAt([first, you("Nesting ones"), lead("Yes.")]), 0);
   strictEqual(
     understoodAt([first, you("Nesting ones"), first, lead("Yes.")]),
     2,

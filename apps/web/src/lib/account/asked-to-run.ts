@@ -105,6 +105,8 @@ interface AskedToRun {
   readonly tool: string;
   /** What the tool was given, as the JSON its computer sent; null once settled, or where none of it came. */
   readonly input: string | null;
+  /** What a connected server says its tool does, in the server's words; null for any other tool, or where none came. */
+  readonly serverSays: string | null;
   /** The folder it runs in, as its computer names it; null where Claude Code didn't say. */
   readonly folder: string | null;
   /** Which of the agent's helpers asks; null for the agent itself. */
@@ -305,6 +307,8 @@ function shownOf(
       digest: q.digest,
       tool: q.tool,
       input: q.input === "" ? null : q.input,
+      serverSays:
+        askedTool(q.tool, q.input).kind === "server" ? q.reason : null,
       folder: q.folder,
       helper: q.helper,
       hidden: q.hidden,

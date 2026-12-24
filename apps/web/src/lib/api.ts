@@ -469,6 +469,8 @@ export interface CiWorkflow {
   called: boolean;
   /** The events there that start nothing here: `release`, `pull_request: labeled`. */
   unsupported_events: readonly string[];
+  /** Why nothing starts it, whatever its file asks for; null while it's on. */
+  off: "by hand" | "quiet" | "forked" | null;
 }
 export interface CiRun {
   id: number;
@@ -503,6 +505,8 @@ export interface CiRun {
     | null;
   /** Ours: why nobody can re-run it, its workflow off or the run past 30 days; null when it can be. */
   rerun_closed: string | null;
+  /** Its workflow is off, which only turning it on again changes. */
+  workflow_off: boolean;
   /** Ours: who approved this run from a fork (it waited: conclusion action_required), and when. */
   approved_by?: { login: string } | null;
   approved_at?: string | null;

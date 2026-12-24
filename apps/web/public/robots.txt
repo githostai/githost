@@ -70,6 +70,7 @@ Disallow: /*/*/search$
 Disallow: /*/*/search?
 Disallow: /*/*/issues/new
 Disallow: /*/*/edit?
+Disallow: /*/*/delete?
 Disallow: /*/*/upload?
 Disallow: /*/*/fork$
 Disallow: /signin$
