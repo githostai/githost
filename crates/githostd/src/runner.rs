@@ -2324,7 +2324,7 @@ pub fn sandbox_network(host: &str, helper: &str) -> serde_json::Value {
 }
 
 /// Claude Code's folder for this person.
-pub(crate) fn claude_dir() -> PathBuf {
+pub fn claude_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
@@ -14109,7 +14109,11 @@ mod tests {
         assert!(!to_show(true, false).contains("Chrome"));
         // The image keeps it there: it's installed in that folder, and nothing takes it out.
         let image = include_str!("../Dockerfile");
-        assert!(image.contains("cd /opt/githost/browsers \\\n && npm install"));
+        assert!(
+            image
+                .replace("\r\n", "\n")
+                .contains("cd /opt/githost/browsers \\\n && npm install")
+        );
         assert!(!image.contains("rm -rf /opt/githost/browsers"));
         assert!(image.contains("crates/githostd/gh.sh /usr/local/bin/gh"));
     }
@@ -14407,7 +14411,7 @@ mod tests {
             ("harbor/key.pem".to_string(), one(false, false)),
             ("plan".to_string(), one(true, true)),
         ]);
-        let n = unsaved_note(root, &all);
+        let n = unsaved_note(root, &all).replace('\\', "/");
         assert!(
             n.contains("machine you had then:\n- /agent/plan (an older copy of it came back)\n\n")
                 && n.contains("when this machine sleeps:\n- /agent/harbor/key.pem\nIf you need"),
@@ -14417,7 +14421,7 @@ mod tests {
         for i in 0..13 {
             all.insert(format!("f{i}"), one(false, false));
         }
-        let n = unsaved_note(root, &all);
+        let n = unsaved_note(root, &all).replace('\\', "/");
         assert!(
             n.contains("\n- and 3 more\n") && !n.contains("machine you had"),
             "{n}"

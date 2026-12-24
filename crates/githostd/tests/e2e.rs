@@ -714,7 +714,7 @@ fn leaving_names_the_files_only_this_computer_has() {
         folder.join(".fake-claude.json"),
         json!({
             "waitFor": ["work"],
-            "write": { "a.txt": "1\n", "b.txt": "2\n", "notes/c.txt": "3\n" },
+            "write": { "a.txt": "1\n", "b.txt": "2\n", "notes/c.txt": "3\n", "work/new.txt": "4\n" },
             "idleMs": 500
         })
         .to_string(),
@@ -740,7 +740,12 @@ fn leaving_names_the_files_only_this_computer_has() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{said}{err}");
     assert!(
-        said.contains("ended fay's session: its repositories had nothing left to push"),
+        said.contains("ended fay's session, and saved its unpushed work: ")
+            && said.contains("work, on the branch ended/fay/"),
+        "{said}{err}"
+    );
+    assert!(
+        said.contains("Claude Code keeps its conversations with the agents"),
         "{said}{err}"
     );
     assert!(
@@ -786,7 +791,10 @@ fn leaving_says_nothing_of_work_where_a_revoked_agent_had_no_repository() {
     let said = String::from_utf8_lossy(&out.stdout);
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{said}{err}");
-    assert!(said.contains("ended hal's session"), "{said}{err}");
+    assert!(
+        said.contains("ended hal's session: its repositories had nothing left to push"),
+        "{said}{err}"
+    );
     assert!(!said.contains("wasn't all saved"), "{said}{err}");
     assert!(!err.contains("isn't saved to githost"), "{said}{err}");
 }

@@ -264,10 +264,17 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             .flatten()
             .filter(|k| k["result"] == "kept")
             .map(|k| {
+                // By its name on githost: an agent's own repository is its whole folder, which is just "." here.
+                let repo = k["url"]
+                    .as_str()
+                    .and_then(|u| u.strip_prefix(&host))
+                    .map(|p| p.trim_matches('/').trim_end_matches(".git"));
                 format!(
-                    "{} to {}",
-                    k["repo"].as_str().unwrap_or("."),
-                    k["ref"].as_str().unwrap_or("its ended branch")
+                    "{}, on the branch {}",
+                    repo.or(k["repo"].as_str()).unwrap_or("."),
+                    k["ref"]
+                        .as_str()
+                        .map_or("it ended with", |r| r.trim_start_matches("refs/heads/"))
                 )
             })
             .collect();
@@ -278,7 +285,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             }
             (false, false) => say!(
                 "ended {agent}'s session, and saved its unpushed work: {}",
-                saved.join(", ")
+                saved.join("; ")
             ),
         }
     }
@@ -418,6 +425,11 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         } else {
             "They may hold more that isn't on githost, such as files that git ignores."
         }
+    );
+    say!(
+        "\nClaude Code keeps its conversations with the agents where it keeps yours, in {}. Theirs are in the folders \
+         there named after the agents' folders.",
+        githostd::trust::shown(&runner::claude_dir().join("projects"))
     );
     say_how_to_delete(home);
 }
