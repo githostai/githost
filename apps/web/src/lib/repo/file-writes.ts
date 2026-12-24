@@ -154,6 +154,27 @@ export async function saveFile(
 }
 
 /**
+ * One file deleted, as it was at `base`: one call. A file changed since is a 409 `changed`, and one
+ * that isn't there anymore a 409 `gone`.
+ */
+export async function deleteFile(
+  s: Services,
+  repoId: number,
+  target: Target,
+  message: string,
+  file: { readonly path: string; readonly base: string },
+): Promise<Commits.Committed> {
+  return onRepo(s, "repo delete file", (a) =>
+    CommitsClient.commitFiles(a, repoId, {
+      branch: target.branch,
+      ...(target.kind === "branch" ? { from: target.from } : {}),
+      message,
+      edits: [{ path: file.path, content: null, base: file.base }],
+    }),
+  );
+}
+
+/**
  * The open pull request a commit made straight to `branch` went to, by number: its newest from here.
  * One call; none for the default branch, and nothing said where it can't be read.
  */

@@ -4087,8 +4087,23 @@ void describe("server rendering", () => {
     const missing = await get("raw?path=assets%2Ffilm.md");
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /aren't on githost/);
-    // An administrator may remove its contents, on a page that says what that does.
-    const ask = /href="([^"]*activity\/removals\/file[^"]*)"/.exec(photo)?.[1];
+    // Its page has one trash can, which deletes it from the branch and says that its contents stay.
+    assert.doesNotMatch(photo, /removals\/file/);
+    const trash = /href="([^"]*\/delete\?[^"]*)"/.exec(photo)?.[1];
+    assert.ok(trash !== undefined, "a way to delete it");
+    const deleting = await (
+      await fetch(base + trash.replace(/&#38;|&amp;/g, "&"), {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(
+      deleting,
+      /takes only its pointer\. Its contents \([^)]*\) stay/,
+    );
+    // From there an administrator may remove its contents, on a page that says what that does.
+    const ask = /href="([^"]*activity\/removals\/file[^"]*)"/.exec(
+      deleting,
+    )?.[1];
     assert.ok(ask !== undefined, "a way to remove it");
     const removing = await fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
       headers: { cookie: `githost_session=${SESSION}` },
