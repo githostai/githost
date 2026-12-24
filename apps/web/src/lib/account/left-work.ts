@@ -27,6 +27,8 @@ export interface LeftWork {
   readonly saved: boolean;
   /** How many files weren't saved with the rest, and are only in its folder. */
   readonly leftOut: number;
+  /** How many of those, or of what couldn't be saved at all, couldn't be read: no download has them either. */
+  readonly unread: number;
   /** Some of that is its repository's wiki's, whose readers never see a branch: nobody finds it unless it's said. */
   readonly wiki: boolean;
   /** Its codespace was deleted since, and what's known of what went with it; null while it stands. */
@@ -47,6 +49,14 @@ export const savedOn = (
     k.repository !== null
       ? [{ repo: k.repository, ref: k.ref }]
       : [],
+  );
+
+/** How many files a runner's note says couldn't be read (`unread_in` in githostd's ended.rs). */
+const unreadIn = (note: string): number =>
+  Number(
+    /^(\d+) file\(s\) left out, or folder\(s\), as they couldn't be read/.exec(
+      note,
+    )?.[1] ?? 0,
   );
 
 /** `d`, an ended session as auth lists it, or one still ending in a codespace. */
@@ -77,6 +87,7 @@ export function leftWorkOf(d: {
     lost: failed.some((k) => k.repo === Inbound.WHOLE_FOLDER),
     saved: saved.length > 0,
     leftOut: Inbound.leftOutOf(kept),
+    unread: kept.flatMap((k) => k.notes).reduce((n, w) => n + unreadIn(w), 0),
     wiki: saved.some(
       (k) => k.repository?.toLowerCase().endsWith(".wiki") === true,
     ),

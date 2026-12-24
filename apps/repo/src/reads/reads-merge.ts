@@ -216,6 +216,8 @@ interface SourcePage<T> {
   readonly items: readonly T[];
   /** The source's own next cursor; null when it has nothing past this page. */
   readonly cursor: string | null;
+  /** Events: how far back in time the source read, past its last item (Feed.EventsAnswer). */
+  readonly readTo?: number | undefined;
 }
 
 /**
@@ -308,6 +310,7 @@ function mergeEvents(
 } {
   let frontier: Key | null = null;
   const all: { key: Key; floor: number; event: Reads.MergedEvent }[] = [];
+  const floors = new Map<number, number>();
   for (const p of pages) {
     let floor = floorOf(before.get(p.tenantId));
     for (const item of p.items) {
@@ -318,6 +321,10 @@ function mergeEvents(
         event: { ...item, tenantId: p.tenantId },
       });
     }
+    // One that found nothing for the reader still says how far back it looked: else nothing of anybody's
+    // would be safe to take, and the page would be blank.
+    if (p.readTo !== undefined) floor = Math.min(floor, p.readTo);
+    floors.set(p.tenantId, floor);
     if (p.cursor !== null) {
       const k: Key = [floor, p.tenantId, Number(p.cursor)];
       if (frontier === null || compare(k, frontier, true) < 0) frontier = k;
@@ -332,7 +339,7 @@ function mergeEvents(
     const mine = taken.filter((x) => x.event.tenantId === p.tenantId);
     const last = mine.at(-1);
     if (mine.length === p.items.length) {
-      const floor = last?.floor ?? floorOf(before.get(p.tenantId));
+      const floor = floors.get(p.tenantId) ?? Number.POSITIVE_INFINITY;
       positions.set(
         p.tenantId,
         p.cursor === null
