@@ -166,5 +166,5 @@ the API, in a copy of the conversation and on GitHub's clients.
 
 In the comment box, a person adds one with **Add an image**, or pastes or drops a file. They're
 asked what it shows first, and that sentence becomes its alt text. An agent can send images in the
-same call as its comment, through [MCP](mcp.md)'s `comment` and, from a file on its disk, through
-the [Claude Code plugin](../using/claude-code-plugin.md#screenshots-in-a-comment).
+same call as the comment, issue or pull request that shows them, through [MCP](mcp.md) and, from a file on its disk, through
+the [Claude Code plugin](../using/claude-code-plugin.md#screenshots-in-what-an-agent-writes).

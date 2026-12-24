@@ -8077,6 +8077,233 @@ export function register(on) {
   );
 
   await check(
+    "Delete a file: from its page, straight away or for a pull request; one somebody changed meanwhile stays until its new version was seen",
+    async () => {
+      const R = "/acceptance/atlas";
+      await git(w, "fetch", "-q", remote, "main");
+      await git(w, "checkout", "-q", "-B", "deleting", "FETCH_HEAD");
+      mkdirSync(join(w, ".github", "workflows"), { recursive: true });
+      mkdirSync(join(w, "alone", "in"), { recursive: true });
+      const CI = ".github/workflows/unwanted.yml";
+      writeFileSync(join(w, CI), "on: workflow_dispatch\njobs: {}\n");
+      writeFileSync(join(w, "alone", "in", "here.md"), "Alone.\n");
+      writeFileSync(join(w, "SHARED.md"), "one\ntwo\n");
+      await git(w, "add", CI, "alone/in/here.md", "SHARED.md");
+      await git(w, "commit", "-qm", "Files to delete");
+      await git(w, "push", "-q", "-f", remote, "HEAD:refs/heads/deleting");
+      const at = (path: string) =>
+        `${R}/delete?ref=deleting&path=${encodeURIComponent(path)}`;
+      const fields = (html: string, target = "direct", newBranch = "") => ({
+        base: /name="base" value="([^"]*)"/.exec(html)?.[1] ?? "",
+        summary: "",
+        description: "",
+        target,
+        new_branch: newBranch,
+      });
+      const has = async (path: string, branch = "deleting") => {
+        await git(w, "fetch", "-q", remote, branch);
+        return (await git(w, "ls-tree", "-r", "FETCH_HEAD", "--", path)) !== "";
+      };
+
+      // The file's page leads here, and here says what goes.
+      const shown = await b.get(
+        `${R}/blob?ref=deleting&path=${encodeURIComponent(CI)}`,
+      );
+      expect(
+        shown.html.includes('aria-label="Delete this file"'),
+        "the file's page doesn't offer it",
+      );
+      const inEditor = await b.get(
+        `${R}/edit?ref=deleting&path=${encodeURIComponent(CI)}`,
+      );
+      expect(
+        inEditor.html.includes("Delete file"),
+        "its editor doesn't offer it",
+      );
+      let page = await b.get(at(CI));
+      expect(
+        page.status === 200 &&
+          page.html.includes("workflow_dispatch") &&
+          page.html.includes("This is a workflow."),
+        `the page: ${page.status}`,
+      );
+      const v = await audit(at(CI), page.html);
+      expect(v.length === 0, v.join("\n    "));
+
+      // For a pull request: the branch keeps it, and the new one hasn't it.
+      let r = await b.post(at(CI), fields(page.html, "branch", "without-ci"));
+      expect(
+        (r.location ?? "").includes("/compare") &&
+          said(r, "done").startsWith(`Deleted ${CI} from without-ci in `),
+        `proposed: ${r.status} ${r.location}`,
+      );
+      expect(await has(CI), "it went from the branch it was proposed for");
+      expect(!(await has(CI, "without-ci")), "the new branch still has it");
+
+      // Straight away, with the message offered.
+      r = await b.post(at(CI), fields(page.html));
+      expect(
+        said(r, "done").startsWith(`Deleted ${CI} from deleting in `),
+        `deleted: ${r.status} ${r.location}`,
+      );
+      expect(!(await has(CI)), "it's still there");
+      expect(
+        (await git(w, "log", "-1", "--format=%s", "FETCH_HEAD")) ===
+          `Delete ${CI}`,
+        "the commit doesn't say what it did",
+      );
+      // Opened again, there is no such file.
+      const gone = await b.get(at(CI));
+      expect(gone.status === 404, `opened again: ${gone.status}`);
+
+      // The last file of its folder: the folder went too, so it lands on the branch's files.
+      page = await b.get(at("alone/in/here.md"));
+      r = await b.post(at("alone/in/here.md"), fields(page.html));
+      const landed = await b.get(r.location ?? "");
+      expect(
+        landed.status === 200 &&
+          landed.html.includes("Deleted alone/in/here.md from deleting"),
+        `the folder went: ${landed.status} ${r.location}`,
+      );
+
+      // hale changes it while ada's page is open: nothing goes until ada has seen that version.
+      page = await b.get(at("SHARED.md"));
+      const editor = `${R}/edit?ref=deleting&path=SHARED.md`;
+      const his = await hb.get(editor);
+      await hb.post(editor, {
+        ...fields(his.html),
+        eol: "lf",
+        name: "SHARED.md",
+        content: "one\r\nhale was here\r\n",
+      });
+      r = await b.post(at("SHARED.md"), fields(page.html));
+      expect(
+        r.status === 200 &&
+          r.html.includes("Not deleted yet.") &&
+          r.html.includes("hale was here"),
+        `changed meanwhile: ${r.status} ${r.location}`,
+      );
+      expect(await has("SHARED.md"), "a version nobody saw was deleted");
+      const ch = await audit(at("SHARED.md"), r.html);
+      expect(ch.length === 0, ch.join("\n    "));
+      const old = fields(page.html);
+      r = await b.post(at("SHARED.md"), fields(r.html));
+      expect(
+        said(r, "done").startsWith("Deleted SHARED.md") &&
+          !(await has("SHARED.md")),
+        `after a look: ${r.status} ${r.location}`,
+      );
+      // hale's page, open from before, says it's gone.
+      r = await hb.post(at("SHARED.md"), old);
+      expect(
+        r.status === 200 && r.html.includes("already gone"),
+        `gone: ${r.status} ${r.location}`,
+      );
+
+      // Nobody signed out is offered it.
+      const out = await browser().get(at("README.md"));
+      expect(
+        out.status === 303 || out.status === 404,
+        `signed out: ${out.status}`,
+      );
+    },
+  );
+
+  await check(
+    "Actions: a workflow deleted from its file's page starts no more, and its past runs still open",
+    async () => {
+      const auth = { auth: `Bearer ${ada.token}` };
+      const { full_name } = await api<{ full_name: string }>(
+        "POST",
+        "/api/v3/user/repos",
+        { ...auth, body: { name: "ran-once", auto_init: true } },
+      );
+      const R = `/api/v3/repos/${full_name}`;
+      const FILE = ".github/workflows/once.yml";
+      const added = await api<{ commit: { sha: string } }>(
+        "PUT",
+        `${R}/contents/${FILE}`,
+        {
+          ...auth,
+          body: {
+            message: "Add a workflow",
+            content: Buffer.from(
+              "name: Once\non: push\njobs:\n  ran-once:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n",
+            ).toString("base64"),
+          },
+        },
+      );
+      const job = await jobHere("ran-once", 0);
+      const at = Date.now();
+      await says(job, "", {
+        status: "completed",
+        conclusion: "success",
+        startedAt: at - 2000,
+        completedAt: at,
+        steps: [],
+      });
+      const total = async () =>
+        (await api<{ total_count: number }>("GET", `${R}/actions/runs`, auth))
+          .total_count;
+      expect((await total()) === 1, `runs before: ${await total()}`);
+
+      const here = `/${full_name}/delete?ref=main&path=${encodeURIComponent(FILE)}`;
+      const page = await b.get(here);
+      const r = await b.post(here, {
+        base: /name="base" value="([^"]*)"/.exec(page.html)?.[1] ?? "",
+        summary: "",
+        description: "",
+        target: "direct",
+        new_branch: "",
+      });
+      expect(
+        said(r, "done").startsWith(`Deleted ${FILE} from main in `),
+        `deleted: ${r.status} ${r.location}`,
+      );
+      // A push after it, which would have started it.
+      await api("PUT", `${R}/contents/after.md`, {
+        ...auth,
+        body: {
+          message: "Push again",
+          content: Buffer.from("After.\n").toString("base64"),
+        },
+      });
+      await new Promise((done) => setTimeout(done, 3000));
+      expect((await total()) === 1, `runs after: ${await total()}`);
+      const run = `/${full_name}/actions/runs/${job.github.run_id}`;
+      const past = await b.get(run);
+      expect(
+        past.status === 200 && past.html.includes("ran-once"),
+        `its past run: ${past.status}`,
+      );
+      const list = await b.get(`/${full_name}/actions`);
+      expect(
+        list.status === 200 && list.html.includes(run),
+        `Actions doesn't list its past run: ${list.status}`,
+      );
+
+      // As the page says: a branch that has the file still runs it.
+      expect(
+        page.html.includes("If another branch has the file"),
+        "the page doesn't say so",
+      );
+      await api("POST", `${R}/git/refs`, {
+        ...auth,
+        body: { ref: "refs/heads/kept", sha: added.commit.sha },
+      });
+      await api("PUT", `${R}/contents/after.md`, {
+        ...auth,
+        body: {
+          message: "Push to the other branch",
+          content: Buffer.from("There.\n").toString("base64"),
+          branch: "kept",
+        },
+      });
+      await until(total, (n) => n > 1, "a run on the branch that has the file");
+    },
+  );
+
+  await check(
     "Upload files: one commit into the folder shown; a file someone changed since the page opened isn't replaced unseen",
     async () => {
       const R = "/acceptance/atlas";

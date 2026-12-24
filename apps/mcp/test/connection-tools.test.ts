@@ -96,7 +96,9 @@ describe("what a person's connection can call", () => {
     // 900 more for reading what an agent asks to do (githost#841).
     // 700 more for trying a mod (githost#880), which somebody asks for in a chat before it's committed there.
     // 100 more for the branch an approval is for (githost#971), which approving needs.
-    expect(listed.length).toBeLessThan(55_200);
+    // 1,900 more for images in an issue, a pull request and an edit as in a comment (githost#980): a person's
+    // own Claude Code writes those on this connection, and an image it couldn't give was posted broken.
+    expect(listed.length).toBeLessThan(57_100);
   });
 });
 

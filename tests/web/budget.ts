@@ -117,6 +117,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/blame/[...path].ts": 5,
   "[owner]/[repo]/commits/[...path].ts": 5,
   "[owner]/[repo]/edit.astro": 11, // the repository (2), then the branch's tip and the file (2); a post saves instead (1) and asks who else did when the edits overlap (1); a preview renders (≤3); plus the shell's fixed calls
+  "[owner]/[repo]/delete.astro": 11, // the repository (2), then the branch's tip and the file (2) and, for one in Git LFS, whether its contents are here (1); a post commits (1) and finds its pull request and folder (2), or refused reads the tip and file again and who changed it (1); plus the shell's fixed calls
   "[owner]/[repo]/upload.astro": 13, // the repository (2), then the branch's tip and the folder (2); a post reads the folder as it was opened (1) and commits (1), and only when it's refused the tip and folder again (2) and who changed the file meanwhile (1); plus the shell's fixed calls
   "[owner]/[repo]/upload/file.ts": 5, // a file the upload page sends ahead of its commit: the repository (2), then RepoService streaming it to storage (1), plus the shell's 2
   "[owner]/[repo]/agents.astro": 9, // the repository (2), what agents said and their merged pull requests (2), the names and the agents the words mention (1), what the words point to (1), plus the shell's 2
