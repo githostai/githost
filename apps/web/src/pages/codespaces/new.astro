@@ -143,6 +143,8 @@ const hour = (micros: number): string => usdExact(Math.round(micros / 1e4) / 100
 /** What several are named after, as auth names them. */
 const base = name !== "" ? name : (repo.split("/")[1] ?? "") !== "" ? (repo.split("/")[1] ?? "") : "codespace";
 const over = limit !== undefined;
+/** Prices show only where they count toward something: beside "not billed", they made people ask whether they'd pay. */
+const priced = time !== null && time.limitMicros !== null;
 /** Nothing to count down once a limit is reached: the note above says so. */
 const left = over || time === null || time.limitMicros === null ? null : Math.max(0, time.limitMicros - time.usedMicros);
 ---
@@ -179,9 +181,9 @@ const left = over || time === null || time.limitMicros === null ? null : Math.ma
         <div class="cn-sizes">
         {AGENT_SIZES.map((s) => (
           <label class="cn-size">
-            <input type="radio" name="size" value={s} checked={s === size} data-micros={time === null ? undefined : String(time.rates[s])} />
+            <input type="radio" name="size" value={s} checked={s === size} data-micros={priced ? String(time.rates[s]) : undefined} />
             <span><span class="cn-h">{machineOf(s).display_name.split(",")[0]}</span><span class="cn-d">{AGENT_SIZE_WORDS[s].split(", ").slice(1).join(", ")}</span></span>
-            {time !== null && <span class="cn-rate">{hour(time.rates[s])} an hour</span>}
+            {priced && <span class="cn-rate">{hour(time.rates[s])} an hour</span>}
           </label>
         ))}
         </div>
@@ -206,9 +208,9 @@ const left = over || time === null || time.limitMicros === null ? null : Math.ma
       <div class="cn-foot">
         {time !== null && (
           <p class="cn-cost" id="cn-cost" data-cn-cost data-left={left === null ? undefined : String(left)} aria-live="polite">
-            <strong><span data-cn-hour>{hour(time.rates[size])}</span> for each hour it's awake.</strong> Nothing while it sleeps.
+            {priced ? <><strong><span data-cn-hour>{hour(time.rates[size])}</span> for each hour it's awake.</strong> Nothing while it sleeps.</> : !over && <strong>githost doesn't bill you for the time it's awake.</strong>}
             {limit !== undefined && <>{" "}You can create one {limit.until !== null && <>from <Time at={limit.until} format="day-time" />, or </>}{sooner(limit)}.</>}
-            {left !== null && time.limitMicros !== null ? <>{" "}It comes out of your monthly machine time: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</> : !over && <>{" "}It's added to your machine time, which isn't billed.</>}
+            {left !== null && time.limitMicros !== null && <>{" "}It comes out of your monthly machine time: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</>}
           </p>
         )}
         <span class="cn-go"><Button type="submit" variant={use?.may === false ? "default" : "primary"} disabled={over} aria-describedby={over && time !== null ? "cn-cost" : undefined}><span data-cn-make>Create codespace</span></Button></span>

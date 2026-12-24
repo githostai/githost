@@ -35,7 +35,9 @@ import { keptTip, restoreAction, RESTORE_WINDOW_DAYS, type Refusal } from "../..
 import { readDeleted, repoRestore } from "../../../lib/repo/kept";
 import { createBranch, deleteBranch, openFrom } from "../../../lib/repo/branch-writes";
 import { failure } from "../../../lib/collab-forms";
+import { isLeft } from "../../../lib/account/wiki-left";
 import { repoPage } from "../../../lib/repo/page";
+import { isWikiRepo } from "../../../lib/wiki";
 import type { ArchivedRef, Kind } from "../../../lib/api";
 
 const name = repoParam(Astro.params);
@@ -51,6 +53,8 @@ const code = await Astro.locals.services.code();
 const list = await loadFound(Astro, "This repository's branches", () => code.branches(name, { page: pageNo, q: filter !== "" ? filter : undefined }));
 if (list instanceof Response) return list;
 const canWrite = viewerCan(repo, "contents:write");
+// What githost saved of a wiki stays listed once it's published (lib/account/wiki-left.ts), and says so.
+const inWiki = isWikiRepo(name);
 const here = (extra: Record<string, string> = {}) => {
   const p = new URLSearchParams();
   if (filter !== "") p.set("q", filter);
@@ -202,7 +206,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
           <tbody>
             {branches.map((b) => (
               <tr>
-                <th scope="row"><span class="name"><a class="ref" href={treePath(name, b.name)} title={`Files on ${refName(b.name)}`}><span class="ref-t">{refName(b.name)}</span></a>{b.default && <Label size="sm">default</Label>}{b.protected && <span title="Merges only by pull request"><Label size="sm">protected</Label></span>}</span></th>
+                <th scope="row"><span class="name"><a class="ref" href={treePath(name, b.name)} title={`Files on ${refName(b.name)}`}><span class="ref-t">{refName(b.name)}</span></a>{b.default && <Label size="sm">default</Label>}{b.protected && <span title="Merges only by pull request"><Label size="sm">protected</Label></span>}{inWiki && !b.default && b.ahead === 0 && isLeft(refName(b.name)) && <span title="The wiki has all that was saved here"><Label size="sm">published</Label></span>}</span></th>
                 <td class="small" data-label="Last commit">
                   <span class="last">
                     <Oid oid={b.oid} href={commitPath(name, b.oid)} />

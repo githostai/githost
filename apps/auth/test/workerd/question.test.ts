@@ -1528,6 +1528,28 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         }
       });
 
+      it("isn't asked for any more once it's answered at the computer itself, before anybody answered here", async () => {
+        const step = await sleptOn();
+        await moveTo("running");
+        // The laptop woke with both on its screen, and its plugin hasn't asked githost again yet.
+        const question = await own({ noRule: true, step: "toolu_2" });
+        await moveTo("asleep");
+        for (const [id, how] of [
+          [step, "refused_there"],
+          [question, "allowed_there"],
+        ] as const) {
+          expect(await kept(id)).toMatchObject({ ended: "left" });
+          expect(await over(id, how)).toBe(204);
+          expect(await kept(id)).toMatchObject({ ended: how, input: null });
+        }
+        expect((await listed()).open).toEqual([]);
+        expect(await allow(step)).toMatchObject({
+          status: 409,
+          body: { type: "over" },
+        });
+        expect(await saying()).toEqual([]);
+      });
+
       it("ends when a plugin that can't use it asks its person anew", async () => {
         const id = await sleptOn();
         await allow(id);

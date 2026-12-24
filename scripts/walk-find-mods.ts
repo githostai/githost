@@ -1,8 +1,13 @@
 // Finding mods from a new repository's own page (githost#881): its Overview says there are none and leads to them, a card
 // opens wherever it's pressed, one about what somebody outside does says that nobody can here, and once there are some,
-// each row says what its last run did.
+// each row says what its last run did: a push it refused, in the mod's own words. One that's here isn't offered again.
 //
 //   node scripts/look.ts --walk scripts/walk-find-mods.ts
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Walk } from "./look.ts";
 
 export default async function walk(w: Walk): Promise<void> {
@@ -59,6 +64,51 @@ export default async function walk(w: Walk): Promise<void> {
     ),
   );
   await four("private", `/${name}/mods/ask-for-more`);
+
+  // Added from its page, "Keep large files out" refuses a push, and its row says what it said.
+  await page.goto(`${base}/${name}/mods/no-large-files`);
+  await page.getByRole("button", { name: "Add this mod" }).click();
+  await page.waitForURL(`**/${name}/mods?**`);
+  const dir = mkdtempSync(join(tmpdir(), "find-mods-"));
+  const git = (...args: string[]): string =>
+    execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  try {
+    const url = `${base}/${name}.git`.replace("://", `://mara:${seed.token}@`);
+    git("clone", "-q", url, ".");
+    writeFileSync(join(dir, "tides.bin"), randomBytes(12 * 1024 * 1024));
+    git("add", "tides.bin");
+    const who = ["-c", "user.name=mara", "-c", "user.email=mara@example.com"];
+    git(...who, "commit", "-q", "-m", "Add the tides");
+  } catch {
+    // Its own words hold the address, and so the token.
+    throw new Error("git couldn't clone the repository or commit there");
+  }
+  let refused = false;
+  try {
+    git("push", "-q", "origin", "HEAD");
+  } catch {
+    refused = true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  check("a push with a 12 MB file is refused", refused);
+  await page.goto(`${base}/${name}/mods`);
+  const row = await page.locator(".mod-file").first().innerText();
+  check(
+    "its row says that it refused a push, and what it said",
+    /refused/i.test(row) && row.includes("tides.bin"),
+    row,
+  );
+  await four("refused", `/${name}/mods`);
+  await four("already", `/${name}/mods/no-large-files`);
+  check(
+    "a mod that's here isn't offered again",
+    (await page.getByRole("button", { name: "Add this mod" }).count()) === 0 &&
+      (await page.locator("main").innerText()).includes("has this mod already"),
+  );
   await four("rows", "/harbor/host/mods");
   console.log(
     "rows say: " +

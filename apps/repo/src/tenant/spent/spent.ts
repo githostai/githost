@@ -66,8 +66,7 @@ interface Spent {
   readonly agents: readonly SpentAgent[];
   /** How many agents spent something; null where there may be more than one read looks at. */
   readonly agentsCount: number | null;
-  /** Null where nobody said. */
-  readonly spendingNow: SpendingNow | null;
+  readonly spendingNow: SpendingNow;
   /** What most was spent on, over the whole team, the most first; the rest is the team's less theirs. */
   readonly goals: readonly SpentGoal[];
 }
