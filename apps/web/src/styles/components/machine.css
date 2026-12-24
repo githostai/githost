@@ -131,7 +131,7 @@
 .mc-who-s {
   color: var(--fg-muted);
 }
-.mc-who a.asleep {
+.mc-who a.resting {
   color: var(--fg-muted);
 }
 .mc-dot {
@@ -789,6 +789,12 @@
   font-variant-ligatures: none;
   font-size: var(--text-meta);
   line-height: 1.6;
+}
+.ch-part {
+  margin: 0;
+  padding: var(--space-inline);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
 }
 .ch-lines td {
   padding: 0 var(--space-inline);
@@ -1463,6 +1469,24 @@ tr.ch-del {
 .fw p {
   margin: 0;
 }
+.fw-job {
+  flex: none;
+  max-block-size: 50%;
+  overflow: auto;
+  padding: var(--space-inline) var(--space-parts);
+  border-block-end: 1px solid var(--border-muted);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.fw-job summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fw-job[open] summary span {
+  display: none;
+}
 .fw-ask {
   display: grid;
   gap: var(--space-inline);
@@ -1642,7 +1666,9 @@ tr.ch-del {
 }
 @media (max-width: 47.99rem) {
   .fl-said {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: var(--space-inline);
     flex: 1;
     min-width: 0;
     min-height: var(--control-md);
@@ -1652,10 +1678,14 @@ tr.ch-del {
     font: inherit;
     color: var(--fg-default);
     text-align: start;
+    cursor: pointer;
+  }
+  .fl-said > span:first-child {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    cursor: pointer;
   }
   .fl[data-doing="running"] .fl-said,
   .fl[data-doing="writing"] .fl-said {

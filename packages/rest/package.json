@@ -62,6 +62,7 @@
     "./plans": "./src/plans.ts",
     "./limits": "./src/limits.ts",
     "./reach": "./src/reach.ts",
+    "./teams": "./src/teams.ts",
     "./tunnels": "./src/tunnels.ts"
   },
   "scripts": {

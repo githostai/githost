@@ -43,7 +43,7 @@ export interface GhOpts {
   ok?: boolean;
 }
 
-/** A gh user: its own HOME, gh config, and a git credential for http://github.localhost. */
+/** A gh user: its own HOME, gh config, and a git credential for https://githost.test. */
 export interface GhUser {
   agent: Agent;
   home: string;

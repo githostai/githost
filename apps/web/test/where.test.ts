@@ -638,13 +638,13 @@ void describe("a session still where its agent no longer runs", () => {
   void it("asleep on a laptop, still wakes there once codespaces are chosen", () => {
     assert.equal(
       still(inThem, "r2"),
-      "It's asleep on laptop, and still wakes there. To move it, stop it, then start it again.",
+      "It's resting on laptop, and goes on there. To move it, stop it, then start it again.",
     );
     assert.equal(
       still(inThem, "r2", false),
       "The session it has now is on laptop, and stays there. To move it, stop it, then start it again.",
     );
-    assert.match(still(inThem, "r3") ?? "", /^It's asleep on githost,/);
+    assert.match(still(inThem, "r3") ?? "", /^It's resting on githost,/);
   });
 
   void it("says nothing where it's within the choice", () => {
@@ -661,11 +661,11 @@ void describe("a session still where its agent no longer runs", () => {
   void it("names a codespace, and another computer than the one chosen", () => {
     assert.match(
       still({ place: "githost", runner: null }, "cs1") ?? "",
-      /^It's asleep in wren,/,
+      /^It's resting in wren,/,
     );
     assert.match(
       still({ place: "computer", runner: "r1" }, "r2") ?? "",
-      /^It's asleep on laptop,/,
+      /^It's resting on laptop,/,
     );
   });
 

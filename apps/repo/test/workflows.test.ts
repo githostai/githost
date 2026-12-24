@@ -531,9 +531,9 @@ const push = (
   );
 };
 
-/** What opens a mod's comment: which mod, where, on what by whom, and who answers for it. */
-const modLine = (hook: string, on: string, by: string, lander: string) =>
-  `<sub>mod [${hook}](http://127.0.0.1:8787/octo/flows/blob/${LANDED.new}/.githost/mods/triage.ts) in octo/flows, on ${on} by ${by} · ${lander} answers for it</sub>`;
+/** What opens a mod's comment: that it's automatic, who set it up, and which mod. */
+const modLine = (hook: string, lander: string) =>
+  `<sub>**Automatic message, set up by ${lander}** · mod [${hook}](http://127.0.0.1:8787/octo/flows/blob/${LANDED.new}/.githost/mods/triage.ts)</sub>`;
 
 const comments = (w: World): { by: number | null; body: string }[] =>
   w.access.context.sql
@@ -613,9 +613,7 @@ describe("a hook on an issue", () => {
     expect(got.comments).toEqual([
       {
         by: MODS_ID,
-        body:
-          modLine("triage/triage", "issues.labeled", "wren", "ada") +
-          "\n\nA bug: It breaks",
+        body: modLine("triage/triage", "ada") + "\n\nA bug: It breaks",
       },
     ]);
     // The opening sets off no hook on `issues.labeled`.
@@ -665,7 +663,7 @@ describe("a hook on an issue", () => {
     expect(got).toEqual([
       {
         by: MODS_ID,
-        body: modLine("triage/thanks", "push", "ada", "wren") + "\n\nLanded",
+        body: modLine("triage/thanks", "wren") + "\n\nLanded",
       },
     ]);
   });
@@ -869,8 +867,7 @@ describe("a hook on an issue", () => {
       };
     });
     expect(got.body).toBe(
-      modLine("triage/x\\<\\!--", "issues.labeled", "wren", "ada") +
-        "\n\nada says so\n\n<!--",
+      modLine("triage/x\\<\\!--", "ada") + "\n\nada says so\n\n<!--",
     );
     expect(got.told).toEqual([[`inbox:${String(WRITER)}`, "send"]]);
   });
@@ -1484,14 +1481,9 @@ describe("everything a webhook is told", () => {
       };
     });
     expect(got.said).toEqual([
-      modLine(
-        "triage/issue\\_comment",
-        "issue\\_comment.created",
-        "wren",
-        "ada",
-      ),
-      modLine("triage/push", "push", "wren", "ada"),
-      modLine("triage/create", "create", "wren", "ada"),
+      modLine("triage/issue\\_comment", "ada"),
+      modLine("triage/push", "ada"),
+      modLine("triage/create", "ada"),
     ]);
     expect(got.after).toBe(0);
   });
@@ -1828,7 +1820,7 @@ describe("a collaborator's change", () => {
       return comments(w).map((c) => c.body);
     });
     expect(said).toHaveLength(1);
-    expect(said[0]).toContain("on member.added ");
+    expect(said[0]).toContain("Noted");
     expect(said[0]).not.toContain("wren");
   });
 
@@ -4039,7 +4031,7 @@ describe("a hook that may call out", () => {
       expect(outcomes(w)).toEqual(["triage/here pass", "triage/out pass"]);
       await react(w);
       expect(comments(w).map((c) => c.body)).toEqual([
-        modLine("triage/out", "issues.labeled", "wren", "ada") + "\n\nLabeled",
+        modLine("triage/out", "ada") + "\n\nLabeled",
       ]);
     });
   });

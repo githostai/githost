@@ -60,7 +60,7 @@ const SAYS = { refused: "It would refuse this", in: "It would let this in", unas
   </form>
   {answer !== undefined && (
     <div class="made-says" role="status" tabindex="-1" data-focus-on-load="">
-      <p class="made-what">{SAYS[answer.kind]}</p>
+      <p class="made-what">{SAYS[answer.kind]}{answer.kind === "in" && answer.words.length > 0 && ", without reading all of it"}</p>
       {answer.words.map((w) => <p class="made-words">{w}</p>)}
     </div>
   )}

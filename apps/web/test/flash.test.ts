@@ -87,3 +87,10 @@ void test("the stamp is a SHA-256 in hex, the same for the same outcome", async 
   assert.equal(await stamp("done=Hi."), await stamp("done=Hi."));
   assert.notEqual(await stamp("done=Hi."), await stamp("failed=Hi."));
 });
+
+void test("taking an outcome off takes where it was said too, and leaves what the page itself asked", () => {
+  const off = (to: string): string => without(new URL(to, origin));
+  assert.equal(off("/x?done=Posted.&at=issuecomment-3"), "/x");
+  assert.equal(off("/x?failed=No.&at=merge"), "/x");
+  assert.equal(off("/x?done=Saved.&at=sync"), "/x?at=sync");
+});
