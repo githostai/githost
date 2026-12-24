@@ -19,6 +19,6 @@ const first = turned[0];
   <p class="turns"><Icon name="alert" /><span><strong>{turned.length === 1 ? `Line ${String(first.n)} has` : `${plural(turned.length, "line")}, the first at line ${String(first.n)}, have`} hidden characters that turn the reading order around.</strong> Elsewhere, code with them can look like it says something else. Here each is shown as its code, and the lines read in the order they run.</span></p>
 )}
 <style>
-  .turns { display: flex; gap: var(--space-inline); margin: 0; padding: var(--space-parts) var(--pad-sheet); border-bottom: 1px solid var(--border-default); background: var(--bg-attention-subtle); font-size: var(--text-sm); white-space: normal; }
+  .turns { display: flex; gap: var(--space-inline); margin: 0; padding: var(--pad-row); border-bottom: 1px solid var(--border-default); background: var(--bg-attention-subtle); font-size: var(--text-sm); white-space: normal; }
   .turns > :global(svg) { flex: none; margin-block-start: calc((1lh - 16px) / 2); color: var(--fg-attention); }
 </style>

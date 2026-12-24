@@ -412,8 +412,8 @@ table.code > :where(tbody) > :where(tr) > td {
   white-space: pre;
 }
 /* A character that doesn't show, drawn as its code (lib/unseen-in-code.ts). The character stays, at no size, so a copied
-   line has it; the isolate keeps it from turning the line around. */
-table.code .un { font-size: 0; font-style: normal; unicode-bidi: isolate; }
+   line has it; the isolate keeps it from turning the line around. No line height, so its row is as tall as the others. */
+table.code .un { font-size: 0; line-height: 0; font-style: normal; unicode-bidi: isolate; }
 table.code .un[data-un]::before {
   content: attr(data-un);
   margin-inline: 1px; /* spacing: apart from the letters beside it */

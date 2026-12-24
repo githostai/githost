@@ -152,6 +152,14 @@ export default async function walk(w: Walk): Promise<void> {
       `${name}: the turned line reads in order`,
       await inOrder("admin gets"),
     );
+    const tall = await page.evaluate<number[]>(
+      `["import {", "admin opens"].map((t) => [...document.querySelectorAll("table.code tr")].findLast((r) => r.textContent.includes(t))?.getBoundingClientRect().height ?? 0)`,
+    );
+    check(
+      `${name}: a line with a mark is as tall as the others`,
+      tall[0] === tall[1] && tall[0] !== 0,
+      tall,
+    );
     const got = await copied("admin gets");
     check(
       `${name}: a copied line is the line as it is`,
