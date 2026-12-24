@@ -125,7 +125,18 @@ pub type Takes<'a> = dyn Fn(&Kept, &Beside, Option<Bundle>) -> Res<()> + 'a;
 pub struct Bundle<'a> {
     /// The ref in it.
     pub refname: &'a str,
+    /// The files kept in Git LFS that its commits have only pointers to.
+    pub large: &'a [LargeFile],
     pub write: &'a mut dyn FnMut(&mut dyn Write) -> Res<()>,
+}
+
+/// A file kept in Git LFS that a commit nobody pushed has a pointer to.
+pub struct LargeFile {
+    pub is: crate::lfs::Pointer,
+    /// Where the commit has it, from the clone's folder.
+    pub path: PathBuf,
+    /// Where on this disk its contents may be: git-lfs's own copy, then that path in the clone.
+    pub at: Vec<PathBuf>,
 }
 
 fn counted<S: serde::Serializer>(files: &[String], s: S) -> Result<S::Ok, S::Error> {
@@ -1363,12 +1374,22 @@ fn keep_inner(
         if let Some(into) = ctx.into {
             k.ref_name = Some(branch);
             k.sha = Some(target.to_string());
+            let large: Vec<LargeFile> = whole
+                .plan
+                .large_files()?
+                .into_iter()
+                .map(|(is, path)| {
+                    let at = vec![lfs_folder(&repo).join(is.within()), repo_dir.join(&path)];
+                    LargeFile { is, path, at }
+                })
+                .collect();
             let mut write = |out: &mut dyn Write| {
                 let made = (&whole.plan, last.as_deref());
                 bundle_to(out, &prereqs, (target, &refname), made, |_| Ok(())).map(|_| ())
             };
             let bundle = Bundle {
                 refname: &refname,
+                large: &large,
                 write: &mut write,
             };
             into(k, &left, Some(bundle))?;
@@ -1487,19 +1508,8 @@ struct OwnCopies {
 impl OwnCopies {
     fn of(repo: &gix::Repository, workdir: &Path) -> OwnCopies {
         let usual = repo.common_dir().join("lfs");
-        let set = repo
-            .config_snapshot()
-            .string("lfs.storage")
-            .and_then(|s| gix::path::from_bstring(s).ok());
-        let Some(set) = set.filter(|s| !s.as_os_str().is_empty()) else {
-            return OwnCopies {
-                at: usual,
-                elsewhere: None,
-            };
-        };
-        // git-lfs reads one that isn't absolute from the git folder.
-        let at = repo.common_dir().join(&set);
-        if within(workdir, &at).is_some() {
+        let at = lfs_folder(repo);
+        if at == usual || within(workdir, &at).is_some() {
             OwnCopies {
                 at,
                 elsewhere: None,
@@ -1507,13 +1517,13 @@ impl OwnCopies {
         } else {
             OwnCopies {
                 at: usual,
-                elsewhere: Some(set.display().to_string()),
+                elsewhere: Some(at.display().to_string()),
             }
         }
     }
 
     fn copy(&self, p: &crate::lfs::Pointer) -> PathBuf {
-        self.at.join(p.copy())
+        self.at.join(p.within())
     }
 }
 
@@ -1759,6 +1769,18 @@ fn to_lfs(
     }
     out.late = why_late.map(|why| Unsent::of(&late, why));
     out
+}
+
+/// Where git-lfs keeps its own copies for `repo`: the setting `lfs.storage`, from the git folder where it's relative.
+fn lfs_folder(repo: &gix::Repository) -> PathBuf {
+    let set = repo.config_snapshot().string("lfs.storage");
+    let set = set.as_ref().and_then(|s| gix::path::from_bstr(s).ok());
+    let own = Path::new("lfs");
+    repo.common_dir().join(
+        set.as_deref()
+            .filter(|s| !s.as_os_str().is_empty())
+            .unwrap_or(own),
+    )
 }
 
 /// What was saved, where; or that nothing was, as all that's unpushed is in files left out.

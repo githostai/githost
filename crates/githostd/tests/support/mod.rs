@@ -100,6 +100,8 @@ pub struct State {
     pub takes: BTreeMap<String, usize>,
     /// Whether every session's token is refused (`refuse_tokens`).
     pub no_tokens: bool,
+    /// Whether every keep's answer is refused, as one that's asked for no more.
+    pub keeps_refused: bool,
     /// Whether githost is away to whoever asks for a session's token (a 503).
     pub tokens_away: bool,
     /// Whether a session's token waits until its agent's secrets have been asked for, 10 seconds at most: `LATE` in
@@ -783,6 +785,15 @@ fn handle(
                     g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
                 }
             });
+        }
+        if rest.starts_with("keep/") {
+            let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+            if g.keeps_refused {
+                g.calls.push((method.clone(), path.clone(), v.clone()));
+                cv.notify_all();
+                drop(g);
+                return json(rq, 404, serde_json::json!({"error": "no such keep"}));
+            }
         }
         if rest == "jobs/take" {
             let wait = v["wait"].as_u64().unwrap_or(0).min(5);

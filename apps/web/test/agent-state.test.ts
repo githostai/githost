@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   agentState,
-  agentWord,
   offOf,
   offWords,
   restingSince,
@@ -445,7 +444,7 @@ void test("its turn over with something it started still going, it's waiting, no
   );
 });
 
-void test("what it waits for is said by kind and count, and since when for one (githost#470)", () => {
+void test("what it waits for is said by kind and count, and never that a command will end (githost#470)", () => {
   const said = (started: Usage["started"], wakeAt: number | null = null) => {
     const s = stateOf(
       up("idle", 160, "running", { waits: "started", started, wakeAt }),
@@ -454,30 +453,23 @@ void test("what it waits for is said by kind and count, and since when for one (
     return [s.why, s.whyAt];
   };
   assert.deepEqual(said({ count: 1, kind: "command", since: 120 }), [
-    "It's waiting for a command it started",
-    120,
+    "Its turn is over. A command it started is still running",
+    undefined,
   ]);
   assert.deepEqual(said({ count: 1, kind: "helper" }), [
     "It's waiting for a helper it started",
     undefined,
   ]);
-  assert.equal(
-    stateOf(
-      up("idle", 160, "running", {
-        waits: "started",
-        started: { count: 2, kind: "helper" },
-        wakeAt: null,
-      }),
-      "running",
-    ).waitsFor,
-    "for 2 helpers it started",
-  );
+  assert.deepEqual(said({ count: 2, kind: "helper" }), [
+    "It's waiting for 2 helpers it started",
+    undefined,
+  ]);
   assert.deepEqual(said({ count: 1, kind: "watch" }), [
     "It's watching for something to change",
     undefined,
   ]);
   assert.deepEqual(said({ count: 2, kind: "command" }), [
-    "It's waiting for 2 commands it started",
+    "Its turn is over. 2 commands it started are still running",
     undefined,
   ]);
   assert.deepEqual(said({ count: 3 }), [
@@ -521,11 +513,6 @@ void test("another session's turn says nothing of this one", () => {
     gone: null,
   });
   assert.equal(s.label, "Working");
-});
-
-void test("a conversation followed live turns from working to resting and back", () => {
-  assert.equal(agentWord("running", false).label, "Working");
-  assert.equal(agentWord("running", true).state, "done");
 });
 
 void test("a message it hasn't heard says it's on its way while it wakes", () => {
@@ -755,4 +742,29 @@ void test("Restart says what it keeps, and a session that couldn't go on with it
   assert.equal(beganFresh("tern", { ...s, resumed: true }, 2_000), null);
   assert.equal(beganFresh("tern", { ...s, resumed: null }, 2_000), null);
   assert.equal(beganFresh("tern", { ...s, resumes: null }, 2_000), null);
+});
+
+void test("a start that failed before Claude Code ran says what was wrong, so it isn't only pressed again", () => {
+  const failed = (said: string) =>
+    agentState({
+      compact: { state: "none", since: null, session: null },
+      newest: Object.assign(session(null), {
+        state: "ended",
+        endedAt: 9,
+        endedBy: null,
+        endedWhy: said,
+        stopCause: "start-failed",
+        place: "codespace",
+        deletedWith: null,
+      }),
+      budget: null,
+      gone: null,
+    });
+  const s = failed("failed: the key isn't in the form of\nAnthropic's keys.");
+  assert.equal(s.label, "Failed");
+  assert.equal(
+    s.why,
+    "Couldn't start: the key isn't in the form of Anthropic's keys",
+  );
+  assert.ok((failed(`failed: ${"x".repeat(900)}`).why ?? "").length < 430);
 });

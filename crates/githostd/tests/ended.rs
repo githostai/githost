@@ -1258,7 +1258,7 @@ fn commit_large(repo: &Path, name: &str, holds: &[u8]) -> String {
     // No filter is set here, so git takes the pointer as it is.
     git(repo, &["add", name]);
     git(repo, &["commit", "-qm", &format!("{name} once more")]);
-    let copy = repo.join(".git/lfs").join(p.copy());
+    let copy = repo.join(".git/lfs").join(p.within());
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::write(copy, holds).unwrap();
     std::fs::write(repo.join(name), holds).unwrap();
@@ -1413,7 +1413,9 @@ fn a_large_file_nobody_has_is_named_and_the_rest_is_saved() {
     git(&repo, &["commit", "-qm", "two"]);
     // Written over since, so it's not the file its name says.
     let spoiled = commit_large(&repo, "spoiled.png", b"spoiled");
-    let copy = githostd::lfs::Pointer::of(&b"spoiled"[..]).unwrap().copy();
+    let copy = githostd::lfs::Pointer::of(&b"spoiled"[..])
+        .unwrap()
+        .within();
     std::fs::write(repo.join(".git/lfs").join(copy), "SPOILED").unwrap();
     std::fs::write(repo.join("spoiled.png"), large(b"spoiled").0).unwrap();
     let k = ended::keep(
@@ -1600,7 +1602,7 @@ fn a_large_file_that_cant_be_read_fails_the_save() {
     commit_large(&repo, "a.png", b"a picture");
     std::fs::write(repo.join("a.png"), large(b"a picture").0).unwrap();
     let p = githostd::lfs::Pointer::of(&b"a picture"[..]).unwrap();
-    let copy = repo.join(".git/lfs").join(p.copy());
+    let copy = repo.join(".git/lfs").join(p.within());
     std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o000)).unwrap();
     // Whoever may read anything, as root may, can't try this.
     if std::fs::read(&copy).is_err() {

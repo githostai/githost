@@ -4,11 +4,32 @@ import type * as Question from "@githost/auth/question";
 import * as QuestionClient from "@githost/auth/question-client";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
-import { shownOf, type Asked } from "./asked-to-run";
+import { goesWith, shownOf, type Asked } from "./asked-to-run";
+import { repliesIn } from "./own-question";
 import { agentNamed, onAccount } from "./sessions";
 
 /** An answer's words run to this many characters (auth's MAX_WORDS). */
 const WORDS_MAX = 10_000;
+
+/** Its questions (1 call); null for a reader who may not answer them. */
+const listOf = (s: Services, agent: number): Promise<Question.List | null> =>
+  onAccount(s, "auth questions", (a) =>
+    QuestionClient.listQuestions(a, { accountId: agent }),
+  ).catch((e: unknown) => {
+    if (e instanceof HttpError && e.status < 500) return null;
+    throw e;
+  });
+
+/** What it asked in the conversation that goes with it when it's deleted, said (1 call); null for nothing. */
+async function askedThere(
+  s: Services,
+  agent: number,
+  session: string,
+  short: string,
+): Promise<string | null> {
+  const list = await listOf(s, agent);
+  return list === null ? null : goesWith(list.open, session, s.viewerId, short);
+}
 
 /** The question its page shows (1 call); null for none, or none for this reader. */
 async function askedOf(
@@ -18,12 +39,7 @@ async function askedOf(
   offline: boolean,
   now: number,
 ): Promise<Asked | null> {
-  const list = await onAccount(s, "auth questions", (a) =>
-    QuestionClient.listQuestions(a, { accountId: agent }),
-  ).catch((e: unknown) => {
-    if (e instanceof HttpError && e.status < 500) return null;
-    throw e;
-  });
+  const list = await listOf(s, agent);
   if (list === null) return null;
   return shownOf(
     list,
@@ -48,13 +64,27 @@ async function answerAsked(
   if (
     typeof id !== "string" ||
     id === "" ||
-    (pressed !== "allow" && pressed !== "refuse")
+    (pressed !== "allow" &&
+      pressed !== "refuse" &&
+      pressed !== "reply" &&
+      pressed !== "back")
   )
     return null;
   const digest = form.get("read");
   const typed = form.get("words");
   const words = typeof typed === "string" ? typed.trim() : "";
-  const answer: Question.Answer = pressed === "allow" ? "yes" : "no";
+  const answer: Question.Press =
+    pressed === "allow" ? "yes" : pressed === "refuse" ? "no" : pressed;
+  const given = answer === "reply" ? repliesIn(form) : null;
+  if (answer === "reply" && given === null) return null;
+  if (given !== null && given.missing !== null)
+    return {
+      question: id,
+      failed:
+        given.replies.length === 1
+          ? "Nothing was sent: choose one, or write your own answer."
+          : `Nothing was sent: question ${String(given.missing + 1)} has no answer yet.`,
+    };
   if (words.length > WORDS_MAX)
     return {
       question: id,
@@ -67,13 +97,15 @@ async function answerAsked(
         digest: typeof digest === "string" ? digest : "",
         answer,
         words: answer === "no" && words !== "" ? words : null,
-        replies: null,
+        replies: given?.replies ?? null,
       }),
     );
     return { question: id };
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     // Somebody's answer was first, it's over, or it asks something else now: the question itself says which.
+    if (e.type === "suspended" || e.type === "sign-in")
+      return { question: id, failed: `Nothing was allowed: ${e.message}.` };
     if (e.status === 409) return { question: id, tried: "1" };
     if (e.status === 404)
       return { failed: "That question isn't kept any more. Nothing was sent." };
@@ -83,4 +115,4 @@ async function answerAsked(
   }
 }
 
-export { answerAsked, askedOf };
+export { answerAsked, askedOf, askedThere };

@@ -9,14 +9,14 @@
 //
 // Nor can this fork tell there's a pull request: it may be asked directly, for any branch of the network
 // the caller reads, one they made for this included. So what the base brings is judged as the caller's
-// own change (`judgeBase`), and is trusted only from the parent's default branch (`under`).
+// own change (`judges`), and is trusted only from the parent's default branch (`under`).
 //
 // Subrequests, a fixed bound: can() ≤5, the base's loan 1, the ledger's borrow ≤1, then takeIn's ≤11
 // (update-branch.ts). ≤18.
 import { HttpError } from "@githost/lib/http-error";
 import * as Acts from "../acts/acts.ts";
 import type * as Merge from "../merge/merge.ts";
-import { MOVED_HEAD, takeIn } from "../merge/update-branch.ts";
+import { MOVED_HEAD, takeIn, updated } from "../merge/update-branch.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { callerOf, can, sameCaller } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -90,30 +90,32 @@ async function updateFromBase(
   if (theirs === null) return invalid("the base branch doesn't exist");
   if (theirs === ours)
     return invalid("There are no new commits on the base branch.");
-  return takeIn(access, allowed, {
-    branch: asked.branch,
-    base: asked.base.branch,
-    ours,
-    theirs,
-    method: asked.method,
-    borrowed: await takePacks(
-      context,
-      networkId,
-      borrower,
-      { ...lent, repoId: asked.base.repoId },
-      now,
-    ),
-    from: asked.base.repoId,
-    judgeBase: true,
-    // Who pushed the base's branch isn't known here, so only the parent's branch this fork's default one
-    // follows counts as the repository's own, as syncing it does. The same name in any other
-    // repository of the network says nothing: anyone may have a fork.
-    under:
-      asked.base.repoId === entity.parentId &&
-      asked.base.branch === entity.defaultBranch
-        ? null
-        : Acts.nobody,
-  });
+  return updated(
+    await takeIn(access, allowed, {
+      branch: asked.branch,
+      base: asked.base.branch,
+      ours,
+      theirs,
+      method: asked.method,
+      borrowed: await takePacks(
+        context,
+        networkId,
+        borrower,
+        { ...lent, repoId: asked.base.repoId },
+        now,
+      ),
+      from: asked.base.repoId,
+      judges: ["branch", "base"],
+      // Who pushed the base's branch isn't known here, so only the parent's branch this fork's default one
+      // follows counts as the repository's own, as syncing it does. The same name in any other
+      // repository of the network says nothing: anyone may have a fork.
+      under:
+        asked.base.repoId === entity.parentId &&
+        asked.base.branch === entity.defaultBranch
+          ? null
+          : Acts.nobody,
+    }),
+  );
 }
 
 export { updateFromBase };

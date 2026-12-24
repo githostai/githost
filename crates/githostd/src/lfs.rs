@@ -81,8 +81,8 @@ impl Pointer {
         })
     }
 
-    /// Where git-lfs keeps its own copy, in the folder it keeps them in: `lfs` in a clone's git folder.
-    pub fn copy(&self) -> std::path::PathBuf {
+    /// Where git-lfs keeps its own copy, in the folder it keeps them in (`.git/lfs`, as a rule).
+    pub fn within(&self) -> PathBuf {
         ["objects", &self.oid[..2], &self.oid[2..4], &self.oid]
             .iter()
             .collect()
