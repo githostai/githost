@@ -11,6 +11,7 @@
  */
 import type { CheckRun, CommitStatus } from "../../lib/api";
 import type { Blocker, Can, Pull, PullOverlap, PullReview, RequiredCheck } from "../../lib/collab";
+import { pushedSinceAsked } from "../../lib/changes-asked";
 import { checkingMerge } from "../../lib/checking-merge";
 import { readyMerges } from "../../lib/ready-merges";
 import GroupCheckNames from "./GroupCheckNames.astro";
@@ -48,6 +49,8 @@ interface Props {
   putOut?: PutOut | undefined;
   /** The viewer approved an earlier head: that commit, what's been pushed since in words, and the comparison. */
   earlier?: { at: string; since: string; href: string } | undefined;
+  /** The same, where the viewer asked for changes at it. */
+  turnedDown?: { at: string; since: string; href: string } | undefined;
   /** Offer "Ask the author to rebase" on a conflict. */
   canComment?: boolean;
   /** The viewer asked for a rebase of this very head (lib/collab.ts askedToRebase): said in the button's place. */
@@ -78,7 +81,7 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
@@ -174,6 +177,8 @@ const besides = others.filter((b) => !stopped.includes(b));
 const heldWords = [stopped.length > 0 ? unstarted : "", besides.length > 0 ? `${heldBy(besides)}.` : ""].filter(Boolean).join(" ");
 const approved = reviews.filter((r) => r.state === "APPROVED");
 const changes = reviews.filter((r) => r.state === "CHANGES_REQUESTED");
+// Pushed to since every one of them: it's the reviewers' turn to look again, so nothing here says no in red.
+const since = pushedSinceAsked(changes.map((r) => ({ by: r.user.login === naming.me?.name ? "you" : sentenceName(r.user, naming), commit: r.commit_id })), pull.head.sha);
 // What people without write access said: two named, the rest counted.
 const NAMED = 2;
 const aside = [
@@ -220,7 +225,7 @@ const askNote = rebaseNote(pull);
 const reviewsOk = !changes.length && !reviewBlock.length;
 // Requested changes hold the merge only where the base's rule says so; otherwise what does hold it leads.
 const changesHold = reviewBlock.some((b) => b.reason === "changes requested");
-const reviewCls = reviewsOk ? "ok" : changes.length ? "bad" : "wait";
+const reviewCls = reviewsOk ? "ok" : changes.length && since === undefined ? "bad" : "wait";
 // Failing required checks lead after a conflict, as the Next line above says: they're the author's move.
 const failing = !conflict && checksFailing(pull);
 // Only githost's own look at whether it merges is left, for a few seconds after a push: nothing blocks it yet.
@@ -232,10 +237,10 @@ const looking = checkingMerge(pull) && blockers.every((b) => b.rule === "unknown
 // A fork's run waiting for approval hasn't run: it isn't a check that failed.
 const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled") || statuses.some((x) => x.state === "failure" || x.state === "error");
 const unfinished = checks.some((c) => c.conclusion === null) || statuses.some((x) => x.state === "pending");
-const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : held ? { headline: "A run is waiting for approval", sub: "Its checks haven't run. None of them is required here, so it can still merge." } : unfinished ? { headline: "Some checks haven't finished", sub: "None of them is required here, so it can still merge." } : null;
-const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changesHold ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
-const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changesHold ? "bad" : "wait";
-const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
+const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: since?.headline ?? "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : held ? { headline: "A run is waiting for approval", sub: "Its checks haven't run. None of them is required here, so it can still merge." } : unfinished ? { headline: "Some checks haven't finished", sub: "None of them is required here, so it can still merge." } : null;
+const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changesHold ? (since?.headline ?? "Changes requested") : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
+const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || (changesHold && since === undefined) ? "bad" : "wait";
+const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? (since?.waits ?? "Merging waits for new commits, and for whoever asked to review them.") : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
 // repository, to whoever may push it; one in a fork, to the author, whose branch it is, and to whoever
@@ -401,12 +406,13 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         </li>
       )}
       {(approved.length > 0 || changes.length > 0 || reviewBlock.length > 0) && <li class={reviewCls}>
-        <span class="disc" aria-hidden="true"><Icon name={changes.length ? "x" : approved.length > 0 && reviewsOk ? "check" : "clock"} /></span>
+        <span class="disc" aria-hidden="true"><Icon name={changes.length ? (since === undefined ? "x" : "clock") : approved.length > 0 && reviewsOk ? "check" : "clock"} /></span>
         <div class="mb-row">
           {/* With changes requested the box's heading says so (and the next-step band says whose move
               it is): the row names who asked, and the rule's need is a sentence of its own. */}
           <span class="mb-row-t">{changes.length ? <>{changes.length === 1 ? "Review from" : "Reviews from"} {changes.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)}</> : approved.length > 0 && reviewsOk ? "Approved" : needMore ? "Approval needed" : "No approval yet"}</span>
           <span class="mb-row-d">
+            {since !== undefined && (turnedDown !== undefined ? <span class="mb-line ink-links">You asked for changes at <span class="mono">{short(turnedDown.at)}</span>: {turnedDown.since}. <a href={turnedDown.href}>See what's new</a></span> : <span class="mb-line">Asked for changes at an earlier commit.</span>)}
             {approved.length > 0 && <span class="mb-line">{changes.length > 0 || !reviewsOk ? "Approved by" : "By"} {approved.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)} at the current head.</span>}
             {approved.length === 0 && changes.length === 0 && !needMore && <>No approval at the current head{reviewBlock.length ? <>; <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> needs one</> : ""}.</>}
             {needMore && <span class="mb-line">{needMore.hint}.</span>}
