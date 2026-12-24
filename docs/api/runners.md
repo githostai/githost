@@ -56,7 +56,8 @@ On the web, it's **Settings › Codespaces**, and **Settings › Computers** lin
   minutes, it finishes its turn. Stopping or retiring an agent always works.
 - **It has a headless Chrome,** started fresh for each connection on the container's loopback: over
   DevTools at `$GITHOST_BROWSER` (`ws://127.0.0.1:7700/chromium`; Playwright's `chromium.connectOverCDP`,
-  Puppeteer, any version), and through Playwright's own server at `$GITHOST_PLAYWRIGHT`
+  Puppeteer, any version; `playwright-core` is there to `import` from
+  `/opt/githost/browsers/node_modules/playwright-core/index.mjs`), and through Playwright's own server at `$GITHOST_PLAYWRIGHT`
   (`ws://127.0.0.1:7701/`; `chromium.connect`) for a client at `$GITHOST_PLAYWRIGHT_VERSION`, the
   version the image carries, since Playwright's protocol changes between minor versions. An agent
   started with `"image": "web"` has WebKit too, Safari's engine, from the same server
@@ -687,11 +688,11 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
   provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `sign-in-refused` (the provider refused the sign-in its person saved for Remote Control, in githost's own container: they save another, and an asleep one goes on by itself), `disk-full`,
   `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began, or was woken six times over half an hour and never took what waits: wake it or send it a message), `no-model` (there's no model by the name it was started with, or none
   it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: give it one, and an asleep one goes on by itself,
-  while one that never started is started again), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `command-stopped` (a command it left running reached the two-hour limit and was stopped, and githost had already woken it from being cut off: send it a message), `not-theirs` (somebody took it over while it slept, and can't start agents on the machine it sleeps on, or that machine is gone: they're let start agents there, or its session is stopped and it's started somewhere else), `wake-refused`, `start-failed` or `ended`. When one
+  while one that never started is started again), `no-plugin` (its session came up without githost's plugin, which keeps it to its budget, so its computer won't wake it: renew it), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `command-stopped` (a command it left running reached the two-hour limit and was stopped, and githost had already woken it from being cut off: send it a message), `not-theirs` (somebody took it over while it slept, and can't start agents on the machine it sleeps on, or that machine is gone: they're let start agents there, or its session is stopped and it's started somewhere else), `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
   them. Ends someone asked for (`stopped`, `stop-unconfirmed`, `repo-deleted`, `retired`, `revoked`, `closed`, `moved`, `renewed`) are
   never grouped.
-- `next` is the act beside it: `restart`, `fund`, `wait` (githost wakes it itself) or `none`.
+- `next` is the act beside it: `restart`, `renew` (end this session and start a fresh one), `fund`, `wait` (githost wakes it itself) or `none`.
 
 The person who made the agents hears it the same way: one cause, one line. Agents a runner's report
 ends without anyone asking (`machine-lost`), those on a computer that was removed
@@ -803,7 +804,8 @@ kind of job for it says so while it's on. Its `kind` is one of:
   `cut` says how.
 - `fresh`: renew: end the live session `ends` and start the new one `session` in the same folder.
 - `stop`: end the session, keeping its work. Work it hadn't pushed goes to a new branch,
-  `ended/<agent>/<time>` (a time such as `20261214T231507Z`). An agent may create its own
+  `ended/<agent>/<time>` (a time such as `20261214T231507Z`). Work in another worktree or clone of the same
+  repository goes to `ended/<agent>/<time>-<folder>`. An agent may create its own
   ended branch in any repository it may write to, even outside its ref scope, but never update,
   force or delete one, nor touch another's. Branch protection and path limits still apply.
   If githost says to wait, the runner waits as long as it's told and tries again, for up to five

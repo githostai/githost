@@ -450,7 +450,7 @@ export function byDay(
   return undated.length === 0 ? days : [...days, { name: null, rows: undated }];
 }
 
-/** The one act beside a stop: fund it, wake it, start it, or nothing while githost does it by itself. */
+/** The one act beside a stop: fund it, wake it, renew it (`start-fresh`), start it, or nothing while githost does it by itself. */
 export const actOf = (cause: string, until: number | null) =>
   until !== null
     ? ("wait" as const)
@@ -459,7 +459,9 @@ export const actOf = (cause: string, until: number | null) =>
       : // Up or asleep, it goes on where it was (githost#915).
         cause === "turn-refused"
         ? ("wake" as const)
-        : ("start" as const);
+        : cause === "no-plugin"
+          ? ("start-fresh" as const)
+          : ("start" as const);
 
 /** What another agent said about a stopped one, and when. */
 export interface Mention {

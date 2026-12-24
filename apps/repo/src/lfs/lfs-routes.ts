@@ -68,7 +68,7 @@ const LFS_ROUTES: readonly Route[] = [
     rows: {
       read: 40,
       written: 12,
-      each: { read: 6, written: 3, most: MAX_BATCH },
+      each: { read: 7, written: 3, most: MAX_BATCH },
     },
   },
   {

@@ -487,7 +487,9 @@ function failure(
             ? "/settings/billing"
             : told.act === "look"
               ? page + "?tab=sessions"
-              : page + "?tab=sessions&start=1";
+              : told.act === "renew"
+                ? page + "?tab=sessions&confirm=renew#renew"
+                : page + "?tab=sessions&start=1";
   const asked = brought === undefined ? "" : " (" + brought + ")";
   if (told.words !== null)
     return { title: agent.login + " " + told.words + asked, url };

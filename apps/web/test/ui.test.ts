@@ -863,6 +863,48 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a list across repositories that leaves some out says so and where to look (githost#839)", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    const said =
+      /This list covers the 1,000 repositories pushed to most recently under each person or organization, and you can read more\./;
+    for (const [path, at, search] of [
+      [
+        "/pulls",
+        "after",
+        /<a href="\/search\?q=is%3Apr\+is%3Aopen&amp;type=issues"/,
+      ],
+      [
+        "/issues",
+        "after",
+        /<a href="\/search\?q=is%3Aissue\+is%3Aopen\+assignee%3A%40me&amp;type=issues"/,
+      ],
+      [
+        "/search?q=rows&type=issues",
+        "cursor",
+        /add <code>repo:<\/code> and its name to\s+the search/,
+      ],
+    ] as const) {
+      const whole = await get(path);
+      assert.doesNotMatch(whole, /This list covers the/, path);
+      const held = await get(
+        `${path}${path.includes("?") ? "&" : "?"}${at}=c1.held`,
+      );
+      assert.match(held, said, path);
+      assert.match(held, search, path);
+      assert.doesNotMatch(held, /Possibly incomplete/, path);
+    }
+    // What is about the viewer has a list of its own, from many more repositories.
+    assert.match(
+      await get("/pulls?after=c1.held"),
+      /What <a href="[^"]*involves%3A%40me[^"]*">involves you<\/a> has a list of its own/,
+    );
+  });
+
   void test("an agent's page says it couldn't read what the agent is on, never that it has nothing to say (githost#135)", async () => {
     const get = async (path: string) =>
       (
@@ -2380,16 +2422,27 @@ void describe("server rendering", () => {
     assert.match(week, /Tidy the &lt;docs/);
     assert.match(
       week,
-      /Other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
+      /2 other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
     );
     assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
     assert.match(week, /No goal set/);
     assert.match(week, /Goal not recorded: /);
     // How many agents it was, those not named included.
     assert.match(week, /Which agents <span[^>]*>4 agents<\/span>/);
+    // Who is spending now: the first few by name, the rest by a press, the one nobody names counted, and on its row.
+    assert.match(
+      week
+        .slice(week.indexOf('class="sp-now'), week.indexOf("</details>"))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .replaceAll(" ,", ","),
+      /6 agents are spending now ?: ledger-bot, tern, plover and 3 others knot, dunlin and 1 more/,
+    );
+    assert.equal(week.match(/>spending now</g)?.length, 1);
     // Today is beside its week, with what a usual day costs, and what merged today.
     const today = await page("?mine=1&days=1");
     assert.match(today, /\$4\.00 <span[^>]*>today so far/);
+    assert.match(today, /No agent is spending now</);
     assert.match(today, /last spent <[^>]*>6\shours ago</);
     assert.match(today, />A usual day is about \$4\.00</);
     assert.match(today, /Which agents <span[^>]*>1 agent<\/span>/);
@@ -3494,9 +3547,10 @@ void describe("server rendering", () => {
     // identify, the unread count, the repository (2), the workflows and runs, their people.
     assert.equal(list.headers.get("x-githost-web-subrequests"), "8");
     // A workflow named by its file, as GitHub's workflow URL does.
-    const byFile = await (
-      await get("/acceptance/atlas/actions?workflow=ci.yml")
-    ).text();
+    const oneWorkflow = await get("/acceptance/atlas/actions?workflow=ci.yml");
+    // Two more to somebody who writes here and pays: its file, and what it cost.
+    assert.equal(oneWorkflow.headers.get("x-githost-web-subrequests"), "10");
+    const byFile = await oneWorkflow.text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
     // What it cost its account this month, to one of its administrators, and the way to the rest of the month.
     assert.match(

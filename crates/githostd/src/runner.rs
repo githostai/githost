@@ -4863,11 +4863,14 @@ impl Runner {
     /// written where Claude Code reads it (claude_login.rs).
     fn ready_for_remote_control(&self, s: &Session) -> Res<()> {
         if !s.has_plugin() {
-            return Err(format!(
-                "{} is under Remote Control, whose spend doesn't pass githost's door, and its session \
+            return Err(crate::cause::tag(
+                Cause::NoPlugin,
+                format!(
+                    "{} is under Remote Control, whose spend doesn't pass githost's door, and its session \
                  doesn't run githost's plugin, which is then the only thing holding it to its budget. \
                  Renew it: a new session starts with the plugin",
-                s.agent.login
+                    s.agent.login
+                ),
             ));
         }
         let Some(c) = self.cfg.agents_machine() else {
@@ -6252,6 +6255,10 @@ impl Runner {
             self.cfg.transcripts,
             self.cfg.container.is_some() && std::env::var_os("GITHOST_BROWSER").is_some(),
         );
+        // Every image of githost's has gh.sh there; a person's own computer may have a gh of its own.
+        if self.cfg.container.is_some() && Path::new("/usr/local/bin/gh").exists() {
+            p += GH_LINE;
+        }
         // Nobody may be there to answer, so what Claude Code won't allow unasked is refused. The
         // person can allow it only if they hear which one.
         p += "\nIf a tool you need is refused, say in your githost status which one and what it was \
@@ -8885,15 +8892,18 @@ impl Runner {
         s.agent.fallback_model = job.agent.fallback_model.clone();
         let plugin = self.resumes_with_plugin(s.has_plugin());
         if job.agent.budget && !plugin {
-            return Err(format!(
-                "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
+            return Err(crate::cause::tag(
+                Cause::NoPlugin,
+                format!(
+                    "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
                  Renew it: a new session starts with the plugin",
-                job.agent.login,
-                if s.plugin {
-                    "came up twice without githost's plugin"
-                } else {
-                    "wasn't started with githost's plugin"
-                }
+                    job.agent.login,
+                    if s.plugin {
+                        "came up twice without githost's plugin"
+                    } else {
+                        "wasn't started with githost's plugin"
+                    }
+                ),
             ));
         }
         self.at_capacity_besides(&session)?;
@@ -13359,10 +13369,20 @@ fn left_there(from: &crate::api::MovedFrom, login: &str) -> String {
     format!("{read}{told}")
 }
 
+/// Where the image keeps playwright-core, which it fetched Chrome with (Dockerfile). An `import` by path has to name
+/// the file.
+const PLAYWRIGHT: &str = "/opt/githost/browsers/node_modules/playwright-core/index.mjs";
+
+/// An agent with a script to write looked for a token in its environment before it tried `gh` (githost#914).
+const GH_LINE: &str = "\n`gh` is signed in to githost as you, so a script can call githost's API with `gh api` and \
+                       needs no token.";
+
 /// How an agent shows somebody what it made. Asked "show me the app", one took a picture, looked at it,
 /// and then had nowhere it knew of to put it, after downloading a browser its machine already had (#764).
 /// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
+///
+/// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914).
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
     if kept {
@@ -13370,8 +13390,10 @@ fn to_show(kept: bool, chrome: bool) -> String {
               sees it. That's how to show them one.";
     }
     if chrome {
-        p += "\nThis machine has Chrome, so there's no browser to download: connect to it over DevTools \
-              at $GITHOST_BROWSER (Playwright's `connectOverCDP`, Puppeteer's `connect`).";
+        p += &format!(
+            "\nThis machine has Chrome and Playwright, so there's nothing to install: `import {{ chromium }} from \
+             \"{PLAYWRIGHT}\"`, then `chromium.connectOverCDP(process.env.GITHOST_BROWSER)`."
+        );
     }
     p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
           its link on githost opens it running, on a phone too. Link it on its branch, not at a commit. It \
@@ -13818,6 +13840,22 @@ mod tests {
         assert_eq!(resume("n1").kind, "start");
         assert!(resume("n1").worked_before);
         assert!(!resume("").worked_before);
+    }
+
+    #[test]
+    fn a_new_agent_is_told_how_to_drive_chrome_where_there_is_one() {
+        let told = to_show(true, true);
+        assert!(told.contains(&format!("from \"{PLAYWRIGHT}\"`")), "{told}");
+        assert!(
+            told.contains("connectOverCDP(process.env.GITHOST_BROWSER)"),
+            "{told}"
+        );
+        assert!(!to_show(true, false).contains("Chrome"));
+        // The image keeps it there: it's installed in that folder, and nothing takes it out.
+        let image = include_str!("../Dockerfile");
+        assert!(image.contains("cd /opt/githost/browsers \\\n && npm install"));
+        assert!(!image.contains("rm -rf /opt/githost/browsers"));
+        assert!(image.contains("crates/githostd/gh.sh /usr/local/bin/gh"));
     }
 
     #[test]

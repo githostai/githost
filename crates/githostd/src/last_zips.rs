@@ -10,7 +10,7 @@
 //! again tomorrow, it still couldn't be.
 
 use crate::ended::{self, Beside, Bundle, Kept, LargeFile, Reach};
-use crate::kept_zip::{CHANGED, NOTE, Out, PIECE, Upload, Zip, slashed};
+use crate::kept_zip::{CHANGED, MISSING, NOTE, Out, PIECE, Upload, Zip, slashed};
 use crate::memory::path_of;
 use serde::Serialize;
 use std::cell::RefCell;
@@ -26,8 +26,6 @@ type Res<T> = Result<T, String>;
 const IGNORED: &str = "ignored";
 /// Where the contents are of the files that a clone's commits have only pointers to, as git-lfs keeps them.
 const LARGE: &str = "lfs";
-/// What couldn't be read, in the download it would have been in.
-const MISSING: &str = "Not here.txt";
 /// The most downloads (auth's codespace.ts MAX_DOWNLOADS).
 pub const MOST: usize = 100;
 /// Everywhere, with nobody waiting for it.

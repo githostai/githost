@@ -8,6 +8,7 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import tables from "../migrations/agent-spent/0001-tables.sql";
 import below from "../migrations/agent-spent/0002-below.sql";
+import last from "../migrations/agent-spent/0003-last.sql";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
@@ -368,10 +369,11 @@ describe("where the money went", () => {
       ["helper", 50],
     ]);
     expect(today.agents.map((a) => a.below)).toEqual([50, 0]);
-    // When each last spent, to the quarter hour, on whichever day one asks for.
-    const quarter = now - (now % QUARTER);
-    expect(today.agents.map((a) => a.lastAt)).toEqual([quarter, quarter]);
-    expect(one.agents.map((a) => a.lastAt)).toEqual([quarter, quarter]);
+    // When each last spent, on whichever day one asks for.
+    expect(today.agents.map((a) => a.lastAt)).toEqual([now, now]);
+    expect(one.agents.map((a) => a.lastAt)).toEqual([now, now]);
+    // Nothing here says that either is at work, so neither is spending now.
+    expect(today.agents.map((a) => a.now)).toEqual([false, false]);
     // Home's days are the same sums.
     const home = await send(
       person(A.person),
@@ -394,6 +396,81 @@ describe("where the money went", () => {
       (await send(person(A.person), "GET", "/agents/spent?at=" + old.join(",")))
         .status,
     ).toBe(422);
+  });
+
+  it("says who is spending now: heard of in the last minutes, and in a turn that nothing has stopped", async () => {
+    const run = (
+      id: number,
+      seq: number,
+      state: Listing.RunState,
+      resting: number | null = null,
+    ) =>
+      deliver(id, [
+        {
+          type: "account/run",
+          seq,
+          at: seq,
+          accountId: id,
+          state,
+          since: seq,
+          session: state === "none" ? null : "s1",
+          resting,
+          cause: null,
+          last: null,
+          asks: null,
+          asksAt: null,
+          asksOn: null,
+          asksRepo: null,
+          asksThing: null,
+          asksMachine: null,
+          asksMachineName: null,
+          answered: null,
+          answeredAt: null,
+          waits: true,
+          goal: null,
+          stopped: null,
+          offline: null,
+        },
+      ]);
+    const read = async () => {
+      const res = await send(
+        person(A.person),
+        "GET",
+        "/agents/spent?at=" + daysTo(Date.now(), 2).join(","),
+      );
+      const s = await res.json<Spent.Val>();
+      return {
+        ...s.spendingNow,
+        who: s.spendingNow?.who.map((a) => a.login),
+        rows: s.agents.filter((a) => a.now).map((a) => a.login),
+      };
+    };
+    const now = Date.now();
+    await run(LEAD, 3, "running");
+    await run(HELPER, 3, "running");
+    // At work the whole time, and waiting for something this last hour.
+    await spent(LEAD, 4, 1_000, [{ goal: "", microUsd: 1_000 }]);
+    await step(now - 3_600_000);
+    await spent(HELPER, 4, 5_000, [{ goal: "", microUsd: 5_000 }]);
+    await step(now);
+    expect(await read()).toEqual({
+      agents: 1,
+      more: false,
+      who: ["helper"],
+      rows: ["helper"],
+    });
+    // What it spends counts for its maker's row too, which hasn't spent anything itself.
+    await run(HELPER, 5, "running", now);
+    expect(await read()).toEqual({
+      agents: 0,
+      more: false,
+      who: [],
+      rows: [],
+    });
+    await run(HELPER, 6, "running");
+    expect(await read()).toMatchObject({ who: ["helper"] });
+    await run(HELPER, 7, "none");
+    expect(await read()).toMatchObject({ agents: 0, who: [] });
   });
 
   it("lets go of what's past the days it keeps", async () => {
@@ -448,6 +525,7 @@ describe("where the money went", () => {
       sql.exec("UPDATE agent_spend_total SET since = ?", now - 20 * DAY);
       sql.exec(tables);
       sql.exec(below);
+      sql.exec(last);
       return [before, rows()];
     });
     expect(kept.spent).toHaveLength(5);
@@ -459,7 +537,11 @@ describe("where the money went", () => {
     expect((await res.json<Spent.Val>()).since).toBe(
       (Math.floor(now / DAY) - 8) * DAY,
     );
-    expect(filled).toEqual(kept);
+    // The days say what was spent, not the minute it was last heard of.
+    expect(filled).toEqual({
+      ...kept,
+      spent: kept.spent.map((r) => ({ ...r, last_at: null })),
+    });
   });
 
   it("reads and steps within the rows it says, with more agents and goals than it answers", async () => {

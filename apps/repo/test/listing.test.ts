@@ -1244,9 +1244,9 @@ describe("the owner's listing row", () => {
       expect(used.written).toBeLessThanOrEqual(most.written);
     }
     // The wiki's What-the-main-pages-read: Home's budgets.
-    // A step takes 100 of these 300, so each agent that spent writes about 11 rows: 4 to add it to Home's days, and 7 for
-    // where its money went, by agent and by what for (githost#388; 1.34 here without them).
-    expect(measured.step.written).toBeLessThanOrEqual(3.8);
+    // A step takes 100 of these 300, so each agent that spent writes about 12 rows: 4 to add it to Home's days, and 8 for
+    // where its money went, by agent, by what for and when it last did (githost#388; 1.34 here without them).
+    expect(measured.step.written).toBeLessThanOrEqual(4.1);
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
       // Into agent_listing_stopped (sort=stopped) is one of them: 5 without it, 6 with (githost#675).
@@ -2795,6 +2795,64 @@ describe("the owner's listing row", () => {
     expect(await row()).not.toHaveProperty("trying");
     await deliver(AGENT, [run(8, "asleep", null)]);
     expect(await row()).not.toHaveProperty("trying");
+  });
+
+  it("keeps that its last session ended before it began, until the next one (githost#981)", async () => {
+    const run = (
+      seq: number,
+      state: "none" | "starting",
+      unbegun?: true,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: state === "none" ? null : "s2",
+      resting: null,
+      cause: state === "none" ? "codespace-deleted" : null,
+      last: state === "none" ? "s1" : null,
+      unbegun,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      answered: null,
+      answeredAt: null,
+      waits: true,
+      goal: null,
+      stopped: null,
+      offline: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: AGENT,
+        login: "mona/scout",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "none"),
+    ]);
+    const ran = async () =>
+      (await within((sql) => ListingSql.select(sql, AGENT)))?.run;
+    expect(await ran()).toMatchObject({ state: "none", last: "s1" });
+    expect(await ran()).not.toHaveProperty("unbegun");
+    await deliver(AGENT, [run(3, "none", true)]);
+    expect(await ran()).toMatchObject({
+      state: "none",
+      last: "s1",
+      unbegun: true,
+    });
+    await deliver(AGENT, [run(4, "starting", true)]);
+    expect(await ran()).not.toHaveProperty("unbegun");
   });
 
   it("keeps whom it asks and since when, in the middle of a turn as well (githost#653, #157)", async () => {

@@ -1372,6 +1372,9 @@ jobs:
   await git(ww, "add", ".");
   await git(ww, "commit", "-qm", "A draft");
   await git(ww, "push", "-q", "origin", "draft");
+  // Saved as an agent's session does it: by the agent, under its own name in ended/.
+  const wikiSaved = "ended/acceptance-agents/builder/20261223T200000Z";
+  await git(ww, "push", "-q", "origin", `HEAD:refs/heads/${wikiSaved}`);
   // And one to publish.
   await git(ww, "checkout", "-qb", "ready", "main");
   writeFileSync(join(ww, "Ready.md"), "Ready to read.\n");
@@ -2132,6 +2135,73 @@ jobs:
         after.status === 200 && !after.html.includes('name="tip"'),
         "nothing is left to publish",
       );
+    },
+  );
+  await check(
+    "wiki: whoever can publish what an agent left is told on Home and Recent edits, and nobody else; discarded, it isn't there",
+    async () => {
+      const home = "/acceptance/atlas/wiki";
+      const recent = `${home}/_history`;
+      const changes = `/acceptance/atlas.wiki/compare?${new URLSearchParams({ base: "main", head: wikiSaved }).toString()}`;
+      const linked = changes.replaceAll("&", "&#38;");
+      const links = (html: string): boolean =>
+        html.includes(changes) ||
+        html.includes(linked) ||
+        html.includes(changes.replaceAll("&", "&amp;"));
+      const told = await b.get(home);
+      expect(
+        links(told.html) &&
+          told.html.includes("Changes from acceptance-agents/builder"),
+        "Home doesn't say what builder left",
+      );
+      const list = await b.get(recent);
+      expect(
+        links(list.html) && list.html.includes('id="unpublished"'),
+        "Recent edits doesn't list what builder left",
+      );
+      // critic reads atlas and can't write there.
+      const reader = browser();
+      await reader.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      for (const page of [home, recent]) {
+        const read = await reader.get(page);
+        expect(
+          read.status === 200 &&
+            !links(read.html) &&
+            !read.html.includes("Changes from"),
+          `${page}, to somebody who only reads: ${read.status}, or it says what an agent left`,
+        );
+      }
+      const at = await b.get(changes);
+      expect(
+        at.html.includes('name="tip"') && at.html.includes("Discard…"),
+        "its comparison offers Publish and Discard",
+      );
+      const asks = await b.get(`${changes}&confirm=discard-wiki`);
+      const v = [
+        ...(await audit(home, told.html)),
+        ...(await audit(recent, list.html)),
+        ...(await audit(`${changes}, asking`, asks.html)),
+      ];
+      expect(
+        v.length === 0 && asks.html.includes("Discard these changes?"),
+        `asking first: ${v.join("\n    ")}`,
+      );
+      const gone = await b.post(changes, {
+        action: "discard-wiki",
+        branch: wikiSaved,
+      });
+      expect(
+        gone.status === 303 && gone.location === recent,
+        `discarding: ${gone.status} ${gone.location ?? ""}`,
+      );
+      for (const page of [home, recent])
+        expect(
+          !(await b.get(page)).html.includes("Changes from"),
+          `${page} still says it`,
+        );
     },
   );
   await check(
@@ -3237,6 +3307,77 @@ jobs:
       );
       const g = await audit(`${page}/goals`, goals.html);
       expect(g.length === 0, g.join("\n    "));
+    },
+  );
+
+  await check(
+    "Done on an agent's goal: its page says what the agent still has, and leads to the question that retires it; axe-clean",
+    async () => {
+      const ada$ = { auth: `Bearer ${ada.token}` };
+      const agent = await api<{ id: number; login: string; token: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { ...ada$, body: { name: "holder" } },
+      );
+      const repo = await api<{ full_name: string }>(
+        "POST",
+        "/api/v3/user/repos",
+        { ...ada$, body: { name: "still-held" } },
+      );
+      const at = `/api/v3/repos/${repo.full_name}`;
+      await api(
+        "PUT",
+        `${at}/collaborators/${encodeURIComponent(agent.login)}`,
+        { ...ada$, body: { permission: "push" } },
+      );
+      for (const title of ["Sort the notes", "Name the notes"])
+        await api("POST", `${at}/issues`, {
+          ...ada$,
+          body: { title, assignees: [agent.login] },
+        });
+      const goal = `/api/v3/users/${agent.login}/goal`;
+      await api("PUT", goal, {
+        ...ada$,
+        body: { sentence: "The notes are sorted." },
+      });
+      await api("POST", `${goal}/claim`, {
+        auth: `Bearer ${agent.token}`,
+        body: { evidence: [] },
+      });
+      const page = `/agents/${agent.login}`;
+      const asks = await b.get(page);
+      const version = must(
+        /name="version" value="(\d+)"/.exec(asks.html)?.[1],
+        "the goal's version, beside Done",
+      );
+      let done = await b.post(page, {
+        action: "goal-call",
+        agent: String(agent.id),
+        login: agent.login,
+        verdict: "done",
+        reason: "They are.",
+        version,
+      });
+      if (done.location !== null) done = await b.get(done.location);
+      const holds = must(
+        /fetch\("(\/_server-islands\/StillHolds\?[^"]+)"/.exec(done.html)?.[1],
+        `after Done (${done.status}), what the agent still has`,
+      );
+      // The issues reach the search from their repository's own queue.
+      const said = await until(
+        () => b.get(holds),
+        (p) =>
+          shows(
+            p.html,
+            "still has 2 open issues and a role in 1 repository.",
+          ) && p.html.includes(`${page}?confirm=retire#retire`),
+        "what the agent still has",
+      );
+      const v = await audit(
+        page,
+        done.html.replace("</main>", `${said.html}</main>`),
+      );
+      expect(v.length === 0, v.join("\n    "));
     },
   );
 
@@ -7368,6 +7509,106 @@ export function register(on) {
           sheet(page.html).includes('value="APPROVE"') &&
           !sheet(page.html).includes("<details"),
         "after a push, the full sheet with Approve, and which commit they approved",
+      );
+      await hb.post(path, { action: "close" });
+    },
+  );
+
+  await check(
+    "a new base: whoever approved it on the old one is told who changed it and what merging it does now, with See what's new; axe-clean",
+    async () => {
+      const R = "/api/v3/repos/acceptance/atlas";
+      const add = async (file: string, on: string): Promise<void> => {
+        writeFileSync(join(w, file), `${file}\n`);
+        await git(w, "add", file);
+        await git(w, "commit", "-qm", `Add ${file}`);
+        await git(w, "push", "-q", remote, `HEAD:refs/heads/${on}`);
+      };
+      await git(w, "fetch", "-q", remote, "main");
+      await git(w, "checkout", "-q", "-B", "rebase-landed", "FETCH_HEAD");
+      // What the lower one adds, landed as another commit, as a squash does.
+      await add("REBASE-LOW.md", "rebase-landed");
+      await git(w, "checkout", "-q", "-B", "rebase-low", "FETCH_HEAD");
+      await git(w, "commit", "-q", "--allow-empty", "-m", "Begin");
+      await add("REBASE-LOW.md", "rebase-low");
+      await add("REBASE-TOP.md", "rebase-top");
+      const pull = await api<Pull>("POST", `${R}/pulls`, {
+        body: {
+          title: "Rebased by hand",
+          head: "rebase-top",
+          base: "rebase-low",
+        },
+      });
+      const path = `/acceptance/atlas/pull/${String(pull.number)}`;
+      const line = (html: string): string =>
+        (/<p [^>]*data-live-key="rebased:[^]*?<\/p>/.exec(html)?.[0] ?? "")
+          .replaceAll("&#38;", "&")
+          .replaceAll("&amp;", "&");
+      const linked = (html: string, name: string): string =>
+        new RegExp(`${name}="([^"]+)"`).exec(line(html))?.[1] ?? "";
+      const r = await hb.post(path, { action: "approve" });
+      expect(outcome(r).has("done"), `approve failed: ${r.location}`);
+      expect(line((await hb.get(path)).html) === "", "nothing has changed yet");
+      for (const [base, says, title] of [
+        [
+          "rebase-landed",
+          "Nothing was pushed since, and merging it does just what it did before.",
+          "does just what it did before",
+        ],
+        [
+          "main",
+          "Nothing was pushed since, but merging it now also adds REBASE-LOW.md.",
+          "that it didn't on its old base",
+        ],
+      ] as const) {
+        await api("PATCH", `${R}/pulls/${String(pull.number)}`, {
+          body: { base },
+        });
+        const page = await hb.get(path);
+        const said = line(page.html);
+        const words = said.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+        expect(
+          words.includes(
+            `changed the base from rebase-low to ${base} since you reviewed it.`,
+          ) && words.includes("See what's new"),
+          `who changed it, from what to what: ${words}`,
+        );
+        const v = await audit(path, page.html);
+        expect(v.length === 0, v.join("\n    "));
+        expect(
+          page.html.includes("approved on the old base"),
+          "the side doesn't say what became of the approval",
+        );
+        const ask = linked(page.html, "data-base-differs");
+        const answer = await hb.get(ask);
+        expect(
+          answer.status === 200 &&
+            answer.html ===
+              JSON.stringify({ text: says, whole: base !== "main" }),
+          `${ask}: ${String(answer.status)} ${answer.html}`,
+        );
+        const compare = await hb.get(linked(page.html, "href"));
+        const shown = compare.html.replaceAll("&#39;", "'");
+        expect(
+          shown.includes(
+            base === "main" ? says : "Nothing was pushed since.",
+          ) &&
+            shown.includes(title) &&
+            shown.includes('data-path="REBASE-LOW.md"') === (base === "main") &&
+            !shown.includes('data-path="REBASE-TOP.md"'),
+          `the comparison into ${base} shows something else`,
+        );
+      }
+      expect(
+        (await hb.get("/-/read/base-since?repo=acceptance%2Fatlas")).status ===
+          400,
+        "asked without its commits",
+      );
+      // Read again on its new base, there's nothing more to say.
+      await hb.post(path, { action: "approve", base: "main" });
+      expect(
+        line((await hb.get(path)).html) === "",
+        "still said once approved",
       );
       await hb.post(path, { action: "close" });
     },

@@ -55,6 +55,10 @@ Where githost starts an agent on a repository, on a person's own computer too, t
   commits keep their author. It names the tip they were shown, and a branch that has moved since is refused. Lines both
   sides changed are never guessed at: nothing is written, and the answer names the files. Discard deletes the branch,
   which only an administrator may do to saved work, and the archive keeps it for 90 days as it does any deleted branch.
+- **Home and Recent edits tell whoever can write the wiki what's unpublished** (`unpublishedOf`, web's `saved.ts`). A saved
+  branch counts while it has commits the default branch doesn't, so one that was published, or that its agent pushed later,
+  drops out by itself and nothing has to record it. That's one read of the wiki's branches named `ended/`, which asks the
+  engine nothing when there are none.
 
 ## Finding a page by its name
 

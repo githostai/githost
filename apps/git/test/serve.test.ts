@@ -276,6 +276,7 @@ describe("git-lfs", () => {
                 headers: { "x-amz-checksum-sha256": "sum" },
                 seconds: 3600,
               },
+              removed: 1_765_000_000_000,
             },
             { oid: OTHER, bytes: 7, is: "too-large" },
           ],
@@ -296,6 +297,7 @@ describe("git-lfs", () => {
         {
           oid: OID,
           size: 7,
+          removed: true,
           actions: {
             upload: {
               href: "https://r2.example/k",
