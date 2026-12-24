@@ -30,9 +30,17 @@ const isLeftOut = (l: LeftRow): boolean =>
     l.why,
   );
 
+/**
+ * Whether its machine never answered (auth's UNANSWERED_WHY, githost/githost#1036): nobody knows then whether anything
+ * was still to save.
+ */
+const isUnanswered = (l: LeftRow): boolean =>
+  l.why === "its machine didn't answer";
+
 /** Why it isn't on githost, a sentence of its own; null for what the title says already. */
 function leftWhy(l: LeftRow): string | null {
-  if (l.why === null || l.folder === NO_REPOSITORY) return null;
+  if (l.why === null || l.folder === NO_REPOSITORY || isUnanswered(l))
+    return null;
   if (isLeftOut(l)) return l.why.replace(/[.\s]+$/, "") + ".";
   // githost's own answer, where git's words wrap it: "… (http status 403: <answer> (<what the agent might do>))".
   const answer = /\(http status \d+: ([^()]+)/.exec(l.why)?.[1] ?? l.why;
@@ -72,6 +80,11 @@ function leftMissing(l: LeftRow): string | null {
 
 /** What its reader can do with it, or who can; null while githost hasn't found out who. */
 function leftSays(l: LeftRow): string | null {
+  if (isUnanswered(l) && l.bytes === null)
+    return (
+      "githost asks its machine again each day for a week." +
+      (l.may ? " The folder is kept until you delete it." : "")
+    );
   if (l.bytes === null)
     return l.may
       ? "githost couldn't make a download of it. It's kept until you delete it."
@@ -87,9 +100,11 @@ function leftLead(rows: readonly LeftRow[]): string {
   return (
     (rows.every((l) => l.folder === NO_REPOSITORY)
       ? "githost saves only what's in a repository."
-      : rows.every((l) => l.folder === NO_REPOSITORY || isLeftOut(l))
-        ? "Some of its files couldn't be saved to githost."
-        : "What it hadn't pushed couldn't be saved to githost.") +
+      : rows.every(isUnanswered)
+        ? "Its machine didn't answer, so what it hadn't pushed may still be only there."
+        : rows.every((l) => l.folder === NO_REPOSITORY || isLeftOut(l))
+          ? "Some of its files couldn't be saved to githost."
+          : "What it hadn't pushed couldn't be saved to githost.") +
     (have === 0
       ? ""
       : have === rows.length

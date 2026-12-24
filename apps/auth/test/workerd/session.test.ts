@@ -4148,7 +4148,7 @@ describe("an agent revoked or retired while its session runs", () => {
         })),
         again: c.sql
           .exec(
-            "SELECT scheduled FROM actor_queue WHERE type = 'session/retire' AND json_extract(body, '$.again') = 1",
+            "SELECT scheduled FROM actor_queue WHERE type = 'session/retire' AND json_extract(payload, '$.again') = 1",
           )
           .toArray(),
       }));
@@ -4219,6 +4219,20 @@ describe("an agent revoked or retired while its session runs", () => {
         expect(await jobs()).toEqual(before);
       },
     );
+
+    it("a failure that comes late keeps one ask waiting, not two", async () => {
+      const id = await over("up");
+      await move(
+        moveOf(id, 9, "ended", {
+          why: "retired; its folder was kept: its runner didn't answer within 25 minutes",
+          cause: "retired",
+          work: "later",
+        }),
+      );
+      const { rows, again } = await left();
+      expect(rows).toMatchObject([{ folder: ".", tries: 2 }]);
+      expect(again).toHaveLength(1);
+    });
 
     it("asked again, its machine has the retire once more", async () => {
       const id = await over("up");

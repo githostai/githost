@@ -5654,7 +5654,7 @@ function noteUnanswered(
     !SessionSql.everRan(sql, session.accountId)
   )
     return;
-  if (LeftOps.note(context, session.runner, null, UNANSWERED_WHY, false))
+  if (LeftOps.note(context, session.runner, null, UNANSWERED_WHY, "unsaved"))
     askSaved(context, session, now + SAVE_AGAIN_MS);
 }
 
@@ -9788,7 +9788,7 @@ function noteSaved(
         session.runner,
         body.kept,
         body.why ?? "retired",
-        saved,
+        !saved ? "unsaved" : work === "saved" ? "saved" : "none",
       )
     )
       askSaved(context, session, now + SAVE_AGAIN_MS);
@@ -9876,13 +9876,16 @@ function noteDeleted(
     : undefined;
 }
 
-/** In the caller's transaction: its machine is asked again, at `at`, to save what its agent left there. */
+/**
+ * In the caller's transaction: its machine is asked again, at `at`, to save what its agent left there. One ask waits at
+ * a time: an answer that comes after its hour ran out moves the one that's waiting (noteUnanswered).
+ */
 function askSaved(
   context: Account.Context,
   session: Session.Ref,
   at: number,
 ): void {
-  QueueSql.enqueue(
+  QueueSql.replace(
     context.sql,
     { type: "session/retire", session: session.id, again: true },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },

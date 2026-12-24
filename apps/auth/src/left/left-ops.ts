@@ -57,15 +57,15 @@ function requireAgent(context: Account.Context): Account.BotDef {
 
 /**
  * In the caller's transaction: what a retired agent's machine answered couldn't be saved. True when some of it has no
- * download and the machine is worth asking again. `kept` null: the machine never came up to say. `saved`: it says
- * everything else is on githost.
+ * download and the machine is worth asking again. `kept` null: the machine never came up to say. `rest`: what it says
+ * of everything else, `saved` where that's on githost and `none` where its folder wasn't there.
  */
 function note(
   context: Account.Context,
   runner: string,
   kept: readonly Inbound.KeptWork[] | null,
   why: string,
-  saved: boolean,
+  rest: "saved" | "none" | "unsaved",
 ): boolean {
   const { sql } = context;
   // What's said of the whole folder has the name of a clone at its top: one row, of the one that names a repository.
@@ -85,12 +85,23 @@ function note(
               ? null
               : { ...k.download, missing: k.download.missing ?? null },
         }))
-      : saved
+      : rest !== "unsaved"
         ? []
         : [{ folder: ".", repository: null, why, download: null }];
-  // Saved, naming nothing: what an earlier try said of the whole folder is over too.
-  if (kept !== null || saved)
-    settle(context, new Set(rows.map((row) => row.folder)), kept ?? []);
+  // With no folder there, only what was said of the folder as a whole is over: it went once an earlier try was done, and
+  // nothing says that what one named and couldn't save is on githost now.
+  const still =
+    rest === "none"
+      ? LeftSql.selectAll(sql).flatMap((l) =>
+          l.folder === "." ? [] : l.folder,
+        )
+      : [];
+  if (kept !== null || rest !== "unsaved")
+    settle(
+      context,
+      new Set([...rows.map((row) => row.folder), ...still]),
+      kept ?? [],
+    );
   let again = false;
   for (const row of rows) {
     const before = LeftSql.select(sql, row.folder);
