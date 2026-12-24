@@ -120,7 +120,16 @@ function askOf(a: AccountRead): StandingFacts<string>["ask"] {
   const { sessions, held, resting, viewer, person } = a;
   if (sessions === null) return undefined;
   const { live } = sessions;
-  if (live === undefined) return null;
+  // With no session its rest is only what it asked in a message that nobody has answered (githost#1017).
+  if (live === undefined)
+    return resting?.kind === "waiting" && resting.asking !== null
+      ? {
+          who: resting.asking,
+          since: resting.asked?.since ?? resting.since,
+          holds: false,
+          endsByItself: false,
+        }
+      : null;
   if (
     live.asking !== null &&
     (live.state === "running" || live.state === "asleep")

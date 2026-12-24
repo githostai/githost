@@ -561,9 +561,10 @@ describe("the owner's listing row", () => {
     console.log("LISTING WRITES", JSON.stringify(writes));
     // The row (1); for a spend, its entry among those with some to add up (1); for a change the page orders by,
     // its entry in the changed index out and in (2);
+    // for a session that starts, its entry among those with one up, too (1);
     // for a status, its entries among the team's and among its maker's (4).
     expect(writes.spendTick).toBe(2);
-    expect(writes.runTransition).toBeLessThanOrEqual(3);
+    expect(writes.runTransition).toBeLessThanOrEqual(4);
     expect(writes.statusSet).toBeLessThanOrEqual(5);
   });
 
@@ -2021,6 +2022,39 @@ describe("the owner's listing row", () => {
     expect(first.led.agents.map((a) => a.accountId)).not.toContain(id(6));
     expect(first.led.quiet).toBe(1);
     expect(first.led.more).toBe(true);
+    // Shown or still, those are all it leads: Home counts who works only then (githost#157).
+    expect(first.led.quietIds).toEqual([id(6)]);
+    expect(first.led.whole).toBe(true);
+    // Of the one with agents of its own, whether any of those is at work: not between turns, nor with a question open.
+    const team = async (
+      state: string,
+      resting: number | null,
+      on: string | null,
+      machine: string | null = null,
+    ) => {
+      await within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET run_state = ?, run_resting = ?, run_asks_on = ?, machine_state = ? WHERE account_id = ?",
+          state,
+          resting,
+          on,
+          machine,
+          id(7),
+        );
+      });
+      return (await ask()).led.teams;
+    };
+    const works = (working: boolean) => [{ accountId: id(0), working }];
+    expect(first.led.teams).toEqual(works(false));
+    expect(await team("running", null, null)).toEqual(works(true));
+    expect(await team("running", null, "session")).toEqual(works(false));
+    expect(await team("running", 5, null)).toEqual(works(false));
+    expect(await team("starting", null, null)).toEqual(works(true));
+    // Nor one whose start is held on a machine, or waits for a place.
+    expect(await team("starting", null, "codespace")).toEqual(works(false));
+    expect(await team("starting", null, "computer")).toEqual(works(false));
+    expect(await team("starting", null, null, "Queued")).toEqual(works(false));
+    expect(await team("none", null, null)).toEqual(works(false));
     // One that has never said anything: what it opened, its open pull request before a newer issue, where the caller
     // reads the repository (githost/program#474). One that has spoken says that.
     expect(first.led.opened).toEqual([]);
@@ -2171,6 +2205,46 @@ describe("the owner's listing row", () => {
     console.log("SAID ROWS", JSON.stringify(used));
     expect(used.read).toBeLessThanOrEqual(most.read);
     expect(used.written).toBe(0);
+    // A lead whose large team has all stopped costs no more to read, and past TEAM_LOOK between turns it can't tell.
+    const lots = Listing.TEAM_LOOK + 1;
+    await within((sql) => {
+      sql.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) " +
+          "INSERT INTO agent_listing (account_id, login, name, created_at, path, creator_id, head_id, created, changed_at, run_state) " +
+          "SELECT account_id + 100000 + i, login || i, name || i, created_at, path || (account_id + 100000 + i) || '/', account_id, head_id, created, changed_at, 'none' " +
+          "FROM agent_listing, n WHERE account_id = ?",
+        id(7),
+      );
+    });
+    const large = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, 400 STOPPED", JSON.stringify(large));
+    expect(large.read).toBeLessThanOrEqual(used.read + 5);
+    // Of one left out for being still a day, too.
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET changed_at = 5, run_state = 'none', run_offline = NULL, run_offline_of = NULL, run_offline_since = NULL WHERE account_id = ?",
+        id(7),
+      );
+    });
+    expect((await ask()).led.quietIds).toContain(id(7));
+    expect((await ask()).led.teams).toContainEqual({
+      accountId: id(7),
+      working: false,
+    });
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET run_state = 'running', run_resting = 5 WHERE account_id > ? AND account_id <= ?",
+        id(7) + 100000,
+        id(7) + 100000 + lots,
+      );
+    });
+    expect((await ask()).led.teams).toContainEqual({
+      accountId: id(7),
+      working: null,
+    });
+    const up = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, MANY BETWEEN TURNS", JSON.stringify(up));
+    expect(up.read).toBeLessThanOrEqual(most.read);
   });
 
   it("lists agents by when each spoke whichever range their ids are from, and an agent reads all those below it", async () => {

@@ -4,16 +4,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
 import {
+  doneSince,
   goalNamed,
   goalRefs,
   goesOn,
   LED_SHOWN,
   leadWords,
   ledOf,
+  movingOf,
   openedReadable,
   waitsSince,
 } from "../src/lib/home/led.ts";
 import { conditionOf } from "../src/lib/account/condition.ts";
+import type { RefNow } from "../src/lib/status-refs.ts";
 
 const row = (
   accountId: number,
@@ -69,6 +72,9 @@ const one = (more: Partial<Listing.Listed>) =>
         agents: [row(1, 5, more)],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
         away: [],
         opened: [],
       },
@@ -97,6 +103,9 @@ void test("every owner's are one list, whoever spoke last first, and say when th
         agents: [row(1, 10), row(2, 30)],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
         away: [],
         opened: [],
       },
@@ -104,6 +113,9 @@ void test("every owner's are one list, whoever spoke last first, and say when th
         agents: [row(3, 20, { status: null })],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
         away: [],
         opened: [],
       },
@@ -121,14 +133,36 @@ void test("every owner's are one list, whoever spoke last first, and say when th
   assert.equal(two.more, false);
   assert.equal(
     ledOf(
-      [{ agents: [row(1, 1)], more: true, quiet: 0, away: [], opened: [] }],
+      [
+        {
+          agents: [row(1, 1)],
+          more: true,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          teams: [],
+          away: [],
+          opened: [],
+        },
+      ],
       null,
     ).more,
     true,
   );
   const many = Array.from({ length: LED_SHOWN + 1 }, (_, i) => row(i + 1, i));
   const cut = ledOf(
-    [{ agents: many, more: false, quiet: 0, away: [], opened: [] }],
+    [
+      {
+        agents: many,
+        more: false,
+        quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
+        away: [],
+        opened: [],
+      },
+    ],
     null,
   );
   assert.equal(cut.agents.length, LED_SHOWN);
@@ -371,6 +405,9 @@ void test("those waiting for the viewer's answer come first, the longest waiting
         ],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
         away: [],
         opened: [],
       },
@@ -426,6 +463,9 @@ void test("one waiting for the viewer carries what it waits for, its machine's n
         ],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
         away: [],
         opened: [],
       },
@@ -500,6 +540,9 @@ void test("one that says its goal is done waits for whoever may say so, as one t
         ],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
         away: [],
         opened: [],
       },
@@ -575,6 +618,9 @@ void test("one that asked and goes on comes after those that have stopped for th
         ],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
         away: [],
         opened: [],
       },
@@ -622,6 +668,9 @@ void test("the agents of one computer that's been gone a day are one line, the l
     agents: [],
     more: false,
     quiet: 0,
+    quietIds: [],
+    whole: true,
+    teams: [],
     away: of,
     opened: [],
   });
@@ -684,6 +733,9 @@ void test("one that has said nothing says what it opened, where the viewer reads
         agents: [row(1, 5, { status: null })],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
         away: [],
         opened: [opened],
       },
@@ -696,4 +748,159 @@ void test("one that has said nothing says what it opened, where the viewer reads
   assert.equal(read?.repo, "sam/tide-times");
   assert.equal(read.title, "Show the tides in meters");
   assert.equal(openedReadable(a.opened, new Map()), null);
+});
+
+void test("one that isn't at work says so, and since when: its status is from before that (githost#157)", () => {
+  const now = 10 * 60_000;
+  const at = (
+    run: Partial<Listing.Listed["run"]>,
+    more: Partial<Listing.Listed> = {},
+  ) => {
+    const a = row(1, 5, more);
+    const page = {
+      agents: [{ ...a, run: { ...a.run, ...run } }],
+      more: false,
+      quiet: 0,
+      quietIds: [],
+      whole: true,
+      teams: [],
+      away: [],
+      opened: [],
+    };
+    return ledOf([page], "ada", 1, LED_SHOWN, now).agents[0]?.rests;
+  };
+  assert.equal(at({}), null);
+  const rests = { words: "Resting", since: 60_000, happened: false };
+  assert.deepEqual(at({ resting: 60_000 }), rests);
+  assert.deepEqual(at({ state: "asleep", since: 60_000 }), rests);
+  assert.deepEqual(at({ state: "none", since: 60_000, last: "s" }), {
+    words: "Session ended",
+    since: 60_000,
+    happened: true,
+  });
+  // Never started by githost, it may be at work with a token of its own.
+  assert.equal(at({ state: "none", since: null, last: null }), null);
+  // Started, and waiting for its turn among those running at once.
+  const machine = {
+    size: "standard-1",
+    state: "Queued",
+    since: 60_000,
+    idleMinutes: null,
+    repoId: null,
+    mayOpen: true,
+  } as const;
+  assert.deepEqual(at({ state: "starting" }, { machine }), {
+    words: "Waiting for a place to run",
+    since: 60_000,
+    happened: false,
+  });
+  assert.equal(
+    at({ state: "starting" }, { machine: { ...machine, state: "Starting" } }),
+    null,
+  );
+});
+
+void test("how many work is counted of those that don't wait for the viewer, and not where one can't be told (githost#157)", () => {
+  const run = (over: Partial<Listing.Listed["run"]>) => ({
+    run: { ...row(1, 5).run, ...over },
+  });
+  const count = (...rows: Partial<Listing.Listed>[]) => {
+    const agents = rows.map((r, i) => row(i + 2, 5, r));
+    const page = {
+      agents,
+      more: false,
+      quiet: 0,
+      quietIds: [],
+      whole: true,
+      teams: [],
+      away: [],
+      opened: [],
+    };
+    return movingOf(ledOf([page], "ada", 1, LED_SHOWN, 10 * 60_000).agents);
+  };
+  const waits = {
+    asks: {
+      account: 1,
+      at: 5,
+      on: "message",
+      repoId: null,
+      thing: null,
+      machine: null,
+      machineName: null,
+    },
+  } satisfies Partial<Listing.Listed>;
+  assert.deepEqual(
+    count(
+      {},
+      run({ resting: 60_000 }),
+      run({ state: "asleep", since: 90_000 }),
+      {
+        ...waits,
+        ...run({ resting: 99_000 }),
+      },
+    ),
+    { working: 1, not: 2, last: 90_000, only: null, team: null },
+  );
+  assert.equal(count({}, run({ state: "none", since: null })), undefined);
+});
+
+void test("what an old status waits for is said to be done, once it is (githost#157)", () => {
+  const said = {
+    text: "#2 and #3 wait for c9r to merge. #1 was the first.",
+    at: 100,
+    issue: { repo: "ada/tides", number: 9 },
+  } as Parameters<typeof doneSince>[0];
+  const pull = (closedAt: number | undefined, state: "open" | "merged") => ({
+    repo: "ada/tides",
+    title: "A page of tides",
+    isPull: true,
+    state,
+    closedAt,
+  });
+  const links = new Map<string, RefNow>([
+    ["ada/tides#1", pull(50, "merged")],
+    ["ada/tides#2", pull(150, "merged")],
+    ["ada/tides#3", pull(undefined, "open")],
+    [
+      "ada/tides#9",
+      { ...pull(200, "merged"), isPull: false, state: "closed" as const },
+    ],
+  ]);
+  assert.deepEqual(
+    doneSince(said, links).map((d) => [d.number, d.merged, d.at]),
+    [
+      [9, false, 200],
+      [2, true, 150],
+    ],
+  );
+  assert.deepEqual(doneSince(null, links), []);
+});
+
+void test("the teams of leads left out for being still are looked at too, and one at work settles it (githost#157)", () => {
+  const of = (...teams: (boolean | null)[]) => {
+    const led = ledOf(
+      [
+        {
+          agents: [],
+          more: false,
+          quiet: 3,
+          quietIds: [2, 3, 4],
+          whole: true,
+          teams: teams.map((working, i) => ({ accountId: i + 2, working })),
+          away: [],
+          opened: [],
+        },
+      ],
+      "ada",
+      1,
+      LED_SHOWN,
+      10 * 60_000,
+    );
+    assert.equal(movingOf(led.agents, led.quietTeam)?.team, led.quietTeam);
+    return led.quietTeam;
+  };
+  assert.equal(of(), null);
+  assert.equal(of(false, false), "still");
+  assert.equal(of(false, null), "unknown");
+  assert.equal(of(null, true, false), "working");
 });

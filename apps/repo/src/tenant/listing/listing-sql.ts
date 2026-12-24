@@ -28,6 +28,7 @@ import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql"
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingMachineLive0001 from "../../../migrations/listing-machine-live/0001-index.sql";
 import listingMachineLive0002 from "../../../migrations/listing-machine-live/0002-drop.sql";
+import listingTeamLive0001 from "../../../migrations/listing-team-live/0001-index.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
 import listingOfflineOf0001 from "../../../migrations/listing-offline-of/0001-of.sql";
@@ -54,6 +55,8 @@ import type * as Ingest from "../ingest/ingest.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import { isObject } from "../tenant-parse.ts";
 import * as Status from "../status/status.ts";
+import * as Waiting from "../waiting/waiting.ts";
+import * as WaitingSql from "../waiting/waiting-sql.ts";
 import * as Listing from "./listing.ts";
 import * as ListingGoal from "./listing-goal.ts";
 
@@ -263,6 +266,12 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "of",
     sql: listingOfflineOf0001,
+  },
+  {
+    aspect: "listing-team-live",
+    version: 1,
+    name: "index",
+    sql: listingTeamLive0001,
   },
   // A machine that comes with a live session: the indexes the codespace lists walk, after agent_listing's run_state.
   {
@@ -808,13 +817,14 @@ function fromRow(r: Row): Listing.Row {
     },
     // Said while its session is up or asleep, in the middle of a turn too: it may ask and go on with
     // something else (githost#157). Its account says which still stands: not one from before that turn, or
-    // answered since. A start or a wake held on its person is said while it's starting or asleep.
+    // answered since. With no session, it's what nobody has answered of what it asked in messages (openAsk). A start or
+    // a wake held on its person is said while it's starting or asleep.
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
       !(Listing.isHeldOn(r.runAsksOn)
         ? state === "starting" || state === "asleep"
-        : state === "running" || state === "asleep")
+        : state === "running" || state === "asleep" || hasNoSession(state))
         ? null
         : {
             account: r.runAsks,
@@ -1260,6 +1270,154 @@ function actedBy(
   return inTurn && was.state !== "unheard" ? at : held.actedAt;
 }
 
+/** Whom an agent asks, as account/run tells it and the row keeps it: all null where it asks nobody. */
+interface RunAsks {
+  readonly account: number | null;
+  readonly at: number | null;
+  readonly on: string | null;
+  readonly repoId: number | null;
+  readonly thing: string | null;
+  readonly machine: string | null;
+  readonly machineName: string | null;
+}
+
+const ASKS_NOBODY: RunAsks = {
+  account: null,
+  at: null,
+  on: null,
+  repoId: null,
+  thing: null,
+  machine: null,
+  machineName: null,
+};
+
+/** The most open questions looked through for the one to show: it's the oldest that fits. */
+const MAX_LOOKED = 20;
+
+/**
+ * Whether an agent with no session still asks a question of its in a message that nobody has answered. One that never
+ * had a session does. Of one whose session has ended, only the question that was still said to wait as it ended (`thing`, as its
+ * row has it) and those asked since. An earlier one left Home as a later turn began, and its person may have answered
+ * it where the agent ran, which githost doesn't hear.
+ */
+const stillAsks =
+  (run: Pick<Listing.Run, "since" | "last">, thing: string | null) =>
+  ({ id, at }: { readonly id: string; readonly at: number }): boolean =>
+    run.last === null ||
+    thing === Waiting.messageThing(id) ||
+    (run.since !== null && at > run.since);
+
+/**
+ * What an agent with no session asks (githost#1017). Its account keeps whom it asks on its live session, so of one that
+ * has none it says nothing, as of one that works with only a token. The messages here do: the oldest to a person that
+ * it still asks.
+ */
+function openAsk(
+  sql: SqlStorage,
+  accountId: number,
+  run: Pick<Listing.Run, "since" | "last">,
+  held: Pick<Row, "runAsksThing">,
+): RunAsks {
+  const asks = stillAsks(run, held.runAsksThing);
+  const q = WaitingSql.selectQuestions(sql, accountId, MAX_LOOKED).find(
+    (it) => !isAgentId(it.otherId) && asks(it),
+  );
+  return q === undefined
+    ? ASKS_NOBODY
+    : {
+        ...ASKS_NOBODY,
+        account: q.otherId,
+        at: q.at,
+        on: "message",
+        thing: Waiting.messageThing(q.id),
+      };
+}
+
+const asksColumns = (asks: RunAsks, saidAt: number): Patch => ({
+  run_asks: asks.account,
+  run_asks_at: asks.account === null ? null : asks.at,
+  run_asks_on: asks.account === null ? null : asks.on,
+  run_asks_repo: asks.account === null ? null : asks.repoId,
+  run_asks_thing: asks.account === null ? null : asks.thing,
+  run_asks_machine: asks.account === null ? null : asks.machine,
+  run_asks_machine_name: asks.account === null ? null : asks.machineName,
+  // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
+  // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
+  // Only when it moves: setting an indexed column, even to itself, writes its index.
+  ...(asks.account !== null && asks.at !== null && asks.at > saidAt
+    ? { said_at: asks.at }
+    : {}),
+});
+
+const hasNoSession = (state: string): boolean =>
+  state === "none" || state === "ended";
+
+/** The questions it asked `person` in messages and still asks, the oldest first: of its oldest `limit` open ones. */
+function selectAskedOf(
+  sql: SqlStorage,
+  accountId: number,
+  person: number,
+  limit: number,
+): ReturnType<typeof WaitingSql.selectQuestionsTo> {
+  const open = WaitingSql.selectQuestionsTo(sql, accountId, person, limit);
+  if (open.length === 0) return open;
+  const row = sql
+    .exec<Pick<Row, "runState" | "runSince" | "runLast" | "runAsksThing">>(
+      "SELECT run_state AS runState, run_since AS runSince, run_last AS runLast, run_asks_thing AS runAsksThing " +
+        "FROM agent_listing WHERE account_id = ?",
+      accountId,
+    )
+    .toArray()[0];
+  return row === undefined || !hasNoSession(row.runState)
+    ? open
+    : open.filter(
+        stillAsks({ since: row.runSince, last: row.runLast }, row.runAsksThing),
+      );
+}
+
+/** The question in a message that its row says it asks, for its own page: undefined for none, or where it has a session. */
+function selectOpenAsk(
+  sql: SqlStorage,
+  accountId: number,
+):
+  | { readonly id: string; readonly otherId: number; readonly at: number }
+  | undefined {
+  const row = sql
+    .exec<Pick<Row, "runState" | "runAsks" | "runAsksAt" | "runAsksThing">>(
+      "SELECT run_state AS runState, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_thing AS runAsksThing " +
+        "FROM agent_listing WHERE account_id = ?",
+      accountId,
+    )
+    .toArray()[0];
+  if (row === undefined || !hasNoSession(row.runState)) return undefined;
+  const id = Waiting.messageIn(row.runAsksThing);
+  return id === null || row.runAsks === null || row.runAsksAt === null
+    ? undefined
+    : { id, otherId: row.runAsks, at: row.runAsksAt };
+}
+
+/** In the write that asks, answers or ends a question of its in a message: its row says so, where it has no session to. */
+function asksMoved(sql: SqlStorage, accountId: number, at: number): void {
+  patch(
+    sql,
+    accountId,
+    (held) =>
+      hasNoSession(held.runState)
+        ? asksColumns(
+            openAsk(
+              sql,
+              accountId,
+              { since: held.runSince, last: held.runLast },
+              held,
+            ),
+            held.saidAt,
+          )
+        : {},
+    () => false,
+    at,
+  );
+}
+
 /**
  * Its run, as its compact state (account/run), what it's on, and what stopped it that nobody chose.
  * Going between turns and back writes the row and moves no index: a list doesn't reorder on every turn.
@@ -1272,15 +1430,7 @@ function setRun(
   accountId: number,
   run: Listing.Run,
   goal: string | null,
-  asks: {
-    readonly account: number | null;
-    readonly at: number | null;
-    readonly on: string | null;
-    readonly repoId: number | null;
-    readonly thing: string | null;
-    readonly machine: string | null;
-    readonly machineName: string | null;
-  },
+  told: RunAsks,
   wroteBack: Listing.WroteBack | null,
   stopped: Ingest.AgentStopped | null,
   offline: Ingest.AgentOffline | null,
@@ -1321,13 +1471,12 @@ function setRun(
         run_cause: run.cause,
         run_last: run.last,
         run_unbegun: run.unbegun === true ? 1 : null,
-        run_asks: asks.account,
-        run_asks_at: asks.account === null ? null : asks.at,
-        run_asks_on: asks.account === null ? null : asks.on,
-        run_asks_repo: asks.account === null ? null : asks.repoId,
-        run_asks_thing: asks.account === null ? null : asks.thing,
-        run_asks_machine: asks.account === null ? null : asks.machine,
-        run_asks_machine_name: asks.account === null ? null : asks.machineName,
+        ...asksColumns(
+          told.account === null && hasNoSession(run.state)
+            ? openAsk(sql, accountId, run, held)
+            : told,
+          held.saidAt,
+        ),
         run_answered: wroteBack?.account ?? null,
         run_answered_at: wroteBack?.at ?? null,
         goal,
@@ -1343,12 +1492,6 @@ function setRun(
         run_trying: trying === null ? null : JSON.stringify(trying),
         run_window: window === null ? null : JSON.stringify(window),
         acted_at: actedBy(held, run, offline, at),
-        // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
-        // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
-        // Only when it moves: setting an indexed column, even to itself, writes its index.
-        ...(asks.account !== null && asks.at !== null && asks.at > held.saidAt
-          ? { said_at: asks.at }
-          : {}),
       };
     },
     (held) =>
@@ -1936,6 +2079,38 @@ function deletionCounts(sql: SqlStorage): Counted {
     .one();
 }
 
+/** Whether anybody below `lead` is at work, which one whose start is held or waits for a place isn't; undefined where nobody answers to it. Reads one of them, and at most TEAM_LOOK + 1 with a session up. */
+function teamOf(
+  sql: SqlStorage,
+  lead: Pick<Listing.Row, "accountId" | "path">,
+): Listing.Team | undefined {
+  const { from, to } = CreatorPath.subtreeRange(lead.path);
+  const any = sql
+    .exec(
+      "SELECT 1 FROM agent_listing INDEXED BY agent_listing_path WHERE path > ? AND path < ? LIMIT 1",
+      from,
+      to,
+    )
+    .toArray();
+  if (any.length === 0) return undefined;
+  const { up, working } = sql
+    .exec<{ up: number; working: number | null }>(
+      "SELECT COUNT(*) AS up, MAX(CASE run_state " +
+        "WHEN 'starting' THEN run_asks_on IS NOT 'codespace' AND run_asks_on IS NOT 'computer' AND machine_state IS NOT 'Queued' " +
+        "ELSE run_resting IS NULL AND run_asks_on IS NOT 'session' END) AS working " +
+        "FROM (SELECT run_state, run_resting, run_asks_on, machine_state FROM agent_listing INDEXED BY agent_listing_team_live " +
+        "WHERE path > ? AND path < ? AND run_state IN ('starting', 'running') LIMIT ?)",
+      from,
+      to,
+      Listing.TEAM_LOOK + 1,
+    )
+    .one();
+  return {
+    accountId: lead.accountId,
+    working: working === 1 ? true : up > Listing.TEAM_LOOK ? null : false,
+  };
+}
+
 /** What a row adds to agent_listing_counts. */
 interface Counted {
   readonly agents: number;
@@ -2003,6 +2178,8 @@ function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
 
 export type { BudgetsAbove };
 export {
+  teamOf,
+  asksMoved,
   selectClaudeWaits,
   beforeOf,
   deletionCounts,
@@ -2019,6 +2196,8 @@ export {
   selectBudgetsAbove,
   selectWorkingFor,
   selectAsk,
+  selectOpenAsk,
+  selectAskedOf,
   selectWaitersOn,
   stoppedAgain,
   tellPerson,

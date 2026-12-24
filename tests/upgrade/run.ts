@@ -81,33 +81,7 @@ const log = (s: string): void => {
  * What the next deploy answers differently on purpose, each with the change that decided it. A line goes once
  * the version an instance runs has the change.
  */
-const CHANGED = [
-  {
-    re: /^project\.views\.\d+\.field_sums\.count$/,
-    kind: "ignore" as const,
-    why: "every view kept so far shows its counts, as it did whatever this said (projects/0030)",
-  },
-  {
-    re: /^principals\..+\.public\.(?:grant|narrowed)$/,
-    kind: "ignore" as const,
-    why: "an agent has no grant, nor anything that narrows one: its roles decide what it may do (githost#734)",
-  },
-  {
-    re: /^session (?:running|asleep|ended|stopping|starting)\.failed$/,
-    kind: "ignore" as const,
-    why: "a session no longer answers `failed`: `ending` says why it stopped (#373)",
-  },
-  {
-    re: /^repos\.[^.]+\.pull\.\d+\.(?:reviews|threads)\.\d+\.node_id$/,
-    kind: "ignore" as const,
-    why: "a review's or a thread's node id names its pull request, so GraphQL can read it by that (githost#614)",
-  },
-  {
-    re: /^repos\.[^.]+\.protection\.[^.]+ rules\.\d+\.parameters\.bypass_(?:actors|teams)$/,
-    kind: "ignore" as const,
-    why: "a branch's rules, which any reader may ask for, leave out who may skip them, as GitHub's do: the rule itself tells whoever may change it, and seed-more.ts compares that (githost#603)",
-  },
-];
+const CHANGED: typeof RULES = [];
 /** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
 const SAME = [
   ...RULES,
@@ -115,14 +89,7 @@ const SAME = [
   { re: /(^|\.)html_url$/, kind: "ignore" as const, why: "not stored" },
 ];
 /** What's answered differently only while a deploy is going out, before every object has switched. */
-const MEANWHILE = [
-  ...SAME,
-  {
-    re: /^repos\.[^.]+\.pull\.\d+\.(?:comments|threads\.\d+\.comments|reviewComments\.\d+)\.\d+\.subject_type$/,
-    kind: "ignore" as const,
-    why: "a repository's older object doesn't say what a review comment is on, nor whether it's outdated: every comment it has is on a line, and is read as one (githost#811)",
-  },
-];
+const MEANWHILE = [...SAME];
 const failures: string[] = [];
 /** How many differences one check names. */
 const SHOWN = 300;
@@ -321,10 +288,20 @@ async function main(): Promise<void> {
   });
   if (images === undefined) log("the older version takes no images");
   const tw = Date.now();
-  let left = unsettledCi(state);
+  // The older version is still serving, and may hold one of its databases just then: that's looked at again too.
+  const unsettled = (): string[] => {
+    try {
+      return unsettledCi(state);
+    } catch (e) {
+      if (e instanceof Error && e.message === "database is locked")
+        return [e.message];
+      throw e;
+    }
+  };
+  let left = unsettled();
   while (left.length > 0 && Date.now() - tw < SETTLE_MS) {
     await new Promise((r) => setTimeout(r, 1000));
-    left = unsettledCi(state);
+    left = unsettled();
   }
   if (left.length > 0)
     throw new Error(

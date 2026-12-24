@@ -53,9 +53,11 @@ isn't a yes. **Done** on the question in Notifications does the same, for every 
 
 The agent's page shows all of what it asks to do, with characters nobody can see written as codes: the command, the
 change to a file, the web page, the search, or the tool of a connected server, with what that server says the tool does.
+Read it, and not only the agent's own words for it above: they can leave something out.
 
 - **Allow once** lets the agent do exactly what's shown, and nothing more. If part was masked or cut, you can't allow it here.
-- **Don't allow…** stops it. Add a few words on what to do instead, if you like.
+- **Don't allow…** stops it. Add a few words on what to do instead, if you like. githost keeps that you said no, with your
+  words, as a message from you to the agent. The step itself isn't in the message: the agent's session has it.
 - **A question of the agent's own** shows its choices. Pick one, write your own words, or both. Close it instead, and the
   agent goes on with its best guess. githost keeps your answer, with the question, as a message from you to the agent, even
   after the conversation is deleted.

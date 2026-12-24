@@ -149,6 +149,7 @@ function record(
 ): Timeline.RecordAnswer {
   const { sql, entity, storage } = context;
   let recorded = 0;
+  const asking = new Set<number>();
   storage.transactionSync(() => {
     for (const m of body.messages) {
       const agent = DirectorySql.selectAccount(sql, m.accountId);
@@ -156,6 +157,8 @@ function record(
       if (!TimelineSql.insertMessage(sql, m)) continue;
       recorded++;
       TimelineSql.endQuestions(sql, m);
+      if (m.direction === "received" || m.asks !== undefined)
+        asking.add(m.accountId);
       if (m.direction === "received") {
         ListingSql.wroteTo(sql, m.fromId, [m.accountId], m.at);
         // They may have answered one question of several: the next is theirs now (githost#955).
@@ -166,6 +169,7 @@ function record(
       else if (m.asks === true && m.toKind === "user")
         ListingSql.tellPerson(sql, m.toId, Date.now());
     }
+    for (const id of asking) ListingSql.asksMoved(sql, id, Date.now());
     for (const h of body.heard) TimelineSql.hear(sql, h);
   });
   return { recorded };
@@ -184,9 +188,12 @@ function parseAnswered(body: Json): Timeline.Answered {
     !isInt(body.at) ||
     !isInt(body.heardAt) ||
     !isStr(body.session) ||
-    body.session === ""
+    body.session === "" ||
+    (body.delivery !== undefined && !isStr(body.delivery))
   )
-    return contract("an answer is {id, by, text, via, at, heardAt, session}");
+    return contract(
+      "an answer is {id, by, text, via, at, heardAt, session, delivery?}",
+    );
   return {
     id: body.id,
     by: body.by,
@@ -195,6 +202,7 @@ function parseAnswered(body: Json): Timeline.Answered {
     at: body.at,
     heardAt: body.heardAt,
     session: body.session,
+    ...(body.delivery === undefined ? {} : { delivery: body.delivery }),
   };
 }
 
@@ -238,6 +246,7 @@ function keepAnswer(
       accountId: agentId,
       at: a.heardAt,
       session: a.session,
+      delivery: a.delivery,
     });
   });
 }
@@ -623,6 +632,8 @@ function list(
   const whole =
     q.of.kind === "agent" && readers.with === null ? q.of.accountId : null;
   const last = page.at(-1);
+  const asks =
+    whole === null ? undefined : ListingSql.selectOpenAsk(sql, whole);
   return {
     events: foldVisits(page.map((k) => k.event)),
     next:
@@ -630,6 +641,7 @@ function list(
     retainedSince,
     unheard: whole === null ? null : TimelineSql.countUnheard(sql, whole),
     latest: whole === null ? null : StatusSql.selectNow(sql, whole, Date.now()),
+    ...(asks === undefined ? {} : { asks }),
     made: whole === null ? [] : StatusSql.selectMadeNow(sql, whole, MADE_SAID),
   };
 }

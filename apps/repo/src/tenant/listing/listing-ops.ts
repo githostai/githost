@@ -21,7 +21,6 @@ import * as SpentOps from "../spent/spent-ops.ts";
 import * as SpentSql from "../spent/spent-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
-import * as WaitingSql from "../waiting/waiting-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import * as Listing from "./listing.ts";
@@ -233,12 +232,20 @@ const messageOf = (m: {
   readonly cut: number;
 }): Listing.Message => ({ at: m.at, text: m.text, cut: m.cut === 1 });
 
+/** The most of its open questions to them looked through for the one to show. */
+const MAX_LOOKED = 20;
+
 /**
  * What the agent asks `person` in a message: the oldest they haven't answered (githost#955). Its newest where none is
  * open, for one that hasn't read their answer yet: their Inbox knows that it's answered (githost#953).
  */
 function askedOf(sql: SqlStorage, accountId: number, person: number) {
-  const [message] = WaitingSql.selectQuestionsTo(sql, accountId, person, 1);
+  const [message] = ListingSql.selectAskedOf(
+    sql,
+    accountId,
+    person,
+    MAX_LOOKED,
+  );
   return message === undefined
     ? TimelineSql.selectQuestionTo(sql, accountId, person, Listing.MAX_SAID)
     : TimelineSql.selectSent(sql, accountId, message.id, Listing.MAX_SAID);
@@ -550,8 +557,9 @@ async function said(
   });
   const rank = (r: Listing.Row): number =>
     waitsOnCaller(r) ? 0 : Listing.isLiveRun(r.run.state) ? 1 : 2;
-  const shown = scanned
-    .filter((r) => !quiet(r))
+  const still = scanned.filter(quiet);
+  const current = scanned.filter((r) => !quiet(r));
+  const shown = current
     // Stable: within a rank, the order they last said something in.
     .toSorted((a, b) => rank(a) - rank(b))
     .slice(0, led);
@@ -560,7 +568,13 @@ async function said(
     led: {
       agents: await listedOf(access, shown, false),
       more: places.length > led,
-      quiet: scanned.filter(quiet).length,
+      quiet: still.length,
+      quietIds: still.map((r) => r.accountId),
+      // Of those left out for being still, too: "none is working" speaks for their teams as well.
+      teams: [...shown, ...still].flatMap(
+        (r) => ListingSql.teamOf(sql, r) ?? [],
+      ),
+      whole: places.length <= Listing.LED_SCAN && current.length <= led,
       away,
       opened: openedBy(
         access,
