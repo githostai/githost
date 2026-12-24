@@ -218,7 +218,7 @@ alone, it's the one your repository runs now. A trial of `code` can leave `file`
   `{"event": "push", "ref": "main", "head": "my-branch"}` is one that hasn't happened: `my-branch` pushed to `main`, with the changes made since the two
   parted. Without `ref` that's a push to the default branch.
 - **Files you make up,** to see what a `pre-receive` hook says of them with nothing committed: `{"files": [{"path": "notes.md", "text": "TODO: say how"}]}`
-  is a push of yours that adds that file to the default branch, or to `ref`. For a file over 64 KiB say how big it is in place of its text, in bytes: `{"path": "video.mov", "size": 50000000}`.
+  is a push of yours that adds that file to the default branch, or to `ref`. A file can have a size in bytes in place of its text, `{"path": "video.mov", "size": 50000000}`: for a hook that takes `content`, only one over 64 KiB.
   Up to 20 files, each read as new, whatever your repository has at its path. Hooks on other events don't run.
 - **`{"schedule": true}`** runs every `schedule` hook as if it were due now, so you needn't wait a week to see what a weekly one does.
 
