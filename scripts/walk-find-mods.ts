@@ -119,6 +119,31 @@ export default async function walk(w: Walk): Promise<void> {
     /refused/i.test(hers) && hers.includes("You were told: tides.bin"),
     hers,
   );
+  // The same on the page, from a phone: it's told without git's words.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/${name}/upload`);
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: "video.bin",
+      mimeType: "application/octet-stream",
+      buffer: randomBytes(11_500_000),
+    });
+  await page
+    .getByRole("button", { name: /^Commit/ })
+    .first()
+    .click();
+  const told = page.locator(".flash", { hasText: "Not committed" });
+  await told.waitFor({ timeout: 60_000 });
+  const words = await told.innerText();
+  check(
+    "a page's refusal names the mod by its title",
+    words.includes("The mod “Keep large files out” refused it: video.bin is") &&
+      !words.includes("refs/heads"),
+    words,
+  );
+  await shot("upload-refused-390-light", true);
   // An agent's, which she may want to help: the row says which.
   const agent = "harbor/routes-tests";
   const added = await fetch(
