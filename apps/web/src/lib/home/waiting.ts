@@ -372,7 +372,9 @@ const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
 function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
   const row = readyRow(l);
   const what = oneLine(step.what);
-  const question = step.wants === ASKS_SOMETHING;
+  // What Claude Code stands still for came without its words: it's a question all the same.
+  const question =
+    step.wants === ASKS_SOMETHING || (step.wants === "" && step.held);
   return {
     ...row,
     key: l.who ?? row.key,

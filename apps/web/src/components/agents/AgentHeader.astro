@@ -114,7 +114,7 @@ interface Props {
   /** The next of the timers it set itself (agent-header.ts timerOf). */
   timer?: TimerShown | null | undefined;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. */
-  wroteBack?: { readonly login: string; readonly at: number } | null | undefined;
+  wroteBack?: { readonly login: string; readonly at: number; readonly unread: boolean } | null | undefined;
   /** Its last words to the viewer, with nothing back from them since, on the page that has them whole (`#said-<id>`). */
   wrote?: { readonly id: string; readonly at: number; readonly text: string } | null | undefined;
   /** Where on this page the viewer answers it; null where they can't write to it here. */
@@ -309,7 +309,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {closedNow && <p class="ah-need">Closed without an answer.</p>}
       {/* After what it asks: news that explains an agent that seems to have forgotten things, and asks nothing. */}
       {steer && !halted && fresh !== null && <p class="ah-need">{fresh}</p>}
-      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
+      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && (wroteBack.unread ? ", and it hasn't read that yet" : ", and it hasn't gone on yet")}.</p>}
       {/* Its own page has the panel or card that settles each of these, right under this. */}
       {level > 1 && steer && halted && <p class="ah-need">It stays stopped until it's started again, on <a href={here}>its page</a>.</p>}
       {level > 1 && stands?.is === "stuck" && stands.cause === "budget" && <p class="ah-need">It goes on where it stopped once it's funded.{canFund && <> <a href={`${sessionsPath(login, { fund: "1" })}#fund`}>Fund it…</a></>}</p>}

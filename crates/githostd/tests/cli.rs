@@ -407,3 +407,25 @@ fn leaving_ends_with_how_to_delete_the_program() {
         assert_eq!(said.contains("still installed"), !another, "{said}");
     }
 }
+
+/// Its settings lost, a computer that joined was told by `join` that it had, by `leave` that it hadn't, and what to do by
+/// neither (githost#997).
+#[test]
+fn a_computer_whose_settings_are_gone_is_told_the_same_by_every_command() {
+    let (p, calls) = Person::joined("settings-gone");
+    std::fs::remove_file(p.0.join(".githost-runner/config.json")).unwrap();
+    let before = p.files();
+    let say = |args: &[&str]| {
+        let o = p.types(args);
+        assert!(!o.status.success(), "{args:?}");
+        String::from_utf8_lossy(&o.stderr).into_owned()
+    };
+    let leave = say(&["leave"]);
+    assert!(leave.contains("its settings are gone"), "{leave}");
+    assert!(leave.contains("join with a new code"), "{leave}");
+    for args in [&[][..], &["join", "7QK2-M4XD-9TWH"], &["status"]] {
+        assert_eq!(say(args), leave, "{args:?}");
+    }
+    assert_eq!(p.files(), before);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 0);
+}

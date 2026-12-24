@@ -548,6 +548,21 @@ fn default_home(person: &Path, agents_container: bool) -> PathBuf {
     })
 }
 
+/// What to say where a computer that joined has lost its settings: its credential is there, and no config.json. Joining,
+/// leaving and running all need them, so all three say this, and not that it has joined or that it hasn't (githost#997).
+pub fn settings_gone(home: &Path) -> Option<String> {
+    let gone = home.join("runner-token").exists() && !home.join("config.json").exists();
+    let folder = crate::trust::shown(home);
+    gone.then(|| {
+        format!(
+            "this computer joined githost, but its settings are gone: there's no config.json in {folder}. To begin \
+             again, remove this computer in your settings on githost, under Computers (Runners for an \
+             organization), move {folder} somewhere else, and join with a new code. Agents' work that wasn't pushed \
+             is in its `agents` folder"
+        )
+    })
+}
+
 /// The runner credential: `<home>/runner-token` (mode 0600), or in a container githost started,
 /// `$GITHOSTD_TOKEN`. Only there: on a person's computer each home is a computer of its own, and one
 /// variable for them all would run a project's agents, or `leave`, as another computer.

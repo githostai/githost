@@ -10,6 +10,7 @@ import {
   troublesOf,
 } from "../src/lib/home/answer.ts";
 import { usualOf, usualWords } from "../src/lib/account/usual-day.ts";
+import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
   failingOf,
@@ -661,13 +662,15 @@ void test("only a failing branch is news: passing and not known yet show nothing
 });
 
 void test("one that its lead left stopped says whose it was, and one that's anybody else's doesn't", () => {
-  const left = (why: string, by: string | null) =>
+  // The hour a lead has is up at SINCE + 1 h, and the answer is as of 5 PM.
+  const left = (why: string, by: string | null, since = SINCE) =>
     troublesOf(
       needs(
         [group(why, 1)],
         [
           agent("harbor/scout", why, {
             started_by: by === null ? null : bot(by),
+            since,
           }),
         ],
       ),
@@ -676,7 +679,12 @@ void test("one that its lead left stopped says whose it was, and one that's anyb
     )[0];
   assert.equal(
     left("machine-lost", "harbor/lead")?.detail,
-    "The computer stopped answering. lead, which started it, hasn't put it right.",
+    "lead, which started it, hasn't put it right. The computer stopped answering.",
+  );
+  // Sooner, it's theirs because it hasn't heard them, and its lead has had no time.
+  assert.equal(
+    left("machine-lost", "harbor/lead", "2026-12-18T16:59:00Z")?.detail,
+    "It hasn't read your message. The computer stopped answering.",
   );
   for (const said of [
     left("machine-lost", null),
@@ -943,4 +951,14 @@ void test("an agent in a window githost can't open is said to read its words onl
     /on their computers\. What you write/,
   );
   assert.match(detail(mine, null) ?? "", /One is on a computer where/);
+});
+
+void test("every cause that needs somebody is said, for one agent and for several", () => {
+  for (const cause of CAUSES) {
+    if (causeRow(cause).asked) continue;
+    const [t] = troublesOf(one("harbor/scout", cause), "mara", when);
+    const [many] = troublesOf(needs([group(cause, 3)]), "mara", when);
+    for (const title of [t!.title, many!.title])
+      assert.doesNotMatch(title, /can't go on$/, cause);
+  }
 });

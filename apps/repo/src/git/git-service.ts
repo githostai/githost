@@ -20,6 +20,7 @@ import {
   importIssuerKeys,
   requireService,
 } from "@githost/lib/claims";
+import { sayWhenLeft } from "@githost/lib/client-left";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import type { Reads } from "@githost/directory/d1";
@@ -163,6 +164,7 @@ async function postFetch(
   const caller = await gitClaim(env, request, false);
   const { head: raw, rest } = await readFrame(request.body);
   const head = parseFetchHead(raw);
+  sayWhenLeft(request, `repo: fetch ${head.repo.owner}/${head.repo.name}`);
   const named = await resolve(directory, head.repo);
   const planned = await unlessUnseen(env, caller, named, ({ id }) =>
     env.RepoDomain.getByName(storageKey(id)).fetch("https://repo/git/fetch", {

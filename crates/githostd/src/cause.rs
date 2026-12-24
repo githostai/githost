@@ -40,6 +40,9 @@ pub enum Cause {
     NoKey,
     /// Asleep: started or woken with something to do, it never began, nor when it was tried again.
     Unanswered,
+    /// Asleep: started or woken, and tried again, it never signed in to githost, so it has none of
+    /// githost's tools and its plugin keeps it from its model.
+    NoGithost,
     /// No sign-in for the model.
     Credential,
     /// Asleep: the harness died in the middle of its turn with nobody stopping it. Its session is
@@ -81,6 +84,7 @@ const ALL: &[Cause] = &[
     Cause::NoPlugin,
     Cause::NoKey,
     Cause::Unanswered,
+    Cause::NoGithost,
     Cause::Credential,
     Cause::HarnessFailed,
     Cause::CommandStopped,
@@ -110,6 +114,7 @@ impl Cause {
             Cause::NoPlugin => "no-plugin",
             Cause::NoKey => "no-key",
             Cause::Unanswered => "unanswered",
+            Cause::NoGithost => "no-githost",
             Cause::Credential => "credential",
             Cause::HarnessFailed => "harness-failed",
             Cause::CommandStopped => "command-stopped",
@@ -150,6 +155,9 @@ impl Cause {
             // githost lets this through by its words (packages/lib/src/failed-turn.ts).
             Cause::Unanswered => {
                 "It hasn't answered since it was last started, though it was tried again."
+            }
+            Cause::NoGithost => {
+                "It couldn't sign in to githost on its computer, so it can't work there."
             }
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness crashed in the middle of its turn.",

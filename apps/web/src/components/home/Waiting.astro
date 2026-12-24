@@ -41,11 +41,17 @@ const things = rest.length - byAgents.length;
 /** As many of the agents under the rows as are named; the rest are counted. */
 const NAMED = 3;
 const named = agents.slice(0, agents.length > NAMED + 1 ? NAMED : NAMED + 1);
+/** How many things they wait for, where that isn't one each: the page's first line counts things, and this has to add up to it. */
+const many = (logins: readonly string[]) => {
+  const n = byAgents.filter((l) => logins.includes(l)).length;
+  return n === logins.length ? "" : ` (${plural(n, "thing")})`;
+};
+const others = agents.slice(named.length);
 /** What the line under the rows lists, each part a link. */
 const also = [
-  ...named.map((l) => ({ words: nameOf(l), href: pageOf(l) })),
-  ...(agents.length > named.length ? [{ words: `${String(agents.length - named.length)} more agents`, href: "/agents#day-asking" }] : []),
-  ...(things > 0 ? [{ words: more ? "more in Notifications" : `${plural(things, "thing")} in Notifications`, href: "/notifications#g-ready" }] : []),
+  ...named.map((l) => ({ words: nameOf(l), href: pageOf(l), of: many([l]) })),
+  ...(others.length > 0 ? [{ words: `${String(others.length)} more agents`, href: "/agents#day-asking", of: many(others) }] : []),
+  ...(things > 0 ? [{ words: more ? "more in Notifications" : `${plural(things, "thing")} in Notifications`, href: "/notifications#g-ready", of: "" }] : []),
 ];
 const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.length > 2 ? ", and " : " and ");
 ---
@@ -88,7 +94,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
       })}
       {also.length > 0 && (
         <li class="item-row wt-also" data-live-key="also" data-live-also={JSON.stringify(rest.map((r) => r.key))}>
-          <p class="ink-links">Also waiting for you: {also.map((x, k) => <>{joined(k)}<a href={x.href}>{x.words}</a></>)}.</p>
+          <p class="ink-links">Also waiting for you: {also.map((x, k) => <>{joined(k)}<a href={x.href}>{x.words}</a>{x.of}</>)}.</p>
         </li>
       )}
     </ul>
