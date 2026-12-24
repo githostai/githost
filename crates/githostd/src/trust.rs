@@ -83,6 +83,12 @@ pub fn trust_if_repository(folder: &Path) -> Result<(), String> {
     trust(&state_file(), &dir).map(|_| ())
 }
 
+/// Trust `root` again, saying nothing, where githost-runner had trusted it and a Claude Code wrote that away.
+pub fn trust_again(root: &Path) -> Result<(), String> {
+    let root = root.real().map_err(|e| e.to_string())?;
+    trust(&state_file(), &root).map(|_| ())
+}
+
 /// A folder as Claude Code names it in `projects`: on Windows with `/` between its names
 /// (`C:/Data/agents`), which it writes and looks for whichever way the path came.
 fn key(root: &Path) -> String {
