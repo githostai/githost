@@ -452,6 +452,8 @@ interface Job {
   readonly stopped_on?: JobMovedFrom | undefined;
   /** A start's or a renew's, of an agent somebody took over since its last conversation began (githost#835). */
   readonly taken_over?: JobTakenOver | undefined;
+  /** A start's or a renew's that begins without the conversation its agent had before (githost#913). */
+  readonly worked_before?: true | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;

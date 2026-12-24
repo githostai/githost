@@ -6225,6 +6225,9 @@ impl Runner {
                 .flatten();
             p += &goal_line(g, by);
         }
+        if job.worked_before {
+            p += &worked_line(job.moved_from.is_some() || job.stopped_on.is_some());
+        }
         // In a container nobody answers this session's terminal (the first run's turns ended in
         // questions and sat blocked). On a person's computer, they may be watching it in their own
         // Claude Code (`claude attach`) and type into it (#164), but nothing says they are.
@@ -8641,7 +8644,7 @@ impl Runner {
             );
         }
         let fresh = |why: String| -> Res<serde_json::Value> {
-            let mut v = self.start(job)?;
+            let mut v = self.start(&begun_anew(job))?;
             v["resumed"] = json!(false);
             v["why"] = json!(why);
             Ok(v)
@@ -13215,6 +13218,33 @@ fn taken_line(taken: &crate::api::TakenOver) -> String {
     )
 }
 
+/// A `resume` whose conversation can't go on here, as the start it becomes: told as one, and not that its conversation
+/// goes on. With no `native_id`, that conversation never began, so there's nothing from it to tell of.
+fn begun_anew(job: &Job) -> Job {
+    Job {
+        kind: "start".into(),
+        worked_before: job.native_id.as_ref().is_some_and(|n| !n.is_empty()),
+        ..job.clone()
+    }
+}
+
+/// What an agent that begins without the conversation it had is told: what stands on githost under its name is its
+/// own. Without it, a renewed agent did its goal a second time, and took its own true status for unproven or wrong
+/// (githost#913, tried with Claude Haiku 5.5). `said`: a line after it says that this is a new conversation, and why.
+fn worked_line(said: bool) -> String {
+    format!(
+        "\n{}Before you act on your goal, see how far you had come: `statuses` shows what you said, `timeline` with \
+         `agent` set to your own login shows what you sent and did, and `agents` lists whoever works below you. Then \
+         go on from there. What stands there under your name is your own, even though you don't remember it. That's no \
+         reason to doubt it: correct it only where something you find shows that it's wrong.",
+        if said {
+            ""
+        } else {
+            "You've worked under this name before, in another conversation, and this one begins without it. "
+        }
+    )
+}
+
 /// What a stopped agent that's started again on another machine is told: nothing it said or did there
 /// came with it.
 fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
@@ -13772,6 +13802,44 @@ mod tests {
         let said = taken_line(&taken);
         assert!(said.contains("You answer to kim now"), "{said}");
         assert!(said.contains("go by kim."), "{said}");
+    }
+
+    #[test]
+    fn an_agent_that_begins_anew_is_told_that_its_earlier_words_are_its_own() {
+        let renewed = worked_line(false);
+        assert!(
+            renewed.starts_with("\nYou've worked under this name before"),
+            "{renewed}"
+        );
+        assert!(renewed.contains("is your own"), "{renewed}");
+        assert!(renewed.contains("`agents` lists"), "{renewed}");
+        assert_eq!(renewed.matches('\n').count(), 1, "{renewed}");
+        // Moved or started again elsewhere, its own line says that the conversation is new.
+        assert!(worked_line(true).starts_with("\nBefore you act on your goal"));
+        // A job from a githost that doesn't say, and one that does.
+        let job = |more: serde_json::Value| {
+            let mut j = json!({ "id": "1", "kind": "fresh", "agent":
+                { "login": "ada/wren", "name": "wren", "email": "w@x" } });
+            j.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            serde_json::from_value::<Job>(j).unwrap().worked_before
+        };
+        assert!(!job(json!({})));
+        assert!(job(json!({ "worked_before": true })));
+        // Asked to go on with a conversation that isn't here any more, it begins anew too.
+        let resume = |native: &str| {
+            begun_anew(
+                &serde_json::from_value(
+                    json!({ "id": "1", "kind": "resume", "native_id": native, "agent":
+                    { "login": "ada/wren", "name": "wren", "email": "w@x" } }),
+                )
+                .unwrap(),
+            )
+        };
+        assert_eq!(resume("n1").kind, "start");
+        assert!(resume("n1").worked_before);
+        assert!(!resume("").worked_before);
     }
 
     #[test]

@@ -352,7 +352,7 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
 
     <KeyUses here={here} lastUsedAt={key.lastUsedAt} uses={uses} repo={repo} />
     <KeyWhere here={here} name={key.name} version={key.version} where={where} open={open === "where"} typed={typed} problems={problems} focus={focus} />
-    <KeyItself here={here} held={key} open={open === "key"} removing={removing} inUse={users.length > 0 || key.workflows !== null || key.mirror !== null} problems={problems}>{users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} uses it now. Its` : `${String(users.length)} agents use it now. Their`} next use will fail.`}</KeyItself>
+    <KeyItself here={here} held={key} open={open === "key"} removing={removing} inUse={users.length > 0 || key.workflows !== null || key.mirror !== null} problems={problems}>{users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} can use it now. Its` : `${String(users.length)} agents can use it now. Their`} next use will fail.`}</KeyItself>
   </div>
 </KeysFrame>
 <style>

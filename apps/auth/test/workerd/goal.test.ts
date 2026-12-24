@@ -476,6 +476,11 @@ describe("an agent's goal", () => {
       c.sql.exec("UPDATE Session SET message = 'Begin. ' || ?", told ?? "");
     });
     expect(await brief()).toBe("Begin. " + body);
+    // Or before it (githost#913).
+    await inAgent((c) => {
+      c.sql.exec("UPDATE Session SET message = ? || ' Begin.'", told ?? "");
+    });
+    expect(await brief()).toBe(body + " Begin.");
     // Told something else since, it has that.
     await judge("not_yet");
     expect(await brief()).toBe("Not yet: Because.");
@@ -504,8 +509,9 @@ describe("an agent's goal", () => {
           .toArray();
       });
     const WITH_BRIEF =
-      "Not yet: Because.\n\nThe goal's brief, from when it was set:\n\n" +
-      WORDS.body;
+      "The goal's brief, from when it was set:\n\n" +
+      WORDS.body +
+      "\n\nSaid of the goal since:\n\nNot yet: Because.";
 
     it("its live session is told the reason, and not its brief again", async () => {
       await start(null);
@@ -524,7 +530,7 @@ describe("an agent's goal", () => {
       }
     });
 
-    it("called with no session, or begun anew, it has the brief after the reason, from whoever called it", async () => {
+    it("called with no session, or begun anew, it has the reason after the brief, from whoever called it", async () => {
       await set();
       await claim();
       await judge("not_yet");
@@ -598,7 +604,7 @@ describe("an agent's goal", () => {
       expect(await live()).toMatchObject({ message: "Not yet: Because." });
       await claim();
       expect(await moved()).toEqual([WORDS.body, 0]);
-      // While it stands, it's said once, with the brief after it.
+      // While it stands, it's said once, after the brief.
       await judge("not_yet");
       expect(await moved()).toEqual([WITH_BRIEF, 1]);
     });
@@ -624,7 +630,8 @@ describe("an agent's goal", () => {
   });
 
   describe("set before a start, its brief is told as it starts (#831)", () => {
-    const AFTER = "\n\nThe goal's brief, from when it was set:\n\n";
+    const BRIEF = "The goal's brief, from when it was set:\n\n";
+    const NOW = "\n\nSaid now, with this start:\n\n";
     const begin = async (over: object = {}, as: As = "person") => {
       const answer = await call(as, "POST", "/session", {
         runner: null,
@@ -664,7 +671,7 @@ describe("an agent's goal", () => {
           .toArray();
       });
 
-    it("its first conversation has it, with what whoever starts it says first", async () => {
+    it("its first conversation has it, with what whoever starts it says last, being the newest (#913)", async () => {
       await set();
       const alone = { message: WORDS.body, job: WORDS.body, version: 0 };
       expect(await begin()).toMatchObject(alone);
@@ -672,7 +679,7 @@ describe("an agent's goal", () => {
       await ended();
       expect(await begin()).toMatchObject(alone);
       await ended();
-      const both = "Begin with the web." + AFTER + WORDS.body;
+      const both = BRIEF + WORDS.body + NOW + "Begin with the web.";
       expect(await begin({ message: "Begin with the web." })).toMatchObject({
         message: both,
         job: both,
@@ -686,13 +693,23 @@ describe("an agent's goal", () => {
       );
     });
 
-    it("written by somebody else, it's told as theirs, and never as whoever's who starts it", async () => {
+    it("written by somebody else, it's told as theirs, before what whoever starts it says", async () => {
       await set();
       await inAgent((c) => {
         c.sql.exec("UPDATE Goal SET setBy = ?", LEAD);
       });
       expect(await begin({ message: "Begin with the web." })).toMatchObject({
-        job: "Begin with the web.",
+        job:
+          "The goal's brief, from when it was set, in the words of whoever set it:\n\n" +
+          WORDS.body +
+          NOW +
+          "Begin with the web.",
+        version: 0,
+      });
+      // With nothing said, it's its writer's alone.
+      await ended();
+      expect(await begin()).toMatchObject({
+        job: undefined,
         message: WORDS.body,
         by: LEAD,
         version: 1,
@@ -743,7 +760,8 @@ describe("an agent's goal", () => {
       await ended();
       expect((await judge("not_yet")).status).toBe(201);
       expect(await begin({ resume: true })).toMatchObject({
-        message: "Not yet: Because." + AFTER + body,
+        message:
+          BRIEF + body + "\n\nSaid of the goal since:\n\nNot yet: Because.",
       });
     });
 
@@ -767,7 +785,7 @@ describe("an agent's goal", () => {
       expect(await taken()).toMatchObject({ message: most });
       await ended();
       const said = "s".repeat(10_000);
-      const both = said + AFTER + most;
+      const both = BRIEF + most + NOW + said;
       await begin({ message: said });
       expect(await taken()).toMatchObject({ message: both });
       // Started on another machine, it's told as much of the conversation it left.

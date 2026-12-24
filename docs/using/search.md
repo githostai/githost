@@ -88,6 +88,11 @@ searchable yet, compare `GET /api/v3/search/index/<owner>/<repo>`'s `indexed` wi
 pushed. `incomplete_results: true` means an index is still being built, or the search stopped before it had read
 everything: follow the next page if there is one, or ask again in a moment.
 
+Under a person or organization whose repositories you can read only some of, a search for issues and pull requests
+without a `repo:` covers the 50 of them pushed to most recently, or 1,000 when it's about one person, as
+`involves:@me` is. Where that leaves some out, the page says so and the API answers `incomplete_results: true`. Add
+`repo:` to search one of the others.
+
 An index that's damaged builds itself again when a search or a push finds it. If results look wrong
 anyway, an administrator of the repository can ask for a fresh one with
 `POST /api/v3/search/index/<owner>/<repo>`.
