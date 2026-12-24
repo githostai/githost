@@ -177,6 +177,7 @@ void test("a computer's question asks whose it is before anything about transcri
           ...g,
           asks: g.asks.map((a, i) => ({
             ...a,
+            by: i === 0 ? "ada/scout" : null,
             // The second was asked before the question was worded this way.
             subject: {
               ...a.subject,
@@ -198,6 +199,11 @@ void test("a computer's question asks whose it is before anything about transcri
   );
   for (const l of lines)
     assert.match(l.words, /If it's yours, choose whether transcripts/);
+  assert.match(
+    lines[0]!.words,
+    /^scout was used on a computer with this name\./,
+  );
+  assert.match(lines[1]!.words, /^One of your agents was used on/);
 });
 
 void test("computers with one name are one line that says how many, where the first stood (githost#793)", () => {

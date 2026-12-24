@@ -29,7 +29,7 @@ const ASKED = {
   approval: { words: "a run to approve", act: "Approve" },
   key: { words: "asks for a key", act: "Give a key" },
   // A computer one of their agents was used on: whether it's theirs, and then whether transcripts from it come to
-  // githost (githost#481, githost#916). Its words are COMPUTER_WORDS.
+  // githost (githost#481, githost#916). Its words are computerWords.
   transcripts: { words: "", act: "Check" },
   // An agent's step, asked while it goes on (githost#918): its words say what kind (./waiting.ts).
   permission: { words: "asks you to allow a step", act: "Answer" },
@@ -172,8 +172,8 @@ const titleOf = (title: string): string =>
     : title;
 
 /** What it says under that: the name is the computer's own word, so it says only that one has it. */
-const COMPUTER_WORDS =
-  "One of your agents was used on a computer with this name. If you don't recognize it, its page says what to do. If it's yours, choose whether transcripts from it come to githost.";
+const computerWords = (agent: string | null): string =>
+  `${agent?.split("/").at(-1) ?? "One of your agents"} was used on a computer with this name. If you don't recognize it, its page says what to do. If it's yours, choose whether transcripts from it come to githost.`;
 
 /**
  * Several computers with one name ask the same thing in the same words, so they're one line, where the first of them
@@ -216,7 +216,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
           act: ASKED[kind].act,
           words:
             kind === "transcripts"
-              ? COMPUTER_WORDS
+              ? computerWords(a.by)
               : wordsOf(kind, a.by, viewer, kind === "mention" && a.asks),
           title:
             kind === "transcripts" ? titleOf(a.subject.title) : a.subject.title,

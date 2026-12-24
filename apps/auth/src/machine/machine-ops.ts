@@ -169,7 +169,13 @@ function askMachine(
     // Inbox keeps one question by its event, so asking again changes nothing, and a computer kept before
     // the Inbox had its question is asked the first time it's used since.
     if (ensured.kept.answer === "unasked")
-      queueAsk(context, ensured.kept, true, ensured.kept.askedAt);
+      queueAsk(
+        context,
+        ensured.kept,
+        true,
+        ensured.kept.askedAt,
+        agentAsking(access),
+      );
     if (ensured.evicted?.answer === "unasked")
       queueAsk(context, ensured.evicted, false, now);
     return ensured;
@@ -218,6 +224,7 @@ function queueAsk(
   machine: Machine.Val,
   asked: boolean,
   at: number,
+  agentId?: number,
 ): void {
   const message: MachineActor.AskMessage = {
     type: "machine/ask",
@@ -225,6 +232,7 @@ function queueAsk(
     name: machine.name,
     asked,
     at,
+    ...(agentId === undefined ? {} : { agentId }),
   };
   // The same question already waiting to be asked is asked once.
   if (asked)

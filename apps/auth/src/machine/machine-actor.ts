@@ -27,6 +27,8 @@ interface MachineAskMessage {
   readonly asked: boolean;
   /** When it was asked or taken back: the event's own time. */
   readonly at: number;
+  /** The agent that was used on it, whose session asks; absent where it's taken back. */
+  readonly agentId?: number | undefined;
 }
 
 type MachineMessage = MachineAskMessage;
@@ -79,7 +81,11 @@ async function receiveMachineMessage(
         },
         reason: "transcript_ask",
         involved: null,
-        actor: null,
+        // Which agent, so its person can tell whether that was them (githost#916).
+        actor:
+          message.agentId === undefined
+            ? null
+            : { accountId: message.agentId, kind: "Bot", ownerId: null },
         retiredMentionId: null,
         watch: null,
         // The Inbox keeps it as one slot, 0|TranscriptAsk|<machine> (home-feed, githost#481): asked sets

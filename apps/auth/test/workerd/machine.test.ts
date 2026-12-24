@@ -189,7 +189,7 @@ describe("an agent's session on a person's own machine", () => {
         ) as unknown,
         repo: null,
         reason: "transcript_ask",
-        actor: null,
+        actor: { accountId: AGENT, kind: "Bot" },
         subject,
         state: { now: { ask: "1" }, was: {} },
       },

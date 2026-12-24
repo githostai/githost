@@ -7296,7 +7296,7 @@ export class InboxDomain {
                   url: "https://githost.test/settings/runners/computers/laptop-0001",
                 },
                 reason: "transcript_ask",
-                by: null,
+                by: SCOUT,
                 step: null,
                 mentions: [],
                 read: false,
