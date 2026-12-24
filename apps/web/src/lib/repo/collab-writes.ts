@@ -35,10 +35,11 @@ const MAX_ASSIGNEES = 10;
 const refused = (message: string): HttpError =>
   new HttpError({ status: 422, type: "contract", message });
 
-/** Logins nobody goes by, in words: an agent's is its owner's and its own (`ada/builder-1`). */
-export function noOne(logins: readonly string[]): string {
+/** Names nobody goes by in `full` (`owner/name`), where its owner's agents go by their own names (typed-names.ts). */
+export function noOne(logins: readonly string[], full: string): string {
   const bare = logins.some((l) => !l.includes("/"));
-  return `No one goes by ${logins.join(", ")}${bare ? ". Name an agent as owner/name, as on its page" : ""}`;
+  const owner = full.split("/")[0] ?? "";
+  return `No one goes by ${logins.join(", ")}${bare ? `, and ${owner} has no agent called that. Name anybody else's agent as owner/name` : ""}`;
 }
 
 /** A positive integer from a form's id, or a 422. */
@@ -117,7 +118,7 @@ export function repoIssueWrites(
       const { logins: named, teams } = candidates(u.body ?? "", repo.full);
       const { typed, ids } = await typedNames(s, repo.full, logins, named);
       const missing = logins.filter((l) => !typed.has(l.toLowerCase()));
-      if (missing.length > 0) throw refused(noOne(missing));
+      if (missing.length > 0) throw refused(noOne(missing, repo.full));
       const mentioned = named.flatMap((l) => ids.get(l.toLowerCase()) ?? []);
       const patch: Issues.Patch & IssuesClient.Mentions = {
         ...(u.title === undefined
@@ -328,7 +329,7 @@ export async function openIssue(
   const { logins: mentioned, teams } = candidates(o.body, repo.full);
   const { typed, ids } = await typedNames(s, repo.full, assignees, mentioned);
   const missing = assignees.filter((l) => !typed.has(l.toLowerCase()));
-  if (missing.length > 0) throw refused(noOne(missing));
+  if (missing.length > 0) throw refused(noOne(missing, repo.full));
   const create: Issues.Create & IssuesClient.Mentions = {
     title: o.title,
     body: o.body,

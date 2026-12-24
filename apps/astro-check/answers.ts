@@ -109,11 +109,6 @@ const ON_PURPOSE: readonly {
     why: "61 reads this only from an answer in 59's form, without `mods`, and every answer has had `mods` since 60. Goes in the deploy after 62 (githost#931)",
   })),
   {
-    field: "hint",
-    declared: "apps/repo/src/repo/path-gate.ts",
-    why: "git's older service only carries a push's limits back to the repository that gave them, and one that gave none asks for none: no push is refused for it (githost#1011)",
-  },
-  {
     field: "offline",
     declared: "apps/repo/src/tenant/listing/listing.ts",
     why: "deploy 61 always sends it: only its own read of GET /agents/said lets it be missing, for the release before that (githost#931)",
