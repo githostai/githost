@@ -45,7 +45,7 @@ import SinceLooked from "../../components/agents/SinceLooked.astro";
 import { whereOf } from "../../lib/account/work-where";
 import { MERGED_SHOWN, pullsShown } from "../../lib/account/agent-pulls";
 import { writeToAgent } from "../../lib/account/write-to";
-import { answeredFor, looksAgainAt, readBefore } from "../../lib/account/asked-to-run";
+import { answeredFor, looksAgainAt, mayHaveAsked, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
 import { gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
@@ -615,10 +615,8 @@ const headAs = (facts: NonNullable<typeof a>) => headerOf(facts, { id: s.viewerI
 const headRead = a === null ? null : headAs(a);
 /** What was written to it, with whether it has read that. */
 const notes = (a?.stream?.entries ?? []).filter((e) => e.kind === "note");
-// What it asks to run, or the question the address names (1): one that's settled is still read there. On githost's own
-// machine it goes on meanwhile, awake or not, so only its account says whether something waits (githost/githost#918). Asleep on a question of its own, it can still be
-// answered (githost/githost#1004).
-const asked = a !== null && tab === "overview" && !a.revoked && a.retired === null && !isSelf && ((headRead?.state.question?.mine === true && headRead.state.question.permission) || (headRead?.canAct === true && (live ?? sessions[0])?.place === "githost") || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, a.runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
+// What it asks, or the question the address names (1): one that's settled is still read there.
+const asked = a !== null && tab === "overview" && !a.revoked && a.retired === null && !isSelf && mayHaveAsked({ question: headRead?.state.question ?? null, canAct: headRead?.canAct === true, newest: live ?? sessions[0], named: Astro.url.searchParams.has("question") }) ? await askedOf(s, a.agent.id, Astro.url, a.runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
 /** Answered here a moment ago, with its computer's own word of that still to come: until when it isn't waiting for that. */
 const answeredUntil = asked === null ? null : answeredFor(asked, now);
 const head = a === null || a.sessions === null || answeredUntil === null ? headRead : headAs({ ...a, sessions: { ...a.sessions, live: a.sessions.live === undefined ? undefined : { ...a.sessions.live, asking: null }, sessions: a.sessions.sessions.map((x, i) => (i === 0 ? { ...x, asking: null } : x)) } });
