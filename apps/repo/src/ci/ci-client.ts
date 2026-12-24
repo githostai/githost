@@ -1,6 +1,7 @@
 // The ci aspect's typed client (backend-client): one function per route in ci-routes.ts, each one
 // call to the repository's object `r<repoId>`. The caller passes the seal it acts with (a person's,
 // an agent's or a job's, or a front's on one), or none for an anonymous read.
+import type { Older } from "@githost/lib/older";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
 import {
   pageQuery,
@@ -257,15 +258,25 @@ async function rollup(
   ).json<Ci.Rollup>();
 }
 
+/** A workflow from a repository still on the version before: it doesn't say who turned it off or on. */
+type OlderWorkflow = Older<Ci.WorkflowVal, "turned">;
+const workflowFrom = (w: OlderWorkflow): Ci.WorkflowVal => ({
+  ...w,
+  turned: w.turned ?? null,
+});
+
 /** `GET /ci/workflows`: the repository's workflows, by id, with their count. */
 async function listWorkflows(
   access: CollabAccess,
   repoId: number,
   q: Repo.PageParams,
 ): Promise<Ci.WorkflowsPage> {
-  return (
+  const page = await (
     await callRepo(access, repoId, "GET", "/ci/workflows" + pageQuery(q))
-  ).json<Ci.WorkflowsPage>();
+  ).json<
+    Omit<Ci.WorkflowsPage, "items"> & { readonly items: OlderWorkflow[] }
+  >();
+  return { ...page, items: page.items.map(workflowFrom) };
 }
 
 /** `GET /ci/workflows/:id`, or `GET /ci/workflows/files/:file` by its file's name (`ci.yml`). */
@@ -274,16 +285,18 @@ async function getWorkflow(
   repoId: number,
   workflow: number | string,
 ): Promise<Ci.WorkflowVal> {
-  return (
-    await callRepo(
-      access,
-      repoId,
-      "GET",
-      "/ci/workflows/" +
-        (typeof workflow === "number" ? "" : "files/") +
-        seg(workflow),
-    )
-  ).json<Ci.WorkflowVal>();
+  return workflowFrom(
+    await (
+      await callRepo(
+        access,
+        repoId,
+        "GET",
+        "/ci/workflows/" +
+          (typeof workflow === "number" ? "" : "files/") +
+          seg(workflow),
+      )
+    ).json<OlderWorkflow>(),
+  );
 }
 
 /**
@@ -400,9 +413,11 @@ async function enableWorkflow(
   repoId: number,
   ask: Ci.WorkflowEnable,
 ): Promise<Ci.WorkflowVal> {
-  return (
-    await callRepo(access, repoId, "PUT", "/ci/workflows/enabled", ask)
-  ).json<Ci.WorkflowVal>();
+  return workflowFrom(
+    await (
+      await callRepo(access, repoId, "PUT", "/ci/workflows/enabled", ask)
+    ).json<OlderWorkflow>(),
+  );
 }
 
 /** `POST /ci/runs/:id/cancel`: its runner stops at its next report. */
