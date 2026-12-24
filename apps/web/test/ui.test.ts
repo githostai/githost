@@ -1819,6 +1819,11 @@ void describe("server rendering", () => {
       repos,
       /href="\/acceptance\/atlas"[\s\S]*?Reads · <a href="\/acceptance\/atlas\/people"[^>]*>granted/,
     );
+    // Where each is changed, as under "What it may do" (githost#902).
+    assert.match(
+      repos,
+      /href="\/agents\/ada\/builder-1\?confirm=take-away&(?:amp;|#38;)repo=ada%2Fnotes#take-away"[^>]*aria-label="Take away… ada\/notes from builder-1"/,
+    );
     // Its sessions, and its budget's ledger.
     const sessions = await (
       await get("/agents/ada/builder-1?tab=sessions")

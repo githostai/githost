@@ -869,6 +869,22 @@ export function modsPath(repo: string): string {
 export const modPath = (repo: string, file: string): string =>
   `${modsPath(repo)}/${encodeURIComponent(file.replace(/\.ts$/, ""))}`;
 
+/**
+ * The editor in `repo` that a mod's page was opened from (`?back=`), where a change it refused is still being written; undefined
+ * for any other address, since anybody can write a link.
+ */
+export function editorBehind(
+  repo: string,
+  back: string | null,
+): string | undefined {
+  if (back === null || !back.startsWith("/")) return undefined;
+  const url = URL.parse(back, "http://githost.invalid");
+  return url?.origin === "http://githost.invalid" &&
+    url.pathname === `${repoPath(repo)}/edit`
+    ? url.pathname + url.search
+    : undefined;
+}
+
 /** A repository's People: everyone with a role on it, and from where (`/<owner>/<repo>/people`). */
 export function peoplePath(
   repo: string,

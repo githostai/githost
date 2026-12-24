@@ -5978,8 +5978,7 @@ export function register(on) {
           "Looks after the tables.",
           "tables.ts",
           "Every day",
-          "Before a push",
-          "can refuse it",
+          "Can refuse a commit or a push",
           `datetime="${new Date(next).toISOString()}"`,
           "answers for what it does",
         ])
@@ -13791,6 +13790,10 @@ export function register(on) {
       expect(
         gone.status === 303 && gone.location!.includes("did=removed"),
         `remove: ${gone.status}`,
+      );
+      expect(
+        gone.location!.includes("worksat=upload.tidewater.example"),
+        `the list isn't told where the removed key still works: ${gone.location}`,
       );
       expect(
         (await get(page)).status === 303,

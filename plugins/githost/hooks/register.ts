@@ -4592,6 +4592,9 @@ export type QuestionEnd =
   | "not_run"
   | "only_there";
 
+/** How a step allowed on githost went, once it had run. */
+export type StepResult = "finished" | "failed";
+
 /** What the person said to one of the agent's own questions: the choices picked, by place, their own words, or both. */
 interface Reply {
   readonly picked: readonly number[];
@@ -4693,7 +4696,12 @@ export interface QuestionDock {
   /** `carry_question`'s `use`: a yes that waits for this very step, once. */
   use(args: Obj): Promise<unknown>;
   take(question: string): Promise<unknown>;
-  over(question: string, how: QuestionEnd): Promise<unknown>;
+  /** With `result`, how the step it allowed went: a githost from before that says no to it, and nothing is lost. */
+  over(
+    question: string,
+    how: QuestionEnd,
+    result?: StepResult,
+  ): Promise<unknown>;
   redact(text: string): Promise<string>;
   sleep(ms: number): Promise<unknown>;
 }
@@ -4717,6 +4725,12 @@ export const saidNo = (words: string | undefined): string =>
     : `so none of it was done. They wrote:\n${words}`);
 
 /** A step Claude Code has begun, until it ends. */
+/** Where a command is allowed, as the line that runs it there, and the folder it was asked for from. */
+interface Elsewhere {
+  readonly run: string;
+  readonly here: string;
+}
+
 interface AskedStep {
   readonly tool: string;
   readonly helper: string | undefined;
@@ -4748,6 +4762,8 @@ interface AskedStep {
     | undefined;
   /** Its person has been asked on githost, and it's refused meanwhile. */
   put: boolean;
+  /** They've allowed it already, in another folder: the command that runs it there. */
+  run: Elsewhere | undefined;
   /** Its answer is a yes that waited on githost, given to a question this computer slept on (githost#1004). */
   kept: boolean;
   /** What was asked and the folder it's in, as Claude Code gave the hook that holds it. */
@@ -4756,6 +4772,16 @@ interface AskedStep {
     | undefined;
   /** How it ended, once it has. */
   over: QuestionEnd | undefined;
+}
+
+/** How a step went, from what `tool.call` answered. Undefined where it isn't over: a command left running says only that it began. */
+export function resultOf(done: unknown): StepResult | undefined {
+  if (!isObj(done) || done.deny !== undefined) return undefined;
+  if (done.isError === true) return "failed";
+  const made = done.result;
+  return isObj(made) && typeof made.backgroundTaskId === "string"
+    ? undefined
+    : "finished";
 }
 
 /** One value, one string, whatever order its keys came in: to tell which step a question is about. */
@@ -4877,6 +4903,10 @@ export class Questions {
   private readonly dock: QuestionDock;
   /** What githost hasn't heard yet of how questions ended here, each to be said again, and its first try. */
   private readonly unheard = new Map<() => Promise<void>, Promise<void>>();
+  /** Commands, each with its folder, whose agent has been told where they're allowed: asked for again there, its person is asked. */
+  private readonly pointed = new Set<string>();
+  /** Those of them that end nothing, such as how a step went: no yes waits for them (allHeard). */
+  private readonly beside = new WeakSet<() => Promise<void>>();
   /** Steps that ended here before githost had a question of them, until it's first told so (useUp). */
   private readonly unsaid = new Set<AskedStep>();
   /** Something was settled here that couldn't be told to githost at all, so no yes that waits there is used here. */
@@ -4916,6 +4946,7 @@ export class Questions {
       gave: undefined,
       unheld: undefined,
       put: false,
+      run: undefined,
       kept: false,
       held: undefined,
       over: undefined,
@@ -4955,11 +4986,25 @@ export class Questions {
   }
 
   /** A step of a tool that isn't followed has run to its end, or failed: it was allowed. */
-  finished(id: string): void {
+  finished(id: string, result: StepResult): void {
     const step = this.steps.get(id);
     if (step === undefined || isFollowed(step.tool)) return;
     this.ran(id);
     this.steps.delete(id);
+    this.went(step, result);
+  }
+
+  /** How a step its person allowed on githost went, for the page they allowed it on (githost#948). */
+  private went(step: AskedStep, result: StepResult | undefined): void {
+    const { question, answer } = step;
+    if (result === undefined || question === undefined) return;
+    if (answer?.says !== "yes" || step.tool === OWN_QUESTION) return;
+    // Its yes may have been turned down here, and the step allowed at the terminal.
+    if (this.endOf(step) !== "allowed") return;
+    void this.mustHear(
+      () => this.dock.over(question, "allowed", result),
+      false,
+    );
   }
 
   /** Every step of a batch has its result. One of a tool that isn't followed and hasn't run by now never will. */
@@ -4989,7 +5034,10 @@ export class Questions {
     if (step === undefined) return;
     this.steps.delete(id);
     step.settle(undefined);
-    if (step.ran) return;
+    if (step.ran) {
+      this.went(step, resultOf(done));
+      return;
+    }
     void this.end(
       step,
       step.tool === OWN_QUESTION
@@ -5040,6 +5088,11 @@ export class Questions {
     return this.steps.get(id)?.put === true;
   }
 
+  /** The command that runs this step where its person allowed it, which isn't where the agent is. */
+  runsAs(id: string): Elsewhere | undefined {
+    return this.steps.get(id)?.run;
+  }
+
   private async standing(
     step: AskedStep,
     asked: {
@@ -5063,6 +5116,11 @@ export class Questions {
       folder: await asked.folder(),
     };
     const digest = await digestOf(text);
+    // Described anew, it's the same command.
+    const where = JSON.stringify([
+      isObj(asked.input) ? asked.input.command : undefined,
+      what.folder,
+    ]);
     const about =
       step.about === undefined ? undefined : await this.aboutOf(step.about);
     // Twice at most: the yes may have ended just before it was used, and it's then asked about as new.
@@ -5075,6 +5133,7 @@ export class Questions {
           rule: asked.rule,
           ...(about === undefined ? {} : { reason: about }),
           ...(step.helper === undefined ? {} : { helper: step.helper }),
+          ...(this.pointed.has(where) ? {} : { points: true }),
         }),
       );
       const question = isObj(r) ? str(r, "id") : undefined;
@@ -5084,7 +5143,14 @@ export class Questions {
         void this.close(question, "only_there");
         return undefined;
       }
-      if (r.allowed !== true) return "asked";
+      if (r.allowed !== true) {
+        const run = str(r, "run");
+        if (run !== undefined) {
+          step.run = { run, here: what.folder };
+          this.pointed.add(where);
+        }
+        return "asked";
+      }
       let used: unknown;
       try {
         used = await this.soon(() => this.dock.use(what));
@@ -5457,7 +5523,10 @@ export class Questions {
    * How something ended here, until githost has heard it: again whenever it's back in reach. A yes may wait there that
    * this ends, so meanwhile none is used (allHeard).
    */
-  private async mustHear(call: () => Promise<unknown>): Promise<void> {
+  private async mustHear(
+    call: () => Promise<unknown>,
+    counts = true,
+  ): Promise<void> {
     let tried: () => void = () => undefined;
     const first = new Promise<void>((ok) => {
       tried = ok;
@@ -5480,13 +5549,19 @@ export class Questions {
       );
     };
     this.unheard.set(say, first);
+    if (!counts) this.beside.add(say);
     await say();
   }
 
   /** Whether githost knows how everything here ended, once each has been tried. */
   private async allHeard(): Promise<boolean> {
-    await Promise.all(this.unheard.values());
-    return !this.untold && this.unsaid.size + this.unheard.size === 0;
+    const ends = [...this.unheard].filter(([say]) => !this.beside.has(say));
+    await Promise.all(ends.map(([, first]) => first));
+    return (
+      !this.untold &&
+      this.unsaid.size === 0 &&
+      ends.every(([say]) => !this.unheard.has(say))
+    );
   }
 
   /** As `twice`, and for some seconds more where githost doesn't have the session at work yet. */
@@ -5694,10 +5769,11 @@ const questionDock = ($: Host, kept: KeptHere): QuestionDock => ({
       take: question,
       ...askedFrom(),
     }),
-  over: async (question, how) =>
+  over: async (question, how, result) =>
     await callWithin($, ANSWER_MS, CARRY_QUESTION, {
       over: question,
       how,
+      ...(result === undefined ? {} : { result }),
       ...askedFrom(),
     }),
   redact: (t) => $.session.redact(t),
@@ -10165,6 +10241,10 @@ export const askedHint = (rule: string, command?: string): string =>
     : "Don't") +
   " look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.";
 
+/** Said where they've allowed the very same command in another folder, and it hasn't run (githost#1004). */
+export const elsewhereHint = ({ run, here }: Elsewhere): string =>
+  `githost: your person has allowed this once, in another folder. You're in ${here}, so it was refused, and they haven't been asked again. To run it where they allowed it, use exactly this command, with everything else as you had it:\n${run}\nIf you meant ${here}, do the same again from here, and they're asked about that.`;
+
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 
 /** The rules that asked for a person where none can be asked, by the step's id: the latest few. */
@@ -11012,6 +11092,18 @@ export function register(on: On): void {
     text: await chooseAnswers($, e),
   }));
 
+  /** What a step refused by a rule that asks is told. */
+  const hintFor = (
+    id: string,
+    rule: string,
+    command: string | undefined,
+  ): string => {
+    const run = questions?.runsAs(id);
+    if (run !== undefined) return elsewhereHint(run);
+    return questions?.isPut(id) === true
+      ? askedHint(rule, command)
+      : askRuleHint(rule);
+  };
   // A step whose question its person may answer from githost, followed from its start to its end (Questions).
   on("tool.call", { tool: ASKED_TOOLS }, async (_$, e, next) => {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
@@ -11025,7 +11117,7 @@ export function register(on: On): void {
       return rule === undefined || refused === undefined
         ? done
         : {
-            deny: `${refused}\n${questions?.isPut(id) === true ? askedHint(rule, str(e, "command")) : askRuleHint(rule)}`,
+            deny: `${refused}\n${hintFor(id, rule, str(e, "command"))}`,
           };
     } finally {
       questions?.ended(id, done);
@@ -11133,7 +11225,7 @@ export function register(on: On): void {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
     if (id !== undefined) {
       unsettled.delete(id);
-      questions?.finished(id);
+      questions?.finished(id, "finished");
     }
     if (changesFiles(e)) nudge?.changed();
     return await next(e);
@@ -11142,7 +11234,7 @@ export function register(on: On): void {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
     if (id !== undefined) {
       unsettled.delete(id);
-      questions?.finished(id);
+      questions?.finished(id, "failed");
     }
     return await next(e);
   });

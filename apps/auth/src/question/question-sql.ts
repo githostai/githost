@@ -6,6 +6,7 @@ import migration0001 from "../../migrations/question/0001-tables.sql";
 import migration0002 from "../../migrations/question/0002-first-asked.sql";
 import migration0003 from "../../migrations/question/0003-late.sql";
 import migration0004 from "../../migrations/question/0004-step.sql";
+import migration0005 from "../../migrations/question/0005-result.sql";
 import * as Question from "./question.ts";
 
 /** The question aspect's migrations, spread into the Domain's list. Append only. */
@@ -14,6 +15,7 @@ const questionMigrations: readonly Migration[] = [
   { aspect: "question", version: 2, name: "first-asked", sql: migration0002 },
   { aspect: "question", version: 3, name: "late", sql: migration0003 },
   { aspect: "question", version: 4, name: "step", sql: migration0004 },
+  { aspect: "question", version: 5, name: "result", sql: migration0005 },
 ];
 
 type QuestionRow = {
@@ -24,7 +26,7 @@ type QuestionRow = {
 
 const COLUMNS =
   "id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt, answer, words, " +
-  "answeredBy, through, answeredAt, takenAt, missedAt, ended, endedAt, firstAskedAt, whose, lateAt, same, runner";
+  "answeredBy, through, answeredAt, takenAt, missedAt, ended, endedAt, firstAskedAt, whose, lateAt, same, runner, result";
 
 const valOf = (row: QuestionRow): Question.Val => ({
   ...row,
@@ -329,6 +331,21 @@ function end(
     );
 }
 
+/** How its step went, once it was allowed here and ran: the first word stands. Whether anything changed. */
+function setResult(
+  sql: SqlStorage,
+  id: string,
+  result: Question.Result,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE Question SET result = ? WHERE id = ? AND ended = 'allowed' AND result IS NULL",
+      result,
+      id,
+    ).rowsWritten > 0
+  );
+}
+
 /** The plugin says after all how one ended that githost gave up on. */
 function setEnded(sql: SqlStorage, id: string, ended: Question.Said): void {
   sql.exec(
@@ -385,6 +402,7 @@ export {
   selectStep,
   setAnswer,
   setEnded,
+  setResult,
   setLateAnswer,
   setLeft,
   setNotice,
