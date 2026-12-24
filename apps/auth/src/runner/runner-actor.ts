@@ -4,6 +4,7 @@
 //   row, so the queue hears of the removal whatever becomes of the request that removed it. api and web
 //   revoke the queue themselves right after, which closes its socket at once in the common case; this is
 //   what makes sure it's closed when they don't get that far.
+// - runner/renamed: its owner called a computer something else; its RunnerQueue is told the name it has now.
 // - runner/ends: a computer added with a person's token is looked at when its end comes, and removed
 //   then (githost#549). Queued with the computer, and again whenever its end comes earlier.
 // - runner/added-by: whoever added computers here may no longer add one (they left the organization,
@@ -25,6 +26,13 @@ interface RunnerRemovedMessage {
   readonly type: "runner/removed";
   readonly runnerId: string;
   readonly deleted?: DeletedWhy | undefined;
+  readonly attempt?: number | undefined;
+}
+
+/** Tell computer `runnerId`'s RunnerQueue the name it has now; `attempt`: failures before it. */
+interface RunnerRenamedMessage {
+  readonly type: "runner/renamed";
+  readonly runnerId: string;
   readonly attempt?: number | undefined;
 }
 
@@ -67,6 +75,7 @@ interface RunnerAdderGoneOrgMessage {
 
 type RunnerMessage =
   | RunnerRemovedMessage
+  | RunnerRenamedMessage
   | RunnerEndsMessage
   | RunnerAddedByMessage
   | RunnerOrgGoneMessage
@@ -81,6 +90,14 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
     cost: 1,
     // The account and the runner's row read; a failed revoke's successor queued.
     rows: { read: 4, written: 3 },
+  },
+  "runner/renamed": {
+    kind: "must-not-be-lost",
+    ifStuck: "tidying",
+    why: "Queued with the new name on a computer's row: its RunnerQueue keeps a copy, and tells the repositories whose workflows run on it. Lost, those go on calling it what it was. The name is read as it's sent, so whichever message lands last says the one it has. The receiver never throws: a failure queues its own successor with backoff until the queue has it; a computer removed meanwhile has nothing to tell. A 404 is tried again too, since a queue still on the last release doesn't know the route; after Runner.RENAMED_TRIES there's no queue, and it's let go.",
+    cost: 1,
+    // The account and the runner's row read; a failure's successor queued.
+    rows: { read: 6, written: 3 },
   },
   "runner/ends": {
     kind: "must-not-be-lost",
@@ -134,6 +151,9 @@ async function receiveRunnerMessage(
     case "runner/removed":
       await RunnerOps.closeQueue(access.context, message);
       return;
+    case "runner/renamed":
+      await RunnerOps.tellName(access.context, message);
+      return;
     case "runner/ends":
       RunnerOps.endIfDue(access.context, message, Date.now());
       return;
@@ -157,6 +177,7 @@ export type {
   RunnerAdderGoneMessage as AdderGoneMessage,
   RunnerAdderGoneOrgMessage as AdderGoneOrgMessage,
   RunnerRemovedMessage as RemovedMessage,
+  RunnerRenamedMessage as RenamedMessage,
   RunnerEndsMessage as EndsMessage,
   RunnerAddedByMessage as AddedByMessage,
   RunnerOrgGoneMessage as OrgGoneMessage,

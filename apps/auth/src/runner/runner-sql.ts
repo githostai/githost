@@ -15,6 +15,7 @@ import back0001 from "../../migrations/runner-back/0001-by-agents.sql";
 import said0001 from "../../migrations/runner-said/0001-columns.sql";
 import said0002 from "../../migrations/runner-said/0002-taken.sql";
 import said0003 from "../../migrations/runner-said/0003-cannot-start.sql";
+import said0004 from "../../migrations/runner-said/0004-calls-itself.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as AuditActor from "../audit/audit-actor.ts";
 import * as AuditStart from "../audit/audit-start.ts";
@@ -44,6 +45,7 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
   { aspect: "runner-said", version: 2, name: "taken", sql: said0002 },
   { aspect: "runner-said", version: 3, name: "cannot-start", sql: said0003 },
+  { aspect: "runner-said", version: 4, name: "calls-itself", sql: said0004 },
   // What stood before adding and removing a computer were recorded (join-ops.ts, runner-ops.ts revoke): an aspect
   // of its own, after runner 6 gave each computer how it was added.
   {
@@ -140,7 +142,7 @@ function moveListChanges(storage: DurableObjectStorage): void {
 const KEY_FOUND_AGAIN_MS = 24 * 3600_000;
 
 const RUNNER_COLUMNS =
-  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt, madeWith, endsAt, claudeSignedIn, conditions, cannotStart";
+  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt, madeWith, endsAt, claudeSignedIn, conditions, cannotStart, callsItself";
 const PLACEMENT_COLUMNS = "accountId, agentId, runnerId, since";
 
 function selectRunner(
@@ -242,7 +244,7 @@ function insertRunner(
     .exec<Runner.Row>(
       "INSERT INTO Runner (" +
         RUNNER_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL, NULL, ?) RETURNING " +
         RUNNER_COLUMNS,
       params.accountId,
       params.id,
@@ -258,6 +260,7 @@ function insertRunner(
       params.revokedBy ?? null,
       params.madeWith ?? null,
       params.endsAt ?? null,
+      params.callsItself ?? null,
     )
     .one();
   return Runner.fromRow(row);
@@ -305,6 +308,17 @@ function revokeRunner(
     )
     .toArray()[0];
   return row === undefined ? undefined : Runner.fromRow(row);
+}
+
+/** A live computer's name, given by its owner: what it calls itself is kept beside the first one given. */
+function renameRunner(sql: SqlStorage, ref: Runner.Ref, name: string): void {
+  sql.exec(
+    "UPDATE Runner SET callsItself = COALESCE(callsItself, name), name = ? " +
+      "WHERE accountId = ? AND id = ? AND kind = 'local' AND revokedAt IS NULL",
+    name,
+    ref.accountId,
+    ref.id,
+  );
 }
 
 /** A live computer's end, moved to `endsAt` (the caller keeps the earlier). */
@@ -730,6 +744,7 @@ export {
   listLiveIds,
   selectEvery,
   deleteRunner as delete,
+  renameRunner as rename,
   revokeRunner as revoke,
   linkRunner as link,
   saidRunner as said,

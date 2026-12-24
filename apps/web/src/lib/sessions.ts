@@ -374,6 +374,8 @@ export const RUNNER_KIND: Readonly<Record<string, string>> = {
 export interface Runner {
   id: string;
   name: string;
+  /** What githost-runner there calls it, where its owner gave it another name; null where that's its name. */
+  callsItself: string | null;
   kind: string;
   capacity: number;
   owner: string;

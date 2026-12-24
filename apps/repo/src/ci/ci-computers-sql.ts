@@ -62,6 +62,19 @@ function putComputer(sql: SqlStorage, c: Ci.Computer): Ci.Computer | undefined {
   return before;
 }
 
+/** What its owner calls it now; nothing where it isn't offered here by them. */
+function renameComputer(
+  sql: SqlStorage,
+  computer: Pick<Ci.Computer, "runnerId" | "ownerId" | "name">,
+): void {
+  sql.exec(
+    "UPDATE ci_computers SET name = ? WHERE runner_id = ? AND owner_id = ?",
+    computer.name,
+    computer.runnerId,
+    computer.ownerId,
+  );
+}
+
 /** Take a computer off; what it was, if it was offered. */
 function deleteComputer(
   sql: SqlStorage,
@@ -108,6 +121,7 @@ export {
   countComputers,
   deleteComputer,
   putComputer,
+  renameComputer,
   selectComputer,
   selectComputers,
   selectMatching,
