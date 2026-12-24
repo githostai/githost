@@ -30,7 +30,7 @@ const [some, connected] = added ? await Promise.all([anyAgents(services, { id: v
 <SettingsLayout title="Add a computer · Computers" current="runners">
   <BackLink href={runnersPath()} to="Computers" />
   <PageHeader title="Add a computer" />
-  <JoinComputer view={page.view} connected={connected} said={page.said} typed={page.typed} here={here} list={runnersPath()} whose="you" newAgent={`${settingsPath("agents")}?new=1`} agents={some ? "/agents" : null}>
+  <JoinComputer view={page.view} connected={connected} said={page.said} typed={page.typed} named={page.named} here={here} list={runnersPath()} whose="you" newAgent={`${settingsPath("agents")}?new=1`} agents={some ? "/agents" : null}>
     <WhoStarts slot="before-yes" waiting={waiting} once="once this computer is added" />
   </JoinComputer>
 </SettingsLayout>

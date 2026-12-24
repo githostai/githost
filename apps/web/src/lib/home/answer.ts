@@ -10,7 +10,8 @@
 // that failed is said, and never read as nothing wrong.
 
 import { timesWords, usualOf } from "../account/usual-day.ts";
-import { isCause } from "@githost/lib/causes";
+import { causeRow, isCause } from "@githost/lib/causes";
+import { LEFT_MS } from "@githost/lib/unheard";
 import type { Needs, Spend } from "@githost/rest/home";
 import { windowWords } from "../account/spoke-words.ts";
 import { failingTitle, type Failing } from "./failing.ts";
@@ -118,6 +119,10 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
     "can't go on: its session came up without githost's plugin",
     "can't go on: their sessions came up without githost's plugin",
   ],
+  "no-githost": [
+    "can't work: it couldn't sign in to githost where it runs",
+    "can't work: they couldn't sign in to githost where they run",
+  ],
   "no-key": [
     "can't go on: there's no Claude secret for it to use",
     "can't go on: there's no Claude secret for them to use",
@@ -131,6 +136,34 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
     "stopped, and couldn't be woken",
   ],
   "start-failed": ["couldn't start", "couldn't start"],
+  "secrets-unread": [
+    "couldn't start: the secrets chosen for it couldn't be read",
+    "couldn't start: the secrets chosen for them couldn't be read",
+  ],
+  "machine-stopped": [
+    "can't go on: its machine kept stopping in the middle of its turn",
+    "can't go on: their machines kept stopping in the middle of their turns",
+  ],
+  "provider-away": [
+    "stopped: its model provider wasn't answering",
+    "stopped: their model provider wasn't answering",
+  ],
+  "harness-failed": [
+    "can't go on: Claude Code kept crashing in the middle of its turn",
+    "can't go on: Claude Code kept crashing in the middle of their turns",
+  ],
+  "goal-unasked": [
+    "stopped: it couldn't reach githost as its turn ended",
+    "stopped: they couldn't reach githost as their turns ended",
+  ],
+  "command-stopped": [
+    "stopped: a command it left running reached the two-hour limit",
+    "stopped: commands they left running reached the two-hour limit",
+  ],
+  ended: [
+    "can't go on: its session ended on its machine",
+    "can't go on: their sessions ended on their machines",
+  ],
 };
 
 /** One incident in a person's words. `viewer` is the reader's login. */
@@ -232,7 +265,7 @@ function troubleOf(
       return {
         ...base,
         title: `${who} can't use ${n === 1 ? "its" : "their"} Claude login`,
-        detail: `The computer ${n === 1 ? "it's" : "they're"} on isn't signed in to Claude.`,
+        detail: `The computer ${n === 1 ? "it's" : "they're"} on isn't signed in to Claude. Sign in there, in Claude Code.`,
         act: there,
       };
     case "key-refused":
@@ -254,6 +287,20 @@ function troubleOf(
         detail: saveNew,
         // It's one person's own. For an organization's agent that may be somebody else, whom its page names.
         act: i.owner === viewer ? { kind: "sign-in" } : many,
+      };
+    case "no-githost":
+      // On a computer, something there kept its tools from githost-runner: a new one is the first thing to try (githost#1009).
+      return {
+        ...base,
+        title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
+        detail:
+          i.machine === null
+            ? null
+            : `Update githost-runner on ${n === 1 ? "its" : "their"} computer, then start ${n === 1 ? "it" : "them"} again.`,
+        act:
+          i.machine === null && one !== null
+            ? { kind: "restart", agent: one }
+            : there,
       };
     case "disk-full":
       return {
@@ -320,7 +367,10 @@ function troubleOf(
       return {
         ...base,
         title: `${who} ${OWN[i.cause ?? ""]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
-        detail: null,
+        detail:
+          i.cause === "secrets-unread"
+            ? `Start ${n === 1 ? "it" : "them"} again. If the same happens, look at the secrets ${n === 1 ? "it was" : "they were"} given.`
+            : null,
         act: one !== null ? { kind: "restart", agent: one } : many,
       };
   }
@@ -466,6 +516,17 @@ function underLeads(needs: Needs, whole: boolean): ReadonlyMap<string, Under> {
   return by;
 }
 
+/** The agent that started one that's stuck and was left it to put right, where that has come to the reader; null for any other. */
+const leftBy = (a: Needs["agents"][number]): string | null =>
+  a.need === "stuck" &&
+  a.lead === null &&
+  a.why !== null &&
+  a.why !== "budget" &&
+  isCause(a.why) &&
+  causeRow(a.why).move === "maker"
+    ? (a.started_by?.login ?? null)
+    : null;
+
 /**
  * What's the reader's to put right, most agents first, then what goes on by itself: one entry a cause, but the
  * agents that wait for a lead that can't act are one entry about that lead, with what's wrong with it, since putting
@@ -538,12 +599,27 @@ export function troublesOf(
         },
       ];
     }
+    const said = troubleOf(
+      incidentOf(g, n, one?.agent.login ?? null, viewer),
+      viewer,
+      when,
+    );
+    // Left to its lead at first (repo's needs-ops.ts): it's theirs once the hour has passed, or before, because it hasn't
+    // heard what they wrote.
+    const lead = one === undefined ? null : leftBy(one);
+    const left =
+      one === undefined || lead === null
+        ? null
+        : Date.parse(needs.as_of) - Date.parse(one.since) >= LEFT_MS
+          ? `${shortOf(lead)}, which started it, hasn't put it right.`
+          : "It hasn't read your message.";
     return [
-      troubleOf(
-        incidentOf(g, n, one?.agent.login ?? null, viewer),
-        viewer,
-        when,
-      ),
+      left === null
+        ? said
+        : {
+            ...said,
+            detail: said.detail === null ? left : `${left} ${said.detail}`,
+          },
     ];
   });
   const leads = [...under.values()].map((u): Trouble => {

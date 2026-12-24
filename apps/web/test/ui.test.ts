@@ -939,6 +939,94 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a page whose read failed says so, and never that there's nothing or that it isn't theirs (githost#135)", async () => {
+    const get = async (path: string) => {
+      const res = await fetch(`${base}${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      assert.equal(res.status, 200, path);
+      return res.text();
+    };
+    /** The page at `path` while each of `reads` (an object, a method and a path) answers `status`. */
+    const failing = async (
+      path: string,
+      status: number,
+      ...reads: readonly (readonly [string, string, string])[]
+    ) => {
+      for (const [on, method, at] of reads)
+        await failRead(on, method, at, status);
+      try {
+        return await get(path);
+      } finally {
+        for (const [on, method, at] of reads)
+          await failRead(on, method, at, null);
+      }
+    };
+    const listing = ["t101", "GET", "/agents/listing"] as const;
+    // Agents: refused and failed alike, for all of them and for her own.
+    for (const status of [403, 404, 503]) {
+      const own = await failing("/agents?mine=1", status, listing);
+      assert.match(own, /couldn(?:'|&#39;)t be read just now/);
+      assert.doesNotMatch(own, /No agents yet/);
+    }
+    const all = await failing(
+      "/agents",
+      503,
+      ["t101", "GET", "/agents/said"],
+      listing,
+    );
+    assert.match(all, /couldn(?:'|&#39;)t be read just now/);
+    assert.doesNotMatch(all, /No agents yet/);
+    // Hers to read, so refused is a read that failed, never "Only those who answer for ada's agents".
+    const tree = await failing("/agents/tree?mine=1", 403, listing);
+    assert.match(tree, /Couldn't read your agents just now/);
+    assert.doesNotMatch(tree, /Only those who answer|No agents/);
+    const stopped = await failing("/agents/stopped?mine=1", 403, listing);
+    assert.match(
+      stopped,
+      /Couldn't read which of your agents aren(?:'|&#39;)t running just now/,
+    );
+    assert.doesNotMatch(stopped, /Only those who answer|No agent has stopped/);
+    // Search: whether an agent has the name isn't known.
+    const found = await failing("/search?q=builder", 503, [
+      "t101",
+      "GET",
+      "/views/sources",
+    ]);
+    assert.match(found, /Couldn't read which agents have “builder” in their/);
+    // Who has access, for whoever manages it: neither "nobody invited" nor "only administrators see".
+    const access = await failing(
+      "/acceptance/atlas/settings/access",
+      403,
+      ["t1", "GET", "/reach/invitations"],
+      ["t1", "GET", "/reach/repos/7/teams"],
+    );
+    assert.match(access, /Couldn't read who is invited just now/);
+    assert.match(access, /Couldn't read which of acceptance(?:'|&#39;)s teams/);
+    assert.doesNotMatch(access, /Only the repository's administrators see/);
+    // Whether an agent can work here isn't known, so nobody is sent to give one access first.
+    const mods = await failing("/acceptance/atlas/mods", 503, [
+      "code",
+      "GET",
+      "/reads/assignable",
+    ]);
+    const words = (mods.split("<h1")[1] ?? "")
+      .replace(/<(style|script)[\s\S]*?<\/\1>/g, "")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .slice(0, 3000);
+    assert.match(words, /What should happen, and when\?/);
+    assert.doesNotMatch(words, /give an agent access to this repository/);
+    // The mods themselves, which the mock has none of to give: never "none here yet".
+    assert.match(words, /Couldn't read this repository(?:'|&#39;)s mods/);
+    assert.doesNotMatch(words, /none here yet|No mods here/);
+    // A codespace deleted takes files in no repository with it: unread, the question says there may be some.
+    assert.match(
+      await get(`/codespaces?ask=delete&name=probe-${"9".repeat(16)}`),
+      /Files in no repository:<\/strong> couldn't be read just now, so there may be some/,
+    );
+  });
+
   void test("what an agent asks to run is shown whole and answered on its page (githost/githost#841)", async () => {
     const at = "/agents/ada/builder-1?question=q2";
     const cookie = `githost_session=${SESSION}`;
@@ -2289,6 +2377,73 @@ void describe("server rendering", () => {
     assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
   });
 
+  void test("an agent started on an issue it can't open isn't started until it's added there, in the same press (githost#1002)", async () => {
+    const send = async (more: Record<string, string>) => {
+      const res = await fetch(`${base}/agents/ada/tern?tab=sessions`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action: "start",
+          message: "Read the new tiles",
+          goal: "acceptance/atlas#3",
+          amount: "20",
+          where: "githost",
+          ...more,
+        }),
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      const text = (await res.text()).replaceAll("&#39;", "'");
+      const calls = Number(res.headers.get("x-githost-web-subrequests"));
+      return {
+        status: res.status,
+        text,
+        to: res.headers.get("location"),
+        calls,
+      };
+    };
+    // Refused beside the issue, with what was typed kept and the way to give it a role there.
+    const no = await send({});
+    assert.equal(no.status, 422);
+    assert.match(
+      no.text,
+      /id="start-goal-why"[^>]*>tern can't open acceptance\/atlas/,
+    );
+    assert.match(no.text, />Read the new tiles<\/textarea>/);
+    assert.match(no.text, /Add tern to acceptance\/atlas as you start it\?/);
+    assert.match(no.text, /value="write" checked[\s\S]*?workflow files/);
+    assert.match(no.text, /Add it and start, with a \$20 limit/);
+    // A role for another repository than the issue's gives nothing.
+    const other = await send({ "add-to": "ada/notes", gives: "write" });
+    assert.equal(other.status, 422);
+    // One the form doesn't offer is asked again.
+    const admin = await send({ "add-to": "acceptance/atlas", gives: "admin" });
+    assert.equal(admin.status, 422);
+    // Added and then refused where it runs: it says what it was given, in a page within its limit of calls.
+    const half = await send({
+      "add-to": "acceptance/atlas",
+      gives: "write",
+      where: "r1",
+      role: "worker",
+      program: "acceptance/atlas",
+    });
+    assert.equal(half.status, 422);
+    assert.match(
+      half.text,
+      /tern now has Write in acceptance\/atlas\. ada\/tern didn't start: [^<]*Its budget has the \$20 you gave it\./,
+    );
+    assert.ok(half.calls <= 19, `${String(half.calls)} subrequests`);
+    const added = await send({ "add-to": "acceptance/atlas", gives: "triage" });
+    assert.equal(added.status, 303, added.text.slice(0, 2000));
+    assert.match(
+      decodeURIComponent(added.to ?? "").replaceAll("+", " "),
+      /tern now has Triage in acceptance\/atlas\. Started/,
+    );
+  });
+
   void test("a start whose codespace was deleted before it began says so, keeps what was asked, and starts again on it (githost#983)", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const read = async (at: string): Promise<string> =>
@@ -2383,6 +2538,25 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.notEqual(stop.status, 200);
+    // Refused where it was pressed, the page still has what it left: looking for one at work forgets nothing.
+    const start = await fetch(`${base}/agents/ada/old-scribe`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        action: "start",
+        message: "Read the new tiles",
+        amount: "20",
+        where: "githost",
+      }),
+      redirect: "manual",
+    });
+    assert.match(
+      await start.text(),
+      /href="\/agents\/ada\/old-scribe\/sessions\/s16"/,
+    );
   });
 
   void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
@@ -7041,6 +7215,31 @@ void describe("server rendering", () => {
       headers: { cookie },
     });
     assert.deepEqual(await poll.json(), { state: "ready" });
+    // What to call it, filled in with what it calls itself. Another computer's name adds nothing, and keeps what was typed.
+    assert.match(
+      await get(joinPath),
+      /<label for="jc-name"[^>]*>Name<\/label>\s*<input id="jc-name" name="name"[^>]* value="Sam(?:'|&#39;)s MacBook"/,
+    );
+    const same = await post(joinPath, {
+      action: "add",
+      words: "apple river stone",
+      name: "rack",
+      others: "ada/builder-1",
+    });
+    assert.equal(same.status, 422);
+    const sameHtml = await same.text();
+    assert.match(
+      sameHtml,
+      /Not added yet\. There(?:'|&#39;)s already a computer called rack\. Choose another name\./,
+    );
+    assert.match(sameHtml, /name="name"[^>]* value="rack"/);
+    assert.match(sameHtml, /name="others"[^>]* value="ada\/builder-1"/);
+    const called = await post(joinPath, {
+      action: "add",
+      words: "apple river stone",
+      name: "Studio",
+    });
+    assert.match(await called.text(), /Studio is added</);
     // A yes only to the words the page showed.
     const wrong = await post(joinPath, {
       action: "add",
@@ -7140,6 +7339,15 @@ void describe("server rendering", () => {
     assert.equal(
       await told({ action: "allow", login: "ada/builder-1" }),
       "ada/builder-1 can start agents on this computer.",
+    );
+    assert.match(one, /value="rename"/);
+    assert.equal(
+      await told({ action: "rename", name: "Studio" }),
+      "This computer is called Studio on githost.",
+    );
+    assert.equal(
+      await told({ action: "rename", name: "rack" }),
+      "There's already a computer called rack. Choose another name.",
     );
     assert.equal(
       await told({ action: "allow", login: "nobody-here" }),
@@ -7247,10 +7455,10 @@ void describe("server rendering", () => {
     assert.match(mine, /ada\/builder-1/);
     assert.match(mine, /Builder/);
     assert.match(mine, /ada\/old-bot/);
-    // Each one's repositories and latest act, from ada's Tenant (GET /feed/agents).
+    // The most each may do, leading to where that's changed, and its latest act, from ada's Tenant (GET /feed/agents).
     assert.match(
       mine,
-      /Added to<\/dt><dd[^>]*><a[^>]*>2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
+      /Role<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1#may-h"[^>]*>Up to Write in 2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
     );
     // Revoked last, saying when it was created: its roles stay while it's
     // revoked, so no count reads as none.
@@ -7270,10 +7478,18 @@ void describe("server rendering", () => {
       /Your organizations' agents[\s\S]*href="\/orgs\/acceptance\/settings\/agents"[^>]*>acceptance's settings</,
     );
     // An org's agents, for its owner: the same panel, on the org's Account, in its settings.
+    const theirs = pathsAsText(await get("/orgs/acceptance/settings/agents"));
+    assert.match(theirs, /acceptance\/scout/);
+    // One with a role on every repository was added to none: it's the one that says the most, never nothing (#404).
     assert.match(
-      await get("/orgs/acceptance/settings/agents"),
-      /acceptance\/scout/,
+      theirs,
+      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*class="ap-every"[^>]*>Admin in every repository<\/a>/,
     );
+    assert.match(
+      theirs,
+      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*>scout<\/a>\s*has Admin in every repository\./,
+    );
+    assert.doesNotMatch(mine, /in every repository/);
     const orgMade = await post("/orgs/acceptance/settings/agents", {
       action: "create",
       login: "triage",
@@ -7319,7 +7535,10 @@ void describe("server rendering", () => {
       name: "",
       on: "r2",
     });
-    assert.match(madeFor.headers.get("location") ?? "", /&made=1&on=r2$/);
+    assert.match(
+      madeFor.headers.get("location") ?? "",
+      /&made=1&nowhere=1&on=r2$/,
+    );
     // A name in use is the form's error, as auth refuses it.
     const taken = await post("/settings/agents", {
       action: "create",
@@ -11188,6 +11407,12 @@ void describe("server rendering", () => {
     // conversations are a choice of their own beside it, off at first (githost/githost#479).
     const facts = html.slice(0, html.indexOf('value="githost"'));
     assert.match(facts, /What.s said from your yes on/);
+    // What it hears either way, and how to answer from a phone only once that would do something (githost/githost#1005).
+    assert.match(
+      facts,
+      /When an agent asks you something in Claude Code there, githost is told that it does, so it can tell you too, and not what\./,
+    );
+    assert.doesNotMatch(html, /githost-answers/);
     assert.match(facts, /its page says the rest stayed on the computer/);
     // Pictures go with it, and nothing is hidden in one: said above the buttons, and named by the form
     // (githost/githost#764).
@@ -11329,6 +11554,10 @@ void describe("server rendering", () => {
     assert.match(
       html,
       /The pictures your agents look at, and what their subagents do, stay on the computer\./,
+    );
+    assert.match(
+      html,
+      /Away from [^?]+\?<\/strong>[^]*?<code[^>]*>\/githost-answers on<\/code>/,
     );
     const offers = "Send pictures and subagents(?:&#39;|') work too";
     assert.match(html, new RegExp(`go once you choose <strong[^>]*>${offers}`));
@@ -13351,4 +13580,26 @@ void describe("in a browser", () => {
     );
     await ctx.close();
   });
+});
+
+void test("Home is no wider than a phone, however long the words it quotes from a mention (githost#157)", async (t) => {
+  if (browser === undefined) return t.skip(browserError);
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  await ctx.addCookies([
+    { name: "githost_session", value: SESSION, url: base },
+  ]);
+  const page = await ctx.newPage();
+  await page.goto(`${base}/`);
+  const quoted = page.getByRole("link", { name: /Shall I give the reviews/ });
+  assert.match(
+    (await quoted.getAttribute("href")) ?? "",
+    /\/issues\/3#issuecomment-42$/,
+  );
+  assert.equal(
+    await page.evaluate<number>("document.documentElement.scrollWidth"),
+    390,
+  );
+  await ctx.close();
 });

@@ -6,6 +6,7 @@ use crate::api::{Agent, Client, Job, Token};
 use crate::cause::{Cause, Report};
 use crate::choice::{Choice, Chose, Stands};
 use crate::config::Config;
+use crate::devcontainer::ImageAsked;
 use crate::harness::{Begun, Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
 use crate::said::{Kept, Rules, RulesNow, Said, Sent, Under};
@@ -1369,6 +1370,25 @@ enum Stopped {
     NoSubagent,
 }
 
+/// Putting back a large clone takes all of a small machine, and an agent whose wake went on beside one took 25 to 40 s to
+/// have its message, where others took 7 (githost#995). So what nobody waits for comes once the agent is at work.
+#[derive(Default)]
+struct Way {
+    /// Something waits for a clone, or for everything: that comes at once.
+    clones_wanted: AtomicBool,
+    all_wanted: AtomicBool,
+    /// A job that launches a session has come.
+    launching: AtomicBool,
+    /// When a session was launched here, first.
+    launched: std::sync::OnceLock<Instant>,
+}
+
+/// The longest a clone makes way, from when it could have come, and from a launch whose agent has no turn to begin.
+const MAKES_WAY: Duration = Duration::from_secs(30);
+/// The longest it does with no such job: a machine can be up for something else.
+const MAKES_WAY_FOR_A_JOB: Duration = Duration::from_secs(2);
+const MAKES_WAY_LAUNCHED: Duration = Duration::from_secs(10);
+
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
     coming: Option<crate::memory::Coming>,
@@ -1380,6 +1400,8 @@ pub struct Runner {
     restoring: AtomicBool,
     /// Of those, the ones that won't be back in this container, and why.
     not_back: Mutex<BTreeMap<PathBuf, String>>,
+    /// Who [`Runner::restore_behind`] makes way for.
+    way: Way,
     pub home: PathBuf,
     pub cfg: Config,
     pub api: Client,
@@ -1671,6 +1693,40 @@ const LARGE_COMING: &str = "\n\nThis repository keeps large files in Git LFS. gi
      one is here, what's at its path is a pointer: a few lines of text that name it, and no broken file. \
      .git/githost-large-files is gone once they're all here, and otherwise says which aren't and what to do.";
 
+/// What an agent is told of the image its repository's file at `path` asks for, where githost doesn't have it: what
+/// isn't here, and how to have it.
+fn image_missing_note(path: &str, asked: &ImageAsked) -> String {
+    const INSTALL: &str = "sudo works here without a password: run sudo apt-get update, then sudo apt-get install -y with what you need";
+    let (asks, here) = match asked {
+        ImageAsked::Image { image } => (
+            format!("the image {image}, which githost doesn't have"),
+            format!(
+                "a tool that image has may be missing. If your work needs one, install it. {INSTALL}."
+            ),
+        ),
+        ImageAsked::Build => (
+            "an image built from a Dockerfile, which githost doesn't build".into(),
+            format!(
+                "what the Dockerfile installs and sets isn't here. Read it, and add what your work needs. {INSTALL}."
+            ),
+        ),
+        ImageAsked::Compose => (
+            "containers from a Compose file, which githost doesn't start".into(),
+            format!(
+                "its services, such as a database, aren't running, and the variables it sets are unset. Read it, and \
+                 have what your work needs: often it's enough to install a service and run it here. {INSTALL}. Or run \
+                 the file itself with Docker, which works here: install docker.io and docker-compose, start sudo \
+                 dockerd in the background, and use sudo docker-compose. A service's name is then known only inside \
+                 the file's containers."
+            ),
+        ),
+    };
+    format!(
+        "\n\nThis repository's {path} asks for {asks}. This machine runs on githost's own image, so {here} What you \
+         install outside your folder is gone after a long sleep."
+    )
+}
+
 /// How a codespace's setup went, for its agent's page: why its file wasn't applied, what it stopped at on this
 /// container (`boot`), and the container's `size` where the file asked for it. None: nothing to say.
 fn setup_said(cs: &Codespace, boot: &str, size: Option<&str>) -> Option<serde_json::Value> {
@@ -1679,8 +1735,13 @@ fn setup_said(cs: &Codespace, boot: &str, size: Option<&str>) -> Option<serde_js
         if let Some(why) = cs.config.notes.first() {
             said.insert("skipped".into(), json!(why));
         }
-    } else if let Some(size) = size.filter(|s| cs.config.size.as_deref() == Some(s)) {
-        said.insert("size".into(), json!(size));
+    } else {
+        if let Some(size) = size.filter(|s| cs.config.size.as_deref() == Some(s)) {
+            said.insert("size".into(), json!(size));
+        }
+        if let Some(image) = &cs.config.image_missing {
+            said.insert("image".into(), json!(image));
+        }
     }
     if let Some(failed) = cs.failed.as_ref().filter(|_| cs.boot == boot) {
         said.insert("failed".into(), json!(failed));
@@ -3259,6 +3320,7 @@ impl Runner {
             unsaved_word: Mutex::default(),
             restoring: AtomicBool::new(false),
             not_back: Mutex::default(),
+            way: Way::default(),
             memory: memory.map(Mutex::new),
             runner_token,
             behind: Mutex::default(),
@@ -4352,6 +4414,8 @@ impl Runner {
     /// the visit (`visiting`).
     fn open_visit(&self, job: &Job) -> Res<serde_json::Value> {
         *self.visit.lock().unwrap() = Some((Instant::now(), job.agent.login.clone()));
+        // Its files are what they came for, and no agent is launched to make way for.
+        self.way.all_wanted.store(true, Ordering::Relaxed);
         Ok(json!({ "ok": true }))
     }
 
@@ -7423,6 +7487,9 @@ impl Runner {
             });
         }
         self.take_idle_timeout(job);
+        if matches!(job.kind.as_str(), "start" | "resume" | "wake" | "fresh") {
+            self.way.launching.store(true, Ordering::Relaxed);
+        }
         let r = match job.kind.as_str() {
             "start" => self.start(job),
             "resume" => self.resume(job),
@@ -7839,6 +7906,11 @@ impl Runner {
                  what your work needs."
             );
         } else if devcontainer {
+            if let Some(cs) = self.codespace(&s.agent.login)
+                && let Some(asked) = &cs.config.image_missing
+            {
+                note += &image_missing_note(&cs.config.path, asked);
+            }
             note += &format!(
                 "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
                  its features installed and its lifecycle commands run, in the background. What it \
@@ -7967,6 +8039,10 @@ impl Runner {
             let r = &over.0;
             let began = Instant::now();
             let all = behind.clones();
+            if !all.is_empty() {
+                r.make_way(began, &r.way.clones_wanted);
+            }
+            let held = began.elapsed();
             // Each history once all the clones are there to work in.
             let mut short = Vec::new();
             let mut back = 0;
@@ -8030,12 +8106,44 @@ impl Runner {
             }
             record(
                 &r.home,
-                json!({ "clones_back": back, "of": all.len(), "ms": began.elapsed().as_millis() as u64 }),
+                json!({ "clones_back": back, "of": all.len(), "ms": began.elapsed().as_millis() as u64, "made_way_ms": held.as_millis() as u64 }),
             );
+            if !short.is_empty() {
+                r.make_way(began, &r.way.all_wanted);
+            }
             for clone in &short {
                 r.restore_history(clone);
             }
         });
+    }
+
+    /// Wait until an agent launched here has begun its turn, or `wanted`, or it's been long enough.
+    fn make_way(&self, since: Instant, wanted: &AtomicBool) {
+        let begun = || {
+            self.way.launched.get().is_some_and(|at| {
+                at.elapsed() >= MAKES_WAY_LAUNCHED
+                    || self.sessions().iter().any(|s| {
+                        self.transcript_path(s)
+                            .and_then(|p| std::fs::metadata(p).ok())
+                            .is_some_and(|m| m.len() > s.launched_size)
+                    })
+            })
+        };
+        let most = || {
+            if self.way.launching.load(Ordering::Relaxed) {
+                MAKES_WAY
+            } else {
+                MAKES_WAY_FOR_A_JOB
+            }
+        };
+        while since.elapsed() < most()
+            && !wanted.load(Ordering::Relaxed)
+            && !self.way.all_wanted.load(Ordering::Relaxed)
+            && !self.stopping.load(Ordering::Relaxed)
+            && !begun()
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// Put back the history of a clone that `restore_behind` put back without it (githost#973): githost has all of it,
@@ -8122,6 +8230,12 @@ impl Runner {
     /// Wait for the clones at `path`, inside it or around it that the memory is still putting back,
     /// until they're back, or won't be, or `live` says nobody needs them. Those not back.
     fn clones_back(&self, path: &Path, live: impl Fn() -> bool) -> Vec<PathBuf> {
+        self.way.clones_wanted.store(true, Ordering::Relaxed);
+        self.clones_settled(path, live)
+    }
+
+    /// `clones_back`, for one who can wait until the launched agent is at work.
+    fn clones_settled(&self, path: &Path, live: impl Fn() -> bool) -> Vec<PathBuf> {
         loop {
             // Read first: a clone placed as the thread ends is then seen as back.
             let at_work = self.restoring.load(Ordering::SeqCst);
@@ -8141,6 +8255,7 @@ impl Runner {
     /// this githostd was told to stop with one that may still come: the job isn't answered (`LEFT_TO_NEXT`). A history
     /// that won't come isn't said: the agent's work is all there without it.
     fn clones_back_to_end(&self, path: &Path) -> Option<Vec<PathBuf>> {
+        self.way.all_wanted.store(true, Ordering::Relaxed);
         let until = Instant::now() + ENDING_WAIT;
         let live = || !self.stopping.load(Ordering::Relaxed) && Instant::now() < until;
         let left = self.clones_back(path, live);
@@ -8167,6 +8282,7 @@ impl Runner {
 
     /// Note what `plan_behind` left for the session, now that it's launched.
     fn leave_behind(&self, session: &str, b: Behind) {
+        let _ = self.way.launched.set(Instant::now());
         let owed: Vec<_> = b.clones.iter().map(Coming::repo).collect();
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(session) {
@@ -8731,7 +8847,7 @@ impl Runner {
                 return;
             }
             // A clone the memory is still putting back may be one saved without its objects.
-            let left = self.clones_back(&s.workdir, live);
+            let left = self.clones_settled(&s.workdir, live);
             if !live() {
                 return;
             }
@@ -14881,6 +14997,16 @@ mod tests {
         );
         assert_eq!(setup_said(&asks, "", Some("standard-4")), None);
         assert_eq!(setup_said(&of(json!({})), "", Some("standard-1")), None);
+        for asked in [
+            json!({ "by": "build" }),
+            json!({ "by": "dockerComposeFile" }),
+            json!({ "by": "image", "image": "redis:7" }),
+        ] {
+            assert_eq!(
+                setup_said(&of(json!({ "imageMissing": asked })), "", None),
+                Some(json!({ "image": asked }))
+            );
+        }
     }
 
     /// The same file at the same commit, which may be applied now: its person has joined the organization since.
@@ -16436,6 +16562,35 @@ mod tests {
         assert_eq!(apps_heard(&Ok(()), vite.clone()), Some(vite.clone()));
         let refused = Err((false, "apps: githost answered 404".to_string()));
         assert_eq!(apps_heard(&refused, vite.clone()), Some(vite));
+    }
+
+    /// githost#995: nothing that's wanted waits, nor a machine that's up for something else.
+    #[test]
+    fn clones_make_way_only_for_an_agent_being_launched() {
+        let dir = crate::util::TestDir::new("makes-way");
+        let h = holding(
+            "makes-way-home",
+            "http://127.0.0.1:9",
+            json!({ "workdir": &*dir }),
+            "",
+        );
+        let way = &h.r.way;
+        let took = || {
+            let began = Instant::now();
+            h.r.make_way(began, &way.clones_wanted);
+            began.elapsed()
+        };
+        let nobody = took();
+        assert!(nobody >= MAKES_WAY_FOR_A_JOB && nobody < MAKES_WAY);
+        way.launching.store(true, Ordering::Relaxed);
+        std::thread::scope(|t| {
+            let made = t.spawn(took);
+            std::thread::sleep(MAKES_WAY_FOR_A_JOB + Duration::from_secs(1));
+            assert!(!made.is_finished(), "it's still being launched");
+            let _ = h.r.clones_back(&dir, || true);
+            assert!(made.join().unwrap() < MAKES_WAY);
+        });
+        assert!(took() < Duration::from_secs(1), "a clone is wanted");
     }
 
     /// githost#970: its process went by itself, so nothing had marked it stopped when what it left running was swept.

@@ -302,7 +302,9 @@ async function readyInbox(
       ...g,
       asks: g.asks.map((a) => ({
         ...a,
-        step: a.step ?? null,
+        // 60 answers a step without `held`: nothing sends one before the release after it's read here (githost#841).
+        step:
+          a.step === null ? null : { ...a.step, held: a.step.held ?? false },
       })),
     })),
   };
@@ -310,7 +312,9 @@ async function readyInbox(
 
 type OlderReady = Omit<Inbox.ReadyAnswer, "groups"> & {
   readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
-    readonly asks: readonly Older<Inbox.ReadyAsk, "step">[];
+    readonly asks: readonly (Omit<Inbox.ReadyAsk, "step"> & {
+      readonly step: Older<Inbox.ReadyStep, "held"> | null;
+    })[];
   })[];
 };
 type OlderAsked = Omit<Inbox.AskedAnswer, "messages"> & {

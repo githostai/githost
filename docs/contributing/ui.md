@@ -344,9 +344,12 @@ have to reload to learn what became of it, or meet a page still saying what was 
   one asks under 100 times an hour, and only while it's in front ([Rate limits](../api/rate-limits.md)).
 - **An act on what they read says so when that's no longer the newest.** Approve is kept on the commit the page showed, so
   after a push its answer is "Approved, but at an earlier commit" and what has come since, never "Approved" alone.
-- **A conversation gains what became of the thing itself.** A pull request's list is marked `data-live-adds`, and the lines
-  its merge box says too, such as "took this out of the merge queue", `data-live-line`: each is added at the end as it
-  comes. What people write waits for the next load, so nothing's slipped in while somebody reads.
+- **A conversation gains what comes while it's open.** Whoever asks an agent something on an issue waits there for its
+  answer. The list is marked `data-live-adds` and each of its rows `data-live-line`, with who wrote it where somebody did
+  ("scout commented"). What's new goes only at the end, never in above what somebody reads. When it lands out of sight, a
+  button over the foot of the screen says whose it is and leads there (`lib/live-lines.ts`), except while they're writing.
+  Once it's been seen, their notification about it is read. Edits and deleted comments show at the next load, and so does
+  the sidebar.
 - **A list of things to press stays put while somebody's on it.** Mark its part `data-live-still`, and each row
   `data-live-row` with the name it goes by, and `data-live-waits` while it waits for the reader. A line under the rows that names or counts more of them has their keys in
   `data-live-also`, so one that moves up into the rows isn't said to have just begun to wait. Each row then says what's
@@ -512,6 +515,10 @@ see:
 - **Nothing rests on color alone.** A state is a word and an icon, and a link in running text is underlined. What
   changed within an edited line of a diff has a stronger shade and an edge around it (`Hl.astro`), never a line under it, which
   hides an underscore and reads as a link.
+- **Code shows what's in it.** A character that doesn't show is drawn as its code wherever code is (`lib/unseen-in-code.ts`,
+  which says what ordinary writing keeps): through `Hl.astro` for a plain line, and `markedHtml` for one already in HTML. The
+  character stays in the text and its code is CSS, so a copied line is the line as it is. The mark is an `<i>`, because
+  `lib/late-colors.ts` takes a line with a `<span>` for one already colored.
 - **Forms work without JavaScript.** Every act is a `<form method="post">`. Scripts only add to it.
 - **Never remove the focus outline.**
 - **Every control is at least 24 by 24,** or has room around it. A link that stands alone in a row (a title, a name in

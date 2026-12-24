@@ -18,6 +18,7 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as BudgetLowOps from "../budget/budget-low-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
+import * as GoalRepoOps from "../session/goal-repo-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
@@ -538,6 +539,21 @@ function audit(
 }
 
 /**
+ * GET /goal/opens?repo=owner/name: whether the agent could be given an issue there, for a form that has something to do
+ * before it starts it. Whoever may give it a goal asks, and one it can't read and one that isn't there answer alike.
+ */
+async function opens(
+  access: Account.ContextAccess,
+  repo: string | null,
+): Promise<Goal.Opens> {
+  await SessionOps.requireMayRun(access);
+  if (repo === null || !/^[^/]+\/[^/]+$/.test(repo))
+    throw invalid("repo: owner/name");
+  const said = await GoalRepoOps.ask(access, repo);
+  return { opens: said.opens };
+}
+
+/**
  * PUT /goal: set it anew, or clear it, with a session or without one. A live session's goal follows,
  * and its agent hears it from its queue; an asleep one is woken (1).
  */
@@ -551,6 +567,8 @@ async function set(
   const { sql } = context;
   const { accountId } = SessionOps.refreshAgent(context);
   const words = body.goal;
+  if (words !== null && words.issue !== null)
+    await GoalRepoOps.requireOpens(access, words.issue.repository);
   const followed = AuditActs.byCaller(access, now, () => {
     const before = GoalSql.select(sql, accountId);
     if (words === null && (before === undefined || !Goal.isHeld(before.state)))
@@ -1264,6 +1282,7 @@ export {
   call,
   claim,
   history,
+  opens,
   parseCallBody,
   parseClaimBody,
   answered,

@@ -169,6 +169,7 @@ interface WaitingFacts {
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
  * hands it back even after a change request, and so does asking for a review again, with no words.
  * A dismissed review asks nothing of the author any more: it's its giver's again.
+ * Once somebody has reviewed, it's reviewers it goes back to, and not whoever else commented (githost#157).
  * An approval asks nothing of the author, so one that doesn't count (a reader's) hands nothing over,
  * and until the next push, or a review comment of theirs, its giver has no review left to give. Nor
  * has whoever asked somebody else for one since they and the author last spoke, unless they're asked
@@ -246,8 +247,12 @@ function waitingOn(
     return { kind: "author", accounts: [author] };
   if (pull.decision === "changes_requested" && other === 0)
     return { kind: "author", accounts: [author] };
-  // The author answered (or nobody has spoken): the reviewers of the last round, and anyone requested.
-  const since = other > 0 ? lastAuthor(other) : 0;
+  // The author answered (or nobody has spoken): the reviewers of the last round, and anyone requested. Where nobody has
+  // reviewed, a comment is what there is to answer. Where somebody has, one from anybody else (an answer to what the
+  // author asked them) doesn't take their place: the review is still theirs to finish.
+  const reviewed = lastSpoke(spoken, author, true, Number.MAX_SAFE_INTEGER);
+  const round = reviewed > 0 ? reviewed : other;
+  const since = round > 0 ? lastAuthor(round) : 0;
   const asked = PullsSql.selectReviewers(sql, number);
   // Handing it on holds until the author answers: what they say then is for whoever they answer.
   const passedOn = new Set(
@@ -259,9 +264,11 @@ function waitingOn(
     ...asked.accounts,
     ...[
       ...spoken
-        .filter((s) => s.authorId !== author && s.at > since && s.at <= other)
+        .filter((s) => s.authorId !== author && s.at > since && s.at <= round)
         .map((s) => s.authorId),
-      ...IssuesSql.selectCommenters(sql, number, author, since, other),
+      ...(reviewed > 0
+        ? []
+        : IssuesSql.selectCommenters(sql, number, author, since, round)),
     ].filter((id) => !approved.has(id) && !passedOn.has(id)),
   ]);
   if (
@@ -3509,7 +3516,11 @@ function readPullPage(
 ): Pulls.PageRead {
   const pull = mustPull(access, number);
   const issueRow = mustIssueRow(access, number);
-  const page = readIssuePage(access, acting, number, params);
+  // Who heard each comment, as on an issue's page.
+  const page = IssuesSql.withMentionedPage(
+    access.context.sql,
+    readIssuePage(access, acting, number, params),
+  );
   const own =
     acting === null ? undefined : pendingReview(access, acting, number);
   const threads = newestThreads(access, number);

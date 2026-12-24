@@ -725,6 +725,16 @@ const CALLS = {
       Number(arg(f, 1)),
       "removed",
     ),
+  "PATCH /runners/:id": (
+    f: Fixture<{ readonly name: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    RunnerClient.renameRunner(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      f.body.name,
+    ),
   "DELETE /runners/:id": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -981,6 +991,8 @@ const CALLS = {
     GoalClient.getGoal(account(f, sent), refOf(f)),
   "PUT /goal": (f: Fixture<Goal.SetBody, unknown>, sent: Sent[]) =>
     GoalClient.setGoal(account(f, sent), refOf(f), f.body),
+  "GET /goal/opens": (f: AnyFixture, sent: Sent[]) =>
+    GoalClient.goalOpens(account(f, sent), refOf(f), "mona/site"),
   "GET /goal/history": (f: AnyFixture, sent: Sent[]) =>
     GoalClient.goalHistory(account(f, sent), refOf(f), {
       before: null,

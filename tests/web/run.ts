@@ -5363,6 +5363,51 @@ jobs:
   );
 
   await check(
+    "Activity at a time: a day and an hour lead to the moments they mean, an hour with nothing says so, and one that hasn't come shows the newest (githost/githost#998)",
+    async () => {
+      const at = (from: number, to: number): string =>
+        `/activity?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`;
+      const now = Date.now();
+      const HOUR = 3_600_000;
+      const words = (html: string): string =>
+        html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+      const live = await b.get("/activity");
+      expect(
+        live.html.includes(">Last night</option>") &&
+          live.html.includes(">2 AM</option>"),
+        "no days and hours to choose from",
+      );
+      const asked = await b.get("/activity?day=last-night&hour=2");
+      const to = (asked.location ?? "").replace(BASE, "");
+      expect(
+        asked.status === 303 &&
+          /^\/activity\?from=[\dT:-]+Z&to=[\dT:-]+Z$/.test(to),
+        `last night at two: ${asked.status} ${to}`,
+      );
+      for (const [path, says] of [
+        [at(now - HOUR, now + 1000), /\d+ events?(, latest first| of it)/],
+        [
+          at(now - 40 * 24 * HOUR, now - 39 * 24 * HOUR),
+          /Nothing you can see happened then, or before it/,
+        ],
+        [
+          at(now + HOUR, now + 2 * HOUR),
+          /hasn(&#39;|')t come yet, so this is the newest/,
+        ],
+      ] as const) {
+        const r = await b.get(path);
+        expect(r.status === 200, `${path}: status ${r.status}`);
+        expect(
+          says.test(words(r.html)),
+          `${path} doesn't say ${says.source}: ${words(/<form[^>]*act-go[\s\S]{0,60000}/.exec(r.html)?.[0] ?? "").slice(-1500)}`,
+        );
+        const v = await audit(path, r.html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+    },
+  );
+
+  await check(
     'a profile with no activity shows a blank slate, never "latest 0 events"',
     async () => {
       await api("POST", "/acceptance/agents", { body: { name: "idle" } });
@@ -8286,6 +8331,14 @@ export function register(on) {
       expect(
         page.html.includes("If another branch has the file"),
         "the page doesn't say so",
+      );
+      // And it offers the workflow's own page, which turns it off without deleting it.
+      const off = `/${full_name}/actions?workflow=once.yml`;
+      expect(
+        new RegExp(
+          `<a href="${off.replace(/[?.]/g, "\\$&")}"[^>]*>turn it off</a>`,
+        ).test(page.html),
+        "the page doesn't offer to turn it off",
       );
       await api("POST", `${R}/git/refs`, {
         ...auth,
@@ -13837,7 +13890,7 @@ export function register(on) {
       expect(
         made.status === 303 &&
           made.location!.endsWith(
-            "/agents/ada/ada-helper?tab=sessions&start=1&made=1",
+            "/agents/ada/ada-helper?tab=sessions&start=1&made=1&nowhere=1",
           ),
         `create: ${made.status} ${made.location}`,
       );
@@ -13949,19 +14002,19 @@ export function register(on) {
         "ada-helper's activity",
       );
       expect(
-        /Added to<\/dt>[\s\S]*>1 repository<[\s\S]*Last active<\/dt>\s*<dd[^>]*><time/.test(
+        /Role<\/dt>[\s\S]*>Write in 1 repository<[\s\S]*Last active<\/dt>\s*<dd[^>]*><time/.test(
           row(reach.html),
         ),
-        `ada-helper's row doesn't say 1 repository, active: ${row(reach.html)
+        `ada-helper's row doesn't say Write in 1 repository, active: ${row(
+          reach.html,
+        )
           .replace(/<[^>]+>/g, " ")
           .replace(/\s+/g, " ")
           .slice(0, 200)}`,
       );
       expect(
-        row(reach.html).includes(
-          `href="/agents/ada/ada-helper?tab=repositories"`,
-        ),
-        "the count isn't linked to ada-helper's repositories",
+        row(reach.html).includes(`href="/agents/ada/ada-helper#may-h"`),
+        "its role isn't linked to what ada-helper may do",
       );
       // In a repository, its start form looks there for roles (lib/account/roles.ts, at most ROLE_REPOS), which it
       // couldn't when it was just made: read now, that isn't taken for growth with data by the subrequest audit.

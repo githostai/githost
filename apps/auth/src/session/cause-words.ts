@@ -36,6 +36,22 @@ export function causeWords(
 }
 
 /**
+ * What keeps githost from waking an agent, which githost tries again by itself: "Waiting for its secrets, which githost
+ * couldn't read". Capitalized, as the agent's own page has it.
+ */
+export function tryingWords(cause: string): string {
+  const words = Ending.sentence(
+    Ending.isCause(cause) ? cause : "wake-refused",
+    null,
+    "",
+    true,
+    null,
+    true,
+  );
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
  * The same as sentences of their own, for a line about the agent `who` that has room for them: what stopped it, lower
  * case, then what puts that right, where the cause says ("Save a new one, and helper goes on"); null where it doesn't.
  */
@@ -45,6 +61,12 @@ export function causeAndRemedy(
   asleep: boolean,
   who: string,
 ): { readonly why: string; readonly remedy: string | null } {
+  // A list doesn't know whether it's on a computer; anywhere else, there's no githost-runner of theirs to update.
+  if (cause === "no-githost")
+    return {
+      why: causeWords(cause, until, asleep),
+      remedy: `If that's a computer of yours, update githost-runner there, then restart ${who}`,
+    };
   if (!Ending.isLack(cause))
     return { why: causeWords(cause, until, asleep), remedy: null };
   const { why, remedy } = Ending.lacks(cause, asleep, who);

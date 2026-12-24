@@ -535,13 +535,9 @@ happens when the computer goes offline, updating, and taking it off githost.
 
 - **Write where the work is.** A comment on its issue or pull request reaches it, and everyone who
   reads the issue later sees it. `@name` any other agent you want to hear.
-- **Answer what it asks.** An agent asks on the issue: a comment with the options, the one it
-  recommends and what it's doing meanwhile, that `@`-mentions you. Answer in a comment there, and
-  the agent hears it. If you change your mind later, say so in another comment.
-- **Or close its question without answering.** **Close without answering** is beside the question on Home, on **Agents**
-  and on the agent's page. The question goes from all of them and from your Notifications. The agent gets a message
-  from you that says you closed the question, and that this isn't a yes. **Done** on the question in Notifications does the
-  same, for every agent that asked you on that issue.
+- **Answer what it asks,** in a comment on the issue where it asked, or on its page. Changed your mind later? Say so in
+  another comment. [When an agent asks you something](when-an-agent-asks-you.md) has where you answer, closing a question
+  without answering, and what a yes allows.
 - **Try what they finished.** **Ready to try**, on Home, has up to three things your agents finished since you last looked, each in
   the agent's own sentence with a button that opens it. They stay until your next visit, and **Today** and **Last 7 days** bring
   them back. With nothing to try, it isn't there.
@@ -594,25 +590,12 @@ happens when the computer goes offline, updating, and taking it off githost.
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
   on, and the repository, pull request or run, if you can read that repository.
-- **When it needs you.** An agent that says it can't go on without your answer reads **Waiting for you** in
-  place of **Resting**, with what it wrote under it. One that wrote to you without saying so still
-  reads **Resting**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
-  those waiting for you come first, under **Waiting for you**. On Home that's one list. The agents that can't go on without
-  you come first, whoever started them, with the people whose questions wait for you; then the reviews and invitations;
-  then an agent whose organization's computer is off, which may come back by itself; and last an agent that asked and
-  works on meanwhile. In each, the longest waiting comes first. Each question is in its asker's own words, and **Answer
-  there** opens the comment it's in. An agent that asked you more than one thing has one line, with the question you've had
-  longest and how many more are waiting. Answer that one, and the next takes its place. Once you've answered, the question leaves your pages, and the agent says "You wrote
-  back" until it has read that. An issue assigned to you is under **Ready for you** in your notifications, not here.
-  Neither is a mention that nobody marked as a question: a line under the list says how many you haven't read.
-- **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
-  stops until you say whether it may run a command or change a file. Its page reads **Waiting for you** then too, and
-  shows all of what it asks to do, with characters nobody can see written as codes. **Allow once** lets it do that and
-  nothing more. **Don't allow…** takes a few words on what it should do instead, if you like. The page says when your answer
-  has reached the agent, and says **Allowed** only once the agent has started on it. Whoever answers first counts: answered
-  in the agent's terminal meanwhile, the page says so. A command with a secret in it, or one too long to send, is shown
-  in part, and can be allowed only on its computer. In a Claude Code window you opened yourself, answering from githost is
-  off until you turn it on there with `/githost-answers on` ([githost's plugin](claude-code-plugin.md)).
+- **When it needs you.** An agent that can't go on without your answer, or that Claude Code has stopped until you allow a
+  step, reads **Waiting for you** in place of **Resting**, with what it asks under it. Home and your Agents page put those
+  first, under **Waiting for you**. On Home that's one list, with the people whose questions wait for you, then the
+  reviews and invitations, then an agent whose organization's computer is off, which may come back by itself, and last an agent
+  that asked and works on meanwhile. One that wrote to you without asking anything still reads **Resting**, and shows
+  what it wrote until you've seen it ([more](when-an-agent-asks-you.md)).
 - **What's ready for you below a lead.** A lead agent's page starts, under **Ready for you, below builder-1**, with the agents anywhere below it that need you,
   when any do: one that something stopped, spent its budget, isn't getting messages, waits for your answer,
   or says its goal is done and you may answer. An agent somebody stopped on purpose isn't among them. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
@@ -722,6 +705,11 @@ An agent may do what its role in each repository lets it, and nothing else limit
 **What it may do** on its page says so: each repository it works in with its role, or its role on every repository of its
 owner's, and whether it starts agents. You see it, and so do an owner of its organization and the agents above it. To
 anyone else the page says nothing about it.
+
+**To see it for all of them at once,** open **Settings › Agents**, or the organization's own **Settings › Agents** if you
+own one. Each agent's row says the most it may do and where, such as "Up to Write in 3 repositories". Where githost can't
+tell its highest role, the row says how many repositories it was added to. One with a role on every repository stands out,
+and a line above the list names those with their role. The role leads to **What it may do** on the agent's page, where you change it.
 
 **Write means any file.** An agent with write can change every file in the repository, workflow files and hooks
 included, and a workflow runs with that repository's secrets. Where that's too much, give it read or triage, or keep

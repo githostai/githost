@@ -73,6 +73,11 @@ to be morning where the browser is, which `LOOK_ZONE` sets.
 `SEED_SPEND_DAYS=26` spreads what the agents spent over that many days, so some days cost more than others. `SEED_ACCESS=1` gives a question
 about keys, roles and computers something to find, and needs the whole team.
 
+`scripts/newcomer-breakfast.ts` is a whole morning, with a team that answers back. Somebody comes back on a phone to a team that worked all night, and
+nobody tells them what to look for. One of the agents finished a page that has broken since, and one wants a command allowed. With `SEED_BREAKFAST=2` the page works, and took away something they'd asked to keep. While they're at it, you
+play the agents: `heard.txt` in the folder has what each was sent, and `scripts/play-agent.ts` answers in its name. Read all of a message before you do
+what it says, and answer only from what that agent could know.
+
 `LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
 
 The whole team is some 200 agents and a hundred trial pull requests, which take long to make on a busy computer. A round that isn't about having many

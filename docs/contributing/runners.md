@@ -57,7 +57,7 @@ This is the agent's account's record (`apps/auth/src/session`). `session-ops.ts`
 | The very same start made it                                             | Answers with that session again.                                                                                                   |
 | A message to the agent began it, and it hasn't come up                  | Takes its place, with what this start asks. The message is in the agent's Inbox, so it's still read.                               |
 | Asleep, and somebody else has taken the agent over since                | Begins afresh where it is, because its new person may not read the old conversation.                                               |
-| Asleep because its model isn't there, and the start names another       | Begins afresh on that model.                                                                                                       |
+| Its model isn't there, asleep or at work, and the start names another   | Begins afresh on that model.                                                                                                       |
 | Asleep for want of budget, or of a Claude sign-in or key that works     | Wakes it where it is, once it has one.                                                                                             |
 | Asleep because something else stopped it, such as a turn Claude refused | Wakes it where it is, with what the start says. One that asks for another model or role, say, is refused, saying how to have that. |
 | Asleep on a computer that's offline                                     | Waits for that computer a while if the start names no place, then starts it elsewhere (`leaveLost`).                               |
@@ -89,6 +89,7 @@ The page makes the code and the computer sends it, with a secret it just made. B
 - **The credential is made when it's collected,** so its text is never stored. Collecting again after a lost answer replaces it.
 - **Whoever says yes on the page may name who else starts agents there.** Nobody, unless they do. The names wait with the code and go on the computer's list as it collects its credential, since it has no row before that. One wrong name adds nothing.
 - **Every refused code gets the same answer,** and what a computer says about itself is shown as what it _says_.
+- **Its person may name it** ([#928](https://githost.ai/githost/githost/issues/928)), with the yes on the page or later on its own page (`PATCH /runners/:id` in auth). The computer's row holds the name, and `callsItself` keeps what it said as it joined, because githost-runner goes on printing that and its page has to match the two. Two of an owner's computers can't be given one name, nor can one be called `githost` or `codespaces`, since a start finds a computer by its name. The queue's copy and each offered repository's follow in the background (`runner/renamed`, then a `workflows/name` for each repository), and both read the name as they send it, so the last one to land is right.
 
 ## Jobs come down a socket
 
@@ -187,6 +188,8 @@ In a container, the agent's home is saved to storage outside it (`memory.rs`):
 - **githost's own settings win** over the repository's for the model, the address and the sign-in. `disableAllHooks` is set to false there, because a repository's own would turn off githost's plugin too.
 
 **The conversation comes back first and the clones after,** on a thread behind the session, so the agent can act within seconds. A clone is restored out of sight and renamed into place whole, and the first prompt names the ones still coming. `tests/system/walk-cold-start.ts` times it, and kills a container partway through.
+
+**What nobody waits for comes back once the agent is at work** (`Runner::make_way`, githost/githost#995). An agent's machine has half a processor, and putting back a large clone takes nearly all of it. Launched beside one, an agent took 11 seconds to its first act; launched first, 5. Clones, and large histories after them, wait until the agent's turn has begun. The clone it began in comes at once, as does anything a stop, a retirement or a visit to the machine needs. With no agent being launched, nothing waits longer than two seconds.
 
 **A clone's large history comes after the clone** (githost/githost#973). A clone made in two parts keeps the packs its history came in apart from the agent's own work: `.git/githost-history-packs` names them, and `.keep` holds `git gc` off them. A wake on a new machine puts back everything else first, and the agent begins on that. What it rests on:
 

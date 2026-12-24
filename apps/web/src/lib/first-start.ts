@@ -21,6 +21,8 @@ export interface FirstStart {
   readonly made: boolean;
   /** Where it works; null where that can't be said yet. */
   readonly works: MaySentence | null;
+  /** It has no repository to work in, and none it was named for: the form leads to adding one. */
+  readonly nowhere: boolean;
   /** The repositories it was named for and has no role in, as `owner/name`. */
   readonly shutOut: readonly string[];
   /** Whether it can open pull requests with changes of its own. */
@@ -54,6 +56,20 @@ function worksIn(
 }
 
 /**
+ * The one repository an agent writes in, where that's its own person's: a codespace made for it opens on that one. Null
+ * with several, with a role on every repository, or where it's another owner's, who may not allow codespaces on it.
+ */
+export function onlyOwn(roles: RolesRead | null, owner: string): string | null {
+  if (roles === null || roles.every !== null || roles.more) return null;
+  const [one, ...others] = roles.rows.filter((r) => writes(r.role));
+  return one !== undefined &&
+    others.length === 0 &&
+    one.name.toLowerCase().startsWith(`${owner.toLowerCase()}/`)
+    ? one.name
+    : null;
+}
+
+/**
  * `roles` is what its home lists it has a role in; null where that isn't shown. Another owner's reach the list a moment
  * after they're given, so one is said to be shut out only when making the agent just said it wasn't given (`without`)
  * and it still isn't listed.
@@ -62,6 +78,8 @@ export function firstStart(q: {
   readonly login: string;
   readonly roles: RolesRead | null;
   readonly made: string | null;
+  /** It was made with no repository named, so its having none is no matter of moments. */
+  readonly nowhere?: boolean | undefined;
   readonly without: readonly string[];
   /** Each `owner/name:key` that couldn't be named once it was made: a NotGiven key, whose words are written here. */
   readonly refused?: readonly string[] | undefined;
@@ -83,7 +101,17 @@ export function firstStart(q: {
   return {
     login: q.login,
     made: q.made !== null,
-    works: roles === null ? null : worksIn(roles, owner, q.made !== null),
+    works:
+      roles === null
+        ? null
+        : worksIn(roles, owner, q.made !== null && q.nowhere !== true),
+    nowhere:
+      roles !== null &&
+      roles.every === null &&
+      !roles.more &&
+      roles.rows.length === 0 &&
+      shutOut.length === 0 &&
+      (q.made === null || q.nowhere === true),
     shutOut,
     opensPulls:
       roles !== null &&

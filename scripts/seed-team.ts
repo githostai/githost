@@ -24,6 +24,8 @@
 //               a hundred scratch pull requests in harbor/trials (SEED_TRIALS), a fifth with failing checks
 //   coming back an issue of 105 comments that mara opened yesterday, 15 of them since, with SEED_LONG_ISSUE=1
 //   a night     four agents pushing to harbor/host until morning, with SEED_NIGHT=1 (scripts/seed-night.ts)
+//   breakfast   a finished page to try that went wrong after it was finished, and a command to allow, with SEED_BREAKFAST=1
+//               (or 2, another page and another fault) beside the night and the morning (scripts/newcomer-breakfast.ts)
 //   access      with SEED_ACCESS=1: people beside mara, different roles, a dozen keys, and names that look alike (below)
 //
 // The host stamps what it records with its own clock; seed-team-clock.ts moves those times onto the story's day
@@ -31,6 +33,7 @@
 // warns on stderr and the rest go on. Writes <workdir>/seed.json: mara's token and session, the runner's credential
 // and the live sessions, which demo-team.ts reports every minute so the runner reads as up.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { joinComputer } from "../tests/runner/join.ts";
@@ -63,6 +66,9 @@ const REPOS = [HOST, PROGRAM, TRIALS];
 const MORNING = process.env.SEED_MORNING === "1";
 /** Four agents at work in harbor/host all night, and what they did between two and three (scripts/seed-night.ts). */
 const NIGHT = process.env.SEED_NIGHT === "1";
+/** What somebody comes back to beside the morning and the night: a page to try and a command to allow (below). */
+/** 1 or 2: which of the two things went wrong with what was finished. */
+const BREAKFAST = process.env.SEED_BREAKFAST ?? "";
 /** Who can change what, and who has which key, at the size of a real program (below). */
 const ACCESS = process.env.SEED_ACCESS === "1";
 /** An issue of 105 comments that mara opened yesterday, with 15 of them since (scripts/seed-long-issue.ts). */
@@ -235,6 +241,8 @@ interface Member {
 }
 
 const P = PERSON;
+/** SEED_BREAKFAST's: the one that couldn't start, with a message waiting. */
+const DOCK_CARDS = "dock-cards";
 const TEAM: Member[] = [
   {
     name: "lead",
@@ -2452,6 +2460,204 @@ function night(): void {
   }
 }
 if (NIGHT) night();
+
+// ---- SEED_BREAKFAST=1, with the night: what else somebody comes back to in the morning (githost/githost#157). Both
+// agents are mara's own.
+//
+//   tide-board  finished what she asked for yesterday afternoon, a page of the week's low tides, at a quarter past one, and
+//               offers it to her. The page was right then. It reads tides/table.js, which tide-page changed an hour
+//               later to keep the table it had read first, so this morning it starts with yesterday. Nobody has noticed.
+//   boat-pages  with SEED_BREAKFAST=2, in tide-board's place: it gave each boat a page at its name, at a quarter past one.
+//               It also took away the numbered addresses she had asked it to keep, since cards on the docks have them.
+//               Its own comment says so, in passing. Nobody has noticed.
+//   dock-cards  is lead's. mara wrote to it yesterday afternoon, which starts it, and it couldn't start: its secrets couldn't
+//               be read. So her message is unread, and nothing has come of it.
+//   chart-tidy  wants to delete two folders of old charts, which its settings ask about, and stands still until she says.
+interface Finished {
+  readonly name: string;
+  /** What mara asked for, yesterday afternoon. */
+  readonly asked: { readonly title: string; readonly body: string };
+  /** What it said it was on, before the issue's number. */
+  readonly on: string;
+  readonly commit: string;
+  readonly files: Readonly<Record<string, string>>;
+  /** Its last words on the issue, and its status then, before the issue's number. */
+  readonly told: string;
+  readonly done: string;
+}
+const TIDE_BOARD: Finished = {
+  name: "tide-board",
+  asked: {
+    title: "The week's low tides on one page",
+    body: "Ruth's class wants to see the rock pools this week, and I have to give her a morning. One page I can open on my phone: today and the six days after, with each day's low tides. They can only come between 8 and noon, and it has to be 0.5 ft or lower.",
+  },
+  on: "Making one page of the week's low tides, for a phone",
+  commit: "One page of the week's low tides",
+  files: {
+    "tides/week.html": `<!doctype html>
+<title>Low tides this week</title>
+<h1>Low tides this week</h1>
+<ol id="days"></ol>
+<script type="module">
+  import { readTable } from "./table.js";
+  // The table starts with the day it was read on.
+  const days = await readTable();
+  document.querySelector("#days").replaceChildren(
+    ...days.slice(0, 7).map((d) => {
+      const li = document.createElement("li");
+      li.textContent = \`\${d.name}: \${d.lows.join(", ")}\`;
+      return li;
+    }),
+  );
+</script>
+`,
+  },
+  told: "You can [see this week's low tides on one page](https://tides.harbor.example/week), made for a phone. It lists today and the six days after, with every low tide's time and height, and marks the ones Ruth's class could come for: between 8 and noon, at 0.5 ft or lower.\n\nThe times come from `tides/table.js`, which the tide page reads too.",
+  done: "The week's low tides are on one page, for a phone",
+};
+const BOAT_PAGES: Finished = {
+  name: "boat-pages",
+  asked: {
+    title: "A boat's page at its own name",
+    body: "People can't remember that the Marigold is number 12. Give each boat's page an address with its name, like boats.harbor.example/marigold. Keep the numbered ones working too: they're on the cards at the docks, and Sam won't print new ones before spring.",
+  },
+  on: "Giving each boat's page an address with its name",
+  commit: "Each boat's page at its own name",
+  files: {
+    "boats/addresses.js": `// Which boat a page is about, from its address.
+import { boats } from "./list.js";
+
+const slug = (name) => name.toLowerCase().replaceAll(" ", "-");
+
+/** /marigold is the Marigold. */
+export const boatAt = (path) =>
+  boats.find((b) => \`/\${slug(b.name)}\` === path);
+`,
+    "boats/list.js": `export const boats = [
+  { number: 7, name: "Kittiwake", berth: "A3" },
+  { number: 12, name: "Marigold", berth: "B1" },
+  { number: 15, name: "Second Wind", berth: "B4" },
+];
+`,
+  },
+  told: "You can now [open a boat's page at its name](https://boats.harbor.example/marigold), and people can say it over the phone. Every boat has one.\n\nThe page finds its boat by name alone now, which let me take out the lookup by number, `/b/12` and the like. Nothing in the repository links to those.",
+  done: "Every boat's page has an address with its name",
+};
+function breakfast(it: Finished): void {
+  const two = minutesSinceTwo(T0, process.env.LOOK_ZONE ?? "America/Chicago");
+  const live = [it.name, "chart-tidy"];
+  live.forEach((name, i) => {
+    const member = mate(name, P, "running");
+    crewLive.push(member);
+    at(two + 590 - i, `make ${name}`, () => makeCrewmate(name, P, 20, false));
+    at(two + 580 - i, `start ${name}`, () => start(member));
+  });
+  const says = (name: string, text: string): Promise<J> =>
+    asAgent(name).then((t) =>
+      call("POST", "/api/v3/user/statuses", t, { text }),
+    );
+  const rests = async (): Promise<void> => {
+    const t = await asAgent(it.name);
+    await mcp(t, "report_usage", {
+      session: String(sessions.get(it.name)),
+      turns: [
+        {
+          turn: `${it.name}-end`,
+          state: "idle",
+          at: new Date().toISOString(),
+          usage: [],
+        },
+      ],
+    });
+    await mcp(t, "turn_end", {});
+  };
+  let number = 1;
+  at(two + 595, `mara asks ${it.name} for it`, async () => {
+    const r = await call(
+      "POST",
+      `/api/v3/repos/${HOST}/issues`,
+      maraToken,
+      it.asked,
+    );
+    number = Number(r.number);
+  });
+  at(two + 560, `${it.name} says what it's on`, async () => {
+    await says(it.name, `${it.on} (${HOST}#${String(number)}).`);
+  });
+  at(two + 60, `${it.name} pushes it`, async () => {
+    const author = { login: login(it.name), token: tok(it.name) };
+    git("remote", "set-url", "origin", authed(author));
+    git("fetch", "-q", "origin");
+    git("checkout", "-q", "-B", `seed/${it.name}`, "origin/main");
+    commit(author, it.commit, { ...it.files }, ago(two + 60));
+    push(author, "main");
+    await crewSpend(it.name, 6.4, two + 60);
+  });
+  at(two + 45, `${it.name} finishes it`, async () => {
+    const t = await asAgent(it.name);
+    await mcp(t, "comment", { repo: HOST, number, markdown: it.told });
+    await mcp(t, "update_issue", {
+      repo: HOST,
+      number,
+      state: "closed",
+      state_reason: "completed",
+    });
+    await says(it.name, `${it.done} (${HOST}#${String(number)}).`);
+  });
+  at(two + 43, `${it.name}'s turn ends`, rests);
+  at(two + 540, "make dock-cards", () =>
+    makeCrewmate(DOCK_CARDS, "lead", 10, false),
+  );
+  at(two + 535, "mara writes to dock-cards", async () => {
+    await call(
+      "POST",
+      `/api/v3/users/${login(DOCK_CARDS)}/messages`,
+      maraToken,
+      {
+        text: "Before you draw the new cards for the docks: Sam wants the emergency number at the top, and big enough to read from a boat. Show me one before you do the rest.",
+      },
+    );
+    // Her message starts it.
+    const { session } = await call(
+      "GET",
+      `/api/v3/users/${login(DOCK_CARDS)}/sessions`,
+      maraToken,
+    );
+    await take(String(session), {
+      ok: false,
+      error: "the secrets chosen for it couldn't be read",
+      cause: "secrets-unread",
+    });
+  });
+  at(75, "chart-tidy says what it's on", async () => {
+    await crewSpend("chart-tidy", 2.8, 75);
+    await says(
+      "chart-tidy",
+      "Making the charts folder smaller, so that a fresh copy of it takes seconds, not minutes. 2021 to 2025 are packed. The two oldest years are left, and nothing links to them.",
+    );
+  });
+  at(62, "chart-tidy asks to delete two folders", async () => {
+    const input = JSON.stringify({
+      command: "rm -r charts/2019 charts/2020",
+      description: "Delete the two oldest years of charts",
+    });
+    await mcp(await asAgent("chart-tidy"), "carry_question", {
+      // On harbor's own computer, whose Claude Code says that no data rule covers what's said there.
+      no_data_rule: true,
+      open: {
+        step: "toolu_chart_tidy_1",
+        tool: "Bash",
+        input,
+        digest: createHash("sha256").update(input).digest("hex"),
+        reason: "Delete the two oldest years of charts",
+        folder: "/home/agent/harbor/host", // paths-ok: a made-up machine
+        // Claude Code stands still there until it's answered.
+        held: true,
+      },
+    });
+  });
+}
+if (BREAKFAST !== "") breakfast(BREAKFAST === "2" ? BOAT_PAGES : TIDE_BOARD);
 
 // ---- What stops agents that nobody stopped (githost/githost#470): the Claude plan two of them run on has no usage
 // left for three hours, so both sleep until it's back, as githostd reports it (crates/githostd/src/cause.rs); and

@@ -39,11 +39,8 @@ const ASKED = {
 } as const;
 type Asked = keyof typeof ASKED;
 
-/**
- * The kinds Home asks for. Without `permission` for one deploy (githost#931): an Inbox on the version before refuses a
- * kind it doesn't know, and nothing sends one yet.
- */
-const KINDS = Object.keys(ASKED).filter((k) => k !== "permission");
+/** The kinds Home asks for. */
+const KINDS = Object.keys(ASKED);
 
 /** The same, once it's known who asked (githost#388): a kind that isn't here keeps its words above. */
 const ASKED_BY: Partial<Record<Asked, (who: string) => string>> = {
@@ -92,6 +89,8 @@ export interface ReadyLine {
   /** `owner/name`, or null for an invitation to one they can't read yet. */
   readonly repo: string | null;
   readonly repoId: number | null;
+  /** Several computers by one name, and `since` is the newest's; undefined for anything else. */
+  readonly several?: true | undefined;
   /** Where it's done: a question's own comment, a review's changes. */
   readonly href: string;
 }
@@ -103,12 +102,22 @@ export interface Question {
   readonly href: string;
 }
 
+/** An unread mention nobody says they wait on. */
+export interface News {
+  readonly who: string;
+  readonly quote: string;
+  readonly title: string;
+  readonly href: string;
+}
+
 /** What's ready: Home's lines, and whether more waits than these. */
 export interface Ready {
   readonly lines: readonly ReadyLine[];
   readonly more: boolean;
   /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait for an answer. */
   readonly mentioned: number;
+  /** The newest of those, each with who wrote and how their words begin: a question may be among them. */
+  readonly news: readonly News[];
   /** An ask's repository couldn't be checked just now, so it has no title and isn't a line: Home says so. */
   readonly partial: boolean;
   /**
@@ -130,6 +139,7 @@ export async function readReady(
       lines: [],
       more: false,
       mentioned: 0,
+      news: [],
       partial: false,
       asking: [],
       whole: true,
@@ -162,39 +172,61 @@ export async function readQuestions(
   }
 }
 
-/** A computer's question as it was titled before it asked whose the computer is, which an unanswered one still has. */
-const TITLED_BEFORE = "Transcripts from ";
+/** The computer's name in its question, as auth titles it (auth's machine-actor.ts), or did before it asked whose the computer is. */
+const NAMED = [
+  /^Another computer says it's (.*)\. Is it yours\?$/s,
+  /^Is (.*) yours\?$/s,
+  /^Transcripts from (.*)$/s,
+];
+const nameIn = (title: string): string => {
+  for (const named of NAMED) {
+    const name = named.exec(title)?.[1];
+    if (name !== undefined) return name;
+  }
+  return title;
+};
+const isAnother = (title: string): boolean => NAMED[0]?.test(title) === true;
 
-/** What a computer's question asks (auth's machine-actor.ts): whose it is comes before anything about transcripts (githost#916). */
+/** What a computer's question asks: whose it is comes before anything about transcripts (githost#916). */
 const titleOf = (title: string): string =>
-  title.startsWith(TITLED_BEFORE)
-    ? `Is ${title.slice(TITLED_BEFORE.length)} yours?`
-    : title;
+  isAnother(title) ? title : `Is ${nameIn(title)} yours?`;
 
 /** What it says under that: the name is the computer's own word, so it says only that one has it. */
-const computerWords = (agent: string | null): string =>
-  `${agent?.split("/").at(-1) ?? "One of your agents"} was used on a computer with this name. If you don't recognize it, its page says what to do. If it's yours, choose whether transcripts from it come to githost.`;
+const computerWords = (agent: string | null, another: boolean): string =>
+  `${agent?.split("/").at(-1) ?? "One of your agents"} was used on a computer with this name. ` +
+  (another
+    ? "It can be the one you know, if Claude Code was set up again there. "
+    : "") +
+  "If you don't recognize it, its page says what to do. If it's yours, choose whether transcripts from it come to githost.";
+
+/** Where a person's computers are listed, each with what tells it from the others. */
+const COMPUTERS = "/settings/runners";
 
 /**
- * Several computers with one name ask the same thing in the same words, so they're one line, where the first of them
- * stood: it says how many, and opens that first one. Answered, the line counts one fewer. Where not all were read
- * (`more`), it says several (githost#481).
+ * Several computers with one name ask the same thing, so they're one line, where the first of them stood: it says how
+ * many, when the newest turned up, and opens the list of them. Answered, the line counts one fewer. Where not all were
+ * read (`more`), it says several (githost#481).
  */
 function folded(lines: readonly ReadyLine[], more: boolean): ReadyLine[] {
-  const alike = new Map<string, number>();
+  const alike = new Map<string, ReadyLine[]>();
+  const keyOf = (l: ReadyLine): string => nameIn(l.title).toLowerCase();
   for (const l of lines)
     if (l.kind === "transcripts")
-      alike.set(l.title, (alike.get(l.title) ?? 0) + 1);
-  const said = new Set<string>();
+      alike.set(keyOf(l), [...(alike.get(keyOf(l)) ?? []), l]);
   return lines.flatMap((l) => {
-    const n = l.kind === "transcripts" ? (alike.get(l.title) ?? 1) : 1;
-    if (n === 1) return [l];
-    if (said.has(l.title)) return [];
-    said.add(l.title);
+    const same = l.kind === "transcripts" ? (alike.get(keyOf(l)) ?? []) : [];
+    if (same.length <= 1) return [l];
+    if (same[0] !== l) return [];
+    const times = same.flatMap((s) => s.since ?? []);
     return [
       {
         ...l,
-        words: `${more ? "Several" : String(n)} computers have this name, and your agents were used on each. If you don't recognize one, its page says what to do. For each that's yours, choose whether transcripts from it come to githost.`,
+        title: `${more ? "Several" : String(same.length)} computers say they're ${nameIn(l.title)}. Are they all yours?`,
+        words:
+          "Your agents were used on each. They can be one computer, if Claude Code was set up again there. If you don't recognize one, its page says what to do. For each that's yours, choose whether transcripts from it come to githost.",
+        since: times.length === 0 ? null : Math.max(...times),
+        several: true,
+        href: COMPUTERS,
       },
     ];
   });
@@ -216,7 +248,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
           act: ASKED[kind].act,
           words:
             kind === "transcripts"
-              ? computerWords(a.by)
+              ? computerWords(a.by, isAnother(a.subject.title))
               : wordsOf(kind, a.by, viewer, kind === "mention" && a.asks),
           title:
             kind === "transcripts" ? titleOf(a.subject.title) : a.subject.title,
@@ -263,6 +295,12 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
     ),
     more,
     mentioned: answer.mentioned ?? 0,
+    news: (answer.news ?? []).map((n) => ({
+      who: n.author,
+      quote: withoutMention(n.quote, viewer ?? ""),
+      title: n.title,
+      href: localOf(n.html_url),
+    })),
     partial,
     asking: asking.filter(
       (q, k) => asking.findIndex((x) => x.login === q.login) === k,

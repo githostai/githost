@@ -234,6 +234,11 @@ impl<'a> Store<'a> {
         (self.gets.load(Ordering::Relaxed), self.got.load(Ordering::Relaxed))
     }
 
+    /// About the bytes its packs hold: where each one's last entry begins, from their indexes alone.
+    pub(crate) fn held(&self) -> u64 {
+        self.packs.iter().filter_map(|p| p.offsets.get_or_init(|| sorted_offsets(&p.key, &p.idx)).last()).sum()
+    }
+
     /// The first stored object that couldn't be read. The checks take a failed read for an answer
     /// (an ancestry walk that breaks off says "force push"): true enough of a local file that can't
     /// be read, but a get can fail by itself, so a receive whose reads failed fails whole.
@@ -1262,6 +1267,8 @@ mod tests {
                     {
                         crate::retire_pack(&cfg, "r", n.trim());
                     }
+                    // Lets go of `pack_files` for a moment: it's the process's, and other tests wait for it.
+                    std::thread::sleep(std::time::Duration::from_micros(200));
                 }
             });
             for f in fills {

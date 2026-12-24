@@ -9,6 +9,8 @@
  * or closed, and nothing is allowed.
  * Where nothing holds the question (githost/githost#918), the agent has gone on: a yes waits for it, for a day, and is
  * taken back here until it's used.
+ * One the agent's session fell asleep on (githost/githost#1004) is answered the same way: the answer is a message, which
+ * wakes it, and this says whether the agent has read it.
  * AskedHere keeps it the same question while the page is open.
  *
  * @example <AskToRun short="scout" on="studio" ask={ask} away={null} working about="Add the harbor table" more={0} at={null} action="/agents/ines/scout" />
@@ -47,11 +49,12 @@ interface Props {
 const { short, on, ask, away, working, about, more, kept, at, action } = Astro.props;
 const there = on ?? "its computer";
 const { stands } = ask;
-const open = stands.kind === "open" || stands.kind === "unreached";
+const late = stands.kind === "late";
+const open = stands.kind === "open" || stands.kind === "unreached" || late;
 const runs = askedTool(ask.tool, ask.input);
 const { may, hidden } = ask;
 /** Nothing of it reached githost, not even whether it's to run something: only that it's open, and why it stays there. */
-const untold = hidden === "rule" || hidden === "unsaid";
+const untold = hidden === "rule" || hidden === "unsaid" || hidden === "unshared";
 /** A question of its own, in place of something it wants to run. */
 const asks = askedTool(ask.tool, null).kind === "question";
 const mayAnswer = open && (may.allow || may.reply || may.refuse);
@@ -67,6 +70,8 @@ const reaches = runs.kind === "web" || runs.kind === "server";
 const title =
   untold && open ? `${short} is asking something on ${there}`
   : untold && stands.kind === "elsewhere" ? `This was answered on ${there}.`
+  : stands.kind === "told" ? `${stands.answered ? "Answered" : "Closed"}. ${stands.read === true ? `${short} has read ${stands.answered ? "your answer" : "what you wrote"}.` : stands.read === false ? `${short} hasn't read ${stands.answered ? "your answer" : "what you wrote"} yet.` : `${short} gets ${stands.answered ? "your answer" : "what you wrote"} as a message.`}`
+  : stands.kind === "closed-late" ? `Closed. ${short} isn't told, and sleeps on.`
   : asks && stands.kind === "allowed" ? `Answered. ${short} has gone on with your answer.`
   : asks && stands.kind === "refused" ? `Closed. ${short} goes on with its best guess.`
   : asks && stands.kind === "elsewhere" ? `This was ${stands.allowed ? "answered" : "closed"} on ${there}.`
@@ -88,7 +93,7 @@ const title =
   : `${short} wants to ${runs.wants}${on === null || reaches ? "" : ` on ${on}`}`;
 const by = "by" in stands ? stands.by : null;
 const whoDid = by?.you === true ? "You" : "Somebody else who may answer";
-const done = stands.kind === "allowed" || stands.kind === "ran" || stands.kind === "kept";
+const done = (stands.kind === "told" && stands.answered) || stands.kind === "allowed" || stands.kind === "ran" || stands.kind === "kept";
 const upFirst = (t: string): string => t.slice(0, 1).toUpperCase() + t.slice(1);
 const ID = `ask-${ask.id}`;
 const mark = done ? "check-circle" : !open ? "info" : asks || untold ? "comment" : runs.path !== null ? "pencil" : runs.kind === "web" ? (ask.tool === "WebSearch" ? "search" : "globe") : runs.kind === "server" ? "webhook" : "terminal";
@@ -103,6 +108,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
       <p class="ask-meta">
         {open && asks && titled && `${short} asks${on === null ? "" : `, on ${on}`} · `}{open && <>Asked <Time at={ask.firstAsked} format="words" />{reaches && on !== null && `, on ${on}`}{ask.helper !== null && ` by its helper ${visibleName(ask.helper)}`}{more > 0 && ` · ${more} more after this`}</>}
         {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{whoDid} {asks ? (stands.kind === "allowed" ? "answered it" : "closed it") : stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.at} format="words" />.</>}
+        {(stands.kind === "told" || stands.kind === "closed-late") && <>{whoDid} {stands.kind === "told" && stands.answered ? "answered it" : "closed it"}{stands.by.through !== null && ` ${visibleName(stands.by.through)}`} <Time at={stands.at} format="words" />.{stands.kind === "told" ? stands.read !== true && ` It's a message to ${short}, which wakes it.` : ` To wake ${short}, write to it.`}</>}
         {(stands.kind === "kept" || stands.kind === "ran") && by !== null && <>{whoDid} allowed it{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.kind === "ran" ? stands.allowedAt : stands.at} format="words" />{stands.kind === "ran" && <>, and it started <Time at={stands.at} format="words" /></>}.{stands.kind === "kept" && <> It's good for this, once, until <Time at={stands.until} format="day-time" />.</>}</>}
         {stands.kind === "taken-back" && <>The yes was taken back <Time at={stands.at} format="words" />, and {short} is told.</>}
         {stands.kind === "unused" && <>It was allowed <Time at={stands.allowedAt} format="words" />{unusedWhy(stands.why, stands.by, short)}. If {short} still needs to, it asks again.</>}
@@ -137,7 +143,10 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   {open && !mayAnswer && hidden === "off" && (
     <p class="ask-note ask-last"><Icon name="info" /><span>{short} is in a window opened on {there}, and its questions are answered there. To answer them here from now on, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
   )}
-  {open && untold && (
+  {open && hidden === "unshared" && (
+    <p class="ask-note ask-last"><Icon name="lock" /><span>Answer it on {there}. githost isn't shown the question, because {short}'s transcripts from there stay there. To read and answer its questions here from now on, <a href={`${action}#tr-h`}>keep its transcripts on githost</a>, and type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
+  )}
+  {open && untold && hidden !== "unshared" && (
     <p class="ask-note ask-last"><Icon name="lock" /><span>Answer it on {there}. {hidden === "rule" ? "githost isn't shown the question, because the Claude account there has a data rule, such as zero data retention." : "githost isn't shown the question, because Claude Code there didn't say whether its Claude sign-in has a data rule, such as zero data retention. With an API key or a gateway, it may never say."}{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
   )}
   {((open && !mayAnswer && hidden !== "off" && !untold) || stands.kind === "only-there") && (
@@ -156,7 +165,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
         {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
         <OwnQuestion short={short} asks={runs.asks} answerable id={ID} titled={titled} />
       </form>}
-      {may.reply && <p class="ask-about">Kept as a message to {short}, with the question.</p>}
+      {may.reply && <p class="ask-about">{late ? `${short} has gone to sleep since. Your answer goes to it as a message, with the question, and wakes it.` : `Kept as a message to ${short}, with the question.`}</p>}
       <div class="ask-acts">
         {may.reply && <div class="ask-yes"><Button type="submit" form={`${ID}-form`} name="answer" value="reply">Answer</Button></div>}
         {may.refuse && (
@@ -165,7 +174,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
             <form method="post" action={action}>
               <input type="hidden" name="question" value={ask.id} />
               {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
-              <p class="ask-about">{short} goes on with its best guess.</p>
+              <p class="ask-about">{late ? `${short} sleeps on, unless you write something here: that goes to it as a message, and wakes it.` : `${short} goes on with its best guess.`}</p>
               <label for={`${ID}-words`}>Anything it should know? <span class="hint">(optional)</span></label>
               <textarea id={`${ID}-words`} name="words" rows="2" maxlength="10000"></textarea>
               <div class="ask-send"><Button type="submit" name="answer" value="refuse">Close the question</Button><Button href={`${action}?question=${ask.id}#question`} variant="invisible">Cancel</Button></div>

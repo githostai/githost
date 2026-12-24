@@ -195,7 +195,7 @@ This is what githost's does:
   ([An agent's own timers](#an-agents-own-timers)). It does so only in an agent's session.
 - **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's
   waiting for you, and say that the session is open, with your computer's name and the conversation's id. In an
-  agent's session they also say when it's working, the tokens each turn used, what it's waiting on when it stops,
+  agent's session they also say when it's working, the tokens each turn used, that Claude Code asks you something, what it's waiting on when it stops,
   and how many commands or helpers are still running, never what they are.
 - **What's said in a session you open goes to githost only if it's an agent's session and you've said yes** to
   [sharing it from this computer](agents.md#read-its-conversation). Signed in as yourself, it never goes.
@@ -206,55 +206,32 @@ goal is met, and stop it when its budget is spent. The rest of this page has eac
 
 ## Answer from your phone
 
-When Claude Code asks whether your agent may run a command or change a file, you can answer on the agent's page, from
-your phone too. The page shows the whole command or change. Whoever answers first settles it, there or where Claude
-Code asked. **Your yes on githost runs the command on that computer,** so whoever can act as you on githost can say it
-too.
-
-**When your agent asks you something of its own,** such as which database to use, the page shows its question and the
-choices it gives. Pick one, write your own words, or both, and the agent goes on with your answer. Close the question
-instead, and the agent goes on with its best guess. githost keeps your answer, with the question, as a message from you
-to the agent. That message stays when the conversation is deleted, and when its repository keeps conversations only for
-so many days.
+What Claude Code asks of you while your agent works, you can answer on the agent's page on githost, from your phone too:
+[When an agent asks you something](when-an-agent-asks-you.md) has how you hear of it, what a yes allows, and what happens
+if you don't answer. The plugin carries the question and your answer. Where that's on depends on how the session began:
 
 | Where the agent runs                                          | Answering from githost                                              |
 | ------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost             |
-| In a window you opened, signed in as an agent                 | Off, until you turn it on there                                     |
+| In a window you opened, signed in as an agent                 | Off, until you share its conversation and turn it on there          |
 | In a window you opened, signed in as yourself                 | Never. githost isn't told that Claude Code asks, so answer it there |
 | On githost's own machines                                     | On, where your repository's settings have an `ask` rule             |
 
-**On githost's own machines, nothing waits for you.** Claude Code refuses what an `ask` rule covers, githost asks you, and
-the agent goes on with other work. Your answer reaches it as a message. A yes there is for exactly that step in that
-folder, once, and lasts a day. You can take it back until the agent has used it. A rule can cover a command, a change to a
-file, a web page, a search or a server's tool, such as `mcp__linear__create_issue`.
+**To turn it on in your own windows,** type `/githost-answers on` in Claude Code's terminal, on that computer, and
+`/githost-answers off` to turn it off. It holds for every session there. `/githost-answers` by itself says which it is. An
+answer on githost can't change it, and neither can a repository's settings.
 
-On your own computer, [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
+**On your own computer,** [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
 it yourself. An agent already at work has this from its next session.
 
-Type `/githost-answers on` or `/githost-answers off` in Claude Code's terminal, on that computer. It holds for every
-session there. `/githost-answers` by itself says which it is. An answer on githost can't change it, and neither can a
-repository's settings.
+**What's asked goes to githost only where the conversation may.** Otherwise your agent's window tells githost that something
+is asked, so that your phone can ring, and nothing of what: where a data rule covers it, and where you haven't said yes to
+sharing its conversation. The same goes for an API key or a gateway, where Claude Code may not say whether a data rule
+applies. While answering from githost is off, githost hears what kind of step it is, and none of its words.
 
-- **A yes counts once, for exactly what the page showed you.** If part of it was masked as a secret, or it was too long
-  to send, you can't say yes on githost. A question of the agent's own can be answered with a part masked, but not when
-  it was too long.
-- **No answer is never a yes.** The question stays open where Claude Code asked it.
-- **What's asked goes to githost only where the conversation may.** Where a data rule covers it, or in a window whose
-  conversation you haven't said yes to sharing, nothing of it is sent. While answering from githost is off, githost
-  hears that something is asked, and not what.
-- **With an API key or through a gateway, you may have to answer at the computer.** Claude Code may not say there whether
-  a data rule applies, and the plugin then sends nothing of what's asked.
-- **Where only the computer can take your answer, the agent's page says why,** and you're told all the same that
-  something waits there.
-- **Commands, edits, new files, web pages, searches, a connected server's tools and the agent's own questions** can be
-  answered on githost. Whatever else Claude Code asks, such as a yes to its plan, you're told of, and answer at the
-  computer.
-- **A question answered at the computer may stand on githost until the tool finishes,** where it's a web page, a search
-  or a server's tool.
-- **An agent that githost starts doesn't have the services you've connected to Claude Code,** such as Linear. An agent
-  in a window you open yourself does. On your own computer, the runner's [`strict_mcp`](../api/runners.md) setting can
-  give every agent there all of yours, and they'd act as you.
+**An agent that githost starts doesn't have the services you've connected to Claude Code,** such as Linear. An agent in a
+window you open yourself does. On your own computer, the runner's [`strict_mcp`](../api/runners.md) setting can give every
+agent there all of yours, and they'd act as you.
 
 ## An agent started on a runner knows its goal
 

@@ -997,6 +997,53 @@ describe("pulls: reviews", () => {
     });
   });
 
+  it("waits on whoever asked for changes, not on somebody else who only answered a question (githost#157)", async () => {
+    const out = await withCollab((access) => {
+      const n = open(access).number;
+      const other = acting(OTHER, "write");
+      const waits = () =>
+        PullsSql.select(access.context.sql, 1001, n)?.waitingOn;
+      const says = (by: Issues.Acting, at: number) => {
+        IssuesOps.commentOn(
+          access,
+          by,
+          { number: n, body: "Blue, please.", mentions: [] },
+          PullsOps.turnAt(access, n, at),
+        );
+        PullsOps.refreshWaiting(access, n);
+        return waits();
+      };
+      return {
+        // Nobody has reviewed: a comment is what the author answers.
+        commented: says(other, T0 + 1),
+        answered: says(agent, T0 + 2),
+        reviewed: (() => {
+          PullsOps.submitReview(
+            access,
+            owner,
+            n,
+            { event: "REQUEST_CHANGES", body: "Add a test." },
+            T0 + 3,
+          );
+          return waits();
+        })(),
+        asks: says(agent, T0 + 4),
+        told: says(other, T0 + 5),
+        done: says(agent, T0 + 6),
+      };
+    });
+    const author = { kind: "author", accounts: [AGENT] };
+    const reviewer = { kind: "reviewers", accounts: [OWNER] };
+    expect(out).toEqual({
+      commented: author,
+      answered: { kind: "reviewers", accounts: [OTHER] },
+      reviewed: author,
+      asks: reviewer,
+      told: author,
+      done: reviewer,
+    });
+  });
+
   it("orders turns in the same millisecond: a reply stamped with the review's clock still hands the turn back", async () => {
     const out = await withCollab((access) => {
       const n = open(access).number;
@@ -1505,6 +1552,25 @@ describe("pulls: threads and merging", () => {
       "LEFT",
     ]);
     expect(out.elsewhere).toBe(404);
+  });
+
+  it("says on the pull page which agents a comment mentions, and who hasn't heard it", async () => {
+    const mentioned = await withCollab((access) => {
+      const { number } = open(access);
+      const agent = AGENT_IDS + 7;
+      IssuesOps.commentOn(
+        access,
+        owner,
+        { number, body: "@lead, look", mentions: [agent] },
+        T0,
+      );
+      return PullsOps.readPullPage(access, owner, number, {})
+        .timeline.head.flatMap((i) =>
+          i.kind === "comment" ? (i.comment.mentioned ?? []) : [],
+        )
+        .map((m) => [m.accountId === agent, m.heard]);
+    });
+    expect(mentioned).toEqual([[true, null]]);
   });
 
   it("gives the pull page its newest threads in order, and says older ones are left out", async () => {

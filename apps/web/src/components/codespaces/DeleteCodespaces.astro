@@ -21,8 +21,10 @@ interface Props {
   of: readonly OwnCodespace[];
   action: string;
   cancel: string;
+  /** What its agents' folders hold was asked for and couldn't be read: said, since nothing brings the files back. */
+  foldersUnread?: boolean | undefined;
 }
-const { of, action, cancel } = Astro.props;
+const { of, action, cancel, foldersUnread = false } = Astro.props;
 /** Nothing to lose is said only when somebody looked. */
 const clean = ({ unpushed: u }: OwnCodespace): boolean => u !== null && nothingUnpushed(u);
 /** One that never ran has nothing on its disk: said plainly, with no push lines. */
@@ -85,6 +87,7 @@ const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "i
       <li><strong>Everything in {its} repositories is pushed.</strong>{one !== undefined && one.unpushed !== null && <>{" "}githost looked <Time at={one.unpushed.at} />.</>}</li>
     )}
     {loose.length > 0 && <li><strong>Files in no repository:</strong>{" "}<ul class="dc-work">{loose.map((line) => <li>{line}</li>)}</ul></li>}
+    {foldersUnread && ran.length > 0 && <li><strong>Files in no repository:</strong>{" "}couldn't be read just now, so there may be some. <a href={Astro.url.pathname + Astro.url.search}>Look again</a></li>}
     {ran.length > 0 && <li><strong>Any other files in {it2}</strong> are deleted too, ignored ones such as <code>.env</code> and the tools installed there included.</li>}
     {unbegun > 0 && <li><strong>Not begun yet:</strong> {plural(unbegun, "agent")}, waiting for you to sign in to Claude there. What {unbegun === 1 ? "it was asked stays on its page" : "they were asked stays on their pages"}, to start again somewhere else.</li>}
     {begun > 0 && <li><strong>Agents there:</strong> {plural(begun, "agent")}. Any at work will stop. Their conversations are kept, and work of theirs that isn't pushed goes with the disk.</li>}

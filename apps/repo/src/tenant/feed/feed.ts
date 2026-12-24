@@ -6,6 +6,7 @@
 import type * as Directory from "../directory/directory.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Listing from "../listing/listing.ts";
+import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as WikiText from "../wiki-text/wiki-text.ts";
 import type * as Status from "../status/status.ts";
@@ -120,6 +121,7 @@ interface Head {
 
 /** `GET /feed/events`: the Tenant's own feed for its owner, paged; 410 `cursor-gone` outside the window. */
 interface EventsQuery {
+  /** The seq the page starts below, or a moment (`untilCursor`): the newest before it. */
   readonly cursor: string | null;
   readonly limit: number;
   /** One actor's events (an agent's page); null: all. */
@@ -153,10 +155,19 @@ interface AgentStats {
   /** Its latest push, at any Tenant, in the last 90 days. */
   readonly lastPushAt: number | null;
   /**
-   * The repositories it holds a grant on: here, directly or through a team, and at other Tenants,
-   * counted to at most REPOS_COUNTED, which reads as "at least".
+   * The repositories it was added to, here and at other Tenants, counted to at most REPOS_COUNTED, which reads as
+   * "at least". A role on every repository here isn't among them: `roles` has that.
    */
   readonly repos: number;
+  /** The most it may do; only for whoever manages it, the Tenant's owner. */
+  readonly roles?:
+    | {
+        /** Its role on every repository here, those made later too; null for none. */
+        readonly every: Reach.Role | null;
+        /** The highest role it has on one it was added to; null where it was added to none, or githost can't say. */
+        readonly highest: Reach.Role | null;
+      }
+    | undefined;
   /**
    * Its run as its Account last told it: its state, and the cause where it isn't working. Null when none is known, and for a reader who
    * doesn't read its statuses.
@@ -238,6 +249,14 @@ export type {
  */
 const EVENTS_PAGE_DEEP = 400;
 
+/** A cursor at a moment (ms), for a feed to find its own place from. */
+const untilCursor = (ms: number): string => "@" + String(ms);
+/** The moment a cursor names, or undefined for a seq's. */
+function untilOf(cursor: string): number | undefined {
+  const m = /^@(\d{1,15})$/.exec(cursor);
+  return m === null ? undefined : Number(m[1]);
+}
+
 /** The most kinds one page of events is narrowed to. */
 const MAX_KINDS = 20;
 const KINDS_SAID = `kinds must be at most ${String(MAX_KINDS)} comma-separated feed kinds`;
@@ -255,6 +274,8 @@ export {
   EVENTS_PAGE_DEEP,
   KINDS_SAID,
   kindsOf,
+  untilCursor,
+  untilOf,
   MAX_AGENTS,
   SAID_SHOWN,
   MAX_PULL_SCAN,

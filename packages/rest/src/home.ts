@@ -629,6 +629,11 @@ export async function home(
       .toSorted((x, y) =>
         x.yours === y.yours ? y.usd - x.usd : x.yours ? -1 : 1,
       ),
+    // Whatever their agents are on: a main branch that nobody is on is the one that most needs saying (githost#157).
+    failing: {
+      repository_ids: r.read.flatMap(({ a }) => a.failing),
+      left_out: r.leftOut,
+    },
     done: {
       closed: closed.map((o) => ({
         repository_id: o.repoId,

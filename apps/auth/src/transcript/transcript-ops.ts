@@ -22,7 +22,7 @@
 // session runs (2,064 at the very most: see MAX_PARTS), and an append past MAX_PARTS is refused.
 //
 // How long is the goal repository's to say (`transcripts:`, `transcripts_days:` in its
-// .githost/config), read once as the session starts (session-ops.ts keptDays) and kept with it
+// .githost/config), read once as the session starts (goal-repo-ops.ts keptDays) and kept with it
 // (begin): a later change is for later sessions, and deletes nothing already kept. Off (0 days),
 // every append is refused as closed, whatever the runner sends.
 import type { R2ObjectBody, R2UploadedPart } from "@cloudflare/workers-types";

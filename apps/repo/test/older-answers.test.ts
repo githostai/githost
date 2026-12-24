@@ -111,14 +111,21 @@ describe("a person's Inbox on the version before", () => {
     ).toEqual({ asked: [], messages: [{ ...m, answeredAt: null }] });
   });
 
-  it("doesn't say what step an agent asks to take (githost#918)", async () => {
+  it("doesn't say whether Claude Code stands still for a step (githost#841)", async () => {
     const mentions = [{ ...said, wrote }];
+    const step = { wants: "run a command", what: "make", waits: true };
+    const asks = [
+      { step, mentions },
+      { step: null, mentions },
+    ];
     expect(
-      await InboxClient.ready(
-        inbox({ groups: [{ asks: [{ mentions }] }], more: false }),
-        ref,
-      ),
-    ).toEqual({ groups: [{ asks: [{ step: null, mentions }] }], more: false });
+      await InboxClient.ready(inbox({ groups: [{ asks }], more: false }), ref),
+    ).toEqual({
+      groups: [
+        { asks: [{ step: { ...step, held: false }, mentions }, asks[1]] },
+      ],
+      more: false,
+    });
   });
 
   it("keeps what this version sends", async () => {
@@ -135,7 +142,12 @@ describe("a person's Inbox on the version before", () => {
         {
           asks: [
             {
-              step: { wants: "run a command", what: "make", waits: false },
+              step: {
+                wants: "run a command",
+                what: "make",
+                waits: true,
+                held: true,
+              },
               mentions,
             },
           ],
@@ -143,6 +155,7 @@ describe("a person's Inbox on the version before", () => {
       ],
       more: true,
       mentioned: [3],
+      news: [{ repoId: 3, ask: { mentions } }],
     };
     expect(await InboxClient.ready(inbox(ready), ref)).toEqual(ready);
   });

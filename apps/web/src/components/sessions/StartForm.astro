@@ -18,10 +18,11 @@ import RoleField from "./RoleField.astro";
 import MaySentence from "../agents/MaySentence.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import WaysToRun from "./WaysToRun.astro";
+import { ADD_ROLES } from "../../lib/account/may-do";
 import { claudeKeyPath, orgSecretPath, secretPath, waysFor } from "../../lib/ways";
 import { orgPeoplePath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
-import { markedIn, ON_GITHOST, STOPS, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
+import { markedIn, ON_GITHOST, startLabel, STOPS, STOPS_EITHER_WAY, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
 import type { InCodespaces } from "@githost/lib/held-words";
 import type { FirstStart } from "../../lib/first-start";
 import type { RolesHere } from "../../lib/roles";
@@ -42,6 +43,8 @@ interface Props {
   inCodespaces: InCodespaces | null;
   /** Where the viewer makes a codespace of their own and comes back here; null where none is offered. */
   newCodespace: string | null;
+  /** The repository a codespace made for it opens on; null for none (lib/first-start.ts onlyOwn). */
+  repo: string | null;
   /** Whether it could run in githost's containers now; null where that can't be read here. */
   claude: ClaudeHere | null;
   /** Whether the viewer may set the owner's secrets: the person themselves, or an org's owner, signed in. */
@@ -85,7 +88,7 @@ interface Props {
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -100,7 +103,7 @@ const valid = (v: string | null | undefined) => v !== null && v !== undefined &&
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
 const chosen = valid(values?.where) ? values!.where : valid(on) ? on : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
-const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, first: unbegun && place?.holds === null });
+const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, repo, first: unbegun && place?.holds === null });
 /** Its organization's credential, where that's only for agents that work in the repositories chosen for it. */
 const byRepo = containers && claude?.credential?.state === "kept" && claude.credential.byRepo === true ? (claude.credential.secret ?? "ANTHROPIC_API_KEY") : null;
 /** What it was asked waits for one of them, so there's nothing more to say or press here. */
@@ -116,13 +119,14 @@ const can = ways !== null || choices.length === 0 ? undefined
 const startingAt = left !== null && left > 0 ? centsUp(left) : 20;
 const amountShown = values?.amount ?? amountWords(startingAt);
 const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) : startingAt;
-const label = (n: number) => `Start, up to ${amountWords(n)}`;
 const computersPage = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
 // Who pays depends on the way that comes first, and each says so above.
-const spendHint = ways !== null ? STOPS : (choices.find((c) => c.value === chosen)?.spend ?? STOPS);
+const spendHint = ways !== null ? STOPS_EITHER_WAY : (choices.find((c) => c.value === chosen)?.spend ?? STOPS);
 // What was sent, else the role it had.
 const role = roles === null ? "" : (values?.role ?? had ?? "");
 const next = roles === null ? runsOn : withRole(runsOnNoRole, roles.roles.find((r) => r.role === role) ?? null);
+/** The repository of the issue it can't open, where this press can add it there too (githost#1002). */
+const addTo = refused?.addTo;
 const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? refused.why : undefined);
 ---
 <form method="post" action={action} class="set-sheet sf" aria-labelledby="start-h" data-start-form data-awaits data-again={again} data-starts={waits ? page : undefined}>
@@ -132,7 +136,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     {first === null ? <h3 id="start-h" class="sess-form-h">Start {short}</h3> : (
       <div class="sf-made" role={first.made ? "status" : undefined} data-focus-on-load={first.made && refused === null ? "" : undefined} tabindex="-1">
         <h3 id="start-h" class="sess-form-h">{first.made ? `${short} is made` : `Start ${short}`}</h3>
-        {first.works !== null && <p class="sf-plain"><MaySentence of={first.works} />.</p>}
+        {first.works !== null && <p class="sf-plain"><MaySentence of={first.works} />.{first.nowhere && <>{" "}<a href={`${page}?${new URLSearchParams({ add: "1" })}#may-h`}>Add one</a> if its work is in a repository.</>}</p>}
         {first.shutOut.length > 0 && (
           <div class="sf-out">
             <p>{short} can't work in {first.shutOut.map((r, i) => <>{i > 0 && (i === first.shutOut.length - 1 ? " or " : ", ")}<a href={`${repoSettingsPath(r, "access")}?${new URLSearchParams({ add: "1", login: first.login })}#grant`} target="_blank" rel="noopener">{r}</a></>)} yet, because it hasn't been given access there.</p>
@@ -176,8 +180,15 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <summary>It can also take its work from an issue</summary>
       <div class="field">
         <label for="start-goal">Issue <span class="muted">(optional)</span></label>
-        <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? ""} autocomplete="off" spellcheck="false" placeholder={`${roles?.repo ?? "owner/repo"}#12`} aria-describedby={at("goal") !== undefined ? "start-goal-why start-goal-hint" : "start-goal-hint"} aria-invalid={at("goal") !== undefined ? "true" : undefined} />
+        <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? ""} autocomplete="off" spellcheck="false" placeholder={`${roles?.repo ?? "owner/repo"}#12`} aria-describedby={at("goal") !== undefined ? "start-goal-why start-goal-hint" : "start-goal-hint"} aria-invalid={at("goal") !== undefined ? "true" : undefined} {...(at("goal") !== undefined ? { "data-focus-on-load": "" } : {})} />
         {at("goal") !== undefined && <span class="sf-why" id="start-goal-why">{at("goal")}</span>}
+        {addTo !== undefined && (
+          <fieldset class="sf-add" data-sf-add={addTo}>
+            <legend>Add {short} to {addTo} as you start it?</legend>
+            <input type="hidden" name="add-to" value={addTo} />
+            {ADD_ROLES.map((r, i) => <label><input type="radio" name="gives" value={r.key} checked={i === 0} /><span>{r.label}<span class="sf-detail">It can {r.does}.</span></span></label>)}
+          </fieldset>
+        )}
         <span class="hint" id="start-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like (<code>owner/repo#12: only the mobile half</code>), or what it's for in words. An issue is better when there is one: its comments reach the agent. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
       </div>
     </details>
@@ -237,14 +248,15 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
     {(unset || notFor !== null) && !canStart && ways === null && owner.mine && <span class="sf-on"><><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</></span>}
     <Button href={waiting ? page : cancel}>{waiting ? `${short}'s page` : first?.made === true ? "Not now" : "Cancel"}</Button>
-    {!waiting && <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart && ways === null} data-sf-go>{canStart || ways !== null ? label(amountNow) : "Start"}</Button>}
+    {!waiting && <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart && ways === null} data-sf-go>{canStart || ways !== null ? startLabel(amountWords(amountNow), addTo !== undefined) : "Start"}</Button>}
   </div>
 </form>
 {first !== null && <p class="sf-self">Running it yourself, outside githost? <a href={first.tokens}>Make it a token</a></p>}
 
 <script>
+  import { amountWords } from "../../lib/amounts";
+  import { startLabel } from "../../lib/where";
   // The button names the amount, as the fields change.
-  const words = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
   const follow = (form: HTMLFormElement): void => {
     const go = form.querySelector<HTMLButtonElement>("[data-sf-go]");
     const amount = form.querySelector<HTMLInputElement>("#start-amount");
@@ -258,9 +270,17 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       // What githost needs is said while a choice that runs it there is picked, or before any is.
       const picked = form.querySelector<HTMLInputElement>("input[name=where]:checked");
       for (const p of form.querySelectorAll<HTMLElement>("[data-sf-githost]")) p.hidden = picked !== null && !picked.hasAttribute("data-githost");
-      go.textContent = n === null || n <= 0 ? "Start" : `Start, up to ${words(n)}`;
+      go.textContent = startLabel(n === null || n <= 0 ? null : amountWords(n), form.querySelector("[data-sf-add]:not([hidden])") !== null);
     };
     amount.addEventListener("input", update);
+    // Adding it is about the repository the form named: with another typed, it's neither shown nor sent.
+    form.querySelector<HTMLInputElement>("#start-goal")?.addEventListener("input", (e) => {
+      const add = form.querySelector<HTMLFieldSetElement>("[data-sf-add]");
+      if (add === null) return;
+      const named = (e.target as HTMLInputElement).value.trim().toLowerCase();
+      add.hidden = add.disabled = !named.startsWith(`${add.dataset.sfAdd?.toLowerCase() ?? ""}#`);
+      update();
+    });
     form.addEventListener("change", update);
     update();
   };
@@ -323,6 +343,11 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-detail { color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-amount { display: flex; align-items: center; gap: var(--space-pair); max-width: 12rem; }
   .sf-amount > input { flex: 1; min-width: 0; }
+  .sf-add { display: grid; gap: var(--space-inline); margin: 0; padding: var(--space-parts); border: 0; border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
+  .sf-add[hidden] { display: none; }
+  .sf-add > legend { float: left; padding: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+  .sf-add > label { display: flex; gap: var(--space-inline); align-items: baseline; font-weight: var(--fw-normal); }
+  .sf-add .sf-detail { display: block; }
   .sf-foot { flex-wrap: wrap; }
   .sf-on { margin-right: auto; color: var(--fg-muted); font-size: var(--text-sm); }
 </style>

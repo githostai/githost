@@ -90,6 +90,15 @@ describe("questions", () => {
       expect(text).toContain(part);
   });
 
+  it("says that an answer wakes an agent that fell asleep on its question (githost/githost#1004)", async () => {
+    const { text } = await read([
+      { ...ASKED, state: "late", held: false, can: ["reply", "no"] },
+    ]);
+    expect(text).toContain("scout has gone to sleep since it asked.");
+    expect(text).toContain("They answer it on scout's page: ");
+    expect((await read([ASKED])).text).not.toContain("gone to sleep");
+  });
+
   it("says when nothing is asked", async () => {
     expect((await read([])).text).toContain("scout asks nothing now.");
   });

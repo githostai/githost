@@ -10389,6 +10389,9 @@ describe("what's ready (GET /ready)", () => {
     // The others are counted, by where they are, and only there: nobody can tell which of them ask something.
     expect(waiting.mentioned).toEqual(Array(4).fill(REPOS.personRepo));
     expect((await ready(name)).mentioned).toBeUndefined();
+    // Those with words to quote come with them, the newest three (githost#157). These have none.
+    expect(waiting.news).toEqual([]);
+    expect((await ready(name)).news).toBeUndefined();
     // Past the limit, it says that more wait.
     const two = await ready(name, "?waiting=1&limit=2");
     expect(kinds(two)).toEqual(["mention:4", "mention:3"]);
@@ -11024,7 +11027,7 @@ describe("what's ready (GET /ready)", () => {
     const said = (
       v: number,
       ask: string,
-      over: { waits?: boolean; wants?: string; step?: string } = {},
+      over: { waits?: "1" | "held"; wants?: string; step?: string } = {},
     ): Inbox.Delivery => ({
       ...delivery(0, { event: "step/" + String(v) }),
       repo: null,
@@ -11042,22 +11045,46 @@ describe("what's ready (GET /ready)", () => {
           ask,
           wants: over.wants ?? "run a command",
           step: over.step ?? "make deploy",
-          waits: over.waits === true ? "1" : "0",
+          waits: over.waits ?? "0",
         },
         was: {},
       },
       at: v,
-      ...(over.waits === true ? {} : { quiet: true }),
+      ...(over.waits === undefined ? { quiet: true } : {}),
     });
     const steps = async () =>
       (await ready(name)).groups.flatMap((g) => g.asks.map((a) => a.step));
+    /** The tables of this Inbox with `words` anywhere in a row. */
+    const holds = async (inbox: string, words: string): Promise<string[]> =>
+      await runInDurableObject(
+        env.InboxDomain.getByName(inbox),
+        (_i, state) => {
+          const { sql } = state.storage;
+          return sql
+            .exec<{ name: string }>(
+              "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'",
+            )
+            .toArray()
+            .map((t) => t.name)
+            .filter((table) =>
+              JSON.stringify(
+                sql.exec('SELECT * FROM "' + table + '"').toArray(),
+              ).includes(words),
+            );
+        },
+      );
     // Asked while the agent goes on: it's on the list, and nobody is told.
     await deliver(name, said(10, "1"));
     await settle(name);
     expect(kinds(await ready(name))).toEqual(["permission:-"]);
     expect((await ready(name)).groups[0]?.asks[0]?.by).toBe(A.agent);
     expect(await steps()).toEqual([
-      { wants: "run a command", what: "make deploy", waits: false },
+      {
+        wants: "run a command",
+        what: "make deploy",
+        waits: false,
+        held: false,
+      },
     ]);
     expect(await unread(name, "person")).toBe(0);
     // Its next one, in the same place.
@@ -11071,17 +11098,25 @@ describe("what's ready (GET /ready)", () => {
     // The agent has stopped with it open: now its person hears, and reading that ends nothing.
     await deliver(
       name,
-      said(30, "1", { wants: "change a file", step: "notes.md", waits: true }),
+      said(30, "1", { wants: "change a file", step: "notes.md", waits: "1" }),
     );
     await settle(name);
     expect(await unread(name, "person")).toBe(1);
     const id = (await threadsOf(name, "person")).threads[0]?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await steps()).toEqual([
-      { wants: "change a file", what: "notes.md", waits: true },
+      { wants: "change a file", what: "notes.md", waits: true, held: false },
     ]);
-    // Answered, and the asking that comes late opens nothing again.
-    await deliver(name, said(40, "0"));
+    // Claude Code stands still for one (githost#841).
+    await deliver(name, said(33, "1", { waits: "held" }));
+    expect(await steps()).toEqual([
+      { wants: "run a command", what: "make deploy", waits: true, held: true },
+    ]);
+    // Answered, and the asking that comes late opens nothing again. The step's words are nowhere here any more.
+    expect(await holds(name, "notes.md")).not.toEqual([]);
+    await deliver(name, said(40, "0", { wants: "", step: "" }));
+    expect(await holds(name, "notes.md")).toEqual([]);
+    expect(await holds(name, "make deploy")).toEqual([]);
     await deliver(name, said(35, "1"));
     expect(kinds(await ready(name))).toEqual([]);
     expect(await unread(name, "person")).toBe(0);

@@ -18,22 +18,25 @@ const ENDS_WITHIN_MS = 5 * 60_000;
 const TELL_AFTER_MS = 30_000;
 /** A computer that died without a word: its question is over then, as its session is. */
 const OPEN_FOR_MS = 12 * 60 * 60_000;
+/** The most questions of an agent's that keep their words after its session fell asleep, the newest (late-ops.ts). */
+const MAX_LATE = 8;
 /** The newest kept of those a person answered, and as many of the others. */
 const KEPT = 100;
 
 /**
  * Why the input isn't all of what the step would do: something was masked in it, or it was too long. Or nothing of it
  * came and only the terminal can answer: answering from githost is `off` in that window, a data `rule` covers the
- * Claude account there, or Claude Code left `unsaid` whether one does.
+ * Claude account there, Claude Code left `unsaid` whether one does, or whose window it is hasn't said that what's said
+ * there may go to githost (`unshared`, githost/githost#1005).
  */
-const HIDDEN = ["masked", "long", "off", "rule", "unsaid"] as const;
+const HIDDEN = ["masked", "long", "off", "rule", "unsaid", "unshared"] as const;
 type QuestionHidden = (typeof HIDDEN)[number];
 /** Whether nothing of what's asked came: it's answered where the agent runs. */
 const staysThere = (hidden: QuestionHidden | null): boolean =>
-  hidden === "off" || underRule(hidden);
-/** Whether a data rule keeps it there, or may: then not even which tool it is comes. */
-const underRule = (hidden: QuestionHidden | null): boolean =>
-  hidden === "rule" || hidden === "unsaid";
+  hidden === "off" || untold(hidden);
+/** Whether only that something is asked may be told, and not even which tool it is. */
+const untold = (hidden: QuestionHidden | null): boolean =>
+  hidden === "rule" || hidden === "unsaid" || hidden === "unshared";
 /** `reply`: what the person says to a question of the agent's own (githost/githost#948). It allows nothing. */
 type QuestionAnswer = "yes" | "no" | "reply";
 /** What a person may press: an answer, or `back`, a yes nobody has used taken back (githost/githost#918). */
@@ -53,7 +56,8 @@ interface QuestionReply {
  * nothing holds (permission.ts), a yes nobody used in a day is `expired`, one that was taken back is `taken_back`. One
  * may also end with the sign-in or token it was given on (`signed_out`), with its giver's way into the agent's machine
  * (`no_access`), or as the agent was suspended (`suspended`). `left` is what went with its conversation, with the
- * agent's retirement, or as somebody else took the agent over.
+ * agent's retirement, or as somebody else took the agent over. `told`: answered after its session fell asleep, so the
+ * agent hears of it as a message (late-ops.ts).
  */
 const SAID = [
   "allowed",
@@ -72,7 +76,8 @@ type QuestionEnded =
   | "taken_back"
   | "signed_out"
   | "no_access"
-  | "suspended";
+  | "suspended"
+  | "told";
 
 /** What a person answered through: their browser, a token by its id and name, or an app they connected. */
 interface QuestionThrough {
@@ -163,7 +168,8 @@ interface QuestionAnswerBody {
 /**
  * Where a question stands: nobody has answered (`open`), an answer is on its way (`sending`) or wasn't taken in
  * time (`missed`, and it can be answered again), the plugin has it (`taken`), or it's `over`. One nothing holds is
- * `allowed` while its yes waits to be used.
+ * `allowed` while its yes waits to be used. `late`: the agent's own question, whose session fell asleep on it. Nothing
+ * waits there any more, and it can still be answered (githost/githost#1004).
  */
 type QuestionState =
   | "open"
@@ -171,6 +177,7 @@ type QuestionState =
   | "missed"
   | "allowed"
   | "taken"
+  | "late"
   | "over";
 
 interface QuestionVal {
@@ -199,6 +206,10 @@ interface QuestionVal {
   readonly missedAt: number | null;
   readonly ended: QuestionEnded | null;
   readonly endedAt: number | null;
+  /** Whose computer or codespace it was asked on: a person's id or an organization's; null where that isn't known. */
+  readonly whose: number | null;
+  /** When it was answered late (`told`), or closed then. */
+  readonly lateAt: number | null;
 }
 
 /** Whom the agent's question was told to, or is to be, until they've heard that it's over. */
@@ -213,8 +224,10 @@ interface QuestionNotice {
 /** One as a person who may answer it reads it. */
 interface QuestionView extends Omit<
   QuestionVal,
-  "live" | "step" | "words" | "digest"
+  "live" | "step" | "words" | "digest" | "whose" | "lateAt"
 > {
+  /** Answered after its session fell asleep: the id of the message to the agent that the answer became. */
+  readonly message: string | null;
   /** Null once it's over, but to whoever answered it; so is which token or app they answered through. */
   readonly digest: string | null;
   /** False: the agent went on without an answer, and `rule` is what had it asked (githost/githost#918). */
@@ -231,7 +244,7 @@ interface QuestionView extends Omit<
 
 /** GET /questions. */
 interface QuestionList {
-  /** Still open, the oldest first, whole. */
+  /** Still open, the oldest first, whole; then the late ones, the same way. */
   readonly open: readonly QuestionView[];
   /** The newest that ended, the latest first, with none of their words. */
   readonly ended: readonly QuestionView[];
@@ -247,10 +260,14 @@ interface QuestionAnswered {
 
 /** Where a kept question stands at `now`. */
 function stateOf(
-  q: Pick<QuestionVal, "endedAt" | "takenAt" | "answeredAt" | "missedAt">,
+  q: Pick<
+    QuestionVal,
+    "input" | "endedAt" | "takenAt" | "answeredAt" | "missedAt"
+  >,
   now: number,
 ): QuestionState {
-  if (q.endedAt !== null) return "over";
+  // Its words go as it ends, but for one that can still be answered.
+  if (q.endedAt !== null) return q.input === null ? "over" : "late";
   if (q.takenAt !== null) return "taken";
   if (q.answeredAt !== null)
     return now < q.answeredAt + TAKE_WITHIN_MS ? "sending" : "missed";
@@ -282,7 +299,7 @@ function answersTo(
   if (
     askedTool(q.tool, null).kind === "other" ||
     staysThere(q.hidden) ||
-    (state !== "open" && state !== "missed")
+    (state !== "open" && state !== "missed" && state !== "late")
   )
     return [];
   if (q.hidden === null && mayAllow(q.tool, q.input)) return ["yes", "no"];
@@ -319,6 +336,7 @@ export {
   HIDDEN,
   KEPT,
   MAX_INPUT,
+  MAX_LATE,
   MAX_OPEN,
   MAX_REASON,
   MAX_WORDS,
@@ -329,5 +347,5 @@ export {
   answersTo,
   stateOf,
   staysThere,
-  underRule,
+  untold,
 };
