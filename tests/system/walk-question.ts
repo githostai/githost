@@ -14,6 +14,10 @@
 // with nothing asked: its page says that it waits for the computer, and it reads what's written to it once that's back
 // (githost#926).
 //
+// With LAUNCH_S=20 Claude Code's launch command returns that much later, as on a slow machine: the agent then asks its
+// first question before githost has heard that it's at work (githost#948). PLUGIN=<folder> gives the computer another
+// plugin than this checkout's, such as a release's own.
+//
 // scripts/live-here.ts runs it on a githost served here.
 //
 // Needs Docker. The model is made up (plugins/githost/test/made-up-model.ts), and so is the sign-in to Claude. With
@@ -35,6 +39,8 @@ import { makeCode } from "../runner/join.ts";
 
 /** How long the computer sleeps while its question waits, in seconds: 0, unless asked. */
 const ASLEEP_S = Number(process.env["ASLEEP_S"] ?? "0");
+/** How much later Claude Code's launch command returns, in seconds. */
+const LAUNCH_S = Number(process.env["LAUNCH_S"] ?? "0");
 /** Room to join, wait out two notices and answer both. */
 export const minutes = 15 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20);
 
@@ -166,7 +172,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const claude = must(process.env["CLAUDE"], "CLAUDE");
   const name = `walk-${Date.now().toString(36)}`;
   const plugin = withoutRules(
-    join(import.meta.dirname, "../../plugins/githost"),
+    process.env["PLUGIN"] ?? join(import.meta.dirname, "../../plugins/githost"),
     mkdtempSync(join(tmpdir(), "walk-question-")),
   );
   const model = await startModel();
@@ -208,6 +214,17 @@ export default async function walk(w: LiveWalk): Promise<void> {
       ...[IMAGE, "node", "-e", forward + ";setInterval(()=>{},1e9)"],
     );
     docker("exec", BOX, "ln", "-s", "/opt/claude/claude", "/usr/local/bin/");
+    if (LAUNCH_S > 0) {
+      const slow = `#!/bin/bash
+/opt/claude/claude "$@"; s=$?
+case " $* " in *" --bg "*) sleep ${String(LAUNCH_S)};; esac
+exit $s`;
+      const at = "/usr/local/bin/claude";
+      docker(
+        ...["exec", BOX, "bash", "-c"],
+        `rm ${at} && echo ${Buffer.from(slow).toString("base64")} | base64 -d > ${at} && chmod 755 ${at}`,
+      );
+    }
     // Claude Code asks its maker about a page's site before it fetches it, which a made-up sign-in can't do.
     const files64 = Object.entries({
       ".claude/settings.json": JSON.stringify({
