@@ -5562,7 +5562,7 @@ export function register(on) {
           "Before a push",
           "can refuse it",
           `datetime="${new Date(next).toISOString()}"`,
-          "and answers for what it does",
+          "answers for what it does",
         ])
           expect(html.includes(said), `${who}: missing "${said}"`);
       };
@@ -5718,6 +5718,87 @@ export function register(on) {
       expect(
         !(await owns.get(`${P}/mods`)).html.includes("chat.example.com"),
         "it's still listed once taken back",
+      );
+      // One that's ready to add (githost#881): its page says what it writes, adding it is one press, and so is taking it out.
+      const offered = await owns.get(`${P}/mods`);
+      expect(
+        offered.html.includes("Ready to add") &&
+          offered.html.includes(`${P}/mods/what-landed`),
+        "nothing is offered to whoever can write there",
+      );
+      expect(
+        !(await browser().get(`${P}/mods`)).html.includes("Ready to add") &&
+          (await browser().get(`${P}/mods/what-landed`)).status === 404,
+        "a stranger is offered a mod",
+      );
+      const card = await owns.get(`${P}/mods/what-landed`);
+      expect(
+        card.html.includes("What it writes") &&
+          card.html.includes("Add this mod"),
+        `an offered mod's page: ${String(card.status)}`,
+      );
+      const w3 = await audit(`${P}/mods/what-landed`, card.html);
+      expect(w3.length === 0, w3.join("\n    "));
+      // One that starts an agent isn't added until somebody says which.
+      const starts = await owns.get(`${P}/mods/fix-the-build`);
+      const picks = starts.html.includes('name="agent"');
+      expect(
+        picks || starts.html.includes("none can work in this repository yet"),
+        "a mod that starts an agent doesn't ask which",
+      );
+      const nobody = await owns.post(`${P}/mods/fix-the-build`, { agent: "" });
+      expect(
+        nobody.location === null,
+        `a mod that starts nobody was added: ${String(nobody.location)}`,
+      );
+      const w5 = await audit(`${P}/mods/fix-the-build`, starts.html);
+      expect(w5.length === 0, w5.join("\n    "));
+      // What each would do here comes after its page: one on a schedule, one that runs on what happened, one that refuses.
+      for (const [mod, says] of [
+        ["what-landed", 'class="trials"'],
+        ["fix-the-build", "It would have done"],
+        ["no-large-files", "It would have refused"],
+      ] as const) {
+        const its = (await owns.get(`${P}/mods/${mod}`)).html;
+        const trial = await owns.get(
+          must(
+            /fetch\("(\/_server-islands\/LateModTrial\?[^"]+)"/.exec(its)?.[1],
+            `${mod}'s trial`,
+          ),
+        );
+        expect(
+          trial.status === 200 &&
+            trial.html.includes(says) &&
+            !trial.html.includes("trial-failed"),
+          `${mod}'s trial: ${String(trial.status)} ${trial.html.slice(0, 600)}`,
+        );
+      }
+      const added = await owns.post(`${P}/mods/what-landed`, {});
+      expect(
+        added.location?.includes("did=added") === true,
+        `adding it went to ${String(added.location)}`,
+      );
+      const asks = await owns.get(
+        `${P}/mods?confirm=take-out&file=what-landed.ts`,
+      );
+      expect(
+        asks.html.includes("whatLanded") &&
+          asks.html.includes("Take out what-landed.ts?") &&
+          !asks.html.includes(`${P}/mods/what-landed"`),
+        "an added mod isn't listed, can't be taken out, or is still offered",
+      );
+      const w4 = await audit(`${P}/mods?confirm=take-out`, asks.html);
+      expect(w4.length === 0, w4.join("\n    "));
+      const out2 = await owns.post(`${P}/mods`, {
+        action: "take-out",
+        file: "what-landed.ts",
+        bundle:
+          /name="bundle" value="([0-9a-f]{40})"/.exec(asks.html)?.[1] ?? "",
+      });
+      expect(
+        out2.location?.includes("did=taken-out") === true &&
+          !(await owns.get(`${P}/mods`)).html.includes("whatLanded"),
+        `taking it out went to ${String(out2.location)}`,
       );
       // Signed out no island answers, so the Overview draws the short form itself.
       const home = await browser().get(P);
