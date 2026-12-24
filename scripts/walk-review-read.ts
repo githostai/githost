@@ -186,5 +186,22 @@ export default async function walk(w: Walk): Promise<void> {
     ),
     never,
   );
+  const next = page.locator(".next-line");
+  await next.locator(".reach-go").waitFor();
+  const says = (await next.innerText()).replace(/\s+/g, " ");
+  check(
+    "and what's next, at the top, is to start it",
+    /new-hand isn't running\. Once you start it, new-hand can .*\. Start it…/.test(
+      says,
+    ),
+    says,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await next.scrollIntoViewIfNeeded();
+      await shot(`next-start-it-${String(width)}-${colorScheme}`);
+    }
   await pictures("never-started");
 }
