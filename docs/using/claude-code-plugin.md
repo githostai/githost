@@ -247,6 +247,10 @@ repository's settings.
   computer.
 - **A question answered at the computer may stand on githost until the tool finishes,** where it's a web page, a search
   or a server's tool.
+- **An agent that githost starts doesn't have the services you've connected to Claude Code,** such as Linear. An agent
+  in a window you open yourself does. One that runs on githost can have those
+  [its repository names](claude-code-settings.md). On your own computer, the runner's [`strict_mcp`](../api/runners.md)
+  setting can give every agent there all of yours, and they'd act as you.
 
 ## An agent started on a runner knows its goal
 
