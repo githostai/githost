@@ -646,7 +646,8 @@ interface LeftBody {
   readonly at: number;
   /**
    * `since`: the other one knows nothing of what this one acknowledged from then on, so it's given again.
-   * `to`: the other one has this one's conversation, and answers for its acknowledgments.
+   * `to`: the other one has this one's conversation, and answers for its acknowledgments. It may be the one this one
+   * was to go on from, which goes on itself when this one didn't start (githost#1018).
    */
   readonly next: { readonly since: number } | { readonly to: string };
 }

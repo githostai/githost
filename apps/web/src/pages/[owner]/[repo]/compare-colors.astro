@@ -1,0 +1,38 @@
+---
+/**
+ * A comparison's changes alone, once their syntax colors are ready or five seconds have passed, for its page
+ * to color the lines it already shows (lib/late-colors.ts). The page asks only when some weren't ready, with
+ * its own query (compare.astro). Whoever may read the comparison may read this.
+ *
+ * It isn't under `compare/`, where every name is a branch's.
+ *
+ * Subrequests: the comparison (1), which checks the reader too, and what it needs to know who they are.
+ */
+import Diff from "../../../components/Diff.astro";
+import { pullInto, repoParam } from "../../../lib/format";
+import { failedStatus } from "../../../lib/page";
+import { headOf } from "../../../lib/repo/compare-forks";
+
+export const partial = true;
+
+/** As long as a read waits for colors (apps/repo code-ops.ts HL_WAIT_MAX). */
+const WAIT_MS = 5_000;
+const nothing = (status: number): Response => new Response(null, { status, headers: { "cache-control": "no-store" } });
+const name = repoParam(Astro.params);
+const q = Astro.url.searchParams;
+const base = q.get("base") ?? "";
+const from = headOf(q.get("head") ?? "", name, null);
+if (base === "" || from.ref === "") return nothing(404);
+const pull = from.elsewhere === null ? pullInto(q) : undefined;
+const file = q.get("file") ?? "";
+const code = await Astro.locals.services.code();
+const compared = await code
+  .compare(name, { base, head: from.ref, headRepo: from.elsewhere, onto: pull?.onto, wasOnto: pull?.was, hl: 1, hlWait: WAIT_MS, ...(file === "" ? {} : { path: file }), w: q.get("w") === "1" })
+  .catch((e: unknown) => {
+    const status = failedStatus(e);
+    if (status !== undefined && status < 500) return status;
+    throw e;
+  });
+if (typeof compared === "number") return nothing(compared);
+---
+<Diff files={compared.files ?? []} split={q.get("diff") === "split"} spacesHidden={q.get("w") === "1"} summary={false} />

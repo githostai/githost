@@ -189,6 +189,11 @@ try {
   tokens = [];
   Astro.response.status = 403;
 }
+const now = Date.now();
+/** Over, for good or until it's renewed: nothing can use it now. */
+const isOver = (t: (typeof tokens)[number]) => Boolean(t.revokedAt) || (t.expiresAt !== null && t.expiresAt <= now);
+const live = tokens.filter((t) => !isOver(t));
+const ended = tokens.filter(isOver);
 const showForm = !ownersOnly && !reviewing && ((Astro.url.searchParams.get("new") === "1" && !agentBrowser) || formError !== null || editing) && created === null;
 if (showForm && orgs.length === 0) orgs = await ownedOrgs();
 const confirmId = Astro.url.searchParams.get("confirm") === "revoke" ? Astro.url.searchParams.get("id") : null;
@@ -207,7 +212,6 @@ const afterParam = Number(Astro.url.searchParams.get("after") ?? "");
 const theirs = ofToken !== undefined ? await tokenAgents(services, owner, ofToken.id, { after: Number.isSafeInteger(afterParam) && afterParam > 0 ? afterParam : null, limit: AGENTS_PICKED }) : null;
 const LEAKED = "/docs/using/access#if-a-token-leaks";
 const note = flash(Astro.url);
-const now = Date.now();
 // Changing and renewing need the authority making does.
 const mayChange = !agentBrowser;
 const changeId = mayChange && !showForm && created === null ? (changeTyped?.id ?? Astro.url.searchParams.get("change")) : null;
@@ -465,90 +469,102 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
     <section aria-labelledby="tokens-h" class="set-sec">
       <div class="set-head">
         <h2 id="tokens-h">{agent ? `${agent}'s tokens` : "Your tokens"}</h2>
-        {tokens.length > 0 && <p class="set-count">{tokens.filter((t) => !t.revokedAt).length} active</p>}
+        {tokens.length > 0 && <p class="set-count">{live.length} active</p>}
       </div>
       <div class="set-sheet">
         {tokens.length === 0 ? (
           <p class="set-empty"><Icon name="id-badge" /> No tokens yet. Generate one for each place that needs access, so you can revoke one without breaking the others.</p>
         ) : (
-          <ul class="set-rows" aria-labelledby="tokens-h">
-            {tokens.map((t) => {
-              const expired = t.expiresAt !== null && t.expiresAt <= now;
-              const dead = !!t.revokedAt || expired;
-              return (
-                <li class:list={["token-row", { dead }]}>
-                  <div class="set-row">
-                    <div class="set-who">
-                      <span class="set-icon" aria-hidden="true"><Icon name="id-badge" /></span>
-                      <div class="set-row-main">
-                        <p class="set-row-h"><span class="token-name">{t.name}</span>{t.fullAccess && <> <Label size="sm" variant={dead ? "default" : "attention"}>Full access</Label></>} {t.revokedAt ? <Label size="sm" variant="danger">Revoked</Label> : expired ? <Label size="sm" variant="attention">Expired</Label> : null}</p>
-                        <dl class="set-facts">
-                          {t.revokedAt ? <div><dt>Revoked</dt><dd><Time at={t.revokedAt} format="words" /></dd></div>
-                            : t.expiresAt === null ? <div><dt>Expires</dt><dd>Never</dd></div>
-                            : <div><dt>{expired ? "Expired" : "Expires"}</dt><dd><Time at={t.expiresAt} format="long" />{expiresSoon(t.expiresAt, now) && <> <Label size="sm" variant="attention"><Time at={t.expiresAt} format="words" /></Label></>}</dd></div>}
-                          {t.madeBy !== null && <div><dt>Made by</dt><dd>{whoDid(t.madeBy, Astro.locals.me?.name ?? null)}</dd></div>}
-                          <div><dt>Last used</dt><dd>{t.lastUsedAt ? <Time at={t.lastUsedAt} format="words" /> : "Never"}</dd></div>
-                        </dl>
-                        {!dead && t.lastUsedAt !== null && t.createdAt !== null && t.lastUsedAt < t.createdAt && <p class="set-row-d">New value not used yet</p>}
-                        {t.fullAccess ? <p class="token-can">{agent !== null ? `Can do everything ${agent} may do` : "Can do everything you can, with your organizations and agents too"}</p> : (
-                          <details class="token-can">
-                            <summary>{reach(t)}</summary>
+          [live, ended].map((group) => {
+            const rows = (
+              <ul class="set-rows" aria-labelledby={group === live ? "tokens-h" : "ended-h"}>
+                {group.map((t) => {
+                  const expired = t.expiresAt !== null && t.expiresAt <= now;
+                  const dead = isOver(t);
+                  return (
+                    <li class:list={["token-row", { dead }]}>
+                      <div class="set-row">
+                        <div class="set-who">
+                          <span class="set-icon" aria-hidden="true"><Icon name="id-badge" /></span>
+                          <div class="set-row-main">
+                            <p class="set-row-h"><span class="token-name">{t.name}</span>{t.fullAccess && <> <Label size="sm" variant={dead ? "default" : "attention"}>Full access</Label></>} {t.revokedAt ? <Label size="sm" variant="danger">Revoked</Label> : expired ? <Label size="sm" variant="attention">Expired</Label> : null}</p>
                             <dl class="set-facts">
-                              {(permitted(t, "write") !== "" || t.agentsOrg !== null) && <div><dt>Can write</dt><dd>{[permitted(t, "write"), t.agentsOrg !== null ? `Agents of ${t.agentsOrg}` : ""].filter((x) => x !== "").join(", ")}</dd></div>}
-                              {permitted(t, "read") !== "" && <div><dt>Can read</dt><dd>{permitted(t, "read")}</dd></div>}
-                              <div><dt>Where</dt><dd>{t.repositories === "all" ? "All repositories" : [...t.repositories, ...(t.closed > 0 ? [t.closed === 1 ? "a repository you can't open" : `${t.closed} repositories you can't open`] : []), ...(t.unread > 0 ? [`and ${t.unread} more`] : [])].join(", ")}</dd></div>
-                              {t.refs?.length ? <div><dt>Branches</dt><dd>{t.refs.join(", ")}</dd></div> : null}
+                              {t.revokedAt ? <div><dt>Revoked</dt><dd><Time at={t.revokedAt} format="words" /></dd></div>
+                                : t.expiresAt === null ? <div><dt>Expires</dt><dd>Never</dd></div>
+                                : <div><dt>{expired ? "Expired" : "Expires"}</dt><dd><Time at={t.expiresAt} format="long" />{expiresSoon(t.expiresAt, now) && <> <Label size="sm" variant="attention"><Time at={t.expiresAt} format="words" /></Label></>}</dd></div>}
+                              {t.madeBy !== null && <div><dt>Made by</dt><dd>{whoDid(t.madeBy, Astro.locals.me?.name ?? null)}</dd></div>}
+                              <div><dt>Last used</dt><dd>{t.lastUsedAt ? <Time at={t.lastUsedAt} format="words" /> : "Never"}</dd></div>
                             </dl>
-                          </details>
-                        )}
-                        {mayFull && broad(t) && <p class="set-row-d"><a href={`${withQ({ agents: t.id })}#agents`}>Agents it made or changed</a></p>}
-                        {expiresSoon(t.expiresAt, now) && !t.revokedAt && <p class="set-row-d">To replace it without a gap, generate its replacement first, switch to it, then revoke this one.</p>}
-                      </div>
-                    </div>
-                    {!t.revokedAt && confirming !== t && renewing !== t && (
-                      <div class="set-row-side">
-                        {mayChange && !expired && changing !== t && <Button size="sm" href={`${withQ({ change: t.id })}#change`} aria-label={`Change ${t.name}`}>Change…</Button>}
-                        {mayChange && !t.fullAccess && <Button size="sm" href={withQ({ confirm: "renew", id: t.id })} aria-label={`Renew ${t.name}`}>Renew…</Button>}
-                        <Button size="sm" href={withQ({ confirm: "revoke", id: t.id })} aria-label={`Revoke ${t.name}`}>Revoke…</Button>
-                      </div>
-                    )}
-                  </div>
-                  {renewing === t && (
-                    <Confirm id="renew" title={`Renew “${t.name}”?`} action={here} value="renew" confirm={`Renew “${t.name}”`} cancel={here}>
-                      “{t.name}” gets a new value, shown once, and a new end. Its current value stops working at once, so put the new one wherever “{t.name}” is used. Its name and permissions stay, and what it did.
-                      <Fragment slot="fields">
-                        <input type="hidden" name="id" value={t.id} />
-                        <div class="field token-renew">
-                          <label for="renew-expires">Ends</label>
-                          <select id="renew-expires" name="expires">
-                            {DAYS.map((d) => <option value={String(d)} selected={d === 90}>In {d} days</option>)}
-                            <option value={NEVER}>Never</option>
-                          </select>
+                            {!dead && t.lastUsedAt !== null && t.createdAt !== null && t.lastUsedAt < t.createdAt && <p class="set-row-d">New value not used yet</p>}
+                            {t.fullAccess ? <p class="token-can">{agent !== null ? `Can do everything ${agent} may do` : "Can do everything you can, with your organizations and agents too"}</p> : (
+                              <details class="token-can">
+                                <summary>{reach(t)}</summary>
+                                <dl class="set-facts">
+                                  {(permitted(t, "write") !== "" || t.agentsOrg !== null) && <div><dt>Can write</dt><dd>{[permitted(t, "write"), t.agentsOrg !== null ? `Agents of ${t.agentsOrg}` : ""].filter((x) => x !== "").join(", ")}</dd></div>}
+                                  {permitted(t, "read") !== "" && <div><dt>Can read</dt><dd>{permitted(t, "read")}</dd></div>}
+                                  <div><dt>Where</dt><dd>{t.repositories === "all" ? "All repositories" : [...t.repositories, ...(t.closed > 0 ? [t.closed === 1 ? "a repository you can't open" : `${t.closed} repositories you can't open`] : []), ...(t.unread > 0 ? [`and ${t.unread} more`] : [])].join(", ")}</dd></div>
+                                  {t.refs?.length ? <div><dt>Branches</dt><dd>{t.refs.join(", ")}</dd></div> : null}
+                                </dl>
+                              </details>
+                            )}
+                            {mayFull && broad(t) && <p class="set-row-d"><a href={`${withQ({ agents: t.id })}#agents`}>Agents it made or changed</a></p>}
+                            {expiresSoon(t.expiresAt, now) && !t.revokedAt && <p class="set-row-d">To replace it without a gap, generate its replacement first, switch to it, then revoke this one.</p>}
+                          </div>
                         </div>
-                      </Fragment>
-                    </Confirm>
-                  )}
-                  {confirming === t && (
-                    <Confirm id="revoke" title={`Revoke “${t.name}”?`} action={here} value="revoke" confirm={`Revoke “${t.name}”`} cancel={here}>
-                      Anything using it is refused within a minute: git and the API alike. {t.fullAccess && <>Every token of yours it made, or that was made in a browser it opened, is revoked with it. </>}This can't be undone. To replace it, generate the new token first and switch to it, so nothing is cut off in between. {broad(t) ? <>If it leaked, revoking it doesn't undo what was done with it: check your agents, your computers and the people given access too. See <a href={LEAKED}>If a token leaks</a>.</> : <>If it leaked, revoking it doesn't undo what was done with it. See <a href={LEAKED}>If a token leaks</a>.</>}
-                      <Fragment slot="fields">
-                        <input type="hidden" name="id" value={t.id} />
-                        {madeLive.length > 0 && (
-                          <fieldset class="token-set token-made">
-                            <legend>It made, or gave access to, {madeCount} {madeCount === "1" ? "agent that's" : "agents that are"} still working</legend>
-                            <label class="token-choice"><input type="radio" name="agents" value="keep" checked /> Leave {madeCount === "1" ? "it" : "them"} working</label>
-                            <label class="token-choice"><input type="radio" name="agents" value="choose" /> Revoke the token, then choose which agents to revoke</label>
-                          </fieldset>
+                        {!t.revokedAt && confirming !== t && renewing !== t && (
+                          <div class="set-row-side">
+                            {mayChange && !expired && changing !== t && <Button size="sm" href={`${withQ({ change: t.id })}#change`} aria-label={`Change ${t.name}`}>Change…</Button>}
+                            {mayChange && !t.fullAccess && <Button size="sm" href={withQ({ confirm: "renew", id: t.id })} aria-label={`Renew ${t.name}`}>Renew…</Button>}
+                            <Button size="sm" href={withQ({ confirm: "revoke", id: t.id })} aria-label={`Revoke ${t.name}`}>Revoke…</Button>
+                          </div>
                         )}
-                      </Fragment>
-                    </Confirm>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                      </div>
+                      {renewing === t && (
+                        <Confirm id="renew" title={`Renew “${t.name}”?`} action={here} value="renew" confirm={`Renew “${t.name}”`} cancel={here}>
+                          “{t.name}” gets a new value, shown once, and a new end. Its current value stops working at once, so put the new one wherever “{t.name}” is used. Its name and permissions stay, and what it did.
+                          <Fragment slot="fields">
+                            <input type="hidden" name="id" value={t.id} />
+                            <div class="field token-renew">
+                              <label for="renew-expires">Ends</label>
+                              <select id="renew-expires" name="expires">
+                                {DAYS.map((d) => <option value={String(d)} selected={d === 90}>In {d} days</option>)}
+                                <option value={NEVER}>Never</option>
+                              </select>
+                            </div>
+                          </Fragment>
+                        </Confirm>
+                      )}
+                      {confirming === t && (
+                        <Confirm id="revoke" title={`Revoke “${t.name}”?`} action={here} value="revoke" confirm={`Revoke “${t.name}”`} cancel={here}>
+                          Anything using it is refused within a minute: git and the API alike. {t.fullAccess && <>Every token of yours it made, or that was made in a browser it opened, is revoked with it. </>}This can't be undone. To replace it, generate the new token first and switch to it, so nothing is cut off in between. {broad(t) ? <>If it leaked, revoking it doesn't undo what was done with it: check your agents, your computers and the people given access too. See <a href={LEAKED}>If a token leaks</a>.</> : <>If it leaked, revoking it doesn't undo what was done with it. See <a href={LEAKED}>If a token leaks</a>.</>}
+                          <Fragment slot="fields">
+                            <input type="hidden" name="id" value={t.id} />
+                            {madeLive.length > 0 && (
+                              <fieldset class="token-set token-made">
+                                <legend>It made, or gave access to, {madeCount} {madeCount === "1" ? "agent that's" : "agents that are"} still working</legend>
+                                <label class="token-choice"><input type="radio" name="agents" value="keep" checked /> Leave {madeCount === "1" ? "it" : "them"} working</label>
+                                <label class="token-choice"><input type="radio" name="agents" value="choose" /> Revoke the token, then choose which agents to revoke</label>
+                              </fieldset>
+                            )}
+                          </Fragment>
+                        </Confirm>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            );
+            if (group === live) return live.length === 0 ? <p class="set-empty"><Icon name="id-badge" /> No active tokens.</p> : rows;
+            // What's over is out of the way of what still works, and open when the question is about one of them.
+            return ended.length > 0 && (
+              <details class="token-ended" open={ended.some((t) => t === confirming || t === renewing)}>
+                <summary id="ended-h">{ended.length}{cut && "+"} revoked or expired</summary>
+                {rows}
+                {cut && <p class="set-empty">Older ones aren't shown. Every active token is listed; ended ones are deleted 90 days after they end.</p>}
+              </details>
+            );
+          })
         )}
-        {cut && <p class="set-empty">Older revoked and expired tokens aren't shown. Every active token is listed; ended ones are deleted 90 days after they end.</p>}
       </div>
     </section>
   </div>
@@ -648,6 +664,15 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
   .token-perms label { font-size: var(--text-sm); }
   .token-perm-name { font-weight: var(--fw-medium); }
   .token-perm-hint { display: block; color: var(--fg-muted); font-size: var(--text-meta); }
+  .token-ended > summary {
+    padding: var(--pad-row);
+    cursor: pointer;
+    font-size: var(--text-sm);
+    color: var(--fg-muted);
+  }
+  .token-ended > summary:hover { color: var(--fg-default); }
+  .token-ended[open] > summary { border-bottom: 1px solid var(--border-muted); }
+  .set-rows + .token-ended { border-top: 1px solid var(--border-muted); }
   .token-name { font-size: var(--text-body); }
   .dead .set-facts dd, .dead .token-can { color: var(--fg-muted); }
   .token-can { font-size: var(--text-sm); }

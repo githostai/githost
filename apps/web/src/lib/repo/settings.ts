@@ -68,7 +68,7 @@ export function topicsOf(typed: string): string[] {
 }
 
 /**
- * Sets the description (null clears it), the topics (the whole list) and, when given and different, the default branch. The
+ * Sets the description and the website (null clears either), the topics (the whole list) and, when given and different, the default branch. The
  * Repo object takes any name, so a branch that doesn't exist is refused here first: a 422 naming
  * it.
  */
@@ -77,6 +77,7 @@ export async function editAbout(
   repo: { repoId: number; defaultBranch: string },
   about: {
     description?: string | null;
+    homepage?: string | null;
     topics?: readonly string[];
     defaultBranch?: string;
   },
@@ -101,6 +102,7 @@ export async function editAbout(
     ...(about.description === undefined
       ? {}
       : { description: about.description }),
+    ...(about.homepage === undefined ? {} : { homepage: about.homepage }),
     ...(about.topics === undefined ? {} : { topics: about.topics }),
     ...(branch === undefined ? {} : { defaultBranch: branch }),
   };

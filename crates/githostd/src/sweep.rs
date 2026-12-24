@@ -134,6 +134,18 @@ pub(crate) fn whose(
         .collect()
 }
 
+/// Whether anything a session's launch started may run, by the mark it carries. Windows doesn't say, so there it may.
+pub(crate) fn started(nonce: &str) -> bool {
+    if cfg!(windows) {
+        return true;
+    }
+    let me = std::process::id() as i32;
+    let marker = format!("GITHOST_SESSION={nonce}");
+    processes()
+        .iter()
+        .any(|p| p.pid != me && p.env.contains(&marker))
+}
+
 /// Find and stop the session's leftover processes. `keep` are pids never touched (the session's
 /// own process while it still runs).
 pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<Swept> {
