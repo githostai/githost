@@ -9,7 +9,7 @@ const STRIP = ".tabstrip:visible";
 const ALL = ".tabstrip-all > button:visible";
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, base, shot, check } = w;
+  const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(30_000);
   const pages = {
     repository: "/harbor/host",
@@ -20,12 +20,35 @@ export default async function walk(w: Walk): Promise<void> {
     files: "/harbor/host/pull/29/files",
   };
   const open: [string, string][] = Object.entries(pages);
+  // The made-up team has no Project: one with six views.
   await page.goto(`${base}/orgs/harbor/projects`);
-  const project = await page
-    .locator('a[href*="/orgs/harbor/projects/"]')
-    .first()
-    .getAttribute("href");
-  if (project !== null) open.push(["project", project]);
+  await page.locator("summary", { hasText: "New project" }).first().click();
+  await page.fill("#np-title", "The next release");
+  await page
+    .locator('input[name="layout"][value="table"]')
+    .check({ force: true });
+  await page.getByRole("button", { name: "Create project" }).click();
+  await page.waitForURL(/projects\/\d+/);
+  const project = new URL(page.url()).pathname.replace(/\/views\/.*$/, "");
+  const views = `${base}/api/v3/orgs/harbor/projectsV2/${String(project.split("/").pop())}/views`;
+  for (const [name, layout] of [
+    ["By priority", "board"],
+    ["This month", "roadmap"],
+    ["Waiting on somebody", "table"],
+    ["Finished lately", "table"],
+    ["By agent", "board"],
+  ]) {
+    const made = await fetch(views, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ name, layout }),
+    });
+    check(`the view ${String(name)} is made`, made.ok, await made.text());
+  }
+  open.push(["project", project], ["project-view", `${project}/views/4`]);
 
   for (const [name, path] of open) {
     await page.setViewportSize({ width: 390, height: 844 });
