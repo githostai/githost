@@ -176,6 +176,9 @@ This is what githost's does:
 - **It never answers "may this run?" for you. It can pass on the answer you give on githost.** Claude Code still
   asks, by your own settings, and you can always answer where it asked
   ([Answer from your phone](#answer-from-your-phone)).
+- **It sees when Claude Code asks you about a tool, and when that tool has finished,** so that you're told on githost
+  while it waits. For a connected server's tool, it also reads what the server says the tool does, for the page to show
+  you with the question. It changes neither the call nor its result.
 - **It adds to calls to a few of githost's own tools.** When a `comment` names a picture on your computer, Claude
   Code's question names the file. In auto mode, Claude Code may allow the comment and the picture without asking
   you. Only once the call is allowed does the plugin read the picture and send it with the comment. When the agent
