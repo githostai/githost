@@ -19,6 +19,8 @@ import { alreadyFound } from "../../../lib/already-found";
 import { load } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
 import { readRefs } from "../../../lib/repo/read";
+import { markedHtml } from "../../../lib/unseen-in-code";
+import Hl from "../../../components/Hl.astro";
 
 const name = repoParam(Astro.params);
 const ref = Astro.url.searchParams.get("ref") ?? "";
@@ -152,7 +154,7 @@ const seen = new Set<string>();
                         )}
                         {j === 0 && <td class={`age age-${age(c.committer.at)}`} rowspan={h.lines} title="Newer changes in a stronger tone" />}
                         <td class="ln">{n}</td>
-                        {html ? <td class="src" style={indentStyle(text[n - 1] ?? "")} set:html={html[n - 1] ?? ""} /> : <td class="src" style={indentStyle(text[n - 1] ?? "")}>{text[n - 1] ?? ""}</td>}
+                        {html ? <td class="src" style={indentStyle(text[n - 1] ?? "")} set:html={markedHtml(html[n - 1] ?? "", text[n - 1] ?? "")} /> : <td class="src" style={indentStyle(text[n - 1] ?? "")}><Hl text={text[n - 1] ?? ""} /></td>}
                       </tr>
                     );
                   })}
