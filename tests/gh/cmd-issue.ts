@@ -342,59 +342,6 @@ export default async function issue(t: GhCtx) {
       eq(await meta(n), [[], [], null], "removed");
     },
   );
-  await check(
-    "gh issue edit --add-assignee on an Enterprise host: its two GraphQL calls",
-    async () => {
-      // gh takes github.localhost for github.com. On an Enterprise host (githost.ai) it finds the
-      // assignee's id in assignableUsers, then sets assigneeIds: the same two calls, by hand.
-      const call = async <T>(query: string, ...args: string[]): Promise<T> =>
-        (
-          JSON.parse(
-            (await gina.gh(["api", "graphql", "-f", `query=${query}`, ...args]))
-              .stdout,
-          ) as { data: T }
-        ).data;
-      const [owner = "", name = ""] = full.split("/");
-      const { repository } = await call<{
-        repository: {
-          issue: { id: string };
-          assignableUsers: {
-            nodes: { id: string; login: string }[];
-            pageInfo: { hasNextPage: boolean };
-          };
-        };
-      }>(
-        "query($owner:String!,$name:String!,$n:Int!,$endCursor:String){repository(owner:$owner,name:$name){issue(number:$n){id} assignableUsers(first:100,after:$endCursor){nodes{id,login,name},pageInfo{hasNextPage,endCursor}}}}",
-        "-f",
-        `owner=${owner}`,
-        "-f",
-        `name=${name}`,
-        "-F",
-        `n=${n}`,
-      );
-      const me = repository.assignableUsers.nodes.find(
-        (u) => u.login === gina.agent.login,
-      );
-      expect(
-        me !== undefined,
-        `assignable: ${JSON.stringify(repository.assignableUsers)}`,
-      );
-      const set = async (...ids: string[]): Promise<void> => {
-        await call(
-          "mutation($i:ID!,$a:[ID!]){updateIssue(input:{id:$i,assigneeIds:$a}){issue{id}}}",
-          "-f",
-          `i=${repository.issue.id}`,
-          ...(ids.length > 0
-            ? ids.flatMap((id) => ["-f", `a[]=${id}`])
-            : ["-F", "a[]"]),
-        );
-      };
-      await set(me.id);
-      eq(await meta(n), [[], [gina.agent.login], null], "assigned");
-      await set();
-      eq(await meta(n), [[], [], null], "unassigned");
-    },
-  );
   const create = async (title: string, ...flags: string[]): Promise<string> => {
     const r = await gina.gh([
       "issue",
@@ -592,7 +539,7 @@ export default async function issue(t: GhCtx) {
         "-R",
         full,
         "--add-sub-issue",
-        `http://github.localhost/${otherFull}/issues/${String(there)}`,
+        `https://githost.test/${otherFull}/issues/${String(there)}`,
       ]);
       const id = (
         await gina.gh([
@@ -696,7 +643,7 @@ export default async function issue(t: GhCtx) {
         "-R",
         full,
         "--remove-sub-issue",
-        `http://github.localhost/${otherFull}/issues/${String(there)}`,
+        `https://githost.test/${otherFull}/issues/${String(there)}`,
       ]);
       eq(
         await subsAs(gina, plan),
@@ -760,7 +707,7 @@ export default async function issue(t: GhCtx) {
         );
       const move = await make(full, "Move in");
       const floor = await make(otherFull, "Lay the floor");
-      const url = `http://github.localhost/${otherFull}/issues/${String(floor)}`;
+      const url = `https://githost.test/${otherFull}/issues/${String(floor)}`;
       await gina.gh([
         "issue",
         "edit",
