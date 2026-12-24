@@ -10173,15 +10173,17 @@ describe("the wake check", () => {
     await turn("working", now + 20);
     expect(await told()).toMatchObject({ asks: null, answered: null });
     expect(await rest()).toMatchObject({ what: [{ ...on(12), at: now - 5 }] });
-    // That turn over with the question still open, its home hears it at once. So does the home of an agent whose
-    // short turn was heard to begin only after it had asked (githost#1026).
+    // That turn over with the question still open, its home hears it at once, and that it rests on it, or lists would
+    // say it's working. So does the home of an agent whose short turn was heard to begin only after it had asked
+    // (githost#1026).
     await turn("idle", now + 25);
     expect(await told()).toMatchObject({
       asksAt: now - 5,
       asksThing: "issue/12",
-      resting: null,
+      resting: now + 25,
     });
     await turn("working", now + 28);
+    expect(await told()).toMatchObject({ asks: null, resting: null });
     // It takes one back, and nothing else it waits on goes with it (githost#886).
     await post("/goal/asked", { what: [on(13)], asks: true, at: now + 30 });
     await post("/goal/asked", { what: [on(12)], asks: false, at: now + 40 });

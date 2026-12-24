@@ -66,7 +66,7 @@ const [page, stopped, questions] = await Promise.all([
   // A send refused has spent their calls already: its row says why, and the newest page has them again.
   before === undefined && (steered.open?.failed ?? null) === null && !isAgent && org?.role !== "member" ? readStopped(services, whose.kind === "all" ? undefined : (org?.id ?? services.viewerId ?? undefined)) : null,
   // An agent with no session here asks only in the reader's Inbox (githost#157).
-  before === undefined && (steered.open?.failed ?? null) === null && !isAgent ? readQuestions(services) : undefined,
+  before === undefined && (steered.open?.failed ?? null) === null && !isAgent ? readQuestions(services, me?.name ?? "") : undefined,
 ]);
 const rows = page?.rows ?? [];
 // What the open box's comment would be read by: its repository, one read, only while one is open.

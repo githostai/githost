@@ -859,6 +859,8 @@ export interface Moving {
   readonly team: "working" | "still" | "unknown" | null;
   /** Whether that's every agent of theirs, or some that Home doesn't read were started by those. */
   readonly all: boolean;
+  /** An agent of theirs waits for the reader, so these are "the others": beside a computer's question they aren't (githost#981). */
+  readonly others: boolean;
 }
 
 /**
@@ -944,7 +946,17 @@ function ofThoseLed(m: Moving, others: boolean): readonly string[] {
 function othersMoving(m: Moving | undefined): string {
   if (m === undefined || m.working + m.not === 0) return "";
   const { working, not } = m;
-  if (!m.all) return ofThoseLed(m, true)[0] ?? "";
+  if (!m.all) return ofThoseLed(m, m.others)[0] ?? "";
+  if (!m.others)
+    return working + not === 1 && !m.quiet
+      ? `${m.name ?? "Your agent"} ${working === 1 ? "is" : "isn't"} working now.`
+      : working === 0
+        ? "None of your agents is working now."
+        : m.quiet
+          ? `Of your agents, ${areWorking(working)}.`
+          : not === 0
+            ? "Your agents are working now."
+            : `Of your agents, ${countsWords(m)}`;
   if (working + not === 1 && !m.quiet)
     return working === 1
       ? "The other one is working now."

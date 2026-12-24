@@ -228,7 +228,7 @@ export default async function walk(w: Walk): Promise<void> {
   await open(`${org}/1?confirm=remove`);
   await page.locator("main form button[value=remove]").first().click();
   await page.waitForLoadState("load");
-  await says("removed", /Removed\. DEPLOY_TOKEN is gone/);
+  await says("removed", /Removed\. githost has forgotten DEPLOY_TOKEN, .* still works at .* until you end it there/);
   await open("/settings/keys/77").catch(() => undefined);
   await says("a key that isn't there", /isn't here anymore/);
 

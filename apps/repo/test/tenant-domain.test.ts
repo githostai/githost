@@ -11505,10 +11505,16 @@ describe("the audit log, read (GET /audit)", () => {
             who: { kind: "account", id: 2 ** 40 + 7_000 + i },
             on: { kind: "key", id: key },
             before: null,
-            after: { givenBy: A.person, givenAt: 9_000 + i },
+            // Passed on by another agent, which is one more name.
+            after: {
+              from: 2 ** 40 + 8_000 + i,
+              givenBy: A.person,
+              givenAt: 9_000 + i,
+            },
           }),
           names: [
             { id: A.person, name: "mona" },
+            { id: 2 ** 40 + 8_000 + i, name: `mona/b${String(i)}` },
             { id: 2 ** 40 + 7_000 + i, name: `mona/a${String(i)}` },
           ],
           key: { id: key, name: `KEY_${String(i + 1)}` },
@@ -11546,7 +11552,7 @@ describe("the audit log, read (GET /audit)", () => {
     expect(page?.entries.every((l) => l.repository === "orbit")).toBe(true);
     console.log("audit page of keys, rows read: " + String(read));
     // Beside the 1,000 entries a page may look at, within the route's ceiling (tenant-routes.ts).
-    expect(read).toBeLessThanOrEqual(1_250);
+    expect(read).toBeLessThanOrEqual(1_550);
   });
 
   it("names the agents and teams its entries name, where nothing sent their names: an agent by its login, a team by its slug, as now", async () => {
@@ -11577,6 +11583,19 @@ describe("the audit log, read (GET /audit)", () => {
           }),
           names: [],
         },
+        {
+          seq: 2,
+          entry: JSON.stringify({
+            ...(JSON.parse(made(903, 3_001)) as object),
+            from: null,
+            what: "key-use",
+            who: { kind: "workflows", id: "r903" },
+            on: { kind: "key", id: "r903.1" },
+            before: null,
+            after: { from: scribe, givenBy: A.person, givenAt: 3_001 },
+          }),
+          names: [],
+        },
       ],
     });
     await ok(t(), "POST", "/reach/teams", as("person"), {
@@ -11592,10 +11611,13 @@ describe("the audit log, read (GET /audit)", () => {
       { role: "write" },
     );
     const page = (await ok(t(), "GET", "/audit", as("person"))) as Audit.Page;
-    const agentOne = page.entries.find((e) => e.origin === "r903");
-    expect(agentOne?.names).toEqual(
-      expect.arrayContaining([{ id: scribe, name: "mona/scribe" }]),
-    );
+    // The agent whose access it was, and the one that passed a key on.
+    const agentOnes = page.entries.filter((e) => e.origin === "r903");
+    expect(agentOnes).toHaveLength(2);
+    for (const one of agentOnes)
+      expect(one.names).toEqual(
+        expect.arrayContaining([{ id: scribe, name: "mona/scribe" }]),
+      );
     const teamOne = page.entries.find(
       (e) => e.entry.on.kind === "team" || e.entry.who?.kind === "team",
     );

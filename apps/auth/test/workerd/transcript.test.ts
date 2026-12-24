@@ -2034,7 +2034,8 @@ describe("the tail on the transcript's row (#373)", () => {
                 length: LINE2.length,
               },
               remindedAt: undefined,
-              inReminder: false,
+              inReminder: undefined,
+              givenAt: undefined,
             },
           ),
         );
@@ -2767,6 +2768,87 @@ describe("what an agent answered to a person's message (githost#874)", () => {
         says(41, "I am."),
     );
     expect(await last()).toMatchObject({ text: "I am." });
+  });
+
+  it("keeps an agent's answer as its last words, and not what it then tells githost of its goal (githost#1032)", async () => {
+    await world();
+    await doing("idle", AT + 1000);
+    const last = async () => {
+      const { body } = await ask([], "person", "session", "s1");
+      return (body as Session.Answers).last;
+    };
+    const calls = (at: number, name: string, input: object = {}): string =>
+      line("assistant", at, {
+        message: { content: [{ type: "tool_use", id: "t1", name, input }] },
+      });
+    const hook = (at: number, words: string): string =>
+      line("user", at, {
+        isMeta: true,
+        hookText: true,
+        message: { content: `Stop hook feedback:\n${words}` },
+      });
+    const GOAL =
+      "githost: you stopped with your goal not yet called done, and githost sees nothing pending on it. Your goal:\n> The notes are written.\nOtherwise, keep going.";
+    const goes = (at: number, words: string): string =>
+      line("user", at, { message: { content: words } });
+    const write = writer();
+    const answer = "Five notes are written. I didn't check them.";
+    await write(goes(0, "Write the notes.") + uses(1) + says(2, answer));
+    // It's told in several parts.
+    await write(hook(3, GOAL));
+    await write(
+      calls(4, "ToolSearch") +
+        toolSaid(5, "status") +
+        calls(6, "mcp__githost__status") +
+        toolSaid(7, "ok"),
+    );
+    expect(await last()).toMatchObject({ text: answer, remindedAt: AT + 3000 });
+    await write(says(8, "The goal isn't done. Photos or drawings?"));
+    expect(await last()).toMatchObject({
+      text: answer,
+      at: AT + 2000,
+      remindedAt: AT + 3000,
+    });
+    // Asking somebody answers githost too; telling them something is work.
+    await write(
+      hook(9, GOAL) +
+        calls(10, "mcp__githost__comment", { asks: true }) +
+        toolSaid(11, "ok") +
+        says(12, "I've asked on the issue."),
+    );
+    expect(await last()).toMatchObject({
+      text: answer,
+    });
+    await write(
+      hook(13, GOAL) +
+        calls(14, "mcp__githost__comment") +
+        toolSaid(15, "ok") +
+        says(16, "The notes are on the issue."),
+    );
+    expect(await last()).toMatchObject({ text: "The notes are on the issue." });
+    // It went back to work.
+    await write(
+      hook(17, GOAL) +
+        says(18, "Going on.") +
+        uses(19) +
+        toolSaid(20, "ok") +
+        says(21, "A sixth note is written."),
+    );
+    expect(await last()).toMatchObject({ text: "A sixth note is written." });
+    expect(await last()).not.toHaveProperty("remindedAt");
+    // A repository's own hook: what it says then is about its work.
+    await write(
+      hook(22, "2 tests fail.") + says(23, "They failed before this too."),
+    );
+    expect(await last()).toMatchObject({
+      text: "They failed before this too.",
+    });
+    // Given something new, it said nothing before githost asked: what it says then is all there is.
+    await write(goes(30, "Add a seventh.") + uses(31) + toolSaid(32, "ok"));
+    await write(hook(33, GOAL) + says(34, "I need the seventh's subject."));
+    expect(await last()).toMatchObject({
+      text: "I need the seventh's subject.",
+    });
   });
 
   it("has the last thing it said in a session, answered to anybody or not, for the same readers", async () => {

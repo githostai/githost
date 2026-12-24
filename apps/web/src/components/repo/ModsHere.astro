@@ -3,7 +3,8 @@
  * "Mods", in a repository's sidebar beside About, as GitHub stacks Releases and Deployments there
  * (githost#114, githost#574): the short form of its Mods page, which it opens. What acts with nobody at the
  * keyboard comes first: each mod on a schedule with when it next runs, then each that starts an agent with whom
- * it starts and what that spent this week. A mod with several hooks shows its first by that order. The rest are
+ * it starts and what that spent this week, then each that can refuse a commit, since whoever reads this may be about
+ * to make one (githost#881). A mod with several hooks shows its first by that order. The rest are
  * counted. Where there are none, whoever can add one reads that they can, since the page itself is far down the Settings
  * menu (githost#881); anybody else sees nothing.
  *
@@ -51,8 +52,10 @@ const led = (mods ?? []).flatMap((mod) => {
   return m === undefined ? [] : [{ called: mod.title ?? mod.file, m, others: mod.hooks.length - 1 }];
 });
 const alone = led.filter(({ m }) => m.kind === "schedule" || m.starts !== null);
-// None acts alone: the first few still say what runs here.
-const shown = (alone.length > 0 ? alone : led).slice(0, SHOWN);
+const refuse = led.filter((l) => l.m.kind === "push" && !alone.includes(l));
+const first = [...alone, ...refuse];
+// Neither here: the first few still say what runs.
+const shown = (first.length > 0 ? first : led).slice(0, SHOWN);
 const more = led.length - shown.length;
 const page = modsPath(name);
 const now = Date.now();

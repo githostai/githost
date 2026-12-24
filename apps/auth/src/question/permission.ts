@@ -34,6 +34,8 @@ interface PermissionVal {
   readonly usedAt: number | null;
   readonly ended: Question.Ended | null;
   readonly endedAt: number | null;
+  /** How its step went, once it ran. */
+  readonly result: Question.Result | null;
   /**
    * The computer or codespace it was asked on, by its id, which alone runs it, and whose that is: a person's id or an
    * organization's. Null for githost's own machine.

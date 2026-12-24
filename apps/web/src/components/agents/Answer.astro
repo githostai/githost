@@ -23,8 +23,10 @@ interface Props {
   short: string;
   /** The computers its sessions run on, by the session's id; "its computer" for one left out. */
   computers?: Readonly<Record<string, string>> | undefined;
+  /** It ran out of Claude usage in the turn that read this, so nothing more is coming for now (githost#1049). */
+  outOfUsage?: boolean | undefined;
 }
-const { under, of, login, short, computers = {} } = Astro.props;
+const { under, of, login, short, computers = {}, outOfUsage = false } = Astro.props;
 const session = under.kind === "with" ? "" : under.session;
 const computer = computers[session] ?? "its computer";
 const at = (w: { readonly at: number | null }): string =>
@@ -43,6 +45,8 @@ const at = (w: { readonly at: number | null }): string =>
   </div>
 ) : under.kind === "with" ? (
   <p class="an-none"><a href={`#answer-${under.by}`}>Answered with the next message</a></p>
+) : outOfUsage && under.kind !== "working" ? (
+  <p class="an-none" data-answer>{short} ran out of Claude usage before it answered. <a href={sessionPath(login, under.session)}>See its session</a></p>
 ) : under.kind === "working" ? (
   <p class="an-none" data-answer>{short} is working on it. <a href={sessionPath(login, under.session)}>Watch</a></p>
 ) : under.kind === "arriving" ? (

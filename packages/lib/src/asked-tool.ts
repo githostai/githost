@@ -456,5 +456,33 @@ const mayAllow = (tool: string, input: string | null): boolean =>
   input !== null &&
   !["other", "question"].includes(askedTool(tool, input).kind);
 
-export { askedTool, MAX_ASKS, mayAllow, partOf, sameStep, stepIn };
+/**
+ * `input`'s command, going to `folder` first: what an agent that wakes somewhere else can run as it stands, and what
+ * stepIn reads as that command there. Undefined where one line can't say it, and for a command with git in it: Claude
+ * Code holds a `cd` and a git together for a person's approval, whatever they've allowed.
+ */
+function fromElsewhere(
+  tool: string,
+  input: string,
+  folder: string,
+): string | undefined {
+  const command = tool === "Bash" ? fieldsOf(input)?.get("command") : undefined;
+  if (typeof command !== "string" || /\bgit\b/.test(command)) return undefined;
+  for (const quote of ["", "'", '"']) {
+    const whole = `cd ${quote}${folder}${quote} && ${command}`;
+    const there = stepIn(tool, JSON.stringify({ command: whole }), null);
+    if (there.folder === folder && there.input === JSON.stringify({ command }))
+      return whole;
+  }
+  return undefined;
+}
+export {
+  askedTool,
+  fromElsewhere,
+  MAX_ASKS,
+  mayAllow,
+  partOf,
+  sameStep,
+  stepIn,
+};
 export type { AskedChoice, AskedQuestion, AskedText, AskedTool };

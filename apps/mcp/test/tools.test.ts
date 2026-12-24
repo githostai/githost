@@ -3155,6 +3155,7 @@ describe("each tool", () => {
       messageId: string,
       status = 200,
       folder: string | null = null,
+      command = "make deploy &&\n  echo '```'",
     ): Promise<unknown[]> => {
       const thread: Inbox.Thread = {
         threadId: 4,
@@ -3200,7 +3201,7 @@ describe("each tool", () => {
                       id: ID,
                       tool: "Bash",
                       input: JSON.stringify({
-                        command: "make deploy &&\n  echo '```'",
+                        command,
                         description: "Deploy",
                         timeout: 9,
                       }),
@@ -3224,9 +3225,15 @@ describe("each tool", () => {
         "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
       1,
     ]);
-    // Given for a step on somebody's own computer, whose message doesn't name the folder.
+    // As it stands it goes to the folder the yes is for: a small model runs what's in the block, wherever it woke.
+    expect((await take(ID + "a", 200, "/srv/harbor", "npm run tides"))[0]).toBe(
+      begins +
+        "\n\nRun it with this one command, which goes to its folder first:\n\n```\ncd /srv/harbor && npm run tides\n```\n\n" +
+        "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
+    );
+    // One line can't say it.
     expect((await take(ID + "a", 200, "/srv/harbor"))[0]).toContain(
-      'The yes is for exactly this, with `timeout: 9`, in the folder "/srv/harbor". If you',
+      'The yes is for exactly this, with `timeout: 9`, in the folder "/srv/harbor". You may be in another folder now: go to that one first, with a `cd` in a step by itself. If you',
     );
     // Its account can't say: the message is handed over as it is.
     expect(await take(ID + "a", 500)).toEqual([begins, 1]);
@@ -9324,9 +9331,13 @@ describe("carry_question", () => {
     expect(await send({ take: ID, live: 7 })).toMatchObject({
       structuredContent: { answer },
     });
-    expect(await send({ over: ID, how: "refused" })).toMatchObject({
-      structuredContent: { over: true },
-    });
+    for (const how of [
+      { how: "refused" },
+      { how: "allowed", result: "failed" },
+    ])
+      expect(await send({ over: ID, ...how })).toMatchObject({
+        structuredContent: { over: true },
+      });
     expect(w.repoCalls().map((s) => [s.method, s.path, s.body])).toEqual([
       [
         "POST",
@@ -9342,10 +9353,20 @@ describe("carry_question", () => {
           held: true,
           rule: null,
           uses: false,
+          points: false,
         },
       ],
       ["POST", "/questions/" + ID + "/take", { live: 7 }],
-      ["POST", "/questions/" + ID + "/over", { live: null, how: "refused" }],
+      [
+        "POST",
+        "/questions/" + ID + "/over",
+        { live: null, how: "refused", result: null },
+      ],
+      [
+        "POST",
+        "/questions/" + ID + "/over",
+        { live: null, how: "allowed", result: "failed" },
+      ],
     ]);
     // Under a data rule, that something is asked and no more.
     expect(
@@ -9357,6 +9378,8 @@ describe("carry_question", () => {
       {},
       { take: ID, over: ID, how: "refused" },
       { over: ID, how: "started" },
+      { over: ID, how: "allowed", result: "well" },
+      { over: ID, how: "refused", result: "failed" },
       { open: { ...question, digest: "ab" } },
       { open: { ...question, hidden: "some" } },
       { open: { ...question, tool: "" } },

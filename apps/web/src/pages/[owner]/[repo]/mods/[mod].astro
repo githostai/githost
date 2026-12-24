@@ -22,7 +22,7 @@ import ModsFrame from "../../../../components/repo/ModsFrame.astro";
 import { viewerCan } from "../../../../lib/can";
 import { failure } from "../../../../lib/collab-forms";
 import { formText } from "../../../../lib/form";
-import { comparePath, modsPath, refName, repoParam, repoSettingsPath } from "../../../../lib/format";
+import { comparePath, editorBehind, modsPath, refName, repoParam, repoSettingsPath } from "../../../../lib/format";
 import { agentWhoCan, assignableAgents } from "../../../../lib/repo/assignable";
 import { codeFor, type MadeUp, type MadeUpTried } from "../../../../lib/repo/mods-offered";
 import { modsHere, refusedBy } from "../../../../lib/repo/mods-here";
@@ -85,7 +85,7 @@ if (mod === undefined || me === null) {
   {own !== undefined && (
     <>
       <PageHeader title={own.title ?? own.file} description={own.says ?? (own.hooks.length === 1 ? own.hooks[0]?.says : null) ?? undefined} />
-      <ModAlone mod={own} refused={refused} repo={name} ref={found.detail.defaultBranch ?? ""} allRuns={read?.allRuns === true} mayWrite={mayWrite} />
+      <ModAlone mod={own} refused={refused} repo={name} ref={found.detail.defaultBranch ?? ""} allRuns={read?.allRuns === true} mayWrite={mayWrite} back={editorBehind(name, Astro.url.searchParams.get("back"))} />
     </>
   )}
   {mod !== undefined && (

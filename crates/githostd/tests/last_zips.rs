@@ -3,6 +3,7 @@
 use githostd::ended::{Reach, sign_ins};
 use githostd::kept_zip::Out;
 use githostd::last_zips::{self, Folder, From, Sent};
+use githostd::util::Real;
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -69,7 +70,7 @@ fn dir(name: &str) -> Dir {
     let d = std::env::temp_dir().join(format!("last-zips-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    Dir(d.canonicalize().unwrap())
+    Dir(d.real().unwrap())
 }
 
 fn put(at: PathBuf, text: &str) {

@@ -243,8 +243,8 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} /></p>}
     {inboxAsk !== undefined && (
       <div class="sr-asked">
-        <p class="ink-links">Asked you on <a href={inboxAsk.href}>{inboxAsk.title}</a>.</p>
-        <QuestionActs login={a.login} shown={shown} on={inboxAsk.href} since={null}><a class="sr-act" href={inboxAsk.href}>Answer there<span class="sr-only"> {shown}, on {inboxAsk.title}</span></a></QuestionActs>
+        <p class="ink-links">{inboxAsk.review === true ? "Asks you to look at" : "Asked you on"} <a href={inboxAsk.href}>{inboxAsk.title}</a>.</p>
+        {inboxAsk.review === true ? <a class="sr-act" href={inboxAsk.href}>Look at it<span class="sr-only">, for {shown}</span></a> : <QuestionActs login={a.login} shown={shown} on={inboxAsk.href} since={null}><a class="sr-act" href={inboxAsk.href}>Answer there<span class="sr-only"> {shown}, on {inboxAsk.title}</span></a></QuestionActs>}
       </div>
     )}
     {((asksMe && !question) || heldOther) && (

@@ -58,7 +58,6 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
     )}
     <div class="mod-facts facts-line ink-links">
       <span>{first(m.when)}</span>
-      {m.kind === "push" && <span>can refuse it</span>}
       {m.calls && <span>calls this repository's API</span>}
       {m.outside && <span>calls addresses outside githost</span>}
       {m.starts !== null && <span>starts <ModStarts starts={m.starts} /></span>}

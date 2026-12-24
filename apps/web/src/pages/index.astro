@@ -86,6 +86,8 @@ const led = home.led.agents;
 const atWork = led.filter((a) => waitsSince(a) === null && !waiting.some((w) => w.who === home.who(a.agentId).login && w.key === w.who))
   // One that asked for a review they've given: their list, read whole, has nothing of its any more.
   .map((a) => (home.waitingUnread || home.waitingMore || waiting.some((w) => w.who === home.who(a.agentId).login) ? a : onceDone(a)));
+/** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */
+const waits = new Set(waiting.map((w) => w.who));
 /** Which of their agents need somebody, wherever those are (githost#157). */
 const needs = home.needs === UNREAD ? null : home.needs;
 /** Home keeps up while anybody waits, or has an answer and hasn't gone on yet, so nobody who answers and comes back is asked again (githost#746). */
@@ -152,8 +154,8 @@ const nameOf = (a: { agentId: number }): string => { const { login } = home.who(
 /** Every agent they have is one they lead directly, and Home read them all: `agents` has only those that ever said something, so a silent team shows by its lead's `team`. */
 const readAll = home.led.whole && led.every((a) => a.team === null) && home.led.quietTeam === null && home.readBackTo === null && !home.agentsUnread && home.agents.every((a) => led.some((l) => l.agentId === a.agentId) || home.led.quietIds.includes(a.agentId));
 const unstarted = readAll && home.led.quiet === 0 && led.every((a) => a.unstarted) ? led.map(nameOf) : [];
-const counted = home.led.whole ? movingOf(led, home.led.quietTeam) : undefined;
-const moving = counted === undefined ? undefined : { ...counted, last: counted.last === null ? null : relativeWords(counted.last), name: counted.only === null || home.led.quietTeam !== null ? null : nameOf(counted.only), quiet: home.led.quiet > 0, all: readAll };
+const counted = home.led.whole ? movingOf(led.filter((a) => !waits.has(home.who(a.agentId).login)), home.led.quietTeam) : undefined;
+const moving = counted === undefined ? undefined : { ...counted, last: counted.last === null ? null : relativeWords(counted.last), name: counted.only === null || home.led.quietTeam !== null ? null : nameOf(counted.only), quiet: home.led.quiet > 0, all: readAll, others: led.some((a) => waits.has(home.who(a.agentId).login)) || agentRows.some((r) => waits.has(r.login)) };
 /** New agent, with their one repository already in the form: there's nowhere else it could work. */
 const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !mine.moreRepos ? mine.repos[0]?.name : undefined;
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
