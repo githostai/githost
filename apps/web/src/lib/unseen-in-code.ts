@@ -112,15 +112,25 @@ function foundIn(line: string): readonly Found[] {
   return found;
 }
 
-/** What `line` holds that nobody sees, in order. */
-export function unseenIn(line: string): readonly Unseen[] {
+/**
+ * What no honest prose holds (none of 2,600 public issues and comments had one, githost#1006): hidden letters, marks
+ * that turn the reading order around, and many of the others in a row, which can spell something too.
+ */
+const TELLS =
+  /[\u{e0020}-\u{e007e}\u202a-\u202e\u2066-\u2069]|(?:[\u200b\u200c\u2060\ufeff]|\u200d|[\ufe00-\ufe0f]|[\u{e0100}-\u{e01ef}]){4}/u;
+
+/** What `line` holds that nobody sees, in order. In prose, only what tells: a no-break space there is typography. */
+export function unseenIn(line: string, prose = false): readonly Unseen[] {
+  if (prose && !TELLS.test(line)) return [];
   const found = foundIn(line);
   const out: Unseen[] = [];
   for (let i = 0; i < found.length;) {
     let to = i + 1;
     while (found[to] !== undefined && found[to]?.at === found[to - 1]?.end)
       to++;
-    out.push(...marksOf(found.slice(i, to)));
+    const run = found.slice(i, to);
+    if (!prose || TELLS.test(run.map(({ ch }) => ch).join("")))
+      out.push(...marksOf(run));
     i = to;
   }
   return out;
@@ -192,6 +202,22 @@ export const turnsAround = (line: string): boolean => TURNS.test(line);
 export const unseenHtml = (text: string): string =>
   text.replaceAll("\r", "&#13;");
 
+/** A tag, a character written as an entity, or a character. */
+const PIECES = /<[^>]*>|&[a-z0-9#]+;|[^]/giu;
+
+/** Rendered Markdown, its tags whole (crates/engine/src/markdown.rs), with what tells marked where it stands. */
+export function markedProse(html: string): string {
+  if (!TELLS.test(html)) return html;
+  const text = html.replace(PIECES, (piece) =>
+    piece.length === 1 || !/^[<&]/.test(piece)
+      ? piece
+      : piece.startsWith("<")
+        ? ""
+        : " ",
+  );
+  return markedHtml(html, text, unseenIn(text, true));
+}
+
 /** What hidden letters spell may be a quote or a tag. */
 const attribute = (text: string): string =>
   text
@@ -203,14 +229,16 @@ const attribute = (text: string): string =>
  * A line's HTML from the highlighter (its text escaped, in spans) with what `line` hides marked as Hl.astro marks it.
  * The HTML as it is where nothing is hidden, or where it doesn't spell the line.
  */
-export function markedHtml(html: string, line: string): string {
-  const unseen = unseenIn(line);
+export function markedHtml(
+  html: string,
+  line: string,
+  unseen: readonly Unseen[] = unseenIn(line),
+): string {
   if (unseen.length === 0) return html;
   let out = "";
   let at = 0;
   let k = 0;
-  // A tag, a character written as an entity, or a character.
-  for (const [piece] of html.matchAll(/<[^>]*>|&[a-z0-9#]+;|[^]/giu)) {
+  for (const [piece] of html.matchAll(PIECES)) {
     if (piece.startsWith("<")) {
       // A mark never holds a tag: one that goes on past it is begun again, with nothing more to say.
       const open = unseen[k];
