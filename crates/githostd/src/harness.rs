@@ -599,6 +599,10 @@ impl Claude {
                 Woke::Itself(next) => return Ok(next),
                 Woke::Copy { id, said, running } => {
                     if !running || tries == 0 {
+                        // The reason stays out of a machine's log, so the log says it in words of its own.
+                        eprintln!(
+                            "githost-runner: Claude Code went on with a conversation only in a copy, so the agent wasn't started"
+                        );
                         return Err(format!(
                             "Claude Code opened a copy of the conversation ({id}) instead of going on with it: {said}"
                         ));

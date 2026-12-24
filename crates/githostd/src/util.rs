@@ -251,7 +251,7 @@ const ECHOED: &[&str] = &[
 /// container's reach Cloudflare's logs), so nothing a session or a person said goes there, and no
 /// secret: a record's free text (a failed turn's words, git's stderr, githost's answers, paths in
 /// an agent's folder) stays in `records.jsonl`. Echoed: the fields in [`ECHOED`] when their value
-/// is a string, number or bool, a result's `ok`, and every other field's name alone.
+/// is a string, number or bool, a result's `ok` and cause, and every other field's name alone.
 pub fn echo(v: &serde_json::Value) -> String {
     let Some(o) = v.as_object() else {
         return "(a record)".into();
@@ -262,7 +262,11 @@ pub fn echo(v: &serde_json::Value) -> String {
             if ECHOED.contains(&k.as_str()) && scalar {
                 format!("{k}={x}")
             } else if let Some(ok) = x.get("ok").and_then(serde_json::Value::as_bool) {
-                format!("{k}.ok={ok}")
+                // Which of githostd's own causes a refusal had is a word from its list, never the reason's text.
+                match x["cause"].as_str().and_then(crate::cause::Cause::from_name) {
+                    Some(cause) => format!("{k}.ok={ok} {k}.cause={}", cause.name()),
+                    None => format!("{k}.ok={ok}"),
+                }
             } else {
                 k.clone()
             }
@@ -516,6 +520,14 @@ mod tests {
             assert!(e.contains(k), "{k} in {e}");
         }
         assert_eq!(super::echo(&serde_json::json!("SECRET")), "(a record)");
+        let caused = |cause: &str| {
+            super::echo(&serde_json::json!({ "result": { "ok": false, "cause": cause } }))
+        };
+        assert_eq!(
+            caused("start-failed"),
+            "result.ok=false result.cause=start-failed"
+        );
+        assert_eq!(caused("SECRET-CAUSE"), "result.ok=false");
     }
 
     #[test]
