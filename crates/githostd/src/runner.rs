@@ -6001,8 +6001,9 @@ impl Runner {
             self.say_here(crate::sign_in::STOPPED_ELSEWHERE);
         }
         // Pressed on a page, not typed here: githost-runner is put in front where its person can see it,
-        // in a terminal of its own beside whatever they have open, so a sign-in it needs is there.
-        if said.is_none() && !was && self.opens_on_runner(false) {
+        // in a terminal of its own beside whatever they have open, so a sign-in it needs is there. The first answer
+        // is no press: a person's first terminal asks for it, and opens on githost-runner by it (`OnDoor::first`).
+        if said.is_none() && !was && !first && self.opens_on_runner(false) {
             self.open_runner();
         }
         more
@@ -16606,7 +16607,7 @@ mod tests {
                 );
             }
         });
-        let up = |at: &str| {
+        let up_in = |home: &Path, at: &str| {
             let cfg = Config {
                 host: at.into(),
                 container: Some(crate::config::Container {
@@ -16618,8 +16619,9 @@ mod tests {
                 }),
                 ..Config::default()
             };
-            Runner::new(d.clone(), cfg, "t", None)
+            Runner::new(home.to_path_buf(), cfg, "t", None)
         };
+        let up = |at: &str| up_in(&d, at);
         let first = up(&at);
         assert!(!first.stands_by());
         assert_eq!(first.stand_by(true), Ok(()));
@@ -16696,6 +16698,42 @@ mod tests {
         *has.lock().unwrap() = (false, pressed);
         assert_eq!(woken.report(), Ok(()));
         assert_eq!(door.first(), None);
+        // Just come up, the first terminal is what asks githost, and it's the only one. Pressed on its page after
+        // that, githost-runner opens beside whatever is there.
+        #[cfg(unix)]
+        if crate::machine_door::tests::no_pty_here().is_none() {
+            use crate::machine_door::Door;
+            let press = |on: bool| {
+                let mut now = has.lock().unwrap();
+                *now = (on, now.1 + 1);
+            };
+            let opened = |r: &Arc<Runner>| {
+                r.sign_in.lock().unwrap().signed_in = Some(false);
+                let door = Door::new("k3y", OnDoor(r.clone())).unwrap();
+                *r.machine_door.lock().unwrap() = Some(door.clone());
+                door.open_first("mona");
+                assert!(wait_until(Duration::from_secs(10), || {
+                    r.known.load(Ordering::SeqCst)
+                }));
+                std::thread::sleep(Duration::from_millis(300));
+                door
+            };
+            for home in ["new", "quiet"] {
+                std::fs::create_dir_all(d.join(home)).unwrap();
+            }
+            press(true);
+            let new = up_in(&d.join("new"), &at);
+            assert_eq!(opened(&new).terminals_opened(), 1);
+            press(false);
+            let quiet = up_in(&d.join("quiet"), &at);
+            let door = opened(&quiet);
+            assert_eq!(door.terminals_opened(), 1);
+            press(true);
+            assert_eq!(quiet.report(), Ok(()));
+            assert!(wait_until(Duration::from_secs(10), || {
+                door.terminals_opened() == 2
+            }));
+        }
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
         let _ = std::fs::remove_dir_all(&d);
