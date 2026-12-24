@@ -125,7 +125,7 @@ const held =
 const isLive = s.state !== "ended";
 // What it changed and hasn't pushed, as its runner last saw it (githost#709): only where there's some.
 const unpushed = read.notPushed === null ? null : notPushedOf(read.notPushed.clones);
-const unpushedWhere = unpushed === null || unpushed.files === 0 ? null : notPushedWhere(isLive, s.kept);
+const unpushedWhere = unpushed === null || unpushed.files === 0 ? null : notPushedWhere(isLive, s.kept, s.place === "githost");
 // Its current session: live, and not renewed by another (a renewed one may still be stopping).
 const isCurrent = isLive && read.renewedBy === null;
 // The agent's budget is the agent's: it shows on its live session only.
