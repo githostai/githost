@@ -19,8 +19,12 @@ function kindOf(url: URL): string {
       "/$1/*",
     )
     .replace(/\/(secrets|variables)\/([a-z]+)\/(?!new$)[^/]+/g, "/$1/$2/*")
-    .replace(/\/projects\/\d+/, "/projects/*");
+    .replace(/\/projects\/\d+/, "/projects/*")
+    // One repository's pages are any other's.
+    .replace(/^\/harbor\/[^/]+\//, "/harbor/*/");
+  // The next page of a list, or the same page narrowed, is the page again.
   const query = [...url.searchParams]
+    .filter(([k]) => !["after", "trail", "main", "role"].includes(k))
     .map(([k, v]) =>
       k === "confirm" || k === "tab"
         ? `${k}=${v.replace(/[-/]?\d+.*$/, "")}`
@@ -74,6 +78,26 @@ export default async function walk(w: Walk): Promise<void> {
     name: "REGION",
     value: "north",
   });
+
+  const gql = async (query: string, input: unknown): Promise<string> => {
+    const r = await fetch(`${base}/api/graphql`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ query, variables: { i: input } }),
+    });
+    return r.text();
+  };
+  const org = /"id":"([^"]+)"/.exec(
+    await gql('{organization(login:"harbor"){id}}', null),
+  )?.[1];
+  const made = await gql(
+    "mutation($i:CreateProjectV2Input!){createProjectV2(input:$i){projectV2{id number}}}",
+    { ownerId: org, title: "Winter launch" },
+  );
+  check("a Project is made", /"number":\d+/.test(made), made.slice(0, 200));
 
   await page.goto(`${base}/orgs/harbor/projects`);
   const project = String(

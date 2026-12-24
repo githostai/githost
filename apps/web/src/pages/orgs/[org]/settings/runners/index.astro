@@ -11,7 +11,6 @@ import { readOrg } from "../../../../../lib/account/orgs";
 import { flash } from "../../../../../lib/page";
 import { runnersAndRemoved, runnersPost, withAdders } from "../../../../../lib/account/runners";
 import { claudeHere } from "../../../../../lib/account/start";
-import { claudeKeyPath } from "../../../../../lib/ways";
 import type { JoinMade } from "../../../../../lib/account/join";
 
 const org = Astro.params.org!;
@@ -35,7 +34,7 @@ const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={`Runners`} current="runners">
   <PageHeader title="Runners">
-    <Fragment slot="description">{claude?.containers === true ? <>{o.login}'s agents run on githost, on a Claude credential {o.login} keeps as a <a href={claudeKeyPath({ login: o.login, org: true })}>Codespaces secret</a>, or on {o.login}'s own computers.</> : `Computers that run ${o.login}'s agents' sessions. One takes work from githost when it's on; nothing listens on a port.`}</Fragment>
+    <Fragment slot="description">{claude?.containers === true ? <>{o.login}'s agents run on githost, with {o.login}'s own Claude key, saved in <a href={`/orgs/${encodeURIComponent(o.login)}/settings/keys`}>Keys</a>, or on {o.login}'s own computers.</> : `Computers that run ${o.login}'s agents' sessions. One takes work from githost when it's on; nothing listens on a port.`}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}

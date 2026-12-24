@@ -245,8 +245,8 @@ void test("an agent's grant is said in words, never as it's stored", () => {
     }),
   );
   deepStrictEqual(capped.changes, [
-    { name: "Can start agents on", before: "any", after: "Sonnet 5.5" },
-    { name: "Starts agents at most at", before: "any", after: "high" },
+    { name: "Models it may give them", before: "any", after: "Sonnet 5.5" },
+    { name: "Highest effort it may give them", before: "any", after: "high" },
   ]);
   const lifted = rowOf(
     "geo",

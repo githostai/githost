@@ -393,8 +393,8 @@ const GOAL_STATE: Readonly<Record<string, string>> = {
 const STARTS_ON: ReadonlySet<string> = new Set(["may-start", "grant"]);
 /** Their own words for a field, where another kind's differ: a choice's effort is what it runs at. */
 const STARTS_FIELD: Readonly<Record<string, string>> = {
-  models: "Can start agents on",
-  effort: "Starts agents at most at",
+  models: "Models it may give them",
+  effort: "Highest effort it may give them",
 };
 const fieldName = (k: string, what = ""): string => {
   const own = STARTS_ON.has(what)
