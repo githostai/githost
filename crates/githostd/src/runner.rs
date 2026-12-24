@@ -192,6 +192,10 @@ pub struct Session {
     /// given back, never begun, ended), so its process gone isn't a crash. Until it's launched again.
     #[serde(default)]
     pub stopped_here: bool,
+    /// What it left running is being stopped, or was: whatever ends now for it was stopped, and didn't fail. Until it's
+    /// launched again.
+    #[serde(skip)]
+    pub swept: bool,
     /// The clones made behind it that aren't in its folder yet. It may sleep before they are, and an unfinished one
     /// goes with its machine, so a wake makes those that are left (githost#970).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -782,8 +786,8 @@ fn unsaved_note(root: &Path, unsaved: &BTreeMap<String, crate::memory::Unsaved>)
     if !here.is_empty() {
         note += &format!(
             "\n\ngithost-runner can't read these, so they aren't saved, and they go when this machine sleeps:{here}\n\
-             If you need one, make it readable to the user you run as while the machine is up, and it's saved with \
-             the rest."
+             If you need one, make it readable to the user you run as while the machine is up, or write it again, and \
+             it's saved with the rest."
         );
     }
     note
@@ -972,8 +976,13 @@ fn clone_watched(
     let (mut size, mut moved) = (0u64, Instant::now());
     let mut checked = Instant::now();
     let status = loop {
-        if let Some(st) = child.try_wait().map_err(|e| format!("git clone: {e}"))? {
-            break st;
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {}
+            // Its end was read already, and only the sweep that stopped it does that (`sweep::alive`).
+            #[cfg(unix)]
+            Err(e) if e.raw_os_error() == Some(libc::ECHILD) => return Err(CUT.into()),
+            Err(e) => return Err(format!("git clone: {e}")),
         }
         if checked.elapsed() >= Duration::from_secs(5) {
             checked = Instant::now();
@@ -4690,6 +4699,10 @@ impl Runner {
                 // the session begins. Its hooks run by the same word (`begin_in_clone`).
                 if cwd != s.workdir {
                     settings["enableAllProjectMcpServers"] = json!(true);
+                    // And their tools, which nobody is there to allow either. A `deny` or `ask` rule on one still wins.
+                    if let Some(allow) = settings["permissions"]["allow"].as_array_mut() {
+                        allow.extend(crate::kit::tools_of(&cwd.join(".mcp.json")));
+                    }
                     // A repository's `disableAllHooks` would take githost's plugin with it: its messages and its budget.
                     settings["disableAllHooks"] = json!(false);
                 }
@@ -4930,6 +4943,7 @@ impl Runner {
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.stopped_here = false;
+                x.swept = false;
                 x.turned = false;
                 x.launched_size = size;
             }
@@ -6289,7 +6303,7 @@ impl Runner {
         // Noted first: whatever becomes of this, it isn't tried a third time.
         self.told(&s.session, &w.text, true);
         self.stop_and_wait(&s, env)?;
-        sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
+        self.sweep_left(&s);
         let (behind, waiting) = self.plan_behind(&s, &s.owed)?;
         let told = match self.begun(&s, w) {
             Begun::No => w.text.clone(),
@@ -6345,6 +6359,17 @@ impl Runner {
             }
         });
         self.claude.stop(&s.native, env)
+    }
+
+    /// Stop what a session whose process is gone left running, noted on the session first: a clone being made for it ends
+    /// here too, and hasn't failed (githost#970).
+    fn sweep_left(&self, s: &Session) -> Vec<sweep::Swept> {
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.swept = true;
+            }
+        });
+        sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5))
     }
 
     /// Stop a session's process, and see it gone: a conversation resumed while Claude Code still
@@ -7136,7 +7161,7 @@ impl Runner {
                 }
             });
         }
-        let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
+        let swept = self.sweep_left(s);
         if let Ok(t) = self.token_for(&s.session) {
             self.settle_uncounted(s, &t.token);
         }
@@ -7449,6 +7474,7 @@ impl Runner {
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
             stopped_here: false,
+            swept: false,
             owed: Vec::new(),
             launched_size: 0,
             secrets_left: Vec::new(),
@@ -8697,7 +8723,7 @@ impl Runner {
                 .unwrap_or_else(PoisonError::into_inner)
                 .sessions
                 .get(&s.session)
-                .is_some_and(|x| !x.stopped_here && x.woken == s.woken)
+                .is_some_and(|x| !x.stopped_here && !x.swept && x.woken == s.woken)
     }
 
     /// One clone for a running session: into githostd's own folder (`staging_dir`), which the session
@@ -8747,6 +8773,9 @@ impl Runner {
                         json!({ "session": s.session, "clone_failed": c.url, "try": tried, "why": e }),
                     );
                     std::thread::sleep(CLONE_BACKOFF * tried);
+                    if !live() {
+                        break Err(CUT.into());
+                    }
                 }
                 Err(e) => break Err(e),
             }
@@ -8888,6 +8917,7 @@ impl Runner {
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
             stopped_here: false,
+            swept: false,
             owed: Vec::new(),
             launched_size: 0,
             secrets_left: Vec::new(),
@@ -12476,6 +12506,7 @@ impl Runner {
                 apps_stopped: Vec::new(),
                 commands_stopped: Vec::new(),
                 stopped_here: false,
+                swept: false,
                 owed: Vec::new(),
                 launched_size: 0,
                 secrets_left: Vec::new(),
@@ -16317,6 +16348,80 @@ mod tests {
         assert_eq!(apps_heard(&Ok(()), vite.clone()), Some(vite.clone()));
         let refused = Err((false, "apps: githost answered 404".to_string()));
         assert_eq!(apps_heard(&refused, vite.clone()), Some(vite));
+    }
+
+    /// githost#970: its process went by itself, so nothing had marked it stopped when what it left running was swept.
+    #[cfg(unix)]
+    #[test]
+    fn what_ends_as_its_session_falls_asleep_was_stopped() {
+        let dir = crate::util::TestDir::new("falls-asleep");
+        let h = holding(
+            "falls-asleep-home",
+            "http://127.0.0.1:9",
+            json!({ "workdir": &*dir }),
+            "",
+        );
+        let s = h.session();
+        // Slow to end, so there's time to look while it's being stopped.
+        let mut left = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "trap 'touch ending; sleep 1; exit' TERM; touch up; while :; do sleep 0.05; done",
+            ])
+            .current_dir(&*dir)
+            .spawn()
+            .unwrap();
+        let there = |name: &str| {
+            let until = Instant::now() + Duration::from_secs(20);
+            while !dir.join(name).exists() {
+                assert!(Instant::now() < until, "{name} never came");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        there("up");
+        assert!(h.r.still_up(&s));
+        std::thread::scope(|t| {
+            let asleep = t.spawn(|| h.r.fell_asleep(&s, false));
+            there("ending");
+            assert!(!asleep.is_finished());
+            assert!(!h.r.still_up(&s));
+        });
+        assert!(!h.r.still_up(&s));
+        let _ = left.wait();
+    }
+
+    /// The sweep reads the end of what it stops, and may do it before the clone looks (githost#970).
+    #[cfg(unix)]
+    #[test]
+    fn a_clone_whose_end_the_sweep_read_was_stopped() {
+        let dir = crate::util::TestDir::new("clone-swept");
+        // Takes the connection and never answers.
+        let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let into = dir.join("clone");
+        let args = [
+            "clone".to_string(),
+            "-q".into(),
+            format!("http://{}/a/b.git", quiet.local_addr().unwrap()),
+            into.display().to_string(),
+        ];
+        let env = [("PATH".to_string(), std::env::var("PATH").unwrap())];
+        std::thread::scope(|t| {
+            let clone = t.spawn(|| clone_watched(&args, &env, &into, CLONE_STALL, &|| true));
+            let until = Instant::now() + Duration::from_secs(20);
+            let pid = loop {
+                let found = sweep::at_work("none", &dir);
+                if let Some((pid, _)) = found.iter().find(|(_, a)| a.iter().any(|a| a == "clone")) {
+                    break *pid;
+                }
+                assert!(Instant::now() < until, "git never began");
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+                libc::waitpid(pid, std::ptr::null_mut(), 0);
+            }
+            assert_eq!(clone.join().unwrap(), Err(CUT.to_string()));
+        });
     }
 
     #[test]

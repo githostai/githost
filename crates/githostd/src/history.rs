@@ -18,7 +18,7 @@ use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::clones::git;
+use crate::clones::git_to_its_end as git;
 use crate::devcontainer::Res;
 
 /// How long git's own lock on `.git/shallow` is waited for: a fetch in the person's terminal may hold it.
@@ -920,6 +920,21 @@ mod tests {
         assert!(!is_cut_short(&work));
         assert_eq!(run(&work, &["log", "--format=%s"]), "three\ntwo\none");
         run(&work, &["fsck", "--full"]);
+        fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// A stop sweeps the agent's folder while the clone in it is still being set right.
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_doesnt_cut_off_the_git_that_sets_a_clone_right() {
+        let (t, _, work) = begun("swept", "main");
+        let mut asked =
+            crate::clones::asking(&work.join(".git"), &["cat-file", "--batch"]).unwrap();
+        let swept = crate::sweep::sweep("none", &t, &[], Duration::from_millis(100));
+        assert!(swept.is_empty(), "{swept:?}");
+        assert!(asked.try_wait().unwrap().is_none());
+        drop(asked.stdin.take());
+        assert!(asked.wait().unwrap().success());
         fs::remove_dir_all(&t).unwrap();
     }
 }
