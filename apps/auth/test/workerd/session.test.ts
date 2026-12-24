@@ -3591,6 +3591,52 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await told("account/revoked")).toMatchObject([{ accountId: AGENT }]);
   });
 
+  it.each([
+    { was: "stopping, by a stop its runner has answered", stopping: true },
+    { was: "running, and ends by itself", stopping: false },
+  ])(
+    "retired while its session is $was, its runner is still told to reclaim its folder",
+    async ({ stopping }) => {
+      const { id } = await running();
+      if (stopping) await move(moveOf(id, 2, "stopping"));
+      const before = (await jobs()).length;
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/retire",
+        {},
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+      // Its end arrives before the agent's queue has told the runner anything.
+      await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+      await runDurableObjectAlarm(stubOf("agent"));
+      expect((await jobs()).slice(before)).toEqual([
+        having({ spec: having({ kind: "retire", session: id }) }),
+      ]);
+      // The retire's own answer asks for nothing more.
+      await move(
+        moveOf(id, 4, "ended", {
+          why: "retired",
+          cause: "retired",
+          work: "saved",
+        }),
+      );
+      await runDurableObjectAlarm(stubOf("agent"));
+      expect((await jobs()).slice(before)).toHaveLength(1);
+    },
+  );
+
+  it("retired, a runner that ends its session and answers that as the retire isn't asked again", async () => {
+    const { id } = await running();
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    const before = (await jobs()).length;
+    await move(moveOf(id, 2, "ended", { why: "retired", cause: "retired" }));
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).slice(before)).toEqual([]);
+  });
+
   it("retired after its session ended, its runner is told to reclaim its folder, and again after a failure", async () => {
     const { id } = await running();
     await move(moveOf(id, 2, "ended", { why: "stopped" }));

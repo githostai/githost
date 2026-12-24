@@ -6265,6 +6265,27 @@ function askLeft(
 }
 
 /**
+ * In the transaction that ended `session`: an agent retired while it ended, by an earlier stop or by itself, has had
+ * nobody asked for its folder. The retire counted on this session's stop to ask (reclaimFolders), and a stop asks
+ * nothing of one that has ended (tellStop). Not one that ended as a retire's answer, nor one whose renewal is still open:
+ * that one's stop is the retire.
+ */
+function askEnded(
+  context: Account.Context,
+  session: Session.Val,
+  now: number,
+): void {
+  const { entity, sql } = context;
+  if (
+    entity.type === "Bot" &&
+    entity.retiredAt !== null &&
+    session.stopCause !== "retired" &&
+    SessionSql.selectOpen(sql, session.accountId) === undefined
+  )
+    askFolder(context, session, undefined, now);
+}
+
+/**
  * In the caller's transaction: the machine `session` ended on is asked, from the agent's queue (session/retire), for
  * its folder there. A retired agent's is saved and let go. A live agent's, which it left to go on somewhere else, is
  * saved and stays; there's nothing to ask where it was saved as it ended. What a stop while it slept leaves is unsaved
@@ -9493,6 +9514,7 @@ async function sessionMoved(
     if (after?.state === "ended") {
       TranscriptOps.sessionEnded(context, ref.id, after.endedAt ?? now);
       if (session.leftAt !== null) askLeft(context, ref, now);
+      else askEnded(context, after, now);
       endSeals(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
