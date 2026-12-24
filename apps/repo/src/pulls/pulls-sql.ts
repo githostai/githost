@@ -1620,13 +1620,15 @@ function selectReviewerVerdicts(
   repoId: number,
   number: number,
   limit: number,
-): { readonly items: readonly Pulls.ReviewVal[]; readonly total: number } {
+): { readonly items: readonly Pulls.Verdict[]; readonly total: number } {
   const rows = sql
-    .exec<ReviewRow>(
+    .exec<ReviewRow & { ended: string | null }>(
       "SELECT " +
         "r.review_id AS reviewId, r.number, r.author_id AS authorId, r.author_owner_id AS authorOwnerId, " +
         "r.author_via AS authorVia, r.author_via_app AS authorViaApp, r.author_outside AS authorOutside, r.author_relation AS authorRelation, r.state, r.body, r.revision, r.commit_oid AS commitOid, r.teams, " +
-        "r.submitted_at AS submittedAt, r.version, r.reach, r.act" +
+        "r.submitted_at AS submittedAt, r.version, r.reach, r.act, " +
+        `CASE WHEN r.state = 'DISMISSED' THEN (SELECT json_object('was', json_extract(prior, '$.state'), 'by', reason) FROM ${VERSIONS_TABLE} ` +
+        "WHERE thing_id = 'review/' || r.review_id AND reason IN ('base', 'stale', 'dismiss') ORDER BY version DESC LIMIT 1) END AS ended" +
         " FROM review_verdicts v JOIN reviews r ON r.review_id = v.review_id " +
         "WHERE v.number = ? ORDER BY v.review_id DESC LIMIT ?",
       number,
@@ -1639,7 +1641,15 @@ function selectReviewerVerdicts(
       number,
     )
     .one().n;
-  return { items: rows.map((row) => fromReviewRow(repoId, row)), total };
+  return {
+    items: rows.map((row) => ({
+      ...fromReviewRow(repoId, row),
+      ...(row.ended === null
+        ? {}
+        : { ended: JSON.parse(row.ended) as Pulls.Verdict["ended"] }),
+    })),
+    total,
+  };
 }
 
 function selectReviewRow(
