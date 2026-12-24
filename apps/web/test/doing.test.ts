@@ -182,8 +182,8 @@ void test("what its start waits for there, and that it rests, are the codespace'
     "waiting",
   );
   // Its row hasn't heard yet that it's back.
-  assert.equal(how({ stands: stands("ended") }).words, "awake");
-  assert.equal(how({}).words, "awake");
+  assert.equal(how({ stands: stands("ended") }).words, "starting");
+  assert.equal(how({}).words, "");
 });
 
 void test("the row has the words Home and its own page have", () => {
@@ -211,7 +211,7 @@ void test("in its own place its machine's word on whether it's in a turn goes fi
     "running a command",
   );
   assert.equal(howHere(undefined, stands("working")).words, "working");
-  assert.equal(howHere(undefined, undefined).words, "awake");
+  assert.equal(howHere(undefined, undefined).words, "");
 });
 
 void test("what it asked goes with it to its place, with where to answer", () => {

@@ -125,6 +125,9 @@ export interface HowItIs {
   readonly look: Look | null;
 }
 
+/** Awake there, though its row last heard of a session coming or going: this one has just come up. */
+const LATE = "starting";
+
 const plain = (words: string): HowItIs => ({ words, yours: false, look: null });
 
 const said = ({ words, yours, mark }: AgentStands): HowItIs => ({
@@ -155,13 +158,14 @@ export function howItIs(a: AgentThere, up: boolean): HowItIs {
     };
   if (up && a.needs === "runner") return plain("waiting for githost-runner");
   if (up && a.needs === "room") return plain("waiting for room");
+  // Up, and that's all that's known: "awake" would only ask what that is beside "resting".
+  if (awake && stands === null) return plain("");
   if (stands === null || !(awake || stands.lasts))
     return plain(up && a.state !== "asleep" ? a.state : "resting");
   if (stands.asked) return plain("working, and asked you something");
   return saysTurn(stands.is) || KINDS[stands.is] !== "session"
     ? said(stands)
-    : // Awake there, though its row last heard of a session coming or going.
-      plain("awake");
+    : plain(LATE);
 }
 
 /**
@@ -176,7 +180,6 @@ export function howHere(
   if (stands?.asked === true && inTurn === false) return WAITS_FOR_YOU;
   if (stands != null && KINDS[stands.is] !== "session") return said(stands);
   if (inTurn === undefined && stands?.is === "working") return plain("working");
-  return plain(
-    inTurn === false || stands?.is === "resting" ? "resting" : "awake",
-  );
+  if (inTurn === false || stands?.is === "resting") return plain("resting");
+  return plain(stands == null ? "" : LATE);
 }
