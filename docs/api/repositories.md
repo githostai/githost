@@ -227,6 +227,7 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
 - `GET|PUT|DELETE …/branches/{branch}/protection` (admins, or a token with `administration: write`, as on GitHub; maintain can't). `{branch}` may be
   a branch or a pattern (`release/*`, URL-encoded or not). GET returns the rule written for
   that exact pattern, else the one that applies to the branch, else `404 Branch not protected`.
+  A rule that's off isn't answered here, and a PUT turns it on.
   PUT takes GitHub's body: `required_pull_request_reviews` (`required_approving_review_count`
   0–6, `dismiss_stale_reviews`, `require_last_push_approval`, `require_code_owner_reviews`,
   `bypass_pull_request_allowances.users|teams`),
@@ -235,8 +236,10 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   `lock_branch`, `block_creations`, `required_conversation_resolution`. An absent field means null or false,
   but an absent `block_creations` leaves the pattern's as it is, so a tool that doesn't know it can't open
   what an owner closed. Send `false` to turn it off.
-  `restrictions` must be null, and `dismissal_restrictions` and the bypass list's `apps` empty, or it's
-  422: limit who may push with a role's or a token's refs instead. `bypass_pull_request_allowances.teams` names teams of the organization that
+  `restrictions` must be null, `dismissal_restrictions` and the bypass list's `apps` empty, and
+  `allow_fork_syncing` false or absent, or it's 422: limit who may push with a role's or a token's refs instead.
+  So is what would hold nothing: a pattern no branch's name could match (`v[0-9]`: `*` and `**` are the only wildcards),
+  and `required_linear_history` where the repository allows only merge commits. `bypass_pull_request_allowances.teams` names teams of the organization that
   owns the repository, by slug: each is kept by the organization's id for it, so a team deleted
   and made again under its name isn't on the list, and an unknown slug (or teams on a repository
   no organization owns) is 422. Membership is read when the rule is checked. A merge or a push
@@ -248,22 +251,28 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
 - `GET …/rules/branches/{branch}` (anyone who can read): the rules that apply to a branch, as
   GitHub's rule objects (`pull_request`, `required_status_checks`, `non_fast_forward`,
   `creation` for `block_creations`, `deletion`, `required_linear_history`, `update` for a locked branch), each with its
-  `pattern` and `ruleset_id`; `[]` if unprotected. Ask this before pushing.
+  `pattern` and `ruleset_id`; `[]` if unprotected, or if its rule is off. Who may skip them isn't in it.
+  Ask this before pushing.
 - `GET /api/v3/repos/{owner}/{repo}/rulesets` and `…/rulesets/{id}` (anyone who can read):
-  each protected pattern's rule as GitHub's repository ruleset, always `active`, targeting
+  each protected pattern's rule as GitHub's repository ruleset, `active`, or `disabled` while it's off, targeting
   `refs/heads/<pattern>`, with the rule objects above (the list leaves out `conditions` and
   `rules`, as GitHub's does). Its id is stable for the pattern. `bypass_actors` (for those who
-  may change the rule) lists the bypass teams and, where admins aren't enforced, the admin role;
-  bypass users aren't ruleset actors on GitHub, so they stay in the `pull_request` rule.
+  may change the rule) lists the admin role where the rule doesn't hold administrators. The people and teams a rule names
+  skip only some of it, where an actor on GitHub skips a whole ruleset, so they're in the `pull_request`
+  rule's parameters, for the same readers.
 - `POST …/rulesets`, `PUT …/rulesets/{id}` and `DELETE …/rulesets/{id}` (admins, as on GitHub)
   write the same rule the branch rule page and classic protection do: one mechanism, two views.
   Rules: `merge_queue`, `pull_request`, `required_status_checks`, `non_fast_forward`, `creation`, `deletion`,
   `update` and `required_linear_history`, on one `ref_name` include (`~DEFAULT_BRANCH`, `~ALL`, a
   name or a pattern). A ruleset on a pattern that's already protected adds its rules to that
   pattern's rule, so a workflow that requires a queue on the default branch keeps its checks. PUT
-  changes what it names, `rules` replaced whole, and a new include moves the rule. What the rule
-  can't hold is `422`, never dropped: more than one include, exclusions, `evaluate` or `disabled`,
-  a `push` target, or a bypass actor other than a repository role or the organization's admins.
+  changes what it names, `rules` replaced whole, and a new include moves the rule. `enforcement: "disabled"`
+  turns the rule off and keeps the rest of it, `active` turns it on again, and leaving it out leaves it as it was.
+  While it's off, the next most specific pattern's rule applies, if there is one. What the rule
+  can't hold is `422`, never dropped: more than one include, exclusions, `evaluate`,
+  a `push` target, a rule's parameter githost doesn't have (named in the answer), one of
+  `allowed_merge_methods` without the others, or a bypass actor other than the admin role
+  (`RepositoryRole` 5) with `bypass_mode: "always"`.
   The ruleset's `name` reads back as its pattern. Each write is in the repository's audit log.
 - **A required check's source** is GitHub's `app_id` on `checks` (`integration_id` in the
   `required_status_checks` rule of `GET …/rules/branches/{branch}`). `15368`, GitHub Actions'
@@ -286,8 +295,9 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   base's tip when `strict`, and no
   `lock_branch`. `bypass_pull_request_allowances` users, and members of its teams, skip the
   review requirements (and may push directly);
-  repository admins skip everything (except lock, draft and conflicts) when `enforce_admins` is
-  off. A refused merge is `405` with `merge_blockers`. `GET …/pulls/:n` shows the same as
+  repository admins skip the whole rule, a lock included, when `enforce_admins` is
+  off (never a draft or conflicts). A method the repository leaves out, or a merge commit under
+  `required_linear_history`, is `405`; turning on auto-merge with one is refused too. A refused merge is `405` with `merge_blockers`. `GET …/pulls/:n` shows the same as
   `merge_blockers: [{rule, reason, hint, scope: "pull"|"you"}]` (scope `you`: only the caller is
   blocked) and `mergeable_state`: `draft`, `dirty` (conflicts), `blocked`,
   `behind` (strict, head lacks the base tip), `unstable` (non-required checks failing),
@@ -300,8 +310,9 @@ remove it for good sooner (`DELETE …/archived-refs?archive=`): [Kept tips](arc
   checks either: they hold its pull requests.
 - **Pushes** to a branch under a rule: refused if it requires pull requests, unless the pusher is
   in its bypass list (or an admin with `enforce_admins` off); deletions need
-  `allow_deletions`, for everyone (admins and bypass actors included, as on GitHub); `lock_branch` refuses everything; force pushes need `allow_force_pushes`;
-  `required_linear_history` refuses merge commits. Bypass never widens a token's or an
+  `allow_deletions`; `lock_branch` refuses everything; force pushes need `allow_force_pushes`;
+  `required_linear_history` refuses merge commits. Those four hold the bypass list as anyone, and nobody but an
+  admin with `enforce_admins` off gets past them. Bypass never widens a token's or an
   agent's ref scope. A bypass push is logged as one. A rule without `required_pull_request_reviews` allows direct
   pushes.
 
@@ -329,7 +340,9 @@ with one table of what each action needs: roles are
   check "test" is expected`, or `is failing`). Someone the rule lets past (its bypass list, a listed
   team, or an admin where admins aren't enforced) goes through, and the push says what it skipped,
   as GitHub's does ("Bypassed rule violations for refs/heads/main:"), with
-  `required_status_checks` among the ref log's and audit log's `skipped`.
+  `required_status_checks` among the ref log's and audit log's `skipped`. A commit made through the API
+  or the website on such a branch is new, so nothing has passed on it: it's refused, except for
+  whoever the rule lets past.
 - **Approvals and merges**: a writer whose patterns permit the pull request's base, or an
   admin (or admin user), other than the pull request's author.
 

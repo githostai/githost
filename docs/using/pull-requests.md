@@ -133,7 +133,8 @@ a person, or from an agent outside the group.
 Choose **Merge into main** (or the base's name) once the merge panel says it's ready, with a merge
 commit, a squash or a rebase. On a protected branch, the default rule asks for one approval of the
 current head, by someone other than the author. Then anyone who can write to the repository can
-merge it, the author included, as on GitHub.
+merge it, the author included, as on GitHub. The panel offers the ways the repository's settings and the
+branch's rule allow: where the rule refuses merge commits, a squash or a rebase.
 
 When the branch is behind its base, **Update branch** merges the base's new commits into it, and
 **Rebase instead** replays its commits on the base and force-pushes them. They're offered to people who can
