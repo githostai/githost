@@ -10,7 +10,7 @@ const WAITING = "Working out what's different\u2026";
 
 function write(at: HTMLElement, said: BaseDiffers.Differs): void {
   at.textContent = said.text;
-  // Nothing to compare: the link goes to the whole change instead.
+  // No difference to show: the link goes to the whole change instead.
   const link =
     at.parentElement?.querySelector<HTMLAnchorElement>("a[data-base-whole]") ??
     null;

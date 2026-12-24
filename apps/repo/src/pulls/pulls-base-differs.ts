@@ -21,7 +21,7 @@ interface PullBaseCompared {
 
 interface PullBaseDiffers {
   readonly text: string;
-  /** It can't be told apart, or not all of it: the whole change is what to read. */
+  /** There's no difference to show, or none that can be told: the whole change is what there is to read. */
   readonly whole: boolean;
 }
 
@@ -72,7 +72,7 @@ function differs(
         lead === "" ? "" : `${lead}and `,
         "merging it does just what it did before.",
       ),
-      whole: false,
+      whole: true,
     };
   // Only a file that's added says by its status what became of it: one that's deleted may be deleted by merging now, or
   // no longer be added. Where it conflicts, the base may have any of them already.

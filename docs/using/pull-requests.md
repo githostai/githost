@@ -84,7 +84,7 @@ Come back after somebody has pushed, and **See what's new** under **Review** sho
 the commit you reviewed. If the pull request was rebased meanwhile, what the rebase brought in from the base is left out,
 and the page says so when nothing in the pull request itself changed. If somebody changed its base branch since your
 review, the same line says who, and what merging it does now that it didn't. **See what's new** then shows that
-difference. Where githost can't tell, it says why, and links to the whole change instead.
+difference. Where nothing differs, or githost can't tell, it says so and links to the whole change instead.
 
 ![Weighing in on a pull request](../shots/review-open.webp)
 

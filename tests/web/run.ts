@@ -7400,13 +7400,16 @@ export function register(on) {
         const answer = await hb.get(ask);
         expect(
           answer.status === 200 &&
-            answer.html === JSON.stringify({ text: says, whole: false }),
+            answer.html ===
+              JSON.stringify({ text: says, whole: base !== "main" }),
           `${ask}: ${String(answer.status)} ${answer.html}`,
         );
         const compare = await hb.get(linked(page.html, "href"));
         const shown = compare.html.replaceAll("&#39;", "'");
         expect(
-          shown.includes(says) &&
+          shown.includes(
+            base === "main" ? says : "Nothing was pushed since.",
+          ) &&
             shown.includes(title) &&
             shown.includes('data-path="REBASE-LOW.md"') === (base === "main") &&
             !shown.includes('data-path="REBASE-TOP.md"'),

@@ -55,10 +55,10 @@ void test("it names the files, and says what merging does to them only where tha
 });
 
 void test("nothing different is said only where both were compared", () => {
-  assert.match(
-    BaseDiffers.differs(files(), at).text,
-    /^Nothing was pushed since, and merging it does just what it did before\.$/,
-  );
+  assert.deepEqual(BaseDiffers.differs(files(), at), {
+    text: "Nothing was pushed since, and merging it does just what it did before.",
+    whole: true,
+  });
   // A list with files left out, or none at all, is never "the same".
   for (const compared of [
     { ...files(), files: null },
