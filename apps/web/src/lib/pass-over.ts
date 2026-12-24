@@ -24,12 +24,19 @@ interface Step {
   readonly index: number;
 }
 
-/** `steps` once the next page is shown, which `done` says answers a form that was done. */
-export function arrived({ leaving, passed }: Steps, done: boolean): Steps {
+/**
+ * `steps` once the next page is shown, at step `here`, which `done` says answers a form that was done. A browser may put it
+ * in the place of the one it was sent from, and then there's none to pass over.
+ */
+export function arrived(
+  { leaving, passed }: Steps,
+  here: string,
+  done: boolean,
+): Steps {
   return {
     leaving: null,
     passed:
-      done && leaving !== null
+      done && leaving !== null && leaving !== here
         ? [...passed.filter((s) => s !== leaving), leaving].slice(-MOST)
         : passed,
   };
@@ -88,9 +95,10 @@ export function passOver(): boolean {
 
 /** On every page: marks the step a form was just sent from, and passes over one that was. */
 export function passSent(): void {
-  if (stepNow() == null) return;
+  const now = stepNow();
+  if (now == null) return;
   const steps = read();
-  if (steps.leaving !== null) write(arrived(steps, justDone()));
+  if (steps.leaving !== null) write(arrived(steps, now.key, justDone()));
   document.addEventListener("submit", (e) => {
     const form = e.target;
     const here = stepNow();

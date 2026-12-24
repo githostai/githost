@@ -332,6 +332,7 @@ describe("a question nothing holds", () => {
           ask: "1",
           wants: "run a command",
           step: "make deploy",
+          why: "Deploy",
           waits: "0",
         },
       },
@@ -386,6 +387,7 @@ describe("a question nothing holds", () => {
       ask: "0",
       wants: "",
       step: "",
+      why: "",
       waits: "0",
     });
     expect(await inAgent((c) => PermissionSql.selectLines(c.sql))).toEqual([]);

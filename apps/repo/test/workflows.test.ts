@@ -3341,6 +3341,66 @@ describe("who reads what a mod's run said", () => {
     });
   });
 
+  it("counts what a mod refused among the runs it still counts, and says since when", async () => {
+    await inWorld(quiet, async (w) => {
+      await land(w, quiet, landedBy(ADMIN));
+      const { sql } = w.access.context;
+      const mod = PushHooksSql.selectMod(sql, "triage.ts");
+      if (mod === null) throw new Error("its mod isn't there");
+      const put = (outcome: Run["outcome"], n: number, at: number) => {
+        for (let i = 0; i < n; i++)
+          PushHooksSql.insertRuns(
+            sql,
+            "wren",
+            [
+              {
+                ref: "refs/heads/main",
+                old: "",
+                new: "",
+                hook: "triage/fix",
+                event: "pre-receive",
+                outcome,
+                message: "too large",
+                ms: 1,
+                bundle: null,
+              },
+            ],
+            at,
+          );
+      };
+      const read = () => PushHooksSql.selectRefusals(sql, mod);
+      expect(read()).toEqual({
+        latest: [],
+        count: 0,
+        more: false,
+        since: null,
+      });
+      put("refuse", 1, 1000);
+      put("pass", 1, 2000);
+      put("refuse", 2, 3000);
+      expect(read()).toMatchObject({ count: 3, more: false, since: 1000 });
+      expect(read().latest.map((r) => r.at)).toEqual([3000, 3000, 1000]);
+      // Ten thousand runs on, the latest is still listed, and what's counted starts later.
+      sql.exec(
+        "UPDATE push_hook_runs SET seq = seq + 20000 WHERE seq = (SELECT max(seq) FROM push_hook_runs)",
+      );
+      sql.exec("UPDATE push_hook_runs SET outcome = 'pass' WHERE seq > 20000");
+      put("pass", 1, 5000);
+      expect(read()).toMatchObject({ count: 0, since: 3000 });
+      expect(read().latest.map((r) => r.at)).toEqual([3000]);
+      // Past what's counted, it says there are more, and reads no further.
+      put("refuse", 1100, 6000);
+      expect(read()).toMatchObject({ count: 1000, more: true });
+      expect(read().latest).toHaveLength(20);
+      const cursor = sql.exec(
+        `SELECT count(*) AS n FROM (SELECT 1 FROM push_hook_runs
+           WHERE hook = 'triage/fix' AND outcome = 'refuse' AND seq >= 0 LIMIT 1001)`,
+      );
+      cursor.toArray();
+      expect(cursor.rowsRead).toBeLessThanOrEqual(1002);
+    });
+  });
+
   it("tells a CI job or a mod nothing it said, even one whose token writes", () => {
     const mod: Repo.ContextAccess["claims"] = {
       kind: "mod",

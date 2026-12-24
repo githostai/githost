@@ -30,6 +30,7 @@ import migration0021 from "../../migrations/pushhooks/0021-mods.sql";
 import migration0022 from "../../migrations/pushhooks/0022-refused.sql";
 import {
   REGISTERING_PER_DAY,
+  type Refusals,
   RUNS_MAX,
   RUNS_PER_PUSH,
   TRIED_PER_DAY,
@@ -638,6 +639,56 @@ function selectRefused(sql: SqlStorage, mods: readonly Mod[]): RunRow[] {
     );
 }
 
+/** Refusals listed for one mod. */
+const REFUSALS_SHOWN = 20;
+/** Refusals of one mod counted: past it, "more than". */
+const REFUSALS_COUNTED = 1000;
+
+/**
+ * What one mod has refused: its latest REFUSALS_SHOWN, and how many among the newest RUNS_MAX runs, with when the oldest
+ * of those was. The latest refusal of all is kept past them (insertRuns), so it's listed and not counted. By the refusals'
+ * index, so what it reads grows with this mod's refusals and stops at REFUSALS_COUNTED.
+ */
+function selectRefusals(sql: SqlStorage, mod: Mod): Refusals {
+  const oldest = sql
+    .exec<{ seq: number; at: number }>(
+      `SELECT seq, at FROM push_hook_runs
+       WHERE seq > (SELECT max(seq) FROM push_hook_runs) - ? ORDER BY seq LIMIT 1`,
+      RUNS_MAX,
+    )
+    .toArray()[0];
+  const latest: RunRow[] = [];
+  let count = 0;
+  for (const h of mod.hooks) {
+    latest.push(
+      ...sql
+        .exec<RunDbRow>(
+          `SELECT ${RUN_COLUMNS} FROM push_hook_runs
+           WHERE hook = ? AND outcome = 'refuse' ORDER BY seq DESC LIMIT ?`,
+          h.name,
+          REFUSALS_SHOWN,
+        )
+        .toArray()
+        .map(runOf),
+    );
+    count += sql
+      .exec<{ n: number }>(
+        `SELECT count(*) AS n FROM (SELECT 1 FROM push_hook_runs
+           WHERE hook = ? AND outcome = 'refuse' AND seq >= ? LIMIT ?)`,
+        h.name,
+        oldest?.seq ?? 0,
+        REFUSALS_COUNTED + 1 - count,
+      )
+      .one().n;
+  }
+  return {
+    latest: latest.toSorted((a, b) => b.seq - a.seq).slice(0, REFUSALS_SHOWN),
+    count: Math.min(count, REFUSALS_COUNTED),
+    more: count > REFUSALS_COUNTED,
+    since: oldest?.at ?? null,
+  };
+}
+
 /**
  * The newest runs, newest first: at most `limit` + 1 (the one more says there are more), older
  * than run `before` when given.
@@ -824,6 +875,7 @@ export {
   selectStopped,
   selectFailed,
   selectRefused,
+  selectRefusals,
   setRunBundle,
   selectSchedules,
   insertSchedule,

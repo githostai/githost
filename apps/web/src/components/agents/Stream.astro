@@ -108,7 +108,7 @@ const line = (e: Session): Line => {
       case "machine-lost":
         return { icon: "stop", words: `Waiting: ${movedOff.get(e.session) ?? `its ${placeOf(e) ?? "computer"}`} was offline`, tone: "attention" };
       default:
-        return { icon: "alert", words: "Went to sleep", tone: "attention", why: whyOf(e) };
+        return { icon: "alert", words: "Couldn't go on", tone: "attention", why: whyOf(e) };
     }
   // Its session ended, which isn't stopping the agent: the header says "Session ended" too.
   switch (e.cause) {
