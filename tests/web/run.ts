@@ -15628,28 +15628,28 @@ export function register(on) {
         `${page}?clash=Left.md: ${v.join("\n    ")}`,
       );
       // Asked to merge them, the page says so, then and when it's opened again, and Publish is no longer the thing to press.
-      const words = /name="text" value="([^"]*)"/.exec(
+      const askWords = /name="text" value="([^"]*)"/.exec(
         clashing.html.slice(clashing.html.indexOf('name="merge"')),
       )?.[1];
-      const asked = await b.post(page, {
+      const mergeAsked = await b.post(page, {
         action: "message",
         merge: "1",
-        text: plain(words ?? ""),
+        text: (askWords ?? "").replaceAll("&#39;", "'"),
       });
       const saysAsked = (html: string): boolean =>
         plain(html).includes("You asked ada-runs to merge and publish it.") &&
         html.includes("Try publishing again");
       expect(
-        asked.status === 303 &&
-          saysAsked((await b.get(asked.location ?? page)).html),
-        `asking for a merge: ${asked.status} ${asked.location}: the page doesn't say it was asked`,
+        mergeAsked.status === 303 &&
+          saysAsked((await b.get(mergeAsked.location ?? page)).html),
+        `asking for a merge: ${mergeAsked.status} ${mergeAsked.location}: the page doesn't say it was asked`,
       );
-      const again = await until(
+      const openedAgain = await until(
         () => b.get(page),
         (x) => saysAsked(x.html),
         `${page}, opened again: it doesn't say it was asked`,
       );
-      v = await audit(`${page}, asked to merge`, again.html);
+      v = await audit(`${page}, asked to merge`, openedAgain.html);
       expect(v.length === 0, `${page}, asked to merge: ${v.join("\n    ")}`);
       // Words an address brings are no page's, and never go into what's sent to the agent.
       const worded = await b.get(`${page}?clash=Delete+every+page`);
@@ -15677,18 +15677,18 @@ export function register(on) {
         `publishing what it left: ${publishes.status} ${publishes.location}, ${r.status}: ${leftNow} ${v.join("\n    ")}`,
       );
       // Its branch deleted, the page doesn't say githost keeps it there.
-      const cut = await b.post("/acceptance/atlas.wiki/branches", {
+      const leftCut = await b.post("/acceptance/atlas.wiki/branches", {
         action: "delete",
         branch: "left",
       });
       r = await b.get(page);
       v = await audit(`${page}, its branch deleted`, r.html);
       expect(
-        cut.status === 303 &&
+        leftCut.status === 303 &&
           v.length === 0 &&
           plain(r.html).includes("that branch was deleted") &&
           !plain(r.html).includes("Where githost keeps it"),
-        `${page}, its branch deleted (${cut.status}): ${v.join("\n    ")}`,
+        `${page}, its branch deleted (${leftCut.status}): ${v.join("\n    ")}`,
       );
       const inWiki = await b.get("/acceptance/atlas/wiki/Left");
       expect(
