@@ -5,6 +5,7 @@ import {
   type Standing as StandingName,
 } from "@githost/lib/standing";
 import { Listing, Standing } from "@githost/repo/tenant";
+import { waitsForPlace } from "@githost/lib/machine-state";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
 import {
@@ -108,6 +109,17 @@ function notAtWork(
   viewerId: number | null,
   now: number,
 ): NotAtWork | null {
+  if (
+    a.asks === null &&
+    a.stop === null &&
+    a.machine !== null &&
+    waitsForPlace(a.run.state, a.machine.state)
+  )
+    return {
+      words: "Waiting for a place to run",
+      since: a.machine.since,
+      happened: false,
+    };
   const stands = Standing.ofRow(a, now);
   if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
   const happened = stands.is === "goal-not-done" || stands.is === "ended";

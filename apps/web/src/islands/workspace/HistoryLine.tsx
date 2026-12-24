@@ -69,9 +69,8 @@ export function HistoryLine({
       )}
       {history === "coming" && (
         <p className="mc-note">
-          <b>You can work and commit now.</b> Until its older history is here,
-          agents wait, git log and merges stop short, and only the newest commit
-          is safe to revert.
+          <b>You can work and commit now.</b> Its older history is still coming.
+          Until it's here, git log stops short and your agents wait.
         </p>
       )}
       {history === "missing" && (
