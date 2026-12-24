@@ -71,6 +71,7 @@ import { listPlaces } from "./runners";
 import type { InCodespaces } from "@githost/lib/held-words";
 import type { WhereCodespace } from "../where";
 import { goalOfKey } from "../sessions";
+import { shownRefs } from "./shows-done.ts";
 import type { WriteTo } from "./write-to";
 import {
   compactOf,
@@ -580,6 +581,11 @@ export interface AgentProfile {
     /** Whether it has read the goal as it is now, and when; null: not known, or not the viewer's to know. */
     readonly heard: { readonly at: number | null } | null;
   } | null;
+  /**
+   * What it gave as showing its goal is done (shows-done.ts): while it says so, and once it's been called done. Null
+   * otherwise, and for a reader who isn't told.
+   */
+  readonly shows: readonly AgentGoal.Evidence[] | null;
   /** Whether the viewer is told of its goal: false, `goal` is null and says nothing of whether it has one. */
   readonly goalKnown: boolean;
   /**
@@ -1239,6 +1245,12 @@ async function profileOf(
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
+  const shows =
+    shown?.state === "says_done"
+      ? (shown.claim?.evidence ?? null)
+      : shown === null && call !== null
+        ? call.evidence
+        : null;
   const starts = tab === "overview" ? partOrNull(page.starts) : null;
   const transcripts =
     tab === "overview" ? (partOrNull(page.machines)?.machines ?? []) : [];
@@ -1478,6 +1490,7 @@ async function profileOf(
         ? []
         : [{ text: "", issue: { repo: on.repository, number: on.number } }],
     ),
+    ...shownRefs(shows ?? []).map((issue) => ({ text: "", issue })),
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
   ]);
   const readable = await readableOf(s, [
@@ -1586,6 +1599,7 @@ async function profileOf(
               shown?.state === "says_done" ? (shown.claim?.at ?? null) : null,
             heard: shown?.heard ?? null,
           },
+    shows,
     goalKnown: goalView !== null,
     goalCall:
       call === null

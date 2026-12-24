@@ -4,7 +4,7 @@ does: "Refuses a push that adds a line with somebody's home folder in it, such a
 writes: "Which file and line each is in, and what to write there instead. It reads every commit a push brings, so a path that a later commit takes out again is refused too."
 skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
 example_what: "Refuses a push that adds notes/setup.md"
-example: "notes/setup.md:12 names a folder on somebody's computer. In the commit that adds it, write ~/ or a path from the top of the repository, then push again: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line."
+example: "notes/setup.md:12 names a folder on somebody's computer. Write ~/ there, or a path from the top of the repository. If you're pushing with git, do it in the commit that adds it: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line."
 order: 0
 ---
 
@@ -49,7 +49,7 @@ export function register(on) {
     const places = [...found.values()].slice(0, 5).join(", ") + (found.size > 5 ? `, and ${found.size - 5} more files` : "");
     const each = found.size === 1 ? "names a folder" : "each name a folder";
     return {
-      refuse: `${places} ${each} on somebody's computer. In the commit that adds it, write ~/ or a path from the top of the repository, then push again: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line.`,
+      refuse: `${places} ${each} on somebody's computer. Write ~/ there, or a path from the top of the repository. If you're pushing with git, do it in the commit that adds it: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line.`,
     };
   });
 }

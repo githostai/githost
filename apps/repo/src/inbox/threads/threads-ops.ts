@@ -871,7 +871,7 @@ function message(
       asks: m.asks,
       ...about,
     });
-    if (answersTo(context, sender))
+    if (answersTo(context, sender, how.home))
       QueueSql.enqueue(
         context.sql,
         {
@@ -924,14 +924,20 @@ function steers(context: Ctx.Context, sender: Inbox.Sender): boolean {
   return chain !== undefined && chain.chain.includes(sender.id);
 }
 
-/** Whether `sender` is a person this Inbox's agent answers to: its owner, or up its chain. */
-function answersTo(context: Ctx.Context, sender: Inbox.Sender): boolean {
+/**
+ * Whether `sender` is a person this Inbox's agent answers to: its owner, or up its chain. Before the agent's first call
+ * here, nobody has said its chain: then whoever its home is, as an agent may ask before it ever listens.
+ */
+function answersTo(
+  context: Ctx.Context,
+  sender: Inbox.Sender,
+  home: number,
+): boolean {
   if (sender.kind === "agent") return false;
   const chain = ChainSql.select(context.sql);
-  return (
-    chain !== undefined &&
-    (chain.owner === sender.id || chain.chain.includes(sender.id))
-  );
+  return chain === undefined
+    ? home === sender.id
+    : chain.owner === sender.id || chain.chain.includes(sender.id);
 }
 
 /** `POST /threads/read`'s body. */

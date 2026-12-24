@@ -16,7 +16,6 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
-import type { Older } from "@githost/lib/older";
 import type * as Stream from "./stream/stream.ts";
 import type * as Inbox from "./inbox.ts";
 import { MAX_ASKED, objectName } from "./inbox.ts";
@@ -304,33 +303,10 @@ async function readyInbox(
   if (q.kinds !== undefined) p.set("kinds", q.kinds.join(","));
   if (q.waiting === true) p.set("waiting", "1");
   const query = p.size === 0 ? "" : "?" + p.toString();
-  const answer = await (
+  return (
     await callInbox(access, ref, "GET", "/ready" + query)
-  ).json<OlderReady>();
-  return {
-    ...answer,
-    groups: answer.groups.map((g) => ({
-      ...g,
-      asks: g.asks.map((a) => ({
-        ...a,
-        // 60 answers a step without `held`: nothing sends one before the release after it's read here (githost#841).
-        step:
-          a.step === null ? null : { ...a.step, held: a.step.held ?? false },
-      })),
-    })),
-  };
+  ).json<Inbox.ReadyAnswer>();
 }
-
-type OlderReady = Omit<Inbox.ReadyAnswer, "groups"> & {
-  readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
-    readonly asks: readonly (Omit<Inbox.ReadyAsk, "step"> & {
-      readonly step: Older<Inbox.ReadyStep, "held"> | null;
-    })[];
-  })[];
-};
-type OlderAsked = Omit<Inbox.AskedAnswer, "messages"> & {
-  readonly messages: readonly Older<Inbox.AskedMessage, "answeredAt">[];
-};
 
 /**
  * `GET /asked` (the owner): what was written on these issues and pull requests that @mentions someone, read or
@@ -351,16 +327,9 @@ async function askedInbox(
       .map((o) => `${String(o.repoId)}.${o.type}.${String(o.number)}`)
       .join(","),
   });
-  const answer = await (
+  return (
     await callInbox(access, ref, "GET", "/asked?" + p.toString())
-  ).json<OlderAsked>();
-  return {
-    ...answer,
-    messages: answer.messages.map((m) => ({
-      ...m,
-      answeredAt: m.answeredAt ?? null,
-    })),
-  };
+  ).json<Inbox.AskedAnswer>();
 }
 
 /** The client's end of the channel, as far as it's used: Workers' WebSocket has it. */

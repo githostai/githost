@@ -24,6 +24,7 @@ import { viewerCan } from "../../../lib/can";
 import OverlapNotice from "../../../components/repo/OverlapNotice.astro";
 import type * as Commits from "@githost/repo/commits";
 import { failure } from "../../../lib/collab-forms";
+import { modRefused } from "../../../lib/repo/mods-here";
 import { blobPath, comparePath, deletePath, refName, repoParam, repoPath, shortRef, treePath } from "../../../lib/format";
 import { ApiError } from "../../../lib/api-error";
 import { load } from "../../../lib/page";
@@ -139,7 +140,7 @@ if (posted) {
       } catch (e) {
         // Whatever went wrong, the text comes back.
         try {
-          error = failure(e);
+          error = (await modRefused(s, found.repoId, e)) ?? failure(e);
         } catch (fault) {
           console.error("edit: the commit failed", fault);
           error = "Something went wrong on our side, and nothing was lost: your text is below. Try again in a moment.";

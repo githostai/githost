@@ -992,6 +992,7 @@ const laptopGone = async (desk: boolean): Promise<void> => {
         online: false,
         room: 2,
         cannotStart: null,
+        gone: null,
       });
     },
   );
@@ -2510,8 +2511,8 @@ describe("starting", () => {
     expect(await last()).toMatchObject({
       state: "asleep",
       cause: "machine-lost",
-      // For a home that doesn't know `offline` yet; one that does keeps only that.
-      stopped: { cause: "machine-lost" },
+      // It waits for that computer, and nothing stopped it.
+      stopped: null,
       offline: { account: ACCOUNTS.person, computer: "laptop", since: 1_000 },
     });
     // Written to since, its wake is held in that computer's queue: that asks nobody for anything (githost#926).
@@ -3077,6 +3078,7 @@ describe("starting", () => {
           online: true,
           room: 2,
           cannotStart: null,
+          gone: null,
         });
       },
     );
@@ -6259,6 +6261,40 @@ describe("moves", () => {
       ],
     });
   });
+
+  it("keeps no name of what a download lacks: that's its own row's, and goes with it (githost#1023)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "ended", {
+        why: "stopped",
+        kept: [
+          {
+            repo: "site",
+            repository: "mona/site",
+            ref: null,
+            sha: null,
+            result: "failed",
+            notes: ["the push was refused"],
+            download: {
+              name: "left-1.zip",
+              bytes: 9,
+              files: 2,
+              missing: { files: 1, names: ["key.pem"], folders: false },
+            },
+          },
+        ],
+      }),
+    );
+    const kept = await inAccount(AGENT, (c) =>
+      c.sql
+        .exec<{ kept: string }>("SELECT kept FROM Session WHERE id = ?", id)
+        .one(),
+    );
+    expect(kept.kept).toContain("the push was refused");
+    expect(kept.kept).not.toContain("key.pem");
+  });
 });
 
 describe("a turn the model proxy refused for a spent budget (githost#126)", () => {
@@ -7840,17 +7876,8 @@ describe("a computer that went offline with agents on it, to its person", () => 
         .map((m) => m.body)
         .filter((b) => JSON.stringify(b).includes("computer-offline:cs1:10"));
     expect(await told()).toEqual([]);
-    // Back, it settles the line an earlier version may have sent them.
     expect((await link(true, 20)).status).toBe(204);
-    expect(await told()).toMatchObject([
-      {
-        settled: true,
-        subject: {
-          title: "harbor is back online",
-          url: "/settings/runners/cs1",
-        },
-      },
-    ]);
+    expect(await told()).toEqual([]);
   });
 
   it("names on an organization's computer only the agents its person sees there, and counts the rest", () => {

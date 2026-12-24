@@ -1,35 +1,10 @@
 // The question aspect's typed client (backend-client).
 import * as Client from "../client.ts";
 import type * as Account from "../account/account.ts";
-import type { Older } from "@githost/lib/older";
 import type * as Question from "./question.ts";
-
-type Taken = NonNullable<Question.Taken["answer"]>;
 
 const at = (id: string, what: "answer" | "take" | "over"): string =>
   "/questions/" + Client.segment(id) + "/" + what;
-
-/** One from a release that kept none that nothing holds, or that an answer can't reach late, says nothing of it. */
-type OlderView = Older<
-  Question.View,
-  | "session"
-  | "held"
-  | "rule"
-  | "goodUntil"
-  | "saidNo"
-  | "firstAskedAt"
-  | "message"
->;
-const viewIn = (q: OlderView): Question.View => ({
-  ...q,
-  session: q.session ?? "",
-  held: q.held ?? true,
-  rule: q.rule ?? null,
-  goodUntil: q.goodUntil ?? null,
-  saidNo: q.saidNo ?? null,
-  firstAskedAt: q.firstAskedAt ?? null,
-  message: q.message ?? null,
-});
 
 /** `GET /questions`: for whoever may answer them. */
 async function listQuestions(
@@ -43,16 +18,7 @@ async function listQuestions(
     "/questions",
     null,
   );
-  const list = await response.json<{
-    open: readonly OlderView[];
-    ended: readonly OlderView[];
-    there: boolean | null;
-  }>();
-  return {
-    ...list,
-    open: list.open.map(viewIn),
-    ended: list.ended.map(viewIn),
-  };
+  return response.json<Question.List>();
 }
 
 /** `POST /questions`: the agent's plugin, as Claude Code asks. */
@@ -64,20 +30,7 @@ async function openQuestion(
   const response = await Client.callAccount(access, ref, "POST", "/questions", {
     json: body,
   });
-  const opened = await response.json<
-    | Extract<Question.Opened, { readonly moved: true }>
-    | Older<
-        Extract<Question.Opened, { readonly moved: false }>,
-        "held" | "allowed"
-      >
-  >();
-  return opened.moved
-    ? opened
-    : {
-        ...opened,
-        held: opened.held ?? true,
-        allowed: opened.allowed ?? false,
-      };
+  return response.json<Question.Opened>();
 }
 
 /** `POST /questions/:id/answer`: a person who may type where the agent runs. */
@@ -94,11 +47,7 @@ async function answerQuestion(
     at(id, "answer"),
     { json: body },
   );
-  const answered = await response.json<{
-    question: OlderView;
-    there: boolean;
-  }>();
-  return { ...answered, question: viewIn(answered.question) };
+  return response.json<Question.Answered>();
 }
 
 /** `POST /questions/:id/take`: the plugin that asked. */
@@ -115,13 +64,7 @@ async function takeAnswer(
     at(id, "take"),
     { json: from },
   );
-  const { answer } = await response.json<{
-    answer: Older<Taken, "replies"> | null;
-  }>();
-  return {
-    answer:
-      answer === null ? null : { ...answer, replies: answer.replies ?? null },
-  };
+  return response.json<Question.Taken>();
 }
 
 /** `POST /questions/:id/over`: the plugin that asked, saying how it ended. */

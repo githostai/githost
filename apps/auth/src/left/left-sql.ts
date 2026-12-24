@@ -1,11 +1,14 @@
 // The left aspect's SQL, at a retired agent's object: what its machine couldn't save (left.ts).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
+import * as Inbound from "@githost/lib/inbound";
 import initial0001 from "../../migrations/left/0001-initial.sql";
+import missing0002 from "../../migrations/left/0002-missing.sql";
 import type * as Left from "./left.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "left", version: 1, name: "initial", sql: initial0001 },
+  { aspect: "left", version: 2, name: "missing", sql: missing0002 },
 ];
 
 type LeftRow = {
@@ -17,6 +20,7 @@ type LeftRow = {
   readonly name: string | null;
   readonly bytes: number | null;
   readonly files: number | null;
+  readonly missing: string | null;
   readonly tries: number;
   readonly openTo: string | null;
   readonly ours: number;
@@ -26,7 +30,7 @@ type LeftRow = {
 };
 
 const COLUMNS =
-  "id, folder, runner, repository, why, name, bytes, files, tries, openTo, ours, passedTo, openToLogin, goesAt";
+  "id, folder, runner, repository, why, name, bytes, files, missing, tries, openTo, ours, passedTo, openToLogin, goesAt";
 
 function idsOf(text: string): readonly number[] {
   const value: unknown = JSON.parse(text);
@@ -37,6 +41,9 @@ function idsOf(text: string): readonly number[] {
     throw new Error("left row: malformed openTo");
   return ids;
 }
+
+const missingOf = (text: string | null): Left.Missing | null =>
+  text === null ? null : Inbound.leftMissingOf(JSON.parse(text));
 
 function fromRow(row: LeftRow): Left.Val {
   const { name, bytes, files } = row;
@@ -49,7 +56,7 @@ function fromRow(row: LeftRow): Left.Val {
     download:
       name === null || bytes === null || files === null
         ? null
-        : { name, bytes, files },
+        : { name, bytes, files, missing: missingOf(row.missing) },
     tries: row.tries,
     openTo: row.openTo === null ? null : idsOf(row.openTo),
     ours: row.ours === 1,
@@ -96,10 +103,10 @@ function put(
 ): void {
   const { download } = left;
   sql.exec(
-    "INSERT INTO LeftWork (folder, runner, repository, why, name, bytes, files, tries) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (folder) DO UPDATE SET runner = excluded.runner, " +
+    "INSERT INTO LeftWork (folder, runner, repository, why, name, bytes, files, missing, tries) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (folder) DO UPDATE SET runner = excluded.runner, " +
       "repository = excluded.repository, why = excluded.why, name = excluded.name, bytes = excluded.bytes, " +
-      "files = excluded.files, tries = excluded.tries",
+      "files = excluded.files, missing = excluded.missing, tries = excluded.tries",
     left.folder,
     left.runner,
     left.repository,
@@ -107,6 +114,7 @@ function put(
     download?.name ?? null,
     download?.bytes ?? null,
     download?.files ?? null,
+    download?.missing == null ? null : JSON.stringify(download.missing),
     left.tries,
   );
 }
