@@ -212,8 +212,8 @@ interface AccountRunEvent extends StreamEventBase {
   /** What stopped it that nobody chose, or null. */
   readonly stopped: AgentStopped | null;
   /**
-   * The computer it sleeps on for being offline and nothing else: it waits, so what `stopped` says of that same
-   * computer isn't kept. `stopped` is sent all the same, for a Tenant that doesn't know `offline` yet.
+   * The computer it sleeps on for being offline and nothing else: it waits, so nothing `stopped` it. An Account on
+   * deploy 61 still says both, and only this is kept; that goes in 63 (githost#931).
    */
   readonly offline: AgentOffline | null;
   /** What githost tries again by itself; absent where it isn't, or in an event from before this was told. */

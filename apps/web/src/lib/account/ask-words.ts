@@ -98,21 +98,18 @@ export function askWords(
 }
 
 /**
- * The newest words on `on` that @mention `reader`, whoever wrote them and read or not, as they stand: what a
- * notification still waiting for an answer quotes (githost#793). Undefined where the Inbox holds none.
+ * The words on `on` that @mention `reader`, whoever wrote them and read or not, as they stand and newest first:
+ * what a notification still waiting for an answer quotes (githost#793), and whose they are (githost#157).
  */
-export function mentionWords(
+export function mentionsOf(
   asked: readonly AskedThere[],
   on: On,
   reader: string,
-): string | undefined {
-  for (const a of asked)
-    if (a.repoId === on.repoId && a.type === on.type && a.number === on.number)
-      for (const m of a.mentions) {
-        const words = passageFor(m.passages, reader);
-        if (words !== undefined) return words;
-      }
-  return undefined;
+): readonly { readonly by: number; readonly words: string }[] {
+  return (thereOn(asked, on)?.mentions ?? []).flatMap((m) => {
+    const words = passageFor(m.passages, reader);
+    return words === undefined ? [] : [{ by: m.by, words }];
+  });
 }
 
 /**

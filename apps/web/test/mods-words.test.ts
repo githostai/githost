@@ -2,7 +2,7 @@
 // author's comment, and one mod never gets another's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Listing } from "@githost/repo/pushhooks";
+import { type Listing, ONLY_MODS, SAW_PART } from "@githost/repo/pushhooks";
 import {
   canOf,
   linesNaming,
@@ -70,6 +70,7 @@ const listing = (
   mods: [listed("triage.ts", hooks, mod)],
   stopped: [],
   failed: [],
+  refused: [],
   registering: { count: 0, limit: 100, resets: 0 },
   schedules: [],
   runs: [],
@@ -248,7 +249,7 @@ void test("each mod has its own file, words, landing and powers, and those that 
     [day?.path, day?.by, day?.pull, day?.says],
     [".githost/mods/day.ts", "acme/lead", 7, "Reminds whoever is late."],
   );
-  assert.match(day?.can ?? "", /never comments/);
+  assert.match(day?.can ?? "", /but not comment/);
   assert.equal(mods[1]?.can, null);
 });
 
@@ -326,6 +327,7 @@ void test("a schedule carries when it next runs, and its last run", () => {
     trouble: true,
     why: "didn't run: ana is suspended",
     told: null,
+    unseen: null,
     running: false,
     wrote: false,
   });
@@ -356,6 +358,7 @@ void test("a run that passed but started nobody says so, and a push's hook never
     trouble: true,
     why: "didn't start acme/fixer: it has no budget",
     told: null,
+    unseen: null,
     running: false,
     wrote: false,
   });
@@ -366,6 +369,7 @@ void test("a run that passed but started nobody says so, and a push's hook never
     trouble: false,
     why: null,
     told: { to: "ana", words: "not on a Friday" },
+    unseen: null,
     running: false,
     wrote: false,
   });
@@ -436,6 +440,7 @@ void test("a run that failed says what went wrong, not what it logged first, and
     trouble: true,
     why: null,
     told: null,
+    unseen: null,
     running: false,
     wrote: false,
   });
@@ -456,6 +461,7 @@ void test("a reader who can't write sees how a run came out and that it started 
     trouble: true,
     why: null,
     told: null,
+    unseen: null,
     running: false,
     wrote: false,
   });
@@ -465,6 +471,7 @@ void test("a reader who can't write sees how a run came out and that it started 
     trouble: true,
     why: "didn't start its agent",
     told: null,
+    unseen: null,
     running: false,
     wrote: false,
   });
@@ -579,7 +586,9 @@ void test("what a mod can do names only what it does, and never more than its pe
   assert.equal(canOf({ issues: "write" }), null);
   assert.match(canOf({ pull_requests: "write" }) ?? "", /not issues/);
   for (const none of [{}, { contents: "write" }, { issues: "read" }])
-    assert.match(canOf(none) ?? "", /never comments/);
+    assert.match(canOf(none) ?? "", /but not comment/);
+  // One that only judges pushes has nobody to comment to, so nothing is said to be missing.
+  assert.equal(canOf({}, false, true), null);
 });
 
 /**
@@ -649,6 +658,7 @@ void test("a run waiting or running, one that stopped partway, and one that fail
     trouble: false,
     why: null,
     told: null,
+    unseen: null,
     running: true,
     wrote: false,
   });
@@ -704,6 +714,62 @@ void test("a run waiting or running, one that stopped partway, and one that fail
     writer?.last?.why,
     "githost answered 422. It may have changed something before it failed",
   );
+});
+
+void test("the last push a hook refused stays on the row when later ones go in", () => {
+  const refused = run(1, "a", {
+    outcome: "refuse",
+    message: "tides.bin is 12 MB",
+    agent: "acme/tides",
+  });
+  const of = (runs: Run[], words = true) =>
+    hooksOf(
+      listing({ runs, refused: [refused] }, [
+        hook("a", { event: "pre-receive" }),
+      ]),
+      words,
+    )[0];
+  assert.deepEqual(of([run(3, "a"), refused])?.refused, {
+    at: 1000,
+    told: { to: "acme/tides", words: "tides.bin is 12 MB" },
+  });
+  // Older than the runs that were read, or told to somebody who isn't told what it said.
+  assert.equal(of([run(900, "a")])?.refused?.at, 1000);
+  assert.deepEqual(of([run(3, "a")], false)?.refused, { at: 1000, told: null });
+  // The last run says it itself.
+  assert.equal(of([refused])?.refused, null);
+});
+
+void test("a hook that let a push through without seeing all of it says what it missed", () => {
+  const passed = run(1, "a", {
+    message: `${SAW_PART}the text of video.mov was left out\nchecked 3 files`,
+  });
+  const last = (words: boolean) =>
+    hooksOf(
+      listing({ runs: [passed] }, [hook("a", { event: "pre-receive" })]),
+      words,
+    )[0]?.last;
+  assert.equal(last(true)?.unseen, "the text of video.mov was left out");
+  assert.equal(last(true)?.trouble, false);
+  assert.equal(last(false)?.unseen, null);
+});
+
+void test("a push of mods alone is no run of the hooks that let it by", () => {
+  const by = run(3, "a", {
+    outcome: "skipped",
+    message: ONLY_MODS,
+  });
+  const last = (runs: Run[]) =>
+    hooksOf(listing({ runs }, [hook("a", { event: "pre-receive" })]), true)[0]
+      ?.last;
+  assert.equal(last([by]), null);
+  assert.equal(last([by, run(2, "a")])?.word, "let a push through");
+  // An admin who skips the hooks on purpose has left them out of one: that's said.
+  const skipped = run(4, "a", {
+    outcome: "skipped",
+    message: "an admin skipped hooks (-o githost.hooks=skip)",
+  });
+  assert.equal(last([skipped, by])?.trouble, true);
 });
 
 void test("a failure stays on the row after later runs go well, until one fails again", () => {

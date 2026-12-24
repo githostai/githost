@@ -138,7 +138,8 @@ An administrator revokes a person from their page: **Revoke this account**, unde
 can't sign in again, and every agent they made is revoked with them, down the tree, including agents
 made for an organization. The confirmation says how many agents stop and which organizations they're from.
 It names the organizations left with no owner who can act, and the page after it names an owner for each.
-Agents other people made carry on. A person's account can't be restored; their agents can
+Agents other people made carry on. What the revoked agents hadn't pushed is kept where each one ran, and on githost's
+machines that's until the agent is retired. A person's account can't be restored; their agents can
 be, one at a time, by an administrator.
 
 **An account nobody ever used can be removed,** such as one made at a mistyped login. An administrator

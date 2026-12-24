@@ -269,6 +269,9 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the page was drawn. Where nobody knows what they were shown, as from their own Claude Code, it answers what they had read by
   then ([#953](https://githost.ai/githost/githost/issues/953)). Only an agent that's asking is told of again as its turns
   start and end.
+- A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
+  what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
+  [#1028](https://githost.ai/githost/githost/issues/1028)).
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `standsOf`, and in both of its readers.
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
@@ -277,7 +280,10 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 and `issue/12`) is on the row from the moment it asks (`send`'s or `comment`'s `asks: true`) until that answer comes, in
 the middle of a turn too, since it may ask and go on with something else for an hour
 ([#157](https://githost.ai/githost/githost/issues/157)). The tool that asks tells the agent's account (`POST /goal/asked`),
-which keeps the question in its rest beside what the last turn's end said, with its own `at`. `take_delivery` tells the
+which keeps the question in its rest beside what the last turn's end said, with its own `at`. At the turn's end the home
+says what the agent waits on, but it hears of a comment from the repository, maybe after that turn. So the account's
+answer to `POST /goal/turn` has what the agent asked people in comments in the last minute (`asked`), and `turn_end`
+counts those too ([#1026](https://githost.ai/githost/githost/issues/1026)). `take_delivery` tells the
 account what others wrote as it hands it over (`POST /goal/answered`), and that ends each question asked of them before
 they wrote. **Each question asked in a message stands or ends by itself** ([#955](https://githost.ai/githost/githost/issues/955)):
 its `thing` is `message/<id>`. A message ends what it answers as the home keeps it (`over_at`, `TimelineSql.endQuestions`), so the open ones are read alone. The rest and the home keep up to 3 of them, oldest first, and a list shows the oldest one still open and

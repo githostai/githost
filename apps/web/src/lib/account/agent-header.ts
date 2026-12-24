@@ -39,6 +39,7 @@ import type { AgentKeys } from "./agent-keys";
 import {
   isOffline,
   type AwayComputer,
+  type ClosedWindow,
   type LostComputer,
 } from "./away-computer.ts";
 import type { RestClause, RestShown } from "./rest-words";
@@ -96,6 +97,8 @@ export interface HeaderFacts extends Pick<
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list; null for none. */
   readonly lost: LostComputer | null;
+  /** The Claude Code window it's asleep in, from the same list; null where it isn't in one, or githost doesn't say. */
+  readonly window: ClosedWindow | null;
   /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
   readonly offline: AwayComputer | null;
   readonly sessions: Pick<
@@ -129,6 +132,8 @@ export interface AgentHead {
     readonly at: number;
     readonly unread: boolean;
   } | null;
+  /** A review it waited for is in, and it hasn't gone on: what the review said, and on what. Said whatever holds it now. */
+  readonly reviewed: Extract<RestShown, { kind: "waiting" }>["reviewed"];
   readonly login: string;
   readonly short: string;
   readonly name: string | null;
@@ -329,6 +334,7 @@ export function headerOf(
       (r) => r.id === live?.runner && r.owner === viewer.login,
     ),
     lost: a.lost,
+    window: a.window === null ? null : { who: short, ...a.window },
     // With a goal and no session ever, it hasn't started: never "Not running", as if it had been (githost#583).
     unstarted: a.goal !== null && a.neverRan,
   });
@@ -429,7 +435,14 @@ export function headerOf(
     short,
     name:
       a.name !== null && a.name !== login && a.name !== short ? a.name : null,
-    state: held === null ? shown : { ...shown, held: { didnt: held.didnt } },
+    state: {
+      ...shown,
+      ...(held !== null
+        ? { held: { didnt: held.didnt } }
+        : a.offline !== null
+          ? { offline: { called: a.offline.called, elsewhere: true } }
+          : {}),
+    },
     viewer: viewer.login,
     creator: a.creator,
     person: a.chain.at(-1) ?? a.creator,
@@ -498,6 +511,10 @@ export function headerOf(
     rested && head.state.live && a.resting?.kind === "waiting"
       ? a.resting.wroteBack
       : null;
+  const reviewed =
+    rested && head.state.live && a.resting?.kind === "waiting"
+      ? a.resting.reviewed
+      : null;
   const wroteBack =
     back === null
       ? null
@@ -511,6 +528,7 @@ export function headerOf(
       resting: null,
       asksNow: asksNowOf(a.resting, head.state, live),
       wroteBack,
+      reviewed,
       until,
     };
   // It said whose answer it can't go on without: that, never "Resting".
@@ -520,11 +538,12 @@ export function headerOf(
     resting: a.resting,
     asksNow: null,
     wroteBack,
+    reviewed,
     until,
     state:
       asking === null
-        ? // Their words wait for it, so it isn't resting, and nothing says it's at work on them.
-          wroteBack === null
+        ? // Their words or their review wait for it, so it isn't resting, and nothing says it's at work on them.
+          wroteBack === null && reviewed === null
           ? head.state
           : { ...head.state, state: "waiting", label: undefined, at: null }
         : {
@@ -696,7 +715,7 @@ export function waitsFor(
     return `${h.short} isn't getting messages now, so it waits.`;
   if (h.state.question !== undefined && !h.state.question.asleep)
     // Waiting for a sign-in, it asked nobody anything: what's written waits for the sign-in too (githost#639).
-    return `${h.short} reads this once ${h.state.question.signIn ? (h.state.question.mine ? "you've signed in to Claude on its computer" : "somebody has signed in to Claude on its computer") : h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
+    return `${h.short} reads this once ${h.state.question.signIn ? (h.state.question.mine ? "you've signed in to Claude on its computer" : "somebody has signed in to Claude on its computer") : h.state.question.mine ? "you've answered its question" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
   if (h.state.trying === true) return triesSooner(h.short);
@@ -705,7 +724,7 @@ export function waitsFor(
   if (!h.stateKnown || h.state.why !== null) return null;
   // Asleep, woken and not started, or at work as githost last heard: its computer isn't there to read it (githost#926).
   if (h.offline !== null)
-    return `${isOffline(h.offline, `${h.short}'s`)}. ${h.short} reads this once ${h.offline.called} is back, or when it starts somewhere else.`;
+    return `${isOffline(h.offline, `${h.short}'s`)}. ${h.short} reads this once ${h.offline.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
   // Answered, and not yet read: this goes with it.
   if (h.state.state === "waiting" && h.wroteBack?.unread === true)
     return `${h.short} hasn't read that answer yet. It reads this with it.`;

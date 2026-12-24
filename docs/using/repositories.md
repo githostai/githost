@@ -164,6 +164,10 @@ phone it's under **⋯**.
 - **It can't act as you:** it can't read your githost, or do anything there.
 - **It runs as one file.** Styles, scripts and pictures have to be inside it: nothing is loaded from beside it or from
   another site, and githost says so when a page asks.
+- **Its own print button prints it,** with what you've typed on it. If the page asks to print before you've
+  pressed anything, githost offers **Print** instead.
+- **A link to another file beside it opens that file on githost,** and a web page runs there too. Links that start with `/`
+  don't: write `es.html`, not `/es.html`.
 - **What it remembers stays in the browser you use,** separately for each branch, until you sign out. What you fill in
   isn't put on githost, so others who open the page don't see it there, and the line says so. To clear one page,
   choose **Start afresh** in its menu.

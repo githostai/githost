@@ -992,6 +992,7 @@ const laptopGone = async (desk: boolean): Promise<void> => {
         online: false,
         room: 2,
         cannotStart: null,
+        gone: null,
       });
     },
   );
@@ -2510,8 +2511,8 @@ describe("starting", () => {
     expect(await last()).toMatchObject({
       state: "asleep",
       cause: "machine-lost",
-      // For a home that doesn't know `offline` yet; one that does keeps only that.
-      stopped: { cause: "machine-lost" },
+      // It waits for that computer, and nothing stopped it.
+      stopped: null,
       offline: { account: ACCOUNTS.person, computer: "laptop", since: 1_000 },
     });
     // Written to since, its wake is held in that computer's queue: that asks nobody for anything (githost#926).
@@ -3077,6 +3078,7 @@ describe("starting", () => {
           online: true,
           room: 2,
           cannotStart: null,
+          gone: null,
         });
       },
     );
@@ -6259,6 +6261,40 @@ describe("moves", () => {
       ],
     });
   });
+
+  it("keeps no name of what a download lacks: that's its own row's, and goes with it (githost#1023)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "ended", {
+        why: "stopped",
+        kept: [
+          {
+            repo: "site",
+            repository: "mona/site",
+            ref: null,
+            sha: null,
+            result: "failed",
+            notes: ["the push was refused"],
+            download: {
+              name: "left-1.zip",
+              bytes: 9,
+              files: 2,
+              missing: { files: 1, names: ["key.pem"], folders: false },
+            },
+          },
+        ],
+      }),
+    );
+    const kept = await inAccount(AGENT, (c) =>
+      c.sql
+        .exec<{ kept: string }>("SELECT kept FROM Session WHERE id = ?", id)
+        .one(),
+    );
+    expect(kept.kept).toContain("the push was refused");
+    expect(kept.kept).not.toContain("key.pem");
+  });
 });
 
 describe("a turn the model proxy refused for a spent budget (githost#126)", () => {
@@ -7840,17 +7876,8 @@ describe("a computer that went offline with agents on it, to its person", () => 
         .map((m) => m.body)
         .filter((b) => JSON.stringify(b).includes("computer-offline:cs1:10"));
     expect(await told()).toEqual([]);
-    // Back, it settles the line an earlier version may have sent them.
     expect((await link(true, 20)).status).toBe(204);
-    expect(await told()).toMatchObject([
-      {
-        settled: true,
-        subject: {
-          title: "harbor is back online",
-          url: "/settings/runners/cs1",
-        },
-      },
-    ]);
+    expect(await told()).toEqual([]);
   });
 
   it("names on an organization's computer only the agents its person sees there, and counts the rest", () => {
@@ -9449,8 +9476,21 @@ describe("the wake check", () => {
         wrote: [{ by: ACCOUNTS.person, at, on: { repoId: 7, number } }],
       });
 
+    // What a turn's end is told of it: its home may not have heard of a comment by then (githost#1026).
+    const justAsked = async (): Promise<unknown> => {
+      const ended = await call(
+        AGENT,
+        await principalSeal("agent", "session"),
+        "POST",
+        "/goal/turn",
+        { nudged: null, live: null },
+      );
+      return field(ended.body, "asked");
+    };
+
     await turn("working", now - 100);
     await post("/goal/asked", { what: [on(12)], asks: true, at: now - 50 });
+    expect(await justAsked()).toEqual([{ ...on(12), at: now - 50 }]);
     expect(await told()).toMatchObject({
       asks: ACCOUNTS.person,
       asksAt: now - 50,
@@ -9467,6 +9507,8 @@ describe("the wake check", () => {
     await answer(12, now - 40);
     await answer(13, now - 10);
     expect(await told()).toMatchObject({ asks: null });
+    // Answered before its home heard it had asked: nothing is waiting.
+    expect(await justAsked()).toEqual([]);
     expect(await rest()).toMatchObject({
       as: "waiting",
       personOnly: true,
@@ -9500,6 +9542,11 @@ describe("the wake check", () => {
     expect(await told()).toMatchObject({ asksThing: "issue/13" });
     await post("/goal/asked", { what: [on(13)], asks: false, at: now + 50 });
     expect(await told()).toMatchObject({ asks: null });
+    // Its home has heard of one asked two minutes ago, or never will.
+    const before = now - 2 * 60_000;
+    await post("/goal/asked", { what: [on(11)], asks: true, at: before });
+    expect(await justAsked()).toEqual([]);
+    await post("/goal/asked", { what: [on(11)], asks: false, at: now + 60 });
     // Asked in messages, each is answered by itself (githost#955): the one written under, or those a page showed by then.
     const asked = async (id: string, at: number, asks = true) =>
       post("/goal/asked", {

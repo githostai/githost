@@ -9,6 +9,7 @@ import {
   ruleInShort,
   ruleWords,
   saysNotAllowed,
+  refusedByMod,
 } from "../src/lib/rule-words.ts";
 
 const open = {
@@ -229,4 +230,37 @@ void test("deleting a rule says what anyone who can write could then do", () => 
     ),
     /without a pull request or an approval/,
   );
+});
+
+void test("a mod's refusal reads as a sentence, by its title, without the branch's full name", () => {
+  const large = refusedByMod(
+    "mod no-large-files/noLargeFiles refused refs/heads/main:\n  video.bin is 11.5 MB, and files here stay under 10 MB.\n  Keep it on a release instead.",
+  );
+  assert.equal(large?.file, "no-large-files");
+  assert.equal(
+    large.words("Keep large files out"),
+    "The mod “Keep large files out” refused it: video.bin is 11.5 MB, and files here stay under 10 MB.\nKeep it on a release instead.",
+  );
+  assert.equal(
+    refusedByMod(
+      "mod triage/no-merges refused refs/heads/main:\n  no merges on Fridays",
+    )?.words(),
+    "The mod triage refused it: no merges on Fridays.",
+  );
+  const none = refusedByMod(
+    "githost refused refs/heads/main:\n  the hooks couldn't read this change (busy); try again",
+  );
+  assert.equal(none?.file, undefined);
+  assert.equal(
+    none?.words(),
+    "githost refused it: the hooks couldn't read this change (busy); try again.",
+  );
+  assert.equal(
+    refusedByMod(
+      "labels.ts refused refs/heads/main:\n  its hooks gave no answer",
+    )?.words(),
+    "The mod labels.ts refused it: its hooks gave no answer.",
+  );
+  assert.equal(refusedByMod("protected: main needs a pull request"), undefined);
+  assert.equal(refusedByMod("The base branch moved."), undefined);
 });

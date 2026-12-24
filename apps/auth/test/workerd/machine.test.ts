@@ -865,9 +865,15 @@ describe("an agent's session on a person's own machine", () => {
 
   it("tells its home which computer its window is on, only while it's asleep there (githost#981)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
+    /** What its page is told of it, as whoever `bearer` is. */
+    const onItsPage = async (bearer: string): Promise<unknown> => {
+      const { body } = await call(AGENT, bearer, "GET", "/session/list", null);
+      return Reflect.get(Object(body), "window");
+    };
     const { session } = await begin();
     expect(await lastRunTold()).toMatchObject({ state: "running" });
     expect(await lastRunTold()).not.toHaveProperty("window");
+    expect(await onItsPage(await person())).toBeNull();
     const away = await call(
       AGENT,
       await agent(),
@@ -900,6 +906,15 @@ describe("an agent's session on a person's own machine", () => {
     expect(await lastRunTold()).toMatchObject({
       state: "asleep",
       window: { account: PERSON, computer: "Boat shed" },
+    });
+    // On its page too, by name to that person alone (githost#994).
+    expect(await onItsPage(await person())).toEqual({
+      account: PERSON,
+      computer: "Boat shed",
+    });
+    expect(await onItsPage(await agent())).toEqual({
+      account: PERSON,
+      computer: null,
     });
   });
 

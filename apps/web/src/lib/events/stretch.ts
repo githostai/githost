@@ -113,8 +113,24 @@ export function choiceOf(s: Stretch): { day: string; hour: string } {
 const stamp = (ms: number): string =>
   new Date(ms).toISOString().replace(/(:00)?\.000Z$/, "Z");
 
-export const stretchPath = (s: Stretch): string =>
-  `/activity?from=${stamp(s.from)}&to=${stamp(s.to)}`;
+/** A page that goes to a time: its path, and the rest of its address, which every step keeps. */
+export interface Place {
+  readonly path: string;
+  readonly keep?: Readonly<Record<string, string>>;
+}
+
+/** Everybody's activity, in every repository the reader reads. */
+export const EVERYWHERE: Place = { path: "/activity" };
+
+/** `on`'s address, with `more` after what it keeps. */
+export function placePath(on: Place, more = ""): string {
+  const kept = new URLSearchParams(on.keep).toString();
+  const q = [kept, more].filter((part) => part !== "").join("&");
+  return on.path + (q === "" ? "" : `?${q}`);
+}
+
+export const stretchPath = (s: Stretch, on: Place = EVERYWHERE): string =>
+  placePath(on, `from=${stamp(s.from)}&to=${stamp(s.to)}`);
 
 const momentOf = (raw: string | null): number | undefined => {
   if (raw === null || !/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(raw)) return undefined;
@@ -175,4 +191,65 @@ export function stretchWords(s: Stretch, now = Date.now()): string {
   if (isDay(s)) return day;
   const sameDay = dayHeading(s.to - 1, now) === day;
   return `${day}, ${time(s.from, false)} to ${sameDay ? "" : `${dayInWords(s.to - 1, now)}, `}${time(s.to, true)}`;
+}
+
+/** Where in time a page's address starts it. */
+export interface AtTime {
+  /** What it starts at; undefined for the newest. */
+  readonly stretch: Stretch | undefined;
+  /** One that hasn't come yet: the page shows the newest, and offers the same hours the day before. */
+  readonly ahead: Stretch | undefined;
+  /** What the day and hour to choose stand at. */
+  readonly picked: { readonly day: string; readonly hour: string };
+}
+
+/** Where in time an address starts `on`, or, for a day and an hour just chosen, the address to go to. */
+export function atTime(
+  q: URLSearchParams,
+  on: Place,
+  now = Date.now(),
+): AtTime | { readonly go: string } {
+  if (q.has("day")) {
+    const hour = q.get("hour") ?? "";
+    const s = chosen(q.get("day") ?? "", hour, now);
+    // Today at any time is the newest there is.
+    const newest =
+      s === undefined || (hour === "" && s.from <= now && now < s.to);
+    return { go: newest ? placePath(on) : stretchPath(s, on) };
+  }
+  // A page further on has left where it started.
+  const named = q.has("before") ? undefined : stretchOf(q);
+  const ahead = named !== undefined && named.from > now ? named : undefined;
+  return {
+    stretch: ahead === undefined ? named : undefined,
+    ahead,
+    picked:
+      named === undefined ? { day: dateValue(now), hour: "" } : choiceOf(named),
+  };
+}
+
+/**
+ * A page read from a stretch's end, newest first, in two: what happened in it, and what came before. `more`: the page
+ * ended before the stretch did.
+ */
+export function parted<T extends { readonly at: number }>(
+  page: readonly T[],
+  stretch: Stretch | undefined,
+  older: boolean,
+): {
+  readonly then: T[];
+  readonly earlier: T[];
+  readonly prior: number | undefined;
+  readonly more: boolean;
+} {
+  const start = stretch?.from ?? 0;
+  const earlier = page.filter((e) => e.at < start);
+  const prior =
+    earlier.length === 0 ? undefined : Math.max(...earlier.map((e) => e.at));
+  return {
+    then: page.filter((e) => e.at >= start),
+    earlier,
+    prior,
+    more: prior === undefined && older,
+  };
 }

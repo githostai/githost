@@ -21,11 +21,13 @@ import {
   take,
   waitForDelivery,
   type CountAnswer,
+  type ReadAnswer,
   type TakeAnswer,
   type Waiter,
   markThreadDone as inboxMarkThreadDone,
   markThreadRead as inboxMarkThreadRead,
   markThreadUnread as inboxMarkThreadUnread,
+  undoRead,
   putMute,
   thread as inboxThread,
   threads as inboxThreads,
@@ -58,6 +60,7 @@ export const BOUNDS = {
   markThreadUnread: 1,
   markThreadDone: 1,
   markAllRead: 1,
+  undoMarkAllRead: 1,
   markRepoRead: 3,
   getThreadSubscription: 2,
   setThreadSubscription: 2,
@@ -365,12 +368,17 @@ export interface MarkReadBody {
 export async function markAllRead(
   deps: Deps,
   body: MarkReadBody,
-): Promise<void> {
+): Promise<ReadAnswer> {
   const ref = inboxOf(deps);
-  await markRead(deps.inbox, ref, {
+  return markRead(deps.inbox, ref, {
     lastReadAt: body.lastReadAt ?? Date.now(),
     repoId: null,
   });
+}
+
+/** Undo the last markAllRead or markRepoRead, by when it answered. 409 where another came after it. Calls: Inbox unread (1). */
+export async function undoMarkAllRead(deps: Deps, at: number): Promise<void> {
+  await undoRead(deps.inbox, inboxOf(deps), { at });
 }
 
 /**
@@ -382,10 +390,10 @@ export async function markRepoRead(
   owner: string,
   name: string,
   body: MarkReadBody,
-): Promise<void> {
+): Promise<ReadAnswer> {
   const ref = inboxOf(deps);
   const d = await readableRepo(deps, owner, name);
-  await markRead(deps.inbox, ref, {
+  return markRead(deps.inbox, ref, {
     lastReadAt: body.lastReadAt ?? Date.now(),
     repoId: d.id,
   });

@@ -45,7 +45,7 @@ import SinceLooked from "../../components/agents/SinceLooked.astro";
 import { whereOf } from "../../lib/account/work-where";
 import { MERGED_SHOWN, pullsShown } from "../../lib/account/agent-pulls";
 import { writeToAgent } from "../../lib/account/write-to";
-import { answeredFor, looksAgainAt, readBefore } from "../../lib/account/asked-to-run";
+import { answeredFor, looksAgainAt, mayHaveAsked, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
 import { gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
@@ -615,10 +615,8 @@ const headAs = (facts: NonNullable<typeof a>) => headerOf(facts, { id: s.viewerI
 const headRead = a === null ? null : headAs(a);
 /** What was written to it, with whether it has read that. */
 const notes = (a?.stream?.entries ?? []).filter((e) => e.kind === "note");
-// What it asks to run, or the question the address names (1): one that's settled is still read there. On githost's own
-// machine it goes on meanwhile, awake or not, so only its account says whether something waits (githost/githost#918). Asleep on a question of its own, it can still be
-// answered (githost/githost#1004).
-const asked = a !== null && tab === "overview" && !a.revoked && a.retired === null && !isSelf && ((headRead?.state.question?.mine === true && headRead.state.question.permission) || (headRead?.canAct === true && (live ?? sessions[0])?.place === "githost") || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, a.runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
+// What it asks, or the question the address names (1): one that's settled is still read there.
+const asked = a !== null && tab === "overview" && !a.revoked && a.retired === null && !isSelf && mayHaveAsked({ question: headRead?.state.question ?? null, canAct: headRead?.canAct === true, newest: live ?? sessions[0], named: Astro.url.searchParams.has("question") }) ? await askedOf(s, a.agent.id, Astro.url, a.runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
 /** Answered here a moment ago, with its computer's own word of that still to come: until when it isn't waiting for that. */
 const answeredUntil = asked === null ? null : answeredFor(asked, now);
 const head = a === null || a.sessions === null || answeredUntil === null ? headRead : headAs({ ...a, sessions: { ...a.sessions, live: a.sessions.live === undefined ? undefined : { ...a.sessions.live, asking: null }, sessions: a.sessions.sessions.map((x, i) => (i === 0 ? { ...x, asking: null } : x)) } });
@@ -709,7 +707,7 @@ const newCodespace =
 // says what it needs before anybody writes to it (githost#870). Whoever may ask that reads its owner's computers too.
 const mayLack = tab === "overview" && startOwner !== null && head?.state.unbegun === true && head.startsByWriting && mayLackPlace(runners, codespaces);
 // Waiting for its computer: whether there's anywhere else it could go is read too, so Move it now is offered only then (2).
-const away = canAct && head?.state.lost !== undefined && live !== undefined;
+const away = canAct && (head?.state.lost !== undefined || head?.state.offline !== undefined) && live !== undefined;
 const startClaude = (mayLack || away || sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
 // One that has never started, whose box says where its first words start it (githost#969).
 const firstWords = tab === "overview" && head?.state.unbegun === true && head.startsByWriting;
@@ -877,10 +875,10 @@ const leftBy = agentPerson ?? "The person it worked for";
 const halt = a?.halt ?? null;
 // Its codespace (program#394): a person who may steer it looks into its folder and opens a shell there,
 // while it has a session to open: running, or asleep (the codespace page wakes the machine, not the agent).
-// Not where its runner is a computer of someone's, which has no codespace; a runner the viewer can't list
+// Not where its runner is a computer of someone's, or it's in a Claude Code window somebody opened, open or closed: neither has a codespace; a runner the viewer can't list
 // keeps the way in, and the codespace page says which it is.
 // Where it runs on someone else's Claude login, auth refuses and the codespace page says why.
-const codespace = a !== null && canAct && !revoked && asPerson && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !closedThere(live);
+const codespace = a !== null && canAct && !revoked && asPerson && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !onMachine(live.runner);
 // At work in a codespace of the viewer's own: its place there, on its folder and its session, for as long as it's live.
 const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id === live.runner);
 const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login);
@@ -928,7 +926,11 @@ const wrote = (() => {
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
 const stands: AgentState = ((noWay || notHere !== null) && head !== null ? { ...head.state, noWay: true } : head?.state) ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
 // Nowhere else to go: what's written to it is read when its computer is back, and nothing on the page says otherwise.
-const st: AgentState = canMove || stands.lost === undefined ? stands : { ...stands, lost: { ...stands.lost, movesAt: null } };
+const st: AgentState = canMove ? stands : {
+  ...stands,
+  ...(stands.lost === undefined ? {} : { lost: { ...stands.lost, movesAt: null } }),
+  ...(stands.offline === undefined ? {} : { offline: { ...stands.offline, elsewhere: false } }),
+};
 /** The computer it would leave behind if it's started somewhere else now. */
 const movesFrom = st.lost?.called ?? st.stoppedOn;
 // Claude refused an organization's key: whether the reader is the owner who saves a new one, asked only then.
@@ -1351,6 +1353,7 @@ const haltRunner = live === undefined ? null : (() => {
               {stops === null ? <p>Every agent they made is revoked too, and every agent those made, including agents made for an organization. Their sessions stop.</p>
                 : stopCount === 0 ? <p>No agents stop with them: they have none working.</p>
                 : <p>{agentsWord(stopCount)} {stopCount === 1 ? "is" : "are"} revoked with them, and {stopCount === 1 ? "its" : "their"} sessions stop: every agent they made, and every agent those made.{orgStops.length > 0 && ` Among them ${orgStops.length === 1 && orgStops[0]!.n === 1 ? "is" : "are"} ${orgStopNames}, so what ${orgStops.length === 1 ? `${orgStops[0]!.owner} uses` : "those organizations use"} them for stops too.`}</p>}
+              {stopCount !== 0 || stops === null ? <p>What those agents hadn't pushed is kept where each one ran. On githost's machines, that's until the agent is retired.</p> : null}
               {alone === null && <p>githost couldn't check whether this leaves an organization with no owner who can act. The page after lists any it left.</p>}
               {alone !== null && alone.organizations.length > 0 && <p>It leaves {aloneNames} with no owner who can act. You can name {alone.organizations.length === 1 && !alone.more ? "one" : "an owner for each"} straight after.</p>}
               {alone !== null && !alone.complete && <p>Some organizations may be missing from this: not all of them have said who their owners are yet. The page after lists any it left.</p>}

@@ -165,6 +165,35 @@ export function refusedByRule(message: string): string | undefined {
   return `A branch rule stops it: ${what}.${todo === undefined ? "" : ` ${todo.charAt(0).toUpperCase()}${todo.slice(1)}.`}`;
 }
 
+/** A change that a mod refused, or that githost did since a mod gave no answer. */
+export interface ModRefusal {
+  /** The mod's file in .githost/mods, without its .ts; undefined where no one mod refused it. */
+  readonly file: string | undefined;
+  /** What to say of it: `title` is the mod's own, where it has one. */
+  readonly words: (title?: string) => string;
+}
+
+/**
+ * A mod's refusal, as git and REST word it (apps/repo's refusalLine: "mod <file>/<hook> refused <ref>:", then its words
+ * two spaces in), for a page, where nobody asked about a ref; undefined for any other refusal.
+ */
+export function refusedByMod(message: string): ModRefusal | undefined {
+  const m =
+    /^(?:mod ([^/\s]+)\/\S+|(.+)) refused refs\/\S+:\n((?: {2}.*(?:\n|$))+)/m.exec(
+      message,
+    );
+  if (m === null) return undefined;
+  const file = m[1];
+  const by = m[2] ?? "";
+  const said = (m[3] ?? "").replace(/^ {2}/gm, "").trim();
+  const it = by.endsWith(".ts") ? `The mod ${by}` : by.replace(/^the /, "The ");
+  return {
+    file,
+    words: (title) =>
+      `${file === undefined ? it : `The mod ${title === undefined ? file : `“${title}”`}`} refused it: ${said}${/[.!?]$/.test(said) ? "" : "."}`,
+  };
+}
+
 const NOT_ALLOWED = "You aren't allowed to do that here.";
 
 /** A 403 said to whoever met it: the refusal, then its reason as a sentence of its own. */

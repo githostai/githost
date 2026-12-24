@@ -69,6 +69,7 @@ import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
 import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
+import { modRefused } from "../../../../../lib/repo/mods-here";
 import { lineSays, sentenceName } from "../../../../../lib/collab";
 import { ordinal, agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, githubImportPath, issuePath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
@@ -123,7 +124,7 @@ if (Astro.request.method === "POST") {
       Astro.locals.editConflict = { ...conflict, here, repo: { name, tab: "pulls", detail: repo, openPulls: found.openPulls } };
       return Astro.rewrite(new Request(new URL("/-/edit-conflict", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
     }
-    return Astro.redirect(after(back, { failed: named(action === "merge" ? mergeFailure(e) : failure(e)), anchor: back === here && (MERGE_BOX.has(action) || form.get("at") === "merge") ? "merge" : undefined }), 303);
+    return Astro.redirect(after(back, { failed: named((await modRefused(s, found.repoId, e)) ?? (action === "merge" ? mergeFailure(e) : failure(e))), anchor: back === here && (MERGE_BOX.has(action) || form.get("at") === "merge") ? "merge" : undefined }), 303);
   }
 }
 

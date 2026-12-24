@@ -1,0 +1,25 @@
+---
+/**
+ * A changed web page in a diff: the page itself, running, as it was and as it is, for a reader its code says little to
+ * (githost#157). Each is the file's own page at that commit, whose line says whose page it is (RunningPage.astro).
+ *
+ * @example <PageLinks path={f.path} pages={pagesOf(f, sides)} />
+ */
+import type { Pictures } from "../lib/picture-diff";
+
+interface Props {
+  path: string;
+  pages: Pictures;
+}
+const { path, pages: { before, after } } = Astro.props;
+const name = path.slice(path.lastIndexOf("/") + 1);
+const was = after === undefined ? "See the page as it was" : "As it was before";
+---
+<p class="pl">
+  {after !== undefined && <a href={after} aria-label={`See the page, ${name}`}>See the page</a>}
+  {before !== undefined && <a href={before} aria-label={`${was}, ${name}`}>{was}</a>}
+</p>
+<style>
+  .pl { display: flex; flex-wrap: wrap; gap: 0 var(--gap-rows); margin: 0; padding: var(--space-inline) var(--gap-rows); border-bottom: 1px solid var(--border-default); font-size: var(--text-meta); }
+  .pl a { display: inline-flex; align-items: center; min-height: 24px; }
+</style>

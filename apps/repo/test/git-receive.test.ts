@@ -3020,6 +3020,30 @@ describe("RepoService POST /git/receive", () => {
     expect(await said(undefined, A, B)).not.toContain("sessions_ignored");
   });
 
+  it("tells the pusher of folders that list one name twice, and says nothing without any", async () => {
+    const r = await repository("private");
+    const said = async (folders: number, old: string, oid: string) => {
+      const twice = { folders, folder: "f".repeat(40), name: '"a.yml"' };
+      const { engine } = fakeEngine((h) =>
+        stored(h, { commits: [oid], ...(folders === 0 ? {} : { twice }) }),
+      );
+      const got = await push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref: "refs/heads/topic", old, new: oid }],
+        engine,
+      );
+      return JSON.stringify(got).replaceAll('\\"', '"');
+    };
+    expect(await said(1, ZERO_OID, A)).toContain(
+      'warning: folder ffffffffff lists "a.yml" twice. git show gives one of the two and a clone the other.',
+    );
+    expect(await said(3, A, B)).toContain(
+      'warning: 3 folders list a name twice (folder ffffffffff lists "a.yml" twice).',
+    );
+    expect(await said(0, B, D)).not.toContain("twice");
+  });
+
   it("tells the pusher how many files are kept in Git LFS, once a ref moved, and says nothing without any", async () => {
     const r = await repository("private");
     const said = async (
@@ -4326,7 +4350,7 @@ describe("RepoService POST /git/receive", () => {
         }),
       }),
     );
-    const tags = Array.from({ length: 12 }, (_, i) => ({
+    const tags = Array.from({ length: 13 }, (_, i) => ({
       ref: "refs/tags/v" + String(i),
       old: ZERO_OID,
       new: A,
@@ -4371,6 +4395,9 @@ describe("RepoService POST /git/receive", () => {
     expect(said).toMatch(
       /githost: 4 tags were refused for one reason: githost can't tell whether [^"]* or push fewer branches and tags at a time\)"/,
     );
+    // Whoever's push was refused reads that first, before what became of the tags that came.
+    const about = said.indexOf("4 tags in this push got no events");
+    expect(about).toBeGreaterThan(said.lastIndexOf("refused for one reason"));
   });
 
   it("holds a token without workflows: write off each path that runs with secrets, and lets one with it through", async () => {
@@ -4982,68 +5009,6 @@ describe("push hooks on a push", () => {
     expect(after.runs.map((x) => [x.agent, x.hook, x.outcome])).toEqual([
       ["other", "triage/no-secrets", "refuse"],
     ]);
-  });
-
-  it("while a repository's object is still on the last release, takes a push no mod would judge, and holds any other (githost#931)", async () => {
-    const r = await repository("private");
-    /** The object, whose start answers as it did before mods had a file each. */
-    const older = (registration: object | null): typeof env => ({
-      ...env,
-      RepoDomain: new Proxy(env.RepoDomain, {
-        get: (namespace, key): unknown =>
-          key !== "getByName"
-            ? Reflect.get(namespace, key)
-            : (name: string) => ({
-                fetch: async (url: string, init?: RequestInit) => {
-                  const res = await namespace
-                    .getByName(name)
-                    .fetch(new Request(url, init));
-                  if (!url.endsWith("/git/receive/start")) return res;
-                  const got = await res.json<{
-                    started: { hooks: Record<string, unknown> };
-                  }>();
-                  const { mods: _, codes: __, ...hooks } = got.started.hooks;
-                  got.started.hooks = { ...hooks, registration, code: null };
-                  return Response.json(got);
-                },
-              }),
-      }),
-    });
-    const send = async (
-      ref: string,
-      registration: object | null,
-      more: Parameters<typeof stored>[1] = {},
-    ) =>
-      push(
-        await pushClaim(OWNER),
-        r.name,
-        [{ ref, old: ZERO_OID, new: B }],
-        fakeEngine((h) => stored(h, more)).engine,
-        false,
-        [],
-        2048,
-        fakeLeaf({}).leaf,
-        undefined,
-        older(registration),
-      );
-    expect(await send("refs/heads/one", null)).toMatchObject({
-      report: { refs: [{ ref: "refs/heads/one", ok: true }] },
-    });
-    const one = { tree: A, bundle: B, hooks: [], permissions: null };
-    // `push` expects 200: a 503's words are git's report (apps/git serve.ts toldInReport).
-    await expect(send("refs/heads/two", one)).rejects.toThrow("503");
-    await expect(
-      send("refs/heads/three", null, {
-        hooks: { githost: { ref: "refs/heads/three", outside: false } },
-      }),
-    ).rejects.toThrow("503");
-    expect(
-      await sql(r.repoId, (q) =>
-        ["one", "two", "three"].map(
-          (b) => RefsSql.select(q, "refs/heads/" + b)?.oid,
-        ),
-      ),
-    ).toEqual([B, undefined, undefined]);
   });
 
   /** An agent whose session is open: its computer pushes with this token, late or not. */
