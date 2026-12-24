@@ -12,6 +12,7 @@ import KeyAsks from "../../../../../components/keys/KeyAsks.astro";
 import KeysFrame from "../../../../../components/keys/KeysFrame.astro";
 import { viewerCan } from "../../../../../lib/can";
 import { repoParam, repoSettingsPath } from "../../../../../lib/format";
+import { keyNamed, removedText } from "../../../../../lib/keys-removed";
 import { keysList } from "../../../../../lib/repo/keys";
 import { repoPage } from "../../../../../lib/repo/page";
 
@@ -30,8 +31,7 @@ const shut = listed === undefined;
 if (shut) Astro.response.status = 403;
 const { keys, workflowSecrets, canSave, asks } = listed ?? none;
 const did = Astro.url.searchParams.get("did");
-// Only a key's own name is said back from the address, never other words.
-const which = /^[A-Z_][A-Z0-9_]{0,254}$/.exec(Astro.url.searchParams.get("key") ?? "")?.[0];
+const which = keyNamed(Astro.url);
 ---
 <KeysFrame title="Keys" found={found} shut={shut}>
   <PageHeader title="Keys" description={`What ${name}'s agents can use, and where.`}>
@@ -39,7 +39,7 @@ const which = /^[A-Z_][A-Z0-9_]{0,254}$/.exec(Astro.url.searchParams.get("key") 
   </PageHeader>
   <div class="stack-lg">
     {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
-    {did === "removed" && <Flash variant="success" title="Removed." focus>{which ?? "The key"} is gone, and the next use of it fails.</Flash>}
+    {did === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url)}</Flash>}
     {did === "gone" && <Flash title={which === undefined ? "That key isn't here anymore." : `Someone removed ${which}.`} focus />}
     {did === "ask-gone" && <Flash title="That ask isn't here anymore." focus>It was answered a while ago, or a newer ask took its place. To let the agent use a key now, save it here.</Flash>}
     <KeyAsks list={here} asks={asks} />

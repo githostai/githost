@@ -44,6 +44,15 @@ void test("what may have been done is stamped too, so nobody else's link can say
   assert.equal(without(new URL(to, origin)), "/repos");
 });
 
+void test("where a removed key still works is stamped, so no link can name a site of its own to go to", async () => {
+  const to = "/settings/keys?did=removed&key=DEPLOY&worksat=api.example.com";
+  const set = await cookieFor(to, origin, false);
+  assert.equal(await stamped(new URL(to, origin), valueOf(set)), true);
+  const other = new URL(to.replace("api.example.com", "bad.example"), origin);
+  assert.equal(await stamped(other, valueOf(set)), false);
+  assert.equal(without(other), "/settings/keys?did=removed&key=DEPLOY");
+});
+
 void test("a page with no outcome needs no cookie, and an empty one is no outcome", async () => {
   assert.equal(
     await stamped(new URL("/x?q=is%3Aopen", origin), undefined),

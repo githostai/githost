@@ -13793,6 +13793,10 @@ export function register(on) {
         `remove: ${gone.status}`,
       );
       expect(
+        gone.location!.includes("worksat=upload.tidewater.example"),
+        `the list isn't told where the removed key still works: ${gone.location}`,
+      );
+      expect(
         (await get(page)).status === 303,
         "a removed key's page doesn't go back to the list",
       );
