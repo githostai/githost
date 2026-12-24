@@ -256,7 +256,7 @@ export const CEILINGS: Record<string, number> = {
   "settings/runners/index.astro": 9, // the runners, whether githost runs containers, the person's computers, who added or used each (1), plus the shell's (a code adds one write)
   "settings/runners/join/[id].astro": 10, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
   "orgs/[org]/settings/runners/join/[id].astro": 13, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the org, the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
-  "settings/runners/computers/[id].astro": 5, // the person's computers, the agents used on it, named together (1), plus the shell's (an answer redirects after its one write)
+  "settings/runners/computers/[id].astro": 7, // the person's computers, the agents used on it, named together (1), once an organization's agent is revoked the organizations they own (2), plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 8, // the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's (a write redirects before it)
   // Home's rows: its calls declare at most 944 read, within a budget of 1,100 (the wiki's "What the main
   // pages read"; what a merge got done, githost#218, is 44 of them, and picking who leads among 20 an owner,

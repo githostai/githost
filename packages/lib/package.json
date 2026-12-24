@@ -6,6 +6,7 @@
   "exports": {
     "./held-words": "./src/held-words.ts",
     "./unheard": "./src/unheard.ts",
+    "./standing": "./src/standing.ts",
     "./lfs": "./src/lfs.ts",
     "./reason": "./src/reason.ts",
     "./cannot-start": "./src/cannot-start.ts",
@@ -105,6 +106,7 @@
     "./runner-versions": "./src/runner-versions.ts",
     "./instance-status": "./src/instance-status.ts",
     "./code-version": "./src/code-version.ts",
+    "./disk-largest": "./src/disk-largest.ts",
     "./presign": "./src/presign.ts",
     "./pitr": "./src/pitr.ts",
     "./quiet": "./src/quiet.ts",

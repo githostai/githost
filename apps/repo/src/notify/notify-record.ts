@@ -5,6 +5,7 @@
 // item's caps: the author, MAX_ASSIGNEES assignees, one named account and the mentions one text
 // resolved (MAX_LOOKUP at most). The teams it mentions and the item's earlier commenters have no
 // cap: their first page is told here, and the rest a page a message (notify-actor.ts).
+import { MODS_ID } from "@githost/directory/read";
 import { REASONS, REASON_NAMES } from "@githost/github-shapes/notifications";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -634,6 +635,13 @@ function hear(
   if (event.subject.kind === "run") putRight(context, event, outbox);
   const told = toldOf(event);
   if (!NotifyRecipients.notifies(event.type, told.length)) return;
+  // A mod's issue or comment that only names this one, as a week's list does: on its timeline, and told to nobody,
+  // or a list of ninety would tell everyone who ever took part in any of them. Whom a mod mentions, it tells.
+  if (
+    event.type === "issues.cross_referenced" &&
+    event.actor?.accountId === MODS_ID
+  )
+    return;
   const rest = event.teamMentions?.rest ?? null;
   if (rest !== null)
     enqueueTeamPage(context.sql, {

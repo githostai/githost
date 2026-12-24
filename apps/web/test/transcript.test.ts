@@ -541,6 +541,10 @@ void test("why a conversation stays on its computer is said where it stops, and 
   const [waits, then] = texts([kept("rules-unknown"), said]);
   assert.match(waits ?? "", /^What was said here was kept on the computer/);
   assert.equal(then, "Reading it.");
+  const last = parse([said, kept("rules-unknown")].join("\n") + "\n").rows.at(
+    -1,
+  );
+  assert.ok(last?.kind === "note" && last.held === true);
   const [first, held] = texts([said, kept("data-rule")]);
   assert.equal(first, "Reading it.");
   assert.match(held ?? "", /^The rest of this conversation was kept/);

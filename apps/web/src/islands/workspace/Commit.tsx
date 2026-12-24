@@ -2,7 +2,12 @@
 // checks say is shown as it comes, since a check can take minutes.
 import type { Whose } from "../../lib/machine-view";
 import { useId, useState, type ReactNode } from "react";
-import { commit, outcome, type Done } from "../../lib/workspace/commit";
+import {
+  commit,
+  outcome,
+  type Done,
+  type Shown,
+} from "../../lib/workspace/commit";
 
 /** A commit or a push that went well. The clone may leave the list with it, so the list says it. */
 export interface Went {
@@ -20,6 +25,8 @@ export function Commit({
   files,
   waiting,
   pushes,
+  together,
+  instead,
   before,
   onWent,
   onDone,
@@ -33,6 +40,12 @@ export function Commit({
   waiting: number;
   /** Whether it can go out from here as this person: not from an agent's machine. */
   pushes: boolean;
+  /** In an agent's folder: where they see it, and whose the commits are that would go. */
+  together:
+    | { readonly shown: Shown; readonly whose: string | undefined }
+    | undefined;
+  /** What to do in place of pushing: ask the agent to. */
+  instead: ReactNode;
   /** Puts what's typed into the files first; what it answers is why that can't be done. */
   before: () => Promise<string | undefined>;
   /** One begins, or went well: what's said of the one before goes. */
@@ -73,7 +86,8 @@ export function Commit({
         files: what === "commit" ? files : [],
         message: message.trim(),
         branch: what === "commit" && named !== "" ? named : undefined,
-        push: pushes,
+        push: pushes || what === "push",
+        shown: what === "push" ? together?.shown : undefined,
       },
       (t) => setSaid((had) => (had + t).slice(-20_000)),
     );
@@ -94,12 +108,13 @@ export function Commit({
     onDone();
   };
 
+  const writing = files.length > 0 || message !== "";
   const ready =
     going === undefined && files.length > 0 && message.trim() !== "";
   const n = `${String(files.length)} file${files.length === 1 ? "" : "s"}`;
   return (
     <div className="ws-commit">
-      {files.length > 0 || message !== "" ? (
+      {writing ? (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -167,7 +182,7 @@ export function Commit({
           </button>
         </form>
       ) : (
-        pushes &&
+        (pushes || together !== undefined) &&
         waiting > 0 && (
           <button
             type="button"
@@ -177,13 +192,15 @@ export function Commit({
           >
             {going === "push"
               ? "Pushing…"
-              : `Push ${String(waiting)} commit${waiting === 1 ? "" : "s"}`}
+              : `Push ${String(waiting)} commit${waiting === 1 ? "" : "s"}${together?.whose === undefined ? "" : `: ${together.whose}`}`}
           </button>
         )
       )}
       <div role="status">
         {came !== undefined && <p className="ws-bad">{came.text}</p>}
       </div>
+      {/* Wherever Push isn't: while they're writing a commit, and after one that didn't go. */}
+      {together !== undefined && (writing || came !== undefined) && instead}
       {(going !== undefined || came?.printed === true) &&
         said.trim() !== "" && <pre>{said.trimEnd()}</pre>}
     </div>
