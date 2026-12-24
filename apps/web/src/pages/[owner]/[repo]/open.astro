@@ -32,10 +32,11 @@ if (history.commits.length === 0) return Astro.redirect(blobPath(name, ref, path
 const base = found.detail.defaultBranch;
 // The version by its full name, as the file's page has it, so both keep what the page saves as one.
 const shown = ref || (base ?? "");
-const version = refs.find((r) => r.name === shown || refName(r.name) === shown || shortRef(r.name) === shown)?.name ?? shown;
+const listed = refs.find((r) => r.name === shown || refName(r.name) === shown || shortRef(r.name) === shown);
+const version = listed?.name ?? shown;
 const at = linkRef(ref, base);
 Astro.csp?.insertDirective(`frame-src ${Astro.url.origin}${framePath(name, "", path).split("?")[0] ?? ""}`);
 ---
 <Layout title={`${path.split("/").at(-1) ?? path} · ${name}`} bare>
-  <RunningPage repo={name} repoId={found.repoId} ref={at} version={version} path={path} changes={history.commits} allChanges={history.next === null} fills />
+  <RunningPage repo={name} repoId={found.repoId} ref={at} version={version} commit={listed?.peeled ?? listed?.oid} path={path} changes={history.commits} allChanges={history.next === null} fills />
 </Layout>
