@@ -919,7 +919,8 @@ export class AccountDomain {
                 headers: { "content-type": "application/json" },
               },
             );
-      if (was === null)
+      // tern has no budget yet, which is what its form showed.
+      if (was === null && this.name !== `a${String(TERN)}`)
         return new Response(
           JSON.stringify({
             type: "changed",
@@ -2599,6 +2600,19 @@ async function sessionRoutes(
       (method === "DELETE" && path === "/session"))
   )
     return new Response(null, { status: 204 });
+  // tern has no role in acceptance/atlas, and is given one there (githost#1002).
+  if (at.name === `a${String(TERN)}`) {
+    if (method === "GET" && path === "/goal/opens")
+      return json(
+        JSON.stringify({
+          opens:
+            new URL(request.url).searchParams.get("repo") !==
+            "acceptance/atlas",
+        }),
+      );
+    if (method === "POST" && path === "/repositories")
+      return json(JSON.stringify({ notGiven: [] }));
+  }
   // Started again, it's on its way (nothing here goes on to run it). ada's laptop takes no start here.
   if (
     method === "POST" &&

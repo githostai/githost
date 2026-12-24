@@ -268,14 +268,15 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       // What githost needs is said while a choice that runs it there is picked, or before any is.
       const picked = form.querySelector<HTMLInputElement>("input[name=where]:checked");
       for (const p of form.querySelectorAll<HTMLElement>("[data-sf-githost]")) p.hidden = picked !== null && !picked.hasAttribute("data-githost");
-      go.textContent = startLabel(n === null || n <= 0 ? null : amountWords(n), form.querySelector("[data-sf-add]") !== null);
+      go.textContent = startLabel(n === null || n <= 0 ? null : amountWords(n), form.querySelector("[data-sf-add]:not([hidden])") !== null);
     };
     amount.addEventListener("input", update);
-    // Adding it is about the repository the form named: another issue asks afresh.
+    // Adding it is about the repository the form named: with another typed, it's neither shown nor sent.
     form.querySelector<HTMLInputElement>("#start-goal")?.addEventListener("input", (e) => {
-      const add = form.querySelector<HTMLElement>("[data-sf-add]");
-      if (add === null || (e.target as HTMLInputElement).value.trim().toLowerCase().startsWith(`${add.dataset.sfAdd?.toLowerCase() ?? ""}#`)) return;
-      add.remove();
+      const add = form.querySelector<HTMLFieldSetElement>("[data-sf-add]");
+      if (add === null) return;
+      const named = (e.target as HTMLInputElement).value.trim().toLowerCase();
+      add.hidden = add.disabled = !named.startsWith(`${add.dataset.sfAdd?.toLowerCase() ?? ""}#`);
       update();
     });
     form.addEventListener("change", update);
@@ -341,6 +342,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-amount { display: flex; align-items: center; gap: var(--space-pair); max-width: 12rem; }
   .sf-amount > input { flex: 1; min-width: 0; }
   .sf-add { display: grid; gap: var(--space-inline); margin: 0; padding: var(--space-parts); border: 0; border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
+  .sf-add[hidden] { display: none; }
   .sf-add > legend { float: left; padding: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
   .sf-add > label { display: flex; gap: var(--space-inline); align-items: baseline; font-weight: var(--fw-normal); }
   .sf-add .sf-detail { display: block; }

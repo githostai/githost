@@ -2289,6 +2289,53 @@ void describe("server rendering", () => {
     assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
   });
 
+  void test("an agent started on an issue it can't open isn't started until it's added there, in the same press (githost#1002)", async () => {
+    const send = async (more: Record<string, string>) => {
+      const res = await fetch(`${base}/agents/ada/tern?tab=sessions`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action: "start",
+          message: "Read the new tiles",
+          goal: "acceptance/atlas#3",
+          amount: "20",
+          where: "githost",
+          ...more,
+        }),
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      const text = (await res.text()).replaceAll("&#39;", "'");
+      return { status: res.status, text, to: res.headers.get("location") };
+    };
+    // Refused beside the issue, with what was typed kept and the way to give it a role there.
+    const no = await send({});
+    assert.equal(no.status, 422);
+    assert.match(
+      no.text,
+      /id="start-goal-why"[^>]*>tern can't open acceptance\/atlas/,
+    );
+    assert.match(no.text, />Read the new tiles<\/textarea>/);
+    assert.match(no.text, /Add tern to acceptance\/atlas as you start it\?/);
+    assert.match(no.text, /value="write" checked[\s\S]*?workflow files/);
+    assert.match(no.text, /Add it and start, with a \$20 limit/);
+    // A role for another repository than the issue's gives nothing.
+    const other = await send({ "add-to": "ada/notes", gives: "write" });
+    assert.equal(other.status, 422);
+    // One the form doesn't offer is asked again.
+    const admin = await send({ "add-to": "acceptance/atlas", gives: "admin" });
+    assert.equal(admin.status, 422);
+    const added = await send({ "add-to": "acceptance/atlas", gives: "triage" });
+    assert.equal(added.status, 303, added.text.slice(0, 2000));
+    assert.match(
+      decodeURIComponent(added.to ?? "").replaceAll("+", " "),
+      /tern now has Triage in acceptance\/atlas\. Started/,
+    );
+  });
+
   void test("a start whose codespace was deleted before it began says so, keeps what was asked, and starts again on it (githost#983)", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const read = async (at: string): Promise<string> =>

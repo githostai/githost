@@ -87,7 +87,7 @@ import { firstStart } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
 import { claudeKeyPath, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
-import { opensFor } from "../../lib/account/goal-opens";
+import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
@@ -820,12 +820,8 @@ const without = Astro.url.searchParams.getAll("without");
 const notNamed = Astro.url.searchParams.getAll("refused");
 const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, nowhere: Astro.url.searchParams.get("nowhere") !== null, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
 const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...(Astro.url.searchParams.get("nowhere") !== null ? [["nowhere", "1"]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
-/**
- * The repository its goal's issue is in, where it can't open that (githost#1002): given a goal before it was added, or its
- * role was taken away since. Asked only of a goal in a repository that isn't among those it's listed with (1).
- */
-const goalRepoName = tab === "overview" && canAct && a !== null && !gone && a.goal !== null && a.goal.state !== "says_done" ? (a.goal.issue?.repository ?? null) : null;
-const goalShut = goalRepoName !== null && (a!.roles?.every ?? null) === null && !(a!.roles?.rows ?? []).some((r) => r.name.toLowerCase() === goalRepoName.toLowerCase()) && !(await opensFor(s, a!.agent.id, goalRepoName)) ? goalRepoName : null;
+/** What it can do in the repository its goal's issue is in, where that's less than the work needs (githost#1002; at most 1). */
+const goalShort = tab === "overview" && canAct && a !== null && !gone && a.goal !== null && a.goal.state !== "says_done" && a.goal.issue !== null ? await goalReach(s, a.agent.id, a.goal.issue.repository, a.roles, a.agent.owner) : null;
 /** What its reader wrote to one that has never had a session, and it hasn't read: it has something to do. */
 const firstSent = sessions.length > 0 ? undefined : a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name && e.heard === null);
 /** That starts it, which takes githost some seconds: past a minute, it didn't. */
@@ -1170,10 +1166,10 @@ const haltRunner = live === undefined ? null : (() => {
       </Fragment>
     </Flash>
   )}
-  {goalShut !== null && (
-    <Flash title={`${short} can't open ${goalShut}.`} class="profile-flash">
-      Its goal is an issue there, and it has no access to that repository, so it can't read the issue or get the code.
-      <Button slot="actions" size="sm" variant="primary" href={`${here}?${new URLSearchParams({ add: "1", repo: goalShut })}#may-h`}>Add it there…</Button>
+  {goalShort !== null && (
+    <Flash title={goalShort.opens ? `${short} has no role in ${goalShort.repo}.` : `${short} can't open ${goalShort.repo}.`} class="profile-flash">
+      {goalShort.opens ? "Its goal is an issue there. Without a role it can't comment on the issue or push its work." : "Its goal is an issue there, and it has no access to that repository, so it can't read the issue or get the code."}
+      <Button slot="actions" size="sm" href={`${here}?${new URLSearchParams({ add: "1", repo: goalShort.repo })}#may-h`}>Add it there…</Button>
     </Flash>
   )}
   {idleNew && !noWay && notHere === null && (
