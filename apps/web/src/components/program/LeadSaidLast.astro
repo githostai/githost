@@ -2,7 +2,8 @@
 /**
  * What a program's lead said last in its session, where it stopped without writing to its person: why it stopped may be
  * said there and nowhere else (githost#157). All that's kept of it is shown, since what matters often comes late in it: a very long
- * one is how it begins and how it ends.
+ * one is how it begins and how it ends. What it then said to githost about its goal (`reply`) isn't: of 30 real ones,
+ * each said less than the answer before it, and one that goes back to work there has a new answer (githost#1032).
  *
  * @example <LeadSaidLast said={now.last} login="ada/lead" within="ada/birds" />
  */
@@ -21,7 +22,7 @@ interface Props {
 const { said, login, within } = Astro.props;
 ---
 <div class="lsl" data-live-key={`last-${said.session}-${String(said.from)}`}>
-  <p>What your lead said last, <Time at={said.at} />:</p>
+  <p>What your lead said, <Time at={said.at} />:</p>
   <div class="lsl-words"><StatusText text={said.cut ? `${said.text}…` : said.text} home={within} within={within} />{said.end !== undefined && <StatusText text={said.end} home={within} within={within} />}</div>
   <p class="lsl-at"><a href={sessionAtPath(login, said.session, said.at, "answer")}>{said.cut ? "Read all of it in its session" : "See it in its session"}</a></p>
 </div>

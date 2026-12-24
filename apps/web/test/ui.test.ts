@@ -11533,13 +11533,15 @@ void describe("server rendering", () => {
         headers: { cookie },
       })
     ).text();
-    assert.match(stopped, /What your lead said last, <time/);
+    assert.match(stopped, /What your lead said, <time/);
     assert.match(stopped, /the March file has two totals/);
     assert.match(stopped, />See it in its session</);
     assert.match(stopped, /Your lead has stopped\./);
+    // What it then said to githost isn't for its person (githost#1032).
+    assert.doesNotMatch(stopped, /I need to know which March total/);
     assert.match(stopped, />What should your lead do next\?</);
     assert.doesNotMatch(stopped, /hasn't started on what you asked/);
-    assert.doesNotMatch(going, /What your lead said last/);
+    assert.doesNotMatch(going, /What your lead said,/);
     // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
     const tell = (body: string, id: string) =>
       fetch(base + at(9), {
