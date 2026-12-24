@@ -5,6 +5,8 @@ writes: "Which file and line each is in, and what to write there instead. It rea
 skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
 example_what: "Refuses a push that adds notes/setup.md"
 example: "notes/setup.md:12 names a folder on somebody's computer. Write ~/ there, or a path from the top of the repository. If you're pushing with git, do it in the commit that adds it: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line."
+try_path: "notes/setup.md"
+try_text: "Start it with \/Users\/ana\/tides\/run.sh"
 order: 0
 ---
 

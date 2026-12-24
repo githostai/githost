@@ -165,27 +165,29 @@ void test("an ask whose repository couldn't be checked is said as unread, never 
 });
 
 void test("a computer's question asks whose it is before anything about transcripts (githost#916)", () => {
-  const g = group("transcripts", ["c/1", "c/2"]);
-  const { lines } = readyOf(
-    {
-      groups: [
-        {
-          ...g,
-          asks: g.asks.map((a, i) => ({
-            ...a,
-            by: i === 0 ? "ada/scout" : null,
-            // The second was asked before the question was worded this way.
-            subject: {
-              ...a.subject,
-              title: i === 0 ? "Is Ada's laptop yours?" : "Transcripts from pi",
-            },
-          })),
-        },
-      ],
-      more: false,
-    },
-    "ada",
-  );
+  const g = group("transcripts", ["c/1"]);
+  const asked = (by: string | null, title: string) =>
+    readyOf(
+      {
+        groups: [
+          {
+            ...g,
+            asks: g.asks.map((a) => ({
+              ...a,
+              by,
+              subject: { ...a.subject, title },
+            })),
+          },
+        ],
+        more: false,
+      },
+      "ada",
+    ).lines;
+  const lines = [
+    ...asked("ada/scout", "Is Ada's laptop yours?"),
+    // Asked before the question was worded this way.
+    ...asked(null, "Transcripts from pi"),
+  ];
   assert.deepEqual(
     lines.map((l) => [l.title, l.act]),
     [
@@ -205,7 +207,9 @@ void test("a computer's question asks whose it is before anything about transcri
 void test("computers with one name are one line that says how many, where the first stood (githost#793)", () => {
   const g = group("transcripts", ["c/1", "c/2", "c/3"]);
   const named = (i: number) =>
-    `Is ${i === 1 ? "Ada's desktop" : "Ada's laptop"} yours?`;
+    i === 1
+      ? "Another computer says it's Ada's laptop. Is it yours?"
+      : "Is Ada's laptop yours?";
   const answer = {
     groups: [
       {
@@ -224,8 +228,7 @@ void test("computers with one name are one line that says how many, where the fi
   assert.deepEqual(
     lines.map((l) => l.title),
     [
-      "2 computers say they're Ada's laptop. Are they all yours?",
-      named(1),
+      "3 computers say they're Ada's laptop. Are they all yours?",
       "About pull/3",
       "About pull/3",
     ],
@@ -233,8 +236,6 @@ void test("computers with one name are one line that says how many, where the fi
   // The list has what tells one from another.
   assert.equal(lines[0]!.href, "/settings/runners");
   assert.equal(lines[0]!.several, true);
-  assert.equal(lines[1]!.several, undefined);
-  assert.match(lines[1]!.words, /^One of your agents was used/);
   assert.equal(more, false);
   // Not all of them read, there's no number to say.
   assert.match(
@@ -278,6 +279,18 @@ void test("computers with one name are one line that says how many, where the fi
   const [left] = titled([second]);
   assert.equal(left!.title, second);
   assert.match(left!.words, /It can be the one you know/);
+  // Several names are one line as well, the newest named first, which opens the list of them (githost#916).
+  const asking = (...names: readonly string[]) =>
+    titled(names.map((n) => `Is ${n} yours?`)).map((l) => l.title);
+  assert.deepEqual(asking("pi", "Ada's laptop"), [
+    "Are these computers yours: Ada's laptop and pi?",
+  ]);
+  assert.deepEqual(asking("pi", "Ada's laptop", "shed"), [
+    "Are these computers yours: shed, Ada's laptop and 1 more?",
+  ]);
+  assert.deepEqual(asking("pi", "shed", "pi"), [
+    "Are these computers yours: pi and shed?",
+  ]);
 });
 
 void test("the agents that wait for an answer are named from what they asked, shown or not, once each (githost#157)", () => {

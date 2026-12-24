@@ -16,6 +16,7 @@ import { answerMachine, readMachine, removeMachine, renameMachine } from "../../
 import { myOrgs } from "../../../../lib/account/orgs";
 import { withAdders } from "../../../../lib/account/runners";
 import { agentPath, agentsPath, orgSettingsPath, plural, settingsPath } from "../../../../lib/format";
+import { inWords } from "../../../../lib/account/computer-name";
 import { flash } from "../../../../lib/page";
 
 const { services, me } = Astro.locals;
@@ -29,7 +30,7 @@ if (Astro.request.method === "POST") {
     const m = await readMachine(services, id);
     // Pressed twice, or removed in another window: it's off the list either way.
     if (m === null || !(await removeMachine(services, id))) return Astro.redirect(`/settings/runners?${new URLSearchParams({ done: "That computer isn't on your list." })}`, 303);
-    return Astro.redirect(`/settings/runners?${new URLSearchParams({ done: `${m.name} is off your list. What was sent from it stays until you delete it.` })}`, 303);
+    return Astro.redirect(`/settings/runners?${new URLSearchParams({ done: `${inWords(m)} is off your list. What was sent from it stays until you delete it.` })}`, 303);
   }
   if (form.get("action") === "rename") {
     const typed = form.get("name");
@@ -46,12 +47,12 @@ if (Astro.request.method === "POST") {
   const subagents = answer === "githost" && form.get("subagents") === "1";
   const m = await answerMachine(services, id, answer, earlier, pictures, subagents);
   if (m === null) return Astro.rewrite("/404");
-  const done = answer === "machine" ? `Nothing more from ${m.name} is sent. What was sent already stays until it's deleted.`
-    : form.get("only") === "pictures" ? `The pictures your agents look at on ${m.name} from your next message on go to githost too.`
-    : form.get("only") === "subagents" ? `What your agents' subagents do on ${m.name} from your next message on goes to githost too.`
-    : form.get("only") === "both" ? `The pictures your agents look at on ${m.name}, and what their subagents do, go to githost too from your next message on.`
-    : earlier ? `Transcripts from ${m.name} go to githost, including the earlier ones still on it.`
-    : `What your agents say on ${m.name} from now on goes to githost. Earlier conversations stay on it.`;
+  const done = answer === "machine" ? `Nothing more from ${inWords(m)} is sent. What was sent already stays until it's deleted.`
+    : form.get("only") === "pictures" ? `The pictures your agents look at on ${inWords(m)} from your next message on go to githost too.`
+    : form.get("only") === "subagents" ? `What your agents' subagents do on ${inWords(m)} from your next message on goes to githost too.`
+    : form.get("only") === "both" ? `The pictures your agents look at on ${inWords(m)}, and what their subagents do, go to githost too from your next message on.`
+    : earlier ? `Transcripts from ${inWords(m)} go to githost, including the earlier ones still on it.`
+    : `What your agents say on ${inWords(m)} from now on goes to githost. Earlier conversations stay on it.`;
   return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
 }
 
@@ -100,7 +101,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
     </PageHeader>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
     <section class="set-sheet set-body tr-known" aria-labelledby="tr-known-h">
-      <h2 class="set-row-h" id="tr-known-h">Is {m.callsItself === null ? m.name : `“${m.name}”`} yours?</h2>
+      <h2 class="set-row-h" id="tr-known-h">Is {inWords(m)} yours?</h2>
       <MachineFacts machine={m} last={used[0]} dated />
       <p>{m.callsItself === null ? "The name is what the computer calls itself, so go by" : `You gave it this name. It calls itself ${m.callsItself}. Go by`} when it was used, and by which agent. githost can't start anything on it.</p>
       {used.length > 0 && live.length === 0
@@ -110,12 +111,12 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
             <p><strong>What somebody else did with {used.length === 1 ? "it" : "them"} before that isn't undone.</strong> What they pushed, workflows included, and the webhooks they added go on working until you remove them, and people they let in keep their access. githost can't say what they read. <a href="/docs/using/access#if-an-agents-token-leaks">What to check</a></p>
             <p>Once you've checked, you can <a href={`${here}?confirm=remove#danger`}>remove the computer</a>. This list of agents goes with it.</p></>
         : <p><strong>If you don't recognize it,</strong> somebody may have {live.length === 0 ? "an agent's token" : live.length === 1 ? `the token of ${used.length === 1 ? "the agent used on it" : "the one agent below that still has access"}` : `the tokens of ${live.length === used.length ? `the ${String(live.length)} agents used on it` : `${String(live.length)} of the agents used on it`}`}. {live.length > 0 && `Revoke ${live.length === 1 ? "it" : "each one"}: that ends all its tokens and sessions, everywhere, and you can restore it later. `}Removing the computer here doesn't do that.</p>}
-      {used.length > 0 && <MachineAgents name={m.name} used={used} />}
+      {used.length > 0 && <MachineAgents name={inWords(m)} used={used} />}
       {!m.usedAll && <p>{used.length === 0 ? "githost doesn't know which agents were used on it." : "Other agents may have been used on it too, longer ago."} Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</p>}
     </section>
-    {settled ? <p class="tr-none" id="transcripts">No transcripts from {m.name} come to githost. If another of your agents is used on it, you can choose here whether they do.</p> : <>
+    {settled ? <p class="tr-none" id="transcripts">No transcripts from {inWords(m)} come to githost. If another of your agents is used on it, you can choose here whether they do.</p> : <>
     <header class="tr-head" id="transcripts">
-      <h2 class="tr-h">Keep transcripts from {m.name} on githost?</h2>
+      <h2 class="tr-h">Keep transcripts from {inWords(m)} on githost?</h2>
       <p class="tr-d">
         A transcript is a conversation in Claude Code: what you and Claude write, the pictures it looks at, and what its subagents do.
         {m.answer === "unasked" ? " Until you choose, they stay on the computer." : m.answer === "githost" ? (m.earlier ? " You chose to keep them on githost, earlier ones included." : " You chose to keep them on githost from when you said yes.") : " You chose to keep them on the computer, so nothing more is sent."}
@@ -197,11 +198,11 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
       </div>
       <div class="tr-choose">
         <Button type="submit" name="answer" value="githost" aria-pressed={m.answer === "githost" ? "true" : undefined}>Keep them on githost</Button>
-        <Button wrap type="submit" name="answer" value="machine" aria-pressed={m.answer === "machine" ? "true" : undefined}>Only on {m.name}</Button>
+        <Button wrap type="submit" name="answer" value="machine" aria-pressed={m.answer === "machine" ? "true" : undefined}>Only on {inWords(m)}</Button>
       </div>
     </form>
     <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
-    {m.answer === "githost" && <p class="tr-after"><strong>Away from {m.name}?</strong> What your agents ask in the windows you open there, you can answer on githost, such as from your phone. Type <code>/githost-answers on</code> in Claude Code on {m.name} once. A yes on githost to a command then runs it there. <a href="/docs/using/when-an-agent-asks-you">When an agent asks you something</a></p>}
+    {m.answer === "githost" && <p class="tr-after"><strong>Away from {inWords(m)}?</strong> What your agents ask in the windows you open there, you can answer on githost, such as from your phone. Type <code>/githost-answers on</code> in Claude Code on {inWords(m)} once. A yes on githost to a command then runs it there. <a href="/docs/using/when-an-agent-asks-you">When an agent asks you something</a></p>}
     </>}
 
     <section class="set-sheet" id="name" aria-label="Name">
@@ -226,7 +227,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
             {!removing && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
           </div>
           {removing && (
-            <Confirm id="remove" title={`Remove ${m.name}?`} action={here} value="remove" confirm={`Remove ${m.name}`} cancel={`${here}#danger`}>
+            <Confirm id="remove" title={`Remove ${inWords(m)}?`} action={here} value="remove" confirm={`Remove ${inWords(m)}`} cancel={`${here}#danger`}>
               It goes from your list, and nothing more is sent from it. If an agent of yours uses Claude Code there again, githost asks you again.
               <Fragment slot="facts">
                 <li><strong>Stays on githost:</strong> what was sent already, until you delete it from its session's page.</li>

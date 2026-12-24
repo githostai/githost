@@ -217,6 +217,9 @@ alone, it's the one your repository runs now. A trial of `code` can leave `file`
 - **A push** is what a `pre-receive` hook is tried on, as well as a `push` one. `{"event": "push", "ref": "main"}` is the newest push to `main`.
   `{"event": "push", "ref": "main", "head": "my-branch"}` is one that hasn't happened: `my-branch` pushed to `main`, with the changes made since the two
   parted. Without `ref` that's a push to the default branch.
+- **Files you make up,** to see what a `pre-receive` hook says of them with nothing committed: `{"files": [{"path": "notes.md", "text": "TODO: say how"}]}`
+  is a push of yours that adds that file to the default branch, or to `ref`. A file can have a size in bytes in place of its text, `{"path": "video.mov", "size": 50000000}`: for a hook that takes `content`, only one over 64 KiB.
+  Up to 20 files, each read as new, whatever your repository has at its path. Hooks on other events don't run.
 - **`{"schedule": true}`** runs every `schedule` hook as if it were due now, so you needn't wait a week to see what a weekly one does.
 
 **To see how often it would have spoken,** try it on the past: `{"past": {"days": 30}}`, up to 90. Each answer
@@ -802,7 +805,9 @@ first. Each says who put its file in place and answers for it, what it can do he
   to the first empty line. So write one for whoever has to answer for the mod. A hook without a comment shows only its name.
 - **What sets it off,** and the agent it starts, with what that agent spent this week if you may see its budget.
 - **When a schedule next runs,** in your own time zone.
-- **How its last run went,** among the newest 100. If one failed, or didn't start its agent, those who can write here see why.
+- **How its last run went,** among the newest 100, leaving out an admin's push of mods alone, which none of them judges. If one failed, or didn't start its agent, those who can write here see why.
+- **What it didn't see of the last push it let through,** for those who can write here, if it takes part of a push.
+- **The last push it refused,** however long ago and whatever it has let in since, with when. Those who can write here see whose push it was and what they were told.
 - **Its latest failure in the past week,** even after later runs went well, with what it was about. A hook runs each time
   its event happens, and often finds nothing to do, so a run that went well doesn't show the fault is gone. A changed
   file clears it. So does a schedule's next good run, since that's the same work again.
@@ -815,12 +820,15 @@ first. Each says who put its file in place and answers for it, what it can do he
 - **A run that stopped partway,** however old, and on what, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
 
-If you can write in the repository, there are two ways to add one from the page:
+If you can write in the repository, here is what you can do from the page:
 
 - **Ready to add** lists mods that work as they are. Open one to read what it writes, when to leave it out and its
   code, and to see what it would do in this repository: if it ran now, or if it had been there these past 30 days. One that starts an
   agent asks you which. **Add this mod** commits its file to
   `.githost/mods/` on the default branch. If that branch is protected, the file goes on a new branch for you to open a pull request from.
+- **Try one that refuses pushes on a file you make up,** from its page or, once it's here, with **Try it** in its row. A mod
+  that reads what's in a file is given the text you type, and any other only how big you say it is. It says whether the mod
+  would refuse the file, would let it in, or didn't look at it. Nothing is committed.
 - **Ask an agent for one:** say what should happen and when, and githost fills in a new issue for that agent, which
   you read before you open it.
 
@@ -1065,7 +1073,10 @@ more, and `after` from one answer for the next. It's told what this route would 
       "start_refusal": null }
   ],
   "stopped": [],
-  "failed": []
+  "failed": [],
+  "refused": [
+    { "id": 1, "hook": "migrations/dropsSayWhere", "event": "pre-receive", "outcome": "refuse", … }
+  ]
 }
 ```
 
@@ -1073,11 +1084,13 @@ A hook with `fetch` is listed as soon as it's set off, `running`, and keeps that
 true once it has called for anything but a read, so it may have changed something. `stopped` holds each hook's
 latest run that stopped partway, however old, since someone has to look at what it did. `failed` holds each hook's
 latest run that failed or didn't start its agent, in the past week and by its file as it is now, whatever ran
-since.
+since. `refused` holds the last push each hook refused, however old, whatever ran since and whichever version of its
+file judged it. It goes, with what it said, some time after its hook is taken out.
 
 **Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept
 out. So anyone else who can read the repository sees which hook ran, on what event, when, and how it came out. For them `message`, `ref`, `before`,
-`after`, `cause`, `pusher` and `landed.start_problem` are null, in `runs`, `stopped` and `failed` alike.
+`after`, `cause`, `pusher` and `landed.start_problem` are null, in `runs`, `stopped`, `failed` and `refused` alike.
+One `message` they do get is githost's own, on a run skipped because an admin pushed mods alone.
 `start_refused` is true on a run whose start of a named agent was refused, and it's told to anyone who can read
 the run, with no name. `start_refusal`, why, is told only to someone who could start that agent by hand; it's `null`
 to everyone else, writers included. Checking that asks at most 3 agents' owners for a page; an agent of any other

@@ -10,8 +10,9 @@ import Button from "../Button.astro";
 import Coming from "../Coming.astro";
 import KeyWhy from "../keys/KeyWhy.astro";
 import LoginBox from "../LoginBox.astro";
-import type { Offered } from "../../lib/repo/mods-offered";
+import type { MadeUp, MadeUpTried, Offered } from "../../lib/repo/mods-offered";
 import LateModTrial from "./LateModTrial.astro";
+import ModMadeUp from "./ModMadeUp.astro";
 
 interface Props {
   mod: Offered;
@@ -32,10 +33,13 @@ interface Props {
   anyAgent: boolean;
   /** The agent typed, where none by that name can work here; empty: none was typed. */
   refused?: string | undefined;
+  /** A file somebody made up, and what the mod says of it. */
+  madeUp?: { made: MadeUp; tried: MadeUpTried } | undefined;
   /** Where the reader gives an agent access here; undefined where they may not. */
   accessHref: string | undefined;
 }
-const { mod, code, repoId, name, isPublic, branch, pull, here, anyAgent, refused, accessHref } = Astro.props;
+const { mod, code, repoId, name, isPublic, branch, pull, here, anyAgent, refused, madeUp, accessHref } = Astro.props;
+const made = madeUp?.made ?? mod.tries;
 const stuck = mod.starts && !anyAgent;
 const lines = code.trimEnd().split("\n").length;
 ---
@@ -44,8 +48,9 @@ const lines = code.trimEnd().split("\n").length;
     <div class="sec-head"><h2 id="would">{mod.scheduled ? "If it ran here now" : "If it had been here already"}</h2></div>
     <p class="sec-sub">{mod.scheduled ? "githost tries it on this repository as it is now, and changes nothing." : "githost tries it on what happened here lately, and changes nothing."}</p>
     <div class="panel panel-pad">
-      <LateModTrial server:defer repoId={repoId} name={name} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
+      <LateModTrial server:defer repoId={repoId} name={name} id={mod.id} page={here} example={madeUp === undefined || madeUp.tried.kind === "wrong"}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
     </div>
+    {made !== null && <div class="panel panel-pad"><ModMadeUp action={`${here}#made-up`} file={mod.file} made={made} tried={madeUp?.tried} folds /></div>}
   </section>
   <div>
     <dl class="offer-facts">

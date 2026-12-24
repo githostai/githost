@@ -5511,7 +5511,7 @@ async function chooseAnswers($: Host, e: unknown): Promise<string> {
       : "Only you can change this, typed at this computer's terminal.";
   return answersLine(
     await answersHere($).catch(() => false),
-    await answersStop().catch(() => undefined),
+    await answersStop($).catch(() => undefined),
     await sharedAt($).catch(() => undefined),
   );
 }
@@ -5529,12 +5529,17 @@ async function sharedAt($: Host): Promise<string | undefined> {
 /** Why no question asked here can be answered on githost, whatever its person chose; undefined where nothing stops it. */
 type AnswersStop = "person" | "unshared" | "rule" | undefined;
 
-async function answersStop(): Promise<AnswersStop> {
+async function answersStop($: Host): Promise<AnswersStop> {
   if (courier?.forPerson === true) return "person";
   // A runner's session has no such yes to wait for, and githost knows who may read it.
   if (courier?.isAgent !== true || shipping === undefined) return undefined;
   const { shipper, id } = shipping;
-  if (!(await shipper.saidYes(id))) return "unshared";
+  // They may have said yes a moment ago, and come here to type this. Out of reach, githost isn't waited for long.
+  const yes = await Promise.race([
+    shipper.yesNow(id),
+    $.clock.sleep(SESSION_MS).then(() => undefined),
+  ]);
+  if (!(yes ?? (await shipper.saidYes(id)))) return "unshared";
   return (await shipper.kept(id))?.rules === "held" ? "rule" : undefined;
 }
 
@@ -8046,6 +8051,24 @@ export class Shipper {
   async saidYes(id: string): Promise<boolean> {
     const own = await this.kept(id);
     return own !== undefined && (await this.sent(id, own)).yes !== undefined;
+  }
+
+  /**
+   * The same, asked of githost now: the yes and the no are given on a page elsewhere, and a conversation hears of one
+   * only as its next turn starts. Nothing is taken in here, so that turn does it as ever.
+   */
+  async yesNow(id: string): Promise<boolean> {
+    const own = await this.kept(id);
+    if (own === undefined) return false;
+    const s = await this.sent(id, own);
+    const heard = s.yes !== undefined;
+    if (own.rules === "held") return heard;
+    const r = await this.dock
+      .append(own.session, s.remote, "", false, s.yes)
+      .catch(() => undefined);
+    if (r === undefined) return heard;
+    if ("refused" in r) return r.refused === "not-chosen" ? false : heard;
+    return "bytes" in r ? r.yes !== undefined : heard;
   }
 
   /** A session's own record as it stands in the store now, which may be another process's doing. */

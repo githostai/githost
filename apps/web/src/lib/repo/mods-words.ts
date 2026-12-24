@@ -8,7 +8,7 @@
 // The facts are githost's and the sentence is the author's, so the page keeps them apart: a comment can
 // be wrong, and what githost registered can't.
 
-import type { Listing } from "@githost/repo/pushhooks";
+import { type Listing, ONLY_MODS, SAW_PART } from "@githost/repo/pushhooks";
 import type { RuleHook, RuleLine, RuleSpent } from "./rules-shown";
 
 type Listed = Listing["mods"][number];
@@ -31,6 +31,8 @@ export interface LastRun {
   readonly why: string | null;
   /** What whoever pushed was told, where it refused: for a reader who can write here, since it may quote what it kept out. */
   readonly told: Told | null;
+  /** What it wasn't shown of a push it let through ("the text of video.mov was left out"): for a reader who can write here. */
+  readonly unseen: string | null;
   /** Set off and not finished: waiting its turn, or running now. */
   readonly running: boolean;
   /** It called githost for something other than a read, so it may have changed something. */
@@ -52,6 +54,13 @@ export interface Failed {
   readonly why: string | null;
   /** Every run since that has ended went well, or had nothing to do: githost can't tell which. */
   readonly wellSince: boolean;
+}
+
+/** A push its hook refused, before its last run (githost#881). */
+export interface Refusal {
+  readonly at: number;
+  /** Null: this reader isn't told. */
+  readonly told: Told | null;
 }
 
 /** One hook of a mod. */
@@ -84,10 +93,14 @@ export interface ModHook {
   readonly calls: boolean;
   /** It may call addresses outside githost as it runs. */
   readonly outside: boolean;
+  /** It reads what's in the files it judges, and not only their names and sizes. */
+  readonly reads: boolean;
   /** Its latest run that stopped partway, however old: someone may need to look at what it did. */
   readonly stopped: Stopped | null;
   /** Its latest failure, once it has run again: a later run that went well may not have been the same work. */
   readonly failed: Failed | null;
+  /** The latest push it refused, once it has run again: what shows that it's worth having. */
+  readonly refused: Refusal | null;
   /** What the agents it started have spent, as this reader may see it; null: it starts none. */
   readonly spent: RuleSpent | null;
 }
@@ -407,6 +420,10 @@ function lastOf(
             words: cut(message, TOLD_MAX),
           }
         : null,
+    unseen:
+      words && outcome === "pass" && message?.startsWith(SAW_PART) === true
+        ? (message.slice(SAW_PART.length).split("\n")[0] ?? null)
+        : null,
     running,
     wrote: refused.wrote,
   };
@@ -428,15 +445,18 @@ function failedOf(run: Run, last: LastRun, words: boolean): Failed | null {
 /**
  * What a mod can do in its repository that the page's words for them all don't say: that a mod can notify people and
  * comment on issues and pull requests. Null: that's all. Given its permissions, a ceiling, and whether any of its
- * hooks calls githost's API (`calls`), which lets it do more (docs/using/mods.md, "Call githost's API").
+ * hooks calls githost's API (`calls`), which lets it do more (docs/using/mods.md, "Call githost's API"). A mod that
+ * only judges pushes (`judges`) has nothing to say to anyone but whoever pushed, so not being able to isn't said.
  */
 export function canOf(
   permissions: Readonly<Record<string, string | undefined>>,
   calls = false,
+  judges = false,
 ): string | null {
   const issues = permissions["issues"] === "write";
   const pulls = permissions["pull_requests"] === "write";
-  if (!issues && !pulls) return "It never comments here.";
+  if (!issues && !pulls)
+    return judges ? null : "It can notify people here, but not comment.";
   const base = issues ? null : "It can comment on pull requests, not issues.";
   if (!calls) return base;
   const what =
@@ -505,6 +525,7 @@ export function modsOf(
   );
   const stopped = new Map(listing.stopped.map((r) => [r.hook, r]));
   const failed = new Map(listing.failed.map((r) => [r.hook, r]));
+  const refused = new Map(listing.refused.map((r) => [r.hook, r]));
   const hookOf = (mod: Listed, h: Hook): ModHook => {
     const name = h.name.slice(h.name.indexOf("/") + 1);
     const said =
@@ -515,10 +536,14 @@ export function modsOf(
     const plan = planned.get(h.name);
     const halted = stopped.get(h.name);
     const broke = failed.get(h.name);
-    // A push that another hook refused first never reached this one, so that's no run of it.
+    // A push that another hook refused first never reached this one, and one of mods alone is let by: neither is a run of it.
     const run = listing.runs.find(
-      (r) => r.hook === h.name && r.outcome !== "not-reached",
+      (r) =>
+        r.hook === h.name &&
+        r.outcome !== "not-reached" &&
+        !(r.outcome === "skipped" && r.message === ONLY_MODS),
     );
+    const kept = refused.get(h.name);
     const own = plan?.last ?? null;
     const ran =
       run !== undefined && (own === null || run.seq >= own.run)
@@ -567,6 +592,7 @@ export function modsOf(
           : null,
       calls: h.fetch?.includes("githost") === true,
       outside: h.fetch?.includes("https") === true,
+      reads: h.content,
       stopped:
         halted === undefined
           ? null
@@ -581,6 +607,14 @@ export function modsOf(
         broke.seq === run?.seq
           ? null
           : failedOf(broke, last, words),
+      refused:
+        kept === undefined || kept.seq === run?.seq
+          ? null
+          : {
+              at: kept.at,
+              told: lastOf(kept.outcome, kept.at, kept.message, words, kept)
+                .told,
+            },
       spent: h.start === undefined ? null : (line?.spent ?? null),
     };
   };
@@ -598,6 +632,7 @@ export function modsOf(
       can: canOf(
         m.permissions,
         hooks.some((h) => h.calls),
+        hooks.every((h) => h.kind === "push"),
       ),
       hooks,
     };
