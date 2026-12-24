@@ -4133,6 +4133,140 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await jobs()).toHaveLength(asked);
   });
 
+  describe("retired on githost's machine, which answers nothing in its hour (githost/githost#1036)", () => {
+    /** What the page has of its work, and when its machine is asked again. */
+    const left = (): Promise<{
+      rows: readonly unknown[];
+      again: readonly unknown[];
+    }> =>
+      inAccount(AGENT, (c) => ({
+        rows: LeftSql.selectAll(c.sql).map((l) => ({
+          folder: l.folder,
+          why: l.why,
+          download: l.download,
+          tries: l.tries,
+        })),
+        again: c.sql
+          .exec(
+            "SELECT scheduled FROM actor_queue WHERE type = 'session/retire' AND json_extract(payload, '$.again') = 1",
+          )
+          .toArray(),
+      }));
+    const unanswered = {
+      folder: ".",
+      why: "its machine didn't answer",
+      download: null,
+      tries: 1,
+    };
+
+    /** Retired as it ran (`up`), or after a stop as it slept, and its hour is up. */
+    const over = async (was: "up" | "stopped"): Promise<string> => {
+      if (was === "stopped") {
+        const { id } = await retiredStopped();
+        await inAccount(AGENT, async (c) => {
+          const retiredAt = AccountSql.select(c.sql)?.retiredAt ?? 0;
+          AccountSql.update(c.sql, {
+            accountId: AGENT,
+            retiredAt: retiredAt - Session.LAST_HOUR_MS,
+          });
+          await SessionOps.tellRetire(c, { session: id, over: true });
+        });
+        return id;
+      }
+      const { id } = await running();
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("UPDATE Session SET place = 'githost' WHERE id = ?", id);
+      });
+      await call(AGENT, await seal("person"), "POST", "/retire", {});
+      await runDurableObjectAlarm(stubOf("agent"));
+      await inAccount(AGENT, async (c) => {
+        c.sql.exec(
+          "UPDATE Session SET since = ? WHERE id = ?",
+          Date.now() - Session.LAST_HOUR_MS,
+          id,
+        );
+        await SessionOps.tellStop(c, { session: id });
+      });
+      expect(await newest()).toMatchObject({ id, state: "ended" });
+      return id;
+    };
+
+    it.each(["up", "stopped"] as const)(
+      "its page says its work isn't on githost, and its machine is asked again a day on: %s",
+      async (was) => {
+        await over(was);
+        const { rows, again } = await left();
+        expect(rows).toEqual([unanswered]);
+        expect(again).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      ["saved", { work: "saved" }],
+      ["it had no folder", { work: "none" }],
+    ] as const)(
+      "a late answer settles it, and its machine isn't started again: %s",
+      async (_, said) => {
+        const id = await over("up");
+        await move(
+          moveOf(id, 9, "ended", { why: "retired", cause: "retired", ...said }),
+        );
+        expect((await left()).rows).toEqual([]);
+        const before = await jobs();
+        await inAccount(AGENT, (c) =>
+          SessionOps.tellRetire(c, { session: id, again: true }),
+        );
+        expect(await jobs()).toEqual(before);
+      },
+    );
+
+    it("a failure that comes late keeps one ask waiting, not two", async () => {
+      const id = await over("up");
+      await move(
+        moveOf(id, 9, "ended", {
+          why: "retired; its folder was kept: its runner didn't answer within 25 minutes",
+          cause: "retired",
+          work: "later",
+        }),
+      );
+      const { rows, again } = await left();
+      expect(rows).toMatchObject([{ folder: ".", tries: 2 }]);
+      expect(again).toHaveLength(1);
+    });
+
+    it("asked again, its machine has the retire once more", async () => {
+      const id = await over("up");
+      const before = (await jobs()).length;
+      await inAccount(AGENT, (c) =>
+        SessionOps.tellRetire(c, { session: id, again: true }),
+      );
+      // By nobody: githost asks it by itself.
+      const asked = (await jobs()).slice(before);
+      expect(asked).toMatchObject([{ spec: { kind: "retire", session: id } }]);
+      expect(asked[0]).not.toHaveProperty("spec.by");
+    });
+
+    it("says nothing where nothing ever ran in it", async () => {
+      const { id } = await running();
+      await inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Session SET place = 'githost', nativeId = NULL WHERE id = ?",
+          id,
+        );
+      });
+      await call(AGENT, await seal("person"), "POST", "/retire", {});
+      await inAccount(AGENT, async (c) => {
+        c.sql.exec(
+          "UPDATE Session SET since = ? WHERE id = ?",
+          Date.now() - Session.LAST_HOUR_MS,
+          id,
+        );
+        await SessionOps.tellStop(c, { session: id });
+      });
+      expect((await left()).rows).toEqual([]);
+    });
+  });
+
   it("stopped asleep in a codespace and then retired, has its work saved at the next start; on a computer, ends as before", async () => {
     const { id } = await retiredStopped("codespace");
     expect(await newest()).toMatchObject({ retiredWork: "later" });
@@ -9725,6 +9859,15 @@ describe("the wake check", () => {
     await turn("working", now + 20);
     expect(await told()).toMatchObject({ asks: null, answered: null });
     expect(await rest()).toMatchObject({ what: [{ ...on(12), at: now - 5 }] });
+    // That turn over with the question still open, its home hears it at once. So does the home of an agent whose
+    // short turn was heard to begin only after it had asked (githost#1026).
+    await turn("idle", now + 25);
+    expect(await told()).toMatchObject({
+      asksAt: now - 5,
+      asksThing: "issue/12",
+      resting: null,
+    });
+    await turn("working", now + 28);
     // It takes one back, and nothing else it waits on goes with it (githost#886).
     await post("/goal/asked", { what: [on(13)], asks: true, at: now + 30 });
     await post("/goal/asked", { what: [on(12)], asks: false, at: now + 40 });

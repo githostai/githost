@@ -146,6 +146,7 @@ const unusedDirectory: Repo.Ports["directory"] = {
   rename: unused,
   placeholders: () => Promise.resolve(new Map()),
   codeOwners: unused,
+  authors: unused,
   logins: unused,
   siteAdmins: unused,
   askHearers: unused,

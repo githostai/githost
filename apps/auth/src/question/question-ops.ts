@@ -443,7 +443,7 @@ async function open(
         return { moved: false, id: yes.id, held: true, allowed: true };
       PermissionOps.askedAnew(context, live, same, now);
     }
-    LateOps.replacedBy(context, body, same);
+    LateOps.replacedBy(context, live, body, same);
     if (QuestionSql.selectOpen(sql).length >= Question.MAX_OPEN)
       throw conflict(
         "too-many",

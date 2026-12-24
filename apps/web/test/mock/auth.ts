@@ -2163,6 +2163,15 @@ async function agentRoutes(
       const name = typeof b.name === "string" ? b.name : "";
       if (name === "taken")
         return refused(422, "already_exists", `${name} already exists`);
+      // Refused with the role it was to have, so a test reads what the form asked for.
+      if (name === "says-role") {
+        const given = record(b.given);
+        return refused(
+          422,
+          "invalid",
+          `asked for ${String(given.role)} in ${JSON.stringify(given.repos)}`,
+        );
+      }
       const first = keys[0]?.login;
       const owner = typeof first === "string" ? first.split("/")[0] : "";
       const agent: Record<string, unknown> = {

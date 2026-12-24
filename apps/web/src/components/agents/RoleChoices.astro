@@ -1,0 +1,24 @@
+---
+/**
+ * The roles an agent can be given where a repository is named for it (ADD_ROLES), each with what it lets the agent do,
+ * as radios named `gives`: on New agent, under "Add a repository…" on its page, and as it's started on an issue
+ * elsewhere. The fieldset and its legend are the form's own, since each asks in its own words.
+ *
+ * @example <fieldset><legend>Its role there</legend><RoleChoices role="write" /></fieldset>
+ */
+import { ADD_ROLES, type AddRole } from "../../lib/account/may-do";
+
+interface Props {
+  /** The one chosen. */
+  role: AddRole;
+}
+const { role } = Astro.props;
+---
+{ADD_ROLES.map((r) => (
+  <label class="rc"><input type="radio" name="gives" value={r.key} checked={r.key === role} data-label={r.label} data-does={r.does} /><span>{r.label}<span class="rc-does">It can {r.does}.</span></span></label>
+))}
+<style>
+  .rc { display: flex; align-items: flex-start; gap: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-normal); }
+  .rc > input { flex: none; }
+  .rc-does { display: block; color: var(--fg-muted); overflow-wrap: anywhere; }
+</style>

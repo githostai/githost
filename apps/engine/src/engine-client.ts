@@ -59,6 +59,7 @@ import type {
   ImportRequest,
   ImportResult,
   LfsTold,
+  ListedTwice,
   ReceiveResult,
   OutsideFound,
   TokensFound,
@@ -249,6 +250,7 @@ export function received(
     sessions_ignored:
       typeof v.sessions_ignored === "number" ? v.sessions_ignored : undefined,
     lfs: optional(v.lfs, isLfsTold),
+    twice: optional(v.twice, isListedTwice),
     protected: optional(v.protected, listOf(isProtect)),
     paths: optional(v.paths, listOf(isPaths)),
     hooks: optional(v.hooks, isHooks),
@@ -258,7 +260,8 @@ export function received(
     outside_found: optional(v.outside_found, listOf(isOutsideFound)),
     outside_more: v.outside_more === true ? true : undefined,
     forgotten,
-  };
+    // Every field named: one left out here is dropped for good, and optional, nothing else would say so.
+  } satisfies { kind: "received" } & Record<keyof ReceiveResult, unknown>;
 }
 
 const isLfsTold = (v: unknown): v is LfsTold =>
@@ -266,6 +269,12 @@ const isLfsTold = (v: unknown): v is LfsTold =>
   typeof v.files === "number" &&
   typeof v.bytes === "number" &&
   listOf(isLfsNamed)(v.named);
+
+const isListedTwice = (v: unknown): v is ListedTwice =>
+  isRecord(v) &&
+  typeof v.folders === "number" &&
+  typeof v.folder === "string" &&
+  typeof v.name === "string";
 
 const isLfsNamed = (v: unknown): v is readonly [string, number] =>
   Array.isArray(v) &&

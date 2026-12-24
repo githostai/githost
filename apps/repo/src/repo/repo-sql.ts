@@ -9,6 +9,7 @@ import migration0006 from "../../migrations/repo/0006-archived-at.sql";
 import migration0007 from "../../migrations/repo/0007-stored-total.sql";
 import migration0008 from "../../migrations/repo/0008-past-owners.sql";
 import migration0009 from "../../migrations/repo/0009-made-by.sql";
+import migration0010 from "../../migrations/repo/0010-git-bytes.sql";
 import topics0001 from "../../migrations/repo-topics/0001-topics.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -25,6 +26,7 @@ const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 7, name: "stored-total", sql: migration0007 },
   { aspect: "repo", version: 8, name: "past-owners", sql: migration0008 },
   { aspect: "repo", version: 9, name: "made-by", sql: migration0009 },
+  { aspect: "repo", version: 10, name: "git-bytes", sql: migration0010 },
   // Its own aspect, starting at 1, so it waits on no other change to the repo aspect's numbers.
   { aspect: "repo-topics", version: 1, name: "topics", sql: topics0001 },
 ];
@@ -54,13 +56,14 @@ type RepoRow = {
   readonly wikiOf: number | null;
   readonly wikiId: number | null;
   readonly madeBy: number | null;
+  readonly gitBytes: number;
 };
 
 const COLUMNS =
   "repo_id AS repoId, owner_id AS ownerId, tenant_id AS tenantId, name, description, homepage, topics, " +
   "visibility, default_branch AS defaultBranch, state, generation, epoch_base AS epochBase, parent_id AS parentId, settings, " +
   "version, created_at AS createdAt, updated_at AS updatedAt, pushed_at AS pushedAt, " +
-  "archived_at AS archivedAt, wiki_of AS wikiOf, wiki_id AS wikiId, made_by AS madeBy";
+  "archived_at AS archivedAt, wiki_of AS wikiOf, wiki_id AS wikiId, made_by AS madeBy, git_bytes AS gitBytes";
 
 const DEFAULT_SETTINGS: Repo.Settings = {
   hasIssues: true,
@@ -115,6 +118,7 @@ function fromRepoRow(row: RepoRow): Repo.Val {
     wikiOf: row.wikiOf,
     wikiId: row.wikiId,
     madeBy: row.madeBy,
+    gitBytes: row.gitBytes,
   };
 }
 
@@ -252,17 +256,47 @@ function addStored(sql: SqlStorage, delta: number): void {
 }
 
 /**
- * The same for the pack `key`, if it's this repository's own: a pack a fork borrows is under another
- * repository's prefix (git-fetch.ts storageKey), and that one's payer pays for it.
+ * Packs listed (`sign` 1) or dropped (-1): each counts in the size of the repository's git data, and its own in what
+ * its payer pays for too. A pack a fork borrows is under another repository's prefix (git-fetch.ts storageKey), and
+ * that one's payer pays for it. A hidden pack isn't in the size, which any reader sees: it holds what git tells them
+ * nothing of. One write a prefix, so a fork's page of its parent's packs is one.
  */
-function addStoredPack(sql: SqlStorage, key: string, delta: number): void {
-  if (delta !== 0)
-    sql.exec(
-      ADD_STORED + " WHERE ?3 LIKE 'r' || repo_id || '/%'",
-      delta,
-      Date.now(),
-      key,
-    );
+function addStoredPacks(
+  sql: SqlStorage,
+  packs: readonly {
+    readonly key: string;
+    readonly bytes: number;
+    readonly hidden?: boolean | undefined;
+  }[],
+  sign: 1 | -1,
+): void {
+  const by = new Map<string, { all: number; shown: number }>();
+  for (const { key, bytes, hidden } of packs) {
+    const prefix = key.slice(0, key.indexOf("/"));
+    const sum = by.get(prefix) ?? { all: 0, shown: 0 };
+    sum.all += sign * bytes;
+    if (hidden !== true) sum.shown += sign * bytes;
+    by.set(prefix, sum);
+  }
+  for (const [prefix, { all, shown }] of by) {
+    if (!Number.isSafeInteger(all))
+      throw new Error("a pack's bytes must be an integer");
+    if (all !== 0)
+      sql.exec(
+        "UPDATE repo SET git_bytes = git_bytes + ?4, " +
+          "stored_bytes = stored_bytes + IIF(?3 = 'r' || repo_id, ?1, 0), " +
+          "stored_at = IIF(?3 = 'r' || repo_id, MAX(stored_at + 1, ?2), stored_at)",
+        all,
+        Date.now(),
+        prefix,
+        shown,
+      );
+  }
+}
+
+/** The size of the repository's git data, as a recount found it (stored/stored-sql.ts). */
+function setGitBytes(sql: SqlStorage, bytes: number): void {
+  sql.exec("UPDATE repo SET git_bytes = ?1 WHERE git_bytes != ?1", bytes);
 }
 
 /** What the repository stores that its payer pays for, and when that last changed. */
@@ -790,7 +824,8 @@ export {
   updateRepo as update,
   setPushedAt,
   addStored,
-  addStoredPack,
+  addStoredPacks,
+  setGitBytes,
   selectStored,
   updateRepoOwner as updateOwner,
   setRepoState as setState,

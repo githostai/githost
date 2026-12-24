@@ -109,6 +109,26 @@ void test("a trial says whom it would tell, what it would open, and that it foun
     ).did,
     [{ what: "Notifies you, ana", text: "No answer: #4", markdown: false }],
   );
+  // Whoever set it off isn't told of their own act, and one nobody would hear is no notice.
+  const own = (to: string[]) =>
+    wouldHave(
+      tried({
+        notices: [
+          {
+            to,
+            text: "v1 is out",
+            key: "k",
+            unheard: ["mona", "nope"],
+            unchecked: [],
+          },
+        ],
+      }),
+      "mona",
+    ).did.map((d) => d.what);
+  assert.deepEqual(own(["mona"]), []);
+  assert.deepEqual(own(["mona", "ana", "nope"]), [
+    "Notifies ana, nope (who wouldn't hear)",
+  ]);
   const opens = wouldHave(
     tried({
       outcome: "stopped",

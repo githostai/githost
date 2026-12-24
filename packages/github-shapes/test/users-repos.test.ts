@@ -25,6 +25,7 @@ const facts: RepoFacts = {
   createdAt: Date.UTC(2026, 0, 2, 3, 4, 5, 678),
   updatedAt: Date.UTC(2026, 0, 2, 3, 4, 5),
   pushedAt: null,
+  gitBytes: 0,
 };
 
 void describe("times and texts", () => {
@@ -115,6 +116,23 @@ void describe("repositories", () => {
       name: "cat",
       key: "",
     });
+  });
+
+  void it("says its git data's size in KB, and 0 only for an empty one (githost#44)", () => {
+    const sizeOf = (gitBytes: number): number =>
+      repoShape(
+        { ...facts, gitBytes },
+        {
+          origin: ORIGIN,
+          owner: octo,
+          role: "read",
+          cloneUrl: "https://githost.test/octo/cat.git",
+        },
+      ).size;
+    assert.deepEqual(
+      [0, 1, 1024, 1025, 3_000_000].map(sizeOf),
+      [0, 1, 1, 2, 2930],
+    );
   });
 
   void it("says a fork is one, and shows settings and protected refs as given", () => {
