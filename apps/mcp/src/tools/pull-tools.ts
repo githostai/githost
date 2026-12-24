@@ -16,6 +16,7 @@
 import { authorIds } from "@githost/github-shapes/people";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_MERGE_LINES, withMergeLists } from "@githost/lib/merge-list";
 import * as InboxClient from "@githost/repo/inbox";
 import type * as Merge from "@githost/repo/merge";
 import * as MergeClient from "@githost/repo/merge-client";
@@ -488,6 +489,14 @@ const pullRequest: Tool = {
   },
 };
 
+/** What whoever merges does themselves (githost#1057). Asked for in fields, since agents seldom keep to a format. */
+const mergeLines = (description: string) => ({
+  type: "array",
+  items: { type: "string" },
+  maxItems: MAX_MERGE_LINES,
+  description,
+});
+
 const openPullRequest: Tool = {
   name: "open_pull_request",
   title: "Open a pull request",
@@ -507,6 +516,12 @@ const openPullRequest: Tool = {
       },
       title: { type: "string" },
       body: { type: "string", description: "The description, in Markdown." },
+      before_merge: mergeLines(
+        'What only whoever merges can do, and has to do first, each in a short line: ["Move the old photos to the archive"]. githost adds it to the end of the description as a list, so don\'t say it in `body` too. What you can do or check yourself is yours. Leave it out when they have nothing to do.',
+      ),
+      after_merge: mergeLines(
+        "The same, for what's left for them to do once it's merged.",
+      ),
       images: IMAGES_SCHEMA,
       draft: { type: "boolean" },
       reviewers: S.logins("Whom to ask to look at it, or to merge it"),
@@ -532,7 +547,11 @@ const openPullRequest: Tool = {
     if (headArg === undefined) return badArguments("head is required");
     if (a.draft !== undefined && typeof a.draft !== "boolean")
       return badArguments("draft must be true or false");
-    const text = str(a, "body");
+    const before = strings(a, "before_merge", MAX_MERGE_LINES);
+    if (typeof before === "string") return badArguments(before);
+    const after = strings(a, "after_merge", MAX_MERGE_LINES);
+    if (typeof after === "string") return badArguments(after);
+    const text = withMergeLists(str(a, "body"), before ?? [], after ?? []);
     const images = imagesOf(a);
     if (typeof images === "string") return badArguments(images);
     const asked = strings(a, "reviewers", MAX_REVIEWERS);

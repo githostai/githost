@@ -5332,6 +5332,36 @@ describe("the pull request tools", () => {
     expect(none.repoCalls().filter((s) => s.path === "/pulls")).toEqual([]);
   });
 
+  it("open_pull_request puts what whoever merges has to do at the description's end (githost#1057)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const open = (more: Record<string, unknown>) =>
+      callTool(w, w.accounts.agent.token, "open_pull_request", {
+        repo: "mona/kiosk",
+        head: "fix",
+        base: "main",
+        title: "Fix",
+        body: "Closes #7.",
+        ...more,
+      });
+    const bodies = () =>
+      w
+        .repoCalls()
+        .filter((c) => c.path === "/pulls")
+        .map((c) => at(c.body, "body"));
+    await open({
+      before_merge: ["Set MAIL_PASSWORD on the server"],
+      after_merge: ["Tell the volunteers"],
+    });
+    await open({});
+    expect(bodies()).toEqual([
+      "Closes #7.\n\n### Before you merge\n\n- [ ] Set MAIL_PASSWORD on the server\n\n### After you merge\n\n- [ ] Tell the volunteers",
+      "Closes #7.",
+    ]);
+    const many = await open({ before_merge: Array(6).fill("One more") });
+    expect(at(many.body, "result", "isError")).toBe(true);
+    expect(bodies()).toHaveLength(2);
+  });
+
   it("open_pull_request asks whom it names to look, and says it's open though they were refused", async () => {
     const open = async (
       w: ReturnType<typeof fakeWorld>,

@@ -82,6 +82,7 @@
     "./end-day": "./src/end-day.ts",
     "./agent-folders": "./src/agent-folders.ts",
     "./key-names": "./src/key-names.ts",
+    "./merge-list": "./src/merge-list.ts",
     "./app-address": "./src/app-address.ts",
     "./port-grant": "./src/port-grant.ts",
     "./agent-image": "./src/agent-image.ts",
