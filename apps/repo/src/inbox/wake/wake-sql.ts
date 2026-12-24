@@ -10,6 +10,7 @@ import migration0007 from "../../../migrations/wake/0007-asleep-session.sql";
 import migration0008 from "../../../migrations/wake/0008-agent-waits.sql";
 import migration0009 from "../../../migrations/wake/0009-given-again.sql";
 import migration0010 from "../../../migrations/wake/0010-waits-on.sql";
+import migration0011 from "../../../migrations/wake/0011-goal-open.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Inbox from "../inbox.ts";
 
@@ -29,6 +30,7 @@ const wakeMigrations: readonly Migration[] = [
   { aspect: "wake", version: 8, name: "agent-waits", sql: migration0008 },
   { aspect: "wake", version: 9, name: "given-again", sql: migration0009 },
   { aspect: "wake", version: 10, name: "waits-on", sql: migration0010 },
+  { aspect: "wake", version: 11, name: "goal-open", sql: migration0011 },
 ];
 
 type WakeRow = {
@@ -47,10 +49,12 @@ type WakeRow = {
   readonly lostAt: number | null;
   /** How many wakes it has asked again for lost ones since the agent last listened. */
   readonly lostTries: number;
+  /** 1 when its goal was open as its session last slept (githost#1039). It says nothing of an agent that's awake. */
+  readonly goalOpen: number;
 };
 
 const COLUMNS =
-  "took_at AS tookAt, sent_at AS sentAt, tries, said, took_pending AS tookPending, gone_at AS goneAt, lost_at AS lostAt, lost_tries AS lostTries";
+  "took_at AS tookAt, sent_at AS sentAt, tries, said, took_pending AS tookPending, gone_at AS goneAt, lost_at AS lostAt, lost_tries AS lostTries, goal_open AS goalOpen";
 
 function selectWake(sql: SqlStorage): WakeRow | undefined {
   return sql
@@ -67,6 +71,10 @@ const GONE_YET = -1;
 /** Whether nothing has listened since the session slept, or was told gone. */
 const notHeardSince = (row: WakeRow): boolean =>
   row.goneAt !== null && row.goneAt !== GONE_YET;
+
+/** Whether the agent sleeps with its goal open: a merge of its pull request then wakes it (githost#1039). */
+const sleepsOnGoal = (row: WakeRow | undefined): boolean =>
+  row !== undefined && row.goneAt === 0 && row.goalOpen === 1;
 
 /**
  * Whether the agent's plugin may still be listening, as far as the row says: something listened once, and its
@@ -128,16 +136,18 @@ function listened(
  * taking what waits is woken on the backoff (REWAKE_MS, at most WAKE_TRIES), never again at once.
  * A session put to sleep before it ever listened (its first take failed, say) took nothing: its row
  * is made, so what already waits wakes it, on the same backoff. `again`: those tries are let go.
+ * `goalOpen`: it has a goal it hasn't said is done.
  */
-function slept(sql: SqlStorage, again = false): void {
+function slept(sql: SqlStorage, again: boolean, goalOpen: boolean): void {
   sql
     .exec(
-      "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, 0, NULL, 0, NULL, 0, 0) " +
-        "ON CONFLICT (id) DO UPDATE SET gone_at = 0" +
+      "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at, goal_open) VALUES (1, 0, NULL, 0, NULL, 0, 0, ?) " +
+        "ON CONFLICT (id) DO UPDATE SET gone_at = 0, goal_open = excluded.goal_open" +
         (again
           ? ", sent_at = NULL, tries = 0, lost_at = NULL, lost_tries = 0"
           : "") +
         " RETURNING id",
+      goalOpen ? 1 : 0,
     )
     .toArray();
 }
@@ -651,6 +661,7 @@ export {
   setLost,
   clearTook,
   notHeardSince,
+  sleepsOnGoal,
   oweTook,
   slept,
   tookByWindow,

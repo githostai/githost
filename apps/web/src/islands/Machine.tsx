@@ -183,7 +183,7 @@ const isDown = (whose: Whose, r: MachineRefusal): boolean =>
   r.kind === "asleep" || (whose.agent === undefined && r.kind === "not-yours");
 
 /** How an agent is said to be while its session runs. */
-const AT_WORK: ReadonlySet<string> = new Set(["awake", "working", "resting"]);
+const AT_WORK: ReadonlySet<string> = new Set(["working", "resting"]);
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
 interface Opened {

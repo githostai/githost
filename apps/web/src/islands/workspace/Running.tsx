@@ -299,6 +299,7 @@ function Again({
 }
 
 export function Running({
+  beside,
   whose,
   its,
   held,
@@ -310,6 +311,8 @@ export function Running({
   onStarted,
   onMemory,
 }: {
+  /** It's with the files, on a phone, where nobody has seen the terminals its programs are named in: it says "app". */
+  beside: boolean;
   whose: Whose;
   /** The agent whose place this is, by login. */
   its: string | undefined;
@@ -430,6 +433,11 @@ export function Running({
             {/* In its agent's own place that goes without saying. */}
             {p.agent !== null && p.agent !== its && (
               <span>{p.agent.split("/").at(-1)}'s</span>
+            )}
+            {beside && (
+              <span>
+                {p.agent === null || p.agent === its ? "the app" : "app"}
+              </span>
             )}
             <span className="ws-app-what">{what}</span>
             <span className="ws-app-port">{String(p.port)}</span>
