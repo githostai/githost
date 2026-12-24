@@ -234,7 +234,7 @@ export function untilRead(
   body: ReadableStream,
   length: number | undefined,
   done: () => void,
-  left?: AbortSignal | undefined,
+  left?: AbortSignal,
 ): ReadableStream<Uint8Array> {
   const { readable, writable } =
     length !== undefined

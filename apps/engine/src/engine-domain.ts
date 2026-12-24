@@ -2336,7 +2336,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     path: string,
     headers: Headers,
     body: BodyInit | ReadableStream<Uint8Array> | null,
-    left?: AbortSignal | undefined,
+    left?: AbortSignal,
   ): Promise<Response> {
     const repo = v.claim.repo;
     const inbound = await engineInbound(engineSecrets(this.env.SERVICE_KEYS));
@@ -2418,7 +2418,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     path: string,
     headers: Headers,
     body: BodyInit | ReadableStream<Uint8Array> | null,
-    left?: AbortSignal | undefined,
+    left?: AbortSignal,
   ): Promise<Response> {
     const known = this.size();
     const size = grown(known, headers);
