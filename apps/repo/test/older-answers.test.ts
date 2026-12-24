@@ -69,7 +69,7 @@ describe("a Tenant on the version before", () => {
     ).toEqual([null, false]);
   });
 
-  it("hasn't said how many agents spent, or when each last did", async () => {
+  it("hasn't said how many agents spent, when each last did, or who is now", async () => {
     const answer = {
       team: { microUsd: 3, days: [1, 2] },
       since: 1,
@@ -83,8 +83,9 @@ describe("a Tenant on the version before", () => {
     );
     expect(read).toEqual({
       ...answer,
-      agents: answer.agents.map((a) => ({ ...a, lastAt: null })),
+      agents: answer.agents.map((a) => ({ ...a, lastAt: null, now: false })),
       agentsCount: null,
+      spendingNow: null,
     });
   });
 });
