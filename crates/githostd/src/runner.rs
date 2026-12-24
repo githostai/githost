@@ -7359,7 +7359,8 @@ impl Runner {
         self.tell_asleep(&s.session);
         record(
             &self.home,
-            json!({ "session": s.session, "agent": s.agent.login, "state": "asleep", "swept": swept }),
+            json!({ "session": s.session, "agent": s.agent.login, "state": "asleep", "swept": swept,
+                "ended": swept.len(), "seen_up": s.woken == 0 || self.seen_up(s) }),
         );
         // Last: whatever ends githost-runner may give it only seconds.
         if self.unpushed_due(s, false) {
