@@ -36,6 +36,7 @@ import {
   GIT_PERIOD_S,
 } from "@githost/lib/shed";
 import { isSeal } from "@githost/lib/claims";
+import { sayWhenLeft } from "@githost/lib/client-left";
 import { HttpError } from "@githost/lib/http-error";
 import type { Fetcher } from "@cloudflare/workers-types";
 
@@ -557,6 +558,7 @@ export async function serveGit(
         if (isRefusedResult(r)) return refusedResponse(r, caller);
         return result(service, lsRefsBody(call.args, r));
       }
+      sayWhenLeft(req, `git: fetch ${route.repo}`);
       return await fetchPack(
         deps,
         call.head,

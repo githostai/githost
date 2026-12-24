@@ -18,6 +18,7 @@ import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import { importIssuerKeys } from "@githost/lib/claims";
 import type { IssuerKeys } from "@githost/lib/claims";
 import { readPrivateRing } from "@githost/lib/claims-sign";
+import { sayWhenLeft } from "@githost/lib/client-left";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { Schema } from "@githost/lib/migrate";
@@ -2224,6 +2225,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       throw new HttpError({ status: 400, message: "No body" });
     const { head, rest } = await readFramed(req.body);
     const v = await this.verified(head, keys, "follow");
+    sayWhenLeft(req, `engine: follow ${v.claim.repo}`);
     const asked = await smallJson(rest, FOLLOW_ASK_BYTES);
     const hash: unknown = Reflect.get(Object(asked), "hash");
     const from: unknown = Reflect.get(Object(asked), "from");
