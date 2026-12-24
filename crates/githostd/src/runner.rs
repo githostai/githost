@@ -1358,12 +1358,22 @@ enum Stopped {
 #[derive(Default)]
 struct Way {
     /// Something waits for a clone, or for everything: that comes at once.
-    clones_wanted: AtomicBool,
+    clones_wanted: Mutex<Vec<PathBuf>>,
     all_wanted: AtomicBool,
     /// A job that launches a session has come.
     launching: AtomicBool,
     /// When a session was launched here, first.
     launched: std::sync::OnceLock<Instant>,
+}
+
+impl Way {
+    fn wants(&self, clone: &Path) -> bool {
+        self.clones_wanted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|p| p.starts_with(clone) || clone.starts_with(p))
+    }
 }
 
 /// The longest a clone makes way, from when it could have come, and from a launch whose agent has no turn to begin.
@@ -8120,14 +8130,19 @@ impl Runner {
             let r = &over.0;
             let began = Instant::now();
             let all = behind.clones();
-            if !all.is_empty() {
-                r.make_way(began, &r.way.clones_wanted);
-            }
-            let held = began.elapsed();
+            let mut held = Duration::ZERO;
             // Each history once all the clones are there to work in.
             let mut short = Vec::new();
             let mut back = 0;
-            for rel in &all {
+            let mut left = all.clone();
+            while !left.is_empty() {
+                let wanted = || left.iter().position(|rel| r.clone_wanted(rel));
+                let from = Instant::now();
+                r.make_way(began, || wanted().is_some());
+                held += from.elapsed();
+                // One that's wanted by now goes before the others.
+                let next = wanted().unwrap_or(0);
+                let rel = &left.remove(next);
                 let mut tries = RESTORE_AGAIN.iter();
                 let coming = || r.coming.as_ref().is_some_and(|c| c.has(rel));
                 let why = loop {
@@ -8190,7 +8205,7 @@ impl Runner {
                 json!({ "clones_back": back, "of": all.len(), "ms": began.elapsed().as_millis() as u64, "made_way_ms": held.as_millis() as u64 }),
             );
             if !short.is_empty() {
-                r.make_way(began, &r.way.all_wanted);
+                r.make_way(began, || false);
             }
             for clone in &short {
                 r.restore_history(clone);
@@ -8199,7 +8214,7 @@ impl Runner {
     }
 
     /// Wait until an agent launched here has begun its turn, or `wanted`, or it's been long enough.
-    fn make_way(&self, since: Instant, wanted: &AtomicBool) {
+    fn make_way(&self, since: Instant, wanted: impl Fn() -> bool) {
         let begun = || {
             self.way.launched.get().is_some_and(|at| {
                 at.elapsed() >= MAKES_WAY_LAUNCHED
@@ -8218,13 +8233,20 @@ impl Runner {
             }
         };
         while since.elapsed() < most()
-            && !wanted.load(Ordering::Relaxed)
+            && !wanted()
             && !self.way.all_wanted.load(Ordering::Relaxed)
             && !self.stopping.load(Ordering::Relaxed)
             && !begun()
         {
             std::thread::sleep(Duration::from_millis(100));
         }
+    }
+
+    /// Whether something waits for the clone saved at `rel`, inside it or around it.
+    fn clone_wanted(&self, rel: &str) -> bool {
+        self.coming
+            .as_ref()
+            .is_some_and(|c| self.way.wants(&c.root().join(crate::memory::path_of(rel))))
     }
 
     /// Put back the history of a clone that `restore_behind` put back without it (githost#973): githost has all of it,
@@ -8311,7 +8333,11 @@ impl Runner {
     /// Wait for the clones at `path`, inside it or around it that the memory is still putting back,
     /// until they're back, or won't be, or `live` says nobody needs them. Those not back.
     fn clones_back(&self, path: &Path, live: impl Fn() -> bool) -> Vec<PathBuf> {
-        self.way.clones_wanted.store(true, Ordering::Relaxed);
+        self.way
+            .clones_wanted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(path.to_path_buf());
         self.clones_settled(path, live)
     }
 
@@ -16722,9 +16748,10 @@ mod tests {
             "",
         );
         let way = &h.r.way;
+        let (work, beside) = (dir.join("work"), dir.join("data"));
         let took = || {
             let began = Instant::now();
-            h.r.make_way(began, &way.clones_wanted);
+            h.r.make_way(began, || way.wants(&work));
             began.elapsed()
         };
         let nobody = took();
@@ -16734,10 +16761,13 @@ mod tests {
             let made = t.spawn(took);
             std::thread::sleep(MAKES_WAY_FOR_A_JOB + Duration::from_secs(1));
             assert!(!made.is_finished(), "it's still being launched");
-            let _ = h.r.clones_back(&dir, || true);
+            let _ = h.r.clones_back(&work.join("src"), || true);
             assert!(made.join().unwrap() < MAKES_WAY);
         });
         assert!(took() < Duration::from_secs(1), "a clone is wanted");
+        assert!(!way.wants(&beside), "and not the one beside it");
+        let _ = h.r.clones_back(&dir, || true);
+        assert!(way.wants(&beside));
     }
 
     /// githost#970: its process went by itself, so nothing had marked it stopped when what it left running was swept.
