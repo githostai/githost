@@ -2386,6 +2386,9 @@ struct ReceiveRes {
     /// The files the pack's Git LFS pointers stand for, which a pack never holds (lfs.rs); absent: none.
     #[serde(skip_serializing_if = "Option::is_none")]
     lfs: Option<lfs::Told>,
+    /// The pack's folders that list one name twice, which git shows one of and checks out the other; absent: none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    twice: Option<Twice>,
     /// githost's own tokens in the push (leaked.rs Found: account, hash, where; never a token), at most
     /// leaked::MAX_TOKENS, and whether there were more. With `error`, they refused it and nothing was stored;
     /// without, they were let through (tokens_allow, tokens_report). The Repo has them revoked either way.
@@ -2564,6 +2567,32 @@ struct Found {
     outside: outside::Seen,
     /// The files its Git LFS pointers stand for (lfs.rs).
     lfs: lfs::Seen,
+    /// Its folders that list one name twice, where a push's names are looked at (`check_names`).
+    twice: Option<Twice>,
+}
+
+/// Folders that list one name twice: how many, and of the one whose id sorts first, the id and the name.
+#[derive(Serialize, Debug, PartialEq)]
+struct Twice {
+    folders: usize,
+    folder: String,
+    name: String,
+}
+
+impl Twice {
+    /// `also` counted in; whichever of a pack's threads finds one first, the same one is named.
+    fn and(self, also: Twice) -> Twice {
+        let folders = self.folders + also.folders;
+        let first = if also.folder < self.folder { also } else { self };
+        Twice { folders, ..first }
+    }
+}
+
+/// At most 80 characters of a name: one can be any length.
+fn shown(name: &[u8]) -> String {
+    let read = String::from_utf8_lossy(name);
+    let more = if read.chars().count() > 80 { "…" } else { "" };
+    format!("{:?}{more}", read.chars().take(80).collect::<String>())
 }
 
 /// A pack the engine made (a merge's, a suggestion's, the git database API's), looked through whole before any of
@@ -2638,7 +2667,7 @@ pub(crate) fn listed_twice<'a>(names: impl Iterator<Item = &'a gix::bstr::BStr>)
 /// commits, trees and tags reference. Blobs reference nothing. Cost grows with the pack, not
 /// with objects × chain depth, as looking objects up one by one did.
 /// With `check_names`, a pushed pack's: a tree with an entry no clone can check out (githost_commit::check_name)
-/// refuses it, naming the tree and the entry, in the same one pass. A pack githost made itself has its names
+/// refuses it, naming the tree and the entry, in the same one pass, and one that lists a name twice is told. A pack githost made itself has its names
 /// checked as it's made. With `outside_keys`, other services' keys are looked for in what it holds as well.
 fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys: bool) -> Res<Found> {
     let idx = gix_pack::index::File::at(idx_path, gix::hash::Kind::Sha1)?;
@@ -2653,9 +2682,10 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
     let tokens = Arc::new(Mutex::new(leaked::Seen::default()));
     let outside = Arc::new(Mutex::new(outside::Seen::default()));
     let lfs = Arc::new(Mutex::new(lfs::Seen::default()));
+    let twice = Arc::new(Mutex::new(None::<Twice>));
     let processor = {
-        let (refs, links, commits, failed, sessions, tokens, outside, lfs) =
-            (refs.clone(), links.clone(), commits.clone(), failed.clone(), sessions.clone(), tokens.clone(), outside.clone(), lfs.clone());
+        let (refs, links, commits, failed, sessions, tokens, outside, lfs, twice) =
+            (refs.clone(), links.clone(), commits.clone(), failed.clone(), sessions.clone(), tokens.clone(), outside.clone(), lfs.clone(), twice.clone());
         let mut local = Vec::<ObjectId>::new();
         move |kind: Kind, data: &[u8], entry: &gix_pack::index::Entry, _: &dyn gix::progress::Progress| {
             local.clear();
@@ -2695,12 +2725,16 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
                             githost_commit::commit::check_name(e.filename, e.mode.is_link()).err().map(|why| (e.filename, why))
                         })
                     {
-                        // At most 80 characters of the name: one can be any length.
-                        let read = String::from_utf8_lossy(name);
-                        let shown: String = read.chars().take(80).collect();
-                        let more = if read.chars().count() > 80 { "…" } else { "" };
-                        failed.lock().unwrap().get_or_insert_with(|| format!("tree {}: {shown:?}{more}: {why}", entry.oid));
+                        failed.lock().unwrap().get_or_insert_with(|| format!("tree {}: {}: {why}", entry.oid, shown(name)));
                         return Ok(());
+                    }
+                    if check_names && let Some(name) = listed_twice(t.entries.iter().map(|e| e.filename)) {
+                        let one = Twice { folders: 1, folder: entry.oid.to_string(), name: shown(name) };
+                        let mut seen = twice.lock().unwrap();
+                        *seen = Some(match seen.take() {
+                            Some(before) => before.and(one),
+                            None => one,
+                        });
                     }
                     local.extend(t.entries.iter().filter(|e| !e.mode.is_commit()).map(|e| e.oid.to_owned()));
                 }
@@ -2745,7 +2779,8 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
     let tokens = std::mem::take(&mut *tokens.lock().unwrap());
     let outside = std::mem::take(&mut *outside.lock().unwrap());
     let lfs = std::mem::take(&mut *lfs.lock().unwrap());
-    Ok(Found { refs, links, commits, sessions: sessions.into_vec(), sessions_truncated, sessions_ignored, tokens, outside, lfs })
+    let twice = twice.lock().unwrap().take();
+    Ok(Found { refs, links, commits, sessions: sessions.into_vec(), sessions_truncated, sessions_ignored, tokens, outside, lfs, twice })
 }
 
 /// The indexes of every live (accepted) pack of a repository.
@@ -2945,6 +2980,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
     let mut cut = None;
     let (mut sessions, mut sessions_truncated, mut sessions_ignored) = (Vec::new(), false, 0);
     let mut lfs = None;
+    let mut twice = None;
     let mut protected = Vec::new();
     let mut paths = Vec::new();
     let mut hooks = pushhooks::Answer::default();
@@ -3016,6 +3052,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             (sessions, sessions_truncated) = (found.sessions, found.sessions_truncated);
             sessions_ignored = found.sessions_ignored;
             lfs = found.lfs.told();
+            twice = found.twice.take();
             // Existence is answered by the pack indexes themselves (binary search), not through
             // an object database: a miss there rescans the pack directory, once per object.
             let idx = gix_pack::index::File::at(idx_path, gix::hash::Kind::Sha1)?;
@@ -3224,6 +3261,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             res.sessions_truncated = sessions_truncated;
             res.sessions_ignored = sessions_ignored;
             res.lfs = lfs.take();
+            res.twice = twice.take();
             res.tips = tips;
             res.used = used;
             res.duplicates = duplicates;
@@ -8385,6 +8423,36 @@ mod leaked_tests {
         let at = |ext: &str| src.join(format!("pushed-{out}.{ext}"));
         let found = references(&at("idx"), &at("pack"), true, true).unwrap();
         assert_eq!(serde_json::to_value(found.lfs.told()).unwrap(), serde_json::json!({"files": 2, "bytes": 1024, "named": [["a".repeat(64), 1000], ["b".repeat(64), 24]]}));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A pushed pack's folders that list a name twice are counted in the same pass, and one is named, the same one
+    /// whichever is read first.
+    #[test]
+    fn a_push_answers_the_folders_that_list_one_name_twice() {
+        let root = std::env::temp_dir().join(format!("listed-twice-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        git(&src, &["init", "-q", "--bare"], "");
+        let blob = |text: &str| git(&src, &["hash-object", "-w", "--stdin"], text);
+        let (one, two) = (blob("one\n"), blob("two\n"));
+        let pushed = |folders: &[(&str, &str)]| {
+            let lines = |(name, holds): &(&str, &str)| format!("040000 tree {}\t{name}\n", git(&src, &["mktree"], holds));
+            let tree = git(&src, &["mktree"], &folders.iter().map(lines).collect::<String>());
+            let commit = git(&src, &["commit-tree", &tree, "-m", "folders"], "");
+            let out = git(&src, &["pack-objects", "-q", "--revs", "pushed"], &format!("{commit}\n"));
+            let at = |ext: &str| src.join(format!("pushed-{out}.{ext}"));
+            references(&at("idx"), &at("pack"), true, true).unwrap().twice
+        };
+        let sound = format!("100644 blob {one}\ta.yml\n100644 blob {two}\tb.yml\n");
+        // A folder beside a file its name begins: out of plain order, and each listed once.
+        let beside = format!("100644 blob {one}\tlib.rs\n040000 tree {}\tlib\n", git(&src, &["mktree"], &sound));
+        assert_eq!(pushed(&[("ci", &sound), ("src", &beside)]), None);
+        let (ci, docs) = (format!("100644 blob {one}\ta.yml\n100644 blob {two}\ta.yml\n"), format!("100644 blob {two}\tb.md\n100644 blob {two}\tb.md\n"));
+        let first = [(git(&src, &["mktree"], &ci), "\"a.yml\""), (git(&src, &["mktree"], &docs), "\"b.md\"")].into_iter().min().unwrap();
+        let told = Twice { folders: 2, folder: first.0, name: first.1.to_owned() };
+        assert_eq!(pushed(&[("ci", &ci), ("docs", &docs), ("src", &beside)]), Some(told));
         std::fs::remove_dir_all(&root).ok();
     }
 
