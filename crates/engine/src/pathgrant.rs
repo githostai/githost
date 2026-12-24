@@ -17,12 +17,13 @@ use gix::bstr::{BString, ByteSlice};
 use gix::objs::{Find, FindExt};
 use serde::{Deserialize, Serialize};
 
-/// Tree reads per push, over every ref.
+/// Tree reads per push, over every ref. They bound how many refs one push may have, too: entries not
+/// to change take a few small reads a ref, so a repository's first push, with every tag it has, fits.
 pub const BUDGET: usize = 20_000;
+/// A folder wider than this counts as more than one read, so the budget bounds the entries compared too.
+const WIDE: usize = 1000;
 /// Commits walked per push to find merge bases, over every ref.
 pub const COMMITS: usize = 20_000;
-/// Refs checked per push, at most; past it the rest are `unknown`.
-pub const REFS: usize = 21;
 /// Paths outside the scopes collected per ref before the merge base is consulted; past it `unknown`.
 pub const CANDIDATES: usize = 1000;
 /// Paths outside the scopes reported per ref (the refusal names the first).
@@ -86,6 +87,13 @@ impl Spec {
             .iter()
             .all(|scope| scope.iter().any(|e| inside(path, e.as_bytes())))
             && !self.n.iter().any(|e| inside(path, e.as_bytes()))
+    }
+
+    /// Whether `path` is an entry not to change, lies in one, or is a folder on the way to one.
+    fn leads_to_kept(&self, path: &[u8]) -> bool {
+        self.n.iter().map(|e| e.as_bytes()).any(|e| {
+            inside(path, e) || (e.starts_with(path) && e.get(path.len()) == Some(&b'/'))
+        })
     }
 
     /// Whether everything under the folder `dir` may change (so it needn't be walked): it lies inside
@@ -186,22 +194,14 @@ fn is_zero(n: &usize) -> bool {
 }
 
 /// Each wanted ref's paths outside the scopes, spending from one budget of tree reads and one of
-/// commits. Refs past REFS are `unknown`.
+/// commits. Refs past either are `unknown`.
 pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefCheck> {
     let mut trees = BUDGET;
     let mut commits = COMMITS;
     wants
         .into_iter()
-        .enumerate()
-        .map(|(i, w)| {
+        .map(|w| {
             let name = w.name.clone();
-            if i >= REFS {
-                return RefCheck {
-                    name,
-                    unknown: true,
-                    ..Default::default()
-                };
-            }
             match one(db, spec, &w, &mut trees, &mut commits) {
                 Some(Found {
                     mut paths,
@@ -253,16 +253,17 @@ fn one(
         spec,
         out: Vec::new(),
     };
-    // An annotated tag names its commit through the tag object; one of anything else is unknown.
-    let tip = peel(db, w.new)?;
-    let new = walk.root(tip)?;
-    let old = match w.old {
-        Some(id) => Some(peel(db, id)?),
-        None => None,
+    // An annotated tag names its commit through the tag object. A tag may name a folder, judged as a
+    // commit's is, or a file, which is at no path: nothing in it can be one of `n`, and nothing says
+    // it's inside a scope.
+    let (tip, kind) = peel(db, w.new)?;
+    let Some(new) = folder(db, tip, kind)? else {
+        return spec.s.is_empty().then(|| Found { paths: Vec::new(), excused: None, criss_cross: false });
     };
     let mut against = Vec::new();
-    for c in old.iter().chain(w.default.iter()) {
-        against.push(Some(walk.root(*c)?));
+    for id in w.old.iter().chain(w.default.iter()) {
+        let (id, kind) = peel(db, *id)?;
+        against.push(folder(db, id, kind)?);
     }
     if against.is_empty() {
         against.push(None); // the first push to an empty repository: every path is new
@@ -273,7 +274,7 @@ fn one(
         return Some(Found { paths: candidates, excused: None, criss_cross: false });
     }
     // A branch: what its merge base with the default branch already had isn't the writer's change.
-    let Some(default) = w.default else {
+    let Some(default) = w.default.filter(|_| kind == gix::objs::Kind::Commit) else {
         return Some(Found { paths: candidates, excused: None, criss_cross: false });
     };
     let Some(bases) = merge_bases(db, tip, default, commits)? else {
@@ -307,17 +308,26 @@ fn one(
     })
 }
 
-/// The object `id` names once its tags are followed (at most TAGS of them); None: unreadable.
-fn peel(db: impl Find + Copy, mut id: ObjectId) -> Option<ObjectId> {
+/// The object `id` names once its tags are followed (at most TAGS of them), and its kind; None: unreadable.
+fn peel(db: impl Find + Copy, mut id: ObjectId) -> Option<(ObjectId, gix::objs::Kind)> {
     let mut buf = Vec::new();
     for _ in 0..TAGS {
         let found = db.try_find(&id, &mut buf).ok()??;
         if found.kind != gix::objs::Kind::Tag {
-            return Some(id);
+            return Some((id, found.kind));
         }
         id = db.find_tag(&id, &mut buf).ok()?.target();
     }
     None
+}
+
+/// The root folder of what a ref names, peeled: Some(None) for a file, which has none.
+fn folder(db: impl Find + Copy, id: ObjectId, kind: gix::objs::Kind) -> Option<Option<ObjectId>> {
+    match kind {
+        gix::objs::Kind::Commit => walk_root(db, id).map(Some),
+        gix::objs::Kind::Tree => Some(Some(id)),
+        _ => Some(None),
+    }
 }
 
 fn walk_root(db: impl Find + Copy, commit: ObjectId) -> Option<ObjectId> {
@@ -328,19 +338,28 @@ fn walk_root(db: impl Find + Copy, commit: ObjectId) -> Option<ObjectId> {
 type Entry = (BString, gix::objs::tree::EntryMode, ObjectId);
 type E = Option<(gix::objs::tree::EntryMode, ObjectId)>;
 
-fn read_tree(db: impl Find + Copy, id: ObjectId, budget: &mut usize) -> Option<Vec<Entry>> {
+/// A folder's entries whose names `wanted` takes, sorted by name (git sorts a folder as if its name
+/// ended in `/`). None: out of budget, unreadable, or a name listed twice.
+fn read_tree(db: impl Find + Copy, id: ObjectId, budget: &mut usize, mut wanted: impl FnMut(&[u8]) -> bool) -> Option<Vec<Entry>> {
     if *budget == 0 {
         return None;
     }
     *budget -= 1;
     let mut buf = Vec::new();
     let t = db.find_tree(&id, &mut buf).ok()?;
-    Some(
-        t.entries
-            .iter()
-            .map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned()))
-            .collect(),
-    )
+    *budget = budget.saturating_sub(t.entries.len() / WIDE);
+    let mut entries: Vec<Entry> = t
+        .entries
+        .iter()
+        .filter(|e| wanted(e.filename.as_bytes()))
+        .map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned()))
+        .collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    // One name twice, which git never writes: whoever reads the folder later may take the other entry.
+    if entries.windows(2).any(|two| two[0].0 == two[1].0) {
+        return None;
+    }
+    Some(entries)
 }
 
 /// The entry at `path` in the tree `root` (None: absent); outer None: out of budget or unreadable.
@@ -348,8 +367,8 @@ fn entry_at(db: impl Find + Copy, root: ObjectId, path: &[u8], budget: &mut usiz
     let mut tree = root;
     let mut parts = path.split(|b| *b == b'/').peekable();
     while let Some(part) = parts.next() {
-        let entries = read_tree(db, tree, budget)?;
-        let Some(e) = entries.iter().find(|e| e.0.as_bytes() == part) else {
+        let entries = read_tree(db, tree, budget, |name| name == part)?;
+        let Some(e) = entries.first() else {
             return Some(None);
         };
         if parts.peek().is_none() {
@@ -439,15 +458,23 @@ struct Walk<'a, D> {
 }
 
 impl<D: Find + Copy> Walk<'_, D> {
-    fn root(&mut self, commit: ObjectId) -> Option<ObjectId> {
-        walk_root(self.db, commit)
-    }
-
-    fn tree(&mut self, id: Option<ObjectId>) -> Option<Vec<Entry>> {
-        match id {
-            None => Some(Vec::new()),
-            Some(id) => read_tree(self.db, id, self.budget),
+    /// The entries of the folder `id`, at `prefix`, that could matter: with no scopes, only those that
+    /// lead to an entry not to change, however wide the folder is.
+    fn tree(&mut self, prefix: &BString, id: Option<ObjectId>) -> Option<Vec<Entry>> {
+        let Some(id) = id else {
+            return Some(Vec::new());
+        };
+        let spec = self.spec;
+        let mut path = prefix.clone();
+        if !path.is_empty() {
+            path.push(b'/');
         }
+        let at = path.len();
+        read_tree(self.db, id, self.budget, |name| {
+            path.truncate(at);
+            path.extend_from_slice(name);
+            !spec.s.is_empty() || spec.leads_to_kept(&path)
+        })
     }
 
     /// Collect the paths under `prefix` where `new` differs from every tree in `others` and that
@@ -464,10 +491,10 @@ impl<D: Find + Copy> Walk<'_, D> {
         if !prefix.is_empty() && self.spec.allows_all_under(prefix) {
             return Some(());
         }
-        let n = self.tree(new)?;
+        let n = self.tree(prefix, new)?;
         let os = others
             .iter()
-            .map(|o| self.tree(*o))
+            .map(|o| self.tree(prefix, *o))
             .collect::<Option<Vec<_>>>()?;
         let mut names: Vec<&BString> = n
             .iter()
@@ -477,7 +504,7 @@ impl<D: Find + Copy> Walk<'_, D> {
         names.sort();
         names.dedup();
         let find = |t: &[Entry], name: &BString| -> E {
-            t.iter().find(|e| &e.0 == name).map(|e| (e.1, e.2))
+            t.binary_search_by(|e| e.0.cmp(name)).ok().map(|i| (t[i].1, t[i].2))
         };
         let sub = |e: E| e.filter(|(m, _)| m.is_tree()).map(|(_, id)| id);
         let leaf = |e: &E| e.is_some_and(|(m, _)| !m.is_tree());
@@ -799,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn out_of_budget_or_too_many_refs_is_unknown() {
+    fn out_of_budget_is_unknown() {
         let r = Repo::new("pathgrant-caps");
         r.write("x/a", "1");
         let old = c(&r, "one");
@@ -823,16 +850,124 @@ mod tests {
             ),
             None
         );
-        let many: Vec<_> = (0..REFS + 1)
-            .map(|i| want(&format!("refs/heads/b{i}"), Some(old), new, None))
-            .collect();
-        let got = run(&r, &s, many);
-        assert!(
-            got[..REFS]
-                .iter()
-                .all(|c| !c.unknown && c.outside == ["x/a"])
-        );
-        assert!(got[REFS].unknown, "past REFS: unknown, refused");
+    }
+
+    /// A first push brings every branch and tag at once (githost/githost#1011), each judged at its own tip.
+    #[test]
+    fn a_first_push_is_judged_whole_however_many_tags_it_has() {
+        let r = Repo::new("pathgrant-first-push");
+        let mut wants = Vec::new();
+        for i in 0..150 {
+            r.write("src/a", &i.to_string());
+            r.write(".github/workflows/ci.yml", &i.to_string());
+            if i == 140 {
+                r.write(".githost/config", "[agents]");
+            }
+            if i == 141 {
+                std::fs::remove_file(r.dir.join(".githost/config")).unwrap();
+            }
+            r.git(&["add", "-A"]);
+            // A minute apart: walks take commits newest first, and go past the base among commits of one second.
+            r.git_as(&["commit", "-q", "-m", "release"], "alice@example", Some(1_700_000_000 + i * 60));
+            let tip = r.head();
+            wants.push(want(&format!("refs/tags/v{i}"), None, tip, None));
+        }
+        let s = Spec::parse(r#"{"s":[],"n":[".githost/config"]}"#).unwrap();
+        let got = run(&r, &s, wants);
+        assert_eq!(got.len(), 150);
+        assert!(got.iter().all(|c| !c.unknown), "{got:?}");
+        let refused: Vec<_> = got.iter().filter(|c| !c.outside.is_empty()).collect();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].name, "refs/tags/v140");
+        assert_eq!(refused[0].outside, [".githost/config"]);
+
+        // A writer who may not change workflows brings none of them to an empty repository.
+        let first = (0..3).map(|n| {
+            let tip = ObjectId::from_hex(r.git(&["rev-parse", &format!("HEAD~{n}")]).trim().as_bytes()).unwrap();
+            want(&format!("refs/tags/first{n}"), None, tip, None)
+        });
+        let s = Spec::parse(r#"{"s":[],"n":[".github/workflows/"]}"#).unwrap();
+        let got = run(&r, &s, first.collect());
+        assert!(got.iter().all(|c| c.outside == [".github/workflows/ci.yml"]), "{got:?}");
+
+        // The tags again, by the same writer, beside a main that's moved on: each holds an
+        // older workflow, and walks to where it left main. It's main's own there, so none is the writer's.
+        let main = r.head();
+        let wants = (0..150).rev().map(|n| {
+            let tip = ObjectId::from_hex(r.git(&["rev-parse", &format!("HEAD~{n}")]).trim().as_bytes()).unwrap();
+            want(&format!("refs/tags/again{n}"), None, tip, Some(main))
+        });
+        let got = run(&r, &s, wants.collect());
+        assert!(got.iter().all(|c| !c.unknown && c.outside.is_empty()), "{got:?}");
+    }
+
+    #[test]
+    fn a_folder_that_lists_one_name_twice_is_unknown() {
+        use std::io::Write;
+        let r = Repo::new("pathgrant-twice");
+        r.write("a", "1");
+        r.write("b", "2");
+        let main = c(&r, "one");
+        let blob = |name: &str| ObjectId::from_hex(r.git(&["rev-parse", &format!("main:{name}")]).trim().as_bytes()).unwrap();
+        let (one, two) = (blob("a"), blob("b"));
+        // `git mktree` won't make one, so it's written as bytes.
+        let folder = |entries: &[(&str, ObjectId)]| {
+            let mut child = std::process::Command::new("git")
+                .args(["hash-object", "-t", "tree", "-w", "--literally", "--stdin"])
+                .current_dir(&r.dir)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut stdin = child.stdin.take().unwrap();
+            for (name, id) in entries {
+                stdin.write_all(format!("100644 {name}\0").as_bytes()).unwrap();
+                stdin.write_all(id.as_bytes()).unwrap();
+            }
+            drop(stdin);
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success());
+            ObjectId::from_hex(out.stdout.trim_ascii()).unwrap()
+        };
+        let (sound, twice) = (folder(&[("a", one), ("kept", two)]), folder(&[("a", one), ("kept", one), ("kept", two)]));
+        for spec in [spec(&[&["docs/"]]), Spec::parse(r#"{"s":[],"n":["kept"]}"#).unwrap()] {
+            let got = run(
+                &r,
+                &spec,
+                vec![
+                    want("refs/tags/sound", None, sound, Some(main)),
+                    want("refs/tags/twice", None, twice, Some(main)),
+                ],
+            );
+            assert!(!got[0].unknown && got[0].outside.contains(&"kept".to_owned()), "{got:?}");
+            assert!(got[1].unknown, "{got:?}");
+        }
+    }
+
+    /// Many refs of a repository with a wide root take time by its width, not by its square: compared name by
+    /// name against the whole folder, these took minutes.
+    #[test]
+    fn a_wide_folder_is_compared_once_through_for_each_ref() {
+        let r = Repo::new("pathgrant-wide");
+        for i in 0..3000 {
+            r.write(&format!("f{i}"), "1");
+        }
+        let main = c(&r, "wide");
+        r.write("f7", "2");
+        let tip = c(&r, "one file");
+        for spec in [spec(&[&["docs/"]]), Spec::parse(r#"{"s":[],"n":["f7"]}"#).unwrap()] {
+            let began = std::time::Instant::now();
+            let wants = (0..300).map(|i| want(&format!("refs/tags/v{i}"), None, tip, Some(main)));
+            let got = run(&r, &spec, wants.collect());
+            assert!(got.iter().all(|c| c.outside == ["f7"]), "{:?}", got[0]);
+            assert!(began.elapsed() < std::time::Duration::from_secs(20), "{:?}", began.elapsed());
+        }
+        // The budget counts a wide folder for more than one.
+        let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
+        let db = Both { live: &live, new: None };
+        let mut budget = 100;
+        assert!(read_tree(db, walk_root(db, tip).unwrap(), &mut budget, |_| true).is_some());
+        assert_eq!(budget, 96);
     }
 
     #[test]
@@ -967,7 +1102,7 @@ mod tests {
         let id =
             |name: &str| ObjectId::from_hex(r.git(&["rev-parse", name]).trim().as_bytes()).unwrap();
         let (bad_tag, good_tag) = (id("bad"), id("good"));
-        let blob = id("main:docs/a");
+        let (blob, clean, folder) = (id("main:docs/a"), id("main:docs"), id("bad^{tree}"));
         assert_ne!(bad_tag, bad, "an annotated tag is an object of its own");
         let s = spec(&[&["docs/"]]);
         let got = run(
@@ -979,9 +1114,10 @@ mod tests {
                 want("refs/tags/good", None, good_tag, Some(main)),
                 want("refs/tags/moved", Some(good_tag), bad_tag, Some(main)),
                 want("refs/tags/blob", None, blob, Some(main)),
+                want("refs/tags/folder", None, folder, Some(main)),
             ],
         );
-        for i in [0, 1, 3] {
+        for i in [0, 1, 3, 5] {
             assert_eq!(got[i].outside, [".github/workflows/ci.yml"], "{got:?}");
         }
         assert!(
@@ -990,7 +1126,26 @@ mod tests {
         );
         assert!(
             got[4].unknown,
-            "a tag of something that isn't a commit: {got:?}"
+            "a tag of a file, by somebody held to some folders: {got:?}"
         );
+        // Somebody who may change everything but workflows: a file or a folder with none in it is fine
+        // (git's own junio-gpg-pub, Linux's v2.6.11-tree), and a folder with one isn't.
+        let s = Spec::parse(r#"{"s":[],"n":[".github/workflows/"]}"#).unwrap();
+        let got = run(
+            &r,
+            &s,
+            vec![
+                want("refs/tags/blob", None, blob, None),
+                want("refs/tags/clean", None, clean, None),
+                want("refs/tags/folder", None, folder, None),
+                want("refs/tags/off-a-file", Some(blob), bad, Some(main)),
+            ],
+        );
+        for i in [0, 1] {
+            assert!(got[i].outside.is_empty() && !got[i].unknown, "{got:?}");
+        }
+        for i in [2, 3] {
+            assert_eq!(got[i].outside, [".github/workflows/ci.yml"], "{got:?}");
+        }
     }
 }

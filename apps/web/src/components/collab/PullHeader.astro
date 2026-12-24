@@ -8,6 +8,7 @@
  */
 import type { Pull } from "../../lib/collab";
 import { approvedBut } from "../../lib/approved-words";
+import { readyMerges } from "../../lib/ready-merges";
 import { ableTo, authorCant, isGone } from "../../lib/cant-act";
 import { authorMove, authorTodo, CHECKS_TODO, checksFailing, DRAFT_TODO, draftMove, headBranch, kindOf, ms, names, ownersOf, sentenceName, teamsSaid, type PageNaming } from "../../lib/collab";
 import Session from "../Session.astro";
@@ -67,6 +68,7 @@ const open = pull.state === "open" && !pull.merged;
 // A draft leads all of these: it waits on its author marking it ready (the API's waiting_on says
 // author for a draft; the page only words it as a draft).
 const draft = open && pull.draft;
+const readies = readyMerges(pull);
 const conflict = open && !draft && pull.mergeable === false;
 const failing = open && !draft && !conflict && checksFailing(pull);
 const waits = conflict || failing ? { kind: "author" as const, logins: [pull.user.login] } : pull.waiting_on;
@@ -141,7 +143,7 @@ const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restor
       </NextBand>
     ) : waitLine && w && w.kind !== "nobody" && (
       <NextBand tone={conflict || failing || gone || (but !== null && pull.approved_checks === "failing") ? "bad" : but !== null ? "author" : w.kind} mine={mine} icon={w.kind === "author" ? (owed ? "eye" : gone ? "alert" : draft ? "git-pull-request-draft" : conflict || failing ? "x-circle" : "pencil") : w.kind === "reviewers" ? "eye" : but === null ? "git-merge" : pull.approved_checks === "failing" ? "x-circle" : "clock"}>
-        {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted || but !== null ? <span><strong>{waitLine}.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>{asked ? "Your review is requested." : "It waits for your review."}</strong>{others.length > 0 && ` It also waits for ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> mark it ready for review when it's done.</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
+        {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted || but !== null ? <span><strong>{waitLine}.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>{asked ? "Your review is requested." : "It waits for your review."}</strong>{others.length > 0 && ` It also waits for ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> {readies === null ? "mark it ready for review when it's done." : `marking it ready also ${readies === "merges" ? "merges it" : "puts it in the merge queue"}.`}</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
         {/* The merge box and review form are on the Conversation tab: there the band needs no second
             button for them; on Commits and Files changed it leads to them. */}
         {handOn !== null && <a slot="action" class="btn btn-sm" href={handOn.href}>{handOn.words}</a>}

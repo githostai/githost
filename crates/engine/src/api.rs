@@ -794,7 +794,8 @@ pub(crate) fn merge(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value, max_ob
 
 /// Push hooks on a merge (the gateway judges it before the base moves): with `hooks: {ref, spec?,
 /// head?}` in the request, the answer's `hooks` is push_hooks' for `ref` moving `ours` → `tip`, from
-/// the objects this merge just wrote. Never on a dry run.
+/// the objects this merge just wrote. Never on a dry run. A merge that carries a fork's objects is the first this
+/// repository's mods see of them, so what its commits hold in between is told too.
 fn merge_hooks(g: &gix::Repository, o: &Value, ours: ObjectId, tip: ObjectId, v: &mut Value) {
     let Some(h) = o.get("hooks").filter(|h| h.is_object()) else { return };
     if o.get("dryRun").and_then(Value::as_bool).unwrap_or(false) {
@@ -802,7 +803,8 @@ fn merge_hooks(g: &gix::Repository, o: &Value, ours: ObjectId, tip: ObjectId, v:
     }
     let Some(r) = h.get("ref").and_then(Value::as_str) else { return };
     let commands = [(r.to_owned(), ours.to_string(), tip.to_string())];
-    v["hooks"] = match hooks_answer(&g.objects, h, &commands) {
+    let between = o.get("carry").and_then(Value::as_bool) == Some(true);
+    v["hooks"] = match hooks_answer(g, h, &commands, between) {
         Ok(a) => serde_json::to_value(&a).unwrap_or(Value::Null),
         Err((_, e)) => json!({"error": e}),
     };
@@ -1346,18 +1348,37 @@ mod tests {
 /// the change lists receive-pack computes in its check (pushhooks.rs), for refs the host is about
 /// to move. Body: `{packs, spec?, commands: [[ref, old, new]], head?: [ref, tip]}`, where `spec` is
 /// the `x-githost-hooks` value and `head` the default branch (what a new branch is compared
-/// against, and whose `.githost/` change registers hooks). Answers `pushhooks::Answer`.
+/// against, and whose `.githost/` change registers hooks). With `between: true` (a trial, of a push as if none of it
+/// were here yet) also what only its commits in between hold. Answers `pushhooks::Answer`.
 pub fn push_hooks(g: &gix::Repository, o: &Value) -> Res<Out> {
     let commands: Vec<(String, String, String)> = serde_json::from_value(o.get("commands").cloned().unwrap_or(Value::Null))?;
-    Ok(match hooks_answer(&g.objects, o, &commands) {
+    let between = o.get("between").and_then(Value::as_bool) == Some(true);
+    Ok(match hooks_answer(g, o, &commands, between) {
         Ok(a) => Out::Json(200, serde_json::to_value(&a)?),
         Err((status, e)) => Out::Json(status, json!({"error": e})),
     })
 }
 
+/// Most commits looked through for what a merge or a trial brings.
+const MAX_BROUGHT: usize = 20_000;
+
+/// The commits `wants` bring that their old tips don't reach, and every object those add to what's there before them.
+fn brings(g: &gix::Repository, wants: &[super::pushhooks::Want]) -> Res<(Vec<ObjectId>, std::collections::HashSet<ObjectId>)> {
+    let mut commits = Vec::new();
+    for info in g.rev_walk(wants.iter().map(|w| w.new)).with_hidden(wants.iter().filter_map(|w| w.old)).all()? {
+        commits.push(info?.id);
+        if commits.len() > MAX_BROUGHT {
+            return Err(format!("it brings over {MAX_BROUGHT} commits").into());
+        }
+    }
+    let objects = super::new_objects_walked(&g.objects, &commits, usize::MAX)?.unwrap_or_default().into_iter().collect();
+    Ok((commits, objects))
+}
+
 /// `o`'s `spec` and `head` (as push_hooks takes them) applied to `commands`: what judge() reads.
-fn hooks_answer(db: impl super::pushhooks::Db, o: &Value, commands: &[(String, String, String)]) -> Result<super::pushhooks::Answer, (u16, String)> {
+fn hooks_answer(g: &gix::Repository, o: &Value, commands: &[(String, String, String)], between: bool) -> Result<super::pushhooks::Answer, (u16, String)> {
     use super::pushhooks as ph;
+    let db = &g.objects;
     let spec = match o.get("spec").and_then(Value::as_str).map(ph::Spec::parse) {
         None => None,
         Some(Ok(s)) => Some(s),
@@ -1373,8 +1394,13 @@ fn hooks_answer(db: impl super::pushhooks::Db, o: &Value, commands: &[(String, S
         let w = ph::wants(commands, head_name.zip(head_tip));
         let n = spec.m.len() as u16;
         let names: Vec<String> = w.iter().map(|w| w.name.clone()).collect();
+        // An old push's commits may be gone, which `changes` says.
+        let here = w.iter().flat_map(|w| [Some(w.new), w.old]).flatten().all(|id| g.has_object(id));
+        let brings = if between && here && n > 0 { Some(brings(g, &w).map_err(|e| (422, e.to_string()))?) } else { None };
+        let is_new = |id: &ObjectId| brings.as_ref().is_some_and(|(_, objects)| objects.contains(id));
+        let brought = brings.as_ref().map(|(commits, _)| ph::Brought { commits, is_new: &is_new });
         // As in receive: a fault refuses nothing by itself; the gateway fails closed on a cut.
-        a.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ph::changes(db, &spec, w)))
+        a.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ph::changes(db, &spec, w, brought)))
             .unwrap_or_else(|_| names.into_iter().map(|name| ph::RefChanges { name, changes: Vec::new(), cut: (0..n).collect(), gone: false }).collect());
     }
     if let Some((name, old, new)) = super::default_update(commands, head_name) {
@@ -1387,6 +1413,41 @@ fn hooks_answer(db: impl super::pushhooks::Db, o: &Value, commands: &[(String, S
 mod carry_tests {
     use super::*;
     use crate::merge::tests::Repo;
+
+    /// A merge that carries a fork's commits, and a trial of a push, say what those hold in between, which another merge's
+    /// were already judged for. What the base had before isn't told, though a commit puts it back.
+    #[test]
+    fn a_carrying_merge_and_a_trial_say_what_the_commits_in_between_hold() {
+        let r = Repo::new("carry-between");
+        r.write("kept.txt", "as it was\n");
+        let ours = r.commit("base.txt", "base\n", "base");
+        r.git(&["checkout", "-q", "-b", "side"]);
+        r.write("kept.txt", "changed\n");
+        let adds = r.commit("key.txt", "a key\n", "adds it");
+        r.git(&["rm", "-q", "key.txt"]);
+        r.commit("kept.txt", "as it was\n", "puts back");
+        let theirs = r.commit("kept.txt", "changed again\n", "changes it");
+        let g = r.open();
+        let spec = "{\"m\":[{\"p\":[],\"c\":false}]}";
+        let paths = |v: &Value| -> Vec<String> {
+            let refs = v["refs"].as_array().unwrap();
+            refs[0]["changes"].as_array().unwrap().iter().map(|c| format!("{} {}", c["path"].as_str().unwrap(), c["commit"].as_str().unwrap_or("-"))).collect()
+        };
+        let all = ["kept.txt -".to_owned(), format!("kept.txt {adds}"), format!("key.txt {adds}")];
+        let merged = |carry: bool| {
+            let mut v = json!({});
+            merge_hooks(&g, &json!({"carry": carry, "hooks": {"ref": "refs/heads/main", "spec": spec}}), ours, theirs, &mut v);
+            paths(&v["hooks"])
+        };
+        assert_eq!(merged(true), all);
+        assert_eq!(merged(false), all[..1]);
+        let tried = |between: bool| match push_hooks(&g, &json!({"spec": spec, "between": between, "commands": [["refs/heads/main", ours.to_string(), theirs.to_string()]]})).unwrap() {
+            Out::Json(200, v) => paths(&v),
+            _ => panic!("not JSON"),
+        };
+        assert_eq!(tried(true), all);
+        assert_eq!(tried(false), all[..1]);
+    }
 
     /// A fork's pull merged into its base: the base doesn't hold the head's objects, so the merge's
     /// pack carries them (`carry`): a squash's and a fast-forward's as much as a merge's. Past the
