@@ -166,7 +166,7 @@ async function logAfter(
 
 /**
  * `GET /log?before=&limit=`: up to `limit` ref updates before seq `before` (from the newest when
- * undefined), newest first, or one ref's with `ref`, or branches' and tags' with `work`. A page's `next` is the `before` of the next.
+ * undefined, or before the moment `until`), newest first, or one ref's with `ref`, or branches' and tags' with `work`. A page's `next` is the `before` of the next.
  */
 async function logBefore(
   access: CollabAccess,
@@ -181,6 +181,7 @@ async function logBefore(
       "/log" +
         query({
           before: q.before ?? null,
+          until: q.until ?? null,
           limit: q.limit,
           skip: skipOf(q),
           ref: q.ref ?? null,
@@ -339,6 +340,8 @@ interface DeletedParams {
 /** logBefore's page: a seq to continue below (a previous page's `next`), its size, one ref's only. */
 interface LogBeforeParams {
   readonly before?: number | undefined;
+  /** In place of `before`, on a first page: the newest before this moment. */
+  readonly until?: Repo.Millis | undefined;
   readonly limit: number;
   readonly skip?: number | undefined;
   readonly ref?: string | undefined;

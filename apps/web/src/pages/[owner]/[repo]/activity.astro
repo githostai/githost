@@ -7,7 +7,7 @@
  * `?ref=refs/heads/x` it is that branch's history of tips: each update with who made it and when,
  * and, where a force push or deletion kept the tip it replaced, until when that tip is kept and
  * Restore… (`?confirm=restore&archive=`, posting here; lib/restore.ts, on repo's kept tips through
- * lib/repo/kept.ts). An administrator also has Remove… there (`?confirm=remove&archive=`): the kept
+ * lib/repo/kept.ts). `?from=…&to=…` starts it at a time instead, chosen by day and hour (components/AtTime.astro). An administrator also has Remove… there (`?confirm=remove&archive=`): the kept
  * tip gone for good, for a secret in the commits it holds; and Remove a commit…, for a commit
  * wherever it's kept (activity/removals). Pages go back by `?before=`, the seq repo's log pages below.
  *
@@ -23,12 +23,14 @@ import Blankslate from "../../../components/Blankslate.astro";
 import Confirm from "../../../components/Confirm.astro";
 import Flash from "../../../components/Flash.astro";
 import Pagination from "../../../components/Pagination.astro";
+import AtTime from "../../../components/AtTime.astro";
 import SubNav from "../../../components/SubNav.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import LogTable from "../../../components/LogTable.astro";
 import RestoreConfirm from "../../../components/RestoreConfirm.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
+import { atTime, EVERYWHERE, parted, placePath, stretchPath, type Place } from "../../../lib/events/stretch";
 import { repoActivityPath, refName, repoParam, short } from "../../../lib/format";
 import { formText } from "../../../lib/form";
 import { flash, loadFound } from "../../../lib/page";
@@ -49,6 +51,16 @@ const ref = refParam !== null && /^refs\/(heads|tags)\/./.test(refParam) ? refPa
 // Every ref, or (the default) branches and tags: the work, without the queue's and locks' churn.
 const all = ref === null && q.get("refs") === "all";
 const PAGE = 50;
+const now = Date.now();
+/** This page for one ref, every branch and tag (null), or every ref there is. */
+const placeOf = (r: string | null, every = false): Place => ({
+  path: repoActivityPath(name, null),
+  keep: r !== null ? { ref: r } : every ? { refs: "all" } : {},
+});
+const on = placeOf(ref, all);
+const at = atTime(q, on, now);
+if ("go" in at) return Astro.redirect(at.go, 303);
+const { stretch } = at;
 const s = Astro.locals.services;
 
 const found = await repoPage(Astro, name);
@@ -79,7 +91,7 @@ if (Astro.request.method === "POST") {
 }
 
 const read = await loadFound(Astro, "This repository's activity", async () => {
-  const page = await readLogPage(s, found.repoId, { limit: PAGE, before, ...(ref !== null ? { ref } : { work: !all }) });
+  const page = await readLogPage(s, found.repoId, { limit: PAGE, before, until: stretch?.to, ...(ref !== null ? { ref } : { work: !all }) });
   const [who, fork] = await Promise.all([
     people(s, logIds(page.items)),
     page.items.some((u) => u.through !== undefined) ? forkOf(s, found, null) : null,
@@ -88,7 +100,12 @@ const read = await loadFound(Astro, "This repository's activity", async () => {
 });
 if (read instanceof Response) return read;
 const { log } = read;
-const here = repoActivityPath(name, ref, { before, all });
+// A stretch's own updates and what came before them are two lists, so where it began shows.
+const { then, earlier, prior, more } = parted(log, stretch, read.next !== null);
+// A question about a row is asked on a page that has it: a time's page, by the number it starts below.
+const [newest] = log;
+const below = stretch !== undefined && newest !== undefined ? newest.seq + 1 : before;
+const here = repoActivityPath(name, ref, { before: below, all });
 const note = refusal === null ? flash(Astro.url) : null;
 
 // The tip being restored: asked for by the link (?confirm=restore&archive=), or offered again after
@@ -106,11 +123,14 @@ const b = ref ? refName(ref) : null;
 // What reached the default branch answers "did anything else go in?", so it's one press from here. Another branch's
 // or a tag's own updates, opened from a row, stand after it.
 const main = repo.defaultBranch === null ? undefined : `refs/heads/${refName(repo.defaultBranch)}`;
+// The hour stays while the view changes.
+const viewPath = (r: string | null, every = false) => (stretch === undefined ? placePath(placeOf(r, every)) : stretchPath(stretch, placeOf(r, every)));
+const events: Place = { ...EVERYWHERE, keep: { repo: name } };
 const views = [
-  { label: "Every branch and tag", href: repoActivityPath(name, null), current: ref === null && !all },
-  ...(main === undefined ? [] : [{ label: `Only ${refName(main)}`, href: repoActivityPath(name, main), current: ref === main }]),
-  ...(b === null || ref === main ? [] : [{ label: `Only ${b}`, href: repoActivityPath(name, ref), current: true }]),
-  { label: "githost's own too", href: repoActivityPath(name, null, { all: true }), current: all },
+  { label: "Every branch and tag", href: viewPath(null), current: ref === null && !all },
+  ...(main === undefined ? [] : [{ label: `Only ${refName(main)}`, href: viewPath(main), current: ref === main }]),
+  ...(b === null || ref === main ? [] : [{ label: `Only ${b}`, href: viewPath(ref), current: true }]),
+  { label: "githost's own too", href: viewPath(null, true), current: all },
 ];
 ---
 <Layout title={b ? `Activity · ${b} · ${name}` : `Activity · ${name}`} repo={{ name, tab: "code", code: "activity", detail: repo, openPulls: found.openPulls }}>
@@ -120,7 +140,7 @@ const views = [
         ? <>Every update to <span class="ref"><span class="ref-t">{b}</span></span>, newest first. A tip that a force push or deletion replaced is kept for {RESTORE_WINDOW_DAYS} days{canWrite ? ", and can be restored" : ""}.</>
         : <>{all ? "Every branch and tag, and the refs githost keeps for itself (pull requests, the merge queue and locks)," : "Every update to a branch or tag,"} attributed to the identity that made it, whatever its commits claim. Tips that force pushes and deletions replaced are kept for {RESTORE_WINDOW_DAYS} days.</>}
       {/* Pushes only: somebody asking what happened needs the rest too. */}
-      <span class="ink-links"> Issues, comments and reviews are in <a href="/activity">everybody's activity</a>.</span>
+      <span class="ink-links"> Issues, comments and reviews are in <a href={stretch === undefined ? placePath(events) : stretchPath(stretch, events)}>everything that happened {stretch === undefined ? "here" : "then"}</a>.</span>
       {canRemove && <> <span class="ink-links">A commit that held a secret can be <a href={removalsPath(name)}>removed for good</a>.</span></>}
     </Fragment>
   </PageHeader>
@@ -149,21 +169,26 @@ const views = [
         nameError={refusal?.field ? refusal.text : undefined}
       />
     )}
-    <Pagination label="Activity pages" newest={before ? repoActivityPath(name, ref, { all }) : undefined} older={read.next !== null ? repoActivityPath(name, ref, { before: read.next, all }) : undefined}>
-      {log.length === 0 ? (
+    <AtTime id="log-h" title="Updates" noun="update" at={at} on={on} now={now} count={then.length} prior={prior} more={more} />
+    <Pagination label="Activity pages" newest={before || stretch ? repoActivityPath(name, ref, { all }) : undefined} older={read.next !== null ? repoActivityPath(name, ref, { before: read.next, all }) : undefined}>
+      {log.length === 0 && stretch === undefined && (
         <Blankslate icon="history" level={2} title={`${ref !== null ? `No updates to ${refName(ref)}` : all ? "No ref updates" : "No branch or tag updates"}${before !== undefined ? " before this point" : " yet"}`}>{before === undefined ? "Every push, with who made it and when, shows here." : <a href={repoActivityPath(name, ref)}>Back to the newest</a>}</Blankslate>
-      ) : (
+      )}
+      {[
+        { entries: then, caption: stretch !== undefined ? "Updates then, latest first" : before ? `Updates before #${before}` : "Newest updates first" },
+        { entries: earlier, caption: "Before that" },
+      ].filter((t) => t.entries.length > 0).map((t) => (
         <LogTable
           repo={name}
-          entries={log}
+          entries={t.entries}
           oneRef={ref !== null}
           parent={read.parent}
-          caption={before ? `Updates before #${before}` : "Newest updates first"}
+          caption={t.caption}
           refHref={(r) => (/^refs\/(heads|tags)\//.test(r) && r !== ref ? repoActivityPath(name, r) : undefined)}
-          restore={canWrite ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "restore", archive }) + "#restore" : undefined}
-          remove={canRemove ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "remove", archive }) + "#remove" : undefined}
+          restore={canWrite ? (archive) => repoActivityPath(name, ref, { before: below, all, confirm: "restore", archive }) + "#restore" : undefined}
+          remove={canRemove ? (archive) => repoActivityPath(name, ref, { before: below, all, confirm: "remove", archive }) + "#remove" : undefined}
         />
-      )}
+      ))}
     </Pagination>
   </div>
 </Layout>

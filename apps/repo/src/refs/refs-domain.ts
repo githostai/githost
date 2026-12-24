@@ -134,7 +134,7 @@ function intParam(
   return n;
 }
 
-function logQuery(url: URL): Refs.LogQuery {
+function logQuery(sql: SqlStorage, url: URL): Refs.LogQuery {
   const limit = intParam(url, "limit", LOG_LIMIT_DEFAULT) ?? LOG_LIMIT_DEFAULT;
   if (limit < 1 || limit > LOG_LIMIT_MAX)
     throw new HttpError({
@@ -145,10 +145,21 @@ function logQuery(url: URL): Refs.LogQuery {
   const skip = skipParam(url);
   const after = intParam(url, "after", null);
   const ref = url.searchParams.get("ref");
+  // The newest before a moment: a first page's, so `before` is found from it.
+  const until = intParam(url, "until", null);
+  if (until !== null && (after !== null || url.searchParams.has("before")))
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "until is a first page's, newest first",
+    });
   return after !== null
     ? { after, limit, skip }
     : {
-        before: intParam(url, "before", null),
+        before:
+          until === null
+            ? intParam(url, "before", null)
+            : RefsSql.logSeqFrom(sql, until),
         limit,
         skip,
         ref: ref === null || ref === "" ? undefined : ref,
@@ -219,7 +230,7 @@ async function routeLog(
       });
     return acceptanceLog(access.context.sql);
   }
-  const q = logQuery(routing.url);
+  const q = logQuery(access.context.sql, routing.url);
   const filtered = filteredQuery(routing.url, q);
   countItems(filtered === null ? q.limit : RefsSql.LOG_WINDOW);
   const kept =
