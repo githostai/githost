@@ -240,7 +240,7 @@ export type MadeUpTried =
     };
 
 /** Up to this many bytes a trial takes a file's text, and past it only its size (apps/repo's TEXT_MAX). */
-const TEXT_MOST = 64 * 1024;
+const TEXT_MOST = 512 * 1024;
 
 /** `made` as a trial takes it, or what's wrong with it. */
 export function madeUpFile(

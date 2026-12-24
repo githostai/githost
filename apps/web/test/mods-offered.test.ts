@@ -300,9 +300,9 @@ void test("a file somebody makes up is tried by its text, or by its size where n
     path: "notes.md",
     text: "Hello",
   });
-  assert.deepEqual(madeUpFile({ path: "a.csv", text: "é".repeat(40_000) }), {
+  assert.deepEqual(madeUpFile({ path: "a.csv", text: "é".repeat(300_000) }), {
     path: "a.csv",
-    size: 80_000,
+    size: 600_000,
   });
   assert.deepEqual(madeUpFile({ path: "a.mov", megabytes: "50" }), {
     path: "a.mov",

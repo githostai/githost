@@ -1068,7 +1068,7 @@ async function onEvent(
 /** A commit nobody has: what a made-up push would leave its branch at. */
 const NO_COMMIT = "1".repeat(40);
 /** A file's text, at most, that a hook is given (pushhooks.rs SIDE). */
-const TEXT_MAX = 64 * 1024;
+const TEXT_MAX = 512 * 1024;
 
 /**
  * The hooks that judge pushes, on one that adds the files somebody made up. The engine isn't asked: there's no commit,

@@ -218,7 +218,7 @@ alone, it's the one your repository runs now. A trial of `code` can leave `file`
   `{"event": "push", "ref": "main", "head": "my-branch"}` is one that hasn't happened: `my-branch` pushed to `main`, with the changes made since the two
   parted. Without `ref` that's a push to the default branch.
 - **Files you make up,** to see what a `pre-receive` hook says of them with nothing committed: `{"files": [{"path": "notes.md", "text": "TODO: say how"}]}`
-  is a push of yours that adds that file to the default branch, or to `ref`. A file can have a size in bytes in place of its text, `{"path": "video.mov", "size": 50000000}`: for a hook that takes `content`, only one over 64 KiB.
+  is a push of yours that adds that file to the default branch, or to `ref`. A file can have a size in bytes in place of its text, `{"path": "video.mov", "size": 50000000}`: for a hook that takes `content`, only one over 512 KiB.
   Up to 20 files, each read as new, whatever your repository has at its path. Hooks on other events don't run.
 - **`{"schedule": true}`** runs every `schedule` hook as if it were due now, so you needn't wait a week to see what a weekly one does.
 
@@ -995,9 +995,9 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   Cloudflare may let a hook go past it for a moment. When it stops one, the pushes it was judging are refused, most
   often saying the hooks ran out of memory. Other repositories' pushes go on as usual.
 - **What a hook sees:** at most 1,000 changed paths a push; with `content: true`, text of at most
-  64 KiB per side and 1 MiB in all. What only the commits in between hold has limits of its own: 1,000 versions of
-  files, and 2 MiB of text. A side that isn't text comes as `binary: true` with no text.
-- **Nothing is cut silently.** If a hook can't see all of what it matched (a file over 64 KiB, the
+  512 KiB per side and 1 MiB in all, the smallest files first. What only the commits in between hold has limits of its own: 1,000 versions of
+  files, and 2 MiB of text. A side that isn't text, such as a photo, comes as `binary: true` with no text, and counts as seen.
+- **Nothing is cut silently.** If a hook can't see all of what it matched (a file with over 512 KiB of text, the
   push past one of the limits above), the push is refused, naming the hook and the limit:
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees
   `omitted` on what was left out and `truncated` on the push, and decides itself. A file githost couldn't read at all
