@@ -14952,13 +14952,20 @@ export function register(on) {
       });
       r = await b.get(publishes.location ?? page);
       v = await audit(`${page}, published`, r.html);
+      const leftNow = plain(
+        /id="wiki-left"[\s\S]*?<\/div>\s*<\/div>/.exec(r.html)?.[0] ?? "",
+      );
       expect(
         publishes.status === 303 &&
           v.length === 0 &&
-          plain(r.html).includes("Left is in the wiki now") &&
-          !r.html.includes('name="tip"') &&
-          (await b.get("/acceptance/atlas/wiki/Left")).status === 200,
-        `publishing what it left: ${publishes.status} ${publishes.location} ${v.join("\n    ")}`,
+          leftNow.includes("Left is in the wiki now") &&
+          !r.html.includes('name="tip"'),
+        `publishing what it left: ${publishes.status} ${publishes.location}, ${r.status}: ${leftNow} ${v.join("\n    ")}`,
+      );
+      const inWiki = await b.get("/acceptance/atlas/wiki/Left");
+      expect(
+        inWiki.status === 200,
+        `the published page, in the wiki: ${inWiki.status}`,
       );
       // Its session ended, and it can be stopped: Stop… asks why first.
       r = await b.get(home);
