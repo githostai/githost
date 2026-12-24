@@ -46,6 +46,12 @@ export interface PageNaming {
 export const sentenceName = (u: User, at: PageNaming): string =>
   agentNamed(u.login, undefined, at.where, at.me).shown;
 
+/** What an open page says when this line comes (`data-live-line`): "scout commented". Nothing of the reader's own. */
+export const lineSays = (login: string, did: string, at: PageNaming): string =>
+  login === at.me?.name
+    ? ""
+    : `${agentNamed(login, undefined, at.where, at.me).shown} ${did}`;
+
 /** `agent_owner`: a person, an organization, or (later) another agent. */
 export interface AgentOwner {
   login: string;

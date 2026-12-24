@@ -18,6 +18,7 @@ import {
   update,
   WRITTEN,
 } from "./live-page";
+import { tellsOfNew } from "./live-lines";
 import { localizeAll } from "./local-times";
 import { stampOf } from "./newer";
 import { heardVersion } from "./renew";
@@ -197,6 +198,7 @@ export function keepAsking(saying: (state: string) => string): void {
     holdsBack(NOTHING_HELD);
     return true;
   });
+  const gained = tellsOfNew(page);
   /** Since when nobody has been looking; and whether they've come back after long enough to have lost their place. */
   let left = 0;
   let back = false;
@@ -311,7 +313,13 @@ export function keepAsking(saying: (state: string) => string): void {
           h1?.setAttribute("tabindex", "-1");
           h1?.focus({ preventScroll: true });
         }
-        if (say !== null && state() !== was) say.textContent = saying(state());
+        const news = read === null ? "" : gained(read);
+        if (news !== "") moved = Date.now();
+        const says = [
+          ...(state() === was ? [] : [saying(state())]),
+          ...(news === "" ? [] : [`${news}.`]),
+        ].join(" ");
+        if (say !== null && says !== "") say.textContent = says;
         if (!moving) {
           page.removeAttribute("data-live");
           delete page.dataset["asking"];

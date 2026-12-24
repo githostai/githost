@@ -41,6 +41,7 @@ const lines = news === undefined ? undefined : linesWords(news);
 )}
 {pinned > 0 && <p class="left-off-says"><a href="#pinned">{pinned === 1 ? "1 pinned comment" : `${String(pinned)} pinned comments`}</a></p>}
 <script>
+  import { WRITTEN } from "../../lib/live-page";
   const told = document.querySelector<HTMLTemplateElement>("template[data-left-off]")?.dataset["leftOff"];
   const list = document.querySelector<HTMLElement>('[data-more-list="timeline"]');
   if (told !== undefined && list !== null) {
@@ -85,6 +86,8 @@ const lines = news === undefined ? undefined : linesWords(news);
       }).observe(line);
     watch();
     list.addEventListener("more:loaded", watch);
+    // What came while the page was open.
+    document.addEventListener(WRITTEN, watch);
     // The link focuses the line. Its ring is for the keyboard, and Safari draws it after a press too.
     document.querySelector(".left-off-says a[href='#left-off']")?.addEventListener("click", (e) => {
       line?.toggleAttribute("data-pressed", e instanceof MouseEvent && e.detail > 0);
