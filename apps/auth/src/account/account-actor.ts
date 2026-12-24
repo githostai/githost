@@ -144,6 +144,7 @@ async function receiveAccountMessage(
     case "notice/over":
       return await NoticeActor.receive(access, message);
     case "runner/removed":
+    case "runner/renamed":
     case "runner/ends":
     case "runner/added-by":
     case "runner/org-gone":

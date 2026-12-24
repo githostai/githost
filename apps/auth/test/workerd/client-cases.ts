@@ -855,6 +855,10 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     call: (sent) =>
       CALLS["DELETE /runners/:id/allowed/:accountId"](RunnerF.disallow, sent),
   },
+  rename: {
+    f: RunnerF.rename,
+    call: (sent) => CALLS["PATCH /runners/:id"](RunnerF.rename, sent),
+  },
   remove: {
     f: RunnerF.remove,
     call: (sent) => CALLS["DELETE /runners/:id"](RunnerF.remove, sent),

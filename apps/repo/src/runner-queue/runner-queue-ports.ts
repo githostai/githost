@@ -4,6 +4,7 @@
 import type { Env } from "../cloudflare.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { causeOfWire, type Cause } from "@githost/lib/causes";
+import * as CiComputersClient from "../ci/ci-computers-client.ts";
 import * as KeysClient from "../keys/keys-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
@@ -235,6 +236,20 @@ function portsFromEnv(env: Env): Ctx.Ports {
         { number },
         agentId,
         notSet,
+      );
+    },
+    async tellName(repoId, { runnerId, ownerId, name }) {
+      await CiComputersClient.rename(
+        {
+          RepoDomain: env.RepoDomain,
+          token: await mintRepoSeal(env.SERVICE_KEYS, {
+            sub: { kind: "service", purpose: "computer-name", for: ownerId },
+            rid: crypto.randomUUID(),
+          }),
+        },
+        { repoId },
+        runnerId,
+        name,
       );
     },
     async orgOwners(orgId, ids) {
