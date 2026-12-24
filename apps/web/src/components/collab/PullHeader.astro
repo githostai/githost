@@ -10,7 +10,6 @@ import type { Pull } from "../../lib/collab";
 import type { Answered } from "../../lib/answered";
 import { approvedBut } from "../../lib/approved-words";
 import { readyMerges } from "../../lib/ready-merges";
-import { theirsToMerge } from "../../lib/theirs-to-merge";
 import { ableTo, authorCant, isGone } from "../../lib/cant-act";
 import { authorMove, authorTodo, CHECKS_TODO, checksFailing, DRAFT_TODO, draftMove, headBranch, kindOf, ms, names, ownersOf, sentenceName, teamsSaid, type PageNaming } from "../../lib/collab";
 import Session from "../Session.astro";
@@ -46,6 +45,8 @@ interface Props {
   canWeighIn?: boolean;
   /** The viewer can merge it: approved, it's their own pull request's next step as much as its approvers'. */
   canMerge?: boolean;
+  /** Merging it is the viewer's answer (lib/theirs-to-merge.ts), on the pages that read what holds it. */
+  mergesIt?: boolean;
   /** The viewer may assign it: where its author is gone, they're led to who else could go on with it. */
   canAssign?: boolean;
   /** The viewer may ask for reviews: where every reviewer asked is gone, they're led to who else could. */
@@ -54,7 +55,7 @@ interface Props {
   commits?: number | null;
   files?: number | null;
 }
-const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, canAssign = false, canRequest = false, live, answered } = Astro.props;
+const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, mergesIt = false, canAssign = false, canRequest = false, live, answered } = Astro.props;
 // Why someone landed on a pull request they didn't open by hand (Start project on a branch that
 // takes pull requests only): not done, so neutral, never the green of "Done.".
 const proposed = Astro.url.searchParams.get("proposed") ?? "";
@@ -117,7 +118,7 @@ const wanted = !named && w?.kind === "reviewers" && w.logins.length === 0 && can
 const mine = (named || wanted || owed) && but === null;
 // Their own agent's, and merging it is all it waits for: what they can do, in order (githost#1038), and never past a
 // check that failed or still runs.
-const look = !failing && theirsToMerge(pull, me, canMerge);
+const look = !failing && mergesIt;
 const checksSay = !look ? null : pull.approved_checks === "failing" ? "A check didn't succeed." : pull.approved_checks === "pending" ? "Its checks haven't finished yet." : null;
 const LOOK_REST = "If it's right, merge it. If it isn't, say what to change.";
 // Said plainly when the move is the viewer's own: what's theirs to do, not a list with their name in it.

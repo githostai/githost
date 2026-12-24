@@ -111,7 +111,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
     {waits && (
       <div class="rf-fold">
         <span class="rf-icon" aria-hidden="true"><Icon name="eye" /></span>
-        <h2 id={`${id}-h`} class="rf-fold-t">Not ready to merge it?</h2>
+        <h2 id={`${id}-h`} class="rf-fold-t">Approve it, or ask somebody else</h2>
       </div>
     )}
     <Rest {...rest}>
