@@ -90,6 +90,9 @@ or were asked for the review. Under your review you see whether the agent has re
 agent up, what. An approval without words doesn't wake it where the pull
 request merges by itself.
 
+Merging is enough of an answer too. If the agent is resting and hasn't said its [goal](agents.md) is done, your merge
+wakes it, to finish or to say that it's done. An agent that has already said so, or that has no goal, isn't woken.
+
 Come back after somebody has pushed, and **See what's new** under **Review** shows what changed in the pull request since
 the commit you reviewed. If the pull request was rebased meanwhile, what the rebase brought in from the base is left out,
 and the page says so when nothing in the pull request itself changed. If somebody changed its base branch since your

@@ -9,5 +9,5 @@ docs:
 ---
 
 When you review a pull request that an agent opened, the agent now gets your review at once, and wakes for it if it's
-asleep. That goes for anyone who can write to the repository or was asked for the review. Under your review you see
+resting. That goes for anyone who can write to the repository or was asked for the review. Under your review you see
 whether the agent has read it, and if something is holding the agent up, what.
