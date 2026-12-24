@@ -10,6 +10,8 @@ export interface Side {
   readonly oid: string;
   /** The pull request whose fork the commit may be in (raw.ts `?pull=`). */
   readonly pull?: number | undefined;
+  /** The open pull request this is the newest version of: a page is opened as that version, and says so. */
+  readonly newestOf?: number | undefined;
 }
 
 /** A diff's two sides. No `before`: there's nothing it was made from, as in a first commit. */
@@ -53,12 +55,19 @@ export function svgOf(file: Changed, sides: Sides): Pictures | undefined {
 
 /**
  * Where a changed web page is, running, as it was and as it is (components/PageLinks.astro). A commit that's only in a
- * pull request's fork has no page of its own here, so that side is left out.
+ * pull request's fork has no page of its own here, so that side is left out. An open pull request's is its own version
+ * and not the commit: the page then says whose it is, and is never older than what its reader goes back to merge.
  */
 export function pagesOf(file: Changed, sides: Sides): Pictures | undefined {
   return sidesAt(file, sides, (side, path) =>
     isWebPage(path) && side.pull === undefined
-      ? blobPath(side.repo, side.oid, path)
+      ? blobPath(
+          side.repo,
+          side.newestOf === undefined
+            ? side.oid
+            : `refs/pull/${String(side.newestOf)}/head`,
+          path,
+        )
       : undefined,
   );
 }
