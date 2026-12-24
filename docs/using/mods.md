@@ -352,6 +352,7 @@ an issue, `"issues.labeled"` that one.
   ```ts
   // Tell whoever an issue is assigned to that work on it is out.
   on("release.published", {}, function workIsOut($, e) {
+    // Five, since they may all be one person's, who is told at most 5 times a run.
     for (const i of e.issues.filter((i) => i.state === "open" && i.assignees.length > 0).slice(0, 5))
       $.notify(i.assignees, `${e.release.tag_name} has work on #${i.number}. Close it if it's done.`);
   });

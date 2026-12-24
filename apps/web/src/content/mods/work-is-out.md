@@ -1,6 +1,6 @@
 ---
 title: "Tell people when work on their issue is out"
-does: "When you publish a release, tells whoever has an open issue that the release has work on it, so they can look and close it."
+does: "When you publish a release, tells people which of their open issues it has work on, so they can look and close them."
 writes: "One notification a release to each person assigned to an open issue that a commit in the release names, such as #12. Where nobody is assigned, whoever wrote those commits hears instead."
 skip: "When your commits don't name issues, or merging closes every issue that's done."
 example_what: "Notifies mona"
@@ -11,7 +11,7 @@ order: 2
 ```ts
 // Tell people when work on their issue is out
 //
-// When you publish a release, tells whoever has an open issue that the release has work on it, so they can look and close it.
+// When you publish a release, tells people which of their open issues it has work on, so they can look and close them.
 export const permissions = {};
 
 export function register(on) {
