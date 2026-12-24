@@ -46,7 +46,7 @@ const NAMED: usize = 20;
 pub const MAX_POINTER: usize = 1024;
 
 /// What a pointer stands for.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pointer {
     /// The file's SHA-256, in hex.
     pub oid: String,
@@ -54,6 +54,33 @@ pub struct Pointer {
 }
 
 impl Pointer {
+    /// As git-lfs writes one.
+    pub fn text(&self) -> String {
+        format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize {}\n",
+            self.oid, self.bytes
+        )
+    }
+
+    /// The one that `file` would have.
+    pub fn of(mut file: impl Read) -> std::io::Result<Pointer> {
+        let (mut sha, mut bytes) = (Sha256::new(), 0);
+        let mut some = vec![0; 1 << 16];
+        loop {
+            match file.read(&mut some)? {
+                0 => break,
+                n => {
+                    sha.update(&some[..n]);
+                    bytes += n as u64;
+                }
+            }
+        }
+        Ok(Pointer {
+            oid: crate::util::hex(&sha.finalize()),
+            bytes,
+        })
+    }
+
     /// Where git-lfs keeps its own copy, in the folder it keeps them in (`.git/lfs`, as a rule).
     pub fn within(&self) -> PathBuf {
         ["objects", &self.oid[..2], &self.oid[2..4], &self.oid]
@@ -183,10 +210,10 @@ pub fn clean(path: &str, mut from: impl Read, mut to: impl Write) -> i32 {
     }
     // An empty file is its own pointer, as git-lfs has it.
     if !head.is_empty() && pointer(&head).is_none() && !held_whole(path) {
-        // On githost's own machine a save doesn't send what git-lfs would have put aside (githost#975).
+        // On githost's own machine a save sends it to Git LFS, or whole (ended.rs).
         let what_to_do = if Path::new(crate::runner::IMAGE_ENV).exists() {
             "leave the file where it is, uncommitted, and commit your other files by name. When an agent ends, what it \
-             left uncommitted is saved with the rest of its work, this file whole. An agent tells the person it works \
+             left uncommitted is saved with the rest of its work, this file too. An agent tells the person it works \
              for, who can add the file from a computer that has git-lfs (https://git-lfs.com)."
         } else {
             "install git-lfs (https://git-lfs.com), or ask the person whose computer this is to, then add the file \

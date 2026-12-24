@@ -40,7 +40,7 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { request } from "node:http";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { servePort } from "../port.ts";
 import { readRows, traceNow, wholeRows, wholeShares } from "../system/rows.ts";
 import { alarmsQuiet } from "../system/subrequests.ts";
@@ -1262,6 +1262,40 @@ async function main(): Promise<void> {
       mkdirSync(join(work, "large"));
       for (const at of large)
         writeFileSync(join(work, at), randomBytes(40_000_000));
+      // Kept in Git LFS (githost#975): a commit has only a pointer to each. Two versions committed as git-lfs does it,
+      // and one file that isn't committed.
+      const versions = ["the first picture", "the second picture"];
+      const oidOf = (holds: string) =>
+        createHash("sha256").update(holds).digest("hex");
+      const pointer = (holds: string) =>
+        `version https://git-lfs.github.com/spec/v1\noid sha256:${oidOf(holds)}\nsize ${String(holds.length)}`;
+      for (const holds of versions) {
+        const oid = oidOf(holds);
+        const own = join(
+          work,
+          ".git/lfs/objects",
+          oid.slice(0, 2),
+          oid.slice(2, 4),
+        );
+        mkdirSync(own, { recursive: true });
+        writeFileSync(join(own, oid), holds);
+        writeFileSync(join(work, "kept.png"), `${pointer(holds)}\n`);
+        git(work, "add", "kept.png");
+        git(
+          work,
+          "-c",
+          "user.name=a",
+          "-c",
+          "user.email=a@b.c",
+          "commit",
+          "-qm",
+          holds,
+        );
+        writeFileSync(join(work, "kept.png"), holds);
+      }
+      const uncommitted = "a third, not committed";
+      writeFileSync(join(work, "new.png"), uncommitted);
+      writeFileSync(join(work, ".gitattributes"), "*.png filter=lfs -text\n");
       const r = await call(
         "POST",
         `${sessionsPath}/${session}/cancel`,
@@ -1296,6 +1330,36 @@ async function main(): Promise<void> {
             git(work, "hash-object", at),
           `${at} isn't on the ended branch as it was`,
         );
+      for (const [at, holds] of [
+        ["kept.png", versions.at(-1) ?? ""],
+        ["new.png", uncommitted],
+      ] as const)
+        must(
+          git(check, "show", `refs/e2e/kept:${at}`) === pointer(holds),
+          `${at} isn't the pointer to its file`,
+        );
+      const asked = await fetch(`${url}/info/lfs/objects/batch`, {
+        method: "POST",
+        headers: {
+          authorization: `Basic ${Buffer.from(`${person.name}:${person.token}`).toString("base64")}`,
+          "content-type": "application/vnd.git-lfs+json",
+        },
+        body: JSON.stringify({
+          operation: "download",
+          objects: [...versions, uncommitted].map((holds) => ({
+            oid: oidOf(holds),
+            size: holds.length,
+          })),
+        }),
+      });
+      const batch: unknown = await asked.json();
+      const said = JSON.stringify(batch);
+      must(
+        asked.status === 200 &&
+          !said.includes('"error"') &&
+          said.split('"download"').length === 4,
+        `not every file kept in Git LFS is on githost: ${said}`,
+      );
       const parts = git(
         check,
         "log",

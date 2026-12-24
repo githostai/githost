@@ -441,7 +441,8 @@ describe("where the money went", () => {
       const s = await res.json<Spent.Val>();
       return {
         ...s.spendingNow,
-        who: s.agents.filter((a) => a.now).map((a) => a.login),
+        who: s.spendingNow?.who.map((a) => a.login),
+        rows: s.agents.filter((a) => a.now).map((a) => a.login),
       };
     };
     const now = Date.now();
@@ -452,10 +453,20 @@ describe("where the money went", () => {
     await step(now - 3_600_000);
     await spent(HELPER, 4, 5_000, [{ goal: "", microUsd: 5_000 }]);
     await step(now);
-    expect(await read()).toEqual({ agents: 1, more: false, who: ["helper"] });
+    expect(await read()).toEqual({
+      agents: 1,
+      more: false,
+      who: ["helper"],
+      rows: ["helper"],
+    });
     // What it spends counts for its maker's row too, which hasn't spent anything itself.
     await run(HELPER, 5, "running", now);
-    expect(await read()).toEqual({ agents: 0, more: false, who: [] });
+    expect(await read()).toEqual({
+      agents: 0,
+      more: false,
+      who: [],
+      rows: [],
+    });
     await run(HELPER, 6, "running");
     expect(await read()).toMatchObject({ who: ["helper"] });
     await run(HELPER, 7, "none");

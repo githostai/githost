@@ -1149,6 +1149,7 @@ function recordRun(
       ...restsOf(compact, resting, live, rest),
       cause: compact.cause,
       last: compact.last,
+      ...(compact.unbegun === true ? { unbegun: true } : {}),
       ...(held !== null
         ? {
             asks: held.account,
@@ -9597,6 +9598,8 @@ function noteDeleted(
   if (ended && deleted.found === null && !leftUnsaved(session))
     return undefined;
   SessionSql.setDeletedWith(sql, session, deleted);
+  // Its home was told of its end before: that it never began is news there (githost#981).
+  if (ended && session.nativeId === null) recordNow(context);
   return ended &&
     entity.type === "Bot" &&
     entity.retiredAt === null &&

@@ -90,30 +90,37 @@ export function whenWords(
   return toToday ? `since ${word(first)}` : `${word(first)} to ${word(last)}`;
 }
 
+/** The names a line gives before the rest fold: one more isn't worth a press. */
+const NAMED_FIRST = 3;
+
 /**
- * Who is spending now, for the line under the amount: "3 agents are spending now", and the first few by name where the
- * list has them, with how many it leaves out. Undefined where nobody said.
+ * Who is spending now, for the line under the amount: "12 agents are spending now", the first few by name, those that
+ * open behind "and 9 others", and how many of them nobody names. Undefined where nobody said.
  */
-export function spendingNow(spent: Pick<Spent, "agents" | "spending_now">):
+export function spendingNow(spent: Pick<Spent, "spending_now">):
   | {
       readonly text: string;
       readonly logins: readonly string[];
-      readonly others: number;
+      readonly folded: readonly string[];
+      readonly unnamed: number;
     }
   | undefined {
   if (spent.spending_now === null) return undefined;
-  const { agents_count: count, more } = spent.spending_now;
+  const { agents_count: count, more, agents } = spent.spending_now;
   if (count === 0)
-    return { text: "No agent is spending now", logins: [], others: 0 };
-  const logins = spent.agents
-    .flatMap(({ agent, spending_now }) =>
-      spending_now && agent.login !== null ? [agent.login] : [],
-    )
-    .slice(0, BY_SHOWN);
+    return {
+      text: "No agent is spending now",
+      logins: [],
+      folded: [],
+      unnamed: 0,
+    };
+  const all = agents.flatMap(({ login }) => (login === null ? [] : [login]));
+  const first = count <= NAMED_FIRST + 1 ? count : NAMED_FIRST;
   return {
     text: `${more ? "More than " : ""}${plural(count, "agent")} ${count === 1 && !more ? "is" : "are"} spending now`,
-    logins,
-    others: count - logins.length,
+    logins: all.slice(0, first),
+    folded: all.slice(first),
+    unnamed: count - all.length,
   };
 }
 
