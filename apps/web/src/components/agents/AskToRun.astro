@@ -74,7 +74,7 @@ const title =
   untold && open ? `${short} is asking something on ${there}`
   : untold && stands.kind === "elsewhere" ? `This was answered on ${there}.`
   : stands.kind === "told" ? `${stands.answered ? "Answered" : asks ? "Closed" : "Not allowed"}. ${stands.read === true ? `${short} has read ${saidOf(stands)}.` : stands.read === false ? `${short} hasn't read ${saidOf(stands)} yet.` : `${short} gets ${saidOf(stands)} as a message.`}`
-  : stands.kind === "closed-late" ? `Closed. ${short} isn't told, and sleeps on.`
+  : stands.kind === "closed-late" ? `Closed. ${short} isn't told, and rests on.`
   : asks && stands.kind === "allowed" ? `Answered. ${short} has gone on with your answer.`
   : asks && stands.kind === "refused" ? `Closed. ${short} goes on with its best guess.`
   : asks && stands.kind === "elsewhere" ? `This was ${stands.allowed ? "answered" : "closed"} on ${there}.`
@@ -181,7 +181,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
             <form method="post" action={action}>
               <input type="hidden" name="question" value={ask.id} />
               {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
-              <p class="ask-about">{late ? `${short} sleeps on, unless you write something here: that goes to it as a message, and wakes it.` : `${short} goes on with its best guess.`}</p>
+              <p class="ask-about">{late ? `${short} rests on, unless you write something here: that goes to it as a message, and wakes it.` : `${short} goes on with its best guess.`}</p>
               <label for={`${ID}-words`}>Anything it should know? <span class="hint">(optional)</span></label>
               <textarea id={`${ID}-words`} name="words" rows="2" maxlength="10000"></textarea>
               <div class="ask-send"><Button type="submit" name="answer" value="refuse">Close the question</Button><Button href={`${action}?question=${ask.id}#question`} variant="invisible">Cancel</Button></div>
