@@ -388,8 +388,9 @@ as yours. If you've already retired it, look for those under **Agents** and revo
 **githost doesn't show what was read.** Take every private repository the agent could open as seen by whoever had the
 token, and replace any password or key that's written in one.
 
-**What was already done stays.** Whoever had the token could do what the agent's role allowed, wherever it worked. So check each
-repository where it could write or more, now or when the token leaked:
+**What was already done isn't undone,** and some of it goes on: a workflow runs and a webhook sends until you remove it.
+Whoever had the token could do what the agent's role allowed, wherever it worked. So check each repository where it
+could write or more, now or when the token leaked:
 
 1. **What it pushed,** under the repository's **Activity**, on every branch. Look first at what runs later: workflow files, a
    [mod](mods.md), and `devcontainer.json`. Then look at `AGENTS.md`, which your other agents read and follow.

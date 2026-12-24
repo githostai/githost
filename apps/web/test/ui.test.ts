@@ -6801,7 +6801,7 @@ void describe("server rendering", () => {
     assert.match(studio, /Any agents it made were revoked too\./);
     assert.match(
       studio,
-      /What somebody else did with it before that stays[\s\S]*?href="\/docs\/using\/access#if-an-agents-token-leaks"/,
+      /What somebody else did with it before that isn(?:&#39;|')t undone\.[\s\S]*?go on working until you remove them[\s\S]*?href="\/docs\/using\/access#if-an-agents-token-leaks"/,
     );
     assert.match(studio, /ada\/old-bot[\s\S]*?>Revoked</);
     assert.doesNotMatch(studio, /See its tokens|somebody may have/);
