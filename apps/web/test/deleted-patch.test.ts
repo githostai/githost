@@ -4,7 +4,7 @@ import { parsePatch } from "../src/lib/diff.ts";
 import { DELETED_SHOWN, deletedPatch } from "../src/lib/repo/deleted-patch.ts";
 import { isWorkflow } from "../src/lib/repo/file-names.ts";
 
-test("deleting a file removes every line, numbered from its first", () => {
+void test("deleting a file removes every line, numbered from its first", () => {
   const { patch, lines, more } = deletedPatch("one\r\n\r\n- three\n");
   assert.equal(lines, 3);
   assert.equal(more, 0);
@@ -17,14 +17,14 @@ test("deleting a file removes every line, numbered from its first", () => {
   assert.deepEqual(deletedPatch(""), { patch: "", lines: 0, more: 0 });
 });
 
-test("a long file shows its first lines, and says how many more go", () => {
+void test("a long file shows its first lines, and says how many more go", () => {
   const long = deletedPatch("x\n".repeat(DELETED_SHOWN + 7));
   assert.equal(long.lines, DELETED_SHOWN + 7);
   assert.equal(long.more, 7);
   assert.equal(parsePatch(long.patch).length, DELETED_SHOWN + 1);
 });
 
-test("a workflow is a YAML file directly in .github/workflows", () => {
+void test("a workflow is a YAML file directly in .github/workflows", () => {
   assert.equal(isWorkflow(".github/workflows/ci.yml"), true);
   assert.equal(isWorkflow(".github/workflows/ci.yaml"), true);
   assert.equal(isWorkflow(".github/workflows/old/ci.yml"), false);
