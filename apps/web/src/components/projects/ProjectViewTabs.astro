@@ -18,6 +18,7 @@ import type { FieldType, FieldVal, ViewLayout, ViewSort, ViewTab, ViewVal } from
 import type { IconName } from "../icons";
 import type { ViewHref } from "../../lib/projects/view-href";
 import Icon from "../Icon.astro";
+import TabsMore from "../TabsMore.astro";
 
 interface Props {
   views: readonly ViewTab[];
@@ -112,8 +113,7 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
         )}
       </ul>
     </nav>
-    <button type="button" class="tabstrip-more" data-dir="start" tabindex="-1" aria-hidden="true"><Icon name="chevron-left" /></button>
-    <button type="button" class="tabstrip-more" data-dir="end" tabindex="-1" aria-hidden="true"><Icon name="chevron-right" /></button>
+    <TabsMore label="Views" items={views.map((t) => ({ label: t.name, href: tabHref(t.number), icon: t.number === view.number ? ICON[drawn] : ICON[t.layout], current: t.number === view.number }))} />
   </div>
 
   {/* What a dragged tab posts (the script fills it in). */}

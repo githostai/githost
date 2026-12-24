@@ -63,6 +63,8 @@ Hiding a control is a courtesy. The server decides.
 These look different because they do different things:
 
 - **Tabs move between pages** (`UnderlineNav`). The line under the current one joins it to the page below.
+  Where they don't fit, the strip swipes and ends in **More** (`TabsMore`), which lists every tab by name: an arrow doesn't tell somebody looking for
+  Settings that it's there.
 - **A list's state is a choice within the list** (`ListState`): Open, Closed, All. It sits in the list's own head.
 - **Filters narrow a list** (`Menu`, with a caret). A set one shows its value on its button, and the list offers **Clear
   filters**.

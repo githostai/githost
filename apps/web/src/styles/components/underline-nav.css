@@ -4,31 +4,22 @@
   position: relative; /* contains its absolutely placed sr-only text, so that can't widen the page */
   scrollbar-width: none;
 }
-/* When the tabs overflow (narrow screens), the hidden side fades out so it reads as "more this way":
-   a long fade, clear for its last 2.5rem (past the chevron button over it, --control-sm wide), so a
-   tab cut by the edge dissolves instead of showing a sharp half word, or a sliver of one beside the
-   chevron. The Layout script sets data-more and scrolls the current tab into view. */
+/* When the tabs overflow (narrow screens), a side with more fades, so a tab cut by the edge dissolves
+   instead of showing a sharp half word. The Layout script sets data-more and scrolls the current tab
+   into view, with a tab's start where the start side's fade ends. */
 .underline-nav[data-more="end"] {
-  mask-image: linear-gradient(
-    to right,
-    #000 calc(100% - 5.5rem),
-    transparent calc(100% - 2.5rem)
-  );
+  mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
 }
 .underline-nav[data-more="start"] {
-  mask-image: linear-gradient(
-    to left,
-    #000 calc(100% - 5.5rem),
-    transparent calc(100% - 2.5rem)
-  );
+  mask-image: linear-gradient(to right, transparent, #000 1.5rem);
 }
 .underline-nav[data-more="both"] {
   mask-image: linear-gradient(
     to right,
-    transparent 2.5rem,
-    #000 5.5rem,
-    #000 calc(100% - 5.5rem),
-    transparent calc(100% - 2.5rem)
+    transparent,
+    #000 1.5rem,
+    #000 calc(100% - 2.5rem),
+    transparent
   );
 }
 .underline-nav ul {
@@ -54,13 +45,18 @@
   white-space: nowrap;
   /* A tall target with its words on one baseline: the padding puts their line in its middle.
      No wrapping: a phone keeps the icon, words and count on one line. */
-  padding-block: max(0px, calc((3rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
+  padding-block: max(
+    0px,
+    calc((3rem - 1lh) / 2)
+  ); /* spacing: centers on its line, whatever the type's size */
 }
 .underline-nav a > :where(svg) {
   align-self: baseline;
   position: relative;
   top: calc((16px - 1cap) / 2);
-  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
+  margin-block-start: calc(
+    1cap - 16px
+  ); /* spacing: centers on its line, whatever the type's size */
   flex-shrink: 0;
 } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
 .underline-nav a .octicon {
@@ -122,43 +118,23 @@
   box-shadow: inset 0 0 0 calc(var(--focus-width) + 5px)
     color-mix(in oklab, var(--focus-color) 22%, transparent);
 }
-/* A strip that doesn't fit: a chevron button over each faded side with more (UnderlineNav), so a
-   tab cut by the edge reads as "more this way", never as the strip's end. It scrolls the strip. */
+/* A strip that doesn't fit ends in More, beside the tabs and never over them (TabsMore). */
 .tabstrip {
-  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  min-width: 0;
+}
+.tabstrip > .underline-nav {
+  flex: 1 1 auto;
   min-width: 0;
 }
 .tabstrip-more {
   display: none;
-  position: absolute;
-  top: 50%;
-  translate: 0 -50%;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-sm);
-  height: var(--control-sm);
-  padding: 0;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-full);
-  background: var(--bg-canvas);
-  color: var(--fg-default);
-  box-shadow: var(--shadow-card);
-  cursor: pointer;
+  flex: none;
 }
-.tabstrip-more:hover {
-  background: var(--bg-hover);
-}
-.tabstrip-more[data-dir="start"] {
-  left: 0;
-}
-.tabstrip-more[data-dir="end"] {
-  right: 0;
-}
-.tabstrip:has(> .underline-nav:is([data-more="end"], [data-more="both"]))
-  > .tabstrip-more[data-dir="end"],
-.tabstrip:has(> .underline-nav:is([data-more="start"], [data-more="both"]))
-  > .tabstrip-more[data-dir="start"] {
-  display: inline-flex;
+.tabstrip[data-over] > .tabstrip-more {
+  display: block;
 }
 /* Reserve the bold width so the row doesn't shift when the current tab changes. */
 .underline-nav-label {
