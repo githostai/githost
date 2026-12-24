@@ -64,6 +64,18 @@ async function putAnswer(
   );
 }
 
+/** PATCH /machines/:id. */
+async function patchMachine(
+  access: Account.ContextAccess,
+  machineId: string,
+  request: Request,
+): Promise<Response> {
+  const name = MachineOps.parseNameBody(await AccountOps.readJson(request));
+  return AccountOps.json(
+    MachineOps.renameMachine(access, machineId, name, Date.now()),
+  );
+}
+
 /** DELETE /machines/:id. */
 function deleteMachine(
   access: Account.ContextAccess,
@@ -94,6 +106,7 @@ export {
   deleteMachine,
   getChoices,
   getMachines,
+  patchMachine,
   postAsk,
   postBack,
   postBegin,

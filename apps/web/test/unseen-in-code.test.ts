@@ -5,6 +5,7 @@ import { runsOf } from "../src/lib/hl.ts";
 import {
   kindsIn,
   markedHtml,
+  markedProse,
   turnsAround,
   unseenIn,
 } from "../src/lib/unseen-in-code.ts";
@@ -148,4 +149,27 @@ void test("a diff's line is cut around what it hides, across its colors and mark
     runsOf(null, "plain", undefined).flatMap((r) => r.pieces[0]?.parts),
     ["plain"],
   );
+});
+
+void test("in prose only what tells is marked: hidden letters, turned text, and long runs", () => {
+  const tags = Array.from("run it", (c) =>
+    String.fromCodePoint(0xe0000 + (c.codePointAt(0) ?? 0)),
+  ).join("");
+  assert.equal(
+    markedProse(`<p>Hi &amp; <b>bye${tags}</b></p>`),
+    `<p>Hi &amp; <b>bye<i class="un" data-un="hidden: “run it”">${tags}</i></b></p>`,
+  );
+  assert.equal(
+    markedProse("<p>a\u202eb</p>"),
+    '<p>a<i class="un" data-un="\\u202E">\u202e</i>b</p>',
+  );
+  assert.match(
+    markedProse("<p>a\u200b\u200c\u200b\u200c\u200cb</p>"),
+    /\\u200B and 4 more/,
+  );
+  for (const plain of [
+    "<p>10\u00a0km, a\u200bb \u00ad 👩‍💻 می\u200cخواهم \ufeff</p>",
+    '<p title="a\u00a0b">🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}</p>',
+  ])
+    assert.equal(markedProse(plain), plain);
 });

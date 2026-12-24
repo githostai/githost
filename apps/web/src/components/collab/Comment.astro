@@ -23,6 +23,8 @@ import { imagesIn } from "../../lib/comment-images";
 import { repoParam } from "../../lib/format";
 import Menu from "../Menu.astro";
 import Body from "./Body.astro";
+import HiddenText from "../HiddenText.astro";
+import { leftOutOf } from "@githost/lib/left-out";
 import Reactions from "./Reactions.astro";
 import { filled } from "../../lib/slots";
 interface Props {
@@ -94,6 +96,8 @@ const editedAt = edited !== null ? ms(edited) : NaN;
 // Who has heard it, and who hasn't yet (program#393, journeys 2 and 8), each agent named as Who names it here.
 const heardYet = heard.filter((m) => m.at !== null);
 const notYet = heard.filter((m) => m.at === null);
+// What its text says that the page leaves out.
+const hidden = html === undefined ? [] : leftOutOf(html).words;
 const below = await filled(Astro.slots);
 const bare = !body?.trim() && empty === "" && below === "" && !target;
 ---
@@ -101,7 +105,7 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
   <span class="comment-avatar"><IdentityMark name={user.login} kind={kindOf(user)} size={32} /></span>
   <article class="comment" id={id} aria-labelledby={`${id}-h`}>
     <header class="comment-head">
-      <p class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<AgentName class="comment-reached" login={a} /></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}{session !== undefined && <> · <a href={sessionPath(user.login, session)} title="Open the session this was written in">its session</a></>}</span></p>
+      <div class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<AgentName class="comment-reached" login={a} /></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}{session !== undefined && <> · <a href={sessionPath(user.login, session)} title="Open the session this was written in">its session</a></>}{hidden.length > 0 && editing === undefined && <> · <HiddenText words={hidden} /></>}</span></div>
       {/* A review's verb says its verdict ("requested changes at 62409087") and its card's edge
           carries the tone: a "changes requested" badge beside the verb said it again. */}
       {isAuthor && <Label size="sm">Author</Label>}

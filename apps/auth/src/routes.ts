@@ -2686,9 +2686,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). With `atWork`, that agent was at work there now, once in 15 minutes for each agent (1 W). An organization's object answers unasked: no one person to ask.",
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
-    // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
+    // about 2 R a machine, and once more, 1 R each, for whether another has its name, which its question says while it's
+    // unanswered (hasAnother): 307 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
     // back for the machine let go, and its first use written: 8 W in all there, the request's floor included (githost#916).
-    rows: { read: 270, written: 9 },
+    rows: { read: 320, written: 9 },
   },
   {
     aspect: "machine",
@@ -2713,6 +2714,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts); its question taken
     // back, queued: at most 3 W past the floor over auth's tests (githost#481).
     rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "machine",
+    method: "PATCH",
+    path: "/machines/:id",
+    accepts: [principal, service(FRONTS, "machines")],
+    subrequests: 0,
+    summary:
+      "{name}: what the person calls one of their computers, in place of what it calls itself, which stays beside it (`callsItself`). In their audit log. The machine. The person themselves only (404 to anyone else); 422 for no name, or one too long.",
+    rows: { read: 25, written: 20 },
   },
   {
     aspect: "machine",
