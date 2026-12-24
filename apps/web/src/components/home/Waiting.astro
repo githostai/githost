@@ -117,6 +117,8 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
   .wt-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-name { font-weight: var(--fw-semibold); color: var(--fg-default); }
   .wt-name:not(:hover, :focus-visible) { text-decoration-line: none; }
+  /* What would run is what a yes is about: larger than the agent's own word for it, above. */
+  .wt .wt-quote code { font-size: inherit; }
   /* The question is what a person comes for: in ink, at reading size. What it was asked on is under it, quieter. */
   .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); }
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
