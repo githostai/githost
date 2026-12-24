@@ -106,7 +106,7 @@ export type Row =
   /**
    * Anything else the harness logged worth a line (its context summarized, a line it couldn't read).
    * `kept`: where in githost's copy the marker of a span kept on the computer is, which a later page
-   * may say was sent after all (`sentLater`).
+   * may say was sent after all (`sentLater`). `held`: from here on nothing is sent, for a data rule's sake.
    */
   | {
       kind: "note";
@@ -114,6 +114,7 @@ export type Row =
       at: number | null;
       text: string;
       kept?: number | undefined;
+      held?: true | undefined;
     }
   /**
    * Its machine stopped here, and came back with an older copy of the conversation: what's above may be
@@ -728,6 +729,7 @@ export function parse(
           n: here,
           at,
           text: heldText(lineAt === 0, o.kept === "data-rule"),
+          held: true,
         });
       // What was kept, sent after all once earlier conversations were chosen too (lateFrom,
       // lateNext, LATE_TO), each naming the marker whose span follows.

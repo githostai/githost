@@ -16,6 +16,8 @@ const RUN = "capstone" + "-2026-12-09T14-28";
 void test("hits: real home paths and this program's machine markers", () => {
   const cases: readonly (readonly [line: string, what: string])[] = [
     [`cd ${U}ana/src/githost`, "home path"],
+    // The name may end the line: a home folder itself, with nothing after it.
+    [`HOME=${U}ana`, "home path"],
     [`CARGO_TARGET_DIR=${H}ci/target`, "home path"],
     [`see C:${"\\"}Users${"\\"}ana${"\\"}githost`, "Windows profile path"],
     [`~/${P}/githost/runs`, "program folder"],
