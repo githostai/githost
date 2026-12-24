@@ -7490,6 +7490,12 @@ void describe("server rendering", () => {
       pathsAsText(await get("/settings/agents?name=kite")),
       /None of your agents has “kite” in its name, active or revoked\.[\s\S]*?href="\/agents\/find\?name=kite"/,
     );
+    // A search that isn't answered isn't one that found nothing.
+    const unanswered = pathsAsText(
+      await get("/settings/agents?name=unanswered"),
+    );
+    assert.match(unanswered, /Try again in a moment\./);
+    assert.doesNotMatch(unanswered, /None of your agents/);
     // Paging links land on the list.
     assert.doesNotMatch(mine, /href="[^"]*after=[^"#]*"/);
     // An org's agents are its, as its apps are on GitHub: this page leads its owner to the org's own

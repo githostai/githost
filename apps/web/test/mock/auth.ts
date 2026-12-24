@@ -2120,6 +2120,9 @@ async function agentRoutes(
       });
     }
     if (method === "GET" && path === "/tree/named") {
+      // An account whose object can't answer it yet.
+      if (asked.get("part") === "unanswered")
+        return refused(404, "not-found", "Not Found");
       const agents = rows.filter((r) =>
         String(record(record(r).key).name).includes(asked.get("part") ?? ""),
       );
