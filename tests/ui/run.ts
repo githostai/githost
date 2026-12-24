@@ -352,6 +352,13 @@ let server: ChildProcess | undefined, browser: Browser | undefined;
 const browsers: Browser[] = [];
 // The seed's temp dir, while there is one.
 let work = "";
+// All that the host served here says, kept only when the run fails (suites.yml uploads the folder): a page that answers
+// 503 says why nowhere else, and it may be the one run that shows it.
+const serveLog = join(
+  root,
+  ".web-logs",
+  `ui-serve-${new Date().toISOString().replace(/[:.]/g, "-")}.log`,
+);
 const cleanup = () => {
   // SIGTERM to demo-system.ts alone: it stops its serve, which stops each of its children's process
   // groups; a SIGKILL to it, or to its group, would orphan them.
@@ -469,6 +476,7 @@ try {
       work,
       port: await servePort(),
       serving: (base) => say(`serving ${base}`),
+      log: serveLog,
     });
     server = demo.child;
     BASE = demo.base;
@@ -1085,4 +1093,13 @@ try {
   cleanup();
 }
 say(failures > 0 ? `FAILED (${failures})` : "passed");
+if (failures === 0) rmSync(serveLog, { force: true });
+else if (existsSync(serveLog)) {
+  say(`serve log kept at ${serveLog}`);
+  const telling = readFileSync(serveLog, "utf8")
+    .split("\n")
+    .filter((l) => /"status":5\d\d|Uncaught|panicked/.test(l))
+    .slice(-20);
+  if (telling.length > 0) console.log(telling.join("\n"));
+}
 process.exit(failures > 0 ? 1 : 0);

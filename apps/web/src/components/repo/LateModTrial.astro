@@ -41,6 +41,6 @@ const got: Answer = me === null || mod === undefined ? null : await tryOffered(s
 });
 const did = got !== null && "did" in got ? got.did : [];
 const html = await bodies(services, { repoId, full: name }, did.map((d) => (d.markdown ? d.text : null))).catch((): undefined[] => []);
-const example = mod === undefined ? undefined : { title: mod.starts ? "An example of what it starts" : mod.refuses ? "An example of what whoever pushes is told" : "An example of what it writes", would: mod.example };
+const example = mod === undefined ? undefined : { title: mod.starts ? "An example of what it starts" : mod.refuses ? "An example of what it says to whoever pushes" : "An example of what it writes", would: mod.example };
 ---
 {got === null ? <CouldntRead what="what it would do" href={page} /> : <ModTried tried={got} html={html} refuses={mod?.refuses === true} fails="githost couldn't try it here. Added now, it would likely fail the same way." example={example} />}

@@ -74,7 +74,7 @@ to be morning where the browser is, which `LOOK_ZONE` sets.
 about keys, roles and computers something to find, and needs the whole team.
 
 `scripts/newcomer-breakfast.ts` is a whole morning, with a team that answers back. Somebody comes back on a phone to a team that worked all night, and
-nobody tells them what to look for. One of the agents finished a page that has broken since, and one wants a command allowed. With `SEED_BREAKFAST=2` the page works, and took away something they'd asked to keep. While they're at it, you
+nobody tells them what to look for. One of the agents finished a page that has broken since, and one wants a command allowed. With `SEED_BREAKFAST=2` the page works, and took away something they'd asked to keep, and a pull request is back with them because its agent replied to their review. While they're at it, you
 play the agents: `heard.txt` in the folder has what each was sent, and `scripts/play-agent.ts` answers in its name. Read all of a message before you do
 what it says, and answer only from what that agent could know.
 
