@@ -2180,7 +2180,14 @@ const ciWorkflow = {
   updatedAt: now - 72 * H,
   canStart: true,
   unsupportedEvents: [],
+  turned: null,
 };
+/** Who turned CI off, while it is: a PUT turns it, as repo does. */
+let ciTurned: object | null = null;
+const ciNow = () =>
+  ciTurned === null
+    ? ciWorkflow
+    : { ...ciWorkflow, state: "disabled_manually", turned: ciTurned };
 /** One nothing starts: its file asks only for what another workflow does. */
 const ciIdle = {
   ...ciWorkflow,
@@ -2446,7 +2453,7 @@ const CI_PARTS: ReadonlyMap<string, readonly string[]> = new Map([
 function ciAnswer(url: URL): Response | undefined {
   const p = url.pathname;
   if (p === "/ci/workflows")
-    return json({ items: [ciWorkflow, ciIdle], next: null });
+    return json({ items: [ciNow(), ciIdle], next: null });
   // One past the list's first page: only asking for it finds it.
   if (p === "/ci/workflows/files/past-the-page.yml")
     return json({
@@ -3037,6 +3044,21 @@ export class RepoDomain {
         request.method,
         url.pathname.slice("/codespaces".length),
       );
+    if (request.method === "PUT" && url.pathname === "/ci/workflows/enabled") {
+      const ask = (await request.json()) as {
+        workflow: string;
+        enabled: boolean;
+      };
+      if (ask.workflow !== "1")
+        return json({ type: "not-found", message: "workflow not found" }, 404);
+      ciTurned = ask.enabled
+        ? null
+        : {
+            by: { accountId: ciRuns[0]?.actor.accountId, ownerId: null },
+            at: now,
+          };
+      return json(ciNow());
+    }
     if (url.pathname.startsWith("/ci/")) {
       const ci = ciAnswer(url);
       if (ci !== undefined) return ci;
@@ -6037,12 +6059,8 @@ const TENANTS: Record<
           "standard-4": 401_040,
         },
       });
-    // The agents with a session in her codespace, by id (/codespaces/<name>): builder-1, at work, which says its goal is met.
-    if (
-      method === "GET" &&
-      url.pathname === "/agents/listing/rows" &&
-      url.searchParams.get("with_me") === "1"
-    ) {
+    // The agents with a session in her codespace, by id (/codespaces/<name>), and a program's lead: builder-1, at work, which says its goal is met.
+    if (method === "GET" && url.pathname === "/agents/listing/rows") {
       const ids = new Set((url.searchParams.get("ids") ?? "").split(","));
       return json({
         agents: SPOKEN.filter((a) => ids.has(String(a.accountId))),
@@ -7304,11 +7322,11 @@ export class InboxDomain {
                 subject: {
                   type: "TranscriptAsk",
                   id: "laptop-0001",
-                  title: "Transcripts from Ada's laptop",
+                  title: "Is Ada's laptop yours?",
                   url: "https://githost.test/settings/runners/computers/laptop-0001",
                 },
                 reason: "transcript_ask",
-                by: null,
+                by: SCOUT,
                 step: null,
                 mentions: [],
                 read: false,

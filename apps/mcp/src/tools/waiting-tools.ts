@@ -41,7 +41,7 @@ const SAID: Readonly<Record<ReadyShape["groups"][number]["kind"], string>> = {
   approved: "Your pull request is approved",
   approval: "A run waits for your approval",
   key: "Asks for a key",
-  transcripts: "Asks to read transcripts",
+  transcripts: "An agent was used on a computer",
   permission: "Asks you to allow a step",
   invitation: "You're invited",
   assigned: "Assigned to you",

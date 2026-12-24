@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReadyGroupShape } from "@githost/rest/ready";
-import { readyOf, transcriptsWords } from "../src/lib/home/ready.ts";
+import { readyOf } from "../src/lib/home/ready.ts";
 
 const group = (
   kind: ReadyGroupShape["kind"],
@@ -168,21 +168,48 @@ void test("an ask whose repository couldn't be checked is said as unread, never 
   assert.deepEqual([got.lines, got.partial], [[], true]);
 });
 
-void test("a computer's question names the computer, never leaving a pronoun to resolve", () => {
-  assert.equal(
-    transcriptsWords("Transcripts from Ada's laptop"),
-    "Agents' transcripts stay on Ada's laptop until you choose whether they come to githost.",
+void test("a computer's question asks whose it is before anything about transcripts (githost#916)", () => {
+  const g = group("transcripts", ["c/1", "c/2"]);
+  const { lines } = readyOf(
+    {
+      groups: [
+        {
+          ...g,
+          asks: g.asks.map((a, i) => ({
+            ...a,
+            by: i === 0 ? "ada/scout" : null,
+            // The second was asked before the question was worded this way.
+            subject: {
+              ...a.subject,
+              title: i === 0 ? "Is Ada's laptop yours?" : "Transcripts from pi",
+            },
+          })),
+        },
+      ],
+      more: false,
+    },
+    "ada",
   );
-  assert.equal(
-    transcriptsWords("Something else"),
-    "Agents' transcripts stay on this computer until you choose whether they come to githost.",
+  assert.deepEqual(
+    lines.map((l) => [l.title, l.act]),
+    [
+      ["Is Ada's laptop yours?", "Check"],
+      ["Is pi yours?", "Check"],
+    ],
   );
+  for (const l of lines)
+    assert.match(l.words, /If it's yours, choose whether transcripts/);
+  assert.match(
+    lines[0]!.words,
+    /^scout was used on a computer with this name\./,
+  );
+  assert.match(lines[1]!.words, /^One of your agents was used on/);
 });
 
 void test("computers with one name are one line that says how many, where the first stood (githost#793)", () => {
   const g = group("transcripts", ["c/1", "c/2", "c/3"]);
   const named = (i: number) =>
-    `Transcripts from ${i === 1 ? "Ada's desktop" : "Ada's laptop"}`;
+    `Is ${i === 1 ? "Ada's desktop" : "Ada's laptop"} yours?`;
   const answer = {
     groups: [
       {
@@ -202,14 +229,14 @@ void test("computers with one name are one line that says how many, where the fi
     lines.map((l) => l.title),
     [named(0), named(1), "About pull/3", "About pull/3"],
   );
-  assert.match(lines[0]!.words, /^2 computers have this name\./);
+  assert.match(lines[0]!.words, /^2 computers have this name,/);
   assert.equal(lines[0]!.href, "/acme/shop/c/1");
-  assert.equal(lines[1]!.words, transcriptsWords(named(1)));
+  assert.match(lines[1]!.words, /^One of your agents was used/);
   assert.equal(more, false);
   // Not all of them read, there's no number to say.
   assert.match(
     readyOf({ ...answer, more: true }, "ada").lines[0]!.words,
-    /^Several computers have this name\./,
+    /^Several computers have this name,/,
   );
 });
 

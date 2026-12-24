@@ -20,7 +20,7 @@ import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { viewerCan } from "../../../../lib/can";
 import { actionsSettings, computers, deleteVariable, lends, pullTarget, saveVariable, setLends, setPullTarget, variable, VARIABLES_LISTED, withdrawComputer } from "../../../../lib/ci/settings";
 import Time from "../../../../components/Time.astro";
-import { repoParam, repoPath, repoSettingsPath, runnersPath } from "../../../../lib/format";
+import { repoActionsPath, repoParam, repoPath, repoSettingsPath, runnersPath } from "../../../../lib/format";
 import { flash, load, loadFound } from "../../../../lib/page";
 import { pageParam, withPage } from "../../../../lib/paging";
 import { repoPage } from "../../../../lib/repo/page";
@@ -134,7 +134,9 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
   </Layout>
 ) : (
 <SettingsLayout title="Actions" repo={{ name, detail: repo, openPulls: found.openPulls }} current="actions">
-  <PageHeader title="Actions" description="What this repository's workflows can read besides its files, passwords and keys as secrets and plain settings as variables, and, for an admin, whether anyone's pull request may start pull_request_target." />
+  <PageHeader title="Actions">
+    <Fragment slot="description">What this repository's workflows can read besides its files, passwords and keys as secrets and plain settings as variables, and, for an admin, whether anyone's pull request may start pull_request_target. To turn a workflow off, open it under <a href={repoActionsPath(name)}>Actions</a>.</Fragment>
+  </PageHeader>
   <div class="stack-lg">
     {note && form === undefined && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
