@@ -10,6 +10,7 @@
 import { rulesetId } from "@githost/rest/branches";
 import Blankslate from "../../../../components/Blankslate.astro";
 import Button from "../../../../components/Button.astro";
+import Label from "../../../../components/Label.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Ref from "../../../../components/Ref.astro";
 import Layout from "../../../../layouts/Layout.astro";
@@ -19,7 +20,7 @@ import { loadFound } from "../../../../lib/page";
 import { rulePath } from "../../../../lib/protection";
 import { repoPage } from "../../../../lib/repo/page";
 import { rulesOf } from "../../../../lib/repo/protection";
-import { beforeChecks, ruleWords } from "../../../../lib/rule-words";
+import { beforeChecks, isOff, ruleWords } from "../../../../lib/rule-words";
 
 const name = repoParam(Astro.params);
 const asked = Astro.params.id;
@@ -49,10 +50,11 @@ const editOf = (pattern: string) => (canEdit && isBranch(pattern) ? rulePath(nam
       <section class="box rule" aria-labelledby={one === undefined ? `rule-${String(rulesetId(found.repoId, r))}` : undefined} aria-label={one === undefined ? undefined : "What it asks"}>
         {one === undefined && (
           <div class="rule-head">
-            <h2 id={`rule-${String(rulesetId(found.repoId, r))}`}><Ref name={r.pattern} max={60} /></h2>
+            <h2 id={`rule-${String(rulesetId(found.repoId, r))}`}><Ref name={r.pattern} max={60} />{isOff(r.rule) && <>{" "}<Label size="sm" variant="attention">Off</Label></>}</h2>
             {editOf(r.pattern) !== undefined && <Button size="sm" href={editOf(r.pattern)} aria-label={`Edit the rule for ${refName(r.pattern)}`}>Edit</Button>}
           </div>
         )}
+        {isOff(r.rule) && <p class="rule-off">This rule is off: until it's turned on, none of this is asked.</p>}
         <ul class="rule-lines">
           {ruleWords(r.rule).map((line) => (
             <li>{line}{beforeChecks(line) && <ul class="rule-checks">{(r.rule.checks?.contexts ?? []).map((c) => <li><code>{c}</code></li>)}</ul>}</li>
@@ -66,6 +68,7 @@ const editOf = (pattern: string) => (canEdit && isBranch(pattern) ? rulePath(nam
   .rule { padding: var(--pad-sheet); }
   .rule-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-parts); }
   .rule-head h2 { margin: 0; min-width: 0; font-size: var(--text-body); }
+  .rule-off { margin: var(--space-parts) 0 0; }
   .rule-lines { margin: var(--space-parts) 0 0; padding-left: var(--space-5); overflow-wrap: anywhere; } /* spacing: room for the list's own numbers and bullets */
   .rule-lines li + li { margin-top: var(--space-pair); }
   .rule-checks { margin: var(--space-pair) 0; padding-left: var(--space-5); } /* spacing: room for the list's own numbers and bullets */

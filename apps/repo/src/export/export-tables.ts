@@ -611,7 +611,7 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
   // ? bypassTeams holds team ids (with their slugs, which could re-resolve them on the target).
   protection: {
-    rule: "{bypass: array of account ids, bypassTeams: [{id (team id), slug}], …}, or null",
+    rule: "{bypass: array of account ids, bypassTeams: [{id (team id), slug}], off: {byId (account)} or null, …}, or null",
   },
   // ? Its reviewers' ids are the target's to resolve, or nobody there may approve.
   environments: {

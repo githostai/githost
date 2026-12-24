@@ -2806,8 +2806,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Another looks for a step it asked about and went on without (githost#918), and one for a question of its own
     // that can still be answered late (githost#1004).
     // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
+    // Measured with their floor, the reports of a few turns in auth's own tests read 50 at most, and one turn in a
+    // system suite on a loaded machine read 54. The few rows past that are for what varies.
     rows: {
-      read: 43,
+      read: 48,
       written: 33,
       each: { read: 3, written: 1, most: 50 },
     },
