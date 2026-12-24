@@ -3,7 +3,7 @@
 // Every filter is a URL. On repo's CI client (lib/ci/read.ts): the repository (2), the workflows
 // and a page of runs (2), and the people they name (1): 5 subrequests, 6 with an actor (its login
 // looked up), and 1 more for a workflow past those listed. For someone who can write, one workflow's page has Run workflow: its file on the default
-// branch says whether it runs by hand and what it asks (1 more), and running it is one call. To whoever pays
+// branch says whether it runs by hand and what it asks (1 more), and running it is one call; so is turning it off or on. To whoever pays
 // for its machines, that page says what it used of them this month (1 more). It reads as the pull
 // request and issue lists do (ListSheet, ListRow): the workflows down the left, as on GitHub; each
 // run is its state, its name and number, then what started it, where, on which commit and who;
@@ -35,8 +35,9 @@ import { usdRow } from "../../../../lib/money";
 import { viewerCan } from "../../../../lib/can";
 import { withParam } from "../../../../lib/paging";
 import { cameOf, pressed, pressedAt } from "../../../../lib/press";
-import { manualInputs, runWorkflow, runsPage, type RunsAsk } from "../../../../lib/ci/read";
+import { manualInputs, runWorkflow, runsPage, turnWorkflow, type RunsAsk } from "../../../../lib/ci/read";
 import { noRuns } from "../../../../lib/ci/starts";
+import { notAllowed } from "../../../../lib/rule-words";
 import { repoPage } from "../../../../lib/repo/page";
 
 const PER_PAGE = 25;
@@ -61,7 +62,7 @@ const data = await loadFound(Astro, "This repository's workflow runs", () =>
   runsPage(Astro.locals.services, found.repoId, { workflow: filter.workflow, status, branch: filter.branch !== "" ? filter.branch : undefined, actor: filter.actor !== "" ? filter.actor : undefined, cursor, limit: PER_PAGE }, wfCursor),
 );
 if (data instanceof Response) return data;
-const { workflows, runs } = data;
+const { workflows, runs, turned } = data;
 const narrowed = filter.branch || filter.actor;
 // No workflow has ever run: one empty state, without filters over nothing, and the way to add one
 // only for someone who can push it.
@@ -69,8 +70,22 @@ const none = workflows.length === 0 && runs.length === 0 && wfCursor === undefin
 const canWrite = viewerCan(repo, "contents:write");
 const at = (over: Partial<typeof filter> & { cursor?: string | undefined }) => actionsPath(name, { ...filter, cursor: undefined, ...over });
 const wf = data.workflow;
+const canTurn = viewerCan(repo, "actions:write");
+const form = Astro.request.method === "POST" && wf !== undefined && canTurn ? await Astro.request.formData() : undefined;
+const turn = form?.get("action");
+// Which way is the button's own word, so one pressed on an old page never does the opposite.
+if (wf !== undefined && (turn === "off" || turn === "on")) {
+  const say = (q: Record<string, string>) => Astro.redirect(`${at({ workflow: String(wf.id) })}&${new URLSearchParams(q)}`, 303);
+  try {
+    await turnWorkflow(Astro.locals.services, found.repoId, wf.id, turn === "on");
+    return say({ done: turn === "on" ? `${wf.name} is on again.` : `${wf.name} is off.` });
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return say({ failed: e.status === 403 ? notAllowed(e.message) : e.message });
+  }
+}
 /** The workflows listed that nothing starts: said in words over every run, where somebody looks for theirs. */
-const idle = wf === undefined && !filter.workflow ? workflows.filter((w) => !w.can_start) : [];
+const idle = wf === undefined && !filter.workflow ? workflows.filter((w) => w.off === null && !w.can_start) : [];
 /** An event in words, where its name says little. */
 const meant = (e: string): string => (e === "workflow_run" ? " (another workflow finishing)" : "");
 // Run workflow says so before there's a run to list: the page follows until it's there, and while any shown is moving.
@@ -84,7 +99,7 @@ const { ownerId } = found.view.repo;
 /** Who may see what its account spends: the person whose it is, or an organization's owners, who are among its administrators. */
 const pays = repo.ownerIsOrg ? viewerCan(repo, "members:admin") : Astro.locals.services.viewerId === ownerId;
 const [inputs, used] = await Promise.all([
-  wf !== undefined && defaultBranch !== null && viewerCan(repo, "actions:write") ? load(Astro, () => manualInputs(Astro.locals.services, name, defaultBranch, wf.path)) : null,
+  wf !== undefined && wf.off === null && defaultBranch !== null && canTurn ? load(Astro, () => manualInputs(Astro.locals.services, name, defaultBranch, wf.path)) : null,
   wf !== undefined && pays ? load(Astro, () => workflowUseOf(Astro.locals.services, ownerId, { repoId: found.repoId, path: wf.path })) : null,
 ]);
 if (inputs instanceof Response) return inputs;
@@ -92,8 +107,7 @@ if (used instanceof Response) return used;
 /** What its page says while it has no runs. */
 const unrun = wf === undefined ? undefined : noRuns(wf, inputs !== null);
 let refused: { error: string; ref: string; values: Record<string, string> } | undefined;
-if (Astro.request.method === "POST" && wf !== undefined && inputs !== null) {
-  const form = await Astro.request.formData();
+if (form !== undefined && wf !== undefined && inputs !== null) {
   const ref = String(form.get("ref") ?? "").trim();
   const values: Record<string, string> = {};
   for (const i of inputs) {
@@ -142,7 +156,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
         <ul class="nav-list">
           <li><a href={at({ workflow: "" })} aria-current={!filter.workflow ? "page" : undefined}><Icon name="play" />All workflows</a></li>
           {workflows.map((w) => (
-            <li><a href={at({ workflow: String(w.id) })} aria-current={wf?.id === w.id ? "page" : undefined} title={w.path}><span class="wf-name">{w.name}</span>{!w.can_start && <span class="wf-idle" role="img" aria-label="Nothing starts this workflow" title="Nothing starts this workflow"><Icon name="alert" /></span>}<span class="wf-file mono">{w.path.split("/").pop()}</span></a></li>
+            <li><a href={at({ workflow: String(w.id) })} aria-current={wf?.id === w.id ? "page" : undefined} title={w.path}><span class="wf-name">{w.name}</span>{w.off === null && !w.can_start && <span class="wf-idle" role="img" aria-label="Nothing starts this workflow" title="Nothing starts this workflow"><Icon name="alert" /></span>}{w.off === null ? <span class="wf-file mono">{w.path.split("/").pop()}</span> : <span class="wf-off">Off</span>}</a></li>
           ))}
         </ul>
       </Pagination>
@@ -151,11 +165,24 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
     <div class="stack-lg">
       {note && <div data-live-part="pressed"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={theirs !== undefined ? "Started." : note.kind === "ok" ? "Done." : "Not done."} focus>{theirs === undefined ? note.text : <><a href={runPath(name, theirs.id)}>{`${theirs.name} #${String(theirs.run_number)}`}</a> is listed below.</>}</Flash></div>}
       <PageHeader title={title}>
-        {wf && inputs !== null && defaultBranch !== null && <RunWorkflow slot="actions" action={at({ workflow: String(wf.id) })} branch={defaultBranch} inputs={inputs} refused={refused} />}
+        {wf && canTurn && <div slot="actions" class="wf-acts">
+          <form method="post" action={at({ workflow: String(wf.id) })}><input type="hidden" name="action" value={wf.off === null ? "off" : "on"} /><Button type="submit">{wf.off === null ? "Turn off" : "Turn on"}</Button></form>
+          {inputs !== null && defaultBranch !== null && <RunWorkflow action={at({ workflow: String(wf.id) })} branch={defaultBranch} inputs={inputs} refused={refused} />}
+        </div>}
         {wf && <Fragment slot="description"><span class="mono">{wf.path}</span></Fragment>}
       </PageHeader>
-      {used !== null && used.micros > 0 && <p class="wf-used ink-links">{usdRow(used.micros / 1e6)} on <a href={`${repo.ownerIsOrg ? `/orgs/${encodeURIComponent(repo.owner ?? "")}` : ""}/settings/billing#machines`}>cloud machines</a> this month: {jobsTook(used)}</p>}
-      {wf && wf.unsupported_events.length > 0 && (
+      {wf && wf.off !== null && (
+        <Flash variant="attention" title="This workflow is off, on every branch.">
+          {wf.off === "quiet" ? <>It runs on a schedule, and nobody had worked in this repository for 60 days, so githost turned it off{turned !== null && <>{" "}<Time at={turned.at} /></>}.</>
+            : wf.off === "forked" ? "It runs on a schedule and came with the fork, so it starts turned off."
+            : turned === null ? "Somebody who can write here turned it off."
+            : <>Turned off by {turned.by === null ? "a workflow's token" : <Who name={turned.by.login} kind={turned.by.type === "Bot" ? "Bot" : "User"} forWhom={turned.by.agent_owner?.login} />} <Time at={turned.at} />.</>}
+          {wf.called && " Another workflow that calls it still runs it: turn that one off too."}
+          {(note?.kind === "ok" || runs.some((r) => r.status !== "completed")) && <>{" "}A run that had already started carries on until somebody cancels it: see those <a href={at({ workflow: String(wf.id), status: "in_progress" })}>in progress</a> and <a href={at({ workflow: String(wf.id), status: "queued" })}>queued</a>.</>}
+        </Flash>
+      )}
+      {used !== null && used.micros > 0 && <p class:list={["wf-used ink-links", wf?.off !== null && "wf-used-under"]}>{usdRow(used.micros / 1e6)} on <a href={`${repo.ownerIsOrg ? `/orgs/${encodeURIComponent(repo.owner ?? "")}` : ""}/settings/billing#machines`}>cloud machines</a> this month: {jobsTook(used)}</p>}
+      {wf && wf.off === null && wf.unsupported_events.length > 0 && (
         <Flash variant={wf.can_start ? "default" : "attention"} title={wf.can_start ? "Some of its events start nothing." : "Nothing starts this workflow."}>
           {wf.can_start ? "It runs on the others in its file, but githost doesn't start workflows for " : "Its file asks only for events githost doesn't start workflows for: "}
           {wf.unsupported_events.slice(0, NAMED).map((e, i) => <>{i > 0 && ", "}<code>{e}</code>{meant(e)}</>)}{wf.unsupported_events.length > NAMED && ` and ${wf.unsupported_events.length - NAMED} more`}. <a href="/docs/using/ci#triggers">Which events start workflows</a>
@@ -228,12 +255,16 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
   .wf-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A workflow's name and its file (mono, smaller) on one baseline, the line centered in the row by
      padding: centered boxes of two fonts met only by chance, 0.67px apart in Safari. */
-  .wf-nav .nav-list a:has(.wf-file) { align-items: baseline; padding-block: calc((2.25rem - 1lh) / 2); } /* spacing: centers on its line, whatever the type's size */
+  .wf-nav .nav-list a:has(.wf-file, .wf-off) { align-items: baseline; padding-block: calc((2.25rem - 1lh) / 2); } /* spacing: centers on its line, whatever the type's size */
   /* The notice's own amber, over the list's muted icons (shell.css .nav-list a .octicon). */
   .wf-idle { align-self: center; display: inline-flex; }
   .wf-nav .nav-list a .wf-idle :global(.octicon) { color: var(--fg-attention); } /* global: an icon this page draws (Icon's svg carries no scope) */
+  .wf-off { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--fg-muted); }
+  .wf-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .wf-file { margin-left: auto; font-size: var(--text-xs); color: var(--fg-muted); }
   .wf-used { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+  /* Under a notice, apart from it: under the heading, the heading's own margin does that. */
+  .wf-used-under { margin-top: var(--space-parts); }
   .run-search { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: var(--space-inline); }
   /* The fields as tall as the Filter button beside them (a small button: 28px). */
   /* 9rem each beside the tabs; on a phone, see below. */

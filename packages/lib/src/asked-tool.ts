@@ -27,7 +27,14 @@ interface AskedQuestion {
   readonly several: boolean;
 }
 interface AskedTool {
-  readonly kind: "command" | "edit" | "write" | "question" | "other";
+  readonly kind:
+    | "command"
+    | "edit"
+    | "write"
+    | "web"
+    | "server"
+    | "question"
+    | "other";
   /** After "wants to": "run a command". */
   readonly wants: string;
   /** The file it changes. */
@@ -37,6 +44,11 @@ interface AskedTool {
   readonly also: readonly string[];
   /** The fields with no sentence of their own, as `name: value`, the value in JSON. */
   readonly rest: readonly string[];
+  /**
+   * The connected server whose tool it is, as its person named it, or "the server" for one that would read as githost
+   * itself: what it says of its tool isn't githost's word. Null for any other tool.
+   */
+  readonly server: string | null;
   /** Claude's own line on what a command is for. */
   readonly reason: string | null;
   /** What it asks its person, in order: only for a question. */
@@ -56,14 +68,102 @@ const NONE = {
   shown: [],
   also: [],
   rest: [],
+  server: null,
   reason: null,
   asks: [],
 };
-const other = (tool: string): AskedTool => ({
-  kind: "other",
-  wants: `use ${tool}`,
-  ...NONE,
-});
+/** A tool of an MCP server's, as Claude Code names it: `mcp__<server>__<tool>`. */
+const OF_SERVER = /^mcp__(.+?)__(.+)$/;
+/** What a tool was given, each field by its name. */
+const fieldTexts = (fields: ReadonlyMap<string, unknown>): AskedText[] =>
+  [...fields].map(([field, v]) => ({
+    label: JSON.stringify(field).slice(1, -1),
+    text: typeof v === "string" ? v : JSON.stringify(v),
+  }));
+
+/** A server's tool, or undefined for any other: Claude Code's own question shows its server, name and fields too. */
+function serverTool(tool: string, input: string | null): AskedTool | undefined {
+  const [, server, name] = OF_SERVER.exec(tool) ?? [];
+  if (server === undefined || name === undefined) return undefined;
+  // A connector of the person's own claude.ai, as Claude Code writes it.
+  const on = server.replace(/^claude_ai_/, "claude.ai ");
+  const base = {
+    ...NONE,
+    kind: "server",
+    wants: `use ${name} on ${on}`,
+    server: /git[\W_]*host/i.test(on) ? "the server" : on,
+    // Two servers can read alike: one named to look like a connector, or with the name's own `__` in it.
+    also: [`Claude Code calls it ${tool}.`],
+  } as const;
+  if (input === null) return base;
+  const fields = fieldsOf(input);
+  if (fields === undefined) return { ...base, kind: "other" };
+  return fields.size === 0
+    ? { ...base, also: ["It's given nothing.", ...base.also] }
+    : { ...base, shown: fieldTexts(fields) };
+}
+
+/** One no yes is taken to on githost: what it was given is all shown. */
+function other(
+  tool: string,
+  fields: ReadonlyMap<string, unknown> = new Map(),
+): AskedTool {
+  return {
+    kind: "other",
+    ...NONE,
+    wants: tool === "ExitPlanMode" ? "go ahead with its plan" : `use ${tool}`,
+    shown: fieldTexts(fields),
+  };
+}
+
+/** What Claude Code fetches or searches for itself: `field` is what it must be given, and `label` says what that is. */
+const WEB = {
+  WebFetch: { wants: "fetch a web page", field: "url", label: "The address" },
+  WebSearch: { wants: "search the web", field: "query", label: "The search" },
+} as const;
+const isWeb = (tool: string): tool is keyof typeof WEB =>
+  Object.hasOwn(WEB, tool);
+
+/** The site an address goes to, as its network name; undefined for what isn't the address of a page. */
+function siteOf(address: string): string | undefined {
+  try {
+    const { protocol, host } = new URL(address);
+    return /^https?:$/.test(protocol) && host !== "" ? host : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A page to fetch or a search, whole. */
+function webOf(tool: keyof typeof WEB, input: string | null): AskedTool {
+  const { wants, field, label } = WEB[tool];
+  const base = { ...NONE, kind: "web", wants } as const;
+  if (input === null) return base;
+  const fields = fieldsOf(input);
+  const what = fields?.get(field);
+  if (fields === undefined || typeof what !== "string")
+    return other(tool, fields);
+  // An address can name one site and go to another: `https://docs.example@evil.example/`, or a letter of another script.
+  const site = tool === "WebFetch" ? siteOf(what) : undefined;
+  if (tool === "WebFetch" && site === undefined) return other(tool, fields);
+  const prompt = tool === "WebFetch" ? fields.get("prompt") : undefined;
+  const asksOfIt = typeof prompt === "string";
+  return {
+    ...base,
+    shown: [
+      { label, text: what },
+      ...(asksOfIt
+        ? [{ label: "What it asks of the page", text: prompt }]
+        : []),
+    ],
+    also: site === undefined ? [] : [`It goes to ${site}.`],
+    rest: restOf(
+      [...fields].filter(
+        ([name]) => name !== field && !(asksOfIt && name === "prompt"),
+      ),
+    ),
+  };
+}
 
 /** A setting that changes what a yes does, said in a sentence where it's on. */
 const SAYS: Readonly<Record<Known, Readonly<Record<string, string>>>> = {
@@ -85,6 +185,11 @@ function fieldsOf(input: string): ReadonlyMap<string, unknown> | undefined {
     return undefined;
   }
 }
+
+const restOf = (fields: Iterable<readonly [string, unknown]>): string[] =>
+  [...fields].map(
+    ([name, v]) => `${JSON.stringify(name).slice(1, -1)}: ${JSON.stringify(v)}`,
+  );
 
 /** Claude Code's tool for asking its person something. */
 const QUESTION = "AskUserQuestion";
@@ -158,7 +263,11 @@ function askedTool(tool: string, input: string | null): AskedTool {
     const asks = questionsOf(fieldsOf(input) ?? new Map());
     return asks === undefined ? other(tool) : { ...base, asks };
   }
-  if (!isKnown(tool)) return other(tool);
+  if (isWeb(tool)) return webOf(tool, input);
+  const ofServer = serverTool(tool, input);
+  if (ofServer !== undefined) return ofServer;
+  if (!isKnown(tool))
+    return other(tool, input === null ? undefined : fieldsOf(input));
   const base = { ...WANTS[tool], ...NONE };
   if (input === null) return base;
   const fields = fieldsOf(input);
@@ -177,14 +286,10 @@ function askedTool(tool: string, input: string | null): AskedTool {
     left.delete(name);
     return v ? [says] : [];
   });
-  const rest = (): string[] =>
-    [...left].map(
-      ([name, v]) =>
-        `${JSON.stringify(name).slice(1, -1)}: ${JSON.stringify(v)}`,
-    );
+  const rest = (): string[] => restOf(left);
   if (tool === "Bash") {
     const command = text("command");
-    if (command === undefined) return other(tool);
+    if (command === undefined) return other(tool, fields);
     const reason = text("description") ?? null;
     return {
       ...base,
@@ -195,10 +300,10 @@ function askedTool(tool: string, input: string | null): AskedTool {
     };
   }
   const path = text("file_path");
-  if (path === undefined) return other(tool);
+  if (path === undefined) return other(tool, fields);
   if (tool === "Write") {
     const content = text("content");
-    if (content === undefined) return other(tool);
+    if (content === undefined) return other(tool, fields);
     return {
       ...base,
       path,
@@ -209,7 +314,7 @@ function askedTool(tool: string, input: string | null): AskedTool {
   }
   const before = text("old_string");
   const after = text("new_string");
-  if (before === undefined || after === undefined) return other(tool);
+  if (before === undefined || after === undefined) return other(tool, fields);
   return {
     ...base,
     path,

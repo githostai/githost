@@ -34,11 +34,15 @@ import type { Held } from "./slots-sql.ts";
 const STEP = { wants: "wants", what: "step", waits: "waits" } as const;
 
 /** What an agent asks to be allowed, as the slot holds it. */
-const stepOf = (now: Held): Inbox.ReadyStep => ({
-  wants: now[STEP.wants]?.[0] ?? "",
-  what: now[STEP.what]?.[0] ?? "",
-  waits: now[STEP.waits]?.[0] === "1",
-});
+const stepOf = (now: Held): Inbox.ReadyStep => {
+  const waits = now[STEP.waits]?.[0];
+  return {
+    wants: now[STEP.wants]?.[0] ?? "",
+    what: now[STEP.what]?.[0] ?? "",
+    waits: waits === "1" || waits === "held",
+    held: waits === "held",
+  };
+};
 
 /**
  * The kinds a slot holds. A failure is the account's own notice, a thread with no slot (threads-ops.ts deliverIn), which

@@ -361,7 +361,7 @@ async function learn(
         was = "disabled_fork";
       else if (added.length > 0 && by !== null && was === "disabled_inactivity")
         was = "active";
-      CiRunsSql.setWorkflowState(sql, path, was, now);
+      CiRunsSql.setWorkflowState(sql, path, was, null, now);
       for (const s of added)
         CiDefaultSql.insertSchedule(sql, {
           ...s,
@@ -615,7 +615,13 @@ function fireDue(
     countItems(due.length);
     for (const s of due) {
       if (idle) {
-        CiRunsSql.setWorkflowState(sql, s.path, "disabled_inactivity", now);
+        CiRunsSql.setWorkflowState(
+          sql,
+          s.path,
+          "disabled_inactivity",
+          null,
+          now,
+        );
         stop(sql, s.path);
         continue;
       }
@@ -650,6 +656,7 @@ function setEnabled(
   context: Repo.Context,
   path: string,
   enabled: boolean,
+  by: Repo.Actor | null,
   now: number,
 ): void {
   const { sql } = context;
@@ -657,6 +664,7 @@ function setEnabled(
     sql,
     path,
     enabled ? "active" : "disabled_manually",
+    by,
     now,
   );
   if (!enabled) return stop(sql, path);

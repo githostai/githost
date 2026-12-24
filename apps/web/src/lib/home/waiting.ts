@@ -49,6 +49,8 @@ export interface WaitingRow {
   readonly stands: Stands;
   /** What it asks, in its own words as it wrote them; null where they aren't here, or it asked for something with a name of its own. */
   readonly quote: string | null;
+  /** It has a question open in its session: which one, the reader's Inbox says (githost#841). */
+  readonly session?: true | undefined;
   /** The command or the file it asks to be allowed, as it is and on one line; undefined for any other question. */
   readonly step?: string | undefined;
   /** What it waits for, before `on`; "" where that says it all. */
@@ -239,6 +241,7 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
     return {
       ...itsPage("session"),
       words: questionLine(a.asleep),
+      session: true as const,
       act: {
         label: "Answer",
         href: page + (a.asleep ? "#write-text" : "#question"),
@@ -283,6 +286,7 @@ function needsRow(
     ...(held !== null
       ? heldRow(held, login)
       : (askedIn(from, { id, login }, on) ?? onIts(from, login, a.why))),
+    ...(a.why === "session" ? { session: true as const } : {}),
   };
 }
 
@@ -350,21 +354,36 @@ const oneLine = (text: string): string => {
     : line.slice(0, STEP_MOST).toWellFormed().trimEnd() + "…";
 };
 
-/** A step an agent asks the reader to allow, while it goes on or once it has stopped for the answer (githost#918). */
+/** What auth says a question with choices wants (its question titles): not a step, so its words are its own. */
+const ASKS_SOMETHING = "ask you something";
+
+/** How an agent stands with its step open. */
+const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
+  held
+    ? "does nothing else until you answer."
+    : waits
+      ? "has done what it could without it."
+      : "goes on with other work meanwhile.";
+
+/**
+ * A step an agent asks the reader to allow, while it goes on or once it has stopped for the answer (githost#918), or a
+ * question that Claude Code itself stands still for (githost#841).
+ */
 function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
   const row = readyRow(l);
   const what = oneLine(step.what);
+  const question = step.wants === ASKS_SOMETHING;
   return {
     ...row,
     key: l.who ?? row.key,
     going: !step.waits,
     stands: step.waits ? ("until-you" as const) : ("asked" as const),
-    ...(what === "" ? {} : { step: what }),
+    ...(what === "" ? {} : question ? { quote: what } : { step: what }),
     words:
-      `Asks to ${step.wants === "" ? "take a step" : step.wants}, and ` +
-      (step.waits
-        ? "has done what it could without it."
-        : "goes on with other work meanwhile."),
+      (question
+        ? "Asks you a question"
+        : `Asks to ${step.wants === "" ? "take a step" : step.wants}`) +
+      `, and ${meanwhile(step)}`,
     on: null,
   };
 }
@@ -383,8 +402,17 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
   for (const line of from.ready) {
     if (line.kind === "permission" && line.step !== null) {
       const row = stepRow(line, line.step);
+      const said = agents.get(row.key);
+      // The question open in its session is this one, and only this says which (githost#841).
+      if (said?.session === true && line.step.held)
+        agents.set(row.key, {
+          ...row,
+          startedBy: said.startedBy,
+          since: said.since,
+          others: said.others,
+        });
       // Something else it asked says it already, and this comes back once that's answered.
-      if (!agents.has(row.key)) agents.set(row.key, row);
+      else if (said === undefined) agents.set(row.key, row);
       continue;
     }
     const row = readyRow(line);
