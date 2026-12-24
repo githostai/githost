@@ -28,10 +28,12 @@ import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql"
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
+import listingOfflineOf0001 from "../../../migrations/listing-offline-of/0001-of.sql";
 import listingActed0001 from "../../../migrations/listing-acted/0001-acted.sql";
 import listingRests0001 from "../../../migrations/listing-rests/0001-rests.sql";
 import listingTrying0001 from "../../../migrations/listing-trying/0001-trying.sql";
 import listingUnbegun0001 from "../../../migrations/listing-unbegun/0001-unbegun.sql";
+import listingWindow0001 from "../../../migrations/listing-window/0001-window.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
@@ -245,6 +247,20 @@ const listingMigrations: readonly Migration[] = [
     name: "unbegun",
     sql: listingUnbegun0001,
   },
+  // The window it's asleep in, on somebody's own computer: one more column, an aspect of its own.
+  {
+    aspect: "listing-window",
+    version: 1,
+    name: "window",
+    sql: listingWindow0001,
+  },
+  // Whose the computer is that it waits for: one more column, an aspect of its own.
+  {
+    aspect: "listing-offline-of",
+    version: 1,
+    name: "of",
+    sql: listingOfflineOf0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -314,7 +330,7 @@ const COLUMNS =
   "machine_size AS machineSize, machine_state AS machineState, machine_since AS machineSince, " +
   "machine_idle_minutes AS machineIdleMinutes, machine_repo_id AS machineRepoId, " +
   "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince, " +
-  "run_offline AS runOffline, run_offline_since AS runOfflineSince, run_trying AS runTrying, acted_at AS actedAt";
+  "run_offline AS runOffline, run_offline_since AS runOfflineSince, run_offline_of AS runOfflineOf, run_trying AS runTrying, run_window AS runWindow, acted_at AS actedAt";
 
 type Row = {
   readonly accountId: number;
@@ -391,7 +407,9 @@ type Row = {
   readonly goalIdleSince: number | null;
   readonly runOffline: string | null;
   readonly runOfflineSince: number | null;
+  readonly runOfflineOf: number | null;
   readonly runTrying: string | null;
+  readonly runWindow: string | null;
   readonly actedAt: number | null;
 };
 
@@ -416,6 +434,7 @@ interface Needing {
   readonly incidentCause: string | null;
   readonly incidentUntil: number | null;
   readonly runState: string;
+  readonly runWindow: string | null;
   readonly runAsksOn: string | null;
   readonly runAsksThing: string | null;
   readonly goalIdleSince: number | null;
@@ -455,6 +474,8 @@ const toldOf = (r: Needing): string =>
         r.goalIdleSince,
         // Only of one that asked is it said that it goes on, so no other's turns tell anybody anything.
         r.needs === "asks" && Needs.inTurn(r),
+        // Written to in a closed window, it doesn't read that until the window's open, so its person is told (githost#981).
+        r.needs === "idle" && r.runState === "asleep" ? r.runWindow : null,
       ]);
 
 /**
@@ -806,10 +827,17 @@ function fromRow(r: Row): Listing.Row {
     offline:
       state !== "asleep" || r.runOffline === null || r.runOfflineSince === null
         ? null
-        : { computer: r.runOffline, since: r.runOfflineSince },
+        : {
+            account: r.runOfflineOf,
+            computer: r.runOffline,
+            since: r.runOfflineSince,
+          },
     ...(state !== "asleep" || r.runTrying === null
       ? {}
       : { trying: Listing.tryingOf(JSON.parse(r.runTrying)) }),
+    ...(state !== "asleep" || r.runWindow === null
+      ? {}
+      : { window: JSON.parse(r.runWindow) as Listing.WindowKept }),
     spend:
       r.spent === null
         ? null
@@ -1234,6 +1262,7 @@ function setRun(
   stopped: Ingest.AgentStopped | null,
   offline: Ingest.AgentOffline | null,
   trying: Listing.Trying | null,
+  window: Listing.WindowKept | null,
   at: number,
 ): boolean {
   let changed = false;
@@ -1286,7 +1315,9 @@ function setRun(
         incident_until: stopped?.until ?? null,
         run_offline: offline?.computer ?? null,
         run_offline_since: offline?.since ?? null,
+        run_offline_of: offline?.account ?? null,
         run_trying: trying === null ? null : JSON.stringify(trying),
+        run_window: window === null ? null : JSON.stringify(window),
         acted_at: actedBy(held, run, offline, at),
         // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
         // has it there: one that asks with no status since it was made isn't left at the back (githost#681).

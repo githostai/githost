@@ -35,6 +35,7 @@ const asks = (login: string, over: Partial<Agent> = {}): Agent => ({
   asked_on: { repository_id: 5, type: "Issue", number: 1 },
   message_id: null,
   other_questions_count: 0,
+  window: null,
   ...over,
 });
 const needs = (...agents: Agent[]): Needs => ({
@@ -402,4 +403,14 @@ void test("a step an agent asks to be allowed is under what stops others while i
     waitingOf(from({ ready: [step(false, "x".repeat(500))] }))[0]?.step ?? "",
     /^x{160}…$/,
   );
+});
+
+void test("a computer's question is the computer's, though it says which agent was used there (githost#916)", () => {
+  const [row] = waitingOf(
+    from({ ready: [line("transcripts", { who: "mara/scout", since: 5 })] }),
+  );
+  // scout is named in the words, and has no row of its own for it: it isn't what waits.
+  assert.equal(row?.who, null);
+  assert.equal(row.computer, true);
+  assert.equal(row.since, 5);
 });

@@ -280,6 +280,7 @@ describe("how a person's agents stand", () => {
               startedBy: null,
               on: null,
               message: null,
+              others: 0,
             },
           ],
           groups: [
@@ -429,6 +430,7 @@ describe("how a person's agents stand", () => {
         on: null,
         // Githost's own word to her of it, in her Inbox under this id.
         message: goalMessageId(LEAD, 12),
+        others: 0,
       },
     ]);
     await say(ORG, LEAD, goal("done", ADA));
@@ -485,6 +487,12 @@ describe("how a person's agents stand", () => {
     ).toEqual([
       { ...old, working: null, startedBy: null, on: null, message: null },
     ]);
+    // How many more it asked is read back as it was told (githost#955).
+    const more = { ...old, others: 2 };
+    expect(
+      Needs.standingOf({ agents: [more], groups: [], more: false })?.agents[0]
+        ?.others,
+    ).toBe(2);
   });
 
   it("says a limit that lifts is nobody's move, with when, and one that doesn't say is the person's", async () => {
@@ -950,6 +958,23 @@ describe("an agent that stopped with its goal not done", () => {
     await say(ORG, WORKER, up({ resting: 1_100 }));
     expect(await brief(ADA)).toEqual(quiet);
     expect(await idleOn(ORG, WORKER)).toBe(since);
+  });
+
+  it("says that it's asleep in a window githost can't open, and names the computer only to whose it is (githost#981)", async () => {
+    const asleep = (over: Partial<Ingest.AccountRunEvent> = {}): Said =>
+      run({ state: "asleep", since: 1_000, waits: false, ...over });
+    const windows = async () =>
+      (await told(ADA)).standings.flatMap((s) => s.agents.map((a) => a.window));
+    await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }), asleep());
+    expect(await windows()).toEqual([undefined]);
+    // The window closes after the goal was left undone, so that by itself is told.
+    const laptop = { account: ADA, computer: "reef-laptop" };
+    await say(ORG, WORKER, asleep({ window: laptop }));
+    expect(await windows()).toEqual([laptop]);
+    await say(ORG, WORKER, asleep({ window: { ...laptop, account: BO } }));
+    expect(await windows()).toEqual([{ account: BO, computer: null }]);
+    await say(ORG, WORKER, run({ state: "running", resting: 1_100 }));
+    expect(await windows()).toEqual([undefined]);
   });
 
   it("is its lead's where the lead set the goal, and the person's only while that lead can't act", async () => {

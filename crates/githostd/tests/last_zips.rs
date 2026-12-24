@@ -407,10 +407,19 @@ fn commits_go_straight_into_the_download_and_one_that_cannot_be_read_is_said() {
     let out = Stored::default();
     let (sent, failed) = send(&[home(&d.0)], &[], &out);
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!((sent[0].commits, sent[0].files_only), (0, true));
-    let zip = out.read(&sent[0].name);
+    let one = &sent[0];
+    assert_eq!((one.commits, one.missing, one.files_only), (0, 1, false));
+    let zip = out.read(&one.name);
     assert_eq!(zip["files/one.txt"], b"2");
-    assert!(!zip.contains_key("commits.bundle"));
+    let says = |name: &str| String::from_utf8(zip[name].clone()).unwrap();
+    assert!(says(NOTE).contains("Not all the commits of main could be read"));
+    assert!(says("Not here.txt").contains(".git (git's own)"));
+    // The files are in it as a commit too.
+    let bundle = d.0.join("b.bundle");
+    std::fs::write(&bundle, &zip["commits.bundle"]).unwrap();
+    let name = "refs/heads/ended/mara/20261223T000000Z";
+    git(&at, &["fetch", "-q", bundle.to_str().unwrap(), name]);
+    assert_eq!(git(&at, &["show", "FETCH_HEAD:one.txt"]), "2");
 }
 
 /// What git-lfs would commit in place of `text`: its pointer; and where it keeps its own copy.
