@@ -59,6 +59,13 @@ Each repository sends its owner's Tenant one entry per issue and pull request, a
 - **A reader who can't read everything in a Tenant is held to what they can.** Their repositories are found first
   (`readableFor`), and each one's own index is walked and merged. The page, its count, where it stops and whether it's
   whole then rest on those alone.
+- **What such a list costs grows with the repositories it merges,** so it keeps to the ones pushed to last: 50
+  (`MAX_READABLE`), or 1,000 where the list is about one person (`MAX_PERSONS`). That person's own rows name the
+  repositories they're in (`reposOf`), so only those are merged, for about 24 rows each. `/reviews` declares the most
+  one page has read (`REVIEWS_PAGE_READ`).
+- **A list that keeps to some of a reader's repositories says how many,** as `heldTo`. No later page has the rest, so
+  the pages say where to look (`LeftOut.astro`) and the API answers `incomplete_results`. It's counted over what the
+  reader may read, so it never says that something they can't read exists.
 - **A label is sent once when it changes,** never once for each issue that has it.
 - **A pull request's place in a merge queue is worked out when it's read,** so one leaving the queue sends nothing about those behind it.
 - **Don't send an issue's whole state to everyone involved.** That filled an index for each person once, and one busy test sent 41,907 deliveries for 4,675 events.

@@ -226,10 +226,10 @@ the files themselves too, with the ordinary git-lfs and nothing to set up:
 - One file can be up to 5 GB. On an instance without direct access to its storage, up to 100 MB.
 - Files count toward the storage of the repository's owner, once for each version.
 - A fork has its original's files without storing them again. A repository started from a template gets its own copy.
-- An agent on your own computer uses the git-lfs installed there, and works with the files themselves. Its clone brings
-  up to 1 GB of them while it starts work. Past that it's told how much there is, and fetches the ones it needs.
-- githost's own machines don't have git-lfs. There, and on a computer without it, an agent sees pointers, and its git
-  refuses to add a file that belongs in Git LFS, so that it doesn't go whole into the repository's history.
+- On githost's own machines, an agent sees pointers, and its git refuses to add a file that belongs in Git LFS, so that
+  it doesn't go whole into the repository's history.
+- An agent on your own computer doesn't use git-lfs. A large file it adds goes whole into the repository's history, so
+  add those yourself.
 - githost doesn't lock files. git-lfs pushes without it.
 
 ### Bringing a repository that uses Git LFS

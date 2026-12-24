@@ -1432,6 +1432,10 @@ export default {
         url.searchParams.get("filter") === "authored" && kind === "issue";
       return json({
         reviews,
+        // Past `c1.held` the viewer reads more repositories than the list takes entries from.
+        ...(url.searchParams.get("cursor") === "c1.held"
+          ? { heldTo: 1000 }
+          : {}),
         // The viewer's own (author:@me) stops before it has looked at everything, so it has a cursor, and is
         // counted whole; a closed one has a cursor and no count (Older then stays).
         cursor: ownIssues ? "more" : null,
@@ -6821,7 +6825,7 @@ function agentsSpent(url: URL): Response {
         },
       ],
       agentsCount: 1,
-      spendingNow: { agents: 0, more: false },
+      spendingNow: { agents: 0, more: false, who: [] },
       goals: [{ goal: "", ...one }],
     });
   }
@@ -6865,8 +6869,14 @@ function agentsSpent(url: URL): Response {
       },
     ],
     agentsCount: 4,
-    // One of those not named is, too.
-    spendingNow: { agents: 2, more: false },
+    // Those not in the list are, too.
+    spendingNow: {
+      agents: 6,
+      more: false,
+      who: ["ledger-bot", "tern", "plover", "knot", "dunlin"].map(
+        (login, i) => ({ accountId: i === 0 ? 201 : 210 + i, login }),
+      ),
+    },
     goals: [
       { goal: issue, ...spent(9) },
       { goal: '"Tidy the <docs>"', ...spent(5, 1) },
