@@ -997,6 +997,72 @@ describe("pulls: reviews", () => {
     });
   });
 
+  it("a finished review asks the agent that opened it to look now, from a writer or whomever was asked (githost#1028)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access).number;
+      let at = T0;
+      /** Whom the review asks to look now, and what its event carries for notify. */
+      const reviews = (
+        by: Issues.Acting,
+        event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT",
+        body = "",
+      ) => {
+        PullsOps.submitReview(access, by, n, { event, body }, (at += 1));
+        const e = sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM repo_events WHERE type = 'pulls.review_submitted' ORDER BY seq DESC LIMIT 1",
+          )
+          .one();
+        return (JSON.parse(e.payload) as { answers?: unknown }).answers;
+      };
+      const reader = acting(OTHER, "read");
+      const changes = reviews(owner, "REQUEST_CHANGES", "Add a test.");
+      const comments = reviews(owner, "COMMENT", "Is that meant?");
+      const approved = reviews(owner, "APPROVE");
+      const stranger = reviews(reader, "COMMENT", "Nice.");
+      PullsOps.requestReviewers(
+        access,
+        owner,
+        { number: n, accounts: [OTHER], teams: [], mode: "add" },
+        (at += 1),
+      );
+      // Asked, they answer it once; what they say after that is a reader's again.
+      const asked = reviews(reader, "COMMENT", "Fine by me.");
+      const after = reviews(reader, "COMMENT", "One more thing.");
+      // Its own remarks on its own pull request answer nobody.
+      const own = reviews(agent, "COMMENT", "Rebased.");
+      sql.exec(
+        "INSERT INTO auto_merge (number, method, enabled_by_id, act, enabled_at) SELECT ?, 'merge', ?, MAX(id), 1 FROM acts",
+        n,
+        OWNER,
+      );
+      return {
+        changes,
+        comments,
+        approved,
+        stranger,
+        asked,
+        after,
+        own,
+        // It merges by itself: a bare approval leaves the agent nothing to do, and one with words is still read.
+        merges: reviews(owner, "APPROVE"),
+        withWords: reviews(owner, "APPROVE", "Tell the team once it's in."),
+      };
+    });
+    expect(out).toEqual({
+      changes: [AGENT],
+      comments: [AGENT],
+      approved: [AGENT],
+      stranger: undefined,
+      asked: [AGENT],
+      after: undefined,
+      own: undefined,
+      merges: undefined,
+      withWords: [AGENT],
+    });
+  });
+
   it("waits on whoever asked for changes, not on somebody else who only answered a question (githost#157)", async () => {
     const out = await withCollab((access) => {
       const n = open(access).number;

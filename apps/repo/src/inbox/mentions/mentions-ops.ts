@@ -1,5 +1,5 @@
 // The Inbox's mentions aspect (program#379): when an agent heard each comment that mentioned it, and each
-// assignment and review request to it (githost#756), told to the repository it happened in, which keeps it (issues'
+// assignment and review request to it, and each answer (githost#756, #1028), told to the repository it happened in, which keeps it (issues'
 // mention_heard) for whoever wrote or assigned it to see. A mention's line keeps its comment's event (pend) until the agent's session
 // acknowledges the delivery that carried the line (hear); then mentions/send tells the repository,
 // one repository a turn, as the timeline aspect tells an agent's home it heard a note.
@@ -63,7 +63,7 @@ function eventOf(
 }
 
 /**
- * A line delivered to slot `key`: when it mentions this agent or hands it something, its event waits
+ * A line delivered to slot `key`: when it mentions this agent, hands it something or answers it, its event waits
  * for the slot's next acknowledgment. Taking that back comes with the same reason, and the repository
  * keeps nothing for it. Call inside the delivery's transaction.
  */
@@ -71,7 +71,9 @@ function pend(context: Ctx.Context, key: string, d: Inbox.Delivery): void {
   if (
     (d.reason !== "mention" &&
       d.reason !== "assign" &&
-      d.reason !== "review_requested") ||
+      d.reason !== "review_requested" &&
+      // A review of its pull request, or an answer to what it asked (githost#1028).
+      d.reason !== "answered_you") ||
     !isAgentId(context.entity.accountId) ||
     context.entity.retiredAt !== null
   )
