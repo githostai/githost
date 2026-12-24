@@ -29,6 +29,7 @@ import Time from "../Time.astro";
 import { dateValue, longDate, plural, repoPath, repoSettingsPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Sentence from "./MaySentence.astro";
+import TakeRepo from "./TakeRepo.astro";
 import RoleChoices from "./RoleChoices.astro";
 
 interface Props {
@@ -91,8 +92,8 @@ const asked = Astro.url.searchParams;
 const away = asked.get("confirm") === "take-away" ? asked.get("repo") : null;
 /** The one just taken away, said at the list's place with a way to add it back. */
 const took = asked.get("took");
-/** Each its own row; past MAY_REPOS, its Repositories tab has the rest, whose "Take away…" asks here. */
-const shown = rows.filter((r, i) => i < MAY_REPOS || r.name.toLowerCase() === away?.toLowerCase());
+/** Each its own row; past MAY_REPOS, its Repositories tab has the rest. */
+const shown = rows.slice(0, MAY_REPOS);
 const { every, works, starts } = may;
 /** The agents below that lose a role with it, and where: by repository, since that's what tells whose work stops. */
 const losers = taking?.agents ?? [];
@@ -153,10 +154,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   )}
   {shown.map(({ name: r, role, isPublic, mayChange }) => manages && r.toLowerCase() === away?.toLowerCase() ? (
     <li>
-      <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r} away from ${short}?`} action={page} value="take-away" confirm={`Take ${r} away`} cancel={`${page}#may-h`}>
-        <input slot="fields" type="hidden" name="repo" value={r} />
-        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} {" "}{keysAfter(uses, (at) => at.toLowerCase() === r.toLowerCase(), org !== null)}{" "}{isPublic && `${r} is public, so anyone can still read it.`}{hasBelow ? ` Adding ${r} again gives it back to ${short} alone.` : ` You can add ${r} again here, and choose its role.`}
-      </Confirm>
+      <TakeRepo {short} repo={r} {isPublic} {hasBelow} {uses} ofOrg={org !== null} action={page} cancel={`${page}#may-h`} />
     </li>
   ) : (
     <li class="set-row may-row">

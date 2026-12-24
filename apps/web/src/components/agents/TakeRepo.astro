@@ -1,0 +1,34 @@
+---
+/**
+ * The question before a repository is taken away from an agent, asked in its row, wherever "Take away…" was pressed:
+ * under "What it may do" (MayDo.astro) or on its Repositories tab (githost#902).
+ *
+ * @example <TakeRepo short="builder-7" repo="ines/orbit" isPublic={false} hasBelow uses={a.uses} ofOrg={false} action="/agents/ines/builder-7" cancel="/agents/ines/builder-7#may-h" />
+ */
+import { keysAfter, type AgentKeys } from "../../lib/account/agent-keys";
+import Confirm from "../Confirm.astro";
+
+interface Props {
+  /** The agent's name without its owner's. */
+  short: string;
+  /** `owner/name`. */
+  repo: string;
+  isPublic: boolean;
+  /** Whether it made any agents: they lose the role with it. */
+  hasBelow: boolean;
+  /** Its saved keys, for what becomes of them. */
+  uses: AgentKeys;
+  /** It's an organization's agent. */
+  ofOrg: boolean;
+  action: string;
+  cancel: string;
+  /** The tab it's asked on, where that isn't Overview: the answer comes back there. */
+  from?: string | undefined;
+}
+const { short, repo, isPublic, hasBelow, uses, ofOrg, action, cancel, from } = Astro.props;
+---
+<Confirm id="take-away" neutral={!hasBelow} title={`Take ${repo} away from ${short}?`} action={action} value="take-away" confirm={`Take ${repo} away`} cancel={cancel}>
+  <input slot="fields" type="hidden" name="repo" value={repo} />
+  {from !== undefined && <input slot="fields" type="hidden" name="from" value={from} />}
+  {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} {" "}{keysAfter(uses, (at) => at.toLowerCase() === repo.toLowerCase(), ofOrg)}{" "}{isPublic && `${repo} is public, so anyone can still read it.`}{hasBelow ? ` Adding ${repo} again gives it back to ${short} alone.` : ` You can add ${repo} again here, and choose its role.`}
+</Confirm>
