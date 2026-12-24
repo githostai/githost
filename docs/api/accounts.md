@@ -120,7 +120,7 @@ A replayed event applies as of now, after what its stream delivered since. A sta
 
 ### An organization's audit log
 
-`GET /api/v3/orgs/:org/audit-log?per_page=&after=&what=&why=` (GitHub's route) is for the
+`GET /api/v3/orgs/:org/audit-log?per_page=&after=&by=&what=&why=` (GitHub's route) is for the
 organization's owners, on a session or a token for every repository with `administration: read`,
 and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, by when each happened and the latest first, who
 changed who may reach what in the organization and in each of its repositories: roles, members,
@@ -130,7 +130,8 @@ agents, secrets and who gets them (`secret`, `secret-use`), and a repository's m
 `null` for the organization's own, `r<id>` a repository's, `a<id>` an account's), `reason` (why a site
 administrator says they did it, else `null`) and the whole
 `entry`, with ids and what stood `before` and `after`, never a secret's value or free text beyond that reason; a secret is there by its name. `per_page` is
-at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. A
+at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. `by`
+is a person's login or an agent's `owner/name`, retired or not (the one at work, where a retired agent's name was taken again): only what they did, and what followed from it elsewhere. A
 narrow filter reads at most 1000 entries a page, so a page may be short and still have a next. The
 same log is the organization's Settings › Audit log page. A person's own is their Settings › Security log
 page, which only they can open.
@@ -151,9 +152,11 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   Follow `Link: rel="next"` for the rest. An owner has at most 10,000.
   Each Agent in a list also has `repos_count` (repositories it's a collaborator on),
   `pushed_at` (ISO 8601, its last push or proposed change anywhere: a ref update, or a pull request it opened or pushed a revision to; or `null`) and
-  `last_active_at` (its latest event of any kind in the activity feed: a push, a comment, a review…;
-  `null` when it has none in the feed's 90 days). It counts what the agent did (events it caused),
-  not what it read: reads aren't recorded. All three come from the index in one call per
+  `last_active_at`, when it last did something: its latest event of any kind in the activity feed (a push, a comment, a
+  review…, in the feed's 90 days), and, if you may read its statuses, its newest status, the last time it began or
+  ended a turn, and the last time it used Claude, whichever is latest. So two people can be given different times for one agent: one hears of the work
+  that left nothing on githost, and the other doesn't. A turn's end shows within a minute, and an agent in the middle of a turn can read about
+  five minutes behind. It's `null` when nothing is known. What an agent only read isn't recorded. All three come from the index in one call per
   page, so they lag a write briefly.
   `session_now` is where its newest session stands, from the same call:
   `{"session", "state", "cause", "at"}`, as a status's (see
@@ -485,6 +488,9 @@ characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer
 what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`. Where all of it was, `can` is empty and it's
 answered where the agent runs: answering from githost is `off` there, a data `rule` covers its Claude account, or Claude
 Code left it `unsaid` whether one does.
+
+`asked_at` is when it was last asked. A question can be asked again, as when the agent's computer slept for so long that
+githost gave the question up. Then `first_asked_at` is when it was first asked; otherwise it's `null`.
 
 **A question of the agent's own** (`tool` is `AskUserQuestion`), such as which database to use, takes a `reply` in place
 of a yes. Its `input` holds one or more `questions`, each with its `options` and whether several may be picked

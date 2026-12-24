@@ -21,7 +21,7 @@ import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
-import { leftOutWords, wentWords } from "../../../../lib/account/left-work";
+import { leftOutWords, wentUnbegunWords, wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { isWikiRepo, PUBLISH_GUIDE } from "../../../../lib/wiki";
 import { placesOf } from "../../../../lib/account/profile";
@@ -271,7 +271,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     {((s.kept !== null && s.kept.length > 0) || unpushedWhere !== null || wentHere !== null) && (
       <section class="ss-kept-box" aria-labelledby="kept-h">
         <h2 id="kept-h" class="ss-h">Its work</h2>
-        {wentHere !== null && <p class="ss-went">{wentWords(short, wentHere)}</p>}
+        {wentHere !== null && <p class="ss-went">{s.nativeId === null ? wentUnbegunWords(short, wentHere) : wentWords(short, wentHere)}</p>}
         {unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
           <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
         )}

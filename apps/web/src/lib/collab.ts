@@ -215,6 +215,9 @@ export function queueAbilities(
   return { enqueue: of("can_enqueue"), dequeue: of("can_dequeue") };
 }
 
+/** What the viewer's approval does by itself, where merging is on and it's all that's missing. */
+export type Approving = "merge" | "queue";
+
 /** A team asked to review: `named` only for somebody inside its organization (lib/repo/asked-teams.ts). */
 export interface AskedTeam {
   id: number;

@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
+import * as MergeClient from "../src/merge/merge-client.ts";
 import * as TenantClient from "../src/tenant/tenant-client.ts";
 
 /** An object that answers every call with `answer`. */
@@ -16,17 +17,41 @@ const tenant = (answer: unknown) => ({
   token: undefined,
 });
 
+describe("a repository on the version before", () => {
+  it("hasn't said whether an approval merges, or what its base changed since it was read", async () => {
+    const read = (answer: unknown) =>
+      MergeClient.readMergeBox(
+        { RepoDomain: answering(answer), token: undefined },
+        1,
+        2,
+      );
+    const box = { canMerge: false };
+    expect(await read(box)).toEqual({
+      ...box,
+      approvalMerges: false,
+      baseSince: null,
+    });
+    const said = { ...box, approvalMerges: true, baseSince: null };
+    expect(await read(said)).toEqual(said);
+  });
+});
+
 describe("a Tenant on the version before", () => {
-  it("doesn't know what an audited key is called", async () => {
+  it("answers everybody's entries when asked for one agent's, and only that agent's are shown", async () => {
+    const of = (seq: number, by: unknown) => ({
+      seq,
+      entry: { by },
+      key: null,
+    });
     const page = await TenantClient.auditLog(
-      tenant({ entries: [{ seq: 2 }, { seq: 1, key: "CI" }], next: null }),
+      tenant({
+        entries: [of(3, { id: 5 }), of(2, null), of(1, { id: 6 })],
+        next: 1,
+      }),
       { tenantId: 1 },
-      { before: null, limit: 30, what: null, why: null },
+      { before: null, limit: 30, by: 6, what: null, why: null },
     );
-    expect(page.entries).toEqual([
-      { seq: 2, key: null },
-      { seq: 1, key: "CI" },
-    ]);
+    expect(page).toEqual({ entries: [of(1, { id: 6 })], next: 1 });
   });
 
   it("hasn't said whether an agent has a role where its keys are", async () => {
@@ -44,38 +69,23 @@ describe("a Tenant on the version before", () => {
     ).toEqual([null, false]);
   });
 
-  it("hasn't said which of an agent's repositories are public, or where its role may be changed", async () => {
-    const read = (repos: readonly unknown[]) =>
-      TenantClient.agentRepos(
-        tenant({ every: null, repos, next: null }),
-        { tenantId: 1 },
-        { accountId: 2, after: null, limit: 30 },
-      );
-    const said = { repoId: 2, isPublic: true, mayChange: true };
-    expect((await read([{ repoId: 1 }, said])).repos).toEqual([
-      { repoId: 1, isPublic: false, mayChange: false },
-      said,
-    ]);
-  });
-
-  it("isn't read for one day's spend, which it answers for every day", async () => {
-    const answer = (days: readonly number[]) => ({
+  it("hasn't said how many agents spent, or when each last did", async () => {
+    const answer = {
       team: { microUsd: 3, days: [1, 2] },
       since: 1,
-      agents: [{ accountId: 2, microUsd: 3, days, below: 0, on: [] }],
+      agents: [{ accountId: 2, microUsd: 3, days: [1, 2], below: 0, on: [] }],
       goals: [],
-    });
-    const read = (days: readonly number[], of?: number) =>
-      TenantClient.spent(tenant(answer(days)), { tenantId: 1 }, [0, 1, 2], of);
-    await expect(read([1, 2], 1)).rejects.toMatchObject({ status: 503 });
-    // Nor does it say how many agents spent, or when each last did.
-    const filled = (days: readonly number[]) => ({
-      ...answer(days),
-      agents: answer(days).agents.map((a) => ({ ...a, lastAt: null })),
+    };
+    const read = await TenantClient.spent(
+      tenant(answer),
+      { tenantId: 1 },
+      [0, 1, 2],
+    );
+    expect(read).toEqual({
+      ...answer,
+      agents: answer.agents.map((a) => ({ ...a, lastAt: null })),
       agentsCount: null,
     });
-    expect(await read([2], 1)).toEqual(filled([2]));
-    expect(await read([1, 2])).toEqual(filled([1, 2]));
   });
 });
 
