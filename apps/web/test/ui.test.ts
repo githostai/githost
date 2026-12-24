@@ -7744,7 +7744,7 @@ void describe("server rendering", () => {
     // offer. A refused form keeps it, with the choice open to see.
     assert.match(
       await get("/settings/agents?new=1"),
-      /<details class="na-role"(?![^>]* open)[^>]*>\s*<summary[^>]*>Its role in each:[\s\S]*?>Write<[\s\S]*?workflow files and hooks included[\s\S]*?value="write" checked[\s\S]*?value="triage"(?! checked)[\s\S]*?value="read"(?! checked)/,
+      /<details class="na-role"(?![^>]* open)[^>]*>\s*<summary[^>]*>Its role in each<[\s\S]*?>Write<[\s\S]*?workflow files and hooks included[\s\S]*?value="write" checked[\s\S]*?value="triage"(?! checked)[\s\S]*?value="read"(?! checked)/,
     );
     const asked = async (more: Record<string, string>) =>
       (

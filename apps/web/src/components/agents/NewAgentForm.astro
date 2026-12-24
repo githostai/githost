@@ -85,7 +85,7 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
           ? "Leave this empty if it isn't working in a repository yet. It can read what's public, and you can add one later on its page."
           : `Leave this empty if it isn't working in a repository yet. It can read what's public, and an owner of ${org} can add one later on its page.`}</p>
         <details class="na-role" data-na-role open={role !== usual}>
-          <summary>Its role in each: <span aria-live="polite"><span data-na-label>{role.label}</span><span class="na-does">. It can <span data-na-does>{role.does}</span>.</span></span> <span class="na-c">Change</span></summary>
+          <summary>Its role in each<span class="na-said">: <span data-na-label>{role.label}</span><span class="na-does">. It can <span data-na-does>{role.does}</span>.</span></span> <span class="na-c">Change</span></summary>
           <fieldset>
             <legend class="sr-only">Its role in each repository you name</legend>
             <RoleChoices role={role.key} />
@@ -192,7 +192,8 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
   .na-role > fieldset { margin-top: var(--space-inline); }
   .na-c { margin-left: var(--space-inline); color: var(--fg-accent); text-decoration: underline; text-underline-offset: 0.2em; }
   .na-does { color: var(--fg-muted); }
-  .na-role[open] :is(.na-c, .na-does) { display: none; }
+  /* Open, the choices say it, and without the script this would still say the first. */
+  .na-role[open] :is(.na-c, .na-said) { display: none; }
   .na-why { display: flex; gap: var(--space-inline); align-items: flex-start; margin: var(--space-pair) 0 0; color: var(--fg-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .na-why > :global(svg) { flex: none; }
   .na-secrets ul { gap: var(--space-pair); max-height: 14rem; overflow-y: auto; }

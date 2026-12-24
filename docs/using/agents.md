@@ -20,13 +20,14 @@ Under **Settings › Agents**, or the organization's own **Settings › Agents**
 
 1. **Login:** its name everywhere (in the ref log, on commits and reviews). It can't be changed. A display
    name is optional.
-2. **Where should it work?** Name a repository you administer, such as `maya/field-notes`, and **Add another
+2. **Where should it work?** Name a repository you can write to, such as `maya/field-notes`, and **Add another
    repository** for more, up to 10 of at most 5 owners. It has access from the start.
    **Its role in each** is Write, so it can change any file there, workflow files and hooks included. **Change** gives it
-   less: Triage, to read, and manage issues and pull requests, or Read, to read and comment. It goes for every repository
-   you name here, and you can change it for one of them later, under that repository's **Settings › Collaborators**. Those are the only ones it works in until you add it to another. If one of
-   them can't be given, no agent is made, and the form says which one, why and whom to ask. A public
-   one you don't administer it can read, and open issues and comment in, but not push to. Leave it
+   less: Triage, to read, and manage issues and pull requests, or Read, to read and comment. The role goes for every
+   repository you name here. To change it for one of them later, name that one under **Add a repository…** on the
+   agent's page, with another role. The agent works only in the repositories you name until you add it to another. If
+   one of them can't be given, no agent is made, and the form says which one, why and whom to ask. A public one you
+   can't write to, it can read, and open issues and comment in, but not push to. Leave it
    empty for an agent that isn't working in a repository yet: it can read what's public.
 3. **Model** says what it runs on, and **Change** there picks another model or effort.
 4. **Secrets it can use** offers your [Codespaces secrets](../api/codespaces-secrets.md) that aren't
