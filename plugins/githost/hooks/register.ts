@@ -4453,6 +4453,8 @@ export class Desk {
 export const ASKED_TOOLS = FOLLOWED_TOOLS;
 /** Claude Code's tool for a question of the agent's own (githost#948): nothing to allow, so it's replied to. */
 const OWN_QUESTION = "AskUserQuestion";
+/** The most of what a server says about its tool that goes with a question. */
+const ABOUT_MAX = 2000;
 /**
  * Whether a tool's steps are followed from `tool.call` to its end. Any other tool is heard of only once Claude Code
  * asks a person about it (`tool.check`), and that it ran only once it has finished: a hook around its call or its run
@@ -4613,6 +4615,8 @@ export const saidNo = (words: string | undefined): string =>
 interface AskedStep {
   readonly tool: string;
   readonly helper: string | undefined;
+  /** What a server says its tool does, as Claude Code's own question shows it. */
+  readonly about: string | undefined;
   input: string;
   /** Claude Code will ask a person about it. */
   asks: boolean;
@@ -4763,6 +4767,7 @@ export class Questions {
     tool: string,
     helper: string | undefined,
     input: Obj,
+    about?: string,
   ): void {
     let settle: AskedStep["settle"] = () => undefined;
     const settled = new Promise<PersonsAnswer | undefined>((ok) => {
@@ -4771,6 +4776,7 @@ export class Questions {
     this.steps.set(id, {
       tool,
       helper,
+      about,
       input: sameWhatever(input),
       asks: false,
       holds: false,
@@ -4803,8 +4809,9 @@ export class Questions {
     tool: string,
     helper: string | undefined,
     input: unknown,
+    about?: string,
   ): void {
-    if (!this.steps.has(id)) this.began(id, tool, helper, {});
+    if (!this.steps.has(id)) this.began(id, tool, helper, {}, about);
     this.checked(id, true, input);
   }
 
@@ -4881,6 +4888,12 @@ export class Questions {
     const said = await step.unheld.said;
     step.put = said === "asked";
     return said;
+  }
+
+  /** A server's words on its tool, masked, and cut to what githost takes. */
+  private async aboutOf(words: string): Promise<string> {
+    const said = await this.dock.redact(maskKeys(words));
+    return said.length > ABOUT_MAX ? `${said.slice(0, ABOUT_MAX)}…` : said;
   }
 
   /** Whether its person has been asked about this step on githost, while it's refused here. */
@@ -4998,12 +5011,17 @@ export class Questions {
           ? await this.shown(tool, input)
           : { text: "", hidden: "off" as const };
     const digest = await digestOf(text);
+    const about =
+      step.about === undefined || text === ""
+        ? undefined
+        : await this.aboutOf(step.about);
     void this.tell(step, {
       step: id,
       tool: stays === undefined ? tool : "",
       input: text,
       digest,
       ...(hidden === undefined ? {} : { hidden }),
+      ...(about === undefined ? {} : { reason: about }),
       ...(folder === undefined || stays !== undefined ? {} : { folder }),
       ...(helper === undefined || stays !== undefined ? {} : { helper }),
     });
@@ -10633,6 +10651,18 @@ export function register(on: On): void {
     if (id !== undefined) questions?.ran(id);
     return await next(e);
   });
+  // What a server says its tool does, kept for when a person is asked about it. Nothing about it changes.
+  const abouts = new Map<string, string>();
+  on("tool.describe", async (_$, e, next) => {
+    const said = await next(e);
+    if (isObj(e) && isObj(said)) {
+      const tool = str(e, "tool");
+      const about = str(said, "description");
+      if (tool?.startsWith("mcp__") === true && about !== undefined)
+        abouts.set(tool, about);
+    }
+    return said;
+  });
   // Any other tool a person is asked about (isFollowed): from the asking to its result.
   on("tool.check", async (_$, e, next) => {
     const verdict = await next(e);
@@ -10646,7 +10676,13 @@ export function register(on: On): void {
       isObj(verdict) &&
       verdict.decision === "ask"
     )
-      questions?.asksOther(id, tool, str(e, "agentId"), e.input);
+      questions?.asksOther(
+        id,
+        tool,
+        str(e, "agentId"),
+        e.input,
+        abouts.get(tool),
+      );
     return verdict;
   });
   on("classic.PostToolUse", async (_$, e, next) => {

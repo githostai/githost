@@ -59,7 +59,8 @@ void test("a yes is for a known tool given what it needs, and for nothing else",
   for (const [tool, input] of [
     ["WebFetch", '{"url":["https://example.com"]}'],
     ["WebSearch", "{}"],
-    ["mcp__linear__create_issue", '{"title":"x"}'],
+    ["mcp__linear__create_issue", "[]"],
+    ["mcp__linear", '{"title":"x"}'],
     ["ExitPlanMode", '{"plan":"x"}'],
     ["toString", "{}"],
     ["Bash", '{"command":["ls"]}'],
@@ -99,16 +100,18 @@ void test("a page to fetch and a search are shown whole, and may be allowed", ()
   assert.equal(mayAllow("WebSearch", '{"query":"tides"}'), true);
 });
 
-void test("any other tool says whose it is, and what it was given", () => {
+void test("a server's tool says whose it is and what it was given, and may be allowed", () => {
   const r = asked("mcp__claude_ai_Linear__create_issue", {
     title: "A\nB",
     labels: ["bug"],
   });
-  assert.equal(r.wants, "use create_issue from claude_ai_Linear");
+  assert.equal(r.wants, "use create_issue on claude.ai Linear");
   assert.deepEqual(r.shown, [
     { label: "title", text: "A\nB" },
     { label: "labels", text: '["bug"]' },
   ]);
+  assert.equal(mayAllow("mcp__linear__create_issue", '{"title":"x"}'), true);
+  assert.equal(asked("mcp__linear__list", {}).also.length, 1);
   assert.equal(askedTool("ExitPlanMode", null).wants, "go ahead with its plan");
   assert.equal(askedTool("Skill", null).wants, "use Skill");
 });

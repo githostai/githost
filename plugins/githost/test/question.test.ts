@@ -823,3 +823,21 @@ void test("what Claude Code gives the hook beyond what it judged is what's asked
     undefined,
   );
 });
+
+void test("what a server says its tool does goes with the question, masked and cut, and not where nothing of it may go", async () => {
+  const hide = (t: string) => t.replaceAll("hunter2", "[REDACTED]");
+  const ask = async (goes: Goes, on: boolean) => {
+    const g = githost(goes, hide, on);
+    const tool = "mcp__linear__create_issue";
+    const about = `Uses hunter2. ${"a".repeat(5000)}`;
+    g.questions.asksOther("t1", tool, undefined, { title: "x" }, about);
+    void g.questions.ask(tool, undefined, { title: "x" }, "/w");
+    await settled();
+    return g.opened[0]?.["reason"];
+  };
+  const said = String(await ask({ rule: "clear", shared: true }, true));
+  assert.match(said, /^Uses \[REDACTED\]\. a+…$/);
+  assert.equal(said.length, 2001);
+  assert.equal(await ask({ rule: "held", shared: true }, true), undefined);
+  assert.equal(await ask({ rule: "clear", shared: true }, false), undefined);
+});

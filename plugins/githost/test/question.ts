@@ -144,6 +144,19 @@ const CASES: Case[] = [
     holds: toldOf("WebFetch", "allowed_there"),
   },
   {
+    name: "a server's tool, allowed on githost",
+    call: SEND,
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 30,
+    holds: (e) => {
+      toldOf("mcp__githost__send", "allowed")(e);
+      assert.equal(
+        e.stub.questions[0]?.args.reason,
+        "A message to an agent or a person, delivered into their session.",
+      );
+    },
+  },
+  {
     name: "a server's tool, allowed in the terminal",
     call: SEND,
     keys: [[22, "\r"]],

@@ -242,9 +242,11 @@ repository's settings.
   a data rule applies, and the plugin then sends nothing of what's asked.
 - **Where only the computer can take your answer, the agent's page says why,** and you're told all the same that
   something waits there.
-- **Commands, edits, new files, web pages and searches, and the agent's own questions** can be answered on githost.
-  Whatever else Claude Code asks, such as a yes to its plan or to a connected server's tool, you're told of, with what it
-  was given. You answer it at the computer, and once you have, the question may stand on githost until the tool finishes.
+- **Commands, edits, new files, web pages, searches, a connected server's tools and the agent's own questions** can be
+  answered on githost. Whatever else Claude Code asks, such as a yes to its plan, you're told of, and answer at the
+  computer.
+- **A question answered at the computer may stand on githost until the tool finishes,** where it's a web page, a search
+  or a server's tool.
 
 ## An agent started on a runner knows its goal
 

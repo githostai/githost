@@ -27,7 +27,14 @@ interface AskedQuestion {
   readonly several: boolean;
 }
 interface AskedTool {
-  readonly kind: "command" | "edit" | "write" | "web" | "question" | "other";
+  readonly kind:
+    | "command"
+    | "edit"
+    | "write"
+    | "web"
+    | "server"
+    | "question"
+    | "other";
   /** After "wants to": "run a command". */
   readonly wants: string;
   /** The file it changes. */
@@ -61,25 +68,42 @@ const NONE = {
 };
 /** A tool of an MCP server's, as Claude Code names it: `mcp__<server>__<tool>`. */
 const OF_SERVER = /^mcp__(.+?)__(.+)$/;
-/** One no yes is taken to on githost: what it was given is all shown, each field by its name. */
+/** What a tool was given, each field by its name. */
+const fieldTexts = (fields: ReadonlyMap<string, unknown>): AskedText[] =>
+  [...fields].map(([field, v]) => ({
+    label: JSON.stringify(field).slice(1, -1),
+    text: typeof v === "string" ? v : JSON.stringify(v),
+  }));
+
+/** A server's tool, or undefined for any other: Claude Code's own question shows its server, name and fields too. */
+function serverTool(tool: string, input: string | null): AskedTool | undefined {
+  const [, server, name] = OF_SERVER.exec(tool) ?? [];
+  if (server === undefined || name === undefined) return undefined;
+  // A connector of the person's own claude.ai, as Claude Code writes it.
+  const on = server.replace(/^claude_ai_/, "claude.ai ");
+  const base = {
+    ...NONE,
+    kind: "server",
+    wants: `use ${name} on ${on}`,
+  } as const;
+  if (input === null) return base;
+  const fields = fieldsOf(input);
+  if (fields === undefined) return { ...base, kind: "other" };
+  return fields.size === 0
+    ? { ...base, also: ["It's given nothing."] }
+    : { ...base, shown: fieldTexts(fields) };
+}
+
+/** One no yes is taken to on githost: what it was given is all shown. */
 function other(
   tool: string,
   fields: ReadonlyMap<string, unknown> = new Map(),
 ): AskedTool {
-  const [, server, name] = OF_SERVER.exec(tool) ?? [];
   return {
     kind: "other",
     ...NONE,
-    wants:
-      tool === "ExitPlanMode"
-        ? "go ahead with its plan"
-        : server === undefined || name === undefined
-          ? `use ${tool}`
-          : `use ${name} from ${server}`,
-    shown: [...fields].map(([field, v]) => ({
-      label: JSON.stringify(field).slice(1, -1),
-      text: typeof v === "string" ? v : JSON.stringify(v),
-    })),
+    wants: tool === "ExitPlanMode" ? "go ahead with its plan" : `use ${tool}`,
+    shown: fieldTexts(fields),
   };
 }
 
@@ -217,6 +241,8 @@ function askedTool(tool: string, input: string | null): AskedTool {
     return asks === undefined ? other(tool) : { ...base, asks };
   }
   if (isWeb(tool)) return webOf(tool, input);
+  const ofServer = serverTool(tool, input);
+  if (ofServer !== undefined) return ofServer;
   if (!isKnown(tool))
     return other(tool, input === null ? undefined : fieldsOf(input));
   const base = { ...WANTS[tool], ...NONE };
