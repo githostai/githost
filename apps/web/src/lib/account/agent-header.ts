@@ -703,7 +703,7 @@ export function waitsFor(
     return `${h.short} isn't getting messages now, so it waits.`;
   if (h.state.question !== undefined && !h.state.question.asleep)
     // Waiting for a sign-in, it asked nobody anything: what's written waits for the sign-in too (githost#639).
-    return `${h.short} reads this once ${h.state.question.signIn ? (h.state.question.mine ? "you've signed in to Claude on its computer" : "somebody has signed in to Claude on its computer") : h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
+    return `${h.short} reads this once ${h.state.question.signIn ? (h.state.question.mine ? "you've signed in to Claude on its computer" : "somebody has signed in to Claude on its computer") : h.state.question.mine ? "you've answered its question" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
   if (h.state.trying === true) return triesSooner(h.short);
