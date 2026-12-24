@@ -498,7 +498,7 @@ void describe("server rendering", () => {
     // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
       section("agents-h"),
-      /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?>Search is slow<[\s\S]*?Out of budget/,
+      /Your agents<[\s\S]*?>ledger-bot<[\s\S]*?>Search is slow<[\s\S]*?Out of budget/,
     );
     // Its goal leads to where its page has it, as it looks like it does (githost#267).
     assert.match(

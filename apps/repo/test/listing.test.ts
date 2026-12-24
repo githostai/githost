@@ -2021,6 +2021,9 @@ describe("the owner's listing row", () => {
     expect(first.led.agents.map((a) => a.accountId)).not.toContain(id(6));
     expect(first.led.quiet).toBe(1);
     expect(first.led.more).toBe(true);
+    // Shown or still, those are all it leads: Home counts who works only then (githost#157).
+    expect(first.led.quietIds).toEqual([id(6)]);
+    expect(first.led.whole).toBe(true);
     // One that has never said anything: what it opened, its open pull request before a newer issue, where the caller
     // reads the repository (githost/program#474). One that has spoken says that.
     expect(first.led.opened).toEqual([]);

@@ -5347,7 +5347,15 @@ const TENANTS: Record<
           agents: [{ agentId: SCOUT, status: null, actedAt: null }],
           next: null,
         },
-        led: { agents: [], more: false, quiet: 0, away: [], opened: [] },
+        led: {
+          agents: [],
+          more: false,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          away: [],
+          opened: [],
+        },
       } satisfies Listing.Said);
     // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
@@ -6312,6 +6320,8 @@ const TENANTS: Record<
           ],
           more: false,
           quiet: 0,
+          quietIds: [],
+          whole: true,
           // Its computer has been gone three days, and its goal is still open (githost#944).
           away: [
             {

@@ -201,6 +201,10 @@ interface ListingLed {
   readonly more: boolean;
   /** Of those looked at, how many are stopped or done and have been still a day or more: not shown. */
   readonly quiet: number;
+  /** Which those are, by account id. */
+  readonly quietIds: readonly number[];
+  /** Every agent it leads is in `agents` or `quietIds`. */
+  readonly whole: boolean;
   /**
    * Of those looked at, the ones asleep on a computer that has been offline a day or more, with something of the
    * caller's waiting there: a goal still open, or a message they haven't read (githost#944).

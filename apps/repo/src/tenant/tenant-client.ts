@@ -2372,11 +2372,19 @@ async function tenantAgentsSaid(
     )
   ).json<
     Omit<Listing.Said, "led"> & {
-      readonly led: Older<Listing.Led, "opened">;
+      readonly led: Older<Listing.Led, "opened" | "quietIds" | "whole">;
     }
   >();
-  // 61 doesn't say what one that has said nothing opened.
-  return { ...said, led: { ...said.led, opened: said.led.opened ?? [] } };
+  // 61 doesn't say what one that has said nothing opened, and 62 not whether these are all it leads.
+  return {
+    ...said,
+    led: {
+      ...said.led,
+      opened: said.led.opened ?? [],
+      quietIds: said.led.quietIds ?? [],
+      whole: said.led.whole ?? false,
+    },
+  };
 }
 
 /** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */

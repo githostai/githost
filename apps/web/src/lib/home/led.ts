@@ -442,11 +442,14 @@ export function movingOf(agents: readonly LedAgent[]):
       readonly working: number;
       readonly not: number;
       readonly last: number | null;
+      /** The one, where it's one. */
+      readonly only: LedAgent | null;
     }
   | undefined {
   let working = 0;
   const stopped: (number | null)[] = [];
-  for (const a of agents.filter((x) => waitsSince(x) === null))
+  const counted = agents.filter((x) => waitsSince(x) === null);
+  for (const a of counted)
     if (a.stopped !== null) stopped.push(a.stopped.since);
     else if (a.rests !== null) stopped.push(a.rests.since);
     else if (a.working) working++;
@@ -456,6 +459,7 @@ export function movingOf(agents: readonly LedAgent[]):
     working,
     not: stopped.length,
     last: known.length === 0 ? null : Math.max(...known),
+    only: counted.length === 1 ? (counted[0] ?? null) : null,
   };
 }
 
@@ -471,6 +475,9 @@ export function ledOf(
   readonly more: boolean;
   /** Stopped or done and still a day or more: counted, not shown (the Agents page has them). */
   readonly quiet: number;
+  readonly quietIds: readonly number[];
+  /** Every agent they lead is in one or the other. */
+  readonly whole: boolean;
   readonly away: readonly AwayComputer[];
 } {
   const opened = new Map(
@@ -565,6 +572,8 @@ export function ledOf(
     agents: all.slice(0, shown),
     more: all.length > shown || pages.some((p) => p.more),
     quiet: pages.reduce((n, p) => n + p.quiet, 0),
+    quietIds: pages.flatMap((p) => p.quietIds),
+    whole: all.length <= shown && pages.every((p) => p.whole),
     away: awayOf(
       pages.flatMap((p) => p.away),
       new Set(

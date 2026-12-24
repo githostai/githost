@@ -415,9 +415,10 @@ const asksTo = ({ wants }: NonNullable<ReadyLine["step"]>): string =>
 const restOf = (
   step: NonNullable<ReadyLine["step"]>,
   question: boolean,
+  who: string | null,
 ): string =>
   !question && startOf(step.what).more
-    ? " This is only the start of it: its page has the rest."
+    ? ` This is only the start of the command. ${who === null ? "The agent" : (who.split("/").at(-1) ?? who)}'s page has the rest.`
     : "";
 
 /** How an agent stands with its step open. */
@@ -446,7 +447,7 @@ function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
     ...(what === "" ? {} : question ? { quote: what } : { step: what }),
     words:
       (question ? "Asks you a question" : asksTo(step)) +
-      `, and ${meanwhile(step)}${restOf(step, question)}`,
+      `, and ${meanwhile(step)}${restOf(step, question, l.who)}`,
     on: null,
   };
 }
@@ -478,7 +479,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
                 words:
                   row.quote !== null
                     ? LATE_LINE
-                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.${restOf(line.step, false)}`,
+                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.${restOf(line.step, false, line.who)}`,
               }
             : {}),
           startedBy: said.startedBy,

@@ -147,12 +147,11 @@ const troubles = needs === null ? [] : troublesOf(needs, me?.name ?? null, soonA
 const failing = home.failing === UNREAD ? [] : home.failing;
 /** Every agent they have, where githost has started none of them yet: a newcomer's first. */
 const nameOf = (a: { agentId: number }): string => { const { login } = home.who(a.agentId); return agentShown(login, ownerOfLogin(login)); };
-/** Home read all of them, so how many work can be said. */
-const readAll = !home.led.more && home.led.quiet === 0 && !home.agentsUnread && home.agents.every((a) => led.some((l) => l.agentId === a.agentId));
-const unstarted = readAll && led.every((a) => a.unstarted) ? led.map(nameOf) : [];
-const counted = readAll ? movingOf(led) : undefined;
-const [first] = led;
-const moving = counted === undefined ? undefined : { ...counted, last: counted.last === null ? null : relativeWords(counted.last), only: led.length === 1 && first !== undefined ? nameOf(first) : null };
+/** Every agent they have is one they lead directly, and Home read them all. */
+const readAll = home.led.whole && home.readBackTo === null && !home.agentsUnread && home.agents.every((a) => led.some((l) => l.agentId === a.agentId) || home.led.quietIds.includes(a.agentId));
+const unstarted = readAll && home.led.quiet === 0 && led.every((a) => a.unstarted) ? led.map(nameOf) : [];
+const counted = home.led.whole ? movingOf(led) : undefined;
+const moving = counted === undefined ? undefined : { ...counted, last: counted.last === null ? null : relativeWords(counted.last), name: counted.only === null ? null : nameOf(counted.only), quiet: home.led.quiet > 0, all: readAll };
 /** New agent, with their one repository already in the form: there's nowhere else it could work. */
 const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !mine.moreRepos ? mine.repos[0]?.name : undefined;
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
@@ -261,7 +260,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         </section>
       ) : goalsFirst ? (atWork.length === 0 && !home.agentsUnread && home.led.quiet === 0 && home.led.away.length === 0 && !home.led.more ? null : (
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
-          <div class="sec-head"><h2 id="agents-h">What your agents are working toward</h2><a class="see-all" href="/agents">All agents</a></div>
+          <div class="sec-head"><h2 id="agents-h">Your agents</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what="some of your agents" />}
           {atWork.length > 0 && <LedAgents agents={atWork} goals me={me} who={home.who} />}
           <AwayComputers computers={home.led.away} who={home.who} />

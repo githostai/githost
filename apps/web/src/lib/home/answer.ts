@@ -838,14 +838,18 @@ function notBegun(names: readonly string[]): string | undefined {
     : "githost hasn't started any of your agents yet.";
 }
 
-/** The agents that don't wait for the reader: how many are in a turn or on their way up, and when the last of the rest stopped. */
+/** The agents the reader leads directly that don't wait for them: how many are in a turn or on their way up. */
 export interface Moving {
   readonly working: number;
   readonly not: number;
   /** When one last stopped, in words ("20 minutes ago"); null where nothing says. */
   readonly last: string | null;
-  /** The only one there is, by name; null for several. */
-  readonly only: string | null;
+  /** The one, by name, where it's one. */
+  readonly name: string | null;
+  /** Others stopped or were done a day ago or more, and aren't in the counts. */
+  readonly quiet: boolean;
+  /** Whether that's every agent of theirs, or some that Home doesn't read were started by those. */
+  readonly all: boolean;
 }
 
 /**
@@ -854,37 +858,69 @@ export interface Moving {
  */
 function movingWords(m: Moving | undefined): readonly string[] {
   const none = "None of your agents is waiting for you";
-  if (m === undefined || m.working + m.not === 0) return [`${none}.`];
-  if (m.only !== null)
-    return m.working > 0
-      ? [`${m.only} is working, and isn't waiting for you.`]
+  if (m === undefined) return [`${none}.`];
+  const { working, name, last } = m;
+  const n = working + m.not;
+  if (!m.all) return [`${none}.`, ...ofThoseLed(m, false)];
+  if (n === 1 && !m.quiet)
+    return working === 1
+      ? [`${name ?? "Your agent"} is working, and isn't waiting for you.`]
       : [
-          `${m.only} isn't working now, and isn't waiting for you.`,
-          m.last === null ? "" : `It stopped ${m.last}.`,
+          `${name ?? "Your agent"} isn't working now, and isn't waiting for you.`,
+          last === null ? "" : `It stopped ${last}.`,
         ];
-  if (m.working === 0)
-    return [
-      `${none}, and none is working now.`,
-      m.last === null ? "" : `The last one stopped ${m.last}.`,
-    ];
-  return [`${none}.`, countsWords(m)];
+  if (working === 0)
+    return n === 0 && !m.quiet
+      ? [`${none}.`]
+      : [
+          `${none}, and none is working now.`,
+          last === null ? "" : `The last one stopped ${last}.`,
+        ];
+  return [`${none}.`, m.quiet ? `${areWorking(working)}.` : countsWords(m)];
 }
+
+const areWorking = (n: number): string =>
+  `${String(n)} ${n === 1 ? "is" : "are"} working now`;
 
 /** "3 are working now, and 2 aren't." */
 const countsWords = ({ working, not }: Moving): string =>
   not === 0
     ? `All ${String(working)} are working now.`
-    : `${String(working)} ${working === 1 ? "is" : "are"} working now, and ${String(not)} ${not === 1 ? "isn't" : "aren't"}.`;
+    : `${areWorking(working)}, and ${String(not)} ${not === 1 ? "isn't" : "aren't"}.`;
+
+/** Of somebody whose agents started others, only what those they lead do: a single lead by its name. */
+function ofThoseLed(m: Moving, others: boolean): readonly string[] {
+  const { working, last, name } = m;
+  const n = working + m.not;
+  if (n === 0) return [];
+  if (n === 1 && name !== null)
+    return working === 1
+      ? [`${name} is working now.`]
+      : [
+          `${name} isn't working now.`,
+          last === null ? "" : `It stopped ${last}.`,
+        ];
+  if (working === 0)
+    return [
+      `None of ${others ? "the others" : "those"} you lead yourself is working now.`,
+      last === null ? "" : `The last one stopped ${last}.`,
+    ];
+  return [
+    `Of ${m.quiet ? (others ? "the others" : "those") : `the ${String(n)}${others ? " others" : ""}`} you lead yourself, ${areWorking(working)}.`,
+  ];
+}
 
 /** The same of the others, beside those that wait for the reader. */
 function othersMoving(m: Moving | undefined): string {
   if (m === undefined || m.working + m.not === 0) return "";
   const { working, not } = m;
-  if (working + not === 1)
+  if (!m.all) return ofThoseLed(m, true)[0] ?? "";
+  if (working + not === 1 && !m.quiet)
     return working === 1
       ? "The other one is working now."
       : "The other one isn't working now.";
   if (working === 0) return "None of the others is working now.";
+  if (m.quiet) return `Of the others, ${areWorking(working)}.`;
   return not === 0
     ? "The others are working now."
     : `Of the others, ${countsWords(m)}`;

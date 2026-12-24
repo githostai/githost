@@ -38,8 +38,18 @@ describe("an owner's agents, from a Tenant on the version before", () => {
         { creatorId: null, limit: 1 },
       );
     const led = { agents: [], more: false, quiet: 0, away: [] };
-    expect((await read(led)).led).toEqual({ ...led, opened: [] });
-    const said = { ...led, opened: [{ accountId: 5, number: 2 }] };
+    expect((await read(led)).led).toEqual({
+      ...led,
+      opened: [],
+      quietIds: [],
+      whole: false,
+    });
+    const said = {
+      ...led,
+      opened: [{ accountId: 5, number: 2 }],
+      quietIds: [6],
+      whole: true,
+    };
     expect((await read(said)).led).toEqual(said);
   });
 });

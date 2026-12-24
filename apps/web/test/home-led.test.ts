@@ -72,6 +72,8 @@ const one = (more: Partial<Listing.Listed>) =>
         agents: [row(1, 5, more)],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
         away: [],
         opened: [],
       },
@@ -100,6 +102,8 @@ void test("every owner's are one list, whoever spoke last first, and say when th
         agents: [row(1, 10), row(2, 30)],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
         away: [],
         opened: [],
       },
@@ -107,6 +111,8 @@ void test("every owner's are one list, whoever spoke last first, and say when th
         agents: [row(3, 20, { status: null })],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
         away: [],
         opened: [],
       },
@@ -124,14 +130,34 @@ void test("every owner's are one list, whoever spoke last first, and say when th
   assert.equal(two.more, false);
   assert.equal(
     ledOf(
-      [{ agents: [row(1, 1)], more: true, quiet: 0, away: [], opened: [] }],
+      [
+        {
+          agents: [row(1, 1)],
+          more: true,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          away: [],
+          opened: [],
+        },
+      ],
       null,
     ).more,
     true,
   );
   const many = Array.from({ length: LED_SHOWN + 1 }, (_, i) => row(i + 1, i));
   const cut = ledOf(
-    [{ agents: many, more: false, quiet: 0, away: [], opened: [] }],
+    [
+      {
+        agents: many,
+        more: false,
+        quiet: 0,
+        quietIds: [],
+        whole: true,
+        away: [],
+        opened: [],
+      },
+    ],
     null,
   );
   assert.equal(cut.agents.length, LED_SHOWN);
@@ -374,6 +400,8 @@ void test("those waiting for the viewer's answer come first, the longest waiting
         ],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
         away: [],
         opened: [],
       },
@@ -429,6 +457,8 @@ void test("one waiting for the viewer carries what it waits for, its machine's n
         ],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
         away: [],
         opened: [],
       },
@@ -503,6 +533,8 @@ void test("one that says its goal is done waits for whoever may say so, as one t
         ],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
         away: [],
         opened: [],
       },
@@ -578,6 +610,8 @@ void test("one that asked and goes on comes after those that have stopped for th
         ],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
         away: [],
         opened: [],
       },
@@ -625,6 +659,8 @@ void test("the agents of one computer that's been gone a day are one line, the l
     agents: [],
     more: false,
     quiet: 0,
+    quietIds: [],
+    whole: true,
     away: of,
     opened: [],
   });
@@ -687,6 +723,8 @@ void test("one that has said nothing says what it opened, where the viewer reads
         agents: [row(1, 5, { status: null })],
         more: false,
         quiet: 0,
+        quietIds: [],
+        whole: true,
         away: [],
         opened: [opened],
       },
@@ -712,6 +750,8 @@ void test("one that isn't at work says so, and since when: its status is from be
       agents: [{ ...a, run: { ...a.run, ...run } }],
       more: false,
       quiet: 0,
+      quietIds: [],
+      whole: true,
       away: [],
       opened: [],
     };
@@ -736,7 +776,15 @@ void test("how many work is counted of those that don't wait for the viewer, and
   });
   const count = (...rows: Partial<Listing.Listed>[]) => {
     const agents = rows.map((r, i) => row(i + 2, 5, r));
-    const page = { agents, more: false, quiet: 0, away: [], opened: [] };
+    const page = {
+      agents,
+      more: false,
+      quiet: 0,
+      quietIds: [],
+      whole: true,
+      away: [],
+      opened: [],
+    };
     return movingOf(ledOf([page], "ada", 1, LED_SHOWN, 10 * 60_000).agents);
   };
   const waits = {
@@ -760,7 +808,7 @@ void test("how many work is counted of those that don't wait for the viewer, and
         ...run({ resting: 99_000 }),
       },
     ),
-    { working: 1, not: 2, last: 90_000 },
+    { working: 1, not: 2, last: 90_000, only: null },
   );
   assert.equal(count({}, run({ state: "none", since: null })), undefined);
 });

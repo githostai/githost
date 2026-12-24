@@ -420,7 +420,7 @@ void test("a step an agent asks to be allowed is under what stops others while i
   assert.equal(lines?.step, "publish.sh hours.html");
   assert.match(
     lines.words,
-    /This is only the start of it: its page has the rest\.$/,
+    /This is only the start of the command\. scout's page has the rest\.$/,
   );
   assert.match(
     waitingOf(from({ ready: [step(false, "a\u202eb")] }))[0]?.step ?? "",

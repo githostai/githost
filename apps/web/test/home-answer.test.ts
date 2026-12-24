@@ -965,47 +965,96 @@ void test("whether anything is moving is said after who waits, and never that no
     {
       names = [],
       ...more
-    }: { names?: string[]; only?: string; last?: null } = {},
+    }: {
+      names?: string[];
+      name?: string;
+      last?: null;
+      quiet?: true;
+      all?: false;
+    } = {},
   ) =>
     say(needs([]), null, {
       ...waiting(names),
-      moving: { working, not, last: "20 minutes ago", only: null, ...more },
+      moving: {
+        working,
+        not,
+        last: "20 minutes ago",
+        name: null,
+        quiet: false,
+        all: true,
+        ...more,
+      },
     });
   const none = "None of your agents is waiting for you";
   assert.equal(says(3, 2), `${none}.|3 are working now, and 2 aren't.`);
   assert.equal(says(1, 1), `${none}.|1 is working now, and 1 isn't.`);
   assert.equal(says(5, 0), `${none}.|All 5 are working now.`);
+  const still = `${none}, and none is working now.|`;
+  assert.equal(says(0, 2), `${still}The last one stopped 20 minutes ago.`);
+  assert.equal(says(0, 2, { last: null }), still);
+  const name = "quayside";
   assert.equal(
-    says(0, 2),
-    `${none}, and none is working now.|The last one stopped 20 minutes ago.`,
-  );
-  assert.equal(
-    says(0, 2, { last: null }),
-    `${none}, and none is working now.|`,
-  );
-  const only = "quayside";
-  assert.equal(
-    says(1, 0, { only }),
+    says(1, 0, { name }),
     "quayside is working, and isn't waiting for you.|",
   );
   assert.equal(
-    says(0, 1, { only }),
+    says(0, 1, { name }),
     "quayside isn't working now, and isn't waiting for you.|It stopped 20 minutes ago.",
   );
+  // With some that finished days ago, only how many work is counted.
+  const quiet = true;
+  assert.equal(says(1, 1, { quiet }), `${none}.|1 is working now.`);
+  assert.equal(
+    says(0, 1, { quiet, name }),
+    `${still}The last one stopped 20 minutes ago.`,
+  );
+  assert.equal(says(0, 0, { quiet, last: null }), still);
+  // Where those they lead started others, it says only what it read, and of whom.
+  const all = false;
+  assert.equal(says(1, 0, { all, name }), `${none}.|quayside is working now.`);
+  assert.equal(
+    says(0, 1, { all, name }),
+    `${none}.|quayside isn't working now. It stopped 20 minutes ago.`,
+  );
+  assert.equal(
+    says(1, 2, { all }),
+    `${none}.|Of the 3 you lead yourself, 1 is working now.`,
+  );
+  assert.equal(
+    says(2, 2, { all, quiet }),
+    `${none}.|Of those you lead yourself, 2 are working now.`,
+  );
+  assert.equal(
+    says(0, 2, { all, last: null }),
+    `${none}.|None of those you lead yourself is working now.`,
+  );
+  assert.equal(says(0, 0, { all, last: null }), `${none}.|`);
   // Beside one that waits, the same of the others.
   const names = ["scout"];
-  const waits = "scout is waiting for you.";
+  const waits = "scout is waiting for you.|";
   assert.equal(
     says(2, 1, { names }),
-    `${waits}|Of the others, 2 are working now, and 1 isn't.`,
+    `${waits}Of the others, 2 are working now, and 1 isn't.`,
   );
   assert.equal(
     says(0, 1, { names }),
-    `${waits}|The other one isn't working now.`,
+    `${waits}The other one isn't working now.`,
   );
   assert.equal(
     says(0, 3, { names }),
-    `${waits}|None of the others is working now.`,
+    `${waits}None of the others is working now.`,
   );
-  assert.equal(says(3, 0, { names }), `${waits}|The others are working now.`);
+  assert.equal(says(3, 0, { names }), `${waits}The others are working now.`);
+  assert.equal(
+    says(1, 0, { names, quiet }),
+    `${waits}Of the others, 1 is working now.`,
+  );
+  assert.equal(
+    says(0, 1, { names, all, name }),
+    `${waits}quayside isn't working now.`,
+  );
+  assert.equal(
+    says(1, 1, { names, all }),
+    `${waits}Of the 2 others you lead yourself, 1 is working now.`,
+  );
 });
