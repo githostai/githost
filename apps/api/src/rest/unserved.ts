@@ -22,8 +22,15 @@ function noteNoRoute(request: Request): void {
   noted.set(request, ["no route"]);
 }
 
-/** Note why a GraphQL request was refused, whole or at a field: `NOT_FOUND repository.issue`, or what the schema lacks. */
-function noteGraphql(request: Request, errors: readonly GraphQLError[]): void {
+/**
+ * Note why a GraphQL request was refused, whole or at a field: `NOT_FOUND repository.issue`, or what the schema lacks.
+ * `operation`: the name its query has, which says which of a program's queries it was; githost's own names aren't in it.
+ */
+function noteGraphql(
+  request: Request,
+  errors: readonly GraphQLError[],
+  operation?: string,
+): void {
   const said = new Set<string>();
   for (const e of errors) {
     if (said.size >= MAX_NOTED) break;
@@ -43,7 +50,10 @@ function noteGraphql(request: Request, errors: readonly GraphQLError[]): void {
     for (const one of lacks ?? [at === "" ? failed : `${failed} ${at}`])
       said.add(one.slice(0, MAX_SAID));
   }
-  if (said.size > 0) noted.set(request, [...said].slice(0, MAX_NOTED));
+  if (said.size === 0) return;
+  const which =
+    operation === undefined ? [] : [`in ${operation}`.slice(0, MAX_SAID)];
+  noted.set(request, [...[...said].slice(0, MAX_NOTED), ...which]);
 }
 
 /** What was noted of `request`, or null. */
