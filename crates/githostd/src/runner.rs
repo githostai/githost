@@ -3953,17 +3953,16 @@ impl Runner {
         })
     }
 
-    /// Where a page that follows the agent looks (follow.rs). Asleep, it does nothing there's to see.
+    /// Where a page that follows the agent looks (follow.rs). Asleep, it does nothing there's to see, and what it last
+    /// said is still there.
     fn door_following(&self, session: Option<&str>) -> Res<crate::machine_door::Following> {
         let s = match session {
             None => self.door_session(),
             Some(id) => self.sessions().into_iter().find(|s| s.session == id),
         }
         .ok_or("no agent has a session here")?;
-        if s.state != "running" {
-            return Err("the agent is asleep".into());
-        }
         Ok(crate::machine_door::Following {
+            away: (s.state != "running").then(|| "the agent is asleep".into()),
             record: self.transcript_path(&s),
             now: self.files_dir(&s).join(crate::follow::NOW),
             asking: s.asking.as_ref().map(|a| json!(a)),
@@ -9439,6 +9438,9 @@ impl Runner {
                 self.tokens.lock().unwrap().remove(&session);
                 // Its conversation is still here: the start fails and says why, and the next one goes
                 // on with it. Started fresh, the agent would lose it for good.
+                if e == crate::harness::HUNG {
+                    return Err(format!("{e} It goes on with its conversation then."));
+                }
                 if !e.contains("No conversation found") {
                     return Err(format!(
                         "it couldn't go on with its conversation, which is kept for its next start: {e}"

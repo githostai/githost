@@ -14,6 +14,17 @@
 // with nothing asked: its page says that it waits for the computer, and it reads what's written to it once that's back
 // (githost#926).
 //
+// With LATE=1 the agent asks once more at the end, and its computer goes: the question is answered once githost has
+// taken the agent for asleep, and the computer starts again with nothing of Claude Code's running (githost#1004).
+//
+// With UNTOLD=1 it ends with questions githost isn't shown the words of, each answered at the computer (githost#1005):
+// where a data rule applies, where Claude Code doesn't say whether one does, and in a window its person opened by hand
+// and hasn't shared. They then share it, turn answers on there, and answer its next question from the phone.
+//
+// With LAUNCH_S=20 Claude Code's launch command returns that much later, as on a slow machine: the agent then asks its
+// first question before githost has heard that it's at work (githost#948). PLUGIN=<folder> gives the computer another
+// plugin than this checkout's, such as a release's own.
+//
 // scripts/live-here.ts runs it on a githost served here.
 //
 // Needs Docker. The model is made up (plugins/githost/test/made-up-model.ts), and so is the sign-in to Claude. With
@@ -21,7 +32,7 @@
 // runner is given this checkout's plugin with that one answer made up (withoutRules), and not the copy it carries.
 // The person has to be a test account: the walk makes an agent and a computer there, and removes both at the end.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,8 +46,18 @@ import { makeCode } from "../runner/join.ts";
 
 /** How long the computer sleeps while its question waits, in seconds: 0, unless asked. */
 const ASLEEP_S = Number(process.env["ASLEEP_S"] ?? "0");
+/** How much later Claude Code's launch command returns, in seconds. */
+const LAUNCH_S = Number(process.env["LAUNCH_S"] ?? "0");
+/** Whether questions are asked that githost isn't shown the words of. */
+const UNTOLD = process.env["UNTOLD"] === "1";
+/** Whether a question is answered after its computer has gone. */
+const LATE = process.env["LATE"] === "1";
 /** Room to join, wait out two notices and answer both. */
-export const minutes = 15 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20);
+export const minutes =
+  15 +
+  (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20) +
+  (LATE ? 25 : 0) +
+  (UNTOLD ? 15 : 0);
 
 const BOX = "githost-walk-question";
 const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
@@ -95,6 +116,32 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   } else say(id, {});
 });
 `;
+/** A script somebody has to read whole, on a phone: 40 lines, and one far wider than any screen. */
+const LONG = [
+  "cat > ~/berths.sh <<'END'",
+  ...Array.from({ length: 36 }, (_, i) =>
+    i === 20
+      ? `echo "${Array.from({ length: 60 }, (_x, n) => `berth-${String(n)}`).join(",")}"`
+      : `echo "berth ${String(i)} is free" # line ${String(i)}`,
+  ),
+  "END",
+  "chmod +x ~/berths.sh",
+  "~/berths.sh > ~/berths.txt",
+].join("\n");
+const LATER = {
+  questions: [
+    {
+      question: "Which quay?",
+      header: "Quay",
+      multiSelect: false,
+      options: [
+        { label: "Outer quay", description: "Deeper" },
+        { label: "Inner quay", description: "Calmer" },
+      ],
+    },
+  ],
+};
+const LATE_WORDS = "Tie up on the lee side.";
 const WHILE_ASLEEP = "Written while its computer slept.";
 /** From when a sleep is long enough to see what becomes of an agent that rests there. */
 const RESTS_FROM_S = 25 * 60;
@@ -166,13 +213,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const claude = must(process.env["CLAUDE"], "CLAUDE");
   const name = `walk-${Date.now().toString(36)}`;
   const plugin = withoutRules(
-    join(import.meta.dirname, "../../plugins/githost"),
+    process.env["PLUGIN"] ?? join(import.meta.dirname, "../../plugins/githost"),
     mkdtempSync(join(tmpdir(), "walk-question-")),
   );
   const model = await startModel();
   let computer: string | undefined;
   let login: string | undefined;
   let resting: string | undefined;
+  const others: string[] = [];
   let passed: Server[] = [];
   try {
     step("makes an agent");
@@ -208,6 +256,17 @@ export default async function walk(w: LiveWalk): Promise<void> {
       ...[IMAGE, "node", "-e", forward + ";setInterval(()=>{},1e9)"],
     );
     docker("exec", BOX, "ln", "-s", "/opt/claude/claude", "/usr/local/bin/");
+    if (LAUNCH_S > 0) {
+      const slow = `#!/bin/bash
+/opt/claude/claude "$@"; s=$?
+case " $* " in *" --bg "*) sleep ${String(LAUNCH_S)};; esac
+exit $s`;
+      const at = "/usr/local/bin/claude";
+      docker(
+        ...["exec", BOX, "bash", "-c"],
+        `rm ${at} && echo ${Buffer.from(slow).toString("base64")} | base64 -d > ${at} && chmod 755 ${at}`,
+      );
+    }
     // Claude Code asks its maker about a page's site before it fetches it, which a made-up sign-in can't do.
     const files64 = Object.entries({
       ".claude/settings.json": JSON.stringify({
@@ -273,10 +332,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
     inside(
       `cd ~/.githost-runner && node -e 'const f=require("fs"),c=JSON.parse(f.readFileSync("config.json"));c.plugin_dir="/opt/githost-plugin";c.strict_mcp=false;c.pass_env=["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","DISABLE_AUTOUPDATER"];f.writeFileSync("config.json",JSON.stringify(c))'`,
     );
-    const running = types("githost-runner");
-    await until("githost-runner runs", 90, () =>
-      running.said().includes("Standing by for your agents."),
-    );
+    const standsBy = async (): Promise<void> => {
+      const running = types("githost-runner");
+      await until("githost-runner runs", 90, () =>
+        running.said().includes("Standing by for your agents."),
+      );
+    };
+    await standsBy();
     const { body } = await api("GET", "/user/runners");
     const mine = arr(obj(body)["runners"]).map((r) => obj(r));
     computer = String(must(mine[0], "the computer")["id"]);
@@ -296,12 +358,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const started = await api("POST", `${at}/sessions`, {
       runner: computer,
       message: [
-        "Five things to do.",
+        "Six things to do.",
         `CALL Bash ${JSON.stringify({ command: ALLOWED, description: "Make the first file" })}`,
         `CALL AskUserQuestion ${JSON.stringify(ASKS)}`,
         `CALL Bash ${JSON.stringify({ command: REFUSED, description: "Make the second file" })}`,
         `CALL WebFetch ${JSON.stringify({ url: PAGE, prompt: "What is it?" })}`,
         `CALL mcp__harbor__book_berth ${JSON.stringify({ note: BERTH })}`,
+        `CALL Bash ${JSON.stringify({ command: LONG, description: "Write the list of berths" })}`,
       ].join("\n"),
     });
     check("it's started", started.status === 202, started.status);
@@ -330,9 +393,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
       let url = "";
       await until(`a notice that ${name} waits`, 180, async () => {
         const seen = await api("GET", "/user/notices");
+        // By its whole name: the others' here begin with it.
         url =
-          /https?:[^"\\]*#question/.exec(JSON.stringify(seen.body))?.[0] ?? "";
-        return url.includes(encodeURIComponent(name));
+          JSON.stringify(seen.body)
+            .match(/https?:[^"\\]*#question/g)
+            ?.find((u) =>
+              u.endsWith(`/${encodeURIComponent(name)}#question`),
+            ) ?? "";
+        return url !== "";
       });
       check("a notice links to the question", url !== "", url);
       if (!met) {
@@ -584,6 +652,47 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await says("the page says so", /Allowed\./);
     await looks("3d-server-allowed");
 
+    step("reads a long script whole, and allows it");
+    await told("chmod +x ~/berths.sh");
+    const script = card.getByRole("region", { name: "The whole command" });
+    const read = (await script.locator(".sw-line").allInnerTexts())
+      .join("\n")
+      .replaceAll(/\s+/g, "");
+    check(
+      "every character of it is there",
+      read === LONG.replaceAll(/\s+/g, ""),
+      `${String(read.length)} of ${String(LONG.replaceAll(/\s+/g, "").length)}`,
+    );
+    const wide = await page.evaluate<number>(
+      "document.documentElement.scrollWidth - innerWidth",
+    );
+    check("nothing runs off the side", wide <= 0, wide);
+    const allow = card.getByRole("button", { name: "Allow once" });
+    const [top, under] = [
+      (await card.boundingBox())?.y ?? 0,
+      (await allow.boundingBox())?.y ?? 0,
+    ];
+    console.log(
+      `  the button is ${((under - top) / (page.viewportSize()?.height ?? 1)).toFixed(1)} screens below the card's top`,
+    );
+    await looks("3e-long");
+    await allow.tap();
+    const pressed = Date.now();
+    const still = async (): Promise<boolean> =>
+      /Waiting for you/.test(await page.locator("main").innerText());
+    await until(
+      "the top stops saying that it waits",
+      60,
+      async () => !(await still()),
+    );
+    console.log(
+      `  "Waiting for you" was gone ${((Date.now() - pressed) / 1000).toFixed(1)} s after the press`,
+    );
+    await says("the page says so", /Allowed\./);
+    await until("the script ran", 60, () =>
+      inside("cat ~/berths.txt 2>/dev/null || true").includes("berth 35"),
+    );
+
     // With nothing left to answer, the page goes on to say so by itself, and githost says the same.
     const waits = async (when: string): Promise<void> => {
       const lines = (await page.locator("main").innerText())
@@ -600,6 +709,283 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.reload();
     await waits("opened again");
     await shot("4-after", true);
+
+    if (LATE) {
+      step("answers once the computer has gone");
+      const sent = await api("POST", `${at}/messages`, {
+        text: `One more.\nCALL AskUserQuestion ${JSON.stringify(LATER)}`,
+      });
+      check("it's asked for one more", sent.status === 201, sent.status);
+      await told("Which quay?");
+      docker("pause", BOX);
+      docker("network", "disconnect", "bridge", BOX);
+      const went = Date.now();
+      const open = async () =>
+        arr(obj((await api("GET", `${at}/questions`)).body)["open"]).map((q) =>
+          obj(q),
+        );
+      // From when its computer goes until githost takes the agent for asleep, the question is there to be read too.
+      let gaps = 0;
+      await until("githost takes the agent for asleep", 20 * 60, async () => {
+        const [one] = await open();
+        if (one?.["state"] === "late") return true;
+        await page.goto(`${base}/agents/${login}#question`);
+        // It may have been taken for asleep since.
+        if (!(await card.isVisible())) {
+          const [now] = await open();
+          if (now?.["state"] !== "late") gaps += 1;
+          console.log(
+            `  no question on its page ${String(Math.round((Date.now() - went) / 1000))} s after it went: ${JSON.stringify(now?.["state"])}`,
+          );
+        }
+        await sleep(20_000);
+        return false;
+      });
+      check("until then the question stays on its page", gaps === 0, gaps);
+      console.log(
+        `  late ${((Date.now() - went) / 60_000).toFixed(1)} min after it went`,
+      );
+      await page.goto(`${base}/agents/${login}#question`);
+      const shown = await card.isVisible();
+      check("its page shows the question it fell asleep on", shown);
+      // An address that asks for a question has the page look for one, whatever its session says.
+      if (!shown)
+        await page.goto(`${base}/agents/${login}?question=next#question`);
+      await looks("5-late");
+      await card.getByText("Inner quay", { exact: true }).tap();
+      await card.getByRole("textbox").first().fill(LATE_WORDS);
+      await card.getByRole("button", { name: "Answer", exact: true }).tap();
+      await sleep(3000);
+      console.log(
+        `  the card, answered: ${JSON.stringify((await card.innerText()).split("\n").filter((l) => l !== ""))}`,
+      );
+      await looks("5b-late-answered");
+      const turns = model.asked.length;
+      docker("unpause", BOX);
+      docker("restart", "-t", "1", BOX);
+      docker("network", "connect", "bridge", BOX);
+      await standsBy();
+      const back = Date.now();
+      await until("the agent hears the late answer", 600, () =>
+        model.asked
+          .slice(turns)
+          .some((a) => a.includes(LATE_WORDS) && a.includes("Inner quay")),
+      );
+      check(
+        "the agent heard the late answer",
+        true,
+        `${String(Math.round((Date.now() - back) / 1000))} s after its computer was back`,
+      );
+      await sleep(10_000);
+      check("nobody is asked again", (await open()).length === 0);
+      await page.reload();
+      await shot("5c-late-heard", true);
+    }
+
+    // Last, as a data rule that has once applied holds a conversation for good, and the first agent has the plugin too.
+    if (UNTOLD) {
+      /** Another agent of theirs, told to run `command`. */
+      const another = async (which: string): Promise<string> => {
+        const { status } = await api("POST", "/user/agents", {
+          name: `${name}-${which}`,
+        });
+        check(`an agent for "${which}" is made`, status === 201, status);
+        others.push(`${me}/${name}-${which}`);
+        return `${me}/${name}-${which}`;
+      };
+      const asks = (command: string): string =>
+        `One thing.\nCALL Bash ${JSON.stringify({ command, description: "Make a file" })}`;
+      /** What its page and its person's notices say of it, and that no word of `secret` is in either. */
+      const reads = async (
+        agent: string,
+        secret: string,
+        why: RegExp,
+        picture: string,
+      ): Promise<void> => {
+        const from = Date.now();
+        await until(`the page of ${agent} says that it asks`, 240, async () => {
+          await page.goto(`${base}/agents/${agent}#question`);
+          if (await card.isVisible()) return true;
+          await sleep(3000);
+          return false;
+        });
+        const said = await card.innerText();
+        check(
+          "the page says why it's answered there",
+          why.test(said),
+          said.split("\n").filter((l) => l.includes("Answer it on"))[0],
+        );
+        console.log(
+          `  on its page ${String(Math.round((Date.now() - from) / 1000))} s after it was looked for`,
+        );
+        await looks(picture);
+        await until("its person has a notice", 180, async () =>
+          JSON.stringify((await api("GET", "/user/notices")).body).includes(
+            encodeURIComponent(agent.split("/")[1] ?? ""),
+          ),
+        );
+        const everywhere =
+          JSON.stringify((await api("GET", "/user/notices")).body) +
+          JSON.stringify(
+            (await api("GET", `/users/${encodeURIComponent(agent)}/questions`))
+              .body,
+          ) +
+          (await page.content());
+        check("none of the words are there", !everywhere.includes(secret));
+      };
+      const hook = join(plugin, "hooks", "register.ts");
+      const none = readFileSync(hook, "utf8");
+      const said = "([] as string[])";
+      for (const { which, rules, why } of [
+        {
+          which: "rule",
+          rules: '(["zdr"] as string[])',
+          why: /has a data rule/,
+        },
+        {
+          which: "unsaid",
+          rules: "(await $.session.info()).dataRules",
+          why: /didn't say whether/,
+        },
+      ]) {
+        step(`asks where githost isn't shown it: ${which}`);
+        writeFileSync(hook, none.replace(said, rules));
+        const agent = await another(which);
+        await stays(agent);
+        const command = `touch secret-${which}`;
+        const { status } = await api(
+          "POST",
+          `/users/${encodeURIComponent(agent)}/sessions`,
+          { runner: computer, message: asks(command) },
+        );
+        check("it's started", status === 202, status);
+        await reads(agent, `secret-${which}`, why, `6-${which}`);
+      }
+      writeFileSync(hook, none);
+
+      step("asks in a window opened by hand, whose words aren't shared");
+      const agent = await another("window");
+      const token = await api(
+        "POST",
+        `/users/${encodeURIComponent(agent)}/tokens`,
+        {
+          name: "a window",
+          permissions: { metadata: "read" },
+          repositories: "all",
+        },
+      );
+      check("it has a token of its own", token.status === 201, token.status);
+      const servers = {
+        mcpServers: {
+          githost: {
+            type: "http",
+            url: `${base}/mcp`,
+            headers: {
+              Authorization: `Bearer ${str(obj(token.body)["token"], "a token")}`,
+            },
+          },
+        },
+      };
+      const put = (file: string, text: string): string =>
+        `echo ${Buffer.from(text).toString("base64")} | base64 -d > ${file}`;
+      inside(
+        [
+          "mkdir -p ~/win",
+          put("~/win/servers.json", JSON.stringify(servers)),
+          "chmod 600 ~/win/servers.json",
+          put("~/win/first.txt", asks("touch ~/secret-window")),
+          `node -e 'const f=require("fs"),p=process.env.HOME+"/.claude.json",c=JSON.parse(f.readFileSync(p));(c.projects??={})[process.env.HOME+"/win"]={hasTrustDialogAccepted:true};f.writeFileSync(p,JSON.stringify(c))'`,
+          put(
+            "~/win/open.sh",
+            'cd ~/win && exec claude --plugin-dir /opt/githost-plugin --strict-mcp-config --mcp-config servers.json -- "$(cat first.txt)"',
+          ),
+        ].join(" && "),
+      );
+      const window = types("bash ~/win/open.sh");
+      try {
+        await reads(
+          agent,
+          "secret-window",
+          /transcripts from there stay there/,
+          "6-window",
+        );
+      } catch (error) {
+        console.log(window.said().slice(-1500));
+        throw error;
+      }
+      const leads =
+        (await card
+          .getByRole("link", { name: "keep its transcripts on githost" })
+          .getAttribute("href")) ?? undefined;
+      window.of.stdin?.write("\r");
+      await until("allowed there, it ran", 60, () =>
+        inside("ls ~/secret-window 2>/dev/null || true").includes("secret"),
+      );
+      await until("the page says that it's answered", 60, async () => {
+        await page.reload();
+        return !/Answer it on/.test(await page.locator("main").innerText());
+      });
+      check("answered there, the page no longer asks", true);
+      await shot("6-window-answered", true);
+
+      step("shares that window, and answers its next question on the phone");
+      await page.goto(new URL(must(leads, "where to share"), base).href);
+      // The card's link leads to this agent's own choice, on its page.
+      await page
+        .getByRole("link", { name: /^Change where .* transcripts from/ })
+        .tap();
+      await page.getByText(/^Keep them on githost/).tap();
+      check(
+        "a tap chooses githost",
+        await page.getByRole("radio", { name: /^Keep them/ }).isChecked(),
+      );
+      await page.getByRole("button", { name: "Save", exact: true }).tap();
+      await until("its page says they're kept on githost", 30, () =>
+        page.getByText(/kept on githost from when you said yes/).isVisible(),
+      );
+      await shot("7-shared", true);
+      /** A line typed there, as fast as a person's paste, and then Enter. */
+      const line = async (text: string): Promise<void> => {
+        window.of.stdin?.write(text);
+        await sleep(2000);
+        window.of.stdin?.write("\r");
+        await sleep(4000);
+      };
+      const before = window.said().length;
+      await line("/githost-answers on");
+      const says = window.said().slice(before).replaceAll(/\s+/g, "");
+      check(
+        "the window says it's on",
+        /On:whenClaudeCodeasks/.test(says),
+        /On[:,].{0,160}/.exec(says)?.[0] ?? says.slice(-300),
+      );
+      const shared = "touch ~/shared-window";
+      await line(
+        `CALL Bash ${JSON.stringify({ command: shared, description: "Make another" })}`,
+      );
+      try {
+        await until("the page shows what it asks", 180, async () => {
+          await page.goto(`${base}/agents/${agent}#question`);
+          await sleep(3000);
+          return await card.getByText(shared, { exact: true }).isVisible();
+        });
+      } catch (error) {
+        console.log(window.said().slice(-1500));
+        throw error;
+      }
+      await looks("7-window-asks");
+      const missing = (): boolean =>
+        inside("ls ~/shared-window 2>/dev/null || true") === "";
+      check("it hasn't run", missing());
+      await card.getByRole("button", { name: "Allow once" }).tap();
+      await until(
+        "allowed on the phone, it ran in the window",
+        60,
+        () => !missing(),
+      );
+      check("allowed on the phone, it ran in the window", true);
+      window.of.stdin?.write("\u0003\u0003");
+    }
   } catch (error) {
     // What githost and the computer say is only this walk's, and made up.
     for (const path of [
@@ -628,7 +1014,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const gone = await api("DELETE", `/user/runners/${computer}`);
       check("the computer is removed", gone.status === 204, gone.status);
     }
-    for (const one of [login, resting]) {
+    for (const one of [login, resting, ...others]) {
       if (one === undefined) continue;
       const gone = await api(
         "DELETE",
