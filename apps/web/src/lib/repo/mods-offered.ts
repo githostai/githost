@@ -3,6 +3,7 @@
 // Astro gives a Worker every collection's store at once, the docs' too. And what a trial of one says it would
 // have done, in words. Pure: the files are ./offered.ts's.
 import type { PastTrial, TriedHook } from "@githost/repo/pushhooks";
+import type { ModHook } from "./mods-words";
 
 export interface Offered {
   /** `unanswered-issues`: its page's address, and its file's name without `.ts`. */
@@ -221,6 +222,36 @@ export const refusedOf = (past: {
     : past.of === 1
       ? `It would have ${past.times === 0 ? "let in" : "refused"} the one push here`
       : `It would have refused ${past.times === 0 ? "none" : String(past.times)} of the ${String(past.of)} pushes here`;
+
+/** What a press on one of the repository's own mods tries, and what it has to leave out. */
+export interface TryPlan {
+  /** Some hook runs on what happens and asks for nothing as it runs, so the past month can be gone through. */
+  readonly past: boolean;
+  /** Those of the past all answer pushes before they land, so the trial counts pushes. */
+  readonly refuses: boolean;
+  /** Some hook runs on a schedule, so it's tried as if it were due now. */
+  readonly schedule: boolean;
+  /** The names of the hooks that aren't tried: each makes calls as it runs, and a trial makes them for one at a time. */
+  readonly left: readonly string[];
+}
+
+/** How a mod with `hooks` is tried from its row. */
+export function tryPlan(
+  hooks: readonly Pick<ModHook, "name" | "kind" | "calls" | "outside">[],
+): TryPlan {
+  const calls = (h: (typeof hooks)[number]) => h.calls || h.outside;
+  const scheduled = hooks.filter((h) => h.kind === "schedule");
+  const happens = hooks.filter((h) => h.kind !== "schedule");
+  const past = happens.filter((h) => !calls(h));
+  return {
+    past: past.length > 0,
+    refuses: past.length > 0 && past.every((h) => h.kind === "push"),
+    schedule: scheduled.length > 0,
+    left: [...happens.filter(calls), ...scheduled.filter(calls).slice(1)].map(
+      (h) => h.name,
+    ),
+  };
+}
 
 /** `pages`, a trial of the past from its newest events on, in words for `viewer`: the latest of what it would have done, each text once. */
 export function wouldHavePast(
