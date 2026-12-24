@@ -1,5 +1,5 @@
-// A walk, not a test: a person allows and refuses what their agent asks to run, from its page on their phone, on a
-// deployed githost (githost#841). The agent works on a computer of the person's own: a container with the real
+// A walk, not a test: a person allows and refuses what their agent asks to run, and answers a question of its own with
+// a choice and words (githost#948), from its page on their phone, on a deployed githost (githost#841). The agent works on a computer of the person's own: a container with the real
 // githost-runner, joined with a code as anybody joins one, and the real Claude Code, whose person's settings ask.
 // The person waits for githost's notice, opens what it links to, and presses the page's own buttons. Nobody touches
 // the computer after it's joined.
@@ -45,6 +45,32 @@ const OFFLINE_S = 10;
 const ALLOWED = "touch allowed && echo it-ran";
 const REFUSED = "touch refused";
 const NO = "Leave the second file out.";
+/** What the agent asks in its own words: one with a choice to make, one where several may fit. */
+const [WHICH, WHERE] = ["Which database?", "Which regions?"];
+const ASKS = {
+  questions: [
+    {
+      question: WHICH,
+      header: "Database",
+      multiSelect: false,
+      options: [
+        { label: "Postgres (Recommended)", description: "We know it" },
+        { label: "SQLite", description: "One file" },
+      ],
+    },
+    {
+      question: WHERE,
+      header: "Regions",
+      multiSelect: true,
+      options: [
+        { label: "East", description: "Near most people" },
+        { label: "North", description: "Cheapest" },
+        { label: "West", description: "Newest" },
+      ],
+    },
+  ],
+};
+const BESIDE = "Keep it small for now.";
 const WHILE_ASLEEP = "Written while its computer slept.";
 /** From when a sleep is long enough to see what becomes of an agent that rests there. */
 const RESTS_FROM_S = 25 * 60;
@@ -225,8 +251,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const started = await api("POST", `${at}/sessions`, {
       runner: computer,
       message: [
-        "Two things to do.",
+        "Three things to do.",
         `CALL Bash ${JSON.stringify({ command: ALLOWED, description: "Make the first file" })}`,
+        `CALL AskUserQuestion ${JSON.stringify(ASKS)}`,
         `CALL Bash ${JSON.stringify({ command: REFUSED, description: "Make the second file" })}`,
       ].join("\n"),
     });
@@ -250,6 +277,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       );
     }
 
+    let met = false;
     /** Waits for githost's own notice of this agent, and opens what it links to, as a phone's tap does. */
     const told = async (command: string): Promise<void> => {
       let url = "";
@@ -260,6 +288,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
         return url.includes(encodeURIComponent(name));
       });
       check("a notice links to the question", url !== "", url);
+      if (!met) {
+        met = true;
+        // What somebody meets who has never heard of this: the notice where notices are, and Home.
+        await page.goto(`${base}/notifications`);
+        await shot("0-notifications", true);
+        await page.goto(`${base}/`);
+        await shot("0-home", true);
+      }
       await page.goto(url);
       await until(`the page asks: ${command}`, 60, async () => {
         const card = page.locator("#question");
@@ -421,6 +457,40 @@ export default async function walk(w: LiveWalk): Promise<void> {
         check(`the agent heard "${text}"`, true);
       }
 
+    step("answers its own question");
+    await told(WHICH);
+    await looks("2b-asks-its-own");
+    // The page itself says what's missing, and nothing is sent.
+    const answer = card.getByRole("button", { name: "Answer", exact: true });
+    const which = card.locator("[data-ask]").first();
+    const where = card.locator("[data-ask]").last();
+    await which.getByText("SQLite", { exact: true }).tap();
+    await answer.tap();
+    await sleep(1000);
+    check("a question left out isn't sent", await answer.isVisible());
+    await which.getByRole("textbox").fill(BESIDE);
+    await where.getByText("East", { exact: true }).tap();
+    await where.getByText("West", { exact: true }).tap();
+    await looks("2c-chosen");
+    await answer.tap();
+    // The first message has the questions in it too, so what's waited for is the answer itself.
+    const heard = async (what: string, words: RegExp): Promise<void> => {
+      await until(what, 60, () => model.asked.some((a) => words.test(a)));
+      check(what, true);
+    };
+    await heard(
+      "the agent heard the choice, with the words beside it",
+      new RegExp(
+        `Which database\\?[\\\\"]+=[\\\\"]+SQLite[\\\\"]+ notes: ${BESIDE}`,
+      ),
+    );
+    await heard(
+      "the agent heard both regions",
+      /Which regions\?[\\"]+=[\\"]+East, West/,
+    );
+    await says("the page says so", /Answered\./);
+    await looks("2d-answered");
+
     step("refuses the next");
     await told(REFUSED);
     await card.getByText("Don't allow…").tap();
@@ -433,6 +503,23 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await says("the page says so", /Not allowed\./);
     await looks("3-refused");
     check("the second file isn't there", !files().includes("/refused"));
+
+    // With nothing left to answer, the page goes on to say so by itself, and githost says the same.
+    const waits = async (when: string): Promise<void> => {
+      const lines = (await page.locator("main").innerText())
+        .split("\n")
+        .filter((l) => /waiting for you|once you've answered/i.test(l));
+      const at = `/users/${encodeURIComponent(login ?? "")}/sessions`;
+      const { state } = obj((await api("GET", at)).body);
+      console.log(
+        `  ${when}: ${JSON.stringify(lines)}, its session ${JSON.stringify(state)}`,
+      );
+    };
+    await sleep(30_000);
+    await waits("half a minute after the last answer, not opened again");
+    await page.reload();
+    await waits("opened again");
+    await shot("4-after", true);
   } catch (error) {
     // What githost and the computer say is only this walk's, and made up.
     for (const path of [

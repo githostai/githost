@@ -55,6 +55,8 @@ interface Props {
   keyOf?: string | undefined;
   /** It runs on the reader's own saved sign-in, for Remote Control. */
   yourLogin?: boolean | undefined;
+  /** The computer each of its sessions runs or ran on, by the session's id, as the reader knows it; one left out goes unnamed. */
+  computers?: Readonly<Record<string, string>> | undefined;
   /** Notes to it since `before`, newest first, with whether it heard them. */
   notes?: readonly Extract<StreamEntry, { kind: "note" }>[] | undefined;
   /** What it said back to those it read, by the note's id. */
@@ -68,7 +70,7 @@ interface Props {
   /** Its status before this one, shown under the notes when there are some. */
   before?: StreamStatus | null | undefined;
 }
-const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, comments = [], before = null, live, afresh = false } = Astro.props;
+const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, computers, comments = [], before = null, live, afresh = false } = Astro.props;
 const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
@@ -164,7 +166,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
             : reaching && !late ? <span class="on-heard" data-reaching={String(n.at)} data-typical={String(REACH.typicalMs)} data-worst={String(REACH.worstMs)} role="status">{pendingWords(n.at)}</span>
             : <span class="on-heard is-not">{notHeard(shown, n.at)}</span>
           ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? notHeard(shown, n.at) : <>{n.heard.session !== null ? <a href={sessionAtPath(login, n.heard.session, n.heard.at, "message")}>Read</a> : "Read"} <Time at={n.heard.at} /></>}</span>}</p>
-          {n.answer !== undefined && <div class="on-answer"><Answer under={n.answer} of={n.id} login={login} short={short} /></div>}
+          {n.answer !== undefined && <div class="on-answer"><Answer under={n.answer} of={n.id} login={login} short={short} computers={computers} /></div>}
         </li>
       ))}
     </ul>

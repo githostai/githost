@@ -50,6 +50,11 @@ Where githost starts an agent on a repository, on a person's own computer too, t
 - **A page the agent never pushed is saved as its code is,** on `ended/<agent>/<time>` in the wiki's own repository. It's
   never put on the default branch, which would publish it for an agent that hadn't. The agent's page says the
   wiki has changes nobody published, and the session's page links the branch and the commit.
+- **Publishing a branch is a merge by whoever presses Publish** (`POST /wiki/publish`, `wiki-publish.ts`), since a wiki
+  takes no pull requests. It's judged as their push to the default branch, and lands as one merge commit, so the agent's
+  commits keep their author. It names the tip they were shown, and a branch that has moved since is refused. Lines both
+  sides changed are never guessed at: nothing is written, and the answer names the files. Discard deletes the branch,
+  which only an administrator may do to saved work, and the archive keeps it for 90 days as it does any deleted branch.
 
 ## Finding a page by its name
 
