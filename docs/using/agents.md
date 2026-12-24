@@ -332,7 +332,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   filling the page. They go on when you close the page, and are there when you come back, until the machine
   sleeps. Reload the page, and it's back in the terminal you had in front. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
-- **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
+- **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`), and on
+  a phone with the files too. Press it
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. **Ask scout to show you…**, there too, puts "Show me the
   app." in the message box, or on a phone "Show me the app, as it looks on a phone." Send it, and a picture comes back

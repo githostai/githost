@@ -156,7 +156,7 @@ export function howItIs(a: AgentThere, up: boolean): HowItIs {
   if (up && a.needs === "runner") return plain("waiting for githost-runner");
   if (up && a.needs === "room") return plain("waiting for room");
   if (stands === null || !(awake || stands.lasts))
-    return plain(up ? a.state : "asleep");
+    return plain(up && a.state !== "asleep" ? a.state : "resting");
   if (stands.asked) return plain("working, and asked you something");
   return saysTurn(stands.is) || KINDS[stands.is] !== "session"
     ? said(stands)

@@ -35,6 +35,7 @@ import { Pace, type Sight } from "../lib/workspace/pace";
 import { safeMarkdown } from "../lib/workspace/safe-markdown";
 import { placeOf, travel } from "../lib/workspace/travel";
 import { Ago } from "./Ago.tsx";
+import { Ico } from "./workspace/Ico.tsx";
 import { WriteToIt } from "./workspace/WriteToIt.tsx";
 import type { AgentRun } from "./MachineShell.tsx";
 import { Looked } from "./workspace/Looked.tsx";
@@ -95,7 +96,7 @@ export interface Following {
   readonly following: boolean;
   /** What it said, and what was written to it. */
   readonly words: ReactNode;
-  /** How it is, as its machine says it: "working", "asleep". Undefined until the machine has said. */
+  /** How it is, as its machine says it: "working", "resting". Undefined until the machine has said. */
   readonly how: string | undefined;
   /** It has asked its person something, and goes on once they've answered. */
   readonly waitsForYou: boolean;
@@ -418,7 +419,7 @@ export function useFollowing({
   /** What it asked, or waits for, holds it asleep as much as awake. */
   const heldAsleep =
     doing.kind === "away" &&
-    stateOf(doing.why) === "asleep" &&
+    stateOf(doing.why) === "resting" &&
     about?.lasts === true;
   const its =
     doing.kind === "asking"
@@ -472,7 +473,8 @@ export function useFollowing({
           aria-expanded={talk}
           onClick={() => setTalk((t) => !t)}
         >
-          {inShort}
+          <span>{inShort}</span>
+          <Ico name="chevron-right" />
         </button>
       )}
       {inShort === undefined && to !== undefined && (
@@ -565,11 +567,13 @@ export function useFollowing({
   };
 }
 
-/** The machine's reason as a state beside its name: "the agent is asleep" is "asleep" there. */
+/** The machine's reason as a state beside its name. Asleep or awake between turns, it's resting to its person. */
 const stateOf = (why: string): string =>
   why === "no agent has a session here"
     ? ENDING
-    : why.replace(/^the agent is /, "");
+    : why === "the agent is asleep"
+      ? "resting"
+      : why.replace(/^the agent is /, "");
 
 /** The caption: what it's doing, in words. Its command itself is in front, in the terminals. */
 function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
@@ -936,7 +940,7 @@ function WordsSaid({
             <a className="link" href={question.on.href}>
               {question.on.name === "its page"
                 ? "Read the rest on its page"
-                : `Answer on ${question.on.name}`}
+                : `See it on ${question.on.name}`}
             </a>
           )}
         </section>
@@ -947,6 +951,7 @@ function WordsSaid({
           login={login}
           short={short}
           later={later}
+          asked={question !== undefined}
           proposed={proposed}
           onSent={(text, words) => {
             setSent((had) => [...had, { text, words, after: said.at(-1)?.id }]);

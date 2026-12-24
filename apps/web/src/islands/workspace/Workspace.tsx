@@ -228,8 +228,8 @@ const ONE = {
 } as const;
 
 /** One thing shows at a time (workspace.css). */
-const narrow = (): boolean =>
-  window.matchMedia("(max-width: 47.99rem)").matches;
+const NARROW = "(max-width: 47.99rem)";
+const narrow = (): boolean => window.matchMedia(NARROW).matches;
 
 export default function Workspace({
   whose,
@@ -308,6 +308,15 @@ export default function Workspace({
   const [changes, setChanges] = useState(lately);
   // Open from the start where there's room: it's what somebody who knows a codespace looks for.
   const [dock, setDock] = useState(() => !narrow());
+  /** One thing shows at a time, so an app running beside the terminals is out of sight and has to show with the files. */
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const at = window.matchMedia(NARROW);
+    const look = (): void => setPhone(at.matches);
+    look();
+    at.addEventListener("change", look);
+    return () => at.removeEventListener("change", look);
+  }, []);
   const [dockTall, setDockTall] = useState(260);
   /** The port in the machine's own address last pressed in a terminal, and which press it was. */
   const [pressed, setPressed] = useState<PortPressed | undefined>();
@@ -1073,6 +1082,33 @@ export default function Workspace({
       ),
     );
 
+  /** `beside` its files, where what it opens is said in words anybody knows, and not beside the terminals. */
+  const appsRunning = (from: typeof pressed, beside: boolean): ReactNode => (
+    <Running
+      beside={beside}
+      whose={whose}
+      its={its}
+      held={held}
+      showApp={showApp}
+      pressed={from}
+      showing={app?.port}
+      hides={narrow() ? undefined : app?.port}
+      onStarted={setAppStarted}
+      onMemory={onMemory}
+      onShow={
+        showsApps
+          ? (next, stays) => {
+              // Its button pressed again puts it away, as anything else that opens from a button.
+              const away =
+                stays !== true && app?.port === next.port && !narrow();
+              setApp(away ? undefined : next);
+              if (next.port !== app?.port) setAppStarted(undefined);
+              setAppFront(!away);
+            }
+          : undefined
+      }
+    />
+  );
   const terminalShows = onlyTerminal || dock;
   const shows =
     app !== undefined && appFront ? "app" : onlyTerminal ? "terminal" : side;
@@ -1283,6 +1319,9 @@ export default function Workspace({
               }}
             />
           </form>
+        )}
+        {phone && shows === "files" && on === undefined && (
+          <div className="ws-apps">{appsRunning(undefined, true)}</div>
         )}
         <nav
           ref={tree}
@@ -1537,34 +1576,7 @@ export default function Workspace({
                 takeKeys={takeKeys}
                 onTook={tookKeys}
                 onSession={onSession}
-                running={
-                  <Running
-                    whose={whose}
-                    its={its}
-                    held={held}
-                    showApp={showApp}
-                    pressed={pressed}
-                    showing={app?.port}
-                    hides={narrow() ? undefined : app?.port}
-                    onStarted={setAppStarted}
-                    onMemory={onMemory}
-                    onShow={
-                      showsApps
-                        ? (next, stays) => {
-                            // Its button pressed again puts it away, as anything else that opens from a button.
-                            const away =
-                              stays !== true &&
-                              app?.port === next.port &&
-                              !narrow();
-                            setApp(away ? undefined : next);
-                            if (next.port !== app?.port)
-                              setAppStarted(undefined);
-                            setAppFront(!away);
-                          }
-                        : undefined
-                    }
-                  />
-                }
+                running={appsRunning(pressed, false)}
                 onLocal={(port) =>
                   setPressed((was) => ({ port, n: (was?.n ?? 0) + 1 }))
                 }

@@ -166,15 +166,15 @@ void test("what somebody has to put right is marked as on the agent's own page",
   }
 });
 
-void test("what its start waits for there, and that it's asleep, are the codespace's to say", () => {
+void test("what its start waits for there, and that it rests, are the codespace's to say", () => {
   const starting = { state: "starting", stands: stands("starting") } as const;
   assert.equal(how({ ...starting, needs: "room" }).words, "waiting for room");
   assert.equal(how({ ...starting, needs: "sign-in" }).yours, true);
   assert.equal(how(starting).words, "starting");
   // What its row had it doing before it slept isn't so now, nor is what it started still running.
   for (const s of [stands("working"), stands("waiting", { waits: started })]) {
-    assert.equal(how({ stands: s, state: "asleep" }).words, "asleep");
-    assert.equal(how({ stands: s }, false).words, "asleep");
+    assert.equal(how({ stands: s, state: "asleep" }).words, "resting");
+    assert.equal(how({ stands: s }, false).words, "resting");
   }
   assert.equal(
     how({ stands: stands("waiting", { waits: review }), state: "asleep" })
