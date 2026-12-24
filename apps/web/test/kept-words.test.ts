@@ -157,6 +157,9 @@ void test("a form about its page as it stood, or money that may have been added,
   assert.equal(onlyToCopy(422, form("amount")), false);
   assert.equal(onlyToCopy(500, form("amount")), true);
   assert.equal(onlyToCopy(500, form("body")), false);
+  // Whose review to ask for can be put right and sent again, whatever commit it was read at (githost#157).
+  const asks = { name: "event", value: "ASK", as: "hidden" as const };
+  assert.equal(onlyToCopy(422, [...form("head"), asks]), false);
   // Signed out, nothing was done: it can be.
   for (const name of ["head", "was", "amount"])
     assert.equal(onlyToCopy(401, form(name)), false);

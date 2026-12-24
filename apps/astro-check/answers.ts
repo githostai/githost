@@ -125,6 +125,16 @@ const ON_PURPOSE: readonly {
     declared: "apps/repo/src/repo/path-gate.ts",
     why: "git's older service only carries a push's limits back to the repository that gave them, and one that gave none asks for none: no push is refused for it (githost#1011)",
   },
+  {
+    field: "offline",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "deploy 61 always sends it: only its own read of GET /agents/said lets it be missing, for the release before that (githost#931)",
+  },
+  {
+    field: "away",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "deploy 61 always sends it: only its own read of GET /agents/said lets it be missing, for the release before that (githost#931)",
+  },
 ];
 
 const GROUPS = ["apps", "packages"];

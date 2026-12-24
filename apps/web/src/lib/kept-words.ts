@@ -290,8 +290,10 @@ export function onlyToCopy(
   fields: readonly KeptField[],
 ): boolean {
   const has = (name: string) => fields.some((f) => f.name === name);
+  // Asking for somebody's review names the commit too, as the review's form does, and doesn't turn on it.
+  const asks = fields.some((f) => f.name === "event" && f.value === "ASK");
   return (
-    (status === 422 && (has("head") || has("was"))) ||
+    (status === 422 && !asks && (has("head") || has("was"))) ||
     (status === 500 && has("amount"))
   );
 }
