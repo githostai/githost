@@ -793,6 +793,22 @@ function suspended(context: Account.Context, now: number): void {
   for (const q of PermissionSql.selectOpen(context.sql))
     if (q.answer === "yes" && q.usedAt === null)
       PermissionSql.end(context.sql, q.id, "suspended", now);
+  stopMoved(context, now);
+}
+
+/** The agent is stopped, or started again: whoever is told of what it asks hears no more of it, or hears again. In that transaction. */
+function stopMoved(context: Account.Context, now: number): void {
+  const { sql } = context;
+  if (
+    PermissionSql.selectOpen(sql).length > 0 ||
+    QuestionSql.selectOpen(sql).length > 0 ||
+    QuestionSql.selectLate(sql).length > 0
+  )
+    QueueSql.ensure(
+      sql,
+      { type: "question/look" },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+    );
 }
 
 /**
@@ -876,6 +892,7 @@ export {
   send,
   settle,
   standingYes,
+  stopMoved,
   suspended,
   use,
   viewOf,

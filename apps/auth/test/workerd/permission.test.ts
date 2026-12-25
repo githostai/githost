@@ -958,6 +958,41 @@ describe("a yes that waits", () => {
     expect((await press(next, "yes")).status).toBe(200);
   });
 
+  it("is told to nobody while the agent is stopped, and again once it's started, if it still stands (#841)", async () => {
+    const id = await asked();
+    expect(await lines()).toHaveLength(1);
+    const looks = () =>
+      inAgent((c) => {
+        const [due] = c.sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'question/look'",
+          )
+          .toArray();
+        return due !== undefined && due.scheduled <= Date.now();
+      });
+    await send(await person(), "PUT", "/stop", { why: "A key leaked" });
+    // Stopping it has the line looked at, whoever else is told of what.
+    expect(await looks()).toBe(true);
+    // At rest for as long as it takes to ring, it doesn't: the line is over, quietly.
+    await lookIn(31_000);
+    const over = await heard();
+    expect(over).toHaveLength(2);
+    expect(over[1]).toMatchObject({
+      quiet: true,
+      state: { now: { ask: "0" } },
+    });
+    expect(await inAgent((c) => PermissionSql.selectLines(c.sql))).toEqual([]);
+    // It still stands, and its page shows it.
+    expect(await list()).toMatchObject({ open: [{ id }] });
+    await send(await person(), "DELETE", "/stop");
+    expect(await looks()).toBe(true);
+    await lookIn(0);
+    const again = await heard();
+    expect(again).toHaveLength(3);
+    expect(again[2]).toMatchObject({ state: { now: { ask: "1" } } });
+    expect((await press(id, "yes")).status).toBe(200);
+  });
+
   it("ends as the agent is suspended with the one above it, with no session open", async () => {
     const id = await allowed();
     await moveTo("ended");

@@ -227,6 +227,7 @@ function lift(context: Account.Context, sessionId: string): boolean {
     sessionId,
   );
   if (lifted && held !== undefined) {
+    PermissionOps.stopMoved(context, Date.now());
     auditStop(context, held, null);
     tellRoots(context);
   }
@@ -245,6 +246,7 @@ function restore(context: Account.Context, sessionId: string): boolean {
   );
   const mark = restored ? ownOf(context) : undefined;
   if (mark !== undefined) {
+    PermissionOps.stopMoved(context, Date.now());
     auditStop(context, null, mark);
     tellRoots(context);
   }
@@ -357,6 +359,7 @@ function liftTree(
   const held = treeOf(context, rootId);
   if (held === undefined) return undefined;
   StopSql.deleteTree(sql, entity.accountId, rootId);
+  PermissionOps.stopMoved(context, Date.now());
   auditTree(context, treeState(held), null);
   const [next] = StopSql.selectTrees(sql, entity.accountId);
   if (next !== undefined) {

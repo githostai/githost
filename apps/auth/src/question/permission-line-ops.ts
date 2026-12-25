@@ -20,6 +20,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
+import * as StopSql from "../stop/stop-sql.ts";
 import * as LateOps from "./late-ops.ts";
 import * as Permission from "./permission.ts";
 import * as PermissionSql from "./permission-sql.ts";
@@ -152,7 +153,11 @@ function look(
 ): void {
   const { sql } = context;
   const rang = QuestionNoticeOps.endOld(context);
-  const any = open.waiting.length + open.late.length + open.unheld.length > 0;
+  // Nobody is told of it, or rung for it, while the agent is stopped: a yes is refused until it's started again. Then the
+  // line is back for what still stands, and rings anew, since only now can it be allowed.
+  const any =
+    open.waiting.length + open.late.length + open.unheld.length > 0 &&
+    StopSql.selectMark(sql, context.entity.accountId) === undefined;
   const person = any ? QuestionNoticeOps.itsPerson(context) : undefined;
   const lines = PermissionSql.selectLines(sql);
   const was = lines.find((l) => l.person === person);
