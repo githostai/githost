@@ -197,6 +197,7 @@ void describe("homeStatuses", () => {
       may_call: true,
       version: 7,
       idle_since: "2023-11-14T22:14:20Z",
+      answered_at: null,
     });
     assert.equal(agents.find((a) => a.login === "mona/b")?.held_goal, null);
   });

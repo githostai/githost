@@ -2280,6 +2280,48 @@ void describe("server rendering", () => {
       /builder-1 is starting again\./,
     );
     assert.doesNotMatch((await page()).html, /id="halt-h"/);
+    // Its session over, the machine it ran on stays up some minutes, and what it left running there with it (githost#902).
+    await post({ action: "suspend", why: "leaked a key" });
+    const ended = await page();
+    assert.ok(ended.calls <= 22, `calls ${String(ended.calls)}`);
+    assert.match(
+      ended.html,
+      /id="halt-h"[^>]*>Stopped, and its machine is still on</,
+    );
+    assert.match(
+      ended.html,
+      /builder-1(?:'|&#39;)s session has ended, but the githost machine it ran on hasn(?:'|&#39;)t shut down yet\./,
+    );
+    assert.match(
+      ended.html,
+      /class="ah-unheard"[^>]*>its machine is still on</,
+    );
+    assert.doesNotMatch(ended.html, /still finishing/);
+    assert.match(ended.html, /Start it again/);
+    // Its own computer went quiet: it may still have what it was given, and can be stopped there.
+    await post({ action: "again" });
+    await post({ action: "suspend", why: "twelve minutes ago" });
+    const quiet = (await page()).html;
+    assert.match(
+      quiet,
+      /may still be running, and spending, on laptop, with any key or secret it was given, until that computer is back\./,
+    );
+    assert.match(quiet, /To stop it sooner, stop it on laptop\./);
+    // A machine of githost's has no such word, so nothing says it went quiet or to stop the agent there.
+    await post({ action: "again" });
+    await post({ action: "suspend", why: "twelve minutes ago, at githost" });
+    const long = (await page()).html;
+    assert.match(long, /id="halt-h"[^>]*>Stopped, and still finishing</);
+    assert.match(
+      long,
+      /may still be running on its machine at githost, with any key or secret it was given/,
+    );
+    assert.match(
+      long,
+      /class="ah-unheard"[^>]*>still finishing on its machine at githost</,
+    );
+    assert.match(long, /This is taking longer than usual\./);
+    assert.doesNotMatch(long, /until that computer is back|To stop it sooner/);
   });
 
   void test("a stopped agent with saved keys lists them before it starts, and takes away what's unticked (githost#422)", async (t) => {
@@ -2618,6 +2660,51 @@ void describe("server rendering", () => {
       await start.text(),
       /href="\/agents\/ada\/old-scribe\/sessions\/s16"/,
     );
+  });
+
+  void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const up = server;
+    // Its Account has it at rest, and its row in its home has when she wrote.
+    const told = async (is: boolean) => {
+      for (const [domain, worker, name] of [
+        ["AccountDomain", "githost-web", `a${String(2 ** 40 + 1)}`],
+        ["TenantDomain", "githost-web", "t101"],
+      ] as const) {
+        const ns = await up.getDurableObjectNamespace(domain, worker);
+        const r = await ns
+          .get(ns.idFromName(name))
+          .fetch("https://domain/__told", {
+            method: "PUT",
+            body: JSON.stringify(is),
+          });
+        assert.equal(r.status, 204);
+      }
+    };
+    t.after(() => told(false));
+    await told(true);
+    // Its own page, and one under its header, which read it apart.
+    for (const [path, most] of [
+      ["", 22],
+      ["/messages", 9],
+    ] as const) {
+      const r = await fetch(`${base}/agents/ada/builder-1${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      const html = await r.text();
+      const header = html.slice(
+        html.indexOf('data-live-part="header"'),
+        html.indexOf("</header>", html.indexOf('data-live-part="header"')),
+      );
+      assert.match(header, /id="ah-state"[\s\S]*?>Resting</);
+      assert.match(
+        header,
+        /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
+      );
+      assert.doesNotMatch(header, /Goal not done|nothing is in its way/);
+      const calls = Number(r.headers.get("x-githost-web-subrequests"));
+      assert.ok(calls <= most, `${path}: ${String(calls)} calls`);
+    }
   });
 
   void test("a retired agent's page says that a download isn't complete, and which files it lacks, before it's pressed (githost#1023)", async () => {
@@ -14004,6 +14091,47 @@ void describe("in a browser", () => {
         (await copied.getAttribute("src")) ?? "",
         /^data:image\/png;base64,/,
       );
+      // Saved to send, it's one file with those in it, and what isn't in it is said (githost#1068).
+      await page.getByRole("button", { name: "More about this page" }).click();
+      await page
+        .getByText(/^(?:Anybody with the link|Only people who can read) /)
+        .waitFor();
+      // What's saved is kept here too: a browser that's lent to the tests may refuse to put a file anywhere.
+      await page.evaluate(() => {
+        const made = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => {
+          if (blob instanceof Blob)
+            Object.assign(globalThis, { savedPage: blob.text() });
+          return made(blob);
+        };
+      });
+      const [saved] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Save the page to send it" }).click(),
+      ]);
+      assert.equal(saved.suggestedFilename(), "index.html");
+      const text = await page.evaluate<unknown>("savedPage");
+      const sent = await ctx.newPage();
+      assert.ok(typeof text === "string");
+      await sent.setContent(text);
+      assert.equal(
+        await sent
+          .locator("#boat")
+          .evaluate((e) =>
+            e instanceof HTMLImageElement ? e.naturalWidth : 0,
+          ),
+        40,
+      );
+      assert.equal(
+        await sent.locator("#h").evaluate((e) => getComputedStyle(e).color),
+        "rgb(1, 2, 3)",
+      );
+      await page
+        .locator("[data-says]", {
+          hasText:
+            /^Saved a copy as index\.html\..* (?:gone\.png and menu\.js|menu\.js and gone\.png) aren't in the copy/,
+        })
+        .waitFor();
     } finally {
       await ctx.close();
     }

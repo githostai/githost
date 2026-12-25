@@ -81,6 +81,13 @@ import {
   sessionIds,
   shownName,
 } from "./page-parts";
+import {
+  machineUp,
+  mayBeWritten,
+  readOwnRow,
+  writtenOf,
+  type Written,
+} from "./own-row";
 import { viewerRef } from "./read";
 import { spokeOfListed } from "./spoke";
 import { spentFrom } from "./team";
@@ -603,6 +610,8 @@ export interface AgentProfile {
   readonly shows: readonly AgentGoal.Evidence[] | null;
   /** Whether the viewer is told of its goal: false, `goal` is null and says nothing of whether it has one. */
   readonly goalKnown: boolean;
+  /** Whoever it answers to wrote to it, and it needs nobody (own-row.ts); null where that isn't so or isn't known. */
+  readonly written: Written | null;
   /**
    * The last time someone called its goal done or not yet, and who, and why: for its goal as it is
    * now (a not yet), or, with no goal now, the done that ended it. Null when there's none to say;
@@ -899,6 +908,8 @@ export interface AgentHalt {
     readonly by: string;
     readonly top: string | null;
   }[];
+  /** Its session has ended, and the machine of githost's it ran on is still up; false off the overview, or where it isn't known. */
+  readonly machineOn: boolean;
   /** From its home; null off the overview, or where its home doesn't answer the viewer. */
   readonly left: {
     /** Every repository it worked in lately answered; otherwise the counts are so far. */
@@ -1316,6 +1327,17 @@ async function profileOf(
         )
       : null;
   const sessions = list?.sessions ?? [];
+  // Its session over, a machine of githost's stays up some minutes more, with what the agent was given (githost#902).
+  const mayBeUp =
+    halted !== null &&
+    tab === "overview" &&
+    sessions[0]?.place === "githost" &&
+    sessions.every((x) => x.endedAt !== null);
+  // What its home knows of it and its Account doesn't, for one or the other, read beside the names below.
+  const ownRowRead =
+    mayBeUp || mayBeWritten(page)
+      ? readOwnRow(s, agent)
+      : Promise.resolve(null);
   const ledger = tab === "sessions" ? (budget?.ledger ?? []) : [];
   // Its newest status leads the overview, so the stream after it starts with what came before.
   const latestRead = streamRead?.latest ?? null;
@@ -1414,36 +1436,38 @@ async function profileOf(
     streamRead === null || newest === undefined
       ? null
       : stoppedSince(sessionFrom(newest, agent.login, String));
-  const [{ who, personRevoked }, repo, said, inInbox] = await Promise.all([
-    peopleStanding(s, ids),
-    repoNames(s, [
-      ...kept.map((e) => e.repoId),
-      ...restRepos(restNow),
-      ...(repos?.repos ?? []).map((r) => r.repoId),
-      ...(left?.pulls ?? []).map((p) => p.repoId),
-      ...(left?.runs ?? []).map((r) => r.repoId),
-      ...saidOn.flatMap((st) => (st.issue === null ? [] : [st.issue.repoId])),
-      ...pullEntries.map((e) => e.repoId),
-    ]),
-    readSaid(
-      s,
-      agent.id,
-      toAsk(askedIt),
-      stopped === null ? undefined : newest?.id,
-    ),
-    // Whether the reader has answered what it asked them (1, only where it asked them something). Without it, the
-    // page says so once the agent has read the answer.
-    // The same of those below it, in the same call.
-    askedWords(
-      s,
-      [...restPlaces(rest, s.viewerId), ...askedBelow.on],
-      [
-        ...(answer === null ? [] : [answer]),
-        ...restMessages(rest, s.viewerId),
-        ...askedBelow.messages,
-      ],
-    ).catch(() => NOTHING_ASKED),
-  ] as const);
+  const [{ who, personRevoked }, repo, said, inInbox, ownRow] =
+    await Promise.all([
+      peopleStanding(s, ids),
+      repoNames(s, [
+        ...kept.map((e) => e.repoId),
+        ...restRepos(restNow),
+        ...(repos?.repos ?? []).map((r) => r.repoId),
+        ...(left?.pulls ?? []).map((p) => p.repoId),
+        ...(left?.runs ?? []).map((r) => r.repoId),
+        ...saidOn.flatMap((st) => (st.issue === null ? [] : [st.issue.repoId])),
+        ...pullEntries.map((e) => e.repoId),
+      ]),
+      readSaid(
+        s,
+        agent.id,
+        toAsk(askedIt),
+        stopped === null ? undefined : newest?.id,
+      ),
+      // Whether the reader has answered what it asked them (1, only where it asked them something). Without it, the
+      // page says so once the agent has read the answer.
+      // The same of those below it, in the same call.
+      askedWords(
+        s,
+        [...restPlaces(rest, s.viewerId), ...askedBelow.on],
+        [
+          ...(answer === null ? [] : [answer]),
+          ...restMessages(rest, s.viewerId),
+          ...askedBelow.messages,
+        ],
+      ).catch(() => NOTHING_ASKED),
+      ownRowRead,
+    ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
   // The reader's own Inbox has it, so nobody else's message can be named here. Answered already, there's nothing to answer.
   const answerText =
@@ -1654,6 +1678,7 @@ async function profileOf(
           },
     shows,
     goalKnown: goalView !== null,
+    written: halted === null ? writtenOf(ownRow) : null,
     goalCall:
       call === null
         ? null
@@ -1738,6 +1763,7 @@ async function profileOf(
             by: halted.by,
             why: halted.why,
             stops: halted.stops.map(({ at, by, top }) => ({ at, by, top })),
+            machineOn: mayBeUp && machineUp(ownRow),
             left:
               left === null
                 ? null

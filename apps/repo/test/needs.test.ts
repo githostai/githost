@@ -77,7 +77,7 @@ const seqs = new Map<string, number>();
 
 type Said = Ingest.StreamEvent extends infer E
   ? E extends Ingest.StreamEvent
-    ? Omit<E, "seq" | "at" | "accountId">
+    ? Omit<E, "seq" | "at" | "accountId"> & { readonly at?: number }
     : never
   : never;
 
@@ -90,7 +90,7 @@ async function say(
   const events = said.map((e) => {
     const seq = (seqs.get(key) ?? 0) + 1;
     seqs.set(key, seq);
-    return { ...e, seq, at: seq, accountId: id };
+    return { ...e, seq, at: e.at ?? seq, accountId: id };
   });
   await call(
     tenant,
@@ -1048,36 +1048,177 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await brief(ADA)).toEqual(quiet);
   });
 
-  it("is said again when it's written to, answers and stops again, waiting on nothing", async () => {
-    const turn = (over: Partial<Ingest.AccountRunEvent> = {}): Said =>
-      run({ state: "running", since: 5, waits: false, ...over });
-    await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }), turn());
-    await wrote(ADA, 1_000);
-    // The turn it was in when they wrote was over by then, whenever that's told.
-    await say(ORG, WORKER, turn({ resting: 900 }));
-    expect(await brief(ADA)).toEqual([]);
-    // Their word starts a turn, and it's at work until that ends.
-    await say(ORG, WORKER, turn());
-    expect(await brief(ADA)).toEqual([]);
-    await say(ORG, WORKER, turn({ resting: 1_100 }));
+  it("needs nobody where it stops having just read a word from whom it answers to (githost#1067)", async () => {
+    const begins = 1_000_000;
+    const word = begins + 60_000;
+    const answered = () =>
+      within(
+        ORG,
+        ({ storage }) =>
+          ListingSql.select(storage.sql, WORKER)?.held?.answeredAt,
+      );
+    const works = (at: number): Said => ({
+      ...run({ state: "running", since: 5 }),
+      at,
+    });
+    const goalAt = (
+      at: number,
+      over: Partial<Ingest.AccountGoalEvent> = {},
+    ): Said => ({ ...goal({ setBy: ADA, setAt: begins - 1, ...over }), at });
+    // What starts it on its goal is no answer to anything: stopping after that is said.
+    await say(ORG, WORKER, goalAt(begins - 1));
+    await wrote(ADA, begins - 1);
+    await say(
+      ORG,
+      WORKER,
+      works(begins),
+      goalAt(begins + 1, { state: "idle" }),
+    );
+    await say(
+      ORG,
+      WORKER,
+      run({ state: "running", since: 5, resting: begins + 1 }),
+    );
     expect(await brief(ADA)).toEqual(quiet);
-    expect(await idleOn(ORG, WORKER)).toBe(1_100);
-    // Written to again, the same rest told twice is no news. Nor is falling asleep in it.
-    await wrote(ADA, 1_200);
-    await say(ORG, WORKER, turn({ resting: 1_100 }));
-    await say(ORG, WORKER, turn({ state: "asleep", since: 1_300 }));
+    expect(await answered()).toBeUndefined();
+
+    // Told "tomorrow is fine" while its goal stands as being worked on, it stops for that.
+    await say(ORG, WORKER, goalAt(begins + 2));
+    await wrote(BO, word - 1);
+    await wrote(ADA, word);
+    expect(await answered()).toBeUndefined();
+    await say(ORG, WORKER, goalAt(word + 30_000, { state: "idle" }));
     expect(await brief(ADA)).toEqual([]);
-    // One that waits on something hasn't stopped; one that ends straight from its turn has.
-    await say(ORG, WORKER, turn({ since: 1_400 }));
-    await say(ORG, WORKER, turn({ since: 1_400, resting: 1_500, waits: true }));
+    expect(await idleOn(ORG, WORKER)).toBeNull();
+    expect(await answered()).toBe(word);
+    // A turn something else began changes nothing.
+    await say(ORG, WORKER, works(word + 40_000));
+    await say(
+      ORG,
+      WORKER,
+      run({ state: "running", since: 5, resting: word + 50_000 }),
+    );
     expect(await brief(ADA)).toEqual([]);
-    await say(ORG, WORKER, turn({ since: 1_400 }));
-    await say(ORG, WORKER, turn({ state: "none", since: 1_600, last: "s1" }));
+    expect(await answered()).toBe(word);
+
+    // It took its goal up and stopped by itself.
+    await say(ORG, WORKER, goalAt(word + 60_000));
+    expect(await answered()).toBeUndefined();
+    await say(ORG, WORKER, goalAt(word + 70_000, { state: "idle" }));
     expect(await brief(ADA)).toEqual(quiet);
-    // At work on its goal, a turn's end says nothing.
-    await say(ORG, WORKER, goal({ setBy: ADA }), turn({ since: 1_700 }));
-    await say(ORG, WORKER, turn({ since: 1_700, resting: 1_800 }));
+
+    // So has one that worked on for ten minutes after the word, or was set another goal.
+    await say(ORG, WORKER, goalAt(word + 80_000));
+    await wrote(ADA, word + 90_000);
+    await say(
+      ORG,
+      WORKER,
+      goalAt(word + 90_000 + 10 * 60_000, { state: "idle" }),
+    );
+    expect(await brief(ADA)).toEqual(quiet);
+    await wrote(ADA, word + 800_000);
     expect(await brief(ADA)).toEqual([]);
+    await say(
+      ORG,
+      WORKER,
+      goalAt(word + 800_001, { state: "idle", setAt: word + 800_001 }),
+    );
+    expect(await answered()).toBeUndefined();
+  });
+
+  it("has its person's word in their answer on an issue, mentioned or not, and as it waits for more (githost#1067)", async () => {
+    const repo = 900;
+    const begins = 2_000_000;
+    const word = begins + 60_000;
+    const answered = () =>
+      within(
+        ORG,
+        ({ storage }) =>
+          ListingSql.select(storage.sql, WORKER)?.held?.answeredAt,
+      );
+    const asked = () =>
+      within(ORG, ({ storage }) => {
+        for (const [number, asks] of [
+          [4, 1],
+          [5, 0],
+        ] as const)
+          storage.sql.exec(
+            "INSERT INTO mention_asked (asker_id, repo_id, number, account_id, at, asks) VALUES (?, ?, ?, ?, ?, ?)",
+            WORKER,
+            repo,
+            number,
+            ADA,
+            begins,
+            asks,
+          );
+      });
+    let seq = 0;
+    const comments = async (on: number, at: number) => {
+      seq++;
+      await call(
+        ORG,
+        "POST",
+        "/replication/deliver",
+        await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "replication", anonymous: true },
+        }),
+        {
+          stream: { kind: "repo", id: repo },
+          events: [
+            {
+              type: "feed/event",
+              seq,
+              at,
+              repoId: repo,
+              actorId: ADA,
+              actorHome: null,
+              kind: "issues.comment_created",
+              payload: {},
+              involved: [],
+              subject: { kind: "issue", id: String(on) },
+              title: null,
+            },
+          ],
+        },
+      );
+    };
+    const works = (at: number): Said => ({
+      ...run({ state: "running", since: 5 }),
+      at,
+    });
+    await say(
+      ORG,
+      WORKER,
+      { ...goal({ setBy: ADA, setAt: begins - 1 }), at: begins - 1 },
+      works(begins),
+    );
+    await asked();
+    // On an issue where it only named them, nothing was asked of them.
+    await comments(5, word - 1);
+    await comments(4, word);
+    // At work, it has yet to stop for that.
+    expect(await answered()).toBeUndefined();
+    // It watches the issue now, and its goal still counts as being worked on.
+    await say(ORG, WORKER, {
+      ...run({ state: "running", since: 5, resting: word + 30_000 }),
+      at: word + 80_000,
+    });
+    expect(await answered()).toBe(word);
+    expect(await brief(ADA)).toEqual([]);
+    // Asleep in that rest, it still waits for more.
+    await say(ORG, WORKER, {
+      ...run({ since: word + 900_000 }),
+      at: word + 900_000,
+    });
+    expect(await answered()).toBe(word);
+    // Another turn, much later, wasn't for that word.
+    await say(ORG, WORKER, works(word + 1_000_000), {
+      ...run({ state: "running", since: 5, resting: word + 1_100_000 }),
+      at: word + 1_100_000,
+    });
+    expect(await answered()).toBeUndefined();
   });
 
   it("isn't said while it's at work again, whoever woke it, and is once that turn ends (githost#981)", async () => {

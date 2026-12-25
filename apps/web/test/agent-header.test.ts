@@ -15,6 +15,7 @@ import {
   tokenMaker,
   waitsFor,
   type HeaderRunner,
+  type AgentHead,
   type HeaderFacts,
 } from "../src/lib/account/agent-header.ts";
 import { doingOf } from "../src/lib/account/answers.ts";
@@ -49,6 +50,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   },
   goal: null,
   goalKnown: true,
+  written: null,
   halt: null,
   unavailable: false,
   retired: null,
@@ -1290,4 +1292,45 @@ void test("a review is news until the agent says again that its goal is done (gi
     }).reviewed;
   assert.deepEqual(head("working"), reviewed);
   assert.equal(head("says_done"), null);
+});
+
+void test("written to just before it stopped with its goal open, it rests, and says when and by whom to whoever set it (githost#1067)", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 5_000,
+    endedAt: null,
+    endedWhy: null,
+    wokenAt: null,
+  };
+  const head = (login: string, written: HeaderFacts["written"]) =>
+    headerOf(
+      facts({
+        goal: { state: "idle", stateAt: 5_000, setBy: "ada" },
+        written,
+        sessions: {
+          sessions: [asleep],
+          compact: { state: "asleep", since: 5_000, session: "s1" },
+          live: asleep,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login },
+      { fundedAt: null, now: 9_000 },
+      [],
+    );
+  const said = (h: AgentHead) => [h.stands?.is, h.word];
+  assert.deepEqual(said(head("ada", null)), ["goal-not-done", null]);
+  assert.deepEqual(said(head("ada", { at: 4_000 })), [
+    "resting",
+    { at: 4_000, yours: true },
+  ]);
+  // Another who may read it is told that it was written to, and not by whom.
+  assert.deepEqual(said(head("ines", { at: 4_000 })), [
+    "resting",
+    { at: 4_000, yours: false },
+  ]);
+  // A word its row doesn't date, sent once it had stopped: calm, with nothing to say when.
+  assert.deepEqual(said(head("ada", { at: null })), ["resting", null]);
 });

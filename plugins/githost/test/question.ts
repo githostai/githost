@@ -718,8 +718,8 @@ const CASES: Case[] = [
     name: "where its person can be asked, allowed in another folder, and githost is slow to say so: the question stays",
     call: 'CALL Bash {"command":"touch ran"}',
     pointsFrom: "touch ran",
-    slowMs: 5000,
-    seconds: 30,
+    slowMs: 12_000,
+    seconds: 38,
     holds: ({ made, ran, screen, stub }) => {
       assert.equal(ran || made("harbor/tides/ran"), false);
       assert.match(screen, /proceed\?/);

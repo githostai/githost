@@ -108,6 +108,11 @@ export interface NotAtWork {
   readonly ended: boolean;
   /** `words` say that it wrote to the reader, in one of these; null where it didn't. */
   readonly wrote: Standing.WroteIn | null;
+  /**
+   * When it was last written to by whom it answers to, where it read that and stopped with its goal not done, so a word
+   * is all that gets it going (githost#1067); `yours` where the viewer wrote. Null for any other.
+   */
+  readonly word: { readonly at: number; readonly yours: boolean } | null;
 }
 
 /**
@@ -161,6 +166,7 @@ function notAtWork(
       forReader: false,
       ended: false,
       wrote: null,
+      word: null,
     };
   const stands = Standing.ofRow(a, now);
   if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
@@ -173,8 +179,11 @@ function notAtWork(
       forReader: false,
       ended: true,
       wrote,
+      word: null,
     };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
+  const forReader =
+    stands.is === "waiting" && viewerId !== null && stands.who === viewerId;
   return {
     words:
       stands.is === "goal-not-done"
@@ -182,10 +191,15 @@ function notAtWork(
         : standingWords(stands, viewerId).label,
     since: stands.since,
     happened,
-    forReader:
-      stands.is === "waiting" && viewerId !== null && stands.who === viewerId,
+    forReader,
     ended: true,
     wrote: null,
+    // These answer to the viewer, so where they set its goal too, nobody else's word counts (listing-sql.ts wroteTo).
+    word:
+      (stands.is === "resting" || (stands.is === "waiting" && !forReader)) &&
+      a.held?.answeredAt !== undefined
+        ? { at: a.held.answeredAt, yours: a.held.setBy === viewerId }
+        : null,
   };
 }
 
@@ -324,9 +338,15 @@ export const waitsSince = (
 const wroteFirst = (a: Pick<LedAgent, "rests" | "stopped">): boolean =>
   a.stopped === null && a.rests !== null && a.rests.wrote !== null;
 
-/** The viewer wrote to it and may have an answer: what they're waiting to hear, before others at work (githost#981). */
-const answered = (a: Pick<LedAgent, "heardYou" | "stopped">): boolean =>
-  a.stopped === null && a.heardYou !== null;
+/**
+ * The viewer wrote to it and may have an answer: what they're waiting to hear, before others at work (githost#981). Or it
+ * rests on a word with its goal not done, and keeps its place until it goes on (githost#1067).
+ */
+const answered = (
+  a: Pick<LedAgent, "heardYou" | "rests" | "stopped">,
+): boolean =>
+  a.stopped === null &&
+  (a.heardYou !== null || (a.rests !== null && a.rests.word !== null));
 
 /** Whether it asked the viewer something and goes on working, so no time is lost until they answer. */
 export const goesOn = (

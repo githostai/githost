@@ -1007,7 +1007,7 @@ const writeTitle = writeTo?.kind !== "thread" ? null : (() => {
   const t = (a?.pulls ?? []).find((p) => p.repo === writeTo.repo && p.number === writeTo.number)?.title ?? workOf(events).find((w) => (w.href === href || w.href === issue) && w.title !== `#${writeTo.number}`)?.title;
   return t ?? null;
 })();
-// A private word goes in a live conversation: its Claude app's, where the page has it.
+/** A stopped agent's computer, where it's a person's own the viewer is told of. */
 const haltRunner = live === undefined ? null : (() => {
   const r = runners.find((x) => x.id === live.runner);
   return r === undefined ? null : { name: r.name, lastCall: r.lastUsedAt };
@@ -1023,7 +1023,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} finishing={retired === null && halt !== null && compact.state !== "none" ? (haltRunner?.name ?? "its computer") : null} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} finishing={retired === null && halt !== null && compact.state !== "none" ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && halt?.machineOn === true} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1082,7 +1082,7 @@ const haltRunner = live === undefined ? null : (() => {
   <div class="live-bit" data-live-part="stopped">
   {retired === null && halt !== null && (
     <div class="profile-flash halt-at">
-      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} runner={haltRunner} viewer={me.name} canAct={canAct} work={workSaid === null || workAt === null ? null : { ...workSaid, at: workAt }} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
+      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} on={askedOn} runner={haltRunner} viewer={me.name} canAct={canAct} work={workSaid === null || workAt === null ? null : { ...workSaid, at: workAt }} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
     </div>
   )}
   {spentOut && tab !== "sessions" && (

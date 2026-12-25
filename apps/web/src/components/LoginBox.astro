@@ -1,10 +1,10 @@
 ---
 /**
  * The box wherever a page asks for a person's or an agent's login. It suggests them as you type, and one line
- * under it says who the login is, with "Not in harbor yet." for somebody the organization doesn't have, since
+ * under it says who the login is, with "Not in harbor." for somebody the organization doesn't have, since
  * giving access to the wrong login is the costly mistake. The label and any hint are the page's own. The line has its
- * room from the moment somebody is in the box, so what's under it, such as the roles, never moves as they're recognized:
- * it did, and a tap meant for Read left Write chosen (githost#1063).
+ * room from the start, so what's under it, such as the roles, never moves once the page is there: it moved as somebody was
+ * recognized, and then as the box was tapped, and each time a tap landed on another role (githost#1063, githost#1064).
  *
  * Without a script, or when a lookup fails, it's a plain text box and says nothing more. Enter sends the form
  * with what was typed unless the arrows have chosen somebody.
@@ -46,7 +46,7 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
     <ul id={`${id}-list`} class="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
     <span class="sr-only" data-login-said aria-live="polite"></span>
   </div>
-  <p id={`${id}-who`} class="login-picked" data-login-picked data-holds={(value ?? "") === "" ? undefined : ""} aria-live="polite"></p>
+  <p id={`${id}-who`} class="login-picked" data-login-picked aria-live="polite"></p>
 </div>
 <script>
   import { mayBeWhole, namedAgent, noAgent, othersFor, standingWords, suggests, typedLogin, type AgentsFrom, type Picked, type Suggestion } from "../lib/people-box/login-text";
@@ -106,9 +106,6 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
     // In a row of fields and a button (.set-add) the line goes under all of them, so the row stays on one line.
     const bar = box.closest<HTMLElement>(".set-add");
     if (bar !== null) bar.insertBefore(picked, bar.querySelector(":scope > .hint"));
-    const hold = (): void => picked.setAttribute("data-holds", "");
-    if (document.activeElement === input) hold();
-    input.addEventListener("focus", hold);
     const orgLogin = box.dataset["orgLogin"];
     const org = box.dataset["org"] === undefined ? "" : `&org=${box.dataset["org"]}`;
     const agents = box.dataset["agents"] === undefined ? undefined : (JSON.parse(box.dataset["agents"]) as Agents);

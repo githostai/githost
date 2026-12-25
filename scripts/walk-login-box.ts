@@ -92,7 +92,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "a login typed whole says who it is while the list is open",
-    (await line(page)).includes("Not in harbor yet."),
+    (await line(page)).includes("Not in harbor."),
     await line(page),
   );
   await shot("list-1440-light");
@@ -107,7 +107,7 @@ export default async function walk(w: Walk): Promise<void> {
   await type(page, "marc", "marcel");
   await at.input.press("ArrowDown");
   await at.input.press("Enter");
-  await at.picked.filter({ hasText: "Not in harbor yet." }).waitFor();
+  await at.picked.filter({ hasText: "Not in harbor." }).waitFor();
   check(
     "Enter takes the chosen one and doesn't send the form",
     (await at.input.inputValue()) === "marcel" && page.url().endsWith(project),
@@ -247,7 +247,7 @@ export default async function walk(w: Walk): Promise<void> {
     await dark(p);
     await shot("list-390-dark", false, p);
     await on.rows.filter({ hasText: "marcel" }).tap();
-    await on.picked.filter({ hasText: "Not in harbor yet." }).waitFor();
+    await on.picked.filter({ hasText: "Not in harbor." }).waitFor();
     const under = await on.picked.boundingBox();
     check(
       "and who was picked is in view",
@@ -282,8 +282,10 @@ export default async function walk(w: Walk): Promise<void> {
           break;
         }
         await box.input.scrollIntoViewIfNeeded();
-        await box.input.focus();
+        // From before anybody is in the box: an agent aims from the picture it took last (githost#1064).
         const stood = await stands(tab);
+        await shot(`${name}-untouched-${size}-light`, false, tab);
+        await box.input.focus();
         // A note beside it ("in harbor") once squeezed a login to a letter a line in the narrowest boxes.
         await type(tab, "mar", "marlow");
         await tab.evaluate(
@@ -307,14 +309,14 @@ export default async function walk(w: Walk): Promise<void> {
         const says = await line(tab);
         check(
           `${name}, ${size}: the line says who was picked`,
-          says.includes("Not in harbor yet.") === (name !== "blocked"),
+          says.includes("Not in harbor.") === (name !== "blocked"),
           says,
         );
         await shot(`${name}-${size}-light`, false, tab);
         // The line saying who it is once pushed the roles down, and a tap meant for Read left Write chosen (githost#1063).
         const now = await stands(tab);
         check(
-          `${name}, ${size}: nothing moves as they're recognized`,
+          `${name}, ${size}: nothing moves as the box is used and they're recognized`,
           now === stood,
           now === stood ? "" : `${stood} | ${now}`,
         );

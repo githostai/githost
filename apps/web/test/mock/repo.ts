@@ -4990,6 +4990,29 @@ const BELOW_LEDGER: readonly Listing.Listed[] = [
  * ada's agents, the one that spoke last first: builder-1 on atlas#3, naming ledger-bot; ledger-bot, out
  * of budget; quiet, which ada stopped; new-hand, which has said nothing.
  */
+/** builder-1's machine at githost, still up after its session ended (#902). */
+const MACHINE_UP: Listing.Listed["machine"] = {
+  size: "standard-1",
+  state: "Available",
+  since: now - H,
+  idleMinutes: 30,
+  repoId: 7,
+  mayOpen: true,
+};
+/** Whether builder-1 has read "tomorrow", as auth.ts has it: a test says. */
+let told = false;
+/** Its goal as its row has it once it has read ada's "tomorrow" (#1067): nobody's needed, and when she wrote. */
+const restHeld = (): Listing.Listed["held"] => ({
+  state: "idle",
+  sentence: "Atlas's index loads in under a second",
+  setBy: ADA,
+  setAt: now - 98 * H,
+  claim: null,
+  lastCall: null,
+  version: 1,
+  idleSince: null,
+  answeredAt: Date.now() - 240_000,
+});
 const SPOKEN: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     withMe: {
@@ -6357,7 +6380,15 @@ const TENANTS: Record<
     if (method === "GET" && url.pathname === "/agents/listing/rows") {
       const ids = new Set((url.searchParams.get("ids") ?? "").split(","));
       return json({
-        agents: SPOKEN.filter((a) => ids.has(String(a.accountId))),
+        agents: SPOKEN.filter((a) => ids.has(String(a.accountId))).map((a) =>
+          a.accountId === BUILDER
+            ? {
+                ...a,
+                machine: MACHINE_UP,
+                held: told ? restHeld() : a.held,
+              }
+            : a,
+        ),
       } satisfies Listing.Rows);
     }
     // Her agents as they started one another (/agents/tree), or those below one.
@@ -7250,6 +7281,10 @@ export class TenantDomain {
     // unanswered; method ANY with path * is every read.
     if (url.pathname === "/__machine-limit") {
       machineLimit = Number(await request.text());
+      return new Response(null, { status: 204 });
+    }
+    if (request.method === "PUT" && url.pathname === "/__told") {
+      told = (await request.json()) === true;
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__fail" && request.method === "PUT") {
