@@ -101,7 +101,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}${KEYS}`);
   await says(
     "the list says until when, without opening either",
-    /shots-lead until January 31, 2031.*shots-lead until January 31, 2031/,
+    /shots-lead (\(agent\) )?until January 31, 2031.*shots-lead (\(agent\) )?until January 31, 2031/,
   );
   await four("list");
 }
