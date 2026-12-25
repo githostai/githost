@@ -98,6 +98,7 @@ export const CEILINGS: Record<string, number> = {
   "-/unsure.astro": 2, // something sent that nobody can say was posted: counted in the page it stands for; asked for directly, the shell's alone
   "-/sent.astro": 6, // what became of it (a post): the repository (2), its standing with the reader and the send (1), or an edit of what it posted (2); asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
+  "-/busy.astro": 2, // a repository with more visitors than places: counted in the page it stands for; asked for directly, the shell's alone
   "-/unanswered.astro": 2, // a page part of githost didn't answer: counted in the page it stands for; asked for directly, the shell's alone
   "-/edit-conflict.astro": 2, // an edit refused because its text changed since, with both versions: counted in the page it stands for; asked for directly, the shell's alone
   "-/issue-deleted.astro": 2, // a deleted issue's page, rewritten to from issues/[n].astro and counted there: who deleted it and when (its record, then the name); asked for directly, a 404, the shell's alone
@@ -514,6 +515,7 @@ const NOT_ASKED = new Set([
   "429.astro",
   "500.astro",
   "-/refused.astro",
+  "-/busy.astro",
   "-/unanswered.astro",
   "-/kept.astro",
   "-/unsure.astro",
