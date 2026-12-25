@@ -465,7 +465,6 @@ export const engineReader: EngineReaderClient = {
   },
 };
 
-/** EngineDomain's client. */
 /** EngineDomain's 503 for a call the engine stopped with, as the error its caller may ask again on. */
 function cutCall(message: unknown): HttpError {
   return new HttpError({
@@ -475,6 +474,7 @@ function cutCall(message: unknown): HttpError {
   });
 }
 
+/** EngineDomain's client. */
 export const engineDomain: Pick<
   EngineDomainClient,
   | "receivePack"
