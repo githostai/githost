@@ -455,6 +455,17 @@ describe("a person's key", () => {
   });
 
   // Only one person is above an agent, and only they open its machine: so nobody else there ever has their key.
+  it("stops once somebody else adopts the agent, and comes back with its person", async () => {
+    const agent = await makeAgent(await makeRepo(ORG), { ownerId: ORG });
+    const { body: key } = await save(OWNER, { agents: [agent] });
+    expect(await use(OWNER, key, agent)).toMatchObject(yes);
+    await tell(agent.id, ORG, { type: "account/chain", chain: [WRITER] });
+    expect(await use(OWNER, key, agent)).toMatchObject(no);
+    expect((await held(OWNER, agent)).keys).toEqual([]);
+    await tell(agent.id, ORG, { type: "account/chain", chain: [OWNER] });
+    expect(await use(OWNER, key, agent)).toMatchObject(yes);
+  });
+
   it("leaves nothing at the home of an agent that isn't theirs, stopped or not, and says only that", async () => {
     const agent = await makeAgent(await makeRepo(ORG), { ownerId: ORG });
     const tried = () =>
@@ -486,17 +497,6 @@ describe("a person's key", () => {
           .toArray(),
     );
     expect(noted).toEqual([]);
-  });
-
-  it("stops once somebody else adopts the agent, and comes back with its person", async () => {
-    const agent = await makeAgent(await makeRepo(ORG), { ownerId: ORG });
-    const { body: key } = await save(OWNER, { agents: [agent] });
-    expect(await use(OWNER, key, agent)).toMatchObject(yes);
-    await tell(agent.id, ORG, { type: "account/chain", chain: [WRITER] });
-    expect(await use(OWNER, key, agent)).toMatchObject(no);
-    expect((await held(OWNER, agent)).keys).toEqual([]);
-    await tell(agent.id, ORG, { type: "account/chain", chain: [OWNER] });
-    expect(await use(OWNER, key, agent)).toMatchObject(yes);
   });
 
   it("is never given to a repository, nor to workflows or a mirror", async () => {
