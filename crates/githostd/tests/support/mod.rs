@@ -121,6 +121,8 @@ pub struct State {
     pub sockets: VecDeque<Vec<serde_json::Value>>,
     /// Whether a report made once a socket is open waits for its answer.
     pub hold_reports: bool,
+    /// Whether a report waits for its answer, as one does whose sender then takes long over ending a session.
+    pub hold_looks: bool,
     /// Sockets accepted, and how many of those to close, oldest first.
     pub accepted: usize,
     pub close: usize,
@@ -414,6 +416,13 @@ impl Fake {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .held
+    }
+
+    /// Hold every report's answer, or let them go.
+    pub fn hold_looks(&self, hold: bool) {
+        let (m, cv) = &*self.state;
+        m.lock().unwrap_or_else(PoisonError::into_inner).hold_looks = hold;
+        cv.notify_all();
     }
 
     /// Hold every read of a saved pack made while `folder` is there, until `None`.
@@ -1013,7 +1022,7 @@ fn handle(
             };
         }
         if rest == "report" {
-            while g.hold_reports && g.accepted > 0 {
+            while g.hold_looks || (g.hold_reports && g.accepted > 0) {
                 g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
             }
             let (stands, wants_room) = (g.standing_by.clone(), g.wants_room);

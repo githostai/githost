@@ -4771,7 +4771,15 @@ fn a_start_after_a_session_ended_on_githost_doesnt_wait_for_a_large_history() {
         json!({ "id": "b2", "kind": "start", "agent": agent, "session": "s-wren-2",
         "repos": [{ "url": code }], "begins_in": { "url": code } }),
     );
+    // The machine takes a while over the ended session, and asks for its job only then. The history waits for that.
+    fake.hold_looks(true);
     let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    std::thread::sleep(Duration::from_secs(8));
+    assert!(
+        !work.join(".git/history.githost-restoring").exists(),
+        "its history came before the machine had asked for its job"
+    );
+    fake.hold_looks(false);
     let a = ack_of(&fake, "b2", 60);
     assert_eq!(a["ok"], true, "{a}");
     assert!(work.join(".git/shallow").exists(), "its history is held");
