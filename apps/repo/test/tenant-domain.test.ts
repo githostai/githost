@@ -8556,6 +8556,11 @@ describe("a writer bringing their own agent (githost#648)", () => {
       expect(
         ((await only()) as Reach.BaseOnlyAnswer).losses?.agents?.accountIds,
       ).toContain(NO_ROW);
+      // The directory is every test's here.
+      await env.directory.batch([
+        env.directory.prepare("DELETE FROM agents WHERE id = ?").bind(NO_ROW),
+        env.directory.prepare("DELETE FROM accounts WHERE id = ?").bind(LONE),
+      ]);
       for (const [who, status] of [
         ["member", 403],
         ["stranger", 404],
