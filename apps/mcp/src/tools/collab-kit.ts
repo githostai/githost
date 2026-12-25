@@ -211,7 +211,9 @@ function strings(
     v.length > max ||
     !v.every((x): x is string => typeof x === "string" && x !== "")
   )
-    return k + " must be a list of at most " + String(max) + " names";
+    return (
+      k + " must be a list of at most " + String(max) + ", none of them empty"
+    );
   return v;
 }
 
