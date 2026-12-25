@@ -552,6 +552,19 @@ export interface ReachMark {
   act: "now";
 }
 
+/**
+ * The agents a posted comment's author asked by name to look now. One that names nobody asked nobody, though the agent
+ * whose pull request it's on is told of it (githost#1062): "hasn't read it yet" says that. Read from the words as they
+ * are, and by whether they name anyone, since an agent may have been renamed since.
+ */
+export const askedByName = (c: {
+  readonly body?: string | null | undefined;
+  readonly reach?: readonly ReachMark[] | undefined;
+}): string[] =>
+  mentions(c.body ?? "", 0).length === 0
+    ? []
+    : (c.reach ?? []).map((m) => m.agent);
+
 /** The mark's words after the verb: " and asked builder-7 to look now", " and asked builder-7 and
  *  scout to look now". The same whether the agent was working or asleep: the ask is the same. */
 export function markWords(

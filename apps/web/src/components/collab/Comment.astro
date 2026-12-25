@@ -13,7 +13,7 @@ import { kindOf, ms } from "../../lib/collab";
 import IdentityMark from "../IdentityMark.astro";
 import { moment, sessionPath } from "../../lib/format";
 import Icon from "../Icon.astro";
-import { markWords, type ReachMark } from "../../lib/reach";
+import { askedByName, markWords, type ReachMark } from "../../lib/reach";
 import Label from "../Label.astro";
 import Time from "../Time.astro";
 import AgentName from "../AgentName.astro";
@@ -76,7 +76,7 @@ interface Props {
       `?delete-image=` names, if any. The ⋯ menu lists them, and deleting asks first, posting
       `action=delete-image` and `image`. */
   images?: { here: string; deleting: string | null; deletable: ReadonlySet<string> } | undefined;
-  /** The agents its author asked to look now: the verb grows, "commented and asked builder-7 to look now". A plain send has no mark. */
+  /** The agents its author asked to look now: the verb grows, "commented and asked builder-7 to look now". One that names nobody asked nobody (askedByName). */
   reach?: ReachMark[] | undefined;
   /** The agents it mentions, or a review told, that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
   heard?: Mentioned[] | undefined;
@@ -88,7 +88,7 @@ const deletingImage = images === undefined ? undefined : shown.find((i) => i.id 
 // An image named by its sentence, cut to a menu's width, or by its place among them when it has none.
 const imageName = (alt: string, i: number) => (alt === "" ? `image ${String(i + 1)} of ${String(shown.length)}` : alt.length > 60 ? `${alt.slice(0, 57)}…` : alt);
 // "and asked builder-7 and scout to look now": what its author did (lib/reach.ts markWords).
-const asked = markWords(reach.filter((m) => m.act === "now").map((m) => m.agent));
+const asked = markWords(askedByName({ body, reach }));
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
 const editedAt = edited !== null ? ms(edited) : NaN;
 // A review that is only its verdict (no body, nothing below it) is a row, not a card with an empty

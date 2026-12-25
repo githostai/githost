@@ -69,5 +69,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const said = came ? flat(await heard.innerText()) : "nothing";
   check("the comment says whether it's read", said.includes(AGENT), said);
+  const head = flat(await page.locator(".comment-who").last().innerText());
+  check(
+    "and it isn't said to have asked anyone",
+    !head.includes("asked"),
+    head,
+  );
   if (came) await four("posted", ".comment-heard");
 }
