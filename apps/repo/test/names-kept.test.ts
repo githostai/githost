@@ -261,12 +261,10 @@ describe("when a name's value was last saved, and by whom", () => {
     expect(await changeIn(repoId, "UNMOVED")).toEqual([["actions", 5, OWNER]]);
   });
 
-  it("isn't known from a repository still on the version before, and nothing it said is refused", async () => {
-    const repoId = await listed({
-      type: "repo/saved-names",
-      names: [{ kind: "actions", name: "UNDATED", place: "" }],
-      missing: [],
-    });
+  it("isn't known where the repository says it doesn't know", async () => {
+    const repoId = await listed(
+      told([one("actions", "UNDATED", "", { at: null, byId: null })]),
+    );
     expect(await changeIn(repoId, "UNDATED")).toEqual([
       ["actions", null, null],
     ]);
