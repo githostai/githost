@@ -1,6 +1,6 @@
 ---
 // A program a minute old (githost/program#191), after design-head's drawing of its first minute: what its person said, what
-// the lead understood, and what it's doing first. It moves by itself while the lead has something to answer. There are no empty
+// the lead understood, and what it'll do first. It moves by itself while the lead has something to answer. There are no empty
 // boards here, and nothing to set up: it can be closed.
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
@@ -119,19 +119,21 @@ const limit = amountWords(given);
 const spent = now?.spent == null ? null : `${usd(now.spent.itself)} of ${limit} spent${now.spent.given > 0 ? `, and ${usd(now.spent.given)} given to the agents it started` : ""}`;
 /** What it started is its helpers where the page lists them. */
 const waitsOn = (now?.waitsOn ?? []).map((w) => (w === "something it started" && now?.tasks !== null ? "its helpers" : w));
+/** Said until its lead has spoken: somebody who asked it to wait can't tell yet whether they were heard (githost#388). */
+const HEARD = "If you asked it to wait for your yes, it makes nothing before you've said it.";
 /** How it stands, and what that means for whoever reads it. */
 const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   needs: ["Everything is made", now?.ways == null ? "Your lead starts by itself as soon as it can use Claude." : null],
-  starting: ["Your lead is starting", "That takes a minute or so."],
+  starting: ["Your lead is starting", `That takes a minute or so. Then your lead tells you here what it understood. ${HEARD}`],
   waiting: ["Your lead is next", "As many of your agents are running as can at once. Your lead starts when one of them finishes."],
-  reading: ["Your lead is reading what you said", "Your lead writes here what it understood, and what it's doing first."],
+  reading: ["Your lead is reading what you said", `Your lead writes here what it understood, and what it plans to do first. ${HEARD}`],
   working: ["Your lead is working", null],
   asleep: ["Your lead is resting", "Your lead goes on when you tell it something."],
   // That it wrote nothing is said only where nothing it said is shown under that. Whether agents it started are at work isn't known here.
   silent: now !== null && now.last !== null ? ["Your lead has stopped", "Say below what you'd like, and your lead goes on."] : ["Your lead stopped without writing to you", "Tell your lead to go on, and it starts again."],
   waits: ["Your lead is waiting", `${now === null || waitsOn.length === 0 ? "Something your lead started is still going" : `Your lead is waiting for ${waitsOn.join(", and for ")}`}. It goes on by itself after that.`],
   asks: ["Your lead needs your answer", null],
-  "works-and-asks": ["Your lead has a question for you", "Your lead goes on meanwhile with what doesn't need your answer."],
+  "works-and-asks": ["Your lead has a question for you", "Meanwhile, your lead may go on with what doesn't need your answer."],
   told: ["Sent to your lead", "Your lead goes on once it has read what you said."],
   "says-done": ["Your lead says it's done", null],
   finished: ["Finished", `${goal?.calledByMe === true ? "You said it's done" : "Somebody with a say in it said it's done"}. ${now?.is === "working" ? "Your lead is wrapping up. " : ""}To start again, tell your lead what's next.`],
@@ -168,9 +170,9 @@ const progress =
   // Its files aren't in yet, whatever it made before them.
   number !== undefined ? null
   : proposal.made.agentId !== undefined ? "Your lead is made, and is being started."
-  : proposal.made.repoId !== undefined ? (plan.repository.repoId === null ? `${full} is made. Your lead is next.` : `${full} has its files. Your lead is next.`)
+  : proposal.made.repoId !== undefined ? (plan.repository.repoId === null ? `${full}, where the work is kept, is made. Your lead is next.` : `${full} has its files. Your lead is next.`)
   : stopped !== null ? null
-  : plan.repository.repoId === null ? `${full} is being made.` : `Files are being added to ${full}.`;
+  : plan.repository.repoId === null ? `${full}, where the work is kept, is being made.` : `Files are being added to ${full}.`;
 ---
 <Layout title={title}>
   <div class="fm" data-live-page data-live={moving ? "" : undefined}>
@@ -213,6 +215,7 @@ const progress =
         <section class="set-sheet"><div class="set-body">
           <h2>Setting it up</h2>
           {progress !== null && <p>{progress}</p>}
+          {stopped === null && <p>Your lead's first words to you are what it understood. {HEARD}</p>}
           {stopped !== null && (
             <Flash variant="danger" title={number !== undefined ? "Your program hasn't started." : progress === null ? "The start stopped before anything was made." : "The start stopped partway."} focus>{cannot ?? stopped.why}</Flash>
           )}
@@ -323,7 +326,7 @@ const progress =
     {now === null ? (
       <div class="fm-end" data-live-part="end">
         {stopped === null
-          ? <p><strong>You can close this.</strong> {waiting && pull?.state !== "merged" ? `Your program starts by itself once ${files?.name ?? "the pull request"} is merged` : "Your program goes on by itself"}, and this page is here when you come back.</p>
+          ? <p><strong>You can close this.</strong> {waiting && pull?.state !== "merged" ? `Your program starts by itself once ${files?.name ?? "the pull request"} is merged` : "Your lead starts by itself"}, and this page is here when you come back.</p>
           : <p><strong>What you asked for is kept.</strong> Nothing more happens until you go on.</p>}
         <p class="hint">{stopped?.at === "lead" ? "Your lead" : proposal.made.agentId === undefined ? `Your lead will be ${plan.repository.owner}/${lead}, which` : `Your lead, ${plan.repository.owner}/${lead},`} can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
       </div>

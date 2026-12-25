@@ -47,7 +47,7 @@ same ways, and tells you what it's waiting for.
 
 ## The first minutes
 
-You land on a page for the new program. The lead's first words there are **what it understood** and **what it's doing first**, with
+You land on a page for the new program. The lead's first words there are **what it understood** and **what it'll do first**, with
 its guesses marked as guesses. If one is wrong, say so in the box below. The lead doesn't wait for you, and hears you when you do.
 If you'd rather it waited, say so in what you ask for, such as "wait for my yes": it then says what it plans, asks you, and starts
 once you've answered.
@@ -67,7 +67,7 @@ While your lead has helpers at work in its own session, the page lists what each
 
 - **Everything is made:** your lead has nothing to run on yet, and starts by itself once you've set something up.
 - **Your lead needs your answer:** it can't go on without you. Answer there, or on the issue.
-- **Your lead has a question for you:** it asked you something on the issue, and goes on meanwhile with what doesn't need your answer.
+- **Your lead has a question for you:** it asked you something on the issue, and may go on meanwhile with what doesn't need your answer.
 - **Sent to your lead:** your lead goes on once it has read what you said, and the page follows by itself. A Not yet counts too.
   What you told your lead stays on the page. In a long conversation, your lead's older messages leave the page first, and your issue
   has everything.
