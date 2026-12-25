@@ -8909,6 +8909,15 @@ void describe("server rendering", () => {
     assert.doesNotMatch(hoppers, /took team core/);
     assert.match(hoppers, /href="[^"]*\?by=Hopper&(?:amp;|#38;)?what=role"/);
     assert.match(hoppers, /href="[^"]*hopper\?tab=activity"/);
+    // Asked for from one key's history, the way to everything they changed is there, their name not typed again (#1072).
+    const ofKey = await get(
+      "/orgs/acceptance/settings/audit-log?by=hopper&key=r12.3",
+    );
+    assert.match(
+      ofKey,
+      /href="\?by=hopper&(?:amp;|#38;)id=\d+"[^>]*>Show all hopper changed</,
+    );
+    assert.doesNotMatch(hoppers, /Show all hopper changed/);
     // Two agents had one name: whose changes these are is said, with the way to the other's.
     const twice = "/orgs/acceptance/settings/audit-log?by=acceptance/twice";
     const second = await get(twice);
