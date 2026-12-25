@@ -292,8 +292,7 @@ async function listTenantAudit(
     readonly secret?: SecretPlace.Place | undefined;
   },
 ): Promise<Audit.Page> {
-  const { secret } = q;
-  const page = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -306,18 +305,10 @@ async function listTenantAudit(
           what: q.what,
           why: q.why,
           key: q.key,
-          secret: secret === undefined ? null : SecretPlace.format(secret),
+          secret: q.secret === undefined ? null : SecretPlace.format(q.secret),
         }),
     )
   ).json<Audit.Page>();
-  // A home still on the release before doesn't know `secret`, and answers the whole log (githost#931): never shown as
-  // one secret's.
-  return secret === undefined
-    ? page
-    : {
-        ...page,
-        entries: page.entries.filter((l) => SecretPlace.isOf(l.entry, secret)),
-      };
 }
 
 /** `POST /directory/accounts/which` (repo `accounts` only: it answers who's held here). */
@@ -449,15 +440,6 @@ async function tenantKeyNames(
 const accountKeyPath = (key: number | string): string =>
   "/account-keys/" + encodeURIComponent(String(key));
 
-/** A home still on the release before doesn't say when a value was saved, or by whom: then neither is known. */
-const placeOf = (
-  p: Older<NamesKept.Place, "at" | "byId">,
-): NamesKept.Place => ({
-  ...p,
-  at: p.at ?? null,
-  byId: p.byId ?? null,
-});
-
 /** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
 const accountKeys = {
   list: async (
@@ -482,28 +464,22 @@ const accountKeys = {
     ref: Tenant.Ref,
     name: string,
     except: string | null,
-  ): Promise<NamesKept.Answer> => {
-    const answer = await (
+  ): Promise<NamesKept.Answer> =>
+    (
       await callTenant(
         access,
         ref,
         "GET",
         "/account-keys/names/" + encodeURIComponent(name) + query({ except }),
       )
-    ).json<
-      Omit<NamesKept.Answer, "places"> & {
-        readonly places: readonly Older<NamesKept.Place, "at" | "byId">[];
-      }
-    >();
-    return { ...answer, places: answer.places.map(placeOf) };
-  },
+    ).json<NamesKept.Answer>(),
   /** Every name saved there and in its repositories, a page from `after`; `find`, part of a name. */
   names: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
     q: { readonly find: string; readonly after: string | null },
-  ): Promise<NamesKept.List> => {
-    const list = await (
+  ): Promise<NamesKept.List> =>
+    (
       await callTenant(
         access,
         ref,
@@ -511,16 +487,7 @@ const accountKeys = {
         "/names-kept" +
           query({ find: q.find === "" ? null : q.find, after: q.after }),
       )
-    ).json<
-      Omit<NamesKept.List, "entries"> & {
-        readonly entries: readonly Older<NamesKept.Entry, "at" | "byId">[];
-      }
-    >();
-    return {
-      ...list,
-      entries: list.entries.map((e) => ({ ...placeOf(e), name: e.name })),
-    };
-  },
+    ).json<NamesKept.List>(),
   used: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,

@@ -384,16 +384,15 @@ function savedNamesOf(v: unknown): readonly SavedNames.Saved[] | null {
     SavedNames.isKind(n.kind) &&
     isStr(n.name) &&
     isStr(n.place) &&
-    // A repository still on the version before leaves these two out.
-    (n.at === undefined || isIntOrNull(n.at)) &&
-    (n.byId === undefined || isIntOrNull(n.byId))
+    isIntOrNull(n.at) &&
+    isIntOrNull(n.byId)
       ? [
           {
             kind: n.kind,
             name: n.name,
             place: n.place,
-            at: n.at ?? null,
-            byId: n.byId ?? null,
+            at: n.at,
+            byId: n.byId,
           },
         ]
       : [],
