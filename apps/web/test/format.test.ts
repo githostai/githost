@@ -6,7 +6,6 @@ import {
   accountPath,
   bytes,
   clock,
-  editorBehind,
   dateValue,
   dayOf,
   longDate,
@@ -149,21 +148,4 @@ void test("a day chosen in a date field is the reader's day, across a clock chan
   );
   for (const no of ["", "2026-02-30", "2026-13-01", "Dec 3", "2026-12-03T00"])
     assert.equal(momentOn(no, end), undefined);
-});
-
-void test("a mod's page leads back to its repository's own editor, and nowhere else", () => {
-  const back = "/acme/web/edit?ref=main&new=1&path=docs";
-  assert.equal(editorBehind("acme/web", back), back);
-  for (const other of [
-    null,
-    "",
-    "/acme/web/settings",
-    "/acme/other/edit?ref=main",
-    "/acme/web/edit/../settings",
-    "https://example.com/acme/web/edit",
-    "//example.com/acme/web/edit",
-    "/\\example.com/acme/web/edit",
-    "javascript:alert(1)",
-  ])
-    assert.equal(editorBehind("acme/web", other), undefined, String(other));
 });

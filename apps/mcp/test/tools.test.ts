@@ -55,6 +55,7 @@ import {
 import { PROPOSAL } from "./proposal.ts";
 import { at, callTool, rpc } from "./rpc.ts";
 import { reads } from "@githost/directory/read";
+import { DEFAULT_RUNS_ON } from "@githost/lib/agent-model";
 import type { Principal } from "@githost/lib/claims";
 import { around, aroundView } from "../src/tools/around-kit.ts";
 import { matchRoute } from "../../repo/src/route-guard.ts";
@@ -7414,6 +7415,46 @@ describe("the supervisor tools", () => {
     expect(await said({})).toContain(
       "is starting on runner be96bf6fa6684cd9 and runs when",
     );
+  });
+
+  it("start_agent says what an agent will run on, or that nobody chose (#1060)", async () => {
+    const start = async (model: string | null, effort: string | null) => {
+      const w = making(undefined, {
+        status: 202,
+        body: {
+          id: "s1",
+          state: "starting",
+          runner: "be96bf6fa6684cd9",
+          resumes: null,
+          pending: ["job"],
+          model,
+          effort,
+        },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "start_agent", {
+        agent: "worker",
+        new: NEW,
+        model,
+        effort,
+      });
+      return {
+        said: String(at(r.body, "result", "content", 0, "text")),
+        held: at(r.body, "result", "structuredContent"),
+      };
+    };
+    const unchosen = await start(null, null);
+    expect(unchosen.said).toContain(
+      "Nobody chose its model: it gets its role's, else its maker's, else " +
+        DEFAULT_RUNS_ON.model +
+        ".",
+    );
+    expect(unchosen.held).toMatchObject({ model: null, effort: null });
+    const chosen = await start("claude-haiku-5-5", "low");
+    expect(chosen.said).not.toContain("Nobody chose its model");
+    expect(chosen.held).toMatchObject({
+      model: "claude-haiku-5-5",
+      effort: "low",
+    });
   });
 
   it("start_agent says so when the agent was made but didn't start", async () => {

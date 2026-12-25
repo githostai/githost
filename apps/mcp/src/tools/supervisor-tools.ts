@@ -9,6 +9,7 @@
 // start_agent with `new` makes the agent first, at its owner's Account (S(mcp, agents)): the maker's own
 // Account holds the new one to its models and budget before it exists, and its home to the maker's roles.
 import {
+  DEFAULT_RUNS_ON,
   EFFORTS,
   EFFORT_SAID,
   MODEL_SAID,
@@ -1487,6 +1488,18 @@ function runsOnOf(
   };
 }
 
+/**
+ * That nobody chose the model of an agent that's starting, and what it goes by, for whoever pays for it (githost#1060).
+ * Which one it gets isn't known yet: its role's file is read as the start is prepared (auth's fillRunsOn).
+ */
+function unchosenWords(started: Session.Started): string {
+  return started.model === null && started.state === "starting"
+    ? " Nobody chose its model: it gets its role's, else its maker's, else " +
+        DEFAULT_RUNS_ON.model +
+        ". `agent` says which once it's up."
+    : "";
+}
+
 const startAgent: Tool = {
   name: "start_agent",
   title: "Start an agent",
@@ -1666,6 +1679,8 @@ const startAgent: Tool = {
         // Where it went: `on` has its name and what else could take it, which the session's `place` doesn't.
         ...(started.on === undefined ? {} : { on: started.on }),
         waits: started.waits ?? null,
+        model: started.model,
+        effort: started.effort,
         ...(started.filesIn === undefined ? {} : { files_in: started.filesIn }),
         ...(kept === undefined ? {} : { kept }),
         resumes: started.resumes,
@@ -1692,6 +1707,7 @@ const startAgent: Tool = {
               ? ""
               : " " + placeWords(started)) +
             ".") +
+        unchosenWords(started) +
         (started.filesIn === undefined
           ? ""
           : " " + leftFilesWords(started.filesIn.name)) +
