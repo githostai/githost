@@ -135,11 +135,4 @@ export type {
   SaidList as List,
   SaidNow as Now,
 };
-export {
-  LANDED_LOOK,
-  MAX_ISSUES,
-  MAX_LANDED,
-  MAX_LEFT,
-  MAX_PAGE,
-  NOW_AGENTS,
-};
+export { LANDED_LOOK, MAX_ISSUES, MAX_LANDED, MAX_LEFT, MAX_PAGE, NOW_AGENTS };

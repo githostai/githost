@@ -647,7 +647,7 @@ void describe("server rendering", () => {
     // tick (githost#1084). Nobody waits for it, so it isn't in that list, nor counted.
     assert.match(
       text(section("still-h")),
-      /Still with you.*old-bot.*The map loads at once.*You merged Cache the tiles.*so this is done\..*Still yours to do, says old-bot: ?Tell the readers ?and 1 more/,
+      /Left with you.*old-bot.*The map loads at once.*You merged Cache the tiles.*so this is done\..*Still yours to do, says old-bot: ?Tell the readers ?and 1 more/,
     );
     assert.doesNotMatch(html, /when you(?:'|&#39;)re ready/);
     assert.match(

@@ -12,7 +12,7 @@ import { leadWords, saidBeforeDone, type LedAgent } from "../../lib/home/led";
 import { heldAsk } from "../../lib/account/spoke-words";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
-import { accountPath, agentShown, issuePath, messagesPath, ownerObvious, pullPath, sessionsPath } from "../../lib/format";
+import { accountPath, agentShown, issuePath, messagesPath, ownerObvious, pullPath } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
@@ -83,7 +83,8 @@ const rows = agents.flatMap((a) => {
           r.held === null && (r.unstarted ? (
             <div class="hl-asked hl-start" data-live-key="unstarted">
               <p>githost hasn't started it yet.</p>
-              <a class="btn btn-sm" data-live-key="start" href={sessionsPath(r.login, { start: "1" })}>Say what it should do<span class="sr-only">: {r.shown}</span></a>
+              {/* Told already, it may only want a sign-in to Claude: its page's top says which, and Home can't tell (githost#388). */}
+              <a class="btn btn-sm" data-live-key="start" href={accountPath(r.login, "agent")}>See what it needs<span class="sr-only">: {r.shown}</span></a>
             </div>
           ) : r.opened !== null && r.opened.repo !== null ? (
             <div data-live-key="opened">

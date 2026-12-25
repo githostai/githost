@@ -141,14 +141,18 @@ void test("it's shown to whoever may merge, and on a public repository only from
     undefined,
   );
   assert.equal(
-    mergeAsks(ASKS, { ...reader, isPublic: true, relation: "collaborator" })?.open,
+    mergeAsks(ASKS, { ...reader, isPublic: true, relation: "collaborator" })
+      ?.open,
     1,
   );
 });
 
 void test("nothing asked shows nothing, and a long list says how much more there is", () => {
   assert.equal(mergeAsks("Says it.", reader), undefined);
-  assert.equal(mergeAsks("### Before you merge\n\nNothing.", reader), undefined);
+  assert.equal(
+    mergeAsks("### Before you merge\n\nNothing.", reader),
+    undefined,
+  );
   const long = mergeAsks(
     `## Before you merge\n${"- [ ] One more\n".repeat(7)}`,
     reader,

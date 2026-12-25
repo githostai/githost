@@ -629,6 +629,7 @@ async function said(
     .slice(0, led);
   const isShown = new Set(shown.map((r) => r.accountId));
   // By when each was called done, not by when it last spoke: a finished agent says no more, and is soon past the rest.
+  // What its merge left is for whoever set the goal or merged it, whichever agent leads it (githost#1084).
   const finished = ListingSql.selectCalled(
     sql,
     now - Listing.KEEPS_FINISHED_MS,
@@ -636,10 +637,10 @@ async function said(
   )
     .filter(
       (r) =>
-        r.creatorId === caller &&
         !isShown.has(r.accountId) &&
         r.held?.state === "done" &&
-        r.held.lastCall?.pull !== undefined,
+        r.held.lastCall?.pull !== undefined &&
+        (r.held.setBy === caller || r.held.lastCall.by === caller),
     )
     .slice(0, led);
   const listed = await listedOf(access, [...shown, ...finished], false);

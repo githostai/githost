@@ -801,73 +801,70 @@ export function ledOf(
   );
   const quietIds = pages.flatMap((p) => p.quietIds);
   const agentOf = (a: Listing.Led["agents"][number]): LedAgent => {
-      const st = a.status;
-      const o = opened.get(a.accountId);
-      const rests = notAtWork(a, viewerId, now);
-      return {
-        heardYou: heardYouOf(a, rests?.wrote != null, viewerId, now),
-        opened: o === undefined ? null : { ...o, repo: null },
-        agentId: a.accountId,
-        said:
-          st === null || st.text === ""
-            ? null
-            : { text: st.text, at: st.at, issue: st.issue },
-        saidAt: a.saidAt,
-        goal: goalOf(a, viewerId),
-        asksYou:
-          viewerId !== null &&
-          a.asks?.account === viewerId &&
-          !isForRoom(a.asks)
-            ? a.asks.at
-            : null,
-        saysDone:
-          a.held?.state === "says_done" && a.mayCall
-            ? (a.held.claim?.at ?? a.held.setAt)
-            : null,
-        ask:
-          a.asks !== null &&
-          (a.asks.account === viewerId || isHeldStart(a.asks))
-            ? {
-                id: a.asks.account,
-                since: a.asks.at,
-                on: a.asks.on,
-                repoId: a.asks.repoId,
-                thing: a.asks.thing,
-                machine: machineOf(a.asks),
-              }
-            : null,
-        wroteBack:
-          a.wroteBack === null
-            ? null
-            : { id: a.wroteBack.account, at: a.wroteBack.at },
-        stopped: stoppedOf(a, viewer),
-        rests,
-        since: [],
-        left: null,
-        team: teamOf(teams.get(a.accountId)),
-        working:
-          Listing.isLiveRun(a.run.state) &&
-          (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),
-        // One with a question open in its session has stopped in the middle, until that's answered.
-        inTurn:
-          a.run.state === "running" &&
-          a.run.resting === null &&
-          (a.asks === null || !isQuestion(a.asks)),
-        asleep: a.run.state === "asleep",
-        unstarted:
-          a.run.state === "none" &&
-          a.run.last === null &&
-          st === null &&
-          o === undefined &&
-          !a.statusWithheld &&
-          !a.unavailable &&
-          !a.creatorLeft &&
-          a.goal === null &&
-          a.held === null &&
-          a.stop === null &&
-          (a.spend?.spent ?? 0) === 0,
-      };
+    const st = a.status;
+    const o = opened.get(a.accountId);
+    const rests = notAtWork(a, viewerId, now);
+    return {
+      heardYou: heardYouOf(a, rests?.wrote != null, viewerId, now),
+      opened: o === undefined ? null : { ...o, repo: null },
+      agentId: a.accountId,
+      said:
+        st === null || st.text === ""
+          ? null
+          : { text: st.text, at: st.at, issue: st.issue },
+      saidAt: a.saidAt,
+      goal: goalOf(a, viewerId),
+      asksYou:
+        viewerId !== null && a.asks?.account === viewerId && !isForRoom(a.asks)
+          ? a.asks.at
+          : null,
+      saysDone:
+        a.held?.state === "says_done" && a.mayCall
+          ? (a.held.claim?.at ?? a.held.setAt)
+          : null,
+      ask:
+        a.asks !== null && (a.asks.account === viewerId || isHeldStart(a.asks))
+          ? {
+              id: a.asks.account,
+              since: a.asks.at,
+              on: a.asks.on,
+              repoId: a.asks.repoId,
+              thing: a.asks.thing,
+              machine: machineOf(a.asks),
+            }
+          : null,
+      wroteBack:
+        a.wroteBack === null
+          ? null
+          : { id: a.wroteBack.account, at: a.wroteBack.at },
+      stopped: stoppedOf(a, viewer),
+      rests,
+      since: [],
+      left: null,
+      team: teamOf(teams.get(a.accountId)),
+      working:
+        Listing.isLiveRun(a.run.state) &&
+        (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),
+      // One with a question open in its session has stopped in the middle, until that's answered.
+      inTurn:
+        a.run.state === "running" &&
+        a.run.resting === null &&
+        (a.asks === null || !isQuestion(a.asks)),
+      asleep: a.run.state === "asleep",
+      unstarted:
+        a.run.state === "none" &&
+        a.run.last === null &&
+        st === null &&
+        o === undefined &&
+        !a.statusWithheld &&
+        !a.unavailable &&
+        !a.creatorLeft &&
+        a.goal === null &&
+        a.held === null &&
+        a.stop === null &&
+        (a.spend?.spent ?? 0) === 0,
     };
+  };
   const all = pages
     .flatMap((p) => p.agents)
     .map(agentOf)
@@ -903,7 +900,9 @@ export function ledOf(
     finished: pages
       .flatMap((p) => p.finished)
       .map(agentOf)
-      .toSorted((a, b) => (b.goal?.doneBy?.at ?? 0) - (a.goal?.doneBy?.at ?? 0)),
+      .toSorted(
+        (a, b) => (b.goal?.doneBy?.at ?? 0) - (a.goal?.doneBy?.at ?? 0),
+      ),
     away: awayOf(
       pages.flatMap((p) => p.away),
       new Set(

@@ -2286,7 +2286,7 @@ describe("the owner's listing row", () => {
     const done = (
       of: readonly number[],
       days: number,
-      { pull = true, state = "done" } = {},
+      { pull = true, state = "done", by = A.person } = {},
     ) =>
       within((sql) => {
         for (const i of of) {
@@ -2294,13 +2294,13 @@ describe("the owner's listing row", () => {
           sql.exec(
             "UPDATE agent_listing SET changed_at = 5, run_state = 'none', goal_state = ?, goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, called_at = ?, goal_said = ? WHERE account_id = ?",
             state,
-            A.person,
+            by,
             at,
             JSON.stringify({
               claimed: null,
               call: {
                 verdict: "done",
-                by: A.person,
+                by,
                 at,
                 reason: "Merged acme/web#7.",
                 evidence: [],
@@ -2316,7 +2316,7 @@ describe("the owner's listing row", () => {
     expect(await finished()).toEqual([]);
     await done([6], 6);
     expect(await finished()).toEqual([id(6)]);
-    // Not of one it doesn't lead, nor where no merge did it, nor once the goal is open again, nor past the week.
+    // Whoever leads it, where the caller set the goal or merged it. Not where neither was theirs, nor where no merge did it, nor once the goal is open again, nor past the week.
     const leads = (who: number) =>
       within((sql) => {
         sql.exec(
@@ -2326,6 +2326,8 @@ describe("the owner's listing row", () => {
         );
       });
     await leads(A.stranger);
+    expect(await finished()).toEqual([id(6)]);
+    await done([6], 6, { by: A.stranger });
     expect(await finished()).toEqual([]);
     await leads(A.person);
     await done([6], 6, { pull: false });

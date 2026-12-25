@@ -1120,11 +1120,7 @@ export function answerOf(i: {
   const others =
     // Beside agents that wait for a limit, it would seem to say they aren't waiting. And beside what's ready to use, the
     // line is long enough for a phone.
-    waits === "" ||
-    written !== "" ||
-    goesOn !== "" ||
-    past ||
-    tries !== ""
+    waits === "" || written !== "" || goesOn !== "" || past || tries !== ""
       ? ""
       : othersMoving(i.moving);
   const begun = notBegun(i.unstarted ?? []);

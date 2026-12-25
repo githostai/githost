@@ -230,8 +230,8 @@ interface ListingLed {
    */
   readonly away: readonly ListingAway[];
   /**
-   * Of all it leads, however long ago each last spoke, the newest MAX_LED not in `agents` whose goal a merge made done
-   * within KEEPS_FINISHED_MS: what that merge still leaves to do is the repository's to say (githost#1084).
+   * Whichever agent leads them, and however long ago each last spoke, the newest MAX_LED not in `agents` whose goal the
+   * caller set or called done, and a merge made done within KEEPS_FINISHED_MS: what that merge still leaves to do is the repository's to say (githost#1084).
    */
   readonly finished: readonly ListingListed[];
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */

@@ -2182,9 +2182,13 @@ const TENANT_ROUTES: readonly Route[] = [
     // Whether anybody below one is at work reads one of them and at most TEAM_LOOK + 1 with a session up, for each of the LED_SCAN, by index.
     // The caller's newest message to each of the LED_SCAN too, and what each led one sent them after (githost#981), by index.
     // The newest FINISHED_SCAN goals called, one row each by index, and at most MAX_LED of those listed as the led are (githost#1084).
-    rows: { read: 812 + 40 + 6 * 11, written: 0, each: { read: 11, written: 0, most: 100 } },
+    rows: {
+      read: 812 + 40 + 6 * 11,
+      written: 0,
+      each: { read: 11, written: 0, most: 100 },
+    },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those that wrote to the caller and stopped, then those the caller wrote to within the day, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `finished` those of any age not among them whose goal a merge made done within the week, the latest first, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it, and `teams` whether anybody below each is at work; each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those that wrote to the caller and stopped, then those the caller wrote to within the day, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `finished` those not among them, whoever leads them, whose goal the caller set or merged and a merge made done within the week, the latest first, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it, and `teams` whether anybody below each is at work; each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",
