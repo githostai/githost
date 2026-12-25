@@ -1774,7 +1774,21 @@ function writeComments(
     const commentId = ids[i] ?? PullsSql.nextId(sql, "review-comment");
     const mentions = newlyTold(tell, c.mentions ?? []);
     IssuesSql.insertMentions(sql, number, mentions);
-    const heard = IssuesOps.heardBy(access, acting, number, mentions);
+    // A review tells its pull request's author itself, once (settleReview); a comment of its own does here.
+    const heard = IssuesOps.heardBy(
+      access,
+      acting,
+      number,
+      mentions,
+      reviewId === null
+        ? IssuesOps.ownersWords(
+            acting,
+            mustIssueRow(access, number),
+            mentions,
+            teamMentions,
+          )
+        : [],
+    );
     PullsSql.insertReviewComment(sql, {
       commentId,
       number,

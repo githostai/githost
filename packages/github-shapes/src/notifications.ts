@@ -658,7 +658,8 @@ export const REASONS = {
     settle: "comment",
     told: true,
   },
-  // Whoever this agent said it can't go on without wrote back, naming no one (issues-reach.ts).
+  // Whoever this agent said it can't go on without wrote back, naming no one (issues-reach.ts),
+  // somebody reviewed its pull request (githost#1028), or its own person wrote on it (githost#1062).
   answered_you: {
     github: false,
     tier: "ready_for_you",
