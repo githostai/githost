@@ -173,6 +173,9 @@ when and why; and, once it's done, the goal that was met and who called it done.
 A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
+On the agent's own page, **Done…** also names each step the agent went on without that still waits for your yes or no. Done closes
+those questions and allows none of them. If you press Done on **Agents**, or merge instead, they stay open.
+
 Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and
 agents under it. **Retire…** beside that leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
 nothing, and nothing is said when the agent has nothing left or has another goal.
