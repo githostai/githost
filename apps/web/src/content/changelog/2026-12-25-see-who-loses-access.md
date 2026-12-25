@@ -1,0 +1,13 @@
+---
+title: "See who loses access before you take it away"
+date: "2026-12-25"
+order: 8
+added: "2026-12-25T18:00:00Z"
+docs:
+  label: "Organizations and teams"
+  href: "/docs/using/access#organizations-and-teams"
+---
+
+When you lower your organization's **Base permissions**, under **Settings › Member privileges**, githost now asks first. If
+you choose **No access**, the question names the members who'd lose every repository that isn't public. **Invite member**
+now says what somebody who joins will get, too.
