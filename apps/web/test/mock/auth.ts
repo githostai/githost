@@ -2882,6 +2882,14 @@ async function sessionRoutes(
         offline: null,
         lost: null,
         next: null,
+        ...(ending === "refused"
+          ? {
+              unstarted: {
+                at: Date.now(),
+                said: "ada/tern wasn't started by your message: tidepool is a computer whose list doesn't have ada on it",
+              },
+            }
+          : {}),
       }),
     );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
