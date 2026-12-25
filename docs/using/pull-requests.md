@@ -193,8 +193,11 @@ ready for review. Where marking a draft ready is all that's left, its button say
 
 Where a workflow or anything else [reports what it deploys](ci.md#report-a-deployment), the merged pull request says
 whether the change is live yet: waiting, going out, live with a link to open it, or failed with a link to what went
-wrong. An open page follows along. githost says it only of deployments made from the merge's own commit. With no such
-record it says nothing, and the change may still have to be put on your website some other way.
+wrong. An open page follows along. When another change goes out after yours, it still says yours is live as long as what's
+there now has your change in it, and it says so if that's no longer the case, as after going back to an older version. When
+two merges come close together and only the second one is deployed to production, the first says that it's live too. With
+no record of a deployment that has your change, it says nothing, and the change may still have to be put on your website
+some other way.
 
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request
