@@ -36,8 +36,10 @@ interface Props {
    * answered, or come any other way.
    */
   answers?: string | undefined;
+  /** The question itself, where something stands between it and the box: they see what they're answering as they write. */
+  asked?: { words: string; href: string } | undefined;
 }
-const { noun, state, merged = false, reopens = true, can, gutter = true, answers } = Astro.props;
+const { noun, state, merged = false, reopens = true, can, gutter = true, answers, asked } = Astro.props;
 const issue = noun === "issue";
 const { me } = Astro.locals;
 const Wrap = gutter ? "div" : Fragment;
@@ -49,8 +51,9 @@ const Wrap = gutter ? "div" : Fragment;
     <SignInTo what="comment" />
   </section>
 ) : (
-<section class:list={["composer", answers !== undefined && "composer-answers"]} aria-labelledby="composer-h">
+<section class:list={["composer", answers !== undefined && "composer-answers"]} aria-labelledby="composer-h" data-awaits={answers === undefined ? undefined : ""}>
   <h2 id="composer-h" class="composer-h">{answers === undefined ? "Add a comment" : `Answer ${answers}`}</h2>
+  {asked !== undefined && <p class="composer-asked"><q>{asked.words}</q> <a href={asked.href}>See the comment</a></p>}
   {can.can_comment.ok ? (
     <form method="post" class="stack">
       <SendId />
@@ -98,6 +101,7 @@ const Wrap = gutter ? "div" : Fragment;
   .composer-h { font-size: var(--text-md); font-weight: var(--fw-semibold); margin: 0; }
   .composer-actions { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
   .composer p { margin: 0; }
+  .composer-asked { font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .composer .stack > * + * { margin-top: var(--space-parts); }
   #comment-body { scroll-margin-top: 7rem; } /* spacing: come to by its address, it keeps its heading and tabs in sight */
   .composer-answers #comment-body { scroll-margin-top: 16rem; } /* spacing: and the end of the question above it */

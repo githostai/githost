@@ -3,6 +3,7 @@
 // and the sidebar (assignees, labels, milestone). Every control shows only to someone who may use
 // it; where one is withheld, a line says why. A pull request's number redirects to its page.
 import { answering } from "../../../../lib/answering";
+import { gist } from "../../../../lib/feedrows";
 import Opened from "../../../../components/collab/Opened.astro";
 import LeftOff from "../../../../components/collab/LeftOff.astro";
 import LeftOffLine from "../../../../components/collab/LeftOffLine.astro";
@@ -237,6 +238,8 @@ const comments = held.filter(isCommented);
 /** The question they came to answer, and whose (githost#1089). */
 const question = answering(Astro.url, comments, me?.name);
 const answers = question === undefined ? undefined : agentNamed(question.user.login, undefined, naming.where, naming.me).shown;
+/** Said again in the box where other comments are between the two. */
+const askedHere = question === undefined || comments.at(-1)?.id === question.id ? undefined : { words: gist(question.body ?? ""), href: `#issuecomment-${question.id}` };
 // What's pinned to the top (Pinned), each linking to its place: on this page, or on the page that draws it.
 const pins = pinnedRows(
   data.page.pinned,
@@ -347,7 +350,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
-        {composes && <Composer answers={answers} noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number, hears: hearsUnnamed(issue, me ?? null, { name, writes: repo.permissions?.push === true }, issue.assignees) }} />}
+        {composes && <Composer answers={answers} asked={askedHere} noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number, hears: hearsUnnamed(issue, me ?? null, { name, writes: repo.permissions?.push === true }, issue.assignees) }} />}
       </div>
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={away} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then

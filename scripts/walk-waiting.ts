@@ -376,6 +376,25 @@ export default async function walk(w: Walk): Promise<void> {
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.locator('.answer-to a[href="#comment-body"]').click();
+    // The review form is between the two there, so the box says the question again.
+    const said = await box.locator(".composer-asked").boundingBox();
+    check(
+      `the question is in the box, in sight, at ${String(width)}`,
+      said !== null && said.y >= 40 && said.y < 844,
+      said,
+    );
+    const fills = await page.evaluate<{ says: string; fill: string }[]>(
+      `[...document.querySelectorAll("main .btn-primary, main .btn-merge")]
+        .filter((b) => b.checkVisibility())
+        .map((b) => ({ says: b.textContent.trim(), fill: getComputedStyle(b).backgroundColor }))`,
+    );
+    const answer = fills.find((b) => b.says === "Answer");
+    check(
+      `Answer is the one filled button at ${String(width)}`,
+      answer !== undefined &&
+        fills.every((b) => b === answer || b.fill !== answer.fill),
+      fills,
+    );
     await shot(`on-a-pull-${String(width)}`);
   }
   await page.goto(bare);

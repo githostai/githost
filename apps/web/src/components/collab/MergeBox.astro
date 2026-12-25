@@ -37,6 +37,8 @@ interface Props {
   repo: string;
   /** Its own border, corners and ground. Off inside a card that has them (a pull request's station). Default true. */
   framed?: boolean;
+  /** False while they're here to answer an agent: the answer is what the page is for then, and has its loud button. */
+  awaits?: boolean;
   pull: Pull;
   /** Each reviewer's latest review that counts (not dismissed). */
   reviews: PullReview[];
@@ -92,7 +94,7 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread, goesOn, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, awaits = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread, goesOn, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 /** What its author asks of whoever merges it, as boxes: by the button, or, until there's one, under what holds it. */
 const asksHtml = await filled(Astro.slots, "asks");
@@ -362,7 +364,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
       : <p class="muted">Reopen it to review and merge it.</p>}
   </section>
 ) : (
-  <section class:list={["merge-box", "mb-open", `mb-${hd.tone}`, { frameless: !framed }]} aria-labelledby="merge-h" id="merge" data-awaits>
+  <section class:list={["merge-box", "mb-open", `mb-${hd.tone}`, { frameless: !framed }]} aria-labelledby="merge-h" id="merge" data-awaits={awaits ? "" : undefined}>
     <MergeNote note={note} />
     <div class="mb-head">
       <div class="mb-head-text">
