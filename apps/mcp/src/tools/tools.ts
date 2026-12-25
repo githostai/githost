@@ -272,12 +272,18 @@ const SHARED_PARAMETERS: ReadonlySet<string> = new Set([
   "agent",
 ]);
 
+/** What only an agent is asked for: in a chat, its person is there to be told what's left to do (githost#1057). */
+const AGENT_PARAMETERS: ReadonlySet<string> = new Set([
+  "before_merge",
+  "after_merge",
+]);
+
 /** An object's own entries, each value as what it is: unknown. */
 const entriesOf = (value: object): [string, unknown][] => Object.entries(value);
 
 /**
- * A schema with each description cut to its first sentence, all the way down, and none for a
- * shared parameter.
+ * A schema with each description cut to its first sentence, all the way down, none for a
+ * shared parameter, and without an agent's own.
  */
 function briefSchema(value: unknown, shared = false): unknown {
   if (Array.isArray(value)) return value.map((v) => briefSchema(v));
@@ -294,10 +300,12 @@ function briefSchema(value: unknown, shared = false): unknown {
               [
                 k,
                 Object.fromEntries(
-                  entriesOf(v).map(([name, p]) => [
-                    name,
-                    briefSchema(p, SHARED_PARAMETERS.has(name)),
-                  ]),
+                  entriesOf(v)
+                    .filter(([name]) => !AGENT_PARAMETERS.has(name))
+                    .map(([name, p]) => [
+                      name,
+                      briefSchema(p, SHARED_PARAMETERS.has(name)),
+                    ]),
                 ),
               ],
             ]

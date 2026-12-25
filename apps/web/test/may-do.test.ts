@@ -5,6 +5,7 @@ import type { Starts } from "@githost/auth/agents";
 import {
   ADD_ROLES,
   addRole,
+  justTaken,
   losesWords,
   MAY_REPOS,
   mayDo,
@@ -200,4 +201,25 @@ void test("a sentence names so many repositories, and counts the rest", () => {
   const s = said("Writes in", names);
   assert.equal(s.repos.length, MAY_REPOS);
   assert.equal(s.more, 2);
+});
+
+void test("a repository just taken away isn't listed, though the list hears of it a moment later (#902)", () => {
+  const rows = [{ name: "ada/notes" }, { name: "ada/tides" }];
+  const now = 1_000_000;
+  const kept = [{ name: "ada/tides" }];
+  assert.deepEqual(justTaken(rows, "Ada/notes", now - 2_000, now), {
+    took: "Ada/notes",
+    rows: kept,
+  });
+  assert.deepEqual(justTaken(kept, "ada/notes", now - 900_000, now), {
+    took: "ada/notes",
+    rows: kept,
+  });
+  // Added again since, or never taken away: the list is right, and nothing says it's gone.
+  for (const at of [now - 900_000, Number.NaN])
+    assert.deepEqual(justTaken(rows, "ada/notes", at, now), {
+      took: null,
+      rows,
+    });
+  assert.deepEqual(justTaken(rows, null, 0, now), { took: null, rows });
 });

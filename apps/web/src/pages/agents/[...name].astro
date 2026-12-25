@@ -30,9 +30,11 @@ import { REACH, goesAlong, needsAWay, notHeard, type AgentState } from "../../li
 import { askedAt, asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
+import TakeRepo from "../../components/agents/TakeRepo.astro";
+import { ROLE_NAME } from "../../lib/people";
 import { keysBack } from "../../lib/account/agent-keys";
 import { addRepositories, addedWords, everywhereOf, takeEverywhereAway, takeRepositoryAway } from "../../lib/account/agents";
-import { addRole, type AddRole } from "../../lib/account/may-do";
+import { addRole, justTaken, type AddRole } from "../../lib/account/may-do";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
 import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
 import { chooseForAgent, listMachines } from "../../lib/account/machines";
@@ -261,11 +263,12 @@ if (Astro.request.method === "POST") {
   // Its role on one repository taken away (components/agents/MayDo.astro, githost#665), as removing a collaborator
   // does: the agents below it lose it too, as the confirmation said.
   if (action === "take-away") {
-    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
+    const onTab = field("from") === "repositories";
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(onTab ? { tab: "repositories", ...q } : q)}#${onTab ? "repos-h" : "may-h"}`, 303);
     const repo = field("repo");
     try {
       const r = await takeRepositoryAway(s, name, repo);
-      return backTo(r === "done" ? { took: repo } : { failed: `No repository is called ${repo} now, so nothing was taken away.` });
+      return backTo(r === "done" ? { took: repo, at: String(Date.now()) } : { failed: `No repository is called ${repo} now, so nothing was taken away.` });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ failed: `Nothing was taken away: ${e.message}.` });
@@ -551,8 +554,10 @@ const tab: ProfileTab = tabParam === "repositories" || tabParam === "activity" |
 // The Activity tab pages back by cursor, and the Repositories tab by key: one read either way.
 const atParam = Astro.url.searchParams.get(tab === "repositories" ? "after" : "cursor");
 const at = tab === "overview" || tab === "sessions" || atParam === null || atParam === "" ? null : atParam;
+/** The repository the Repositories tab asks about taking away: the question needs what Overview reads, the agents below it among it. */
+const takingHere = isAgent && tab === "repositories" && Astro.url.searchParams.get("confirm") === "take-away" ? Astro.url.searchParams.get("repo") : null;
 const read = await load(Astro, async () => {
-  if (isAgent) return { agent: await agentProfile(s, name, tab, at, Astro.locals.me !== null, answerParam), person: null };
+  if (isAgent) return { agent: await agentProfile(s, name, takingHere === null ? tab : "overview", takingHere === null ? at : null, Astro.locals.me !== null, answerParam), person: null };
   const person = await personRead(s, name);
   if (person === null) throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
   // Their repositories' first page counts them on every tab, so the tab's count is the same wherever you are.
@@ -797,10 +802,10 @@ const tabs = [
 const revoked = a?.revoked === true;
 // Revoked or retired, nothing it holds works: no credentials to manage, nothing to revoke.
 const gone = revoked || retired !== null;
-// The question reads the first page of its repositories, so only that page's rows lead to it.
-const takesAway = may.manages && asPerson && at === null;
+// The question comes with the first page of its repositories, so only that page's rows have it.
+const takesAway = a !== null && !gone && may.manages && asPerson && at === null;
+const { took: tookRepo, rows: repoRows } = justTaken(a?.repos?.rows ?? person?.repos?.rows ?? [], a === null ? null : Astro.url.searchParams.get("took"), Number(Astro.url.searchParams.get("at")), Date.now());
 const labels = everywhere ? [{ text: "Administrator" }] : [];
-const ROLE: Record<string, string> = { read: "Reads", triage: "Triages", write: "Writes", maintain: "Maintains", admin: "Administers" };
 const creds = `${tabPath()}#credentials`;
 // An agent goes by its short name where its owner is said beside it ("Revoke builder-1…").
 const short = a !== null ? a.agent.name : login;
@@ -1287,7 +1292,12 @@ const haltRunner = live === undefined ? null : (() => {
       <section aria-labelledby="work-h" class="pf-sec">
         <div class="pf-head"><h2 id="work-h">What it did</h2></div>
         {work.length === 0 ? (
-          <p class="pf-quiet">{retired !== null ? "No activity you can see." : "No activity yet that you can see."}</p>
+          feed === null ? <CouldntRead what={`what ${short} did`} />
+          /* Its pull requests and what it said to you are above, and left out here. */
+          : events.length > 0 ? <p class="pf-quiet">Nothing more lately.</p>
+          /* Whoever may act for it reads all it does here: "that you can see", said to them, hints at something hidden (githost#902). */
+          : canAct ? <p class="pf-quiet ink-links">{short} has no pushes, issues, pull requests or comments on githost{retired === null && " yet"}.{sessions.length > 0 && <> Anything else it did is in <a href={sessionsPath(login)}>its sessions</a>.</>}</p>
+          : <p class="pf-quiet">{retired !== null ? "No activity you can see." : "No activity yet that you can see."}</p>
         ) : (
           <ul class="sheet sheet-rows work-list">
             {work.map((w) => (
@@ -1305,7 +1315,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && a.mayDo !== null && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} {login} labelledby="may-h" may={a.mayDo} rows={a.repos?.rows ?? []} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} page={here} manages={may.manages && asPerson} taking={takingAll} switches={may.startSwitch && asPerson} open={Astro.url.searchParams.get("starts") !== null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [], role: "write" } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} keys={a.uses} giveKey={giveKey} agentId={a.agent.id} />
+          <MayDo {short} {login} labelledby="may-h" may={a.mayDo} rows={repoRows} took={tookRepo} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} page={here} manages={may.manages && asPerson} taking={takingAll} switches={may.startSwitch && asPerson} open={Astro.url.searchParams.get("starts") !== null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [], role: "write" } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} keys={a.uses} giveKey={giveKey} agentId={a.agent.id} />
         </section>
       )}
       {retired === null && a.transcripts.length > 0 && (
@@ -1425,6 +1435,7 @@ const haltRunner = live === undefined ? null : (() => {
     <section aria-labelledby="repos-h" class="stack-sm">
       <h2 id="repos-h" class="sr-only">Repositories</h2>
       {everywhere && <Flash title="All repositories.">{name} is an administrator: they can read and change every repository.{listed !== null && listed.rows.length > 0 && " The ones listed are where they also hold a grant."}</Flash>}
+      {takesAway && tookRepo !== null && <Flash variant="success">{short} has no role in {tookRepo} now. <a href={`${here}?${new URLSearchParams({ add: "1", repo: tookRepo })}`}>Add it again</a></Flash>}
       <Pagination label="Repository pages" newest={listed !== null && at !== null ? withParam(Astro.url, "after", null) : undefined} older={listed !== null && listed.next !== null ? withParam(Astro.url, "after", listed.next) : undefined}>
         {listed === null ? a !== null && (sess !== null ? (
           /* Its home lists them to the people it works for, who read its sessions too: refused, the read failed. */
@@ -1432,17 +1443,19 @@ const haltRunner = live === undefined ? null : (() => {
         ) : (
           /* Its home doesn't list them to this viewer. The rule is said, not whether it holds back any. */
           <Blankslate icon="repo" title="No repositories you can see">An agent's repositories are listed for the people it works for.</Blankslate>
-        )) : listed.rows.length === 0 ? (
+        )) : repoRows.length === 0 ? (
           everywhere || listed.next !== null ? null : <Blankslate icon="repo" title="No repositories you can see">{who} has no access to a repository you can read.</Blankslate>
         ) : (
           <Box flush>
             <ul class="box-rows">
-              {listed.rows.map((r) => (
-                <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role">{r.effective ? (ROLE[r.role] ?? r.role) : <>{ROLE[r.role] ?? r.role} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span>
-                  {/* As under "What it may do", where the question is asked (githost#902). */}
+              {repoRows.map((r) => a !== null && takesAway && r.name.toLowerCase() === takingHere?.toLowerCase() ? (
+                <li><TakeRepo {short} repo={r.name} isPublic={r.isPublic} hasBelow={a.started.length > 0} uses={a.uses} ofOrg={a.agent.ownerType === "Organization"} action={here} cancel={tabPath("repositories")} from="repositories" /></li>
+              ) : (
+                <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role ink-links">{r.effective ? ROLE_NAME[r.role] : <>{ROLE_NAME[r.role]} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span>
+                  {/* As under "What it may do" (githost#902). */}
                   {a !== null && !gone && (r.mayChange || takesAway) && <span class="pf-repo-acts">
                     {r.mayChange && <Button size="sm" href={`${repoSettingsPath(r.name, "access")}?${new URLSearchParams({ edit: login })}#grant`} aria-label={`Change… ${short}'s role in ${r.name}`}>Change…</Button>}
-                    {takesAway && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-away", repo: r.name })}#take-away`} aria-label={`Take away… ${r.name} from ${short}`}>Take away…</Button>}
+                    {takesAway && <Button size="sm" href={`${here}?${new URLSearchParams({ tab: "repositories", confirm: "take-away", repo: r.name })}#take-away`} aria-label={`Take away… ${r.name} from ${short}`}>Take away…</Button>}
                   </span>}</li>
               ))}
             </ul>

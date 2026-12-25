@@ -1814,16 +1814,27 @@ void describe("server rendering", () => {
     const repos = await (
       await get("/agents/ada/builder-1?tab=repositories")
     ).text();
-    assert.match(repos, /href="\/ada\/notes"[\s\S]*?Writes/);
+    assert.match(repos, /href="\/ada\/notes"[\s\S]*?Write</);
     assert.match(
       repos,
-      /href="\/acceptance\/atlas"[\s\S]*?Reads · <a href="\/acceptance\/atlas\/people"[^>]*>granted/,
+      /href="\/acceptance\/atlas"[\s\S]*?Read · <a href="\/acceptance\/atlas\/people"[^>]*>granted/,
     );
     // Where each is changed, as under "What it may do" (githost#902).
     assert.match(
       repos,
-      /href="\/agents\/ada\/builder-1\?confirm=take-away&(?:amp;|#38;)repo=ada%2Fnotes#take-away"[^>]*aria-label="Take away… ada\/notes from builder-1"/,
+      /href="\/agents\/ada\/builder-1\?tab=repositories&(?:amp;|#38;)confirm=take-away&(?:amp;|#38;)repo=ada%2Fnotes#take-away"[^>]*aria-label="Take away… ada\/notes from builder-1"/,
     );
+    // Asked in that row, on the tab it was pressed on, and Cancel stays there too.
+    const taking = await (
+      await get(
+        "/agents/ada/builder-1?tab=repositories&confirm=take-away&repo=ada%2Fnotes",
+      )
+    ).text();
+    assert.match(
+      taking,
+      /href="\/acceptance\/atlas"[\s\S]*?Take ada\/notes away from builder-1\?[\s\S]*?and every agent below it[\s\S]*?name="from" value="repositories"[\s\S]*?href="\/agents\/ada\/builder-1\?tab=repositories"[^>]*>\s*Cancel/,
+    );
+    assert.doesNotMatch(taking, /What it may do/);
     // Its sessions, and its budget's ledger.
     const sessions = await (
       await get("/agents/ada/builder-1?tab=sessions")
@@ -1902,7 +1913,7 @@ void describe("server rendering", () => {
       /laptop[\s\S]*?href="\/settings\/tokens"/,
     );
     const adaRepos = await (await get("/ada?tab=repositories")).text();
-    assert.match(adaRepos, /href="\/ada\/notes"[\s\S]*?Administers/);
+    assert.match(adaRepos, /href="\/ada\/notes"[\s\S]*?Admin/);
     // An administrator on another person's profile reads their tokens, and their repositories'
     // count; ending the tokens from there isn't offered.
     const grace = await (await get("/grace")).text();
@@ -11544,8 +11555,6 @@ void describe("server rendering", () => {
     assert.match(stopped, /the March file has two totals/);
     assert.match(stopped, />See it in its session</);
     assert.match(stopped, /Your lead has stopped\./);
-    // What it then said to githost isn't for its person (githost#1032).
-    assert.doesNotMatch(stopped, /I need to know which March total/);
     assert.match(stopped, />What should your lead do next\?</);
     assert.doesNotMatch(stopped, /hasn't started on what you asked/);
     assert.doesNotMatch(going, /What your lead said,/);

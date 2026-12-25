@@ -1,0 +1,16 @@
+---
+/**
+ * That an agent hasn't used a key, and since when: since it was given, or as far back as the record goes.
+ *
+ * @example <KeyUnused givenAt={h.givenAt} />
+ */
+import { recordHasAll } from "../../lib/keys-held";
+import Time from "../Time.astro";
+
+interface Props {
+  /** When it was given the key. */
+  givenAt: number;
+}
+const { givenAt } = Astro.props;
+---
+{recordHasAll(givenAt, Date.now()) ? <>Hasn't used it since getting it <Time at={givenAt} /></> : "Hasn't used it in the last 90 days"}

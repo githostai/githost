@@ -15,7 +15,7 @@
  * Each key links to its own page, where it's changed, and "Take away…" to the question there (githost#902). After those
  * it was given come those it has only while it works in a repository its organization gave them to.
  *
- * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages taking={null} switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
+ * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} took={null} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages taking={null} switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
  */
 import type * as Tenant from "@githost/repo/tenant";
 import { keysAfter, keysBack, type AgentKeys } from "../../lib/account/agent-keys";
@@ -29,6 +29,7 @@ import Time from "../Time.astro";
 import { dateValue, longDate, plural, repoPath, repoSettingsPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Sentence from "./MaySentence.astro";
+import TakeRepo from "./TakeRepo.astro";
 import RoleChoices from "./RoleChoices.astro";
 
 interface Props {
@@ -39,6 +40,8 @@ interface Props {
   may: MayDo;
   /** The repositories it has a role in that the viewer reads (its Repositories tab's first page). */
   rows: readonly AgentRepoRow[];
+  /** The one just taken away, said at the list's place with a way to add it back; null for none. */
+  took: string | null;
   /** The id of the section's heading. */
   labelledby: string;
   /** Its Repositories tab; null where the viewer isn't shown it. */
@@ -71,7 +74,7 @@ interface Props {
   giveKey: string | null;
   agentId: number;
 }
-const { short, login, may, rows, labelledby, repositories, hasBelow, page, manages, taking, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
+const { short, login, may, rows, took, labelledby, repositories, hasBelow, page, manages, taking, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
 const { keys } = uses;
 // Nothing to list, and nowhere left to look.
 const none = keys?.length === 0 && uses.next === null && !uses.moreAccounts;
@@ -89,10 +92,8 @@ const whileIn = (at: readonly { readonly fullName: string }[]): string =>
   either.format([...at.slice(0, FEW).map((x) => x.fullName), ...(at.length > FEW ? [plural(at.length - FEW, "other repository", "other repositories")] : [])]);
 const asked = Astro.url.searchParams;
 const away = asked.get("confirm") === "take-away" ? asked.get("repo") : null;
-/** The one just taken away, said at the list's place with a way to add it back. */
-const took = asked.get("took");
-/** Each its own row; past MAY_REPOS, its Repositories tab has the rest, whose "Take away…" asks here. */
-const shown = rows.filter((r, i) => i < MAY_REPOS || r.name.toLowerCase() === away?.toLowerCase());
+/** Each its own row; past MAY_REPOS, its Repositories tab has the rest. */
+const shown = rows.slice(0, MAY_REPOS);
 const { every, works, starts } = may;
 /** The agents below that lose a role with it, and where: by repository, since that's what tells whose work stops. */
 const losers = taking?.agents ?? [];
@@ -153,10 +154,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   )}
   {shown.map(({ name: r, role, isPublic, mayChange }) => manages && r.toLowerCase() === away?.toLowerCase() ? (
     <li>
-      <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r} away from ${short}?`} action={page} value="take-away" confirm={`Take ${r} away`} cancel={`${page}#may-h`}>
-        <input slot="fields" type="hidden" name="repo" value={r} />
-        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} {" "}{keysAfter(uses, (at) => at.toLowerCase() === r.toLowerCase(), org !== null)}{" "}{isPublic && `${r} is public, so anyone can still read it.`}{hasBelow ? ` Adding ${r} again gives it back to ${short} alone.` : ` You can add ${r} again here, and choose its role.`}
-      </Confirm>
+      <TakeRepo {short} repo={r} {isPublic} {hasBelow} {uses} ofOrg={org !== null} action={page} cancel={`${page}#may-h`} />
     </li>
   ) : (
     <li class="set-row may-row">

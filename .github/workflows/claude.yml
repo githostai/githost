@@ -101,9 +101,10 @@ jobs:
       - name: Claude Code on a person's computer
         if: "!cancelled()"
         run: cargo test --locked -p githostd --test claude -- --ignored --nocapture --test-threads=1
+      # Every suite, whatever fails: a Mac can be a long wait, and this is the only place most of them run on one.
       - name: Tests
         if: "!cancelled()"
-        run: cargo test --locked -p githostd
+        run: cargo test --locked -p githostd --no-fail-fast
       - name: Clippy
         if: "!cancelled()"
         run: cargo clippy --locked -p githostd --all-targets -- -D warnings

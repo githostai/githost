@@ -13406,8 +13406,8 @@ export function register(on) {
       // record loads nothing.
       expect(
         text(one.html).includes("Nothing has used it yet") &&
-          text(one.html).includes("Not used yet"),
-        "the key's page doesn't say nothing has used it",
+          text(one.html).includes("Hasn't used it since getting it"),
+        "the key's page doesn't say nothing has used it, and since when",
       );
       const record = await get(`${page}?uses=1`);
       expect(

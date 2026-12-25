@@ -1,0 +1,18 @@
+---
+/**
+ * Whose work stops when a key goes, as lines of the question before it's removed or taken from everyone: a line each
+ * for those at work now and those that used it this week, so they can be warned first. For Confirm's `facts`.
+ *
+ * @example <KeyLately lately={{ atWork: "harbor/lead", used: undefined, through: false }} />
+ */
+import type { Lately } from "../../lib/keys-held";
+
+interface Props {
+  /** lib/keys-held.ts latelyOf. */
+  lately: Lately;
+}
+const { lately } = Astro.props;
+---
+{lately.atWork !== undefined && <li><strong>At work now:</strong> {lately.atWork}.</li>}
+<li><strong>Used it in the last 7 days:</strong> {lately.used ?? "no agent"}.</li>
+{lately.through && <li><strong>Not named here:</strong> agents that have it through a repository.</li>}
