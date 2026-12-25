@@ -6043,6 +6043,28 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
     git(dir, &["remote", "set-url", "origin", url]);
 }
 
+/// The trust an agent's own folder has from the one all agents work in can be written away too (githost#1053).
+#[test]
+fn a_launch_in_an_agents_own_folder_is_asked_again_where_its_trust_was_written_away() {
+    let fake = Fake::start();
+    fake.agent("wren", "unused-until-minted");
+    let person = home();
+    let fakes = person.join(".claude/fake");
+    std::fs::create_dir_all(&fakes).unwrap();
+    std::fs::write(
+        fakes.join("knobs.json"),
+        json!({ "losesTrust": 2 }).to_string(),
+    )
+    .unwrap();
+    let _c = Contained::start(&fake, &person);
+    fake.push_job(
+        json!({ "id": "j1", "kind": "start", "agent": { "login": "wren" }, "session": "s-1" }),
+    );
+    let a = ack_of(&fake, "j1", 60);
+    let lost = std::fs::read(fakes.join("trust-lost")).unwrap_or_default();
+    assert_eq!((&a["ok"], lost.len()), (&json!(true), 2), "{a}");
+}
+
 /// Claude Code's first run on a new machine takes seconds, its program read from a disk nothing has read yet
 /// (githost#856): an agent's start doesn't wait for that one, and githost hears its version once it's over.
 #[test]

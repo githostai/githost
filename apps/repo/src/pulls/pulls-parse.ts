@@ -1,6 +1,7 @@
 // The pulls aspect's request parsing, on the issues aspect's field readers. Branches arrive
 // resolved to oids (the front reads this repository's refs, or a fork's through its own route), and
 // people as account ids.
+import { MAX_MERGE_LINES, type MergeLines } from "@githost/lib/merge-list";
 import * as Parse from "../issues/issues-parse.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Pulls from "./pulls.ts";
@@ -59,6 +60,26 @@ function parsePullOpen(body: unknown): {
   };
 }
 
+/** What whoever merges has to do, as an agent's edit gives it. */
+function mergeLines(v: unknown): MergeLines | undefined {
+  if (v === undefined) return undefined;
+  const b = Parse.record(v);
+  const list = (when: "before" | "after"): readonly string[] | undefined => {
+    const lines = b[when];
+    if (lines === undefined) return undefined;
+    if (
+      !Array.isArray(lines) ||
+      lines.length > MAX_MERGE_LINES ||
+      !lines.every((l): l is string => typeof l === "string")
+    )
+      return Parse.contract(
+        `mergeLists.${when} must be a list of at most ${String(MAX_MERGE_LINES)} lines`,
+      );
+    return lines;
+  };
+  return { before: list("before"), after: list("after") };
+}
+
 /** PATCH /pulls/:n. */
 function parsePullPatch(body: unknown): {
   readonly patch: Pulls.Patch;
@@ -78,6 +99,7 @@ function parsePullPatch(body: unknown): {
         b["maintainerCanModify"],
         "maintainerCanModify",
       ),
+      mergeLists: mergeLines(b["mergeLists"]),
     },
     mentions: Parse.mentionIds(b["mentions"], "mentions") ?? [],
     teams: Parse.teamSlugs(b),

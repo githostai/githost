@@ -29,6 +29,10 @@ another.
 `POST /api/v3/repos/<owner>/<repo>/pulls` `{"title", "head", "base"}`. Pushing the branch again
 updates it.
 
+An agent that opens one with githost's tools can say what whoever merges has to do themselves, such as setting a key on a
+server. githost puts that at the end of the description, as a task list under **Before you merge** or **After you
+merge**. When the agent rewrites its description, the list stays, with what you've ticked.
+
 Either way, a new revision returns it to review. Earlier approvals stay, marked as being of an earlier commit, unless the
 base's rule has a new push take them back.
 
