@@ -5083,8 +5083,10 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     // opened, being turned away can only cut it short, and git doesn't say why.
     let deep = shallow.as_ref().map(|s| s.commits.len() > MANY_COMMITS);
     let clone = deep.unwrap_or(spec.common.is_empty());
-    // Borrowed grants (a fork's base's packs) read under this request's own grant: never shared.
-    let shared = shares_a_flight(&spec, judge.is_some() || !cfg.grants.is_empty());
+    // Borrowed grants (a fork's base's packs) read under this request's own grant: never shared. Wants
+    // that are judged are (`judge`, above): each request's own were judged before it comes here, to lead a
+    // flight or to join one, and the pack is what those wants reach, whoever asks.
+    let shared = shares_a_flight(&spec, !cfg.grants.is_empty());
     let plan = flight::Plan {
         repo: repo.to_owned(),
         r2: follow,
@@ -5173,7 +5175,7 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     // here, chunk by chunk, and memory holds one 64 KiB chunk. Its head waits for the pack's first
     // byte (the count, a second or two, or a flight's leader's), so that a side-band client is told,
     // before the pack, where this request's time went (`Opening`).
-    let line = (max > 0).then(|| engine_line(&start, &objects.known(), waited, unshared_because(&spec, judge.is_some(), !cfg.grants.is_empty())));
+    let line = (max > 0).then(|| engine_line(&start, &objects.known(), waited, unshared_because(&spec, !cfg.grants.is_empty())));
     let opening = Opening::new(writer(req), head, max, line, waiting + waited);
     let (ran, bytes) = std::thread::scope(|s| {
         // Past OPEN_AFTER with no pack byte (a long count, a leader still in the gate), the answer
@@ -5307,10 +5309,8 @@ fn engine_line(start: &flight::Start, cache: &str, waited: std::time::Duration, 
 }
 
 /// Why a pack isn't one a flight shares (`shares_a_flight`), in the progress line's words.
-fn unshared_because(spec: &FetchSpec, restricted: bool, borrowed: bool) -> &'static str {
-    if restricted {
-        "a restricted reader"
-    } else if borrowed {
+fn unshared_because(spec: &FetchSpec, borrowed: bool) -> &'static str {
+    if borrowed {
         "a fork's borrowed packs"
     } else if !spec.common.is_empty() {
         "a fetch with haves"
@@ -5447,11 +5447,10 @@ fn engine_label() -> &'static str {
 
 /// Whether a fetch's pack is the same for every request of its wants (flight.rs) at its depth: a
 /// clone, whole or `--depth <n>`, with nothing in common, no shallow client, no filter, and no
-/// path-restricted reader (`restricted`, a `judge`), whose pack mustn't be one built for, or read by,
-/// anyone else. The other ways to deepen (a date, a ref to stop at) are rare, and build alone.
-fn shares_a_flight(spec: &FetchSpec, restricted: bool) -> bool {
+/// packs `borrowed` for this request alone (a fork's), whose pack mustn't be read by anyone else. The other ways to deepen (a date, a ref to stop at) are rare, and build alone.
+fn shares_a_flight(spec: &FetchSpec, borrowed: bool) -> bool {
     let narrowed = !matches!(spec.deepen, None | Some(Deepen::Depth(_)));
-    spec.common.is_empty() && spec.client_shallow.is_empty() && !narrowed && spec.filter.is_none() && !restricted
+    spec.common.is_empty() && spec.client_shallow.is_empty() && !narrowed && spec.filter.is_none() && !borrowed
 }
 
 /// The depth a clone asks for (`--depth <n>`), part of what its flight is known by; None: all of it.
@@ -7648,18 +7647,18 @@ mod merge_fetch_tests {
         assert_eq!(refs_said(&[c(&long)]), format!("{}…", &long[..REF_SAID_CHARS]));
     }
 
-    /// Only a clone, whole or to a depth, with no restricted reader shares a flight: anything else that
-    /// narrows or thins the pack, or a reader whose wants are judged, builds its own.
+    /// Only a clone, whole or to a depth, from the repository's own packs shares a flight: anything that
+    /// narrows or thins the pack, or borrows a fork's, builds its own.
     #[test]
-    fn only_an_unrestricted_clone_shares_a_flight() {
+    fn only_a_clone_of_the_repositorys_own_packs_shares_a_flight() {
         let id = ObjectId::from_hex(b"1111111111111111111111111111111111111111").unwrap();
         let whole = || FetchSpec { wants: vec![id], common: Vec::new(), client_shallow: HashSet::new(), deepen: None, filter: filter::Filter::default(), tags: Vec::new() };
         assert!(shares_a_flight(&whole(), false));
-        assert!(!shares_a_flight(&whole(), true), "a restricted reader");
+        assert!(!shares_a_flight(&whole(), true), "borrowed packs");
         assert!(!shares_a_flight(&FetchSpec { common: vec![id], ..whole() }, false), "haves");
         assert!(!shares_a_flight(&FetchSpec { client_shallow: HashSet::from([id]), ..whole() }, false), "a shallow client");
         assert!(shares_a_flight(&FetchSpec { deepen: Some(Deepen::Depth(1)), ..whole() }, false), "the same depth");
-        assert!(!shares_a_flight(&FetchSpec { deepen: Some(Deepen::Depth(1)), ..whole() }, true), "a restricted reader's depth");
+        assert!(!shares_a_flight(&FetchSpec { deepen: Some(Deepen::Depth(1)), ..whole() }, true), "borrowed packs, to a depth");
         assert!(!shares_a_flight(&FetchSpec { deepen: Some(Deepen::Since(1)), ..whole() }, false), "since a date");
         assert!(!shares_a_flight(&FetchSpec { filter: filter::parse(Some("blob:none")).unwrap_or_else(|_| panic!("a filter")), ..whole() }, false), "a filter");
     }
