@@ -125,6 +125,8 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
   .sv-row { display: grid; gap: var(--space-pair); min-inline-size: 0; }
   .sv-name { margin: 0; font-family: var(--font-mono); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
   .sv-places { display: grid; gap: var(--space-pair); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  /* Each date is under its place there, so the places stand further apart than the two do. */
+  @media (width < 48rem) { .sv-places { gap: var(--space-inline); } }
   .sv-more summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--fw-medium); min-height: 1.5rem; }
   .sv-unheard, .sv-kinds { display: grid; gap: var(--space-inline); }
   .sv-unheard h2, .sv-kinds h2 { margin: 0; font-size: var(--text-md); }
