@@ -1,11 +1,8 @@
 // `node scripts/look.ts --walk scripts/walk-review-turns.ts`: a pull request that's back with whoever asked for changes
 // says how they were answered, in words alone or with commits, and Review opens its conversation (githost#157).
 // Made-up words only.
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { Walk } from "./look.ts";
-import { listen } from "./play-agent.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
 
 const REPO = "harbor/slips";
 
@@ -183,21 +180,18 @@ export default async function walk(w: Walk): Promise<void> {
         .count()) === 1,
   );
   await ruled(1);
-  let read = false;
-  const hears = listen(
-    { base, runner: seed.runner?.token ?? "", sessions: seed.sessions },
-    mkdtempSync(join(tmpdir(), "review-turns-")),
-    "lead",
-    () => read,
-  );
-  for (let i = 0; i < 40 && !read; i++) {
-    await page.goto(base + at);
-    read = (await page.locator(".heard-yes").count()) > 0;
-    if (!read) await page.waitForTimeout(1_000);
-  }
-  check("lead reads it", read);
-  read = true;
-  await hears;
+  // It looks at the pull request itself, which is hearing what was said there (githost#1065).
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  await tool(team, await sessionToken(team, "lead"), "issue", {
+    repo: REPO,
+    number: pull.number,
+  });
+  await page.goto(base + at);
+  await page.locator(".heard-yes").first().waitFor();
   await said("pushed", "lead has pushed since you asked for changes.");
   await box(
     "pushed-ruled",
