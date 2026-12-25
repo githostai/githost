@@ -38,6 +38,7 @@ import {
 } from "./egress-auth.ts";
 import { PARTS_MAX } from "./flight-bounds.ts";
 import {
+  ENGINE_CUT_TYPE,
   JOB_LOST,
   jobDeadlineMs,
   REPORT_INLINE_MAX,
@@ -2485,19 +2486,12 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         body: this.pushBody(path, headers, body),
       });
     } catch (e) {
-      // A stop that cut this call (STOP_WAIT_MS passed: an outgrown class, or a key a rotation
-      // retired): the engine is starting again, so the caller is told to try again, not a 500.
-      // A response already streaming when it's cut can't change its status, and ends short.
-      const cut = this.isStopping();
+      // The Container died with this call in it, or a stop cut it (STOP_WAIT_MS passed: an outgrown
+      // class, or a key a rotation retired). The next call starts the engine again, so the caller is
+      // told to try again, not a 500. A response already streaming when it's cut can't change its
+      // status, and ends short.
       this.ended();
-      if (cut)
-        throw new HttpError({
-          status: 503,
-          type: "engine-restarting",
-          message: "The engine restarted during this call; retry shortly",
-          retryAfter: ENGINE_RESTART_RETRY_S,
-        });
-      throw e;
+      throw engineCut(path, e);
     }
     const needs = countOf(res.headers.get(NEEDS_OBJECTS));
     if (needs !== undefined) {
@@ -2538,12 +2532,17 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     left: AbortSignal | undefined,
   ): Promise<Response> {
     const cls = classFor(size, engineClasses(this.env));
-    const res = await fetch(`${this.env.ENGINE_URL}${path}`, {
-      method: "POST",
-      headers: withLimit(headers, cls),
-      body,
-      ...(body instanceof ReadableStream ? { duplex: "half" } : {}),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.env.ENGINE_URL}${path}`, {
+        method: "POST",
+        headers: withLimit(headers, cls),
+        body,
+        ...(body instanceof ReadableStream ? { duplex: "half" } : {}),
+      });
+    } catch (e) {
+      throw engineCut(path, e);
+    }
     const needs = countOf(res.headers.get(NEEDS_OBJECTS));
     if (needs !== undefined) this.keepNeeds(needs);
     if (res.body === null) return res;
@@ -2758,6 +2757,17 @@ export class EngineDomain extends DurableObject<EngineEnv> {
 
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
 meterRows(EngineDomain, ["ownUpload", "uploadEnded"]);
+
+/** The refusal of a call the engine never answered, because it stopped with the call in it. */
+function engineCut(path: string, e: unknown): HttpError {
+  console.warn(failureLine(`engine: ${path} was cut`, e));
+  return new HttpError({
+    status: 503,
+    type: ENGINE_CUT_TYPE,
+    message: "The git engine stopped during this call; try again shortly",
+    retryAfter: ENGINE_RESTART_RETRY_S,
+  });
+}
 
 /**
  * A receive's rule for githost's own tokens (ReceiveHead's and ImportRequest's `tokens`): absent is none, so every token
