@@ -16,6 +16,7 @@ import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import PageHeader from "../PageHeader.astro";
 import KeyHolders from "./KeyHolders.astro";
+import type { Steerer } from "../../lib/account/who-steers";
 import KeyItself from "./KeyItself.astro";
 import KeyLately from "./KeyLately.astro";
 import KeyStyles from "./KeyStyles.astro";
@@ -33,6 +34,8 @@ interface Props {
   uses: Uses | null;
   open: "where" | "key" | "about" | "give" | undefined;
   asking: "remove" | "everyone" | { readonly agent: number } | { readonly repository: number } | undefined;
+  /** Who can have one of the agents use it, once that's asked, by the agent's id. */
+  steers: { readonly agentId: number; readonly by: readonly Steerer[] | null } | undefined;
   typed: KeyTyped;
   about: string;
   problems: KeyProblems;
@@ -41,7 +44,7 @@ interface Props {
   /** Somebody changed it while the viewer had it open, so nothing was saved. */
   stale?: boolean;
 }
-const { list, held, log, uses, open, asking, typed, about, problems, did, stale = false } = Astro.props;
+const { list, held, log, uses, open, asking, steers, typed, about, problems, did, stale = false } = Astro.props;
 const here = `${list}/${String(held.number)}`;
 const focus = firstProblem(problems);
 const now = Date.now();
@@ -70,7 +73,7 @@ const lose = [...(loses.length > 3 ? [`${String(loses.length)} agents`] : loses)
       <div class="set-foot"><Button href={here}>Cancel</Button><Button type="submit" variant="primary" name="action" value="about">Save</Button></div>
     </form>
   )}
-  <KeyHolders here={here} held={held} taking={asking === "remove" ? undefined : asking} giving={open === "give"} record={uses === null && held.lastUsed !== null ? { href: `${here}?uses=1#uses`, last: held.lastUsed } : undefined}><slot /></KeyHolders>
+  <KeyHolders here={here} held={held} taking={asking === "remove" ? undefined : asking} steers={steers} giving={open === "give"} record={uses === null && held.lastUsed !== null ? { href: `${here}?uses=1#uses`, last: held.lastUsed } : undefined}><slot /></KeyHolders>
   {uses !== null && <KeyUses here={here} lastUsedAt={held.lastUsed?.at ?? null} uses={uses} />}
   <KeyWhere here={here} name={held.name} version={held.version} where={held.where} open={open === "where"} typed={typed} problems={problems} focus={focus} />
   <KeyItself here={here} held={held} log={log} open={open === "key"} removing={asking === "remove"} inUse={!has.nobody} problems={problems}>{has.nobody ? "Nobody has it." : `${new Intl.ListFormat("en").format(lose)} ${lose.length === 1 && loses.length === 1 ? "has it now, and its" : "have it now, and their"} next use of this key fails.`}<Fragment slot="facts">{lately !== undefined && <KeyLately lately={lately} />}{others.length > 0 && <li><strong>Not removed:</strong> {new Intl.ListFormat("en").format(others.map((o) => `${o}'s ${held.name}`))}, {others.length === 1 ? "a key" : "keys"} of the same name that some of them use instead.</li>}</Fragment><slot name="also" slot="also" /></KeyItself>

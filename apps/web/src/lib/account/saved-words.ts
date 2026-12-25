@@ -1,16 +1,20 @@
 // How a download saved from a codespace reads in its row (codespace-downloads.ts, githost#925). Pure.
 import type * as Codespace from "@githost/auth/codespace";
+import { inAgentFolder } from "@githost/lib/machine-unpushed";
 import { bytes, plural } from "../format.ts";
 
 type Saved = Codespace.DownloadSeen;
 
-/** What one is, as its row leads with it. */
-const savedTitle = (d: Saved): string =>
-  d.path === null
-    ? d.agent === null
+/** What one is, as its row leads with it: a repository githost doesn't know, by its folder, and in an agent's, whose. */
+function savedTitle(d: Saved): string {
+  if (d.path === null)
+    return d.agent === null
       ? "Files in no repository"
-      : d.agent + "'s files in no repository"
-    : (d.repository ?? d.path);
+      : d.agent + "'s files in no repository";
+  if (d.repository !== null) return d.repository;
+  const at = inAgentFolder(d.path);
+  return at === undefined ? d.path : `${at.rest} in ${at.agent}'s folder`;
+}
 
 /** "scout left 3 commits and 2 files, 3.4 MB." `me`: the reader's login. */
 function savedSays(d: Saved, me: string): string {

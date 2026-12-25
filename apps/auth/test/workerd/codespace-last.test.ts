@@ -323,6 +323,15 @@ describe("a codespace nobody uses", () => {
     expect(await dropped()).toEqual(["/left"]);
   });
 
+  it("names a repository githost doesn't know by its folder, and not by where its machine keeps that", async () => {
+    await pass(4.1 * DAY);
+    const path = "/work/.githost-runner/agents/mona/scout/notes";
+    await answer([{ ...AGENTS, repository: null, path }]);
+    expect((await notices())[0]).toContain(
+      "mona/scout left 3 commits and 2 files in its folder notes.",
+    );
+  });
+
   it("says where a clone's commits couldn't be read, there and in its list", async () => {
     await pass(4.1 * DAY);
     await answer([{ ...AGENTS, commits: 0, filesOnly: true }]);

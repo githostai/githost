@@ -41,6 +41,15 @@ void test("a download saved from a codespace says whose work it is, and how much
 
 void test("one in no repository on githost is called by its folder, and loose files by whose they are", () => {
   assert.equal(savedTitle(saved({ repository: null })), "agents/scout/atlas");
+  assert.equal(
+    savedTitle(
+      saved({
+        repository: null,
+        path: "/work/.githost-runner/agents/ada/scout/notes",
+      }),
+    ),
+    "notes in scout's folder",
+  );
   const loose = { path: null, repository: null, commits: 0 };
   assert.equal(
     savedTitle(saved({ ...loose, agent: null })),

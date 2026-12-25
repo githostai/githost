@@ -29,6 +29,7 @@ export interface AskAnswerBody {
   readonly value: string | null;
   readonly where: KeyPlace.Place | null;
   readonly until: number | null;
+  readonly mayPassOn: boolean;
   readonly sure?: boolean;
 }
 
@@ -54,6 +55,8 @@ export interface AskView extends AskedKey {
   readonly agent: string;
   readonly typed: KeyTyped;
   readonly until: string;
+  /** Whether the agent may let agents below it use the key. */
+  readonly passOn: boolean;
   readonly problems: KeyProblems;
   /** githost knows the service, and the agent asked for an address that isn't its own. */
   readonly elsewhere: boolean;
@@ -97,6 +100,8 @@ export async function askPage(
       hosts: hosts.join("\n"),
     },
     until: "",
+    // As it was, for one that had the key before: answering again isn't taking back a no.
+    passOn: saved?.has?.mayPassOn ?? true,
     problems: {},
     elsewhere,
     looksElsewhere: undefined,
@@ -134,6 +139,7 @@ export async function askPage(
   // Retired since the form was opened: there's no agent to give it to, and the page says so.
   if (ask.gone) return Astro.redirect(here, 303);
   const until = formText(form, "until");
+  const passOn = form.has("pass");
   const sure = formText(form, "sure") === "1";
   const day = readUntil(until, Date.now());
   const typed =
@@ -142,7 +148,13 @@ export async function askPage(
   let looksElsewhere: string | undefined;
   let body: AskAnswerBody | undefined;
   if (saved !== null) {
-    if ("until" in day) body = { value: null, where: null, until: day.until };
+    if ("until" in day)
+      body = {
+        value: null,
+        where: null,
+        until: day.until,
+        mayPassOn: passOn,
+      };
   } else {
     const key = readKey(form);
     const where = readWhere(typed);
@@ -153,6 +165,7 @@ export async function askPage(
         value: key.key,
         where: where.place,
         until: day.until,
+        mayPassOn: passOn,
         ...(sure ? { sure } : {}),
       };
   }
@@ -183,6 +196,7 @@ export async function askPage(
     ...view,
     typed,
     until,
+    passOn,
     problems,
     looksElsewhere,
     ...(await about()),

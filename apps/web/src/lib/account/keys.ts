@@ -21,7 +21,7 @@ import type * as Keys from "@githost/repo/keys";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
 import { orgSettingsPath, repoSettingsPath } from "../format";
-import { KEEPING_SHOWN } from "../keys-held";
+import { KEEPING_SHOWN, personsUse } from "../keys-held";
 import type {
   AccountKey,
   AccountKeyRow,
@@ -200,6 +200,7 @@ const holderOf = (
   from: n.login(u.fromId ?? u.givenBy),
   fromViewer: u.fromId === null && u.givenBy === s.viewerId,
   until: u.until,
+  mayPassOn: u.mayPassOn,
   stopped: u.stopped === true,
   givenAt: u.givenAt,
   atWork: busy.has(u.agentId),
@@ -210,7 +211,9 @@ const holderOf = (
     agentId: x.agentId,
     login: n.login(x.agentId),
     from: x.fromId === null ? undefined : n.login(x.fromId),
+    until: x.until,
     passedOn: passed.some((y) => y.fromId === x.agentId),
+    mayPassOn: x.mayPassOn,
     stopped: x.stopped === true,
     givenAt: x.givenAt,
     atWork: busy.has(x.agentId),
@@ -487,7 +490,11 @@ export async function accountAsked(
     [ask.agentId, ...(by === null ? [] : [by])],
     workOf(ask),
   );
-  const has = key?.users.find((u) => u.agentId === ask.agentId);
+  const has =
+    key === null
+      ? undefined
+      : (personsUse(key.users, ask.agentId) ??
+        key.users.find((u) => u.agentId === ask.agentId));
   return {
     ask: askOf(n, ask),
     over:
@@ -507,7 +514,10 @@ export async function accountAsked(
         : {
             number: key.number,
             hosts: key.where.hosts,
-            has: has === undefined ? undefined : { there: has.there },
+            has:
+              has === undefined
+                ? undefined
+                : { there: has.there, mayPassOn: has.mayPassOn },
           },
   };
 }
@@ -521,6 +531,7 @@ export async function answerAccountAsk(
     readonly value: string | null;
     readonly where: KeyPlace.Place | null;
     readonly until: number | null;
+    readonly mayPassOn: boolean;
     readonly sure?: boolean;
   },
 ): Promise<void> {
@@ -600,14 +611,21 @@ export async function saveAccountKey(
     readonly agentIds: readonly number[];
     readonly repoIds: readonly number[];
     readonly until: number | null;
+    readonly mayPassOn: boolean;
   },
 ): Promise<number> {
-  const { agentIds, until, ...rest } = body;
+  const { agentIds, until, mayPassOn, ...rest } = body;
   const saved = await onTenant(s, p, "tenant save account key", (on, ref) =>
     Tenant.accountKeys.save(on, ref, {
       ...rest,
       // The form offers this account's own agents alone.
-      agents: agentIds.map((agentId) => ({ agentId, ownerId: p.id, until })),
+      agents: agentIds.map((agentId) => ({
+        agentId,
+        ownerId: p.id,
+        until,
+        mayPassOn,
+      })),
+      reposUntil: until,
     }),
   );
   return saved.number;
@@ -636,6 +654,7 @@ export async function giveToAgent(
   number: number,
   login: string,
   until: number | null,
+  mayPassOn: boolean,
 ): Promise<number> {
   s.budget.spend("directory agent by login");
   const agent = (await agentsByLogins(await s.directory(), [login])).get(
@@ -651,6 +670,7 @@ export async function giveToAgent(
     Tenant.accountKeys.give(on, ref, number, agent.id, {
       ownerId: agent.ownerId,
       until,
+      mayPassOn,
     }),
   );
   return agent.id;

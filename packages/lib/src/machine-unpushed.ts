@@ -155,13 +155,27 @@ function unpushedCounts(c: UnpushedClone): string {
 }
 
 /** The agent whose folder a clone is in, by its name without its owner's, where githost-runner gave an agent one. */
-const cloneAgent = ({ path }: UnpushedClone): string | undefined =>
-  /(?:^|\/)\.githost-runner\/agents\/[^/]+\/([^/]+)\//.exec(path)?.[1];
+const cloneAgent = ({
+  path,
+}: Pick<UnpushedClone, "path">): string | undefined =>
+  inAgentFolder(path)?.agent;
+
+/** Where in an agent's folder a path is, and whose that is; undefined for one that's in none. */
+function inAgentFolder(
+  path: string,
+): { readonly agent: string; readonly rest: string } | undefined {
+  const [, agent, rest] =
+    /(?:^|\/)\.githost-runner\/agents\/[^/]+\/([^/]+)\/(.*)$/.exec(path) ?? [];
+  return agent === undefined || rest === undefined || rest === ""
+    ? undefined
+    : { agent, rest };
+}
 
 export type { MachineUnpushed, UnpushedClone };
 export {
   cloneAgent,
   hasWork,
+  inAgentFolder,
   inWords,
   machineUnpushedOf,
   nothingUnpushed,

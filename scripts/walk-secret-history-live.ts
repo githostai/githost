@@ -1,19 +1,24 @@
 // When a secret's value was saved, by whom, and its own log, on githost.ai (githost#1072), as an organization's owner:
 // one name saved for a repository, its environment, an organization and a person. One copy gets a new value and
-// another only a change of who gets it, and each log has to tell the two apart. Beside it, a saved key's history, the
+// another only a change of who gets it, and each log has to tell the two apart. The list of all of them dates each place.
+// Then a key is given to an agent that never starts, which may not let agents below it use it (githost#388). Beside it, a saved key's history, the
 // Access card on a private repository of one's own, and Settings › Computers (githost#388).
 //
 //   GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> scripts/walk-secret-history-live.ts
 //
-// What it makes is named walk-67-…, and is gone at the end.
+// What it makes is named walk-secrets-…, and is gone at the end.
 import { sealValue } from "../apps/repo/src/ci/secret-seal.ts";
+import { hide } from "./live-secrets.ts";
 import type { LiveWalk } from "./live.ts";
 
 const STAMP = Date.now().toString(36);
-const ORG = `walk-67-${STAMP}`;
-const OWN = `walk-67-own-${STAMP}`;
+const ORG = `walk-secrets-${STAMP}`;
+const OWN = `walk-secrets-own-${STAMP}`;
+/** An agent below the one that's given the key. */
+const BELOW = `walk-secrets-below-${STAMP}`;
 const REPO = `${ORG}/tides`;
 const NAME = "WALK_TIDE_TOKEN";
+const KEY = "WALK_ONE_AGENT_KEY";
 const field = (v: unknown, k: string): unknown => Reflect.get(Object(v), k);
 
 export default async function walk(w: LiveWalk): Promise<void> {
@@ -61,6 +66,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const me = (await api("GET", "/user")).body;
   const login = String(field(me, "login"));
   const mine = `${login}/${OWN}`;
+  let ownKey: number | undefined;
   try {
     step(
       "makes an organization with a repository, and a repository of one's own",
@@ -207,6 +213,106 @@ export default async function walk(w: LiveWalk): Promise<void> {
       (await main.locator(".sv-places a").count()) === 6,
       (await text()).slice(0, 900),
     );
+    const dated = await main.locator(".sv-places li").allInnerTexts();
+    check(
+      "each place says when, and by whom",
+      dated.length === 6 &&
+        dated.every((t) => /Saved \w+ \d+ at .* by you/.test(t)),
+      dated.map((t) => t.replaceAll(/\s+/g, " ").replaceAll(ORG, "ORG")),
+    );
+    await four("list");
+
+    step("a key for one agent, which may not pass it on");
+    const agent = `${login}/${OWN}`;
+    const a = await api("POST", "/user/agents", {
+      name: OWN,
+      repositories: [mine],
+      role: "write",
+      may_start: true,
+    });
+    check("the agent is made", a.status === 201, a.status);
+    // Its own token, to do what only it can. Used here alone, and ended with it.
+    const its = String(field(a.body, "token"));
+    hide(its);
+    const asAgent = (
+      method: string,
+      path: string,
+      body: unknown,
+    ): Promise<Response> =>
+      fetch(base + path, {
+        method,
+        headers: {
+          authorization: `Bearer ${its}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    await open(
+      `/settings/keys/new?${new URLSearchParams({ name: KEY, agent }).toString()}`,
+    );
+    const passOn = main.getByRole("checkbox", { name: /use the key too$/ });
+    check("it starts ticked", await passOn.isChecked());
+    await passOn.uncheck();
+    await page.fill("#key-hosts", "api.example.com");
+    await page.locator("[name=requests]").fill("GET /v1/tides/**");
+    await four("key-new");
+    await page.fill("#key-key", "not-a-real-key-1");
+    await main.getByRole("button", { name: /^Save$/ }).click();
+    await page.waitForURL(/\/settings\/keys\/\d+/);
+    const key = new URL(page.url()).pathname;
+    ownKey = Number(key.split("/").at(-1));
+    await open(key);
+    check(
+      "the agent has it, and may not pass it on",
+      (await text()).includes(OWN) && !/May pass it on/.test(await text()),
+      (await text()).slice(0, 900),
+    );
+    await four("key-given");
+    const again = `${key}?${new URLSearchParams({ give: "1", to: agent }).toString()}`;
+    await open(again);
+    check("given again, a no is still a no", !(await passOn.isChecked()));
+    await four("key-give");
+    await passOn.check();
+    await main.getByRole("button", { name: /^Give the key$/ }).click();
+    await page.waitForLoadState("load");
+    await open(key);
+    check(
+      "a yes is kept too",
+      /May pass it on/.test(await text()),
+      (await text()).slice(0, 900),
+    );
+    await open(again);
+    check("and the box starts from it", await passOn.isChecked());
+
+    step("a no takes the key from those it was passed to");
+    const made = await asAgent("POST", "/api/v3/user/agents", {
+      name: BELOW,
+      repositories: [mine],
+      role: "read",
+    });
+    check("it makes an agent below it", made.status === 201, made.status);
+    hide(String(field(await made.json(), "token")));
+    const passed = await asAgent(
+      "PUT",
+      `/api/keys/${KEY}/agents/${encodeURIComponent(`${login}/${BELOW}`)}`,
+      {},
+    );
+    check("and passes the key on", passed.ok, passed.status);
+    await open(key);
+    check("the page names both", (await text()).includes(BELOW));
+    await four("key-passed");
+    await open(again);
+    await passOn.uncheck();
+    await main.getByRole("button", { name: /^Give the key$/ }).click();
+    await page.waitForLoadState("load");
+    check("what it says then", true, (await text()).slice(0, 900));
+    await four("key-narrowed");
+    await open(key);
+    check(
+      "the one below hasn't got it, and the one above has",
+      !(await text()).includes(BELOW) && (await text()).includes(OWN),
+      (await text()).slice(0, 900),
+    );
 
     step("one's own private repository, and Computers");
     await open(`/${mine}`);
@@ -226,6 +332,22 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await shot("computers-1440-light");
   } finally {
     step("takes it all away");
+    if (ownKey !== undefined) {
+      await page.goto(`${base}/settings/keys/${String(ownKey)}?confirm=remove`);
+      await main
+        .getByRole("button", { name: new RegExp(`^Remove ${KEY}`) })
+        .click();
+      await page.waitForLoadState("load");
+      await page.goto(`${base}/settings/keys`);
+      check("one's own key is gone", !(await text()).includes(KEY));
+    }
+    for (const name of [BELOW, OWN]) {
+      const agentGone = await api(
+        "DELETE",
+        `/user/agents/${encodeURIComponent(`${login}/${name}`)}`,
+      );
+      check("the agent is gone", agentGone.status === 200, agentGone.status);
+    }
     const s = await api("DELETE", `/user/codespaces/secrets/${NAME}`);
     check("one's own secret is gone", s.status === 204, s.status);
     const d = await api("DELETE", `/repos/${mine}`);
