@@ -21,7 +21,6 @@ import {
   type ObjectRows,
   type Route,
 } from "@githost/lib/route-table";
-import * as Permission from "./question/permission.ts";
 import { FOUND_RETRIES } from "@githost/directory/d1";
 import { TELL_STUCK_COST } from "@githost/directory/stuck";
 
@@ -2141,8 +2140,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "{nudged?: {usedTool}, live?}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. With `live`, the generation of the window that asks, `moved` is true when the agent's live session isn't that window's, and no goal is said. A nudge is counted on its live session. A goal it's idle on stays so, unless this turn, ten minutes long or more, took it up again.",
     // Written past 1 only where an idle goal is taken up again: its state, and its home told. Read past 20 only where
-    // steps it was allowed and hasn't run stand before one nobody has answered: an index entry and a row each.
-    rows: { read: 20 + 2 * Permission.MAX_OPEN, written: 3 },
+    // steps it was allowed and hasn't run stand before one nobody has answered: an index entry and a row each, at
+    // most Permission.MAX_OPEN of them.
+    rows: { read: 20 + 2 * 20, written: 3 },
   },
   {
     aspect: "goal",

@@ -1855,8 +1855,9 @@ describe("an agent's goal", () => {
       return { status: 204 };
     });
     expect(looked).toEqual([6, 4]);
-    // A plain turn reads the goal and the live session (whether its Remote Control link is live, #412) and
-    // writes nothing: what it reads is the floor the rest are counted from.
+    // A plain turn reads the goal, the live session (whether its Remote Control link is live, #412) and
+    // whether a step it was refused is asked about (#1004), and writes nothing: what it reads is the floor the
+    // rest are counted from.
     const floor = turns.plain[0];
     const past = Object.fromEntries(
       Object.entries({ ...spent, ...turns }).map(([act, [read, written]]) => [
@@ -1869,20 +1870,20 @@ describe("an agent's goal", () => {
     // too (10), and a claim queues the word to whoever set the goal (2). Each answers with the goal, which says
     // whether the agent ever ran: its newest session, one read once it has any (githost#583).
     expect(past).toEqual({
-      set: [26, 13],
-      claim: [14, 5],
+      set: [25, 13],
+      claim: [13, 5],
       // And the word to the Inbox of the person who called it, queued (githost#895).
-      call: [27, 15],
+      call: [26, 15],
       plain: [0, 0],
-      rest: [1, 1],
-      again: [1, 0],
+      rest: [0, 1],
+      again: [0, 0],
       // When to look again, queued, and the one before it taken back; and the rest it had, read so that its
       // home hears only when whom it asks changes (githost#653).
-      look: [4, 3],
-      relook: [6, 4],
+      look: [3, 3],
+      relook: [5, 4],
       // Its state, its rest (the one before it read, as above), the look taken back, its home told, and the
       // word to whoever set the goal.
-      idle: [17, 8],
+      idle: [16, 8],
       // Its state, and its home told.
       takenUp: [12, 2],
     });
