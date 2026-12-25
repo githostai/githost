@@ -275,7 +275,8 @@ export function statePieces(
       break;
     case "stopped":
       p.push({
-        text: ` is stopped. It reads this when ${r.owner === viewer ? "you start" : `${r.owner} starts`} it again.`,
+        // Stopped by somebody, or with no session: never started, or its last one ended.
+        text: ` ${r.halted ? "is stopped" : "isn't running"}. It reads this when ${r.owner === viewer ? "you start" : `${r.owner} starts`} it${r.halted ? " again" : ""}.`,
       });
       if (r.manage) p.push(...startIt(login));
       break;
