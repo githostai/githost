@@ -155,10 +155,11 @@ turn.release();
 // The runner reports what it holds, as githostd does every few minutes.
 const seeded = JSON.parse(readFileSync(join(work, "seed.json"), "utf8")) as {
   token: string;
+  machines?: { agent: number }[];
   runner?: { token: string };
   live?: { session: string; agent: string; state: string }[];
 };
-const runner = async (path: string, body: unknown): Promise<void> => {
+const runner = async (path: string, body: unknown): Promise<unknown> => {
   const r = await fetch(`${base}/api/runner${path}`, {
     method: "POST",
     headers: {
@@ -167,11 +168,27 @@ const runner = async (path: string, body: unknown): Promise<void> => {
     },
     body: JSON.stringify(body),
   });
-  await r.body?.cancel();
-  if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${text}`);
+  return text === "" ? undefined : JSON.parse(text);
+};
+/** Does the jobs waiting for this computer until the one that stops `session` is done, as githostd would. */
+const finishStop = async (session: string): Promise<void> => {
+  for (let i = 0; i < 20; i++) {
+    const { job } = (await runner("/jobs/take", { wait: 1 })) as {
+      job: { id: string; session: string | null } | null;
+    };
+    if (job === null) return;
+    await runner(`/jobs/${job.id}/ack`, { ok: true, kept: [] });
+    if (job.session === session) return;
+  }
 };
 let live = seeded.live ?? [];
-/** The live sessions of agents that are stopped: of those that changed last, as mara's list of them says. */
+const withMachine = new Set(seeded.machines?.map((m) => m.agent));
+/**
+ * The live sessions of the agents with a made-up machine that are stopped: of those that changed last, as mara's list
+ * of them says. No other's stop is finished here: the walks that look at one do that themselves.
+ */
 const ofStopped = async (): Promise<ReadonlySet<string>> => {
   const r = await fetch(
     `${base}/api/v3/orgs/harbor/agents?sort=changed&per_page=100`,
@@ -179,11 +196,13 @@ const ofStopped = async (): Promise<ReadonlySet<string>> => {
   );
   if (!r.ok) throw new Error(`the team's agents: ${String(r.status)}`);
   const rows = (await r.json()) as {
+    id: number;
     run: { id: string; status: string } | null;
     suspended: { cause: string } | null;
   }[];
   return new Set(
-    rows.flatMap(({ run, suspended }) =>
+    rows.flatMap(({ id, run, suspended }) =>
+      !withMachine.has(id) ||
       suspended?.cause !== "suspended" ||
       run === null ||
       run.status === "completed"
@@ -198,7 +217,7 @@ const report = async (): Promise<void> => {
   if (seeded.runner === undefined) return;
   try {
     for (const id of ending) {
-      await runner(`/sessions/${id}/state`, { state: "ended" });
+      await finishStop(id);
       live = live.filter((l) => l.session !== id);
     }
     ending = [];
