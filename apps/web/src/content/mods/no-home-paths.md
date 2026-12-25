@@ -4,7 +4,7 @@ does: "Refuses a push that adds a line with somebody's home folder in it, such a
 writes: "Which file and lines each is in, and what to write there instead. It reads every commit a push brings, so a path that a later commit takes out again is refused too. A file over 500 KB isn't read, and goes in."
 skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
 example_what: "Refuses a push that adds notes/setup.md"
-example: "notes/setup.md:12 names a folder on somebody's computer. Write ~/ there, or a path from the top of the repository. If the name is made up, write \"you\" in its place, or add <!-- paths-ok --> to its line, which doesn't show on the page. If you're pushing with git, amend the commit: a new one on top would leave the path in the history."
+example: "notes/setup.md:12 names a folder on somebody's computer. Either:\n- write `~/` there, or a path from the top of the repository;\n- or, if the name is made up, write `you` in its place, or add `<!-- paths-ok -->` to its line, which doesn't show on the page.\nIf you're pushing with git, amend the commit: a new one on top would leave the path in the history."
 try_path: "notes/setup.md"
 try_text: "Start it with \/Users\/ana\/tides\/run.sh"
 order: 0
@@ -78,16 +78,22 @@ export function register(on) {
     // The file and the lines, never the words: a refusal is kept with the repository's runs.
     const places = [...found.values()].slice(0, MOST).join("; ") + (found.size > MOST ? `; and ${found.size - MOST} more files` : "");
     const each = count === 1 ? "names a folder" : "each name a folder";
-    const home = windows ? "~/ there (%USERPROFILE%\\ on Windows)" : "~/ there";
+    const home = windows ? "`~/` there (`%USERPROFILE%\\` on Windows)" : "`~/` there";
     // On a page, a bare paths-ok would be there for everybody to read.
     const page = [...found.keys()].every((path) => /\.(md|markdown|html?)$/i.test(path));
-    const mark = page ? "<!-- paths-ok --> to its line, which doesn't show on the page" : "paths-ok to its line, in a comment";
+    const mark = page ? "`<!-- paths-ok -->` to its line, which doesn't show on the page" : "`paths-ok` to its line, in a comment";
     // A path in an earlier commit came with git for certain. In the last one, it may have been written on the website.
     const git = earlier
       ? "Do it in the commit that adds the path, since a new one on top leaves it in the history."
       : "If you're pushing with git, amend the commit: a new one on top would leave the path in the history.";
+    // What's wrong first, since git's last line shows only that. Then each way on, on a line of its own.
     return {
-      refuse: `${places} ${each} on somebody's computer. Write ${home}, or a path from the top of the repository. If the name is made up, write "you" in its place, or add ${mark}. ${git}`,
+      refuse: [
+        `${places} ${each} on somebody's computer. Either:`,
+        `- write ${home}, or a path from the top of the repository;`,
+        `- or, if the name is made up, write \`you\` in its place, or add ${mark}.`,
+        git,
+      ].join("\n"),
     };
   });
 }

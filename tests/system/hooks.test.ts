@@ -1115,7 +1115,7 @@ export function register(on) {
     strictEqual(refused.length, 1, JSON.stringify(sizes));
     match(
       refused[0] ?? "",
-      /^big\.bin is 10\.0 MB, and files here stay under 10 MB\. Leave it out, or attach it to a release, on the repository's Releases page\. If you're pushing with git, take it out of the commit that adds it/,
+      /^big\.bin is 10\.0 MB, and files here stay under 10 MB\.\nLeave it out, or attach it to a release, on the repository's Releases page\. If you're pushing with git, take it out of the commit that adds it/,
     );
     // What each of the two that refuse says of a file somebody makes up, before it's committed.
     for (const [mod, file, says] of [
@@ -1168,7 +1168,7 @@ export function register(on) {
     ok(!again.ok, again.said);
     match(
       again.said,
-      /a\.bin is 10\.0 MB, b\.bin is 12\.0 MB, and files here stay under 10 MB\. Leave them out, or attach them to a release, on the repository's Releases page\. If you're pushing with git, take them out of the commits that add them/,
+      /a\.bin is 10\.0 MB, b\.bin is 12\.0 MB, and files here stay under 10 MB\.\s+remote: {3}Leave them out, or attach them to a release, on the repository's Releases page\. If you're pushing with git, take them out of the commits that add them/,
     );
     // Deleting them in a commit on top leaves them in the history, so it's refused as well, naming the commit
     // that adds them (githost#988). One commit that never had them goes in.
@@ -1238,8 +1238,8 @@ export function register(on) {
       );
     const where = await upload("ada/offered", "where.md", table("sam", ""));
     ok(where.includes("where.md:1, 2, 4 each name a folder"), where);
-    ok(where.includes("(%USERPROFILE%\\ on Windows)"), where);
-    ok(where.includes("paths-ok --"), where);
+    ok(where.includes("%USERPROFILE%\\"), where);
+    ok(where.includes("!-- paths-ok --"), where);
     // Both ways that the refusal gives to keep them go in.
     strictEqual(await upload("ada/offered", "where.md", table("you", "")), "");
     strictEqual(
@@ -1309,7 +1309,7 @@ export function register(on) {
     ok(!named.ok, named.said);
     match(
       named.said,
-      /run\.sh:2 names a folder on somebody's computer\. Write ~\/ there, or a path/,
+      /run\.sh:2 names a folder on somebody's computer\. Either:\s+remote: {3}- write `~\/` there, or a path/,
     );
     ok(!named.said.includes("zoe"), named.said);
     const put = (await git(adas, "rev-parse", "--short=7", "HEAD")).said.trim();
