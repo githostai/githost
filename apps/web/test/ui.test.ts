@@ -2693,7 +2693,9 @@ void describe("server rendering", () => {
       "AccountDomain",
       "githost-web",
     );
-    const ending = async (is: "yet" | "theirs" | "over" | "refused" | null) => {
+    const ending = async (
+      is: "yet" | "theirs" | "over" | "refused" | "spent" | null,
+    ) => {
       const r = await ns
         .get(ns.idFromName(`a${String(2 ** 40 + 1)}`))
         .fetch("https://domain/__ending", {
@@ -2757,6 +2759,14 @@ void describe("server rendering", () => {
       refused,
       /hasn(?:'|&#39;)t started it|is starting again/,
     );
+    // Its budget spent, that's what stops it: said with the way to fund it, and never that writing starts it.
+    await ending("spent");
+    const spent = await page();
+    assert.match(
+      spent,
+      /builder-1 isn(?:'|&#39;)t running, and its \$5\.00 budget is spent\. What you sent is kept\. <a href="[^"]*fund=1#fund"[^>]*>Fund it…<\/a> first, then write to it or start it again\./,
+    );
+    assert.doesNotMatch(spent, /5\.00004|Write to it and it starts/);
   });
 
   void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {

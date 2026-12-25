@@ -51,8 +51,8 @@ const OLD_SCRIBE = 2 ** 40 + 40;
 let leftRows: readonly object[] = [];
 /** builder-1 read "tomorrow", said so in its session, and stopped with its goal open three minutes ago (githost#1067). */
 let told = false;
-/** builder-1's session was told to end: its computer hasn't yet, or had half an hour ago. Or it hasn't, and builder-1 is hopper's. Or it had, and what ada wrote since couldn't start it (githost#902). */
-let ending: "yet" | "theirs" | "over" | "refused" | null = null;
+/** builder-1's session was told to end: its computer hasn't yet, or had half an hour ago. Or it hasn't, and builder-1 is hopper's. Or it had, and what ada wrote since couldn't start it, or its budget is spent (githost#902). */
+let ending: "yet" | "theirs" | "over" | "refused" | "spent" | null = null;
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
 const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
@@ -2692,7 +2692,8 @@ async function sessionRoutes(
       said === "yet" ||
       said === "theirs" ||
       said === "over" ||
-      said === "refused"
+      said === "refused" ||
+      said === "spent"
         ? said
         : null;
     return new Response(null, { status: 204 });
@@ -2866,7 +2867,7 @@ async function sessionRoutes(
             at.name !== `a${String(2 ** 40 + 1)}` ||
             record(x).endedAt !== null
               ? x
-              : ending !== "over" && ending !== "refused"
+              : ending !== "over" && ending !== "refused" && ending !== "spent"
                 ? { ...record(x), state: "stopping", since: Date.now() }
                 : {
                     ...record(x),
@@ -2911,11 +2912,15 @@ async function sessionRoutes(
         offline: null,
         lost: null,
         afresh: at.name === `a${String(TIDY)}`,
-        ...(ending === "refused" && at.name === `a${String(2 ** 40 + 1)}`
+        ...((ending === "refused" || ending === "spent") &&
+        at.name === `a${String(2 ** 40 + 1)}`
           ? {
               unstarted: {
                 at: Date.now() - 60_000,
-                said: "ada/builder-1 didn't start again: ada has no computer connected to run it on",
+                said:
+                  ending === "spent"
+                    ? "ada/builder-1 didn't start again: ada/builder-1 has nothing left of its $5.00004 budget: fund it first"
+                    : "ada/builder-1 didn't start again: ada has no computer connected to run it on",
               },
             }
           : {}),
@@ -3134,7 +3139,20 @@ async function sessionRoutes(
     );
   }
   if (method === "GET" && path === "/budget")
-    return json(JSON.stringify(fixture.budget));
+    return json(
+      JSON.stringify(
+        ending === "spent" && at.name === `a${String(2 ** 40 + 1)}`
+          ? {
+              ...record(fixture.budget),
+              state: {
+                ...record(record(fixture.budget).state),
+                spent: 5_000_000,
+                exhaustedAt: Date.now() - 600_000,
+              },
+            }
+          : fixture.budget,
+      ),
+    );
   if (method === "GET" && path === "/usage/goals")
     return json(
       JSON.stringify({
