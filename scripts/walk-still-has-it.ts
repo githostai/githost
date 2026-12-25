@@ -1,5 +1,5 @@
-// A repository's Codespaces secret leaked: mara deletes it, sees which agents may still have it, and stops one
-// (githost/githost#902). Their machines are made up (scripts/seed-machines.ts).
+// A repository's Codespaces secret leaked: mara deletes it, sees which agents may still have it, stops one
+// and ends the others' sessions together (githost/githost#902). Their machines are made up (scripts/seed-machines.ts).
 //
 //   SEED_ACCESS=1 node scripts/look.ts --walk scripts/walk-still-has-it.ts
 import type { Walk } from "./look.ts";
@@ -96,4 +96,28 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
   await shot("lately-390-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  // The others' sessions, ended together but for one unticked. Each is named until its session has ended.
+  await page.getByRole("link", { name: "End all 4 sessions…" }).click();
+  await page.getByRole("checkbox", { name: "harbor/tide-notes" }).uncheck();
+  await shot("end-together");
+  await page.getByRole("button", { name: "End their sessions" }).click();
+  await page.getByText("3 sessions are ending.").waitFor();
+  await asThey("just ended", HERE.slice(1));
+  await shot("ending");
+  for (let i = 0; i < 60; i++) {
+    await page.goto(base + SECRETS);
+    if ((await named("probably have it")).length === 1) break;
+    await page.waitForTimeout(5000);
+  }
+  const still = await named("probably have it");
+  check(
+    "ended together: only the one left running is named",
+    still.join() === "harbor/tide-notes" &&
+      (await named("so they could have it")).length === 0,
+    still,
+  );
+  await shot("ended-together");
 }
