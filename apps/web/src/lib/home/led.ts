@@ -282,8 +282,9 @@ export interface LedAgent extends AgentSaid {
   /** Its session is asleep. */
   readonly asleep: boolean;
   /**
-   * githost has never started it, and it has shown nothing: no words, goal, spend or work opened. It may still be at work
-   * somewhere else, on a token of its own, so nothing says it's idle.
+   * githost has never started it, and it has shown nothing: no words, spend, work opened or answer to its goal. A goal by
+   * itself doesn't say it began, as on its own page (githost#583). It may still be at work somewhere else, on a token of its
+   * own, so nothing says it's idle.
    */
   readonly unstarted: boolean;
   /**
@@ -487,6 +488,13 @@ function goalOf(
             }),
       };
 }
+
+/** Whether its goal shows that it began: it has said so, stopped on it, or been answered. */
+const beganOn = (h: Listing.HeldGoal | null): boolean =>
+  h !== null &&
+  ((h.state !== "working" && h.state !== "cleared") ||
+    h.claim !== null ||
+    h.lastCall !== null);
 
 /** The issues and pull requests that their goals are, and that show one is done, for the page's one lookup of titles. */
 export const goalRefs = (agents: readonly LedAgent[]): StatusRef[] =>
@@ -881,7 +889,7 @@ export function ledOf(
         !a.unavailable &&
         !a.creatorLeft &&
         a.goal === null &&
-        a.held === null &&
+        !beganOn(a.held) &&
         a.stop === null &&
         (a.spend?.spent ?? 0) === 0,
     };

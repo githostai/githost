@@ -151,6 +151,28 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("still");
 
+  // However many newer agents of hers have spoken since: Home looks at the 20 newest, and past those for such a one (githost#1088).
+  for (let i = 1; i <= 21; i++) {
+    const made = await api<{ token: string }>(
+      "POST",
+      "orgs/harbor/agents",
+      seed.token,
+      { name: `buoy-${String(i)}`, repositories: ["harbor/host"] },
+    );
+    await tool(team, made.token, "status", {
+      text: `Buoy ${String(i)} is on its chart.`,
+    });
+  }
+  await until("the newest of them is on Home", async () =>
+    flat(await page.locator("main").innerText()).includes("Buoy 21"),
+  );
+  check(
+    "and the one that rests on her word keeps its place",
+    flat(await page.locator("main").innerText()).includes(wrote),
+    flat(await page.locator("main").innerText()),
+  );
+  await four("many");
+
   // Ticked where it stands, by its words: it stays, ticked, so a slip can be taken back.
   await page.goto(`${base}/`);
   await row.locator(".asks-t").click();
