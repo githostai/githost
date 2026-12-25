@@ -7447,6 +7447,11 @@ void describe("server rendering", () => {
       });
     const runnersPage = await get("/settings/runners");
     assert.match(runnersPage, /laptop/);
+    // Somebody with a Claude plan learns where it works (githost#388).
+    assert.match(
+      runnersPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
+      /you save in Keys, on your own computers, with githost-runner, or in a codespace\. On a computer or in a codespace, they use the Claude you sign in to there/,
+    );
     assert.match(runnersPage, /value="join"/);
     // A browser her full-access token opened is her, and adds one too.
     const byTokenRunners = await (

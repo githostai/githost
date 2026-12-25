@@ -81,9 +81,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.getByLabel("Find by name").fill("walk_tide");
     await page.keyboard.press("Enter");
     await page.waitForURL(/find=/);
-    const hrefs = await page
-      .locator(".sv-places a")
-      .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+    const hrefs: string[] = [];
+    for (const a of await page.locator(".sv-places a").all())
+      hrefs.push((await a.getAttribute("href")) ?? "");
     check("four places", hrefs.length === 4, hrefs.length);
     for (const h of new Set(hrefs)) {
       const at = await page.goto(new URL(h, base).href);
