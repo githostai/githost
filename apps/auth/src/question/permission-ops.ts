@@ -14,6 +14,7 @@
 //
 // What ends a yes ends it for good, as it happens: somebody who may answer takes it back, the agent is suspended or
 // retired, or somebody else takes it over (settle). Lifting a suspension doesn't bring one back.
+import { isAgentId } from "@githost/directory/read";
 import { failureLine } from "@githost/lib/failure-line";
 import {
   commandOf,
@@ -784,6 +785,43 @@ function over(
     QuestionOps.wrote(context, now, true);
 }
 
+/**
+ * `by` calls the agent's goal done, having read that it still asks about `ids`: those nobody has answered are over, and
+ * nothing is allowed (githost/githost#1075). Only the ones named, since the agent may have asked something since they
+ * read. Only for a person who could have answered: a lead or a site administrator may call a goal done too. It isn't
+ * kept as a no, which would be told as theirs if the agent asked again. What the agent hears of it, beside the call;
+ * "" where none ended. In the call's transaction.
+ */
+function endedWithGoal(
+  context: Account.Context,
+  ids: readonly string[],
+  by: number,
+  now: number,
+): string {
+  if (
+    ids.length === 0 ||
+    isAgentId(by) ||
+    !SessionOps.mayStillOpen(context, by)
+  )
+    return "";
+  const { sql } = context;
+  const its = PermissionSql.selectOpen(sql).filter(
+    (q) => q.answer === null && ids.includes(q.id),
+  );
+  const [first] = its;
+  if (first === undefined) return "";
+  PermissionSql.endAll(
+    sql,
+    its.map((q) => q.id),
+    "goal_done",
+    now,
+  );
+  QuestionOps.wrote(context, now);
+  return its.length === 1
+    ? ` Your question about ${nameOf(first).name} is closed too, and it wasn't allowed.`
+    : ` Your ${String(its.length)} questions about what you may run are closed too, and none was allowed.`;
+}
+
 /** The agent is suspended, by itself or with others: a yes nobody has used is over for good. In that transaction. */
 function suspended(context: Account.Context, now: number): void {
   for (const q of PermissionSql.selectOpen(context.sql))
@@ -878,6 +916,7 @@ export {
   askedUnsaid,
   byOf,
   deletedWith,
+  endedWithGoal,
   keepLate,
   nearlyAllowed,
   open,

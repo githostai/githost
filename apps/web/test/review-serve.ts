@@ -55,7 +55,7 @@ const server = await startWorkers({
       process.env["LIMIT"] === "minutes" || process.env["LIMIT"] === "cost"
         ? process.env["LIMIT"]
         : "none",
-      // ASK=run, edit, masked, off, rule, unsaid, unshared, steps, search, missed, away, there, question, questions, late, latestep, went, kept, ran, back or unused: what builder-1 waits on ada for (mock/auth.ts askedList).
+      // ASK=run, edit, masked, off, rule, unsaid, unshared, steps, search, missed, away, there, question, questions, late, latestep, went, finished, kept, ran, back or unused: what builder-1 waits on ada for (mock/auth.ts askedList).
       process.env["ASK"] ?? null,
     ),
     mockRepo(),
@@ -67,6 +67,20 @@ const server = await startWorkers({
 const base = (await server.ready).origin;
 // The directory names atlas and the people repo's stand-in answers for (ada's Inbox, from grace).
 await seedDirectory(server);
+// ENDING=yet, theirs, over, refused, spent, funded, keyed or above: how builder-1's session ended (mock/auth.ts ending).
+const ending = process.env["ENDING"];
+if (ending !== undefined) {
+  const accounts = await server.getDurableObjectNamespace(
+    "AccountDomain",
+    "githost-web",
+  );
+  await accounts
+    .get(accounts.idFromName(`a${String(2 ** 40 + 1)}`))
+    .fetch("https://domain/__ending", {
+      method: "PUT",
+      body: JSON.stringify(ending),
+    });
+}
 const stop = async (): Promise<void> => {
   await server.dispose();
   rmSync(state, { recursive: true, force: true });

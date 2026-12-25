@@ -206,6 +206,13 @@ The list filters by state, label, assignee and milestone:
 
 ![Issues, filtered](../shots/issues-filtered.webp)
 
+## Tick things off
+
+A checklist line in a description (`- [ ] Paint the hull`) has a box. Whoever may edit the description can press it, or its
+words, to tick it or take the tick back, in an issue and a pull request alike. That edits the line for everybody, and tells
+nobody. For everybody else, and in comments and files, the box is a flat gray mark that shows what's done. If somebody has
+rewritten the line since you opened the page, nothing is ticked, and githost shows you how it stands.
+
 ## Split it up
 
 A checklist line in an issue's description can become an issue of its own. Choose **Convert to sub-issue**

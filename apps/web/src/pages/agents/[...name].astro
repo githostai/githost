@@ -89,7 +89,7 @@ import { expiresSoon } from "../../lib/tokens";
 import { firstStart, onlyOwn } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
-import { claudeKeyPath, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
+import { claudeKeyPath, couldntStartAt, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
 import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
@@ -621,7 +621,7 @@ const headRead = a === null ? null : headAs(a);
 /** What was written to it, with whether it has read that. */
 const notes = (a?.stream?.entries ?? []).filter((e) => e.kind === "note");
 // What it asks, or the question the address names (1): one that's settled is still read there.
-const asked = a !== null && tab === "overview" && !a.revoked && a.retired === null && !isSelf && mayHaveAsked({ question: headRead?.state.question ?? null, canAct: headRead?.canAct === true, newest: live ?? sessions[0], named: Astro.url.searchParams.has("question") }) ? await askedOf(s, a.agent.id, Astro.url, a.runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
+const asked = a !== null && tab === "overview" && !a.revoked && a.retired === null && !isSelf && mayHaveAsked({ question: headRead?.state.question ?? null, canAct: headRead?.canAct === true, newest: live ?? sessions[0], named: Astro.url.searchParams.has("question"), answering: a.goal?.state === "says_done" && a.goal.mayCall }) ? await askedOf(s, a.agent.id, Astro.url, a.runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
 /** Answered here a moment ago, with its computer's own word of that still to come: until when it isn't waiting for that. */
 const answeredUntil = asked === null ? null : answeredFor(asked, now);
 const head = a === null || a.sessions === null || answeredUntil === null ? headRead : headAs({ ...a, sessions: { ...a.sessions, live: a.sessions.live === undefined ? undefined : { ...a.sessions.live, asking: null }, sessions: a.sessions.sessions.map((x, i) => (i === 0 ? { ...x, asking: null } : x)) } });
@@ -726,6 +726,8 @@ const inCodespaces = place?.codespaces ?? a?.inCodespaces ?? null;
 const noWay = mayLack && waitsForAWay({ runners, codespaces, inCodespaces, claude: startClaude });
 // A codespace they've made, where signing in to Claude is all that's left.
 const signIn = noWay && startOwner?.mine === true ? signInAt(codespaces) : undefined;
+// Or one that couldn't start, so there's nowhere to sign in yet.
+const couldntStart = noWay && startOwner?.mine === true ? couldntStartAt(codespaces) : undefined;
 // Its organization's Claude credential is for some repositories, and its start waits: it works in none of them.
 const notHere = mayLack ? keyElsewhere(startClaude, sess?.waitsToStart ?? null) : null;
 // Whether this reader may set one up for it: an organization's owner may (3, and only where it's asked).
@@ -809,6 +811,8 @@ const labels = everywhere ? [{ text: "Administrator" }] : [];
 const creds = `${tabPath()}#credentials`;
 // An agent goes by its short name where its owner is said beside it ("Revoke builder-1…").
 const short = a !== null ? a.agent.name : login;
+/** What to know before choosing a computer for it (githost#388). */
+const keysOff = keysNotThere(short, a?.uses.keys ?? [], { runners, ways: null }, now);
 // An administrator on another person's profile: their tokens show, signing them out everywhere, and
 // revoking them. A revoked person holds nothing to end.
 const personRevoked = person?.revoked === true;
@@ -856,6 +860,9 @@ const sentSince = endedAt === null || head?.startsByWriting !== true || budget?.
 /** Why it couldn't, once auth has tried and told them: what they've written since is tried anew. */
 const refusedStart = endedAt === null ? null : (sess?.unstarted ?? null);
 const startsAgain = sentSince.some((at) => now - at < REACH.worstMs && at > (refusedStart?.at ?? 0));
+/** With no budget of its own, the one above that it spends from, where that's spent and keeps it from starting: for whoever could fund it (1 call, only for one that has ended). */
+const aboveNow = tab === "overview" && endedAt !== null && head?.state.label === "Session ended" && budget !== null && budget.budget === null && a?.creatorIsAgent === true && maySetBudget && !startsAgain ? await nextBudget(s, a).catch(() => null) : null;
+const spentAbove = aboveNow !== null && aboveNow.left <= 0 && a?.chain.includes(aboveNow.login) === true ? { login: aboveNow.login, shown: agentShown(aboveNow.login, login.slice(0, login.indexOf("/"))) } : null;
 /** Past that, it didn't (githost/githost#902). */
 const startedNothing = startsAgain || sentSince.length === 0 ? null : Math.max(...sentSince);
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
@@ -1002,7 +1009,7 @@ const viewerName = me.name.toLowerCase();
 const outside = a !== null && !a.chain.some((l) => l.toLowerCase() === viewerName) && viewerName.split("/")[0] !== login.split("/")[0]?.toLowerCase();
 // Someone else's agent may not read it right away, said alike whatever its budget (githost#200):
 // where nothing above explains a wait, the box says that much before sending.
-const waitsSaid = startsNow ? `${short} is starting, and reads what you sent first.` : waits ?? (outside ? "It may not read this right away." : null);
+const waitsSaid = startsNow ? `${short} is starting, and reads what you sent first.` : spentAbove !== null ? `${short} spends from ${spentAbove.shown}'s budget, which is spent. ${short} reads this once that budget is funded and ${short} has started again.` : waits ?? (outside ? "It may not read this right away." : null);
 const writeTo = !mayWrite || a.writeTo === null || (a.writeTo.kind === "open" && a.writeTo.repos.length === 0) ? null : a.writeTo;
 // Words another page wrote for them to send (the codespace page's "Tell it…"): filled in, never sent.
 const writeDraft = (Astro.url.searchParams.get("draft") ?? "").slice(0, 16384);
@@ -1030,7 +1037,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && halt?.machineOn === true} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain ? null : (refusedStart?.said ?? null)} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && !startsAgain && a?.machineOn === true} spentAbove={spentAbove} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain ? null : (refusedStart?.said ?? null)} startsOnceFunded={!startsAgain && refusedStart?.waits === "budget"} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1089,7 +1096,7 @@ const haltRunner = live === undefined ? null : (() => {
   <div class="live-bit" data-live-part="stopped">
   {retired === null && halt !== null && (
     <div class="profile-flash halt-at">
-      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} on={askedOn} runner={haltRunner} viewer={me.name} canAct={canAct} work={workSaid === null || workAt === null ? null : { ...workSaid, at: workAt }} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
+      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} on={askedOn} runner={haltRunner} machineUp={a?.machineOn === true} viewer={me.name} canAct={canAct} work={workSaid === null || workAt === null ? null : { ...workSaid, at: workAt }} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
     </div>
   )}
   {ending && canAct && live !== undefined && (
@@ -1196,7 +1203,16 @@ const haltRunner = live === undefined ? null : (() => {
       </Fragment>
     </Flash>
   )}
-  {noWay && signIn === undefined && (
+  {couldntStart !== undefined && (
+    <Flash title={`${short} is waiting, and ${couldntStart.displayName} couldn't start.`} class="profile-flash">
+      Its page tries again, and says why if it can't. Your own computer or an Anthropic API key will do too.
+      <Fragment slot="actions">
+        <Button size="sm" variant="primary" href={ownCodespacePath(couldntStart.name)}>Open {couldntStart.displayName}</Button>
+        <Button size="sm" href={sessionsPath(name, { start: "1" })}>Other ways</Button>
+      </Fragment>
+    </Flash>
+  )}
+  {noWay && signIn === undefined && couldntStart === undefined && (
     <Flash title={needsAWay(short)} class="profile-flash">
       {startOwner?.org !== true ? "A codespace, your own computer or an Anthropic API key will do." : maySet ? `A computer of ${startOwner.login}'s or an Anthropic API key will do.` : <>An <a href={orgPeoplePath(startOwner.login)}>owner of {startOwner.login}</a> can connect a computer or add an Anthropic API key.</>}{sess !== null && sess.waitsToStart !== null && <>{" "}Then it starts by itself, on what it was asked.{startOwner?.org === true && !maySet && sess.ownersTold && ` ${startOwner.login}'s owners have been told.`}</>}
       <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>{startOwner?.org === true && !maySet ? "What should it do?" : "Set one up"}</Button>
@@ -1246,9 +1262,9 @@ const haltRunner = live === undefined ? null : (() => {
       <SinceLooked agent={login} />
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
-      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} open={goalOpen} />}
+      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} open={goalOpen} />}
       {on !== null && (
-        <OnCard status={on.latest} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
+        <OnCard status={on.latest} wrote={head?.word?.yours === true ? head.word.at : null} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
@@ -1283,7 +1299,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* What it's for, asked for, made of and running: one set of rows. */}
       <div class="pf-rows">
       <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
-      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} open={goalOpen} />}
+      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} open={goalOpen} />}
       <div class="live-bit" data-live-part="where">
         {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
       </div>
@@ -1522,7 +1538,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} repo={onRepo} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} before={head?.state.neverBegan?.asked?.words ?? null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
+        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} repo={onRepo} claude={startClaude} keys={a?.uses.keys ?? []} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} before={head?.state.neverBegan?.asked?.words ?? null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, codespaces, whose)}.` : <>Runs {placeWords(place.holds, runners, codespaces, whose)}.</>}{" "}
@@ -1540,7 +1556,7 @@ const haltRunner = live === undefined ? null : (() => {
               <>
                 {place.next === "no-computer" && <p class="where-now">{noComputerWords(place)} It starts nowhere until you choose.</p>}
                 {place.holds === null && whereNext !== null && <p class="where-now">Nobody has chosen. As things are, its next start is {placeWords(choiceOf(whereNext)!, runners, codespaces, whose)}.</p>}
-                <WhereFields choices={whereShown} chosen={whereNext} headed />
+                <WhereFields choices={whereShown} chosen={whereNext} headed note={keysOff} />
                 <p class="hint">It holds from its next start.{live !== undefined && ` The session it has now ${liveOn === undefined ? "stays where it is" : `is on ${liveOn}, and stays there`}, asleep or not, until you stop it and start it again.`} The agents it starts run there too.</p>
               </>
             ) : (

@@ -12,11 +12,14 @@ interface Props {
   chosen: string | null;
   /** The heading right above says it: the group's name is for a screen reader alone. */
   headed?: boolean;
+  /** What to know before choosing, in a sentence above the choices. */
+  note?: string | undefined;
 }
-const { choices, chosen, headed = false } = Astro.props;
+const { choices, chosen, headed = false, note } = Astro.props;
 ---
 <fieldset class="wf">
   <legend class:list={{ "sr-only": headed }}>Where it runs</legend>
+  {note !== undefined && <p class="wf-note">{note}</p>}
   {choices.map((c) => (
     <div class="wf-choice">
       <label>
@@ -31,6 +34,7 @@ const { choices, chosen, headed = false } = Astro.props;
 <style>
   .wf { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); }
   .wf > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: 600; }
+  .wf-note { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .wf-choice { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
   .wf-choice > label { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; padding: var(--space-parts); cursor: pointer; }
   .wf-choice:has(input:checked) { border-color: var(--border-current); }

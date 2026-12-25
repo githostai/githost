@@ -2,7 +2,12 @@
 // (the Tenant's `narrowing`): which source that is, for the pages to name.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alsoThrough, everyMembers, liftedBy } from "../src/lib/access.ts";
+import {
+  alsoThrough,
+  everyMembers,
+  liftedBy,
+  nobodyAdded,
+} from "../src/lib/access.ts";
 
 void test("a team or the base permission that gives Write lifts a direct grant's limits", () => {
   const direct = { kind: "direct", role: "write" } as const;
@@ -67,4 +72,26 @@ void test("what every member has at least comes from any member's row, never an 
     base,
   );
   assert.equal(everyMembers([{ sources: [owner] }]), undefined);
+});
+
+void test("a person's own private repository says they have let nobody else in, and never hints at others (githost#388)", () => {
+  const own = {
+    visibility: "private",
+    org: undefined,
+    yours: true,
+    beside: { everywhere: false },
+  } as const;
+  assert.equal(nobodyAdded(own), "You haven't given anybody else access.");
+  assert.match(
+    nobodyAdded({ ...own, beside: { everywhere: true } }),
+    /^Your agents that have a role on every .* You haven't given anybody else/,
+  );
+  // Somebody who isn't told, or isn't its owner, reads nothing that may be untrue.
+  for (const other of [
+    { ...own, yours: false },
+    { ...own, beside: undefined },
+  ])
+    assert.equal(nobodyAdded(other), "No one is added directly.");
+  assert.match(nobodyAdded({ ...own, visibility: "public" }), /^Anyone can/);
+  assert.match(nobodyAdded({ ...own, org: "acme" }), /through acme or its/);
 });

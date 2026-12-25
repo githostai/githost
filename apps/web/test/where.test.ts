@@ -32,8 +32,10 @@ import {
 } from "@githost/lib/held-words";
 import {
   nowhereToRun,
+  couldntStartAt,
   signInAt,
   waitsForAWay,
+  keysNotThere,
   waysFor,
 } from "../src/lib/ways.ts";
 
@@ -719,6 +721,40 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
     assert.equal(ways({ owner, maySet: false, runners: [studio] }), null);
   });
 
+  void it("says beside a computer that the agent's saved keys don't work there (githost#388)", () => {
+    const now = 1_000;
+    const trial = { name: "trial-forecasts", until: null };
+    const said =
+      "wren can use its key trial-forecasts on githost or in a codespace, not on somebody's own computer.";
+    assert.equal(
+      keysNotThere("wren", [trial], { runners: [], ways: ways() ?? [] }, now),
+      said,
+    );
+    assert.equal(
+      keysNotThere("wren", [trial], { runners: [studio], ways: null }, now),
+      said,
+    );
+    assert.match(
+      keysNotThere(
+        "wren",
+        [trial, { name: "maps", until: now + 1 }],
+        { runners: [studio], ways: null },
+        now,
+      ) ?? "",
+      /its 2 keys on githost/,
+    );
+    // No computer to choose, no key, or only one whose time has run out: nothing to say.
+    for (const [keys, runners] of [
+      [[trial], []],
+      [[], [studio]],
+      [[{ name: "old", until: now }], [studio]],
+    ] as const)
+      assert.equal(
+        keysNotThere("wren", keys, { runners, ways: null }, now),
+        undefined,
+      );
+  });
+
   void it("sends a person to the key they keep where this agent isn't chosen for it", () => {
     const last = ways({
       claude: claude({ state: "not-chosen", secret: "ANTHROPIC_API_KEY" }),
@@ -754,6 +790,17 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
       "Connect a computer",
       "Add an API key",
     ]);
+    // Nobody can sign in where it couldn't start: its page is where that's said, unless another is there to sign in to.
+    const broken = { ...made, id: "broken", state: "Failed" as const };
+    assert.equal(waitsForAWay({ ...h, codespaces: [broken] }), true);
+    assert.equal(signInAt([broken]), undefined);
+    assert.equal(couldntStartAt([broken])?.id, "broken");
+    assert.equal(signInAt([broken, made])?.id, made.id);
+    assert.equal(couldntStartAt([broken, made]), undefined);
+    assert.match(
+      ways({ codespaces: [broken], first: true })?.[0]?.how ?? "",
+      /couldn't start/,
+    );
     // One that has run, or whose place somebody chose, can be sent there to wait.
     assert.equal(ways({ codespaces: [made] }), null);
     const signed = { ...made, signedIn: true };

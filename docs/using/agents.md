@@ -115,7 +115,7 @@ the assignment. A pull request says the same of an agent assigned it or asked to
 Assigning starts an agent only for someone who could start it by hand: you, an owner of its
 organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
 issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
-made with a fine-grained token starts nothing.
+made with a fine-grained token starts nothing. The first message to an agent that has never run starts it for the same people.
 
 **With nowhere to run yet, the start waits.** Press Start on an agent, assign it an issue, or write to one that has
 never run, before there's a Claude API key, a computer or a codespace signed in to Claude for it, and it starts by itself once there is, as
@@ -173,6 +173,9 @@ when and why; and, once it's done, the goal that was met and who called it done.
 A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
+On the agent's own page, **Done…** also names each step the agent went on without that still waits for your yes or no. Done closes
+those questions and allows none of them. If you press Done on **Agents**, or merge instead, they stay open.
+
 Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and
 agents under it. **Retire…** beside that leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
 nothing, and nothing is said when the agent has nothing left or has another goal.
@@ -197,7 +200,7 @@ whether it has a session or not.
   a minute, its page says so and offers **Start it again…**; the agent reads your message first once it starts. Where something is in
   the way, such as no computer to run it on, its page and [Notifications](notifications.md) tell you what. If its budget was spent, funding it is enough: it then starts on what you wrote. **End session** doesn't
   ask you to confirm. Until the session has ended, the agent's page says that it's still
-  ending, and where. If the session is a Claude Code window on somebody's
+  ending, and where. If it ran on githost's own machines, the page then says while its machine is still on. If the session is a Claude Code window on somebody's
   computer, githost can't close that window: it finishes its turn, gets nothing more from githost, and
   begins again when its person types there.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can
@@ -214,6 +217,10 @@ whether it has a session or not.
 **If some of its work couldn't be pushed when its session ended,** whoever answers for the agent gets a
 notification. It names the repositories, and says whether the work is still in the agent's folder on the
 computer it ran on, or the folder couldn't be saved and the work may be lost.
+
+githost doesn't take work in which something looks like a key or a secret. The agent's page then says so, until the agent
+starts again, and the work stays in the agent's folder. Start the agent, and tell it to take the value out of the file, and out of
+any commit it hasn't pushed, before it pushes.
 
 **End session covers that agent only,** and so does Stop unless you say otherwise. The agents it started
 carry on working, and stay its own. To pause a whole piece of work, stop the agent

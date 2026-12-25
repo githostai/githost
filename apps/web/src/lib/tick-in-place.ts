@@ -1,8 +1,8 @@
-// In the browser: ticking a box beside the merge button (components/collab/MergeAsks.astro) without a load, so whoever is
+// In the browser: ticking a box in a description or beside the merge button (components/collab/TickForm.astro) without a load, so whoever is
 // working through the list stays where they are. Without this each tick is a form and a load, and does the same.
 import { become } from "./live-page";
 
-/** The parts of the page a tick changes: the list, the merge box's line, and the description it edits. */
+/** The parts of the page a tick changes: the list by the merge button and the line over it, and the description. */
 const LIST = "#merge .asks";
 const PARTS = [LIST, "#merge .mb-sub", "#issue-body .body-text"];
 
@@ -43,7 +43,7 @@ export function tickInPlace(): void {
     const box = e.submitter;
     if (
       !(e.target instanceof HTMLFormElement) ||
-      e.target.id !== "tick" ||
+      e.target.dataset["tick"] === undefined ||
       !(box instanceof HTMLElement)
     )
       return;

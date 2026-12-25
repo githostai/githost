@@ -61,7 +61,7 @@ const CODE_CACHE_VERSION = 4;
  * The same for rendered Markdown, which has a version of its own: how it's drawn changes more often than anything
  * else here, and raising that one for it made every comparison and commit be worked out again too, all at once.
  */
-const RENDERED_VERSION = 5;
+const RENDERED_VERSION = 6;
 const RENDERED: ReadonlySet<string> = new Set(["readme", "markdown"]);
 
 /** The version the engine's answers to `action` are kept under. */

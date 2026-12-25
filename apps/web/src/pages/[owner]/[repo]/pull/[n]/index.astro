@@ -1,4 +1,6 @@
 ---
+import TickForm from "../../../../../components/collab/TickForm.astro";
+import { withTickBoxes } from "../../../../../lib/tick-boxes";
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
 import { hearsUnnamed } from "../../../../../lib/hears-unnamed";
 import Opened from "../../../../../components/collab/Opened.astro";
@@ -36,7 +38,7 @@ import Assigned from "../../../../../components/collab/Assigned.astro";
 import { assignedAgents } from "../../../../../lib/repo/assigned";
 import GoalTold from "../../../../../components/collab/GoalTold.astro";
 import MergeAsks from "../../../../../components/collab/MergeAsks.astro";
-import { asksFirst, mergeAsks } from "../../../../../lib/merge-asks";
+import { TICK_FORM, asksFirst, mergeAsks } from "../../../../../lib/merge-asks";
 import WentOut from "../../../../../components/collab/WentOut.astro";
 import { isGone } from "../../../../../lib/cant-act";
 import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
@@ -62,6 +64,7 @@ import Icon from "../../../../../components/Icon.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import { checkingMerge } from "../../../../../lib/checking-merge";
 import { abilities, askedToRebase, branchProtected, checksFailing, headBranch, kindOf, ms, ownersOf, summaryOf, type IssueEvent, type PullReview, type RequiredCheck, type User, heardBy } from "../../../../../lib/collab";
+import { notReadYet } from "../../../../../lib/changes-asked";
 import { pushedSince } from "../../../../../lib/earlier-review";
 import { queueAnswerHolds, refusedByQueue } from "../../../../../lib/left-queue";
 import * as IssuesClient from "@githost/repo/issues-client";
@@ -474,7 +477,18 @@ const boxNote = past ? null : note;
 const askedFor = counting.filter((r) => r.state === "CHANGES_REQUESTED");
 const turnedDown = askedFor.some((r) => r.commit_id === null || r.commit_id === pull.head.sha);
 const lookAgain = askedFor.length > 0 && !turnedDown;
-const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : turnedDown || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : lookAgain ? "attention" : putOut === undefined && ((clear && !running && !failed) || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
+// The viewer alone asked, and may merge it now: it's their turn, and nothing's in the way (githost#1079).
+const theirTurn = met && lookAgain && askedFor.every((r) => r.user.login === me?.name);
+// Who has pushed since they asked, by name where that's one other: the page says who, and never that it's what was asked.
+const pushers = mine === undefined || !lookAgain ? [] : [...new Map(heldEntries.filter(eventOf).flatMap((e) => ((e.event === "head_ref_pushed" || e.event === "head_ref_force_pushed") && e.actor !== null && ms(e.created_at) > ms(mine.submitted_at) ? [[e.actor.login, e.actor] as const] : []))).values()];
+const [pusher] = pushers;
+// What it pushed isn't an answer to what they asked while it hasn't read that, unless its own words say it has.
+const answered = answeredTo(me?.name, pull.user.login, pull.head.sha, { reviews: reviews.items, comments, lines: reviewComments.items });
+const askedIn = reviews.items.find((r) => r.id === mine?.id);
+const askedUnread = askedIn?.state === "CHANGES_REQUESTED" && answered?.reply === undefined ? heardBy(askedIn, me?.name ?? null).find((m) => m.agent === pull.user.login && m.at === null) : undefined;
+const authorUnread = askedUnread === undefined ? undefined : notReadYet(sentenceName(pull.user, naming), askedUnread.waits?.why);
+const pusherUnread = pushers.length === 1 && pusher?.login === pull.user.login ? authorUnread : undefined;
+const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : turnedDown || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : lookAgain && !theirTurn ? "attention" : theirTurn && pusherUnread !== undefined && clear && !running && !failed ? "idle" : putOut === undefined && ((clear && !running && !failed) || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
 // Everyone who has spoken here, agents and people, in order of first appearance.
@@ -534,7 +548,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <Follow on={follows} now={stands}>
   <div class="stack-lg">
-    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} answered={answeredTo(Astro.locals.me?.name, pull.user.login, pull.head.sha, { reviews: reviews.items, comments, lines: reviewComments.items })} canWeighIn={weighs} canMerge={can.can_merge.ok} mergesIt={mergesIt} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} answered={answered} unread={authorUnread} canWeighIn={weighs} canMerge={can.can_merge.ok} mergesIt={mergesIt} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">
@@ -542,7 +556,8 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           <h2 id="conv-h" class="sr-only">Conversation</h2>
           {pull.user.outside !== undefined && found.view.copied !== undefined && <p class="small muted">Copied from <a href={githubImportPath(name)}>{found.view.copied.repository} on GitHub</a> <Time at={found.view.copied.startedAt} />.</p>}
           <LeftOff repoId={found.repoId} number={num} at={readAt} news={news} href={lineAt === undefined ? `${here}#left-off` : undefined} linesHref={firstNewLine === undefined ? `${here}/files` : `#discussion_r${firstNewLine}`} pinned={pins.length} />
-          <Comment id="issue-body" user={pull.user} block={blockFrom(me, repo, pull.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} session={pull.session} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${pull.number}/body`, here) } : undefined} />
+          <Comment id="issue-body" user={pull.user} block={blockFrom(me, repo, pull.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} session={pull.session} at={pull.created_at} verb="opened this" body={pull.body} html={can.can_edit.ok && pull.body_html !== undefined ? withTickBoxes(pull.body_html, pull.body ?? "", TICK_FORM.body) : pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${pull.number}/body`, here) } : undefined} />
+          {can.can_edit.ok && <TickForm at="body" action={here} />}
           <Pinned rows={pins} owners={owners} />
           <ol class="conv-list" data-more-list="timeline" data-live-adds="timeline">
             {timeline.map((x, i) => <>{i === lineAt && <LeftOffLine />}{"more" in x ? (
@@ -575,14 +590,14 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
         <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-now={head} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
-          <div class="station-card">
-            <MergeBox framed={false} repo={name} pull={pull} asksFirst={asks !== undefined && asks.open > 0 ? asksFirst(asks.open, asker) : undefined} toDefault={repo.defaultBranch !== null && repo.defaultBranch.replace(/^refs\/heads\//, "") === pull.base.ref} orChanges={mergesIt} tells={goalSays?.kind === "tells" ? sentenceName(pull.user, naming) : undefined} goesOn={goalSays?.kind === "goes-on" ? { login: pull.user.login, shown: sentenceName(pull.user, naming) } : undefined} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} turnedDown={mineEarlier?.approved === false ? mineEarlier : undefined} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
+          <div class:list={["station-card", { idle: tone === "idle" }]}>
+            <MergeBox framed={false} repo={name} pull={pull} asksFirst={asks !== undefined && asks.open > 0 ? asksFirst(asks.open, asker) : undefined} toDefault={repo.defaultBranch !== null && repo.defaultBranch.replace(/^refs\/heads\//, "") === pull.base.ref} orChanges={mergesIt} tells={goalSays?.kind === "tells" ? sentenceName(pull.user, naming) : undefined} goesOn={goalSays?.kind === "goes-on" ? { login: pull.user.login, shown: sentenceName(pull.user, naming) } : undefined} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} turnedDown={mineEarlier?.approved === false ? mineEarlier : undefined} pusher={pusher !== undefined && pushers.length === 1 && pusher.login !== me?.name ? sentenceName(pusher, naming) : undefined} pusherUnread={pusherUnread} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
               {asks !== undefined && <MergeAsks slot="asks" asks={asks} html={data.html.asks} merged={pull.merged} who={asker} can={can.can_edit.ok} />}
               {data.places.length > 0 && <WentOut slot="out" repo={name} places={data.places} />}
               {goalSays !== null && goalSays.kind !== "tells" && goalSays.kind !== "goes-on" && me !== null && "accountId" in page.pull.issue.author && <GoalTold slot="told" told={goalSays} agent={{ id: page.pull.issue.author.accountId, login: pull.user.login, shown: sentenceName(pull.user, naming) }} viewer={me.name} repo={name} />}
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
-            {asks !== undefined && can.can_edit.ok && <form id="tick" method="post" action={here} hidden><input type="hidden" name="action" value="tick" /></form>}
+            {asks !== undefined && can.can_edit.ok && <TickForm at="merge" action={here} />}
             {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} plain title={headTitle} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             {baseChecks !== null && <ChecksSummary repo={name} plain id="base-checks" title={`Checks on ${pull.base.ref}, ${short(landedAt)}`} checks={baseChecks.head} more={baseChecks.more ? { n: baseChecks.more.n, href: baseHref, load: false } : null} rollup={baseChecks.rollup} fold={{ href: baseHref }} statuses={baseChecks.statuses} canApprove={!!me && viewerCan(repo, "actions:write")} />}
           </div>
@@ -622,7 +637,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
               {[...latest.values()].map((r) => (
                 <li class="side-pair"><Who name={r.user.login} kind={kindOf(r.user)} showKind />
                   <span class="rv-state">
-                    {asked.has(r.user.login) ? <StateLabel state="pending" label="review requested again" size="sm" /> : uncounted.has(r.user.login) ? <span class="state label-default state-sm" title={NOT_COUNTED}><Icon name={r.state === "APPROVED" ? "check" : "comment"} size={12} />{r.state !== "APPROVED" ? "changes requested" : r.revision === pull.revision ? "approved" : "approved earlier commit"}<span class="sr-only">. {NOT_COUNTED}</span></span> : r.state === "APPROVED" ? (r.revision === pull.revision ? <StateLabel state="approved" size="sm" /> : <StateLabel state="pending" label="approved earlier commit" size="sm" />) : <StateLabel state="rejected" label="changes requested" size="sm" />}
+                    {pull.merged && r.state === "CHANGES_REQUESTED" && pull.merged_by?.login === r.user.login ? <span class="state label-default state-sm">asked for changes, then merged it</span> : theirTurn && r.user.login === me?.name ? <span class="state label-default state-sm">asked for changes earlier</span> : asked.has(r.user.login) ? <StateLabel state="pending" label="review requested again" size="sm" /> : uncounted.has(r.user.login) ? <span class="state label-default state-sm" title={NOT_COUNTED}><Icon name={r.state === "APPROVED" ? "check" : "comment"} size={12} />{r.state !== "APPROVED" ? "changes requested" : r.revision === pull.revision ? "approved" : "approved earlier commit"}<span class="sr-only">. {NOT_COUNTED}</span></span> : r.state === "APPROVED" ? (r.revision === pull.revision ? <StateLabel state="approved" size="sm" /> : <StateLabel state="pending" label="approved earlier commit" size="sm" />) : <StateLabel state="rejected" label="changes requested" size="sm" />}
                     {mayRequest && <form method="post" class="rv-act"><input type="hidden" name="action" value="request_review" /><input type="hidden" name="reviewer" value={r.user.login} />{asked.has(r.user.login) ? <><input type="hidden" name="mode" value="withdraw" /><button type="submit" class="rv-btn" title={`Withdraw the request from ${r.user.login}`} aria-label={`Withdraw the request from ${r.user.login}`}><Icon name="x" /></button></> : <button type="submit" class="rv-btn" title={`Request a review from ${r.user.login} again`} aria-label={`Request a review from ${r.user.login} again`}><Icon name="sync" /></button>}</form>}
                   </span>
                   {reviewLineOf(r.user.login).map((x) => <Assigned agent={x.login} at={x.event?.at} repo={name} number={pull.number} pull review />)}
@@ -723,11 +738,12 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
   .station-icon.tone-done { background: var(--bg-done-emphasis); }
   .station-icon.tone-attention { background: var(--bg-attention-emphasis); }
   /* A draft is no fault: the header's own Draft mark, ink on the neutral ground, not a warning's fill. */
-  .station-icon.tone-draft { background: var(--bg-neutral); color: var(--fg-default); }
+  .station-icon:is(.tone-draft, .tone-idle) { background: var(--bg-neutral); color: var(--fg-default); }
   .station-card { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
   .station-card { border-color: color-mix(in oklab, var(--station-tone, var(--fg-attention)) 30%, var(--border-default)); }
   /* The edge takes the panel's verdict: green when ready, red when blocked, violet once merged. */
   .station-card:has(:global(.mb-ok)) { --station-tone: var(--fg-success); } /* global: reads MergeBox's state to tint the station's card (only reads it: draws nothing inside) */
+  .station-card.idle { --station-tone: var(--fg-muted); }
   .station-card:has(:global(.mb-bad)), .station-card:has(:global(.merge-box.closed)) { --station-tone: var(--fg-danger); } /* global: reads MergeBox's state to tint the station's card (only reads it: draws nothing inside) */
   .station-card:has(:global(.merge-box.merged)) { --station-tone: var(--fg-done); } /* global: reads MergeBox's state to tint the station's card (only reads it: draws nothing inside) */
   /* Drawn for a commit somebody has since pushed past: nothing here is a verdict any more. */

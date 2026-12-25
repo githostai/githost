@@ -175,6 +175,8 @@ files, on a phone too.
   pressed anything, githost offers **Print** instead.
 - **A link to another file beside it opens that file on githost,** and a web page runs there too. Links that start with `/`
   don't: write `es.html`, not `/es.html`.
+- **The arrow at the top leads back to where you started,** such as the pull request, however many of its pages you've
+  gone through. Your browser's own Back goes one page at a time.
 - **What it remembers stays in the browser you use,** separately for each branch, until you sign out. What you fill in
   isn't put on githost, so others who open the page don't see it there, and the line says so. To clear one page,
   choose **Start afresh** in its menu.

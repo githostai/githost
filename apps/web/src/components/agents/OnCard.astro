@@ -71,6 +71,8 @@ interface Props {
   live?: AgentSession | undefined;
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
+  /** When the reader wrote the word it rests on, so its status is told as before or after that (githost#1067); null where the reader wrote none. */
+  wrote?: number | null | undefined;
   /** Since when it has done nothing in its session; null while it's at work (last-words.ts). */
   stopped?: number | null | undefined;
   /** The last thing it said there, where that's newer than its status. Under a message here already, that message leads. */
@@ -78,7 +80,7 @@ interface Props {
   /** Its status before this one, shown under the notes when there are some. */
   before?: StreamStatus | null | undefined;
 }
-const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, computers, comments = [], before = null, live, afresh = false, stopped: stoppedAt = null, words = null } = Astro.props;
+const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, computers, comments = [], wrote = null, before = null, live, afresh = false, stopped: stoppedAt = null, words = null } = Astro.props;
 const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
@@ -158,7 +160,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {/* Its last words under a message lead the card with it: its status, from before them, would read as where it stands (githost#1032). */}
   {(here ? NOTES_FIRST : SAID_FIRST).map((part) => part === "said" ? (
     <>
-      {words === null && old && quiet !== null && <p class="on-stopped">Resting <Time at={quiet} format="lasting" />. Before that, it said:</p>}
+      {words === null && old && quiet !== null && <p class="on-stopped">Resting <Time at={quiet} format="lasting" />. {wrote === null ? "Before that" : status !== null && status.at > wrote ? "After you wrote" : "Before you wrote"}, it said:</p>}
       {!gone && words !== null && !here && (
         <div data-last-words>
           <div class="on-text"><StatusText text={words.cut ? `${words.text}…` : words.text} links={links} /></div>

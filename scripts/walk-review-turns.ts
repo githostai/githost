@@ -2,6 +2,7 @@
 // says how they were answered, in words alone or with commits, and Review opens its conversation (githost#157).
 // Made-up words only.
 import type { Walk } from "./look.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
 
 const REPO = "harbor/slips";
 
@@ -160,6 +161,46 @@ export default async function walk(w: Walk): Promise<void> {
   await ruled(1);
   await box("asked-ruled", "Merging waits for new commits", "mb-bad");
   await put("splice.md");
+  // Pushed before it had read what was asked: what's new can't be the answer.
+  await said(
+    "unread",
+    "lead has pushed, but hasn't read what you asked for yet. lead still gets your request, so you needn't ask again.",
+  );
+  await ruled(null);
+  await box(
+    "unread",
+    "lead has pushed, but hasn't read what you asked for yet lead still gets your request, so you needn't ask again. See what's new meanwhile.",
+    "mb-idle",
+  );
+  check(
+    "Merge is there, and doesn't stand out",
+    (await page.locator("#merge .btn-merge").count()) === 0 &&
+      (await page
+        .locator("#merge button", { hasText: "Merge into main" })
+        .count()) === 1,
+  );
+  // With the page left open, it looks at the pull request itself, which is hearing what was said there (githost#1065).
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  await tool(team, await sessionToken(team, "lead"), "issue", {
+    repo: REPO,
+    number: pull.number,
+  });
+  await page.locator("#merge.mb-ok").waitFor();
+  check(
+    "once lead has read it, the open page says it's their turn",
+    (await page.locator("#merge .mb-title").innerText()).includes(
+      "lead has pushed since you asked for changes",
+    ) &&
+      (await page.locator("main").innerText()).includes(
+        "lead has pushed since you asked for changes. If it's right",
+      ),
+    await page.locator("#merge").innerText(),
+  );
+  await ruled(1);
   await said("pushed", "lead has pushed since you asked for changes.");
   await box(
     "pushed-ruled",
@@ -169,8 +210,18 @@ export default async function walk(w: Walk): Promise<void> {
   await ruled(null);
   await box(
     "pushed",
-    "New commits since you asked for changes No rule here requires",
-    "mb-wait",
+    "lead has pushed since you asked for changes See what's new. If it's right, merge it. If it isn't, say what to change.",
+    "mb-ok",
+  );
+  check(
+    "beside their name, it isn't said as if it stood",
+    /asked for changes earlier/.test(
+      await page.locator("[data-live-part=reviewers]").innerText(),
+    ),
+  );
+  check(
+    "Merge is the button that stands out",
+    (await page.locator("#merge .btn-merge").count()) === 1,
   );
   const news = page.locator("#merge a", { hasText: "See what's new" });
   check(
@@ -212,4 +263,23 @@ export default async function walk(w: Walk): Promise<void> {
     "both",
     "lead replied about the changes you asked for, and has pushed since.",
   );
+
+  // Merged by whoever asked: their request is still said, and no longer reads as if it stood.
+  await page.goto(base + at);
+  await page.locator("#merge .btn-merge").click();
+  await page.locator(".merge-box.merged").waitFor();
+  const reviewers = page.locator("[data-live-part=reviewers]");
+  const theirs = (await reviewers.innerText()).replace(/\s+/g, " ");
+  check(
+    "after the merge, it says they asked and then merged it",
+    theirs.includes("asked for changes, then merged it"),
+    theirs,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await reviewers.scrollIntoViewIfNeeded();
+      await shot(`merged-${String(width)}-${colorScheme}`);
+    }
 }

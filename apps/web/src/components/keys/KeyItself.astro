@@ -25,9 +25,11 @@ interface Props {
   removing: boolean;
   /** Whether anything has it to use: with nobody to use it, there's no next use to speak of. */
   inUse: boolean;
+  /** Their log, of this key alone, for a viewer who can open it. */
+  log?: string | undefined;
   problems: KeyProblems;
 }
-const { here, held: key, open, removing, inUse, problems } = Astro.props;
+const { here, held: key, open, removing, inUse, problems, log } = Astro.props;
 const who = (a: KeyAct) => (a.byViewer ? "You" : (a.by ?? "Someone who's gone"));
 const [facts, also] = [await filled(Astro.slots, "facts"), await filled(Astro.slots, "also")];
 const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.where.hosts);
@@ -46,7 +48,7 @@ const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.wher
   ) : (
     <div class="set-sheet">
       <div class="set-body">
-        <p class="key-plain">{who(key.saved)} saved it on <Time at={key.saved.at} format="long" />. Nobody can read it back here, you included.{key.changed.at > key.saved.at && <> {who(key.changed)} last changed where it may go on <Time at={key.changed.at} format="long" />.</>}</p>
+        <p class="key-plain">{who(key.saved)} saved it on <Time at={key.saved.at} format="long" />. Nobody can read it back here, you included.{key.changed.at > key.saved.at && <> {who(key.changed)} last changed where it may go on <Time at={key.changed.at} format="long" />.</>}{log !== undefined && <> <a href={log}>See this key's history</a></>}</p>
         {key.restored && <p class="key-plain">It came back with this repository from a backup, still sealed. It works only on the githost it was saved on: if its uses are refused here, replace it with the key itself.</p>}
         {!removing && <div class="key-acts"><Button href={`${here}?edit=key#key`}>Replace it</Button><Button href={`${here}?confirm=remove#remove`}>Remove it…</Button></div>}
         {!removing && inUse && <p class="key-meta">Remove it, and the next use of this key fails.</p>}

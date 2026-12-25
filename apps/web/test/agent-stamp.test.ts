@@ -18,6 +18,7 @@ const row = (over: Partial<Row>): Row => ({
     last: null,
   },
   stop: null,
+  machine: null,
   wroteBack: null,
   asks: null,
   incident: null,
@@ -40,6 +41,12 @@ void test("a turn's spend alone isn't a change; the page reads that in its own t
     nowOf(row({ spend: { exhaustedAt: 160 } }), undefined).stamp,
     stamp,
   );
+});
+
+void test("its machine going off is a change, so an open page stops saying it's still on (githost#1081)", () => {
+  const of = (state: "Available" | "Shutdown") =>
+    nowOf(row({ machine: { state } }), undefined).stamp;
+  assert.notEqual(of("Available"), of("Shutdown"));
 });
 
 void test("starting, going to rest, speaking and hearing the reader each are one", () => {

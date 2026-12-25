@@ -502,10 +502,10 @@ void describe("server rendering", () => {
       section("agents-h"),
       /Your agents<[\s\S]*?>ledger-bot<[\s\S]*?>Search is slow<[\s\S]*?Out of budget/,
     );
-    // Its goal leads to where its page has it, as it looks like it does (githost#267).
+    // Its goal leads to the job: its issue, or for one in words, its page from the top (githost#267, githost#1087).
     assert.match(
       section("agents-h"),
-      /class="hl-goal hl-asks"[^>]*><span class="hl-goal-state"[^>]*>Asked for <\/span><a href="[^"]*ledger-bot#goal"/,
+      /class="hl-goal hl-asks"[^>]*><span class="hl-goal-state"[^>]*>Asked for <\/span><a href="(?:[^"]*\/issues\/\d+|\/agents\/ada\/ledger-bot)"/,
     );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
@@ -2693,7 +2693,18 @@ void describe("server rendering", () => {
       "AccountDomain",
       "githost-web",
     );
-    const ending = async (is: "yet" | "theirs" | "over" | "refused" | null) => {
+    const ending = async (
+      is:
+        | "yet"
+        | "theirs"
+        | "over"
+        | "refused"
+        | "spent"
+        | "funded"
+        | "keyed"
+        | "above"
+        | null,
+    ) => {
       const r = await ns
         .get(ns.idFromName(`a${String(2 ** 40 + 1)}`))
         .fetch("https://domain/__ending", {
@@ -2757,6 +2768,90 @@ void describe("server rendering", () => {
       refused,
       /hasn(?:'|&#39;)t started it|is starting again/,
     );
+    // Its budget spent, that's what stops it: said with the way to fund it, and never that writing starts it.
+    await ending("spent");
+    const spent = await page();
+    assert.match(
+      spent,
+      /builder-1 isn(?:'|&#39;)t running, and its \$5\.00 budget is spent\. <a href="[^"]*fund=1#fund"[^>]*>Fund it…<\/a> and it starts again by itself, and reads what you sent\./,
+    );
+    assert.doesNotMatch(spent, /5\.00004|Write to it and it starts/);
+    // Funded since: nothing is left to press, and it isn't told to be funded first.
+    await ending("funded");
+    const funded = await page();
+    assert.match(
+      funded,
+      /builder-1 has money again\. It starts by itself in about a minute, and reads what you sent\./,
+    );
+    assert.doesNotMatch(funded, /fund it first|budget is spent/);
+    // What it hadn't pushed was refused for a key in it: its page says so, and that the work is still there.
+    await ending("keyed");
+    assert.match(
+      await page(),
+      /What an earlier session hadn(?:'|&#39;)t pushed couldn(?:'|&#39;)t be saved to githost, because something in it looks like a key or a secret\. It(?:'|&#39;)s still in its folder on githost(?:'|&#39;)s own machine, and builder-1 is told so when builder-1 next starts\./,
+    );
+    // Its machine is githost's, and still up: said with what that means, though nobody stopped it (githost#1081).
+    const stays =
+      /The githost machine it ran on usually shuts down within a few minutes\. Until it does, anything builder-1 left running there goes on/;
+    const on = await page();
+    assert.match(on, /class="ah-unheard"[^>]*>its machine is still on</);
+    assert.match(on, stays);
+    assert.doesNotMatch(over, stays);
+    // With no budget of its own, whose it spends from is named, with the way to fund that one, before anybody writes.
+    await ending("above");
+    const aboveRead = await fetch(`${base}/agents/ada/builder-1`, { headers });
+    const above = await aboveRead.text();
+    const above$ = above.replaceAll("&#39;", "'").replaceAll("&amp;", "&");
+    assert.match(
+      above$,
+      /builder-1 isn't running\. It has no budget of its own, and spends from ledger-bot's, which is spent\. <a href="\/agents\/ada\/ledger-bot\?[^"]*fund=1#fund"[^>]*>Fund ledger-bot…<\/a> first, then write to it or start it again\./,
+    );
+    assert.match(
+      above$,
+      /builder-1 spends from ledger-bot's budget, which is spent\. builder-1 reads this once that budget is funded/,
+    );
+    assert.doesNotMatch(above, /Sending this starts it again/);
+  });
+
+  void test("what came of a message sent under a session's log is said at its box, sent or refused (githost#1081)", async () => {
+    const at = `${base}/agents/ada/builder-1/sessions/s2`;
+    const headers = { cookie: `githost_session=${SESSION}` };
+    for (const [text, said] of [
+      ["Use meters.", "Done."],
+      ["", "Not done."],
+    ] as const) {
+      const sent = await fetch(at, {
+        method: "POST",
+        body: new URLSearchParams({ action: "message", text }),
+        headers: {
+          ...headers,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(sent.status, 303);
+      const to = new URL(sent.headers.get("location")!, base);
+      assert.equal(to.hash, "#written");
+      // Only githost's own redirect may put words there (lib/flash.ts).
+      const stamped = /githost_flash=[^;]*/.exec(
+        sent.headers.get("set-cookie") ?? "",
+      )?.[0];
+      const html = await (
+        await fetch(to, {
+          headers: { cookie: `${headers.cookie}; ${stamped ?? ""}` },
+        })
+      ).text();
+      const box = html.indexOf('id="written"');
+      assert.ok(box > html.indexOf('id="tx-h"'), "the box is under the log");
+      const outcomes = [...html.matchAll(/<strong[^>]*>(Done\.|Not done\.)</g)];
+      assert.deepEqual(
+        outcomes.map((m) => m[1]),
+        [said],
+      );
+      const { index } = outcomes[0]!;
+      assert.ok(index > box && index < html.indexOf("data-write-box", box));
+    }
   });
 
   void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
@@ -2799,6 +2894,12 @@ void describe("server rendering", () => {
         /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
       );
       assert.doesNotMatch(header, /Goal not done|nothing is in its way/);
+      // What it said last is told as before or after her words, never as before its rest alone.
+      if (path === "")
+        assert.match(
+          html,
+          /Resting <time[^>]*>[^<]+<\/time>\. (?:Before|After) you wrote, it said:/,
+        );
       const calls = Number(r.headers.get("x-githost-web-subrequests"));
       assert.ok(calls <= most, `${path}: ${String(calls)} calls`);
     }
@@ -3166,6 +3267,20 @@ void describe("server rendering", () => {
       // An owner knows what lets them in.
       assert.doesNotMatch(text, /You have access/, path);
     }
+  });
+
+  void test("a person's own private repository says they let nobody else in, and who hasn't accepted yet", async () => {
+    const page = await (
+      await fetch(`${base}/ada/notes`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    const panel = page.split('id="access-h"')[1]?.split("</section>")[0] ?? "";
+    assert.match(
+      panel.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
+      /You haven(?:'|&#39;)t given anybody else access\. ?1 invited, not accepted yet\./,
+    );
+    assert.match(panel, /href="\/ada\/notes\/settings\/access"/);
   });
 
   void test("somebody let in by their team is told so beside who is added directly", async () => {
@@ -7395,6 +7510,11 @@ void describe("server rendering", () => {
       });
     const runnersPage = await get("/settings/runners");
     assert.match(runnersPage, /laptop/);
+    // Somebody with a Claude plan learns where it works (githost#388).
+    assert.match(
+      runnersPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
+      /you save in Keys, on your own computers, with githost-runner, or in a codespace\. On a computer or in a codespace, they use the Claude you sign in to there/,
+    );
     assert.match(runnersPage, /value="join"/);
     // A browser her full-access token opened is her, and adds one too.
     const byTokenRunners = await (
@@ -9442,7 +9562,7 @@ void describe("server rendering", () => {
       ended,
       /href="\/acceptance\/atlas\/commit\/0123456789abcdef0123456789abcdef01234567"[^>]*>0123456</,
     );
-    assert.match(ended, /couldn(&#39;|')t be kept/);
+    assert.match(ended, /couldn(&#39;|')t be saved to githost/);
     assert.match(ended, /githost refused the push/);
     // What it ran on, beside what it was set to: in sight where they differ, on its page and in the list.
     const other = await (await get("/agents/ada/builder-1/sessions/s3")).text();

@@ -1,7 +1,7 @@
 ---
 title: "See who can still get in after you take a role away"
 date: "2026-12-25"
-order: 5
+order: 8
 added: "2026-12-25T20:00:00Z"
 docs:
   label: "Take a role away"

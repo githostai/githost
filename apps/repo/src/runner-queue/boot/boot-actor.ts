@@ -133,7 +133,7 @@ async function giveUp(
     unwant(context);
     if (JobsSql.anyOpen(context.sql)) queueAsk(context, now);
   });
-  await MachineOps.noteGone(context, true, now, why);
+  await MachineOps.noteFailed(context, now, why);
 }
 
 /**

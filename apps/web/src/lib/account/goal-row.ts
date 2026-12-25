@@ -77,6 +77,11 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
   // The goal as the reader saw it: one set anew since then refuses the answer (409), said on the row.
   const seen = formText(form, "version");
   const version = /^\d{1,15}$/.test(seen) ? Number(seen) : null;
+  // What the form named as still asked, which Done closes (githost/githost#1075): never anything asked since.
+  const questions =
+    verdict === "done"
+      ? form.getAll("ends").filter((q): q is string => typeof q === "string")
+      : [];
   if (id === null || (verdict !== "done" && verdict !== "not_yet"))
     return { agent, called: "refused" };
   // Every answer says why (auth requires it): what shows it's met, or what's missing.
@@ -88,7 +93,7 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
         return GoalClient.callGoal(
           await accessOf(s, on),
           { accountId: id },
-          { verdict, reason, version },
+          { verdict, reason, version, questions },
         );
       }),
     () => ({ agent, called: "refused" }),

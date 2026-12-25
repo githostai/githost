@@ -83,6 +83,10 @@ interface Props {
   startedNothing?: number | null | undefined;
   /** Why what the reader wrote or assigned couldn't start it, a sentence without its period, as they were told; null where nothing was refused. */
   whyNotStarted?: string | null | undefined;
+  /** What the reader sent waits only for a budget with something left, and starts it by itself then (githost#902). */
+  startsOnceFunded?: boolean | undefined;
+  /** With no budget of its own, whose it spends from, where that one is spent and the reader could fund it (githost#1081). */
+  spentAbove?: { readonly login: string; readonly shown: string } | null | undefined;
   /** What the reader writes starts it again after its session ended, too (AgentHead's). */
   startsByWriting: boolean;
   /** Labels after its name: Retired, Revoked, administrator. */
@@ -94,7 +98,7 @@ interface Props {
   halted: boolean;
   /** Stopped, and its session hasn't ended yet: the computer it's still finishing on. */
   finishing?: string | null | undefined;
-  /** Stopped, its session over, and githost's machine it ran on still up. */
+  /** Its session over, stopped or not, and githost's machine it ran on still up. */
   machineOn?: boolean | undefined;
   revoked: boolean;
   retired: boolean;
@@ -154,7 +158,7 @@ interface Props {
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
 }
-const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, startsByWriting } = Astro.props;
+const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, startsOnceFunded = false, spentAbove = null, startsByWriting } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -222,6 +226,8 @@ const failed = lastRestart === null ? null : { at: lastRestart.at, ...failedWord
 // A question open in a session the Claude app reaches is asked there too, for whoever's sign-in it runs on.
 const claudeApp = state.question?.mine === true && !state.question.asleep && !state.question.signIn && live !== undefined && linkDown(live) === null ? live.remoteControlUrl : null;
 // Ended by somebody (End session), or with nothing wrong: writing to it starts it again either way.
+/** Its own budget is spent, so nothing starts it until it's funded, and that's said before anybody writes (githost#902). */
+const spentOut = limited && budget.exhausted;
 const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.went === undefined && state.label === "Session ended" && (state.next === "restart" || state.by !== null);
 // What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
 const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
@@ -295,7 +301,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           from the session that ended (githost#279, seen on githost.ai). Start it again does the same, beside it. */}
       {/* What went with its codespace, before the button that starts it: said to every reader, in counts (githost#860). */}
       {state.went !== undefined && !halted && stateKnown && <p class="ah-need">{state.neverBegan !== undefined ? wentUnbegunWords(short, state.went) : wentWords(short, state.went)}{steer && state.neverBegan === undefined && <> Start {short} again and a new conversation begins, on the same goal.</>}</p>}
-      {endedOnly && <p class="ah-need">{startsAgain ? `${short} is starting again, and reads what you sent first.` : <>{short} isn't running. {whyNotStarted !== null ? <>{startedNothing !== null && <>You wrote to it <Time at={startedNothing} />, and </>}{whyNotStarted}. What you sent is kept: once that's put right, start {short} again, and {short} reads it first.</> : startedNothing !== null && state.windowEnded !== true ? <>What you wrote <Time at={startedNothing} /> hasn't started it. Your words are kept: start {short} again, and {short} reads them first. If something is in the way, githost says what.</> : afresh ? `${startsByWriting ? `Write to ${short} or start it` : `Start ${short} again`}: ${short} begins a fresh conversation, on the same goal.` : state.windowEnded === true ? "Its session was a Claude Code window on somebody's computer: type there to go on with it, or start it again here." : startsByWriting ? "Write to it and it starts again, going on with its conversation." : "Start it again, and it goes on with its conversation."}</>}</p>}
+      {endedOnly && <p class="ah-need ink-links">{startsAgain ? `${short} is starting again, and reads what you sent first.` : spentOut ? <>{short} isn't running, and its {usd(budget?.budget ?? 0)} budget is spent. {startsOnceFunded ? (canFund ? <><a href={`${sessionsPath(login, { fund: "1" })}#fund`}>Fund it…</a> and it starts again by itself, and reads what you sent.</> : "Once whoever manages it funds it, it starts again by itself, and reads what you sent.") : canFund ? <><a href={`${sessionsPath(login, { fund: "1" })}#fund`}>Fund it…</a> first, then {startsByWriting ? "write to it or " : ""}start it again.</> : "Whoever manages it can fund it, and then it can start again."}</> : spentAbove != null ? <>{short} isn't running. It has no budget of its own, and spends from {spentAbove.shown}'s, which is spent. <a href={`${sessionsPath(spentAbove.login, { fund: "1" })}#fund`}>Fund {spentAbove.shown}…</a> {startsOnceFunded ? "and it starts again by itself, and reads what you sent." : <>first, then {startsByWriting ? "write to it or " : ""}start it again.</>}</> : startsOnceFunded && limited ? `${short} has money again. It starts by itself in about a minute, and reads what you sent.` : <>{short} isn't running. {whyNotStarted !== null ? <>{startedNothing !== null && <>You wrote to it <Time at={startedNothing} />, and </>}{whyNotStarted}. What you sent is kept: {startsOnceFunded ? <>once that budget is funded, {short} starts by itself and reads it first.</> : <>once that's put right, start {short} again, and {short} reads it first.</>}</> : startedNothing !== null && state.windowEnded !== true ? <>What you wrote <Time at={startedNothing} /> hasn't started it. Your words are kept: start {short} again, and {short} reads them first. If something is in the way, githost says what.</> : afresh ? `${startsByWriting ? `Write to ${short} or start it` : `Start ${short} again`}: ${short} begins a fresh conversation, on the same goal.` : state.windowEnded === true ? "Its session was a Claude Code window on somebody's computer: type there to go on with it, or start it again here." : startsByWriting ? "Write to it and it starts again, going on with its conversation." : "Start it again, and it goes on with its conversation."}</>}</p>}
+      {/* What End session leaves on for a while: a stopped agent's panel says the same (StopPanel). */}
+      {machineOn && !halted && <p class="ah-need">The githost machine it ran on usually shuts down within a few minutes. Until it does, anything {short} left running there goes on, and can still use any key or secret it was given.</p>}
       {/* Waiting for the month to turn: whose limit, until when, and the way to raise it or who can (githost#739). */}
       {state.limited === true && stateKnown && (limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : <p class="ah-need">{state.why}.{state.until != null && <> It carries on by itself <Time at={state.until} />.</>}</p>)}

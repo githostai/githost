@@ -182,7 +182,9 @@ const LimitNote = ({
 
 /** Whether a refusal means the machine is down: an own codespace that is answers as if it weren't there. */
 const isDown = (whose: Whose, r: MachineRefusal): boolean =>
-  r.kind === "asleep" || (whose.agent === undefined && r.kind === "not-yours");
+  r.kind === "asleep" ||
+  (whose.agent === undefined &&
+    (r.kind === "not-yours" || r.kind === "didnt-start"));
 
 /** How an agent is said to be while its session runs. */
 const AT_WORK: ReadonlySet<string> = new Set(["working", "resting"]);
@@ -337,16 +339,20 @@ export default function Machine(props: Props): ReactNode {
 
   /** How many times this page has asked for it to start: the first is its own, the rest are presses. */
   const wakes = useRef(0);
+  /** Its start is being asked for: until that's answered, a failure it says is the last start's. */
+  const asking = useRef(false);
   const wake = useCallback(
     async (evenIfLocked: boolean) => {
       // Said at once: the request is on its way, and a press that shows nothing reads as broken.
       setTick(0);
       setState({ kind: "waking", since: Date.now() });
       wakes.current += 1;
+      asking.current = true;
       const res = await fetch(
         machineUrl(whose, "wake", evenIfLocked ? { locked: "start" } : {}),
         { method: "POST", credentials: "same-origin" },
       ).catch(() => null);
+      asking.current = false;
       if (res === null)
         setState({
           kind: "refused",
@@ -407,9 +413,12 @@ export default function Machine(props: Props): ReactNode {
       void (async () => {
         setTick((n) => n + 1);
         if (tick % 3 !== 2) return;
+        const before = asking.current;
         const r = await arrive();
         if (r === "cloning" || "folder" in r) setState(arrivedAt(r));
-        else if (
+        else if (r.kind === "didnt-start") {
+          if (!before) setState({ kind: "refused", refusal: r });
+        } else if (
           // Past three minutes it isn't coming: still asleep, it offers to wake it again.
           !(
             (r.kind === "asleep" ||
@@ -590,6 +599,7 @@ export default function Machine(props: Props): ReactNode {
                 ? (limitSaid ?? { line: refusal.line, link: null, who: null })
                 : undefined
             }
+            why={refusal?.kind === "didnt-start" ? refusal.line : undefined}
             onStart={() => void wake(false)}
           />
         </div>
@@ -864,6 +874,25 @@ export default function Machine(props: Props): ReactNode {
             <a className="btn" href={back}>
               Back to {backTo}
             </a>
+          </div>
+        </>
+      )}
+      {r.kind === "didnt-start" && (
+        <>
+          <h1 id="mc-refused-h">{short} didn't start</h1>
+          <p>
+            {r.line}
+            {asLeft && " Its files are as you left them."}
+          </p>
+          <div className="mc-acts">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void wake(false)}
+            >
+              Start {short}
+            </button>
+            <a href={back}>Back to {backTo}</a>
           </div>
         </>
       )}
@@ -1179,12 +1208,15 @@ function useStanding(
   /** Looks in a row that weren't answered. */
   const [missed, setMissed] = useState(0);
   const [signedOut, setSignedOut] = useState(false);
+  /** Its start is being asked for: until that's answered, a failure it says is the last start's. */
+  const asking = useRef(false);
   useEffect(() => {
     let over = false;
     // One that's up is never refused for a month's limit, so that means it's asleep too.
     const went = (r: MachineRefusal): boolean =>
       r.kind === "limit" || isDown(whose, r);
     const look = async (): Promise<void> => {
+      const before = asking.current;
       const res = await fetch(machineUrl(whose, "lately", { within: "60" }), {
         credentials: "same-origin",
       }).catch(() => null);
@@ -1223,7 +1255,9 @@ function useStanding(
               ? had
               : { kind: "offline", computer: r.computer, since: Date.now() },
           );
-        else if (went(r))
+        else if (r.kind === "didnt-start" && up.kind === "starting") {
+          if (!before) setUp({ kind: "down", failed: r.line });
+        } else if (went(r))
           setUp((had) =>
             had.kind === "down" ||
             (had.kind === "starting" && Date.now() - had.since < START_MS)
@@ -1262,11 +1296,13 @@ function useStanding(
   }, [whose, at, looked, until, up, on, onShut]);
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
+    asking.current = true;
     void (async () => {
       const res = await fetch(machineUrl(whose, "wake"), {
         method: "POST",
         credentials: "same-origin",
       }).catch(() => null);
+      asking.current = false;
       if (res?.ok === true) return;
       const said = res === null ? undefined : await refusalBody(res);
       if (said?.type === "locked") onShut("locked");

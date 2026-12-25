@@ -472,7 +472,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, and the names' telling marked before the keys object is asked and after (saved-names-mark.ts): 4 written, at any size.
     rows: { read: 8, written: 6 },
     summary:
-      "Answer an ask (secrets:write, a person): {value?, where?, until?}. Keys.View. can() (1) and the keys object (1).",
+      "Answer an ask (secrets:write, a person): {value?, where?, until?, mayPassOn?}. Keys.View. can() (1) and the keys object (1).",
   },
   {
     aspect: "keys",
