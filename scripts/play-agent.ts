@@ -100,7 +100,29 @@ export async function turn(
       },
     ],
   });
-  return now === "over" ? await tool(team, token, "turn_end", {}) : {};
+  if (now === "working") return {};
+  const ended = await tool(team, token, "turn_end", {});
+  // One with a goal rests on what it waits for, such as its person's answer, as githost's plugin has it.
+  const { goal, waiting } = ended;
+  const version: unknown =
+    typeof goal === "object" && goal !== null
+      ? Reflect.get(goal, "version")
+      : undefined;
+  const on = (Array.isArray(waiting) ? (waiting as unknown[]) : []).filter(
+    (w): w is { on: string; person?: boolean; until?: unknown } =>
+      typeof w === "object" &&
+      w !== null &&
+      typeof Reflect.get(w, "on") === "string",
+  );
+  if (typeof version === "number" && on.length > 0)
+    await tool(team, token, "turn_rest", {
+      version,
+      as: "waiting",
+      on: [...new Set(on.map((w) => w.on))],
+      what: on.map(({ person: _person, until: _until, ...w }) => w),
+      person_only: on.every((w) => w.person === true),
+    });
+  return ended;
 }
 
 /**

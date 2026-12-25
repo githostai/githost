@@ -455,7 +455,7 @@ try {
   const NEEDS = "needs a way to use Claude before it can start";
   ok(first.html.includes(NEEDS), "says what it needs");
   ok(
-    first.html.includes("This is a limit, not a price."),
+    first.html.includes("counted at what an API key would pay"),
     "and what the amount means, before anything is connected",
   );
   await shoot("1-no-key", "/new/program");
@@ -482,7 +482,7 @@ try {
   ok(started !== undefined && started !== null, "one of them started it");
   const waiting = await settled(started);
   say(`GET waiting: ${String(waiting.spent)} subrequests`);
-  ok(waiting.html.includes("Everything is made"), "says it's made");
+  ok(waiting.html.includes("Nothing has started yet"), "says it waits");
   ok(
     waiting.html.includes("as soon as it can use Claude"),
     "and what it waits for",
@@ -520,7 +520,7 @@ try {
   }
   say(`the lead began ${String(Date.now() - keyed)} ms after the key`);
   ok(
-    !(await page(started)).html.includes("Everything is made"),
+    !(await page(started)).html.includes("Nothing has started yet"),
     "and it says so",
   );
   const blank = await page("/new/program");
@@ -571,7 +571,7 @@ try {
       `${repo}/issues/1/comments`,
       String(get(minted.body, "token")),
       {
-        body: "### What I understood\n\nYou type a name a street used to have, and see where it is on today's map.\n\n- My guess: you can look up today's name too, and see what it was called before.\n- My guess: in Portuguese and English. You wrote in English, about Lisbon.\n\n### What I'm doing first\n\nFinding which old names are already published, and putting ten of them on a page you can open.",
+        body: "### What I understood\n\nYou type a name a street used to have, and see where it is on today's map.\n\n- My guess: you can look up today's name too, and see what it was called before.\n- My guess: in Portuguese and English. You wrote in English, about Lisbon.\n\n### What I'll do first\n\nFinding which old names are already published, and putting ten of them on a page you can open.",
       },
     );
     strictEqual(wrote.status, 201, JSON.stringify(wrote.body));

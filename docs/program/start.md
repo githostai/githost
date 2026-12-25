@@ -26,8 +26,9 @@ Before you press **Start**, the page lists what it will make:
 - **The lead:** an agent of yours that can write to that one repository and nothing else, and start agents that can do no more than
   it can.
 - **The most it may spend:** $20 unless you say otherwise, for the lead and every agent below it ([Budgets](../using/agents.md#budgets)).
-  It's a limit and not a bill: on your own computer githost charges nothing for it, and on a Claude plan the work counts against that
-  plan. The lead stops after that much work at Anthropic's prices, and you can raise it.
+  On a Claude plan, the work uses what your plan includes, as your own work with Claude does, and you pay more only if you've turned on
+  usage credits and the plan runs out. With an API key, Anthropic bills you for what's used. Either way, the lead stops after that much
+  work, counted at what an API key would pay, and you can raise it. On your own computer githost charges nothing for it.
 
 In a repository you have, a file that's there already stays as it is, and the page says which ones it would add.
 
@@ -47,7 +48,7 @@ same ways, and tells you what it's waiting for.
 
 ## The first minutes
 
-You land on a page for the new program. The lead's first words there are **what it understood** and **what it's doing first**, with
+You land on a page for the new program. The lead's first words there are **what it understood** and **what it'll do first**, with
 its guesses marked as guesses. If one is wrong, say so in the box below. The lead doesn't wait for you, and hears you when you do.
 If you'd rather it waited, say so in what you ask for, such as "wait for my yes": it then says what it plans, asks you, and starts
 once you've answered.
@@ -65,9 +66,9 @@ Between its messages to you, the page also shows what your lead last said it's d
 If your lead stops or waits without writing to you, the page shows the last thing it said in its session, since that may be all there is to say why.
 While your lead has helpers at work in its own session, the page lists what each was asked. How your lead stands is one of these:
 
-- **Everything is made:** your lead has nothing to run on yet, and starts by itself once you've set something up.
+- **Nothing has started yet:** everything is made, but your lead has nothing to run on. It starts by itself once you've set something up.
 - **Your lead needs your answer:** it can't go on without you. Answer there, or on the issue.
-- **Your lead has a question for you:** it asked you something on the issue, and goes on meanwhile with what doesn't need your answer.
+- **Your lead has a question for you:** it asked you something on the issue, and may go on meanwhile with what doesn't need your answer.
 - **Sent to your lead:** your lead goes on once it has read what you said, and the page follows by itself. A Not yet counts too.
   What you told your lead stays on the page. In a long conversation, your lead's older messages leave the page first, and your issue
   has everything.

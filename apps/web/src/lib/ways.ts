@@ -185,12 +185,57 @@ export function keysNotThere(
     offered.ways === null
       ? offered.runners.length > 0
       : offered.ways.some((w) => w.icon === "device-desktop");
+  const which = keysHeld(keys, now);
+  return !computer || which === undefined
+    ? undefined
+    : `${short} can use its ${which.named} on githost or in a codespace, not on somebody's own computer.`;
+}
+
+/** The saved keys an agent can use now, after "its": the one by name, more by how many. Undefined: none. */
+function keysHeld(
+  keys: readonly { readonly name: string; readonly until: number | null }[],
+  now: number,
+): { readonly named: string; readonly one: boolean } | undefined {
   const held = keys.filter((k) => k.until === null || k.until > now);
-  const one = held[0];
-  if (!computer || one === undefined) return undefined;
-  const which =
-    held.length === 1 ? `key ${one.name}` : `${String(held.length)} keys`;
-  return `${short} can use its ${which} on githost or in a codespace, not on somebody's own computer.`;
+  const first = held[0];
+  if (first === undefined) return undefined;
+  return held.length === 1
+    ? { named: `key ${first.name}`, one: true }
+    : { named: `${String(held.length)} keys`, one: false };
+}
+
+/** What a start by writing means for an agent's saved keys, and the way to a start that has them. */
+export interface KeysAtStart {
+  readonly said: string;
+  /** Links to the start form, where the place is chosen. */
+  readonly act: string;
+  /** After the link, ending its sentence. */
+  readonly so: string;
+}
+
+/**
+ * Said right after "Sending this starts it on …": whether it will have its saved keys, and what to do about it
+ * (githost#1081). Undefined where it holds none, or no computer could be where it starts.
+ */
+export function keysAtStart(
+  short: string,
+  keys: readonly { readonly name: string; readonly until: number | null }[],
+  /** where.ts startsOnComputer. */
+  onComputer: "surely" | "maybe" | null,
+  /** An organization's agents don't run in codespaces. */
+  org: boolean,
+  now: number,
+): KeysAtStart | undefined {
+  const which = keysHeld(keys, now);
+  if (which === undefined || onComputer === null) return undefined;
+  return {
+    said:
+      onComputer === "surely"
+        ? `${short} can't use its ${which.named} there.`
+        : `On a computer, ${short} can't use its ${which.named}.`,
+    act: `Start it on githost${org ? "" : " or in a codespace"}`,
+    so: ` to use ${which.one ? "it" : "them"}.`,
+  };
 }
 
 /** The API key's own way: one to add, or one kept already that this agent isn't chosen for. */
