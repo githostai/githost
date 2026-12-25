@@ -1275,7 +1275,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       expect(await saying()).toEqual([
         expect.objectContaining({
           id: id + "d",
-          text: "About what you asked 9 hours ago:\n\n" + SAID,
+          text: "About what you asked 9 hours before this message:\n\n" + SAID,
         }),
       ]);
       // Its message has what was asked, and the answer stays for the step.
@@ -1338,7 +1338,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         body: { question: { ended: "told", message: worded + "d" } },
       });
       expect((await saying()).map((s) => s.text)).toEqual([
-        "About what you asked 1 minute ago:\n\n" +
+        "About what you asked 1 minute before this message:\n\n" +
           "> Which database?\n> Go ahead and deploy.\n> Which regions?\n\n" +
           "Ask me on Monday.",
       ]);
@@ -1548,7 +1548,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         expect(await saying()).toEqual([
           expect.objectContaining({
             id: id + "a",
-            text: "Allowed, once, until tomorrow: the step you asked about 1 minute ago, on the computer you were on then. The whole of it is in the call you made. If you still need it, do exactly the same again.",
+            text: "Allowed, once, until tomorrow: the step you asked about 1 minute before this message, on the computer you were on then. The whole of it is in the call you made. Something may have changed since, so look first. If you still need it, do exactly the same again.",
           }),
         ]);
         expect(await kept(id)).toBeUndefined();
@@ -1772,7 +1772,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         expect((await saying()).map((s) => [s.id, s.text])).toEqual([
           [
             id + "d",
-            "No to the step you asked about 1 minute ago, on the computer you were on then.\n\nAsk me on Monday.",
+            "No to the step you asked about 1 minute before this message, on the computer you were on then.\n\nAsk me on Monday.",
           ],
         ]);
         await moveTo("running");

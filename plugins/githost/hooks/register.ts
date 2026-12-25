@@ -4802,6 +4802,8 @@ interface AskedStep {
   input: string;
   /** Claude Code will ask a person about it. */
   asks: boolean;
+  /** When Claude Code put it to its person, as the plugin heard. */
+  askedAt: number;
   /** The hook holding its question. */
   holds: boolean;
   /** It has started: it was allowed. */
@@ -4997,6 +4999,7 @@ export class Questions {
       about,
       input: sameWhatever(input),
       asks: false,
+      askedAt: 0,
       holds: false,
       ran: false,
       sent: undefined,
@@ -5241,7 +5244,23 @@ export class Questions {
   }
 
   /**
-   * Claude Code asks (PermissionRequest): githost's answer, or undefined where the terminal has it. Resolves
+   * What its person allowed in place of this step, which ended with `done`: only where it never ran, and where Claude
+   * Code asked its person, only where it was the plugin that closed the question. Somebody at the terminal, or a hook of
+   * their own, may have answered in the same moment: after their yes it would run twice, and their no stands.
+   */
+  runsInstead(id: string, done: unknown): Allowed | undefined {
+    const step = this.steps.get(id);
+    if (step?.run === undefined || step.ran) return undefined;
+    if (!step.asks) return step.run;
+    const said = isObj(done) ? [done.deny, done.text, done.result] : [];
+    const ours = allowedHint(step.run);
+    return said.some((t) => typeof t === "string" && t.includes(ours))
+      ? step.run
+      : undefined;
+  }
+
+  /**
+   * Claude Code asks (PermissionRequest), and has since `since`: githost's answer, or undefined where the terminal has it. Resolves
    * once the question is settled, however long that takes; at once where nobody is asked or nothing may go.
    */
   async ask(
@@ -5249,6 +5268,7 @@ export class Questions {
     helper: string | undefined,
     input: unknown,
     folder: string | undefined,
+    since: number,
   ): Promise<Decision | undefined> {
     const said = sameWhatever(input);
     const asking = [...this.steps.values()].filter(
@@ -5262,6 +5282,7 @@ export class Questions {
     const id = [...this.steps].find(([, s]) => s === step)?.[0];
     if (step === undefined || id === undefined) return undefined;
     step.holds = true;
+    step.askedAt = since;
     step.input = said;
     if (folder !== undefined) step.held = { id, input, folder };
     const may = await this.may(step);
@@ -5459,7 +5480,6 @@ export class Questions {
         () => step.over !== undefined,
         () => this.mayStill(args),
       );
-    const since = Date.now();
     let r = await send(args);
     if (isObj(r) && r.allowed === true && step.over === undefined) {
       if (await this.useKept(step, args)) {
@@ -5473,10 +5493,10 @@ export class Questions {
     if (
       isObj(r) &&
       r.run !== undefined &&
-      Date.now() - since > UNREAD_MS &&
+      Date.now() - step.askedAt > UNREAD_MS &&
       step.over === undefined
     )
-      r = await send(withoutPoints(args));
+      r = await send({ ...withoutPoints(args), uses: false });
     step.sending = false;
     const folder = str(args, "folder");
     const near =
@@ -11263,18 +11283,19 @@ export function register(on: On): void {
         done = await next(given);
         const ran = questions?.hasRun(id) === true;
         const wasAsked = questions?.asked(id) === true;
+        const allowed = questions?.runsInstead(id, done);
         // What a step that ran says of permissions is its own: `make: Permission denied`.
         const rule = runs === true && !ran ? askRuleOf(given) : undefined;
         const refused = rule === undefined ? undefined : refusalOf(done);
         return rule === undefined || refused === undefined
-          ? { answer: done, ran, wasAsked, allowed: questions?.runsAs(id) }
+          ? { answer: done, ran, wasAsked, allowed }
           : {
               answer: {
                 deny: `${refused}\n${hintFor(id, rule, str(given, "command"))}`,
               },
               ran,
               wasAsked,
-              allowed: questions?.runsAs(id),
+              allowed,
             };
       } finally {
         questions?.ended(id, done);
@@ -11474,6 +11495,7 @@ export function register(on: On): void {
     };
   });
   on("classic.PermissionRequest", async ($, e, next) => {
+    const since = Date.now();
     const below = next(e);
     const tool = isObj(e) ? str(e, "tool_name") : undefined;
     if (questions === undefined || !isObj(e) || tool === undefined)
@@ -11481,7 +11503,7 @@ export function register(on: On): void {
     await offerAnswers($).catch(() => undefined);
     const done = new AbortController();
     const answer = questions
-      .ask(tool, str(e, "agent_id"), e.tool_input, str(e, "cwd"))
+      .ask(tool, str(e, "agent_id"), e.tool_input, str(e, "cwd"), since)
       .catch(() => undefined)
       .then((decision) => (decision === undefined ? undefined : { decision }));
     // The person's own hooks answer as they would without githost.

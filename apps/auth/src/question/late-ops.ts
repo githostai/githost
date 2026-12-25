@@ -169,8 +169,8 @@ function textOf(
   const { asks } = askedTool(q.tool, q.input);
   const about =
     "About what you asked " +
-    PermissionOps.agoOf(now - (q.firstAskedAt ?? q.askedAt)) +
-    ":";
+    PermissionOps.spanOf(now - (q.firstAskedAt ?? q.askedAt)) +
+    " before this message:";
   if (body.replies !== null)
     return (
       about +
