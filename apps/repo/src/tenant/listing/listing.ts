@@ -123,7 +123,8 @@ const KEEPS_FINISHED_MS = 7 * QUIET_MS;
 
 /**
  * Past LED_SCAN, how many of those last written to about their goal Home's read looks at for the few that rest on that
- * word: most have taken their goal up again since, and keep when they were written to.
+ * word. One already at work when it was written to keeps the time of it while it works on, and the index can't leave
+ * those out, since one that only answered rests with its goal still "working" (restsOnWord).
  */
 const ANSWERED_SCAN = 40;
 

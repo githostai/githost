@@ -2437,7 +2437,7 @@ describe("the owner's listing row", () => {
     expect(await led()).not.toContain(id(0));
     await wrote(0, "idle", 6);
     expect((await led())[0]).toBe(id(0));
-    // More written to since that took their goals up again don't hide it.
+    // More written to since, at work and still at it, don't hide it.
     for (let i = 1; i < LEADS; i++) await wrote(i, "working", 1);
     expect((await led())[0]).toBe(id(0));
     const used = await routeRows(env.TenantDomain.getByName(T), ask);
