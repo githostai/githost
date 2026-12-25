@@ -13,6 +13,9 @@
 // With BEFORE=<an earlier githost-runner> the agent's conversation begins on that one. The computer is then updated to
 // RUNNER while the agent sleeps, and a message wakes it: the rules hold for it as well.
 //
+// With SEVERAL=1 the agent has a second repository, so none of the first one's rules are used: the agent is told, its page
+// names the repository that keeps some, and the step it denies runs, as the person's own settings allow it.
+//
 // PLUGIN=<folder> gives the computer another plugin than this checkout's, such as the release's own.
 //
 // Needs Docker. The model and the sign-in to Claude are made up, as in walk-question.ts, and so the runner is given a
@@ -50,6 +53,8 @@ const SETTINGS = {
     ],
   },
 };
+const SEVERAL_SAYS =
+  /The agent has several repositories, so none of their own Claude Code settings are used, .*/;
 const PAGE_SAYS =
   /Of this repository's Claude Code settings, only its ask and deny rules are used, because .*/;
 
@@ -89,6 +94,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const runner = must(process.env["RUNNER"], "RUNNER");
   const claude = must(process.env["CLAUDE"], "CLAUDE");
   const before = process.env["BEFORE"];
+  const several = process.env["SEVERAL"] === "1";
   const name = `walk-rules-${Date.now().toString(36)}`;
   const plugin = withoutRules(
     process.env["PLUGIN"] ?? join(import.meta.dirname, "../../plugins/githost"),
@@ -98,6 +104,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   let computer: string | undefined;
   let login: string | undefined;
   let repo: string | undefined;
+  let second: string | undefined;
   try {
     step("makes a repository that keeps rules");
     const me = str(obj((await api("GET", "/user")).body)["login"], "a login");
@@ -117,9 +124,15 @@ export default async function walk(w: LiveWalk): Promise<void> {
       },
     );
     check("it keeps its settings", kept.status === 201, kept.status);
+    if (several) {
+      const other = { name: `${name}-b`, private: true, auto_init: true };
+      const also = await api("POST", "/user/repos", other);
+      check("so is a second one", also.status === 201, also.status);
+      second = `${me}/${other.name}`;
+    }
     const agent = await api("POST", "/user/agents", {
       name,
-      repositories: [repo],
+      repositories: second === undefined ? [repo] : [repo, second],
       role: "write",
     });
     check("an agent works in it", agent.status === 201, agent.status);
@@ -153,7 +166,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       ".claude/settings.json": {
         permissions: {
           defaultMode: "default",
-          allow: ["Bash(git:*)", "Bash(cd:*)", "Bash(echo:*)", "Bash(pwd)"],
+          allow: ["Bash(git:*)", "Bash(cd:*)", "Bash(echo:*)", "Bash(sleep:*)"],
         },
       },
       ".claude.json": { numStartups: 1, hasCompletedOnboarding: true },
@@ -230,6 +243,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
       `CALL Bash ${JSON.stringify({ command, description })}`;
     const steps = [
       "Four things to do.",
+      // Several clones can come while it works.
+      ...(several ? [call("sleep 30", "Wait for the clones")] : []),
       call(`cd ${name}`, "Go to the clone"),
       call(PLAIN, "Read the last commit"),
       call(DENIED, "Tag it"),
@@ -271,6 +286,42 @@ export default async function walk(w: LiveWalk): Promise<void> {
       arr(obj((await api("GET", `${at}/questions`)).body)["open"]).map((q) =>
         obj(q),
       );
+
+    if (several) {
+      step("goes by none of the rules, and says so");
+      const tagged = (): boolean =>
+        inside(
+          `for g in $(find ~ -path '*/${name}/.git' -prune); do git -C "$(dirname "$g")" tag; done`,
+        ).includes("never-made");
+      await until("the push lands", 240, async () =>
+        (await branches()).includes("asked-first"),
+      );
+      console.log(`  ${results().join("\n  ")}`);
+      check("the step one repository denies ran", tagged());
+      check("nobody was asked", (await open()).length === 0);
+      const told = (model.asked.at(-1) ?? "").includes(
+        "You have several repositories, so none of their own Claude Code settings",
+      );
+      check("the agent is told", told);
+      let says: string | undefined;
+      await until("its page says so", 60, async () => {
+        await page.goto(`${base}/agents/${login ?? ""}`);
+        const main = await page.locator("main").innerText();
+        says = SEVERAL_SAYS.exec(main.replaceAll("`", ""))?.[0];
+        return says !== undefined;
+      });
+      check(
+        "its page names the one",
+        says?.endsWith(`: ${name}.`) === true,
+        says,
+      );
+      await shot("1-several", true);
+      check(
+        "the repository's hook never ran",
+        !inside("ls ~").split("\n").includes(HOOK_RAN),
+      );
+      return;
+    }
 
     step("waits for its question");
     await until("it asks", 240, async () => (await open()).length > 0);
@@ -345,8 +396,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const gone = await api("POST", `/users/${login}/retire`, {});
       check("the agent is retired", gone.status < 300, gone.status);
     }
-    if (repo !== undefined) {
-      const gone = await api("DELETE", `/repos/${repo}`);
+    for (const each of [repo, second]) {
+      if (each === undefined) continue;
+      const gone = await api("DELETE", `/repos/${each}`);
       check("the repository is deleted", gone.status === 204, gone.status);
     }
     try {
