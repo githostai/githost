@@ -185,7 +185,8 @@ codespace until it stops. The page leads to where you can stop them. [Renewing a
 lets it go on with its work without the secret.
 
 For a Codespaces secret of an organization or its repositories, the question before you delete it, and the page after,
-name the organization's agents on githost's own machines that may still have it. Its owners find those names on the
+name the organization's agents on githost's own machines that may still have it. An agent stays named until its machine is off,
+even once you've renewed it, since a file it saved or a program it left running may still have a copy. Its owners find those names on the
 secrets page for a day. Two kinds of agent may have it and aren't named: one working in somebody's codespace, and somebody
 else's agent that can write in the repository. No agents are named for Claude's own credentials.
 
