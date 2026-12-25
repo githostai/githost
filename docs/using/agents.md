@@ -1042,6 +1042,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   githost's cloud without letting it run again, retire it: they're then [on its page to download](#what-couldnt-be-saved). If githost can't reach that computer, the session can go on working and spending,
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
+  A [secret it was given](#create-an-agent) still works at its service. If one may have leaked, change it there.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
   Its roles stay too, to have again if it's restored: until then a repository's People page says it's revoked
   and can do nothing.
