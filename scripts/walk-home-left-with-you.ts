@@ -1,6 +1,6 @@
 // What Home says is still between somebody and their agents, the morning after (githost#1084, githost#1067): one finished
-// by a merge that left her things to do, with the box to tick right there, and one she wrote to last whose job isn't
-// done. Somebody who reads only the page's first line hears of both.
+// by a merge that left her things to do, with the box to tick right there. A lead she wrote to last isn't, while the agents
+// it started work. Its first line on a quiet morning: walk-home-quiet-morning.ts.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-home-left-with-you.ts
 import type { Walk } from "./look.ts";
@@ -113,8 +113,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check("and nothing from before the merge", !says.includes(BEFORE), says);
   check(
-    "the first line says so",
-    (await line()).includes(`${DONE} finished, and left you something to do.`),
+    "with this much waiting, the first line leaves it to the row",
+    !(await line()).includes("left you something to do"),
     await line(),
   );
 
@@ -140,21 +140,16 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("button", { name: "Send" }).click();
   await page.waitForTimeout(3_000);
   await rests();
-  await until("the first line says who she wrote to last", async () =>
-    (await line()).includes(
-      `${LAST} hasn't finished, and you wrote to it last.`,
-    ),
+  const wrote = `Write to ${LAST}`;
+  await until("its row says that she wrote to it", async () =>
+    flat(await page.locator("main").innerText()).includes(wrote),
   );
   check(
-    "and it has a row there too",
-    (await still.getByRole("link", { name: `Write to ${LAST}` }).count()) === 1,
+    "a lead whose agents are at work isn't left with her",
+    (await still.getByRole("link", { name: wrote }).count()) === 0,
     flat(await still.innerText()),
   );
   await four("still");
-
-  // The link in the first line leads there.
-  await page.locator('main h1 a[href="#still-h"]').first().click();
-  check("its link leads to the rows", page.url().endsWith("#still-h"));
 
   // Ticked where it stands, by its words: it stays, ticked, so a slip can be taken back.
   await page.goto(`${base}/`);
@@ -194,10 +189,7 @@ export default async function walk(w: Walk): Promise<void> {
     next,
   );
   await box.click();
-  await page
-    .locator("main h1", { hasText: "left you something to do" })
-    .waitFor({ state: "detached" });
-  check("with none left, the first line stops saying it", true);
+  await row.locator('button.asks-b[value^="off:"]').waitFor();
   await page.goto(`${base}/`);
   check("and then the row is gone", (await row.count()) === 0);
 }
