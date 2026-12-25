@@ -1,7 +1,7 @@
 // Has every repository on an instance say what it keeps for its owner's pages, once, after a deploy that brought something
 // new to say: how many keys are saved in it (`keys-count.ts`, githost#902), and every name it saves a key or a secret under
-// (`saved-names`, githost#1058). A repository says so after any request, so one that nobody has touched since hasn't
-// said: its owner's Keys page misses its keys, or names it as not heard from. This asks each for its keys' asks.
+// (`saved-names`, githost#1058), with when its value was last saved and by whom (githost#1072). A repository says so after any request, so one that nobody has touched since hasn't
+// said: its owner's Keys page misses its keys, or names it as not heard from, and the list of every key and secret has no dates for it. This asks each for its keys' asks.
 // It changes no key and no ask. A repository whose keys nobody has ever asked about gets the storage they'd be kept in,
 // empty, as it does when somebody opens its Settings › Keys.
 //
