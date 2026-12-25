@@ -230,7 +230,10 @@ export default async function walk(w: Walk): Promise<void> {
     const also = await page.locator(".wt-also a").allInnerTexts();
     const part = page.locator("[data-live-part=waiting]");
     const said = (await part.innerText()).replace(/\s+/g, " ");
-    const heading = await page.locator("h1").first().innerText();
+    const heading = (await page.locator("h1").first().innerText()).replace(
+      /\s+/g,
+      " ",
+    );
     return { rows, also, said, heading };
   };
   const until = async (
@@ -262,10 +265,18 @@ export default async function walk(w: Walk): Promise<void> {
       said.includes("started by tide-lead") &&
       said.includes(`On ${LONG}. Answer there`),
   );
-  const { heading, rows, also } = await read();
+  const { heading, rows, also, said } = await read();
   const more = /(\d+) (?:more agents|things?)/.exec(also.join(" "))?.[1] ?? "0";
+  // One named under the list may have more than one: "agents-routes (2 things)".
+  const besides = [...said.matchAll(/\((\d+) things\)/g)].reduce(
+    (n, m) => n + Number(m[1]) - 1,
+    0,
+  );
   const held =
-    rows.length + also.filter((x) => !/^\d/.test(x)).length + Number(more);
+    rows.length +
+    also.filter((x) => !/^\d/.test(x)).length +
+    Number(more) +
+    besides;
   check(
     "the heading counts what the list holds",
     heading.includes(`${String(held)} `) && heading.includes("waiting for you"),
@@ -273,10 +284,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "no row says Waiting for you again",
-    (await page.locator(".wt-row", { hasText: "Waiting for you" }).count()) ===
+    (await page.locator(".wt-row", { hasText: /Waiting for you/ }).count()) ===
       0,
   );
   await four("waiting", "#waiting-h");
+  await four("closing-a-question", ".wt-closing");
   await page.setViewportSize({ width: 1440, height: 1300 });
   await page.getByRole("link", { name: /^Answer there kelp-reader/ }).click();
   await page.waitForURL(
@@ -309,6 +321,12 @@ export default async function walk(w: Walk): Promise<void> {
         `the cursor is in the box at ${String(width)}, ${colorScheme}`,
         (await page.evaluate("document.activeElement?.id")) === "comment-body",
       );
+      check(
+        `the question is in sight as she writes, at ${String(width)}, ${colorScheme}`,
+        (await page.evaluate<number>(
+          "document.querySelector('.answer-to').getBoundingClientRect().top",
+        )) >= 40,
+      );
       await shot(`the-box-${String(width)}-${colorScheme}`);
       const over = await page.evaluate<number>(
         "document.documentElement.scrollWidth - innerWidth",
@@ -324,6 +342,42 @@ export default async function walk(w: Walk): Promise<void> {
     (await buttons()) === "Answer",
     await buttons(),
   );
+  // From Notifications, where another of them waits, not opened yet.
+  const fromNews = async (words: string): Promise<string> => {
+    await page.goto(`${base}/notifications`);
+    await page
+      .locator(".nt-row", { hasText: words })
+      .locator("a.n-title")
+      .first()
+      .click();
+    await page.waitForURL(/\/(?:issues|pull)\/\d+/);
+    return page.url();
+  };
+  const news = await fromNews("Which twelve harbors the first tables cover");
+  check(
+    "Notifications leads to the same box",
+    /\?answer=\d+#issuecomment-\d+$/.test(news) &&
+      (await buttons()) === "Answer",
+    news,
+  );
+  // A pull request has the same box. The team's agent-page wrote to her on one.
+  const pull = await fromNews("An agent's page: what it's on");
+  await page.goto(
+    pull.replace(
+      /(?:\?[^#]*)?#issuecomment-(\d+)$/,
+      "?answer=$1#issuecomment-$1",
+    ),
+  );
+  check(
+    "a pull request's box answers too, with nothing beside it that closes it",
+    pull.includes("/pull/") && (await buttons()) === "Answer",
+    { pull, buttons: await buttons() },
+  );
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.locator('.answer-to a[href="#comment-body"]').click();
+    await shot(`on-a-pull-${String(width)}`);
+  }
   await page.goto(bare);
   check(
     "come to any other way, the box is as ever",

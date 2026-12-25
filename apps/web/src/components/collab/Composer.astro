@@ -49,7 +49,7 @@ const Wrap = gutter ? "div" : Fragment;
     <SignInTo what="comment" />
   </section>
 ) : (
-<section class="composer" aria-labelledby="composer-h">
+<section class:list={["composer", answers !== undefined && "composer-answers"]} aria-labelledby="composer-h">
   <h2 id="composer-h" class="composer-h">{answers === undefined ? "Add a comment" : `Answer ${answers}`}</h2>
   {can.can_comment.ok ? (
     <form method="post" class="stack">
@@ -83,10 +83,14 @@ const Wrap = gutter ? "div" : Fragment;
 </Wrap>
 <script>
   // A link to the box puts the cursor in it. A browser does that by itself for a field it's sent to, but Safari
-  // then drops what's typed, unless the box was focused as the link was pressed.
+  // then drops what's typed, unless the box was focused as the link was pressed. Where all of it is on the screen, the
+  // page stays where it is, so what they're answering stays in sight (githost#1089).
   document.addEventListener("click", (e) => {
-    if (e.target instanceof Element && e.target.closest('a[href="#comment-body"]') !== null)
-      document.getElementById("comment-body")?.focus({ preventScroll: true });
+    const box = document.getElementById("comment-body");
+    if (box === null || !(e.target instanceof Element) || e.target.closest('a[href="#comment-body"]') === null) return;
+    const { top, bottom } = (box.closest(".composer") ?? box).getBoundingClientRect();
+    if (top >= 0 && bottom <= innerHeight) e.preventDefault();
+    box.focus({ preventScroll: true });
   });
 </script>
 <style>
@@ -96,4 +100,5 @@ const Wrap = gutter ? "div" : Fragment;
   .composer p { margin: 0; }
   .composer .stack > * + * { margin-top: var(--space-parts); }
   #comment-body { scroll-margin-top: 7rem; } /* spacing: come to by its address, it keeps its heading and tabs in sight */
+  .composer-answers #comment-body { scroll-margin-top: 16rem; } /* spacing: and the end of the question above it */
 </style>
