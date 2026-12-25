@@ -32,7 +32,7 @@ const claim = randomBytes(16).toString("hex");
 // (scripts/walk-signin.ts, scripts/walk-leaked-signin.ts).
 const idp = await claimIdp(
   base,
-  ["mara", "ines", "mara-work", "tomas", "noor", "ruth"],
+  ["mara", "ines", "mara-work", "tomas", "noor", "ruth", "jo"],
   "Harbor SSO",
 );
 const state = resolve(env("GITHOST_STATE_DIR") ?? join(work, "state"));
@@ -171,22 +171,28 @@ const runner = async (path: string, body: unknown): Promise<void> => {
   if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
 };
 let live = seeded.live ?? [];
-/** Which of the team's agents are being stopped: those that changed last, as mara's list of them says. */
-const agentsStopping = async (): Promise<ReadonlySet<string>> => {
+/** The live sessions of agents that are stopped: of those that changed last, as mara's list of them says. */
+const ofStopped = async (): Promise<ReadonlySet<string>> => {
   const r = await fetch(
     `${base}/api/v3/orgs/harbor/agents?sort=changed&per_page=100`,
     { headers: { authorization: `Bearer ${seeded.token}` } },
   );
   if (!r.ok) throw new Error(`the team's agents: ${String(r.status)}`);
   const rows = (await r.json()) as {
-    login: string;
-    run: { state: string };
+    run: { id: string; status: string } | null;
+    suspended: { cause: string } | null;
   }[];
   return new Set(
-    rows.filter((a) => a.run.state === "stopping").map((a) => a.login),
+    rows.flatMap(({ run, suspended }) =>
+      suspended?.cause !== "suspended" ||
+      run === null ||
+      run.status === "completed"
+        ? []
+        : [run.id],
+    ),
   );
 };
-/** The sessions seen stopping at the last beat. They end at the next, so a stop takes a minute or two. */
+/** Those of them that ran here at the last beat. They end at the next, so a stop takes a minute or two. */
 let ending: readonly string[] = [];
 const report = async (): Promise<void> => {
   if (seeded.runner === undefined) return;
@@ -202,8 +208,8 @@ const report = async (): Promise<void> => {
       disk_free: 182_400_000_000,
       budgets: true,
     });
-    const now = await agentsStopping();
-    ending = live.filter((l) => now.has(l.agent)).map((l) => l.session);
+    const stopped = await ofStopped();
+    ending = live.map((l) => l.session).filter((id) => stopped.has(id));
   } catch (error) {
     // serve may be down for a moment (a walk's whileDown): the next beat reports.
     console.error("demo-team: the computer's report", error);
