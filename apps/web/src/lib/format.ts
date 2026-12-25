@@ -1070,18 +1070,41 @@ export function rawPath(
   path: string,
   pull?: number,
 ): string {
-  const q = fileQuery(ref, path);
-  if (pull !== undefined) q.set("pull", String(pull));
-  return `${repoPath(repo)}/raw?${q}`;
+  return `${repoPath(repo)}/raw?${withPull(fileQuery(ref, path), pull)}`;
 }
 
-/** An HTML file filling the window, running (pages/[owner]/[repo]/open.astro). */
-export function openPath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/open?${fileQuery(ref, path)}`;
+/**
+ * The pull request an address says its commit came with (`?pull=`), for one that's in a fork: only with a commit's whole
+ * id, which is what the pages link. What it opens is the repository's to say (code-ops.ts borrowingFor).
+ */
+export function forkPull(url: URL): number | undefined {
+  const pull = url.searchParams.get("pull") ?? "";
+  return /^[0-9a-f]{40}$/.test(url.searchParams.get("ref") ?? "") &&
+    /^[1-9]\d{0,8}$/.test(pull)
+    ? Number(pull)
+    : undefined;
+}
+const withPull = (q: URLSearchParams, pull: number | undefined) => {
+  if (pull !== undefined) q.set("pull", String(pull));
+  return q;
+};
+/** An HTML file filling the window, running (pages/[owner]/[repo]/open.astro). `pull`: as rawPath has it. */
+export function openPath(
+  repo: string,
+  ref: string,
+  path: string,
+  pull?: number,
+): string {
+  return `${repoPath(repo)}/open?${withPull(fileQuery(ref, path), pull)}`;
 }
 /** What the frame on an HTML file's page loads (pages/[owner]/[repo]/frame.ts): nothing links it. */
-export function framePath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/frame?${fileQuery(ref, path)}`;
+export function framePath(
+  repo: string,
+  ref: string,
+  path: string,
+  pull?: number,
+): string {
+  return `${repoPath(repo)}/frame?${withPull(fileQuery(ref, path), pull)}`;
 }
 
 /** A branch's merge queue page (GitHub's /<owner>/<repo>/queue/<branch>). */

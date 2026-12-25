@@ -74,7 +74,7 @@ void describe("the pictures a diff draws", () => {
     assert.equal(svgOf({ ...file, omitted: undefined }, sides), undefined);
   });
 
-  void test("a web page's own page on each side, and none for a commit only in a pull request's fork", () => {
+  void test("a web page's own page on each side, and a commit only in a pull request's fork through it (githost#1054)", () => {
     const page = { ...file, path: "boats/names.html", omitted: undefined };
     const at = (oid: string) =>
       `/octo/cat/blob?ref=${oid}&path=boats%2Fnames.html`;
@@ -94,7 +94,7 @@ void describe("the pictures a diff draws", () => {
     // These sides are a fork's pull request's.
     assert.deepEqual(pagesOf(page, sides), {
       before: at(A),
-      after: undefined,
+      after: `${at(sides.after.oid).replace("/blob?", "/open?")}&pull=${String(sides.after.pull)}`,
     });
     assert.equal(pagesOf(file, here), undefined);
   });

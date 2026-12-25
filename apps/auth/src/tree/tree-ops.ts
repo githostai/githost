@@ -1931,7 +1931,7 @@ async function workPage(
             failed: false,
           };
         } catch (error) {
-          logRefused(`handing back work in ${repoId}`, error, REPO_GONE);
+          logRefused(`handing back work in r${repoId}`, error, REPO_GONE);
           if (isFinal(error))
             return {
               done: true,
@@ -1944,7 +1944,7 @@ async function workPage(
           if (giveUp) {
             console.error(
               "tree/step: gave up handing back work in",
-              repoId,
+              "r" + String(repoId),
               "after",
               attempt,
               "failed steps",
