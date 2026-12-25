@@ -1195,7 +1195,7 @@ void test("one that rests on its person's word with its goal not done says so an
   const first = led(rested(word))[0];
   assert.equal(first?.agentId, 1);
   assert.equal(first.rests?.words, "Resting");
-  assert.deepEqual(first.rests?.word, { at: word, yours: true });
+  assert.deepEqual(first.rests.word, { at: word, yours: true });
   // Whoever set the goal may have written instead.
   assert.equal(led(rested(word, 7))[0]?.rests?.word?.yours, false);
   // An answer from the version before doesn't say (githost#931).
