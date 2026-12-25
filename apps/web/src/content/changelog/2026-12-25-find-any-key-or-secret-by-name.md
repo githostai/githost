@@ -1,7 +1,7 @@
 ---
 title: "Find any key or secret by name, in one list"
 date: "2026-12-25"
-order: 1
+order: 2
 added: "2026-12-25T20:00:00Z"
 docs:
   label: "If a key or a secret leaks"
