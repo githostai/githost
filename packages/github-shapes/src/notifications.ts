@@ -55,6 +55,8 @@ export type ChangeFacts =
   | {
       readonly kind: "state";
       readonly to: "open" | "closed" | "merged";
+      /** Told as the subject's author: a merge of the agent's own pull request (githost#1074). */
+      readonly own?: true | undefined;
     }
   | { readonly kind: "draft"; readonly on: boolean }
   /** A pull request merges into another branch now. */
@@ -905,6 +907,12 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
     ...(t.givenBefore === undefined
       ? {}
       : { given_before: { at: iso(t.givenBefore.at) } }),
+    /** The agent's own pull request merged: what may be left to do is the agent's (githost#1039). */
+    ...(items.some(
+      (c) => c.kind === "state" && c.to === "merged" && c.own === true,
+    )
+      ? { own_merge: true }
+      : {}),
     ...(t.watch === null
       ? {}
       : {

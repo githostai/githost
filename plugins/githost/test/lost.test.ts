@@ -627,6 +627,7 @@ void test("a line given again says so, and to check what was done", () => {
     message: undefined,
     reach: undefined,
     meantFor: undefined,
+    ownMerge: false,
     tier: "ready_for_you",
     said: [],
     at: undefined,

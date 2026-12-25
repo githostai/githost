@@ -3,8 +3,7 @@
 // It long-polls githost for what has settled for this agent (requests, what's said
 // to it, watches, you're next) through the session's own `githost` MCP
 // connection, and keeps it in an inbox (githost#96): what's ready for the agent
-// goes in at once, and the rest waits for a turn that starts anyway, or about a
-// minute. What piled up goes in as one message, which the engine labels "The
+// goes in at once, and the rest waits for a turn that starts anyway. What piled up goes in as one message, which the engine labels "The
 // githost plugin sent a message" (or beside a prompt, framed the same), so it
 // never reads as the person's words. Each line is the subject, why it's yours,
 // the net change and where to read it, with the opening words of what was said,
@@ -136,6 +135,8 @@ export interface Line {
   meantFor: string | undefined;
   /** When it was written, where it was passed on from a retired agent later than that. */
   writtenAt: number | undefined;
+  /** The agent's own pull request merged (githost's `own_merge`). */
+  ownMerge: boolean;
   /** How soon the agent hears it (githost's `tier`, or the plugin's own from the reason). */
   tier: Tier;
   /** What was written, oldest first (githost's `said`); empty when nothing was. */
@@ -156,7 +157,7 @@ export interface Line {
 
 /**
  * How soon a line reaches the agent: **ready for you** at once, starting a turn if none is running;
- * **in it** at the next turn that starts anyway, or after about a minute; **machinery** the same, or
+ * **in it** at the next turn that starts anyway, however late; **machinery** the same, or
  * not at all where the agent's setting drops it.
  */
 export type Tier = "ready_for_you" | "in_it" | "machinery";
@@ -184,7 +185,7 @@ export interface Written {
 /**
  * The tier a reason is in, where githost doesn't say (before #96's `tier` is on the wire). githost's
  * own wins when it sends one. A reason this version doesn't know is ready for the agent: a new kind
- * of ask must never wait behind a minute.
+ * of ask must never wait for another turn.
  */
 const TIER_OF: Record<string, Tier> = {
   mention: "ready_for_you",
@@ -334,6 +335,7 @@ function parseLine(x: unknown): Line | undefined {
     writtenAt: isObj(x.retired_mention)
       ? timeOf(x.retired_mention, "at")
       : undefined,
+    ownMerge: x.own_merge === true,
     tier: tierOf(x, reason),
     said: parseSaid(x.said),
     at: timeOf(x, "updated_at"),
@@ -559,7 +561,7 @@ function dated(at: number, now: number): string {
 
 /**
  * Past this age when it goes in, a line waited while nothing was listening: a session that listens
- * hears what's ready at its next step, and the rest within about a minute.
+ * hears what's ready at its next step, and the rest with the next turn that starts.
  */
 export const AWAY_MS = 10 * MINUTE;
 
@@ -3364,15 +3366,11 @@ function ackedOf(x: unknown): AckedLine[] | undefined {
 
 /**
  * Whether a line leaves the agent nothing to do: its goal was called done or cleared, with no words for it (githost says
- * one with words as `goal`). It waits for a turn something else starts, however long, in a session that rests as in one
- * asleep (githost#819): a turn only to hear it costs its person a whole context, and what the agent says in that turn
- * takes the place of its closing message (githost#1070).
+ * one with words as `goal`). It starts no turn even in a session just woken: what the agent says in that turn takes the
+ * place of its closing message (githost#1070).
  */
 const asksNothing = (l: Line): boolean =>
   l.reason === "state_change" && l.subject.type === "session";
-
-/** How long what isn't ready for the agent waits for a turn to start anyway, before the plugin starts one. */
-export const PILE_MS = 60_000;
 
 /** A line waiting in the inbox, and when its subject first came in. */
 interface Waiting {
@@ -3404,7 +3402,7 @@ function mergedLine(old: Line, now: Line): Line {
     old.tier === "ready_for_you" || now.tier === "ready_for_you"
       ? "ready_for_you"
       : now.tier;
-  return { ...now, tier, said };
+  return { ...now, tier, said, ownMerge: old.ownMerge || now.ownMerge };
 }
 
 /**
@@ -3415,10 +3413,10 @@ function mergedLine(old: Line, now: Line): Line {
  * - **ready for you** goes in at once, with everything that piled up: into a running turn at its
  *   next step, or as a turn of its own;
  * - **in it** waits for the next turn that starts anyway (the person's or an agent's message, a task
- *   returning), and goes in beside that prompt as one summary; if none starts for about a minute
- *   (PILE_MS), the plugin submits it itself. In a session githost has just started or woken, it goes in
- *   at once: that may be all it was woken for, as a merge is. Its goal called done or cleared with no words
- *   starts no turn at all (asksNothing);
+ *   returning), however late, and goes in beside that prompt as one summary: an idle agent takes no turn for what
+ *   wouldn't wake it asleep (githost#1074). The merge of the agent's own pull request would, so it goes in at once
+ *   (startsTurn). In a session githost has just started or woken, all of it goes in at once, since that may be what
+ *   the session was woken for;
  * - **machinery** is dropped where the agent's setting says (the default), else it waits as in it.
  *
  * githost keeps each delivery leased for two minutes, and offers it again if it isn't acknowledged by then: a plugin
@@ -3643,7 +3641,7 @@ export class Courier {
   /** The read `known` started, shared by every model request waiting for it. */
   private reading: Promise<void> | undefined;
   /** Counts, for measuring (githost#96): what was taken, and how it went in. */
-  readonly counts = { taken: 0, dropped: 0, atOnce: 0, beside: 0, ownTurn: 0 };
+  readonly counts = { taken: 0, dropped: 0, atOnce: 0, beside: 0 };
   /**
    * This window's generation, as begin_session gave it: each take names it, and githost answers
    * `moved` once the agent is live in a later window (githost#315). Undefined where no run was begun
@@ -3831,24 +3829,6 @@ export class Courier {
   }
 
   /**
-   * Each second: what has waited about a minute with no turn starting goes in now, as a turn of its
-   * own (or into the running one, at its next step).
-   */
-  async due(): Promise<void> {
-    if (this.moved || this.refused || this.goalRefused || this.inbox.size === 0)
-      return;
-    const oldest = Math.min(
-      ...[...this.inbox.values()]
-        .filter((w) => !asksNothing(w.line))
-        .map((w) => w.at),
-    );
-    // Infinity where there are none.
-    if (this.now() - oldest < PILE_MS) return;
-    await this.takeKept();
-    if (await this.flush()) this.counts.ownTurn++;
-  }
-
-  /**
    * Reads the session and says its goal if it changed since the session
    * started and the transcript doesn't hold it yet. False while the session
    * won't take the goal (a Stop stands): nothing is delivered ahead of it.
@@ -3981,9 +3961,7 @@ export class Courier {
       }
     }
     // Refused, or ready lines held behind a goal the session refused: they go in now.
-    const ready = [...this.inbox.values()].some(
-      (w) => w.line.tier === "ready_for_you",
-    );
+    const ready = [...this.inbox.values()].some((w) => this.startsTurn(w.line));
     if (!this.refused && !ready) return;
     this.refused = false;
     await this.flush().catch(() => false);
@@ -4034,11 +4012,22 @@ export class Courier {
     if (
       (this.justUp && !lines.every(asksNothing)) ||
       this.refused ||
-      lines.some((l) => l.tier === "ready_for_you")
+      lines.some((l) => this.startsTurn(l))
     ) {
       this.refused = false;
       if (await this.flush()) this.counts.atOnce++;
     }
+  }
+
+  /**
+   * Whether a line starts a turn at once in an idle session, exactly when it would wake a sleeping one: it's ready for
+   * the agent, or the agent's own pull request merged while it has a goal (githost#1039).
+   */
+  private startsTurn(l: Line): boolean {
+    return (
+      l.tier === "ready_for_you" ||
+      (l.ownMerge && this.session?.goal !== undefined)
+    );
   }
 
   /** A delivery's lines as the session hears them. */
@@ -10951,8 +10940,6 @@ export function register(on: On): void {
         void rulesSaid?.look();
         // Held until githost answers: ask here, as the long-poll may itself still be waiting.
         void purse?.askAgain(() => c.known()).catch(() => undefined);
-        // Apart from the long-poll, which may be waiting: what has piled up a minute goes in.
-        void c.due().catch(() => undefined);
         // A person's own session, once githost has said so: never before, so a session it can't
         // place takes nothing.
         if (c.forPerson) {

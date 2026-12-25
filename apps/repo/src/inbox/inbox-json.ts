@@ -279,7 +279,9 @@ function changeOf(v: unknown): Inbox.Change | undefined {
     }
     case "state": {
       const to = oneOf(STATES, v.to);
-      return to === undefined ? undefined : { kind: "state", to };
+      return to === undefined
+        ? undefined
+        : { kind: "state", to, ...(v.own === true ? { own: true } : {}) };
     }
     case "reviewed": {
       const verdict = oneOf(VERDICTS, v.verdict);
