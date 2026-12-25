@@ -7,7 +7,7 @@
 //   NEWCOMER=<folder> START=/codespaces GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/newcomer.ts
 //
 // It makes two folders in <folder>. `desk` is all the newcomer needs, and all they're told of: `node b.ts <what>`, after
-// which `screen.png` is the window. `trail` is yours: a picture of every step, and steps.txt with when each was taken.
+// which `screen.png` is the window. `trail` is yours: a picture of every step, and steps.txt with when each was taken, what a press landed on and whether the page moved.
 // LOOK_PHONE=1 gives a phone's window, worked by `tap`. `node b.ts bye` in the desk ends it, and so do 90 minutes.
 // `node b.ts help` lists what they can do, which is `STEPS` below. A phone has `tap` in place of a pointer's own.
 // No keyboard comes up over the page, as a real phone's would.
@@ -29,7 +29,7 @@ import type { Walk } from "./look.ts";
 export const minutes = 90;
 
 const EITHER =
-  "scroll X Y AMOUNT, type WORDS, key Enter, wait SECONDS, back, close (this tab)";
+  "scroll X Y AMOUNT, type WORDS, key Enter, wait SECONDS, back, close (this tab), bye (when they've finished)";
 /** What a newcomer can do in the window, with a pointer and on a phone. */
 const STEPS = {
   pointer: `look, click X Y, double X Y, right X Y, hover X Y, drag X Y X2 Y2, ${EITHER}. Keys go together as ControlOrMeta+s.`,
@@ -41,6 +41,25 @@ interface Capture {
   capture: (page: Page) => Promise<Buffer>;
 }
 const captureModule = "../tests/ui/capture.ts";
+
+/** What a press moves or lands on, for whoever wonders later why one did nothing (githost/githost#1072). */
+const PRESSES = ["tap", "click", "double", "right"];
+const scrolled = (page: Page): Promise<string> =>
+  page
+    .evaluate(
+      "`${Math.round(scrollY)} of ${document.documentElement.scrollHeight - innerHeight}`",
+    )
+    .then(String, () => "?");
+const under = (page: Page, x: number, y: number): Promise<string> =>
+  page
+    .evaluate(
+      `(() => {
+        const el = document.elementFromPoint(${String(x)}, ${String(y)});
+        const press = el?.closest("a, button, summary, label, input") ?? el;
+        return press === null ? "nothing" : press.tagName.toLowerCase() + " " + JSON.stringify(press.textContent.trim().replaceAll(/\\s+/g, " ").slice(0, 40));
+      })()`,
+    )
+    .then(String, () => "?");
 
 /** An address without what may be a secret in it, and an error without the request it quotes. */
 const pathOf = (page: Page): string =>
@@ -155,11 +174,19 @@ export default async function newcomer({
   const step = async (what: string, a: readonly string[]): Promise<string> => {
     steps++;
     let wrong = "";
+    let pressed = "";
     try {
       if (asked !== "") throw new Error(asked);
+      const [x = NaN, y = NaN] = a.map(Number);
+      const press = PRESSES.includes(what) && !Number.isNaN(x + y);
+      const from = pathOf(page);
+      if (press)
+        pressed = ` | on ${await under(page, x, y)}, the page at ${await scrolled(page)}`;
       await act(what, a);
       // What a press starts has begun to show, as it would to somebody looking up from the mouse.
       await page.waitForTimeout(what === "look" ? 100 : 900);
+      if (press && pathOf(page) === from)
+        pressed += `, then ${await scrolled(page)}`;
       const picture = await capture(page);
       writeFileSync(
         join(trail, `${String(steps).padStart(3, "0")}.png`),
@@ -172,7 +199,7 @@ export default async function newcomer({
     const seconds = String(Math.round((Date.now() - began) / 1000));
     appendFileSync(
       join(trail, "steps.txt"),
-      `${String(steps).padStart(3, "0")} ${seconds}s ${[what, ...a].join(" ")} | ${pathOf(page)}${wrong === "" ? "" : ` | ${wrong}`}\n`,
+      `${String(steps).padStart(3, "0")} ${seconds}s ${[what, ...a].join(" ")} | ${pathOf(page)}${pressed}${wrong === "" ? "" : ` | ${wrong}`}\n`,
     );
     return wrong === "" ? `${pathOf(page)}  (picture: screen.png)` : wrong;
   };

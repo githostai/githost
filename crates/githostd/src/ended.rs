@@ -284,6 +284,10 @@ pub struct Beside {
     /// to.
     #[serde(default)]
     pub large: Vec<String>,
+    /// githost refused it for something in it that looks like a key or a secret, which the agent's first words say
+    /// (githost#902).
+    #[serde(default)]
+    pub keyed: bool,
 }
 
 /// Ignored names that a build, an install or a program's run makes again: not said to be left out.
@@ -326,6 +330,15 @@ pub(crate) fn made_again(name: &str) -> bool {
 /// Where a bundle's [`Beside`] is.
 pub fn beside(bundle: &Path) -> PathBuf {
     bundle.with_extension("json")
+}
+
+/// Whether `bundle`, as [`bundles`] names it, was refused for something in it that looks like a key or a secret.
+/// One from before that was written down says no.
+pub fn keyed(workdir: &Path, bundle: &str) -> bool {
+    std::fs::read(beside(&workdir.join(bundle)))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Beside>(&b).ok())
+        .is_some_and(|b| b.keyed)
 }
 
 /// How a whole bundle's name ends there; one still being written ends otherwise.
@@ -1459,6 +1472,7 @@ fn keep_inner(
             .chain(left_out.iter().cloned())
             .collect(),
         ignored: std::mem::take(&mut snap.ignored),
+        keyed: false,
     };
     let work = Work {
         ctx,
@@ -1631,6 +1645,7 @@ fn keep_inner(
     };
     if let Err(why) = &pushed {
         k.because = unsent_for.unwrap_or_else(|| because(why));
+        left.keyed = k.because == Some("secrets");
     }
     if let Err(why) = &pushed
         && !ctx.bundle

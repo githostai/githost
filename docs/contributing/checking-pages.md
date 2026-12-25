@@ -81,6 +81,9 @@ what it says, and answer only from what that agent could know.
 The window is mara's, unless the walk says `export const as = "jo"`. With `SEED_ACCESS=1`, jo has just joined and has nothing yet, for a round
 about somebody's first repository, key or agent. A walk of your own can set that and then call `scripts/newcomer.ts`.
 
+`scripts/newcomer-leaked.ts` is a key that leaked a week ago, saved in three places. One is its replacement, and one can only be told from it by its history.
+Its header says which. It's also how to make something look days old, when a round needs dates that disagree.
+
 `LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
 
 The whole team is some 200 agents and a hundred trial pull requests, which take long to make on a busy computer. A round that isn't about having many
