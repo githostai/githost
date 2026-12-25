@@ -154,10 +154,11 @@ turn.release();
 
 // The runner reports what it holds, as githostd does every few minutes.
 const seeded = JSON.parse(readFileSync(join(work, "seed.json"), "utf8")) as {
+  token: string;
   runner?: { token: string };
   live?: { session: string; agent: string; state: string }[];
 };
-const runner = async (path: string, body: unknown): Promise<unknown> => {
+const runner = async (path: string, body: unknown): Promise<void> => {
   const r = await fetch(`${base}/api/runner${path}`, {
     method: "POST",
     headers: {
@@ -166,34 +167,46 @@ const runner = async (path: string, body: unknown): Promise<unknown> => {
     },
     body: JSON.stringify(body),
   });
-  const text = await r.text();
-  return r.ok && text !== "" ? JSON.parse(text) : undefined;
+  await r.body?.cancel();
+  if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
 };
 let live = seeded.live ?? [];
-/** The sessions githost asked it to stop at the last report. They end at the next, so a stop takes a minute or two. */
-let asked: readonly string[] = [];
+/** Which of the team's agents are being stopped: those that changed last, as mara's list of them says. */
+const agentsStopping = async (): Promise<ReadonlySet<string>> => {
+  const r = await fetch(
+    `${base}/api/v3/orgs/harbor/agents?sort=changed&per_page=100`,
+    { headers: { authorization: `Bearer ${seeded.token}` } },
+  );
+  if (!r.ok) throw new Error(`the team's agents: ${String(r.status)}`);
+  const rows = (await r.json()) as {
+    login: string;
+    run: { state: string };
+  }[];
+  return new Set(
+    rows.filter((a) => a.run.state === "stopping").map((a) => a.login),
+  );
+};
+/** The sessions seen stopping at the last beat. They end at the next, so a stop takes a minute or two. */
+let ending: readonly string[] = [];
 const report = async (): Promise<void> => {
   if (seeded.runner === undefined) return;
   try {
-    for (const id of asked) {
+    for (const id of ending) {
       await runner(`/sessions/${id}/state`, { state: "ended" });
       live = live.filter((l) => l.session !== id);
     }
-    const answer = await runner("/report", {
+    ending = [];
+    await runner("/report", {
       sessions: live,
       folders: live.map((l) => ({ agent: l.agent, bytes: 60_000_000 })),
       disk_free: 182_400_000_000,
       budgets: true,
     });
-    const stop: unknown =
-      typeof answer === "object" && answer !== null && "stop" in answer
-        ? answer.stop
-        : [];
-    asked = Array.isArray(stop)
-      ? stop.filter((id): id is string => typeof id === "string")
-      : [];
-  } catch {
-    // serve is down for a moment (a walk's whileDown): the next beat reports.
+    const now = await agentsStopping();
+    ending = live.filter((l) => now.has(l.agent)).map((l) => l.session);
+  } catch (error) {
+    // serve may be down for a moment (a walk's whileDown): the next beat reports.
+    console.error("demo-team: the computer's report", error);
   }
 };
 await report();
