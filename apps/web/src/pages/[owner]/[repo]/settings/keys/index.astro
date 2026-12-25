@@ -79,6 +79,8 @@ const also = gone === undefined ? undefined : await alsoSaved(services, home, go
           </ul>
         )}
       </div>
+      {/* Always: "No keys yet" alone reads as if agents here had nothing (githost#902). */}
+      <p class="key-meta">Agents here can also have Codespaces secrets, which aren't in this list. They're in <a href={`${repoSettingsPath(name)}/secrets/codespaces`}>Secrets and variables › Codespaces</a>.</p>
       {workflowSecrets && <p class="key-meta">What workflows read is in <a href={`${repoSettingsPath(name)}/secrets/actions`}>Secrets and variables › Actions</a>.</p>}
     </section>
   </div>
