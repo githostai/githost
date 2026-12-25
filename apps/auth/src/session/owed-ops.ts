@@ -22,7 +22,7 @@ import * as SessionSql from "./session-sql.ts";
 /** What's owed as its caller says it. */
 type News = Pick<
   Session.Owed,
-  "to" | "as" | "kind" | "title" | "url" | "session" | "fold"
+  "to" | "as" | "kind" | "title" | "url" | "session" | "fold" | "waits"
 >;
 
 /** The one line each person has about the agent. */
@@ -233,7 +233,9 @@ function unstartedFor(
       o.kind === "not-started" &&
       over(context, o, open(context)) === undefined,
   );
-  return owed === undefined ? undefined : { at: owed.at, said: owed.title };
+  if (owed === undefined) return undefined;
+  const { at, title: said, waits } = owed;
+  return { at, said, ...(waits === undefined ? {} : { waits }) };
 }
 
 /** Whether `to` has, or is about to have, a line of the agent's own, that its being back at work settles. */

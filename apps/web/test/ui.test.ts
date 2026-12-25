@@ -11578,12 +11578,20 @@ void describe("server rendering", () => {
       after,
       /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,.* and the agent isn't named anymore\./,
     );
+    // A real agent's file was there again after each of the three (seen on githost.ai, #902).
+    assert.match(
+      after,
+      /A file an agent saved it in comes back each time the agent starts, even after Renew, End session or Stop\. Ask the agent whether it saved one, and tell it to delete the file\. If the file was in a repository, the value may be on a branch there too: what to do\./,
+    );
     const before = named(asked).join("\n");
     assert.match(
       before,
       /Others could have it too\. Once it's deleted, this page says which, and how to take it from an agent\./,
     );
-    assert.doesNotMatch(before, /Not named here|A renewed agent|To take it/);
+    assert.doesNotMatch(
+      before,
+      /Not named here|A renewed agent|To take it|comes back/,
+    );
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
     // Their sessions are ended in one press, asked first, each with a box: not the one whose session is over.
     const gonePath =
@@ -11598,7 +11606,7 @@ void describe("server rendering", () => {
     // Not by writing to it: an owner's message doesn't start an agent that answers to somebody else.
     assert.match(
       ask,
-      /start one again from its page, or assign it an issue, and it goes on without the secret\./,
+      /start one again from its page, or assign it an issue, and it goes on without the secret, unless it saved the secret in a file\./,
     );
     assert.deepEqual(
       [...ask.matchAll(/>([^<>]+)<\/span> \(could have it\)/g)].map(
@@ -11658,7 +11666,41 @@ void describe("server rendering", () => {
         .replaceAll(/\s+/g, " ");
     assert.match(
       text(gone),
-      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Updated [^·]{0,40} ; its value may be older /,
+      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Updated [^·]{0,40} ; its value may be older \( history \)/,
+    );
+    // And where to look, in the row and in the question, for that one alone.
+    const log = (html: string): string[] =>
+      [...html.matchAll(/href="([^"]*audit-log\?secret=[^"]*)"/g)].map((m) =>
+        decodeURIComponent(m[1] ?? "").replace(/=r\d+/, "=r<id>"),
+      );
+    const history =
+      "/orgs/acceptance/settings/audit-log?secret=r<id>/codespaces/NPM_TOKEN";
+    assert.deepEqual(log(gone), [history]);
+    assert.deepEqual(log(jobs), []);
+    // A person's own secret and their own repository's are in their own log.
+    const ownLog = (html: string): string[] =>
+      [...html.matchAll(/href="([^"]*security-log\?secret=[^"]*)"/g)].map((m) =>
+        decodeURIComponent(m[1] ?? "").replace(/=([ar])\d+/, "=$1<id>"),
+      );
+    assert.deepEqual(ownLog(await page("/settings/codespaces")), [
+      "/settings/security-log?secret=a<id>/codespaces/NPM_TOKEN",
+    ]);
+    assert.deepEqual(
+      ownLog(await page("/ada/notes/settings/secrets/codespaces")),
+      ["/settings/security-log?secret=r<id>/codespaces/NPM_TOKEN"],
+    );
+    const unsure = await page(
+      "/acceptance/atlas/settings/secrets/codespaces?confirm=delete&name=NPM_TOKEN",
+    );
+    assert.deepEqual(log(unsure), [history, history]);
+    // One line of the question's list, which a line outside its slot takes the list's own looks from.
+    assert.match(
+      unsure,
+      /class="confirm-facts"[^>]*>(?:(?!<\/ul>).)*Can't tell whether(?:(?!<\/ul>).)*end it at its service too/s,
+    );
+    assert.match(
+      text(unsure),
+      /Can't tell whether this is the value that leaked\? See its history \. If that doesn't say, make a new key at its service, save it here with Update, then end the old one\./,
     );
     // An Actions secret's date is its value's. Where who isn't known, nothing is said of that.
     assert.match(

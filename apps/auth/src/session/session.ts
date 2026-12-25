@@ -916,6 +916,8 @@ interface SessionUnstarted {
   readonly at: number;
   /** Why, in the words they were sent. */
   readonly said: string;
+  /** What it waits for, where the agent starts by itself once it's there: a budget with something left. */
+  readonly waits?: "budget" | undefined;
 }
 
 /** GET /session/token's answer, to the session's runner. */
@@ -2201,6 +2203,8 @@ interface SessionOwed {
   readonly fold?: SessionFold | undefined;
   /** A disk's: there's room again, so it's over. */
   readonly room?: true | undefined;
+  /** A start's: what it waits for, as SessionUnstarted says it. */
+  readonly waits?: "budget" | undefined;
   /** It has been said. */
   readonly sent: boolean;
   /** `to` may have a line of the agent's own, to be settled once it's over. */

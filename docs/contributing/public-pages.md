@@ -61,7 +61,31 @@ sentences. Speed, polish and repairs get no entry. Each entry is a file in `apps
 - **Say what githost does,** and never what it lacked before, how it was built, or an issue's number. When a later change
   makes an old entry untrue, correct the entry.
 
-After the deploy, open the page signed out, and check that each new entry, its picture and its guide link are there.
+### At each deploy
+
+Whoever runs the deploy says which commit they've picked, and when it's live. Whoever keeps the changelog does the rest.
+
+1. **While changes land on `main`,** read what each one says to people, in the code and not only in the message that announces
+   it. Write its entry and its guide words then. A second change to the same thing joins the first one's entry, and a change to
+   something already live adds "Since December 25, …" to the live entry.
+2. **When the commit is picked,** read `git log --no-merges <the live commit>..<the pick>` by its subjects, and
+   `git diff <your last commit>..<the pick> -- docs/using docs/start docs/api apps/web/src/content` for guide words that others
+   changed. Look for what landed late, and for words on `main` about something that isn't in the pick. Set each entry's `date`,
+   and check that no two of the day have the same `order`, since no test does.
+3. **Send at most one commit of words on top of the pick,** or say that there's nothing to add. What misses it can go up with the
+   next website upload.
+4. **When it's live, read it on githost.ai signed out:** the entries on the page and in its feed, the changed guide pages at 390
+   and 1280, light and dark, and each guide link in the changelog, down to its heading.
+5. **Say on the changelog's issue what you read, and what nobody has seen working yet.** An entry written from the code is a
+   claim until somebody tries it on githost.ai. Ask who will, and correct the words by what they find.
+
+**When live words are wrong in a way that could hurt somebody,** tell whoever runs the deploys at once, before the new wording is
+ready. Mend it on a branch from the live commit, touching only the words, so that it can go up as the website alone. Then bring the
+same change to `main`, where the words may already differ. On December 25, 2026 the guide said that a leaked secret an agent had saved
+in a file was gone once the agent's machine was off, and a trial with real agents showed that the file came back.
+
+**What `main` says may not be true of githost.ai yet.** A website-only upload is built from the live commit and the few commits it
+needs, never from `main`.
 
 ## Claims that are narrower than they read
 
