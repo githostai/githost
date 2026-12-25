@@ -49,12 +49,18 @@ interface GoalShown extends Omit<GoalWords, "body" | "sentence"> {
 const STATES = ["working", "says_done", "idle", "done", "cleared"] as const;
 type GoalState = (typeof STATES)[number];
 
-const EVIDENCE_KINDS = [
+/** What an agent may give to show its goal is done. */
+const GIVEN_KINDS = [
   "pull_request",
   "check_run",
   "deployment",
   "comment",
 ] as const;
+/**
+ * What a stored claim may hold. A commit is read a release before any agent may give one, so that going back
+ * to this release still reads a goal that was given one (githost#1090).
+ */
+const EVIDENCE_KINDS = [...GIVEN_KINDS, "commit"] as const;
 
 interface GoalEvidence {
   readonly kind: (typeof EVIDENCE_KINDS)[number];
@@ -502,6 +508,7 @@ export type {
 };
 export {
   EVIDENCE_KINDS,
+  GIVEN_KINDS,
   HISTORY_PAGE,
   MAX_BODY,
   MAX_EVIDENCE,
