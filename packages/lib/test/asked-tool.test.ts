@@ -6,6 +6,7 @@ import {
   mayAllow,
   partOf,
   sameStep,
+  settingsOf,
   stepIn,
 } from "../src/asked-tool.ts";
 
@@ -208,14 +209,30 @@ void test("two steps are the same by what they do, not by how the agent describe
   const run = { command: "make deploy", description: "Deploy", timeout: 5 };
   assert.ok(same(run, { ...run, description: "Ship it" }));
   assert.ok(same(run, { timeout: 5, command: "make deploy" }));
+  assert.ok(
+    same(run, {
+      ...run,
+      dangerouslyDisableSandbox: false,
+      run_in_background: false,
+    }),
+  );
   for (const other of [
     { ...run, command: "make deploy " },
+    { ...run, unheard_of: false },
     { ...run, timeout: 6 },
     { ...run, run_in_background: true },
     { ...run, dangerouslyDisableSandbox: true },
     { ...run, unheard_of: 1 },
   ])
     assert.ok(!same(run, other), JSON.stringify(other));
+  // What's said beside the command where a step is handed back: the rest that sameStep counts.
+  assert.deepEqual(
+    settingsOf(
+      "Bash",
+      JSON.stringify({ ...run, run_in_background: false, x: "y" }),
+    ),
+    ["timeout: 5", 'x: "y"'],
+  );
   // The same fields given to another tool, and one that has a description of its own.
   assert.ok(!same(run, run, "Monitor"));
   assert.notEqual(

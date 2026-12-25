@@ -34,6 +34,7 @@ import { messageAsked } from "../account/closed-question.ts";
 import {
   goesOn,
   saysDoneWords,
+  type HeardYou,
   waitsSince,
   type LedAgent,
   type LedGoal,
@@ -88,6 +89,8 @@ export interface WaitingRow {
   readonly then?: string | undefined;
   /** The one review the same agent asks for too: one job, so not a row of its own (githost#1038). */
   readonly also?: Asked | undefined;
+  /** It has read what the reader wrote to it, and may have answered (githost#981). */
+  readonly heardYou?: HeardYou | undefined;
   /** It has also said that it's done, though what it asks takes the row. */
   readonly done?: true | undefined;
   /** It asks about a computer, first used `since`, or about several, the newest `since`; undefined for anything else (githost#916). */
@@ -276,6 +279,7 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
     repo: null,
     others: 0,
     ...(a.saysDone === null ? {} : { done: true as const }),
+    ...(a.heardYou === null ? {} : { heardYou: a.heardYou }),
   };
   const itsPage = (why: string | null): WaitingRow => ({
     ...row,

@@ -1063,3 +1063,71 @@ void test("the teams of leads left out for being still are looked at too, and on
   assert.equal(of(false, null), "unknown");
   assert.equal(of(null, true, false), "working");
 });
+
+void test("an agent that has read what you wrote says so once it may have answered, until it says something newer (githost#981)", () => {
+  const HEARD = 60_000;
+  const { run } = row(1, 5, {});
+  const heard = (
+    over: Partial<Listing.Listed["run"]>,
+    more: Partial<Listing.Listed> = {},
+    now = HEARD + 60_000,
+  ) => {
+    const agents = [
+      row(1, 5, {
+        heardYou: { at: HEARD, wroteAt: null },
+        ...more,
+        run: { ...run, ...over },
+      }),
+    ];
+    const page = {
+      agents,
+      more: false,
+      quiet: 0,
+      quietIds: [],
+      whole: true,
+      teams: [],
+      away: [],
+      opened: [],
+    };
+    return ledOf([page], "ada", 1, LED_SHOWN, now).agents[0]?.heardYou ?? null;
+  };
+  const read = { at: HEARD, wroteAt: null };
+  // Its turn is over: at rest, asleep or ended.
+  assert.deepEqual(heard({ state: "running", resting: HEARD + 1 }), read);
+  assert.deepEqual(heard({ state: "asleep", since: HEARD + 1 }), read);
+  assert.deepEqual(heard({ state: "none" }), read);
+  // Still at it, or at rest from before it read that.
+  assert.equal(heard({ state: "running", resting: null }), null);
+  assert.equal(heard({ state: "running", resting: HEARD - 1 }), null);
+  // What it sent back is an answer to read, whatever it's doing.
+  const wrote = { at: HEARD, wroteAt: HEARD + 5 };
+  assert.deepEqual(
+    heard({ state: "running", resting: null }, { heardYou: wrote }),
+    wrote,
+  );
+  // A status since says it, and a day later nothing needs to.
+  const status = { id: 1, text: "Done", issue: null };
+  const asleep = { state: "asleep" as const, since: HEARD + 1 };
+  assert.equal(heard(asleep, { status: { ...status, at: HEARD + 2 } }), null);
+  assert.deepEqual(heard(asleep, { status: { ...status, at: 2 } }), read);
+  assert.equal(heard(asleep, {}, HEARD + 24 * 3_600_000), null);
+  assert.equal(heard(asleep, { heardYou: undefined }), null);
+  // It comes before those at work, who have said something since: it's whom the reader is waiting to hear from.
+  const page = {
+    agents: [
+      row(1, 90, { run: { ...run, state: "running", resting: null } }),
+      row(2, 5, { heardYou: read, run: { ...run, ...asleep } }),
+    ],
+    more: false,
+    quiet: 0,
+    quietIds: [],
+    whole: true,
+    teams: [],
+    away: [],
+    opened: [],
+  };
+  assert.deepEqual(
+    ledOf([page], "ada", 1, LED_SHOWN, HEARD + 5).agents.map((a) => a.agentId),
+    [2, 1],
+  );
+});

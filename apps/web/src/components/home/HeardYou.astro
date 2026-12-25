@@ -1,0 +1,22 @@
+---
+/**
+ * That an agent has read what the reader wrote to it, and where its answer is, on its row on Home (githost#981). What it
+ * said as its turn ended is on its page alone, and may be no answer, so only a message it sent is said to be one.
+ *
+ * @example <HeardYou heard={a.heardYou} login="sam/tide-reader" shown="tide-reader" />
+ */
+import type { HeardYou } from "../../lib/home/led";
+import { accountPath, messagesPath } from "../../lib/format";
+import Time from "../Time.astro";
+
+interface Props {
+  heard: HeardYou;
+  login: string;
+  /** The agent's name as the row says it. */
+  shown: string;
+}
+const { heard, login, shown } = Astro.props;
+---
+{heard.wroteAt !== null
+  ? <>Wrote back to you <Time at={heard.wroteAt} format="words" />. <a href={messagesPath(login)}>Read what it wrote<span class="sr-only">: {shown}</span></a>.</>
+  : <>Read your message <Time at={heard.at} format="words" />. <a href={`${accountPath(login, "agent")}#on-h`}>See its page<span class="sr-only">: {shown}</span></a> for an answer.</>}

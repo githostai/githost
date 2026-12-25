@@ -3229,7 +3229,7 @@ describe("each tool", () => {
     // As it stands it goes to the folder the yes is for: a small model runs what's in the block, wherever it woke.
     expect((await take(ID + "a", 200, "/srv/harbor", "npm run tides"))[0]).toBe(
       begins +
-        "\n\nRun it with this one command, which goes to its folder first:\n\n```\ncd /srv/harbor && npm run tides\n```\n\n" +
+        "\n\nRun it with this one command, which goes to its folder first. Add nothing to it, and do anything else in a step of its own:\n\n```\ncd /srv/harbor && npm run tides\n```\n\n" +
         "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
     );
     // One line can't say it.

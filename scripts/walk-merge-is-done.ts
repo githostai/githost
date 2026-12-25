@@ -60,8 +60,10 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator("#merge .btn-merge").waitFor();
   const before = flat(await go.innerText());
   check(
-    "it hasn't said it's done: merging tells it nothing of its goal",
-    before.endsWith("in your name."),
+    "it hasn't said it's done: merging tells it, and it goes on",
+    before.endsWith(
+      `in your name. ${AGENT} is told, and finishes what's left or says it's done.`,
+    ),
     before,
   );
 
