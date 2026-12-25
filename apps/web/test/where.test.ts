@@ -10,6 +10,7 @@ import {
   overflowWords,
   placeWords,
   ranWhere,
+  mayStartOnComputer,
   startsWhere,
   stillThere,
   usualPlace,
@@ -122,7 +123,7 @@ void describe("what a form offers", () => {
     assert.equal(own?.spend, stopsOn("studio", true));
     assert.match(
       own.spend,
-      /^This is a limit, not a price\. githost charges nothing for this\./,
+      /^The agent uses the Claude signed in on studio\. On a Claude plan, .* githost charges nothing for it\. The agent stops after this much work/,
     );
     // A codespace's hours are githost's to count, so only the first half holds there.
     assert.doesNotMatch(stopsOn("wren", false), /charges nothing/);
@@ -131,8 +132,8 @@ void describe("what a form offers", () => {
   void it("says who pays for a start on githost by the credential that's kept, and nothing where that isn't known", () => {
     const spend = (credential: NonNullable<ClaudeHere["credential"]>) =>
       offered([], claude(credential)).find((c) => c.value === "githost")?.spend;
-    const plan = `${STOPS} The agent runs on your Claude plan: its work counts against that plan, and nothing more is billed unless usage credits are turned on for it.`;
-    const billed = `${STOPS} Anthropic bills your Claude API key for what the agent uses.`;
+    const plan = `The agent runs on your Claude plan. The work uses what that plan includes, as other work with Claude does. It costs more only if usage credits are turned on and the plan runs out. ${STOPS}`;
+    const billed = `Anthropic bills your Claude API key for what the agent uses. ${STOPS}`;
     const by = (secret: string) => spend({ state: "kept", secret });
     assert.equal(by("CLAUDE_CODE_OAUTH_TOKEN"), plan);
     assert.equal(by("ANTHROPIC_API_KEY"), billed);
@@ -148,11 +149,11 @@ void describe("what a form offers", () => {
       )?.spend;
     assert.equal(
       either("CLAUDE_CODE_OAUTH_TOKEN"),
-      `${STOPS} On githost, the agent runs on your Claude plan: its work counts against that plan, and nothing more is billed unless usage credits are turned on for it.`,
+      `On githost, the agent runs on your Claude plan. The work uses what that plan includes, as other work with Claude does. It costs more only if usage credits are turned on and the plan runs out. ${STOPS}`,
     );
     assert.equal(
       either("ANTHROPIC_API_KEY"),
-      `${STOPS} On githost, Anthropic bills your Claude API key for what the agent uses.`,
+      `On githost, Anthropic bills your Claude API key for what the agent uses. ${STOPS}`,
     );
     assert.equal(either(), STOPS);
     assert.equal(spend({ state: "kept" }), STOPS);
@@ -891,6 +892,18 @@ void describe("where an agent's first words start it, and where its session is (
   });
   void it("says nothing with nowhere to start", () => {
     assert.equal(says("no-computer"), null);
+  });
+  void it("knows a start that could go to somebody's own computer, where saved keys don't work (githost#1081)", () => {
+    const on = (next: Place.View["next"]) =>
+      mayStartOnComputer(view(next), [wren]);
+    assert.equal(mayStartOnComputer(view(any), []), true);
+    assert.equal(on({ place: "computer", runner: laptop.id }), true);
+    assert.equal(on({ place: "computer", runner: wren.id }), false);
+    assert.equal(on(any), true);
+    assert.equal(on({ place: "computer-or-githost", runner: null }), true);
+    assert.equal(on({ place: "codespaces", runner: null }), false);
+    assert.equal(on({ place: "githost", runner: null }), false);
+    assert.equal(on("no-computer"), false);
   });
   void it("names where a session is only to whoever is told of the computer", () => {
     const on = { runner: laptop.id, place: "computer" };

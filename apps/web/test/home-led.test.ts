@@ -667,9 +667,13 @@ void test("one githost has never started is told apart from one that's only quie
     exhaustedAt: null,
   };
   assert.equal(unstarted({ spend }), true);
-  // It ran, spoke, spent or was given something to do; or the reader isn't told whether it did.
+  // Told what to do and waiting for a sign-in to Claude, it hasn't started either (githost#388).
+  assert.equal(unstarted({ ...held("working"), goal: null }), true);
+  // It ran, spoke, spent or stopped on its goal; or the reader isn't told whether it did.
   assert.equal(unstarted({ spend: { ...spend, spent: 1 } }), false);
-  assert.equal(unstarted(held("working")), false);
+  assert.equal(unstarted({ ...held("idle"), goal: null }), false);
+  assert.equal(unstarted({ ...held("says_done"), goal: null }), false);
+  assert.equal(unstarted({ ...held("done"), goal: null }), false);
   assert.equal(unstarted({ statusWithheld: true }), false);
   assert.equal(one({})?.unstarted, false);
   assert.equal(one({ ...never, status: row(1, 5).status })?.unstarted, false);

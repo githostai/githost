@@ -2499,6 +2499,11 @@ void describe("server rendering", () => {
     const page = await (
       await fetch(`${base}/agents/ada/tern`, { headers })
     ).text();
+    // Sending starts it on a computer of hers, where its key doesn't work (githost#1081).
+    assert.match(
+      page,
+      /Sending this starts it on [^.<]+\. tern can use its key TILE_CDN_TOKEN on githost or in a codespace, not on somebody(?:'|&#39;)s own computer\./,
+    );
     // She merged what shows its goal done, which was her Done: said so once, with Not yet for what she finds later
     // (githost#1038).
     assert.match(
@@ -12142,14 +12147,17 @@ void describe("server rendering", () => {
     for (const n of [1, 2, 3, 4]) {
       const page = await read(n);
       assert.match(page, /What you asked for/);
-      assert.match(page, /stops when \$20 is spent/);
+      assert.match(page, /stops after \$20 of work/);
     }
     // Its repository is a link once there's one to open.
     const making = await read(1);
-    assert.match(making, /ada\/valley-birds is being made\./);
+    assert.match(
+      making,
+      /ada\/valley-birds, where the work is kept, is being made\./,
+    );
     assert.doesNotMatch(making, /href="\/ada\/valley-birds"/);
     const made = await read(2);
-    assert.match(made, /is made\. Your lead is next\./);
+    assert.match(made, /where the work is kept, is made\. Your lead is next\./);
     assert.match(made, /href="\/ada\/valley-birds"/);
     assert.match(made, /Your lead will be ada\/lead, which can change only/);
     // Stopped before anything was made: it says that once, and which files.

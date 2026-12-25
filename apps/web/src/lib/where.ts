@@ -51,19 +51,19 @@ export const ON_GITHOST = "githost";
 
 /** What a budget does, wherever the agent runs (githost and its computers alike). */
 export const STOPS =
-  "The agent stops once Claude has cost this much, at Anthropic's prices. The work is saved, and you can raise the budget.";
+  "The agent stops after this much work, counted at what an API key would pay. The work is saved, and you can raise the budget.";
 /** What work on a Claude plan costs. With usage credits on, Anthropic bills what goes past the plan's limits. */
-const ON_A_PLAN =
-  "counts against that plan, and nothing more is billed unless usage credits are turned on for it";
+const onAPlan = (whose: string): string =>
+  `uses what ${whose} plan includes, as other work with Claude does. It costs more only if usage credits are turned on and the plan runs out.`;
 /**
  * The same where the agent uses a Claude its person is signed in to: a budget there is a limit and not a bill, which
  * "up to $20" on the button once read as (githost#267). How that Claude is paid for is only known there, so a plan is an
  * "on". `free`: it's their own computer, where githost has nothing to charge for.
  */
 export const stopsOn = (on: string, free: boolean): string =>
-  `This is a limit, not a price. ${free ? "githost charges nothing for this. " : ""}The agent uses the Claude signed in on ${on}. On a Claude plan, the work ${ON_A_PLAN}. The agent stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
+  `The agent uses the Claude signed in on ${on}. On a Claude plan, the work ${onAPlan("that")} ${free ? "githost charges nothing for it. " : ""}${STOPS}`;
 /** The same before there's anywhere to run it, so whose Claude it will use isn't known: both, since either may be it. */
-export const STOPS_EITHER_WAY = `This is a limit, not a price. On a Claude plan, the work ${ON_A_PLAN}. With an API key, Anthropic bills the key for what's used. Either way, the agent stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
+export const STOPS_EITHER_WAY = `On a Claude plan, the work ${onAPlan("your")} With an API key, Anthropic bills you for what's used. Either way, ${STOPS.replace("The agent", "the agent")}`;
 /** A start's button. "Up to $20" read as a price, and it's the last thing read before it's pressed (githost/program#474). */
 export const startLabel = (limit: string | null, adds = false): string =>
   `${adds ? "Add it and start" : "Start"}${limit === null ? "" : `, with a ${limit} limit`}`;
@@ -209,9 +209,9 @@ function paysWords(state: ClaudeHere["credential"], whose: string): string {
         ? "ANTHROPIC_API_KEY"
         : undefined;
   if (secret === "CLAUDE_CODE_OAUTH_TOKEN")
-    return ` The agent runs on ${whose} Claude plan: its work ${ON_A_PLAN}.`;
+    return `The agent runs on ${whose} Claude plan. The work ${onAPlan("that")} `;
   if (secret === "ANTHROPIC_API_KEY")
-    return ` Anthropic bills ${whose} Claude API key for what the agent uses.`;
+    return `Anthropic bills ${whose} Claude API key for what the agent uses. `;
   return "";
 }
 
@@ -265,7 +265,7 @@ export function whereChoices(of: {
   // One budget, said the same wherever it runs: what githost stops it at. Who pays is said only where it's githost's
   // credential and githost's start; on a computer, how its Claude is paid for is that computer's own.
   const bills = paysWords(state, whose);
-  const credit = STOPS + bills;
+  const credit = bills + STOPS;
   const one = computers.length === 1 ? computers[0] : undefined;
   const standing = of.codespaces.filter((c) => c.standingBy).length;
   const any = anyOf(whose, computers.length, standing);
@@ -316,7 +316,7 @@ export function whereChoices(of: {
             spend:
               bills === ""
                 ? STOPS
-                : `${STOPS} On githost,${bills.replace(" The agent", " the agent")}`,
+                : `On githost, ${bills.replace(/^The agent/, "the agent")}${STOPS}`,
             onlyNamed: false,
           },
         ]
@@ -461,6 +461,15 @@ export function startsWhere(
   if (could.length === 0 || could.some((r) => r.online)) return on;
   return `${on} once ${could.length === 1 ? "it's" : "one is"} online`;
 }
+
+/** Whether a start could go to somebody's own computer, where saved keys don't work (ways.ts keysNotThere). */
+export const mayStartOnComputer = (
+  { next }: Pick<Place.View, "next">,
+  codespaces: readonly WhereCodespace[],
+): boolean =>
+  next !== "no-computer" &&
+  (next.place === "computer" || next.place === "computer-or-githost") &&
+  !codespaces.some((c) => c.id === next.runner);
 
 /** Where a session is or was, after "started by ada"; null where the viewer isn't told of that computer. */
 export function ranWhere(
