@@ -118,29 +118,28 @@ export default async function walk(w: Walk): Promise<void> {
     await line(),
   );
 
-  // One of hers asks, she says "tomorrow", and it ends its turn on that with its goal not done.
+  // One of hers ends its turn with its goal not done, and on her "tomorrow" it ends the next one too.
   const lead = await sessionToken(team, LAST);
-  await turn(team, lead, LAST, "working");
-  await page.goto(`${base}/agents/harbor/${LAST}`);
-  await page
-    .locator("#write-text")
-    .fill("I'll send you the list tomorrow morning.");
-  await page.getByRole("button", { name: "Send" }).click();
-  await page.waitForTimeout(800);
-  for (let i = 0; i < 5; i++) {
-    const { delivery } = await tool(team, lead, "take_delivery", { wait: 1 });
-    if (typeof delivery !== "object" || delivery === null) break;
-    const id: unknown = Reflect.get(delivery, "id");
-    await tool(team, lead, "ack_delivery", { id });
-  }
-  await turn(team, lead, LAST, "over");
-  // As githost's plugin says it, at the end of each turn.
   const { goal } = await api<{ goal: { version: number } }>(
     "GET",
     `users/harbor%2F${LAST}/goal`,
     lead,
   );
-  await tool(team, lead, "turn_rest", { version: goal.version, as: "idle" });
+  /** Its turn ends, said as githost's plugin says it. */
+  const rests = async (): Promise<void> => {
+    await turn(team, lead, LAST, "working");
+    await turn(team, lead, LAST, "over");
+    await tool(team, lead, "turn_rest", { version: goal.version, as: "idle" });
+    await page.waitForTimeout(3_000);
+  };
+  await rests();
+  await page.goto(`${base}/agents/harbor/${LAST}`);
+  await page
+    .locator("#write-text")
+    .fill("I'll send you the list tomorrow morning.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.waitForTimeout(3_000);
+  await rests();
   await until("the first line says who she wrote to last", async () =>
     (await line()).includes(
       `${LAST} hasn't finished, and you wrote to it last.`,
