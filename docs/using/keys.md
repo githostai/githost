@@ -161,7 +161,7 @@ more than one, so go in this order:
    repository that hasn't told githost yet, and says there's no other place only once every one has. The same value
    under another name isn't found, so think of what else you may have called it.
 3. **Remove or replace each copy.** First look at when it was saved, in case somebody has already put the new one there: a
-   secret's list says when each was last updated, and a key's page says when it was saved or replaced. A key taken away or removed stops at the next request. A deleted secret doesn't leave
+   secret's list says when each was last updated, and a key's page says when it was saved or replaced. The question before you delete one says so too, when that was in the last day. A key taken away or removed stops at the next request. A deleted secret doesn't leave
    what's already running: [the page leads to it](ci.md#secrets-and-forks).
 4. **Take a deleted secret from the agents that still have it.** For an organization's Codespaces secret, the page after
    you delete it names the organization's agents that may still have it, and its owners find them on the secrets page for a
