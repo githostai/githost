@@ -27,9 +27,9 @@ Actions page's **Secrets and variables**. The same is in the API, as
 
 **Every key and secret in one list:** **Settings › All keys and secrets** (`/settings/saved`, or
 `/orgs/<organization>/settings/saved` for an organization's owners) has every name saved there and in its repositories
-and their environments, whichever kind it is, with a link to each place. **Find by name** takes a name or part of one, and
+and their environments, whichever kind it is, with a link to each place and when its value was last saved there, and by whom. **Find by name** takes a name or part of one, and
 never the value: what you type is kept in your browser's history. It says when a repository hasn't told githost all its
-names yet. It has names only, and nothing is removed from it: open a place to change or remove what it saves. Agents can
+names yet. It never shows a value, and nothing is removed from it: open a place to change or remove what it saves. Agents can
 have keys and secrets that aren't in an organization's list, since people's own are only on their own.
 
 **Two keys of the same name:** an agent uses the nearest one. The repository it works in comes first, then
@@ -63,8 +63,11 @@ or an API key, billed by use.
 - **How it's sent:** `Authorization: Bearer`, what most services take, unless you open it and
   choose basic sign-in (as the user name or the password) or another header, with the key and
   nothing else in it.
-- **Which agents get it,** for your own key or an organization's: the agents you tick, until a day if you like. With
-  none, nobody has it until you give it to one. If one of them can't have it, the form says which and nothing is saved.
+- **Which agents get it,** for your own key or an organization's: the agents you tick, until a day if you like, which also
+  ends the use of the repositories you tick. With
+  none, nobody has it until you give it to one: do that from the page you land on, and the form there starts with the
+  date and the choice about agents below that you just made. With more than 100 agents, there's a field that finds any
+  of them in place of the list. If one of them can't have it, the form says which and nothing is saved.
 - **Workflows in this repository,** for a repository's key, never ticked for you: see [below](#workflows).
 - **What it's for,** so whoever finds it here later knows.
 
@@ -74,7 +77,14 @@ allowing more requests, for anyone but whoever saved the key. Taking requests aw
 ## Let an agent use it
 
 On the key's page, under **Who has it** (**Who may use it** for a repository's), **Give it to an agent** or **Let an
-agent use it** asks which agent and, if you like, a date its use ends.
+agent use it** asks which agent and, if you like, a date. The agent can use the key through the end of that day.
+
+**The agent may let agents below it use the key too** starts ticked. Untick it if only this agent should have the key. The same
+box is there when you save a new key and when you answer an agent's ask. Beside each agent that has the key, its page says
+**May pass it on** or **May not pass it on**. Giving the key to the same agent again starts from what you chose before. If you
+untick the box then, the agents it had passed the key on to lose it. If the agent also has the key from another agent, it may still be able
+to pass the key on that way, and the page says so.
+
 Once you've taken a key from everyone, its page offers **Replace it** first: if the key may have leaked, end it at the
 service it's for and replace it before an agent has it again.
 For a repository's key, the agent must have access to the repository first; the page links to
@@ -155,7 +165,8 @@ more than one, so go in this order:
 
 1. **End it at its service first,** and make a new one there. That stops every copy, those outside githost too. Nothing you
    do on githost does that.
-2. **Find the other copies.** Look for its name in **Settings › All keys and secrets**. When you remove a key, the question and the page after it list the other places that save
+2. **Find the other copies.** Look for its name in **Settings › All keys and secrets**. Each place says when its value was last
+   saved, so you can tell which copies are older than the leak. Where it says the date isn't known, open that place before you decide. When you remove a key, the question and the page after it list the other places that save
    something under the same name: your account's or organization's own keys and secrets, and those of each of its
    repositories and their environments, with a link to each. Only you, or an organization's owners, see that list. It names any
    repository that hasn't told githost yet, and says there's no other place only once every one has. The same value

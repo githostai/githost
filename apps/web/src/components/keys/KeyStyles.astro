@@ -11,6 +11,8 @@
   .key-who li { display: inline-flex; align-items: center; gap: var(--space-inline); }
   .key-host { margin: 0; font-family: var(--font-mono); font-size: var(--text-md); overflow-wrap: anywhere; }
   .key-plain { margin: 0; line-height: 1.55; max-width: 38rem; text-wrap: pretty; }
+  /* Whole on one line, so a thumb has one place to press. */
+  .key-log { white-space: nowrap; }
   .key-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .key-requests { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: grid; gap: var(--space-pair); }
   .key-requests code { font-size: var(--text-meta); overflow-wrap: anywhere; }

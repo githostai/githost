@@ -1,5 +1,6 @@
 //! End to end against a fake gateway: real git repositories served by `git upload-pack`, the
 //! calls a job makes recorded, and whole runs taken through the planner, as Repo does, job by job.
+#![allow(clippy::disallowed_methods)] // start::command is for the programs a job's steps start.
 
 use githost_job_runner::exec::{Kind, Limits, Sandbox};
 use githost_job_runner::gateway::{Annotation, JobStatus, StepStatus};

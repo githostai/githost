@@ -39,7 +39,7 @@ const num = /^\d{1,9}$/.test(n) ? Number(n) : 0;
 if (num === 0) return Astro.rewrite("/404");
 /** Before the page's first read, so what comes after it stays unread (Opened). */
 const readAt = Date.now();
-const found = await repoPage(Astro, name);
+const found = await repoPage(Astro, name, undefined, "changes");
 if (found instanceof Response) return found;
 const repo = found.detail;
 const s = Astro.locals.services;

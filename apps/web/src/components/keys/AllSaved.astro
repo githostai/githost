@@ -20,6 +20,7 @@ import CouldntRead from "../CouldntRead.astro";
 import Icon from "../Icon.astro";
 import PageHeader from "../PageHeader.astro";
 import Pagination from "../Pagination.astro";
+import SavedPlace from "./SavedPlace.astro";
 
 interface Props { place: KeysPlace }
 const { place } = Astro.props;
@@ -36,7 +37,7 @@ const links = keyLinks(Astro.url, at, saved === "unread" ? null : saved.next);
 const FEW = 5;
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 ---
-<PageHeader title="All keys and secrets" description={`Every name saved in ${within}, and where. Open a place to change or remove what it saves. Nobody can read the values here.`} />
+<PageHeader title="All keys and secrets" description={`Every name saved in ${within}, where, and when its value was last saved. Open a place to change or remove what it saves. Nobody can read the values here.`} />
 <div class="stack-lg">
   <form method="get" action={here} class="sv-find" role="search" aria-label="Keys and secrets">
     <label for="sv-find">Find by name</label>
@@ -76,12 +77,12 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
                   <div class="set-row-main sv-row">
                     <p class="sv-name">{n.name}</p>
                     <ul class="sv-places" aria-label={`Where ${n.name} is saved`}>
-                      {n.places.slice(0, FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where} · {x.what}</a></li>)}
+                      {n.places.slice(0, FEW).map((x) => <li><SavedPlace place={x} /></li>)}
                     </ul>
                     {n.places.length > FEW && (
                       <details class="sv-more">
                         <summary>{plural(n.places.length - FEW, "more place", "more places")}</summary>
-                        <ul class="sv-places">{n.places.slice(FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where} · {x.what}</a></li>)}</ul>
+                        <ul class="sv-places">{n.places.slice(FEW).map((x) => <li><SavedPlace place={x} /></li>)}</ul>
                       </details>
                     )}
                     {saved.goesOn && i === saved.names.length - 1 && <p class="sv-note">The next page has more places for this name.</p>}
@@ -124,6 +125,8 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
   .sv-row { display: grid; gap: var(--space-pair); min-inline-size: 0; }
   .sv-name { margin: 0; font-family: var(--font-mono); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
   .sv-places { display: grid; gap: var(--space-pair); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  /* Each date is under its place there, so the places stand further apart than the two do. */
+  @media (width < 48rem) { .sv-places { gap: var(--space-inline); } }
   .sv-more summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--fw-medium); min-height: 1.5rem; }
   .sv-unheard, .sv-kinds { display: grid; gap: var(--space-inline); }
   .sv-unheard h2, .sv-kinds h2 { margin: 0; font-size: var(--text-md); }

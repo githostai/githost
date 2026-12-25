@@ -11,7 +11,8 @@
 // and `commit_oid` together: until then `commit_oid` says which commit the line is right for, which is
 // how applying a suggestion knows to ask for itself (pulls-suggest.ts).
 import { failureLine } from "@githost/lib/failure-line";
-import type { CodeActions } from "@githost/engine/contract";
+import { type CodeActions, VISITORS_BUSY_TYPE } from "@githost/engine/contract";
+import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { codeGrant } from "../code/code-ops.ts";
@@ -94,6 +95,7 @@ function asksOf(c: PullsSql.LineOrigin): readonly Ask[] {
 /**
  * Where each of `comments`, on pull `number`, is in the diff from `base` to `head`. At most 2 subrequests,
  * however many comments and files: a fork head's loan, and the engine. Throws when the engine can't say.
+ * `visitor`: it's for somebody who isn't signed in, and takes its turn among theirs.
  */
 async function placesOf(
   context: Repo.Context,
@@ -101,6 +103,7 @@ async function placesOf(
   base: Repo.Oid,
   head: Repo.Oid,
   comments: readonly PullsSql.LineOrigin[],
+  visitor = false,
 ): Promise<ReadonlyMap<number, Place>> {
   if (comments.length === 0) return new Map();
   const asks = comments.map(asksOf);
@@ -111,7 +114,14 @@ async function placesOf(
   };
   const answer = await context.ports.engine.code<
     CodeActions["lines"]["answer"]
-  >(await codeGrant(context, null, "code", number), "lines", { ...params });
+  >(
+    {
+      ...(await codeGrant(context, null, "code", number)),
+      ...(visitor ? { visitor: true } : {}),
+    },
+    "lines",
+    { ...params },
+  );
   if (!answer.ok) throw new Error("engine: " + answer.message);
   let next = 0;
   return new Map(
@@ -213,6 +223,7 @@ async function placeThreads<T extends Pulls.ReviewThreadVal>(
   number: number,
   head: Repo.Oid,
   threads: readonly T[],
+  visitor: boolean,
 ): Promise<readonly T[]> {
   const { sql } = context;
   const roots = new Map<number, number>();
@@ -237,16 +248,19 @@ async function placeThreads<T extends Pulls.ReviewThreadVal>(
           [...roots.values()],
           roots.size,
         ),
+        visitor,
       );
     } catch (error) {
-      console.error(
-        failureLine(
-          "pulls: where the threads on " +
-            String(number) +
-            " are couldn't be read",
-          error,
-        ),
-      );
+      // One turned away for want of a place is no failure, and the engine's object says there are such.
+      if (!(error instanceof HttpError && error.type === VISITORS_BUSY_TYPE))
+        console.error(
+          failureLine(
+            "pulls: where the threads on " +
+              String(number) +
+              " are couldn't be read",
+            error,
+          ),
+        );
     }
   return threads.map((t) => {
     const root = roots.get(t.threadId);

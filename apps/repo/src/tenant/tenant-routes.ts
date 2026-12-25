@@ -381,7 +381,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "At the agents' home, before a key of an account's is given to them: {accountId, agentIds} (at most a key's users) to [{agentId, grant: Reach.KeyGrant}], the account noted for each that may.",
+      "At the agents' home, before a key of an account's is given to them: {accountId, agentIds} (at most a key's users) to [{agentId, grant: Reach.KeyGrant, or `not-theirs` for an account that neither owns the agent nor is above it}], the account noted for each that may.",
     rows: { read: 2000, written: 200 },
   },
   {

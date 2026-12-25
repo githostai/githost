@@ -97,6 +97,8 @@ export interface KeyHolder {
   readonly fromViewer: boolean;
   /** The last moment it may use it; null: until it's taken away. */
   readonly until: number | null;
+  /** It may let agents below it use the key too. */
+  readonly mayPassOn: boolean;
   /** Stopped or paused by somebody: it uses no key until it's started again. */
   readonly stopped: boolean;
   readonly givenAt: number;
@@ -114,14 +116,69 @@ export interface KeyHolder {
   readonly instead: readonly OtherKey[];
 }
 
+/**
+ * What a person said of an agent's use of a key. The agent may have the same key from another agent too, which is a use
+ * of its own, may be the older one, and never says no: so the first use found isn't the answer.
+ */
+export const personsUse = <
+  U extends { readonly agentId: number; readonly fromId: number | null },
+>(
+  users: readonly U[],
+  agentId: number,
+): U | undefined =>
+  users.find((u) => u.agentId === agentId && u.fromId === null);
+
+/** The agents, by name, whose key an agent may pass on now, whatever a person said of the use they gave it. */
+export const passableFrom = (
+  passed: readonly Pick<
+    KeyPassed,
+    "agentId" | "from" | "until" | "mayPassOn"
+  >[],
+  agentId: number,
+  now: number,
+): readonly (string | undefined)[] =>
+  passed
+    .filter((u) => u.agentId === agentId && u.mayPassOn && !ended(u, now))
+    .map((u) => u.from);
+
+/**
+ * Said right after an agent is given a key: whoever typed its name may not have known what it had before. `also`: the
+ * agents it has the same key from and may pass on (passableFrom).
+ */
+export function passOnText(
+  mayPassOn: boolean,
+  also: readonly (string | undefined)[],
+): string {
+  if (mayPassOn) return "It may let agents below it use the key too.";
+  if (also.length === 0) return "It may not let agents below it use the key.";
+  return `It also has the key from ${names.format([...new Set(also.map((l) => l ?? "an agent that's gone"))])}, and may still let agents below it use the key that way.`;
+}
+
+/**
+ * The same, beside an agent that has the key, for whoever comes back to check (githost#388). Said both ways: a page that
+ * said it only of those that may left a no looking like nothing was known.
+ */
+export function passOnFact(
+  mayPassOn: boolean,
+  also: readonly (string | undefined)[],
+): string {
+  if (mayPassOn) return "May pass it on";
+  if (also.length === 0) return "May not pass it on";
+  return `May pass on the one it got from ${names.format([...new Set(also.map((l) => l ?? "an agent that's gone"))])}`;
+}
+
 /** An agent another one passed the key on to. */
 export interface KeyPassed {
   readonly agentId: number;
   readonly login: string | undefined;
   /** The agent it got it from; undefined when the directory has it no more. */
   readonly from: string | undefined;
+  /** The last moment it may use it; null: for as long as the one it came from. */
+  readonly until: number | null;
   /** It passed the key on in its turn, so others lose it with it. */
   readonly passedOn: boolean;
+  /** It may pass the key on in its turn. */
+  readonly mayPassOn: boolean;
   readonly stopped: boolean;
   readonly givenAt: number;
   readonly atWork: boolean;

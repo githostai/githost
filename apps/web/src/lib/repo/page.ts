@@ -13,10 +13,12 @@ export async function repoPage(
   Astro: AstroGlobal,
   handle: string,
   what?: string,
+  /** `changes`: the page goes on to read a comparison, a commit or blame. */
+  page?: "changes",
 ): Promise<FoundRepo | Response> {
   const r = await load(
     Astro,
-    () => readRepo(Astro.locals.services, handle),
+    () => readRepo(Astro.locals.services, handle, page),
     what,
   );
   if (r instanceof Response) return r;

@@ -17,6 +17,7 @@ import Flash from "../Flash.astro";
 import PageHeader from "../PageHeader.astro";
 import Time from "../Time.astro";
 import KeyFields from "./KeyFields.astro";
+import KeyPassOn from "./KeyPassOn.astro";
 import KeyPaste from "./KeyPaste.astro";
 import KeyUntil from "./KeyUntil.astro";
 import KeyWhy from "./KeyWhy.astro";
@@ -27,7 +28,7 @@ interface Props {
   reach: string;
 }
 const { view, reach } = Astro.props;
-const { ask, over, key: saved, here, list, agent, typed, until, problems, elsewhere, looksElsewhere, directed, working, declining } = view;
+const { ask, over, key: saved, here, list, agent, typed, until, passOn, problems, elsewhere, looksElsewhere, directed, working, declining } = view;
 const focus = firstProblem(problems);
 const hostList = (hosts: readonly string[]) => hosts.join(", ");
 const off = saved === null ? [] : beyond(ask.place.hosts, saved.hosts);
@@ -101,7 +102,8 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
           </>
         )}
         {saved !== null && <KeyUntil until={until} why={problems.until} />}
-        <p class="key-plain">{agent} can use the key until you take it away, under Keys, and so can any agent below {agent} that {agent} passes the key to.{directed !== undefined && ` ${directed}`}</p>
+        <KeyPassOn checked={passOn} who="The agent" />
+        <p class="key-plain">{agent} can use the key until you take it away, under Keys.{directed !== undefined && ` ${directed}`}</p>
         <KeyWhy id="key-form-why" why={problems.form ?? problems.agent ?? problems.name} />
       </div>
       <div class="set-foot">

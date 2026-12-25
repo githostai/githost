@@ -971,7 +971,7 @@ fn clone_watched(
     live: &dyn Fn() -> bool,
 ) -> Res<()> {
     use std::io::Read;
-    let mut child = std::process::Command::new("git")
+    let mut child = crate::sys::command("git")
         .args(crate::clones::UNTRUSTED)
         .args(crate::clones::no_hooks())
         .args(args)
@@ -1076,7 +1076,7 @@ fn move_into_place(from: &Path, to: &Path) -> Res<()> {
     part.push(".githost-cloning");
     let part = PathBuf::from(part);
     let _ = std::fs::remove_dir_all(&part);
-    let out = std::process::Command::new("cp")
+    let out = crate::sys::command("cp")
         .arg("-a")
         .arg(from)
         .arg(&part)
@@ -1341,7 +1341,7 @@ impl Versions {
 
 /// The version a githost-runner at `exe` says it is (`--version`), if it's one.
 fn program_version(exe: &Path) -> Option<String> {
-    let out = std::process::Command::new(exe)
+    let out = crate::sys::command(exe)
         .arg("--version")
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -3224,7 +3224,7 @@ impl Drop for AtWork {
 
 /// Whether git can read the repository at `url` and it has no branch or tag at all.
 fn is_empty_repository(url: &str, env: &[(String, String)]) -> bool {
-    std::process::Command::new("git")
+    crate::sys::command("git")
         .args(crate::clones::UNTRUSTED)
         .args(["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60"])
         .args(["ls-remote", "-q", "--", url])
@@ -5714,7 +5714,7 @@ impl Runner {
             return;
         };
         let config = |args: &[&str]| {
-            std::process::Command::new("git")
+            crate::sys::command("git")
                 .args(["config", "--global"])
                 .args(args)
                 .env_clear()
@@ -16411,7 +16411,7 @@ mod tests {
         // In a container its commands read a second file as each runs, there with nothing in it yet.
         let envf = PathBuf::from(settings["env"]["CLAUDE_ENV_FILE"].as_str().unwrap());
         let read = || {
-            let out = std::process::Command::new("sh")
+            let out = crate::sys::command("sh")
                 .arg("-ec")
                 .arg(format!(". '{}'; echo \"$LATER\"", envf.display()))
                 .env_remove("LATER")
@@ -16851,7 +16851,7 @@ mod tests {
         let clone = d.join("work");
         let git = |args: &[&str]| {
             assert!(
-                std::process::Command::new("git")
+                crate::sys::command("git")
                     .args(args)
                     .current_dir(&clone)
                     .status()
@@ -17577,7 +17577,7 @@ mod tests {
         );
         let s = h.session();
         // Slow to end, so there's time to look while it's being stopped.
-        let mut left = std::process::Command::new("sh")
+        let mut left = crate::sys::command("sh")
             .args([
                 "-c",
                 "trap 'touch ending; sleep 1; exit' TERM; touch up; while :; do sleep 0.05; done",
@@ -18024,7 +18024,7 @@ mod tests {
         // Its work was saved as it ended, so the codespace has nothing of it alone, until its person works there.
         let clone = folder.join("work");
         std::fs::create_dir_all(&clone).unwrap();
-        let init = std::process::Command::new("git")
+        let init = crate::sys::command("git")
             .args(["init", "-q"])
             .current_dir(&clone)
             .status();

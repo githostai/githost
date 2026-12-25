@@ -27,7 +27,7 @@ const name = repoParam(Astro.params);
 const ref = Astro.url.searchParams.get("ref") ?? "";
 const path = Astro.url.searchParams.get("path") ?? "";
 if (!path) return Astro.redirect(treePath(name, ref), 303);
-const found = await repoPage(Astro, name);
+const found = await repoPage(Astro, name, undefined, "changes");
 if (found instanceof Response) return found;
 const repo = found.detail;
 const code = await Astro.locals.services.code();

@@ -8,7 +8,7 @@
  *
  * @example <LedAgents agents={atWork} goals={orders.length === 0} me={me} who={home.who} />
  */
-import { leadWords, openedIsDone, saidBeforeDone, type LedAgent } from "../../lib/home/led";
+import { answeredYet, leadWords, openedIsDone, saidBeforeDone, type LedAgent } from "../../lib/home/led";
 import { heldAsk } from "../../lib/account/spoke-words";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
@@ -73,7 +73,7 @@ const rows = agents.flatMap((a) => {
         )}
         {r.goal?.merged !== undefined && <p class="hl-merged ink-links">You merged {r.goal.merged.title === null ? "the pull request that shows it" : <a href={pullPath(r.goal.merged.repo, r.goal.merged.number)}>{r.goal.merged.title}</a>} <Time at={r.goal.merged.at} format="words" />, so this is done.{r.goal.merged.mayTakeBack && <> Something still missing? <a href={`${accountPath(r.login, "agent")}?goal=not-yet#goal`}>Not yet…<span class="sr-only"> {r.shown}</span></a></>}</p>}
         {r.held !== null && <p class="hl-asked ink-links">{r.held.line}</p>}
-        {r.wroteBack !== null && r.stopped === null && <p class="hl-back"><WroteBack back={r.wroteBack} self={self} shown={r.shown} /></p>}
+        {r.wroteBack !== null && r.stopped === null && <p class="hl-back"><WroteBack back={r.wroteBack} self={self} shown={r.shown} offline={r.offline} /></p>}
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.act === "fund" ? "Out of budget" : `${r.stopped.chosen ? "Stopped " : "Can't go on: "}${r.stopped.why}`}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : <>
@@ -89,7 +89,7 @@ const rows = agents.flatMap((a) => {
           ) : r.opened !== null && r.opened.repo !== null ? (
             <div data-live-key="opened">
               <p class="hl-said ink-links">Opened <a href={(r.opened.kind === "pull" ? pullPath : issuePath)(r.opened.repo, r.opened.number)}>#{r.opened.number}, {r.opened.title}</a></p>
-              <p class="meta-line facts-line"><span><Time at={r.opened.at} /></span><span>{r.opened.kind === "pull" ? "a pull request" : "an issue"} in {r.opened.repo}</span></p>
+              <p class="meta-line facts-line"><span><Time at={r.opened.at} /></span><span>{r.opened.kind === "pull" ? "a pull request" : "an issue"} in {r.opened.repo}</span>{r.opened.over !== undefined && <span>{r.opened.over.merged ? "merged" : "closed"} <Time at={r.opened.over.at} format="words" /></span>}</p>
             </div>
           ) : /* It has a session, where it may have said plenty: the line above leads there. */ r.rests?.ended === true && r.wroteBack === null ? null : <p class="hl-none">No status yet.</p>)
           ) : (
@@ -110,7 +110,7 @@ const rows = agents.flatMap((a) => {
               {r.left.more > 0 && <p class="hl-left-more ink-links"><a href={`${pullPath(r.left.repo, r.left.number)}#merge`}>and {r.left.more} more<span class="sr-only"> in {r.left.title}</span></a></p>}
             </div>
           )}
-          {word(r) !== null && <p class="hl-write"><a class="btn btn-sm" data-live-key="write" href={messagesPath(r.login)}>Write to {r.shown}</a></p>}
+          {(word(r) !== null || (r.held === null && answeredYet(r, self, Date.now()) === "late")) && <p class="hl-write"><a class="btn btn-sm" data-live-key="write" href={messagesPath(r.login)}>Write to {r.shown}</a></p>}
         </>}
       </div>
     </li>

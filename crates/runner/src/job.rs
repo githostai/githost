@@ -1128,7 +1128,7 @@ impl Runner<'_> {
         }
         if std::fs::remove_dir_all(&self.root).is_err() {
             // Read-only files a job made: make them writable and try again.
-            let _ = std::process::Command::new("chmod")
+            let _ = crate::start::command("chmod")
                 .args(["-R", "u+w"])
                 .arg(&self.root)
                 .status();

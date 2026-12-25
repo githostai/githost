@@ -1,0 +1,5 @@
+# A program is started with nothing of githostd's but its own input, output and errors, which only this sees to.
+disallowed-methods = [
+  { path = "std::process::Command::new", reason = "use sys::command: another program's pipes stay out of it (githost/githost#1091)" },
+  { path = "tokio::process::Command::new", reason = "use tokio's Command::from(sys::command(..))" },
+]

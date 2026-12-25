@@ -181,6 +181,16 @@ export default async function walk(w: Walk): Promise<void> {
         check(`${name} asks her`, asked.isError !== true, asked);
         return Number(issue.body.number);
       },
+      /** Says something on an issue that somebody else opened. */
+      say: async (number: number, markdown: string): Promise<void> => {
+        const said = await live.host.mcp.call("githost", "comment", {
+          repo: `mara/${on}`,
+          number,
+          markdown,
+          session: id,
+        });
+        check(`${name} comments`, said.isError !== true, said);
+      },
       /** It's handed what was written to it, as githost's plugin takes it. */
       take: async (words: string): Promise<void> => {
         let taken = false;
@@ -201,6 +211,11 @@ export default async function walk(w: Walk): Promise<void> {
 
   const LONG =
     "Decide whether the printed tide tables for the northern harbors keep feet beside meters, or drop feet from the 2027 edition onward";
+  // A plan that asks at its end, with its options before the question, as a program's lead writes one; and more options
+  // than a phone's screen holds.
+  const OPTIONS =
+    "@mara here's my plan.\n\n## What I understood\n\nThe printed tables show the moon beside each day. Harbor masters read them in poor light, often without glasses, and the printer charges by the page, so whatever goes in has to be short and still be read at arm's length by somebody who is holding a rope in the other hand.\n\n## How the moon could be printed\n\n1. Full words\n2. Signs\n3. Both, with a key\n\nI'd take the first. Which one do you want, and shall I go ahead?";
+  const MANY = `@mara Which wind shall I add?\n\n${Array.from({ length: 14 }, (_, i) => `${String(i + 1)}. The wind at harbor ${String(i + 1)}, as the harbor master there writes it down each morning`).join("\n")}`;
   const questions = [
     ["kelp-reader", LONG, "@mara Do we keep feet beside meters?"],
     [
@@ -208,8 +223,8 @@ export default async function walk(w: Walk): Promise<void> {
       "Which twelve harbors the first tables cover, and in what order they're printed",
       "@mara Is this list of twelve right?",
     ],
-    ["moon-keeper", "Name the moon's phases", "@mara Full words, or signs?"],
-    ["wind-watcher", "Add the wind", "@mara Shall I add the wind?"],
+    ["moon-keeper", "Name the moon's phases", OPTIONS],
+    ["wind-watcher", "Add the wind", MANY],
   ] as const;
   const onIssue: number[] = [];
   const started: Awaited<ReturnType<typeof start>>[] = [];
@@ -219,8 +234,8 @@ export default async function walk(w: Walk): Promise<void> {
     onIssue.push(await agent.ask(title, markdown));
     await agent.stop();
   }
-  const going = await start("sun-counter", "tides");
-  await going.ask("Sunrise by the minute", "@mara To the minute? Going on.");
+  const sun = await start("sun-counter", "tides");
+  await sun.ask("Sunrise by the minute", "@mara To the minute? Going on.");
 
   await page.setViewportSize({ width: 1440, height: 1300 });
   /** Everything in the list, by name: with a row, top to bottom, then named under them. */
@@ -342,6 +357,72 @@ export default async function walk(w: Walk): Promise<void> {
     (await buttons()) === "Answer",
     await buttons(),
   );
+  // With a comment after the question, the box says it again, numbers and all (githost#1089).
+  for (const [n, what, last] of [
+    [2, "options", "Both, with a key"],
+    [3, "a-long-question", "The wind at harbor 14"],
+  ] as const) {
+    const at = String(onIssue[n]);
+    await sun.say(onIssue[n] ?? 0, "The tables for this are in.");
+    await page.goto(`${base}/mara/tides/issues/${at}`);
+    const id = await page
+      .locator('[id^="issuecomment-"]')
+      .first()
+      .getAttribute("id");
+    const to = `${base}/mara/tides/issues/${at}?answer=${String(id).replace("issuecomment-", "")}#${String(id)}`;
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(base);
+        await page.goto(to);
+        await page.locator('.answer-to a[href="#comment-body"]').click();
+        const again = box.locator(".composer-asked");
+        const [asked, writes] = [
+          await again.boundingBox(),
+          await page.locator("#comment-body").boundingBox(),
+        ];
+        check(
+          `${what}: the question and the box are both in sight at ${String(width)}, ${colorScheme}`,
+          asked !== null &&
+            writes !== null &&
+            asked.y + asked.height >= 100 &&
+            writes.y + writes.height <= 844,
+          { asked, writes },
+        );
+        await shot(`${what}-${String(width)}-${colorScheme}`);
+      }
+    check(
+      `${what}: they're all there, as a numbered list`,
+      (
+        await box.locator(".composer-asked ol > li").last().innerText()
+      ).includes(last),
+    );
+    check(
+      `${what}: it's the question, not what the comment opens with`,
+      /\bwhich\b.*\?/i.test(await box.locator(".composer-asked").innerText()) &&
+        (what !== "options" ||
+          (await box.locator(".composer-asked").innerText()).includes(
+            "How the moon could be printed",
+          )) &&
+        !(await box.locator(".composer-asked").innerText()).includes(
+          "What I understood",
+        ),
+    );
+    // The page as it is without the question said again, to tell what the box adds.
+    const twice = (): Promise<string[]> =>
+      page.evaluate<string[]>(
+        "(() => { const all = [...document.querySelectorAll('[id]')].map((e) => e.id); return [...new Set(all.filter((id, i) => all.indexOf(id) !== i))]; })()",
+      );
+    const withBox = await twice();
+    await page.goto(`${base}/mara/tides/issues/${at}`);
+    const without = await twice();
+    check(
+      `${what}: the box puts no id on the page twice`,
+      withBox.every((x) => without.includes(x)),
+      { withBox, without },
+    );
+  }
   // From Notifications, where another of them waits, not opened yet.
   const fromNews = async (words: string): Promise<string> => {
     await page.goto(`${base}/notifications`);
@@ -434,8 +515,8 @@ export default async function walk(w: Walk): Promise<void> {
   const row = page.locator('[data-agent="mara/kelp-reader"]');
   const says = (await row.innerText()).replace(/\s+/g, " ");
   check(
-    "Agents says that she answered, and that it hasn't gone on",
-    /You wrote back .*, and kelp-reader hasn't gone on yet\./.test(says) &&
+    "Agents says that she answered, and what comes next",
+    /You wrote back .*, and kelp-reader goes on by itself\./.test(says) &&
       !says.includes("Waiting for you"),
     says,
   );

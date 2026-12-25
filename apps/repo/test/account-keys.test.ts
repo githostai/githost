@@ -466,6 +466,39 @@ describe("a person's key", () => {
     expect(await use(OWNER, key, agent)).toMatchObject(yes);
   });
 
+  it("leaves nothing at the home of an agent that isn't theirs, stopped or not, and says only that", async () => {
+    const agent = await makeAgent(await makeRepo(ORG), { ownerId: ORG });
+    const tried = () =>
+      at(
+        WRITER,
+        "POST",
+        "",
+        {
+          name: "STRANGERS_" + String(saved++),
+          value: VALUE,
+          where: WHERE,
+          agents: [{ agentId: agent.id, ownerId: ORG }],
+          repoIds: [],
+        },
+        person(WRITER),
+      );
+    const notTheirs = { status: 422, body: { type: "agent-not-theirs" } };
+    expect(await tried()).toMatchObject(notTheirs);
+    await stands(agent, "live", { at: Date.now(), by: "p" + String(OWNER) });
+    expect(await tried()).toMatchObject(notTheirs);
+    const noted = await runInDurableObject(
+      tenantOf(ORG),
+      (_: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "SELECT account_id FROM agent_key_accounts WHERE agent_id = ?",
+            agent.id,
+          )
+          .toArray(),
+    );
+    expect(noted).toEqual([]);
+  });
+
   it("is never given to a repository, nor to workflows or a mirror", async () => {
     const repoId = await makeRepo();
     const { body: key } = await save(OWNER);

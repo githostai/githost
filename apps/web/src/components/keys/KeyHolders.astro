@@ -4,9 +4,10 @@
  * uses another key of the same name instead; each repository, with how many agents have it there; or that
  * nobody does. The agents one passed it on to are under it, each with its own "Take away…". Those whose time ran out are under a heading of their own. "Take away…" asks in place (`taking`), and so does "Take it from everyone…", with more than one that has it. The default slot is the form that gives it.
  *
- * @example <KeyHolders here={here} name={key.name} held={key} taken={null} taking={undefined} giving={false} />
+ * @example <KeyHolders here={here} name={key.name} held={key} taken={null} taking={undefined} giving={false} limits={limits} />
  */
-import { beforeTakingAll, type AccountKey, type KeyHolder, type KeyLastUse, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passedText, takenFrom, whoHas } from "../../lib/keys-held";
+import { beforeTakingAll, type AccountKey, type KeyHolder, type KeyLastUse, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passableFrom, passedText, passOnFact, takenFrom, whoHas } from "../../lib/keys-held";
+import { limitsQuery, type KeyLimits } from "../../lib/keys-form";
 import { accountPath, dateValue, longDate, plural, repoPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
@@ -18,18 +19,24 @@ import KeyTakenFrom from "./KeyTakenFrom.astro";
 import KeyLast from "./KeyLast.astro";
 import KeyUnused from "./KeyUnused.astro";
 import KeyUsedIn from "./KeyUsedIn.astro";
+import WhoSteers from "./WhoSteers.astro";
+import type { Steerer } from "../../lib/account/who-steers";
 
 interface Props {
   here: string;
   held: Pick<AccountKey, "name" | "agents" | "repositories" | "taken" | "saved">;
   /** Whom "Take away…" was pressed for. */
   taking: "everyone" | { readonly agent: number } | { readonly repository: number } | undefined;
+  /** Who can have one of the agents use it, once that's asked, by the agent's id. */
+  steers?: { readonly agentId: number; readonly by: readonly Steerer[] | null } | undefined;
   /** The form that gives it is open (the slot). */
   giving: boolean;
+  /** What was chosen as it was saved for nobody, which the form that gives it starts from. */
+  limits: KeyLimits;
   /** Where its record of use opens, while that's shut and there is one, and the last use in it: said for a key given to a repository, whose row can't name who used it. */
   record?: { readonly href: string; readonly last: KeyLastUse } | undefined;
 }
-const { here, held, taking, giving, record } = Astro.props;
+const { here, held, taking, steers, giving, limits, record } = Astro.props;
 /** How many of the repositories an agent used it in are named, latest first. */
 const FEW = 3;
 const now = Date.now();
@@ -44,6 +51,8 @@ const [only] = has.repositories;
 const onlyThere = only === undefined || has.repositories.length > 1
   ? `can use the key only while working in ${new Intl.ListFormat("en").format(has.repositories.map(place))}, which have it too. To stop that as well, take the key from each of them.`
   : `can use the key only while working in ${place(only)}, which has it too. To stop that as well, take the key from ${only.name ?? "that repository"}.`;
+const giveHref = `${here}?${new URLSearchParams({ give: "1", ...limitsQuery(limits) }).toString()}#give`;
+const passes = (h: KeyHolder | KeyPassed) => passOnFact(h.mayPassOn, passableFrom(has.agents.flatMap((x) => x.passedTo), h.agentId, now));
 const everyAgent = has.agents.flatMap((h) => [h, ...h.passedTo]);
 /** With one that has it, its own row takes it. */
 const several = everyAgent.length + held.repositories.length > 1;
@@ -81,11 +90,12 @@ const same = taken !== null && !taken.transferred && held.saved.at <= taken.at;
                       const other = k.level === "repository" ? `that repository's ${held.name}` : `${k.of === undefined ? "another account" : k.of}'s ${held.name}`;
                       return <p class="set-row-d key-fact">{k.level === "repository" ? `In ${k.of ?? "a repository you can't open"} it uses ` : "It uses "}{k.href === undefined ? other : <a href={k.href}>{other}</a>}, not this one.</p>;
                     })}
-                    <p class="set-row-d">{from(h)}{h.until !== null && <> · Until <time datetime={dateValue(h.until)}>{longDate(h.until)}</time></>}</p>
+                    <p class="set-row-d">{from(h)}{h.until !== null && <> · Until <time datetime={dateValue(h.until)}>{longDate(h.until)}</time></>} · {passes(h)}{h.login !== undefined && steers?.agentId !== h.agentId && <> · <a href={`${here}?steers=${String(h.agentId)}#reach`} aria-label={`See who could use the key through ${h.login}`}>See who could use the key</a></>}</p>
                   </div>
                 </div>
                 {!asks && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(h.agentId)}#take`} aria-label={`Take away from ${shown(h)}`}>Take away…</Button></div>}
               </div>
+              {steers?.agentId === h.agentId && h.login !== undefined && <div class="set-body"><WhoSteers agent={h.login} steerers={steers.by} /></div>}
               {asks && (
                 <Confirm id="take" neutral={h.passedTo.length === 0} title={`Take ${held.name} from ${shown(h)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
                   {has.repositories.length === 0
@@ -113,7 +123,7 @@ const same = taken !== null && !taken.transferred && held.saved.at <= taken.at;
                               <p class="set-row-h">{x.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(x.login, "Bot")}>{x.login}</a>}</p>
                               {x.stopped && <p class="set-row-d key-fact">It's stopped, so it can't use it until it's started again.</p>}
                               <p class="set-row-d key-fact">{x.atWork && "At work now. "}{x.used[0] === undefined ? <><KeyUnused givenAt={x.givenAt} />.</> : <>Used it <Time at={x.used[0].at} /><KeyUsedIn at={x.used[0].in} />.</>}</p>
-                              <p class="set-row-d">Passed on by {x.from ?? "an agent that's gone"}</p>
+                              <p class="set-row-d">Passed on by {x.from ?? "an agent that's gone"} · {x.mayPassOn ? "May pass it on" : "May not pass it on"}</p>
                             </div>
                           </div>
                           {!asksOf && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(x.agentId)}#take`} aria-label={`Take away from ${shown(x)}`}>Take away…</Button></div>}
@@ -160,7 +170,7 @@ const same = taken !== null && !taken.transferred && held.saved.at <= taken.at;
         })}
       </ul>
     )}
-    {giving ? <slot /> : <div class="set-foot key-foot">{same && <Button size="sm" href={`${here}?edit=key#key`}>Replace it</Button>}<Button size="sm" variant={has.nobody && !same ? "primary" : "default"} href={`${here}?give=1#give`}>{!has.nobody ? "Give it to another" : "Give it to an agent"}</Button></div>}
+    {giving ? <slot /> : <div class="set-foot key-foot">{same && <Button size="sm" href={`${here}?edit=key#key`}>Replace it</Button>}<Button size="sm" variant={has.nobody && !same ? "primary" : "default"} href={giveHref}>{!has.nobody ? "Give it to another" : "Give it to an agent"}</Button></div>}
   </div>
   {has.had.length > 0 && (
     <div class="set-sheet kh-had">

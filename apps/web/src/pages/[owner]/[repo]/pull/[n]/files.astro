@@ -68,7 +68,7 @@ const { me } = Astro.locals;
 const s = Astro.locals.services;
 /** Before the page's first read, so what comes after it stays unread (Opened). */
 const readAt = Date.now();
-const found = await repoPage(Astro, name);
+const found = await repoPage(Astro, name, undefined, "changes");
 if (found instanceof Response) return found;
 const repo = found.detail;
 const place = { repoId: found.repoId, full: name };

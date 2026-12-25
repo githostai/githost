@@ -18,6 +18,7 @@ import {
   saidBeforeDone,
   stillWithYou,
   openedIsDone,
+  answeredYet,
   openedReadable,
   waitsSince,
   withLeft,
@@ -835,10 +836,52 @@ void test("one that has said nothing says what it opened, where the viewer reads
   ).agents;
   assert.equal(a?.said, null);
   assert.equal(a.unstarted, false);
-  const read = openedReadable(a.opened, new Map([[7, "sam/tide-times"]]));
+  const names = new Map([[7, "sam/tide-times"]]);
+  const read = openedReadable(a.opened, names, new Map());
   assert.equal(read?.repo, "sam/tide-times");
   assert.equal(read.title, "Show the tides in meters");
-  assert.equal(openedReadable(a.opened, new Map()), null);
+  assert.equal(read.over, undefined);
+  assert.equal(openedReadable(a.opened, new Map(), new Map()), null);
+  // Closed since, it says so: nobody need wonder whether it's still worked on (githost#1089).
+  const closed: RefNow = {
+    repo: "sam/tide-times",
+    title: "Show the tides in meters",
+    isPull: false,
+    state: "closed",
+    closedAt: 9,
+  };
+  assert.deepEqual(
+    openedReadable(
+      a.opened,
+      names,
+      new Map([[`sam/tide-times#${String(read.number)}`, closed]]),
+    )?.over,
+    { at: 9, merged: false },
+  );
+});
+
+void test("one the viewer wrote back to says what comes of it until it's in a turn, by its own record as by their Inbox (githost#1089)", () => {
+  // As the agent's own record has it, which can't say whether it was an answer: what Home reads once a few seconds are past.
+  const wroteBack = { id: 1, at: 5 };
+  const between = { wroteBack, stopped: null, inTurn: false, offline: null };
+  assert.equal(answeredYet(between, 1, 6), "soon");
+  assert.equal(answeredYet(between, 1, 6 + 10 * 60_000), "late");
+  assert.equal(
+    answeredYet({ ...between, offline: { computer: "cedar" } }, 1, 6),
+    "offline",
+  );
+  assert.equal(answeredYet({ ...between, inTurn: true }, 1, 6), null);
+  // Somebody else's words, a question closed without an answer, or nothing said to it.
+  assert.equal(answeredYet(between, 2, 6), null);
+  assert.equal(
+    answeredYet(
+      { ...between, wroteBack: { ...wroteBack, answered: false } },
+      1,
+      6,
+    ),
+    null,
+  );
+  assert.equal(answeredYet({ ...between, wroteBack: null }, 1, 6), null);
 });
 
 void test("one that isn't at work says so, and since when: its status is from before that (githost#157)", () => {

@@ -3,6 +3,7 @@
 //! checked by git itself (receive.fsckObjects). The runner API (`/api/runner/*`) is a scripted
 //! queue of jobs that records every call. Only tests run git; githostd never does in ended work.
 #![allow(dead_code)]
+#![allow(clippy::disallowed_methods)] // sys::command is for the programs githostd starts.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;

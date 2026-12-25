@@ -1,5 +1,7 @@
 //! `githost-runner join <code>` as a person has it: at a terminal (a pseudo-terminal here), with githost
 //! made up. What matters most is when it doesn't join.
+#![allow(clippy::disallowed_methods)]
+// sys::command is for the programs githostd starts.
 
 // On Windows, only what needs no terminal and no stand-in for Claude Code (shell scripts here):
 // tests/claude.rs runs it there with the real one.

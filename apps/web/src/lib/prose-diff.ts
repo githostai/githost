@@ -15,7 +15,9 @@ const VOID = new Set(
 );
 
 /** The top-level pieces of `html`, in order: elements, and any text between them. */
-function pieces(html: string): { tag: string; html: string; open: string }[] {
+export function pieces(
+  html: string,
+): { tag: string; html: string; open: string }[] {
   const out: { tag: string; html: string; open: string }[] = [];
   let depth = 0;
   let start = 0;

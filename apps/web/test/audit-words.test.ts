@@ -1110,6 +1110,14 @@ void test("one agent's log says when it did nothing, and narrowing it further ke
     }),
     "This log has nothing about that key.",
   );
+  strictEqual(
+    emptyWords({
+      ...none,
+      by: "tomas",
+      of: { param: "key", value: "r12.3", name: "that key" },
+    }),
+    "tomas changed nothing about that key.",
+  );
   const at = "https://githost.test/settings/security-log";
   strictEqual(
     narrowedTo(

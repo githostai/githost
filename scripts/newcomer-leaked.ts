@@ -53,7 +53,8 @@ const databases = (folder: string): string[] =>
         : [],
   );
 
-export default async function walk(w: Walk): Promise<void> {
+/** The three places, saved and set back to when the story says. */
+export async function leaked(w: Walk): Promise<void> {
   const { page, base, seed, check } = w;
   const idOf = async (path: string): Promise<number> => {
     const r = await fetch(`${base}/api/v3${path}`, {
@@ -97,7 +98,7 @@ export default async function walk(w: Walk): Promise<void> {
       after: at.after === null ? null : { ...at.after, version: 2 },
     };
   };
-  const changed = { key: 0, shared: 0, host: 0 };
+  const changed = { key: 0, shared: 0, host: 0, told: 0 };
   await w.whileDown((state) => {
     for (const file of databases(join(state, "workers", "do"))) {
       const db = new DatabaseSync(file);
@@ -111,6 +112,14 @@ export default async function walk(w: Walk): Promise<void> {
         Number(db.prepare(sql).run(...v).changes);
       if (has("audit_log")) {
         db.exec("BEGIN");
+        // What harbor/host told harbor, for the list of every key and secret.
+        if (has("names_kept"))
+          changed.told += run(
+            "UPDATE names_kept SET at = ?, by_id = ? WHERE name = ?",
+            ago(5),
+            tomas,
+            NAME,
+          );
         // As in seed-team-clock.ts: a trigger writes the log from the act under way, and a moved time is nobody's act.
         const triggers = db
           .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")
@@ -149,9 +158,24 @@ export default async function walk(w: Walk): Promise<void> {
             tomas,
             NAME,
           );
-        for (const r of db
-          .prepare("SELECT seq, entry FROM audit_log WHERE entry LIKE ?")
-          .all(`%${NAME}%`) as { seq: number; entry: string }[])
+        // A saved key's entries have its id and not its name.
+        const ids = has("audit_names")
+          ? (
+              db
+                .prepare(
+                  "SELECT id FROM audit_names WHERE kind = 'key' AND name = ?",
+                )
+                .all(NAME) as { id: string }[]
+            ).map((k) => `"id":"${k.id}"`)
+          : [];
+        for (const r of [NAME, ...ids].flatMap(
+          (says) =>
+            db
+              .prepare(
+                "SELECT seq, entry FROM audit_log WHERE instr(entry, ?) > 0",
+              )
+              .all(says) as { seq: number; entry: string }[],
+        ))
           run(
             "UPDATE audit_log SET entry = ? WHERE seq = ?",
             JSON.stringify(told(JSON.parse(r.entry) as Entry)),
@@ -164,8 +188,8 @@ export default async function walk(w: Walk): Promise<void> {
     }
   });
   check(
-    "each of the three was set back",
-    changed.key === 1 && changed.shared === 1 && changed.host === 1,
+    "each of the three was set back, and what the list was told",
+    Object.values(changed).every((n) => n === 1),
     changed,
   );
   for (const [place, words] of [
@@ -178,5 +202,9 @@ export default async function walk(w: Walk): Promise<void> {
     console.log(`${place}: ${says}`);
     check(`${place} says so`, says.includes(words), says);
   }
+}
+
+export default async function walk(w: Walk): Promise<void> {
+  await leaked(w);
   await newcomer(w);
 }

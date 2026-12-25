@@ -1,11 +1,13 @@
 ---
 /**
  * That somebody has answered an agent's question, on a list's row, until the agent goes on. The reader's own answer is
- * said from their Inbox as soon as they've given it (githost#388), which doesn't know whether the agent has read it.
+ * said from their Inbox as soon as they've given it (githost#388). Neither that nor the agent's record knows whether it has
+ * read it, so what's said is what happens next (lib/account/after-answer.ts).
  *
  * @example <WroteBack back={a.wroteBack} self={selfId} shown="tide-reader" />
  */
 import type { Spoke } from "../../lib/account/spoke-words.ts";
+import { computerCalled, nextOf, nextWords } from "../../lib/account/after-answer.ts";
 import Time from "../Time.astro";
 
 interface Props {
@@ -14,9 +16,12 @@ interface Props {
   self: number | null;
   /** The agent's name as the page says it. */
   shown: string;
+  /** Its computer, where that's offline: by name to whoever is told it. */
+  offline?: { readonly computer: string | null } | null | undefined;
 }
-const { back, self, shown } = Astro.props;
+const { back, self, shown, offline = null } = Astro.props;
+const next = nextOf(back.at, offline !== null, Date.now());
 ---
 {back.answered === false
   ? <>You closed {shown}'s question <Time at={back.at} format="words" />.</>
-  : <>{back.id === self ? "You" : "Somebody"} wrote back <Time at={back.at} format="words" />{back.answered === true && `, and ${shown} hasn't gone on yet`}.</>}
+  : <>{back.id === self ? "You" : "Somebody"} wrote back <Time at={back.at} format="words" />{`, and ${shown} ${nextWords(next, computerCalled(offline?.computer ?? null))}`}.</>}

@@ -32,7 +32,7 @@ import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyP
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
 import { ownedBy } from "../../../../../lib/people-box/login-text";
-import { latelyOf, notSetText, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
+import { latelyOf, notSetText, passableFrom, passOnFact, passOnText, personsUse, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pageAt } from "../../../../../lib/caught-page";
 
@@ -68,8 +68,13 @@ let open: Open = (asked === "where" || asked === "key" || asked === "about" || a
 let typed = typedOf(key.where);
 let about = key.about;
 // Give it opened for one agent (?give=1&to=owner/name: Save a key from that agent's page): its field starts filled in.
+/** What was typed for it, which a refusal shows again as it was. */
+let agentTyped: string | undefined;
 let agent = open === "give" ? ownedBy(owner, q.get("to") ?? "") : "";
 let until = open === "give" ? (q.get("until") ?? "") : "";
+// The form sent to see who could use it (?reach=1) leaves an unticked box out.
+// For one that had the key, it starts as that was: giving it again isn't taking back a no.
+let passOn = q.get("reach") === "1" ? q.has("pass") : (key.users.find((u) => u.fromId === null && u.login !== undefined && u.login === agent)?.mayPassOn ?? true);
 let problems: KeyProblems = {};
 let stale = false;
 let noAccess = false;
@@ -137,8 +142,10 @@ if (posted !== undefined) {
     if (action === "where") typed = readTyped(posted);
     if (action === "about") about = formText(posted, "about").trim();
     if (action === "give") {
-      agent = ownedBy(owner, formText(posted, "to"));
+      agentTyped = formText(posted, "to");
+      agent = ownedBy(owner, agentTyped);
       until = formText(posted, "until");
+      passOn = posted.has("pass");
     }
     const where = action === "where" ? readWhere(typed, held.where) : undefined;
     if (where !== undefined && "problems" in where) problems = { ...problems, ...where.problems };
@@ -150,7 +157,7 @@ if (posted !== undefined) {
     if (firstProblem(problems) === undefined) {
       const sent = value !== undefined && "key" in value ? { value: value.key } : {};
       try {
-        if (action === "give") gave = await giveKey(services, found, number, agent, "until" in ends ? ends.until : null);
+        if (action === "give") gave = await giveKey(services, found, number, agent, "until" in ends ? ends.until : null, passOn);
         else if (action === "about") await changeKey(services, found, number, { version, about });
         else if (action === "key") await changeKey(services, found, number, { version, ...sent });
         else if (where !== undefined && "place" in where && (pasted || !samePlace(where.place, held.where)))
@@ -179,12 +186,12 @@ const focus = firstProblem(problems);
 const { where, users } = key;
 const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(where.hosts);
 const didOf = q.get("did");
-const gaveTo = users.find((u) => String(u.agentId) === q.get("agent"));
+const gaveTo = personsUse(users, Number(q.get("agent")));
 const shown = (u: KeyUser) => u.login ?? "an agent that's gone";
 const did: { title: string; text: string } | undefined =
   posted !== undefined ? undefined
   : didOf === "saved" ? { title: "Saved.", text: key.workflows === null ? "Nothing may use it until you let it." : `Workflows in ${repo} may use it. No agent may until you let one.` }
-  : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."}` }
+  : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."} ${passOnText(gaveTo.mayPassOn, passableFrom(users.filter((u) => u.fromId !== null), gaveTo.agentId, Date.now()))}` }
   : didOf === "took-all" ? { title: "Taken from everyone.", text: "The next use of it fails, wherever it is. If somebody may have the key itself, end it at the service too." }
   : didOf === "took" ? { title: "Taken away.", text: "The next use of it there fails." }
   : didOf === "gave-workflows" && key.workflows !== null ? { title: "Done.", text: `Workflows in ${repo} may use it, by the name ${key.name}, from their next job.` }
@@ -339,7 +346,7 @@ const also = removing ? await alsoSaved(services, home, key.name, { scope: `r${S
                     <IdentityMark name={u.login ?? "?"} kind={u.login === undefined ? "unknown" : "Bot"} size={32} />
                     <div class="set-row-main">
                       <p class="set-row-h">{u.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(u.login, "Bot")}>{u.login}</a>}</p>
-                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={dateValue(u.until)}>{longDate(u.until)}</time></>}{u.mayPassOn && " · May pass it on"} · {u.atWork && "At work now · "}{u.lastUsedAt === null ? <KeyUnused givenAt={u.givenAt} /> : <>Used <Time at={u.lastUsedAt} /></>}</p>
+                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={dateValue(u.until)}>{longDate(u.until)}</time></>} · {passOnFact(u.mayPassOn, passableFrom(users.filter((x) => x.fromId !== null), u.agentId, now))} · {u.atWork && "At work now · "}{u.lastUsedAt === null ? <KeyUnused givenAt={u.givenAt} /> : <>Used <Time at={u.lastUsedAt} /></>}</p>
                       {notSetText(u.there, u.lastUsedAt) !== undefined && <p class="set-row-d key-fact">{notSetText(u.there, u.lastUsedAt)}</p>}
                     </div>
                   </div>
@@ -357,7 +364,7 @@ const also = removing ? await alsoSaved(services, home, key.name, { scope: `r${S
         {open === "give" ? (choices.length === 0 && !may.more ? (
           <div class="set-add"><p class="key-plain">{may.logins.length === 0 ? `No agent has access to ${repo} yet.` : `Every agent with access to ${repo} may use it already.`} <a href={`${repoSettingsPath(repo, "access")}?add=1#grant`}>Give one access</a> first.</p></div>
         ) : (
-          <KeyGive here={here} name={key.name} any={where.calls === null} agents={{ in: repo, readers: true }} having={[...has].filter((l) => l !== undefined)} agent={agent} until={until} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
+          <KeyGive here={here} name={key.name} any={where.calls === null} agents={{ in: repo, readers: true }} having={[...has].filter((l) => l !== undefined)} agent={agentTyped ?? agent} until={until} passOn={passOn} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
         )) : <div class="set-foot key-foot"><Button size="sm" href={`${here}?give=1#give`}>Let an agent use it</Button></div>}
       </div>
       <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.</p>

@@ -98,6 +98,7 @@ export const CEILINGS: Record<string, number> = {
   "-/unsure.astro": 2, // something sent that nobody can say was posted: counted in the page it stands for; asked for directly, the shell's alone
   "-/sent.astro": 6, // what became of it (a post): the repository (2), its standing with the reader and the send (1), or an edit of what it posted (2); asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
+  "-/busy.astro": 2, // a repository with more visitors than places: counted in the page it stands for; asked for directly, the shell's alone
   "-/unanswered.astro": 2, // a page part of githost didn't answer: counted in the page it stands for; asked for directly, the shell's alone
   "-/edit-conflict.astro": 2, // an edit refused because its text changed since, with both versions: counted in the page it stands for; asked for directly, the shell's alone
   "-/issue-deleted.astro": 2, // a deleted issue's page, rewritten to from issues/[n].astro and counted there: who deleted it and when (its record, then the name); asked for directly, a 404, the shell's alone
@@ -403,8 +404,8 @@ export const CEILINGS: Record<string, number> = {
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
   "settings/keys/[...path].astro": 15, // a key, its names and which agents are at work (4), with the form that gives it (the agents, 1) and who can have an agent use it, on press (7 at most), plus the shell's; the list 8: the keys and their names, the asks and theirs, auth's claim and the Claude credentials; an ask 3 and its answer 1
   "orgs/[org]/settings/keys/[...path].astro": 20, // as a person's, with the organization's repositories to choose from (1), the org (3) and the sign-in switches (1)
-  "settings/saved.astro": 4, // the shell's 2 and the sign-in switches (whether Billing is listed), then every name saved, in one read of their Tenant
-  "orgs/[org]/settings/saved.astro": 7, // the shell's, the org (3) and the sign-in switches (1), then the names (1)
+  "settings/saved.astro": 5, // the shell's 2 and the sign-in switches (whether Billing is listed), then every name saved, in one read of their Tenant, and who saved each (1)
+  "orgs/[org]/settings/saved.astro": 8, // the shell's, the org (3) and the sign-in switches (1), then the names (1) and who saved each (1)
   "settings/codespaces/[...path].astro": 14, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 16, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
   "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 10, // the repository's page reads; the list and who changed each (2), its organization's (2) and, as one is deleted, the agents that may still have it (3), or those deleted in the last day (1) and their agents (3); a secret's form: it and the key (2), plus the shell's; a save and its reply, 2
@@ -514,6 +515,7 @@ const NOT_ASKED = new Set([
   "429.astro",
   "500.astro",
   "-/refused.astro",
+  "-/busy.astro",
   "-/unanswered.astro",
   "-/kept.astro",
   "-/unsure.astro",

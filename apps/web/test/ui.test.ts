@@ -2436,6 +2436,26 @@ void describe("server rendering", () => {
     );
     // What was filled in stays.
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
+    // An agent may pass a key on unless that's unticked, which stays as it was left (githost#388).
+    const box = (page: string) =>
+      /<input[^>]*name="pass"[^>]*>/.exec(page)?.[0] ?? "";
+    assert.match(box(plain), / checked/);
+    assert.match(box(html), /name="pass"(?!.* checked)/);
+    assert.match(
+      box(await (await fetch(`${at}&reach=1&pass=1`, { headers })).text()),
+      / checked/,
+    );
+    // ada's no holds, though ledger-bot had the key from builder-1 first.
+    const key = `${base}/acceptance/atlas/settings/keys/2`;
+    const again = await fetch(`${key}?give=1&to=ada%2Fledger-bot`, { headers });
+    assert.match(box(await again.text()), /name="pass"(?!.* checked)/);
+    const done = await fetch(`${key}?did=gave&agent=${String(2 ** 40 + 5)}`, {
+      headers,
+    });
+    assert.match(
+      await done.text(),
+      /also has the key from ada\/builder-1, and may still let agents below it use the key that way/,
+    );
   });
 
   void test("an agent's page says how long machines were up and how much CI it set going (githost#456)", async () => {
@@ -8889,6 +8909,15 @@ void describe("server rendering", () => {
     assert.doesNotMatch(hoppers, /took team core/);
     assert.match(hoppers, /href="[^"]*\?by=Hopper&(?:amp;|#38;)?what=role"/);
     assert.match(hoppers, /href="[^"]*hopper\?tab=activity"/);
+    // Asked for from one key's history, the way to everything they changed is there, their name not typed again (#1072).
+    const ofKey = await get(
+      "/orgs/acceptance/settings/audit-log?by=hopper&key=r12.3",
+    );
+    assert.match(
+      ofKey,
+      /href="\?by=hopper&(?:amp;|#38;)id=\d+"[^>]*>Show all hopper changed</,
+    );
+    assert.doesNotMatch(hoppers, /Show all hopper changed/);
     // Two agents had one name: whose changes these are is said, with the way to the other's.
     const twice = "/orgs/acceptance/settings/audit-log?by=acceptance/twice";
     const second = await get(twice);
@@ -10016,10 +10045,12 @@ void describe("server rendering", () => {
       const end = mine.indexOf('id="a-', at + 5);
       return mine.slice(at, end === -1 ? undefined : end);
     };
-    // One she has answered says so (githost#666).
+    // One she has answered says so (githost#666), and that it should have begun by now (githost#1089).
     assert.match(
-      part("builder-1").replace(/<[^>]+>/g, ""),
-      /You wrote back\s+\d+\s+\w+\s+ago\./,
+      part("builder-1")
+        .replace(/<[^>]+>/g, "")
+        .replaceAll("&#39;", "'"),
+      /You wrote back\s+\d+\s+\w+\s+ago, and builder-1 hasn't gone on yet\./,
     );
     assert.match(part("builder-1"), /Large files stream now\./);
     assert.match(
@@ -11741,7 +11772,7 @@ void describe("server rendering", () => {
     assert.match(after, /Agents that are asleep wake without it\./);
     assert.match(
       after,
-      /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,.* and the agent isn't named anymore\./,
+      /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,.* and the agent isn't named anymore when you open this page again\./,
     );
     // A real agent's file was there again after each of the three (seen on githost.ai, #902).
     assert.match(
@@ -11881,6 +11912,13 @@ void describe("server rendering", () => {
     const later = await page("/acceptance/atlas/settings/secrets/codespaces");
     assert.match(later, /Deleted in the last day:(?:\s|<[^>]+>)*LEAKED_TOKEN</);
     assert.doesNotMatch(later, /OLD_TOKEN|HELD_TOKEN/);
+    // Back leads to the question about one that's gone by then: it says the same, never nothing (#1072).
+    assert.match(
+      await page(
+        "/acceptance/atlas/settings/secrets/codespaces?confirm=delete&name=LEAKED_TOKEN",
+      ),
+      /Deleted in the last day:(?:\s|<[^>]+>)*LEAKED_TOKEN</,
+    );
     assert.match(
       named(later).join("\n"),
       /probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/just-ended \(session over\)\.\n/,

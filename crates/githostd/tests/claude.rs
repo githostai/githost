@@ -19,6 +19,8 @@
 //! - `WALK_GITHOST=http://<name>:<port>`: needed on Linux, where Claude Code's proxy refuses a
 //!   name that leads to the computer it's on. The made-up githost listens at that port on every
 //!   address, and something elsewhere that answers to the name has to relay to it.
+#![allow(clippy::disallowed_methods)]
+// sys::command is for the programs githostd starts.
 
 // On Windows, where Claude Code has no sandbox, what only the others share goes unused.
 #![cfg_attr(windows, allow(dead_code, unused_imports))]

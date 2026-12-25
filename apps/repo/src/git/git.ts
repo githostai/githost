@@ -122,6 +122,10 @@ function anonymous(access: Repo.ContextAccess): boolean {
   return c?.kind === "service" && c.acting.kind === "anonymous";
 }
 
+/** Whether nobody is signed in: a call for no one, or one that says nothing of who it's for. */
+const signedOut = (access: Repo.ContextAccess): boolean =>
+  access.claims === undefined || anonymous(access);
+
 /** A push's report: unpack's result and each ref's (git encodes it as report-status). */
 type Report = Extract<ReceiveLine, { report: unknown }>["report"];
 type RefReport = Report["refs"][number];
@@ -357,6 +361,7 @@ export type {
 };
 export {
   anonymous,
+  signedOut,
   opened,
   GIT_FETCH,
   GIT_FOLLOW,

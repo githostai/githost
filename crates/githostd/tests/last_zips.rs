@@ -1,5 +1,6 @@
 //! What only a codespace has, as downloads, before githost deletes it (last_zips.rs, githost#925): real git, and no
 //! githost to ask, since nothing is pushed.
+#![allow(clippy::disallowed_methods)] // sys::command is for the programs githostd starts.
 use githostd::ended::{Reach, sign_ins};
 use githostd::kept_zip::Out;
 use githostd::last_zips::{self, Folder, From, Sent};

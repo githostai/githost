@@ -9,6 +9,7 @@
 // (./failing.ts) comes first. Those it didn't read may fail too, so it never says all is well; a read
 // that failed is said, and never read as nothing wrong.
 
+import { nextWords, type Next } from "../account/after-answer.ts";
 import { timesWords, usualOf } from "../account/usual-day.ts";
 import { causeRow, isCause } from "@githost/lib/causes";
 import { LEFT_MS } from "@githost/lib/unheard";
@@ -867,13 +868,36 @@ export interface Moving {
   readonly others: boolean;
 }
 
+/** One the reader wrote back to, by name, and what comes of that. */
+export interface Replied {
+  readonly name: string;
+  readonly next: Next;
+  /** Its computer, as a sentence calls it. */
+  readonly computer: string;
+}
+
+/** Whether they have anything to do about those they wrote back to: only for one that should have begun (githost#1089). */
+function repliedWords(replied: readonly Replied[]): string {
+  const [only] = replied;
+  if (only === undefined) return "";
+  const all = (next: Next) => replied.every((r) => r.next === next);
+  if (replied.length === 1)
+    return `You wrote back to ${only.name}, and it ${nextWords(only.next, only.computer)}.${only.next === "late" ? " Write to it if it stays that way." : ""}`;
+  const them = `You wrote back to ${String(replied.length)} of your agents`;
+  return all("soon")
+    ? `${them}, and they go on by themselves.`
+    : all("late")
+      ? `${them}, and they haven't gone on yet.`
+      : `${them}.`;
+}
+
 /**
  * That none waits for the reader, then whether anything is moving. githost can't tell one that's done from one that
  * stopped halfway without a goal, so it never says that none is stuck, nor that one rests (githost#157).
  */
 function movingWords(
   m: Moving | undefined,
-  /** Those said to have been written to last, right before this: the rest are "the others". */
+  /** Those said to have been answered or written to last, right before this: the rest are "the others". */
   written: readonly string[],
 ): readonly string[] {
   const none = `None of your ${written.length > 0 ? "other " : ""}agents is waiting for you`;
@@ -1044,6 +1068,8 @@ export function answerOf(i: {
   readonly tries?: number | undefined;
   /** Who rests on the reader's word with its goal not done, by name (led.ts `word`). */
   readonly written?: readonly string[] | undefined;
+  /** Who they wrote back to, where it hasn't gone on since (led.ts `answeredYet`). */
+  readonly answered?: readonly Replied[] | undefined;
   /** Whose merged work left them something to do lately, by name (led.ts LEFT_SAID_MS). */
   readonly left?: readonly string[] | undefined;
 }): Answer {
@@ -1097,10 +1123,16 @@ export function answerOf(i: {
     stuck.length === 0;
   const wrote = calm ? (i.written ?? []) : [];
   const written = writtenWords(wrote);
+  // Right after a yes, that it "isn't working now" reads as if the yes were lost (githost#1089).
+  const replied = calm ? (i.answered ?? []) : [];
   const left = leftWords(calm ? (i.left ?? []) : []);
-  const news = [waits === "" ? "" : theirs, written, unheard, goesOn].filter(
-    (x) => x !== "",
-  );
+  const news = [
+    waits === "" ? "" : theirs,
+    repliedWords(replied),
+    written,
+    unheard,
+    goesOn,
+  ].filter((x) => x !== "");
   if (stuck.length > 0 || failing.length > 0) {
     // One thing is said whole. Several are counted, and each has its entry right under the line, a failing branch's
     // first: named up here too, they'd be the same words twice, and most of a phone's screen (githost#157).
@@ -1141,7 +1173,7 @@ export function answerOf(i: {
           ? ["No agents at work yet."]
           : begun !== undefined
             ? [begun]
-            : movingWords(i.moving, wrote);
+            : movingWords(i.moving, [...replied.map((r) => r.name), ...wrote]);
   const said = [
     spends,
     ...news,
@@ -1151,6 +1183,7 @@ export function answerOf(i: {
     ...(spends === "" &&
     tries === "" &&
     written === "" &&
+    replied.length === 0 &&
     left === "" &&
     anyAgents &&
     usual !== null

@@ -95,6 +95,8 @@ export default async function walk(w: Walk): Promise<void> {
     "the link chose scout",
     await page.getByRole("checkbox", { name: /mara\/scout/ }).isChecked(),
   );
+  const passOn = page.getByRole("checkbox", { name: /use the key too$/ });
+  check("scout may pass it on, unless mara says no", await passOn.isChecked());
   await page.fill("#key-key", "not-a-real-key-1");
   await four("me-new");
   await page.fill("#key-key", "not-a-real-key-1");
@@ -126,14 +128,31 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("me-nobody");
   await press(/^Give it to an agent$/);
+  await passOn.uncheck();
   await page.fill("#key-agent", "scout");
   await page.press("#key-agent", "Tab");
   await holds("#key-agent", "mara/scout");
   await press(/^See who could use/);
   await says("who can have it use the key", /mara/);
+  check("what was unticked stays so", !(await passOn.isChecked()));
   await four("me-give");
   await press(/^Give the key$/);
   await says("given again", /Done\. If mara\/scout is at work, it has the key/);
+  check(
+    "scout may not pass it on now",
+    !/May pass it on/.test(await main()),
+    (await main()).slice(0, 1200),
+  );
+  await says("and it's said", /It may not let agents below it use the key\./);
+  await open(`${key}?give=1&to=mara/scout`);
+  check("given again, a no is still a no", !(await passOn.isChecked()));
+  await open(key);
+  await press(/^See who could use the key through mara\/scout$/);
+  await says(
+    "who can have it used is beside the one that has it",
+    /Who can have mara\/scout use this key Whoever tells it what to do/,
+  );
+  await four("me-steers");
   await open(`${key}?edit=about`);
   await page.fill("#key-about", "Reads the tide tables for the harbor page.");
   await press(/^Save$/);
@@ -176,20 +195,28 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-name", "DEPLOY_TOKEN");
   await page.fill("#key-key", "not-a-real-key-3");
   await page.fill("#key-hosts", "deploy.example.com");
-  await page
-    .getByRole("checkbox", { name: "harbor/lead", exact: true })
-    .check();
+  // harbor has more agents than are listed, so a field finds any of them.
+  await page.fill("#key-to", "lead");
+  await page.press("#key-to", "Tab");
+  await holds("#key-to", "harbor/lead");
   await page.getByText("Or any agent working in a repository").click();
   await page
     .getByRole("checkbox", { name: "harbor/host", exact: true })
     .check();
   await page.locator("[name=requests]").fill("POST /v1/deploys");
+  await page.fill("#key-until", "2031-01-02");
   await four("org-new");
   await page.fill("#key-key", "not-a-real-key-3");
   await press(/^Save$/);
   await says(
     "saved for both",
     /harbor\/lead and agents working in harbor\/host can use it\. An agent named here/,
+  );
+  const ends = (await main()).match(/Until (Jan|January) 2, 2031/g) ?? [];
+  check(
+    "the agent's use and the repository's both end",
+    ends.length === 2,
+    ends.length,
   );
   await four("org-key-saved");
   // An agent's page names a key it has through a repository, and says it once where the agent was given it too.
@@ -225,7 +252,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says("taken from the repository", /Taken away/);
   await press(/^Give it to another$/);
   await page.fill("#key-agent", "Any agent working in harbor/host");
-  await press(/^See who could use/);
+  await press(/^See who could use the key$/);
   await says(
     "who can have it used in a repository",
     /Any agent that can write in harbor\/host can use the key while it works there/,
@@ -288,7 +315,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says(
     "who else it gives the use to",
-    /harbor\/lead can use the key until you take it away, under Keys, and so can any agent below harbor\/lead/,
+    /harbor\/lead can use the key until you take it away, under Keys/,
   );
   await four("ask-unknown");
   await page.getByText("Change…", { exact: true }).click();

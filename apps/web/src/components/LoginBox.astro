@@ -93,7 +93,7 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
     const row = words("suggest-a", "");
     const name = words("suggest-l", s.login);
     for (const word of notes) name.append(words("suggest-h", word));
-    row.append(name, ...(s.doing === undefined ? [] : [words("suggest-d", s.doing)]));
+    row.append(name, ...(s.doing === undefined ? [] : [words("suggest-d", `Last said: ${s.doing}`)]));
     return row;
   };
 

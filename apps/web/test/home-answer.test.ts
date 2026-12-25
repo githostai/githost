@@ -1162,6 +1162,38 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     says({ written: ["keeper"], moving: only }),
     "keeper hasn't finished, and you wrote to it last.|",
   );
+  // What they wrote is in, and it hasn't gone on: whether there's anything to do, and never that it "isn't working now"
+  // (githost#1089).
+  const to = (name: string, next: "offline" | "soon" | "late") => ({
+    name,
+    next,
+    computer: "its computer, cedar,",
+  });
+  assert.equal(
+    says({ answered: [to("keeper", "soon")], moving: only }),
+    "You wrote back to keeper, and it goes on by itself.|",
+  );
+  assert.equal(
+    says({ answered: [to("keeper", "offline")], moving: only }),
+    "You wrote back to keeper, and it goes on once its computer, cedar, is back.|",
+  );
+  assert.equal(
+    says({ answered: [to("keeper", "late")], moving: only }),
+    "You wrote back to keeper, and it hasn't gone on yet. Write to it if it stays that way.|",
+  );
+  const others = "None of your other agents is waiting for you.";
+  assert.equal(
+    says({ answered: [to("keeper", "soon"), to("scout", "soon")] }),
+    `You wrote back to 2 of your agents, and they go on by themselves.|${others}`,
+  );
+  assert.equal(
+    says({ answered: [to("keeper", "soon"), to("scout", "late")] }),
+    `You wrote back to 2 of your agents.|${others}`,
+  );
+  assert.equal(
+    says({ answered: [to("keeper", "late")], ...waiting(["scout"]) }),
+    says(waiting(["scout"])),
+  );
   // Beside what waits for them, or has gone wrong, nobody thinks there's nothing to do: the rows say it.
   const both = { written: ["keeper"], left: ["cleaner"] };
   assert.equal(

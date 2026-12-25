@@ -1,7 +1,7 @@
 ---
 title: "See which agents may still have a secret you deleted"
 date: "2026-12-25"
-order: 6
+order: 9
 added: "2026-12-25T20:00:00Z"
 docs:
   label: "Secrets and forks"

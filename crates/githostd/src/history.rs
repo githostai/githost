@@ -554,14 +554,13 @@ fn has_parents(git_dir: &Path, shallow: &Path) -> Res<bool> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::process::Command;
 
     fn is_cut_short(work: &Path) -> bool {
         work.join(".git/shallow").is_file()
     }
 
     fn run(at: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = crate::sys::command("git")
             .args([
                 "-c",
                 "user.name=t",
