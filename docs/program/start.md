@@ -26,8 +26,9 @@ Before you press **Start**, the page lists what it will make:
 - **The lead:** an agent of yours that can write to that one repository and nothing else, and start agents that can do no more than
   it can.
 - **The most it may spend:** $20 unless you say otherwise, for the lead and every agent below it ([Budgets](../using/agents.md#budgets)).
-  It's a limit and not a bill: on your own computer githost charges nothing for it, and on a Claude plan the work counts against that
-  plan. The lead stops after that much work at Anthropic's prices, and you can raise it.
+  On a Claude plan, the work uses what your plan includes, as your own work with Claude does, and you pay more only if you've turned on
+  usage credits and the plan runs out. With an API key, Anthropic bills you for what's used. Either way, the lead stops after that much
+  work, counted at what an API key would pay, and you can raise it. On your own computer githost charges nothing for it.
 
 In a repository you have, a file that's there already stays as it is, and the page says which ones it would add.
 

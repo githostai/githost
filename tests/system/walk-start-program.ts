@@ -455,7 +455,7 @@ try {
   const NEEDS = "needs a way to use Claude before it can start";
   ok(first.html.includes(NEEDS), "says what it needs");
   ok(
-    first.html.includes("This is a limit, not a price."),
+    first.html.includes("counted at what an API key would pay"),
     "and what the amount means, before anything is connected",
   );
   await shoot("1-no-key", "/new/program");

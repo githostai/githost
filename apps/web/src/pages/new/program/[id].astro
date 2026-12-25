@@ -120,7 +120,7 @@ const spent = now?.spent == null ? null : `${usd(now.spent.itself)} of ${limit} 
 /** What it started is its helpers where the page lists them. */
 const waitsOn = (now?.waitsOn ?? []).map((w) => (w === "something it started" && now?.tasks !== null ? "its helpers" : w));
 /** Said until its lead has spoken: somebody who asked it to wait can't tell yet whether they were heard (githost#388). */
-const HEARD = "If you asked it to wait for your yes, it makes nothing before you've said it.";
+const HEARD = "If you asked it to wait for your yes, it's been told to make nothing before then.";
 /** How it stands, and what that means for whoever reads it. */
 const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   needs: ["Everything is made", now?.ways == null ? "Your lead starts by itself as soon as it can use Claude." : null],
