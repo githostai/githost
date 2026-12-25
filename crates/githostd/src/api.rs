@@ -414,7 +414,7 @@ impl Client {
     }
 
     /// A file of a repository on its default branch (`GET /api/v3/repos/{repo}/contents/{file}`), on a client holding a
-    /// session's own token. None for a 404: there's no such file, or no such repository for this agent.
+    /// session's own token. None for a 404: there's no such file, or no such repository for this agent (`reads`).
     pub fn file(
         &self,
         repo: &str,
@@ -448,6 +448,24 @@ impl Client {
             return Err(format!("{file} is larger than {most} bytes"));
         }
         Ok(Some(b))
+    }
+
+    /// Whether this client's token reads the repository (`GET /api/v3/repos/{repo}`).
+    pub fn reads(&self, repo: &str, within: Duration) -> Res<bool> {
+        let r = self
+            .http
+            .get(format!("{}/api/v3/repos/{repo}", self.host))
+            .config()
+            .timeout_global(Some(within))
+            .build()
+            .header("Authorization", format!("Bearer {}", self.token))
+            .call()
+            .map_err(|e| format!("{repo}: {e}"))?;
+        match r.status().as_u16() {
+            200 => Ok(true),
+            404 => Ok(false),
+            status => Err(format!("{repo}: githost answered {status}")),
+        }
     }
 
     /// The runner as githost has it: its sessions not ended.

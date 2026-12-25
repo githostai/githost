@@ -92,6 +92,8 @@ pub const UNTRUSTED: &[&str] = &[
     "-c",
     "core.sshCommand=false",
     "-c",
+    "core.alternateRefsCommand=true",
+    "-c",
     "submodule.recurse=false",
     "-c",
     "fetch.recurseSubmodules=false",
@@ -247,15 +249,26 @@ pub(crate) fn git_within(
     limit: Duration,
     most: u64,
 ) -> Res<Vec<u8>> {
-    let mut child = Command::new("git")
-        .args(UNTRUSTED)
+    let mut c = Command::new("git");
+    c.args(UNTRUSTED)
         .arg("--git-dir")
         .arg(git_dir)
         .args(args)
         .env(PROTOCOLS.0, PROTOCOLS.1)
         .envs(env.iter().map(|(k, v)| (k, v)))
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    ran_within(c, args, limit, most)
+}
+
+/// `c`, a git given `args`, stopped once it has run for `limit`. Its output, where that's at most `most` bytes.
+pub(crate) fn ran_within(
+    mut c: Command,
+    args: &[&str],
+    limit: Duration,
+    most: u64,
+) -> Res<Vec<u8>> {
+    let mut child = c
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

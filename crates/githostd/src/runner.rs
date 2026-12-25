@@ -448,6 +448,9 @@ pub struct EndedFolder {
     /// The agent was retired: it never comes back to its folder, which its person may delete (`clear`).
     #[serde(default)]
     pub retired: bool,
+    /// Its repository's settings as its last session had them (`Session::newest`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest: Option<crate::repo_settings::Newest>,
     /// The clone its last session began in (`Session::begins_in`), where a resume goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub begins_in: Option<PathBuf>,
@@ -4987,7 +4990,8 @@ impl Runner {
             crate::kit::add(&mut settings, rules.now());
         }
         if let Some(newest) = &s.newest {
-            let clone = s.rules.as_ref().map_or(cwd, |r| &r.clone);
+            let began = s.begins_in.as_deref().unwrap_or(cwd);
+            let clone = s.rules.as_ref().map_or(began, |r| &r.clone);
             crate::kit::add(&mut settings, newest.rules(clone));
         }
         let mut mcp = crate::kit::mcp(
@@ -7812,6 +7816,7 @@ impl Runner {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
             let begins = self.begin_in_clone(&mut s, job);
+            s.newest = prior.as_ref().and_then(|e| e.newest.clone());
             let begins = begins + &self.catch_up(&mut s, job, true);
             let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
             let note = begins + &note;
@@ -7862,6 +7867,7 @@ impl Runner {
                             left: Vec::new(),
                             retired: false,
                             begins_in: None,
+                            newest: None,
                         }),
                     );
                 });
@@ -9183,7 +9189,7 @@ impl Runner {
         if crate::clones::is_of(dest, url) {
             return Self::kept_in(dest);
         }
-        let settings = self.newest_settings(s, url)?;
+        let settings = self.newest_settings(s, url, true)?;
         let servers = self.newest_file(s, url, SERVERS)?.is_some();
         Ok((settings.clone(), keeps_more(&settings, servers)))
     }
@@ -9191,24 +9197,35 @@ impl Runner {
     /// A file of a repository as its default branch has it now, asked of githost as the session's agent. None where
     /// there isn't one. One request, and nothing in any clone changes.
     fn newest_file(&self, s: &Session, url: &str, file: &str) -> Res<Option<Vec<u8>>> {
+        let (client, repo) = self.asking_of(s, url)?;
+        client.file(&repo, file, RULES_WITHIN, crate::repo_settings::MOST)
+    }
+
+    /// A client on the session's own token, and the repository at `url` as githost's API names it.
+    fn asking_of(&self, s: &Session, url: &str) -> Res<(Client, String)> {
         let repo = url
             .split_once("://")
             .and_then(|(_, rest)| rest.split_once('/'))
             .map(|(_, path)| path.trim_end_matches('/').trim_end_matches(".git"))
             .ok_or_else(|| format!("{url} names no repository"))?;
         let token = self.token_for(&s.session)?;
-        Client::new(self.cfg.host(), &token.token).file(
-            repo,
-            file,
-            RULES_WITHIN,
-            crate::repo_settings::MOST,
-        )
+        Ok((Client::new(self.cfg.host(), &token.token), repo.into()))
     }
 
-    fn newest_settings(&self, s: &Session, url: &str) -> Res<serde_json::Value> {
+    /// The settings on a repository's default branch, null for none. githost answers a file that isn't there and a
+    /// repository the agent can't read alike, so where that would cost it rules (`sure`), it's asked which.
+    fn newest_settings(&self, s: &Session, url: &str, sure: bool) -> Res<serde_json::Value> {
         use crate::repo_settings::{SETTINGS, json_of};
-        self.newest_file(s, url, SETTINGS)?
-            .map_or(Ok(serde_json::Value::Null), |b| json_of(SETTINGS, &b))
+        if let Some(b) = self.newest_file(s, url, SETTINGS)? {
+            return json_of(SETTINGS, &b);
+        }
+        if sure {
+            let (client, repo) = self.asking_of(s, url)?;
+            if !client.reads(&repo, RULES_WITHIN)? {
+                return Err("githost doesn't show the agent this repository".into());
+            }
+        }
+        Ok(serde_json::Value::Null)
     }
 
     /// Before a launch, for an agent of one repository: what its default branch says now (githost#1080). Its `ask` and
@@ -9220,7 +9237,9 @@ impl Runner {
         use crate::catch_up::Caught;
         use crate::repo_settings::{Newest, SETTINGS, holds, kept_json};
         let begun = s.begins_in.clone().filter(|c| c.join(".git").exists());
-        let Some(clone) = begun
+        // Moved or taken away by its agent, the clone gives nothing, and the rules hold.
+        let Some(clone) = s
+            .begins_in
             .clone()
             .or_else(|| s.rules.as_ref().map(|r| r.clone.clone()))
         else {
@@ -9233,25 +9252,28 @@ impl Runner {
             return String::new();
         };
         let before = s.newest.take();
-        let url = before.as_ref().map(|n| n.url.clone()).or_else(|| {
-            job.repos
-                .iter()
-                .find(|r| s.workdir.join(repo_dir(r)) == clone)
-                .map(|r| r.url.clone())
-                .or_else(|| {
-                    // A conversation from before this was asked.
-                    crate::clones::origin(&clone)
-                        .filter(|u| u.starts_with(&format!("{}/", self.cfg.host())))
-                })
-        });
+        let url = job
+            .repos
+            .iter()
+            .find(|r| s.workdir.join(repo_dir(r)) == clone)
+            .map(|r| r.url.clone())
+            .or_else(|| before.as_ref().map(|n| n.url.clone()))
+            .or_else(|| {
+                // A conversation from before this was asked.
+                crate::clones::origin(&clone)
+                    .filter(|u| u.starts_with(&format!("{}/", self.cfg.host())))
+            });
         let Some(url) = url else {
             return String::new();
         };
+        let before = before.filter(|n| n.url == url);
         let read = if s.just_cloned {
             kept_json(&clone, SETTINGS).map(Option::unwrap_or_default)
         } else {
-            self.newest_settings(s, &url)
+            let sure = before.as_ref().is_none_or(|n| !n.settings.is_null());
+            self.newest_settings(s, &url, sure)
         };
+        let known = read.is_ok();
         let mut told = String::new();
         let mut said = Vec::new();
         let settings = match read {
@@ -9294,10 +9316,14 @@ impl Runner {
                         );
                     }
                     Ok(Caught::Behind { branch, files, why }) => said.push(format!(
-                        "The agent's clone doesn't have the newest {} from {branch}, because {why}. Its `ask` and `deny` \
-                         rules hold all the same. The rest counts from the agent's next start or wake after it has \
-                         merged or pulled {branch}.",
-                        files.join(", ")
+                        "The agent's clone doesn't have the newest {} from {branch}, because {why}.{} It gets \
+                         them at its next start or wake after it has merged or pulled {branch}.",
+                        files.join(", "),
+                        if known {
+                            " The `ask` and `deny` rules there hold all the same."
+                        } else {
+                            ""
+                        }
                     )),
                     Err(e) => said.push(format!(
                         "The agent's clone couldn't be brought up to date: {e}. githost-runner tries again at its next \
@@ -9764,7 +9790,7 @@ impl Runner {
         }
         self.at_capacity()?;
         self.check_disk()?;
-        let (files_of, ran_on, began_in) = self
+        let (files_of, ran_on, began_in, had) = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -9775,6 +9801,7 @@ impl Runner {
                     e.files_of.clone(),
                     (e.model.clone(), e.effort.clone()),
                     e.begins_in.clone(),
+                    e.newest.clone(),
                 )
             })
             .unwrap_or_default();
@@ -9830,7 +9857,7 @@ impl Runner {
             begins_in: began_in,
             not_in_clone: None,
             rules: None,
-            newest: None,
+            newest: had,
             getting: false,
             just_cloned: false,
         };
@@ -11391,6 +11418,7 @@ impl Runner {
                         .collect(),
                     retired: false,
                     begins_in: s.begins_in.clone(),
+                    newest: s.newest.clone(),
                 },
             );
         });

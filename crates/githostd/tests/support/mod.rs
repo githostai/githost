@@ -1171,6 +1171,11 @@ fn handle(
         let status = if held.status.success() { 200 } else { 404 };
         return respond(rq, status, "text/plain", held.stdout);
     }
+    // Whether an agent reads a repository.
+    if let Some(repo) = path.strip_prefix("/api/v3/repos/") {
+        let there = repos.join(format!("{repo}.git")).is_dir();
+        return json(rq, if there { 200 } else { 404 }, serde_json::json!({}));
+    }
 
     // githost's storage, at an address of its own that needs no credential, and is given none.
     if let Some((repo, oid)) = path

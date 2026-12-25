@@ -5298,6 +5298,16 @@ fn changed_settings_reach_an_agent_that_has_a_clone() {
     assert_eq!(asks(&row), json!(["Bash(d)"]));
     let told = row["next"].to_string();
     assert!(told.contains("keeps to the rules it had"), "{told}");
+    asleep("s-wren-2", 4);
+
+    // Also in its next session, with its clone moved away, and where githost no longer shows it the repository.
+    run("n7", "stop", "s-wren-2");
+    std::fs::rename(&work, work.with_file_name("moved")).unwrap();
+    fake.state.0.lock().unwrap().files_away = false;
+    let bare = fake.bare("work");
+    std::fs::rename(&bare, bare.with_file_name("gone.git")).unwrap();
+    let row = run("n8", "start", "s-wren-3");
+    assert_eq!(asks(&row), json!(["Bash(d)"]), "{row}");
 }
 
 /// A wiki too large to bring unasked is said with how to get it; one an earlier session left is said and left as it

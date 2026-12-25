@@ -8,14 +8,21 @@
 //! costs the agent a change to what Claude Code reads. The default branch as the clone last saw it (`origin/main`) is
 //! brought up to date either way, as a `git fetch` does.
 
-use crate::clones::{git, git_within};
+use crate::clones::{git_within, ran_within};
 use std::path::Path;
 use std::time::Duration;
 
 type Res<T> = Result<T, String>;
 
 /// What Claude Code reads from a clone.
-const READ: [&str; 4] = [".claude", ".mcp.json", "CLAUDE.md", "AGENTS.md"];
+const READ: [&str; 4] = [
+    ".claude",
+    ".mcp.json",
+    ":(glob)**/CLAUDE.md",
+    ":(glob)**/AGENTS.md",
+];
+/// How long a look at every file of a clone may take.
+const LOOK: Duration = Duration::from_secs(60);
 /// Of the names of files somebody is told, at most this many.
 const NAMED: usize = 3;
 
@@ -37,6 +44,13 @@ pub enum Caught {
     },
 }
 
+/// git on what the clone has. One made without all its files would fetch what's missing from wherever its own settings
+/// say, with the program they name for a password.
+fn git(git_dir: &Path, args: &[&str]) -> Res<Vec<u8>> {
+    let here = [("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())];
+    crate::clones::git(git_dir, args, &here, None)
+}
+
 /// Bring the clone at `work` up to date with its default branch at `url`, as `env`'s credentials may read it. The fetch
 /// is given `within`; what follows is the clone's own files alone.
 pub fn catch_up(work: &Path, url: &str, env: &[(String, String)], within: Duration) -> Res<Caught> {
@@ -44,9 +58,8 @@ pub fn catch_up(work: &Path, url: &str, env: &[(String, String)], within: Durati
     if crate::clones::waiting(&git_dir) {
         return Err("its history hasn't come back from its saved files yet".into());
     }
-    let one = |args: &[&str]| {
-        git(&git_dir, args, &[], None).map(|b| String::from_utf8_lossy(&b).trim().to_string())
-    };
+    let one =
+        |args: &[&str]| git(&git_dir, args).map(|b| String::from_utf8_lossy(&b).trim().to_string());
     let theirs = one(&["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])
         .map_err(|_| "it doesn't say which branch is the default".to_string())?;
     let branch = theirs
@@ -101,7 +114,7 @@ fn in_the_way(
     env: &[(String, String)],
 ) -> Res<Option<String>> {
     let git_dir = work.join(".git");
-    let on = git(&git_dir, &["symbolic-ref", "-q", "HEAD"], &[], None)
+    let on = git(&git_dir, &["symbolic-ref", "-q", "HEAD"])
         .map(|b| String::from_utf8_lossy(&b).trim().to_string())
         .unwrap_or_default();
     if on != format!("refs/heads/{branch}") {
@@ -116,33 +129,55 @@ fn in_the_way(
     {
         return Ok(Some("a merge or rebase is halfway there".into()));
     }
-    if git(
-        &git_dir,
-        &["merge-base", "--is-ancestor", "HEAD", theirs],
-        &[],
-        None,
-    )
-    .is_err()
-    {
+    if git(&git_dir, &["merge-base", "--is-ancestor", "HEAD", theirs]).is_err() {
         return Ok(Some(format!(
             "it has commits on {branch} that githost doesn't"
         )));
     }
+    let set = |names: &str| {
+        git(&git_dir, &["config", "--name-only", "--get-regexp", names]).unwrap_or_default()
+    };
+    if !set(r"^(extensions\.partialclone|remote\..*\.promisor)$").is_empty() {
+        return Ok(Some("it was cloned without all its files".into()));
+    }
     // A filter is a program its settings name, and githost-runner runs none of those. Git LFS's it gives itself.
-    let filters = git(
-        &git_dir,
-        &["config", "--name-only", "--get-regexp", r"^filter\."],
-        &[],
-        None,
-    )
-    .unwrap_or_default();
-    if String::from_utf8_lossy(&filters)
+    const OF_LFS: [&str; 4] = [
+        "filter.lfs.clean",
+        "filter.lfs.smudge",
+        "filter.lfs.process",
+        "filter.lfs.required",
+    ];
+    if String::from_utf8_lossy(&set(r"^(filter|lfs\.extension)\."))
         .lines()
-        .any(|f| !f.starts_with("filter.lfs."))
+        .any(|f| !OF_LFS.contains(&f))
     {
         return Ok(Some(
             "git there passes files through a program of its own".into(),
         ));
+    }
+    // Without git-lfs, git would stop there with some of the files written.
+    let uses = ["grep", "-q", "filter=lfs", theirs, "--", "*.gitattributes"];
+    if git(&git_dir, &uses).is_ok()
+        && !crate::lfs::installed(&std::env::var("PATH").unwrap_or_default())
+    {
+        return Ok(Some(
+            "it keeps files in Git LFS, and git-lfs isn't installed there".into(),
+        ));
+    }
+    // git takes away a submodule's folder with whatever is in it, and `status` below doesn't look in there.
+    let raw = git(
+        &git_dir,
+        &["diff-tree", "-r", "-z", "--raw", "HEAD", theirs],
+    )?;
+    let raw = String::from_utf8_lossy(&raw);
+    let mut parts = raw.split('\0');
+    while let (Some(modes), Some(path)) = (parts.next(), parts.next()) {
+        if modes.starts_with(":160000 ")
+            && !modes.starts_with(":160000 160000 ")
+            && std::fs::read_dir(work.join(path)).is_ok_and(|mut d| d.next().is_some())
+        {
+            return Ok(Some(format!("{path}, a submodule there, has files in it")));
+        }
     }
     let status = [
         "status",
@@ -150,7 +185,7 @@ fn in_the_way(
         "--untracked-files=no",
         "--ignore-submodules=all",
     ];
-    let changed = in_work(work, env, &status)?;
+    let changed = in_work(work, env, &status, Some(LOOK))?;
     Ok((!changed.is_empty()).then(|| "it has changes that aren't committed".into()))
 }
 
@@ -168,32 +203,38 @@ fn forward(work: &Path, theirs: &str, env: &[(String, String)]) -> Res<()> {
             "--no-autostash",
             theirs,
         ],
+        // Stopped halfway, it would leave some of the files written.
+        None,
     )
     .map(drop)
     .map_err(|e| format!("git wouldn't go on there ({e})"))
 }
 
 /// git in the working tree, which it needs for its files, with those of Git LFS as pointers.
-fn in_work(work: &Path, env: &[(String, String)], args: &[&str]) -> Res<Vec<u8>> {
-    let o = crate::lfs::git_in(work, env, args)
-        .env("GIT_DIR", work.join(".git"))
+fn in_work(
+    work: &Path,
+    env: &[(String, String)],
+    args: &[&str],
+    within: Option<Duration>,
+) -> Res<Vec<u8>> {
+    let mut with = vec!["-c", "log.showSignature=false"];
+    with.extend(args);
+    let mut c = crate::lfs::git_in(work, env, &with);
+    c.env("GIT_DIR", work.join(".git"))
         .env("GIT_WORK_TREE", work)
-        .env(crate::lfs::POINTERS.0, crate::lfs::POINTERS.1)
-        .output()
-        .map_err(|e| format!("git: {e}"))?;
-    if !o.status.success() {
-        let said = String::from_utf8_lossy(&o.stderr);
-        let said: Vec<&str> = said.split_whitespace().collect();
-        return Err(said.join(" ").chars().take(200).collect());
-    }
-    Ok(o.stdout)
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env(crate::lfs::POINTERS.0, crate::lfs::POINTERS.1);
+    ran_within(c, args, within.unwrap_or(Duration::MAX), 1 << 24).map_err(|e| {
+        let words: Vec<&str> = e.split_whitespace().collect();
+        words.join(" ").chars().take(200).collect()
+    })
 }
 
 /// The files Claude Code reads that `theirs` changed since the clone's branch left it, and that aren't the same there.
 fn lacks(git_dir: &Path, theirs: &str) -> Res<Vec<String>> {
     let named = |args: &[&str]| -> Res<std::collections::BTreeSet<String>> {
         let args: Vec<&str> = args.iter().chain(&["--"]).chain(&READ).copied().collect();
-        Ok(String::from_utf8_lossy(&git(git_dir, &args, &[], None)?)
+        Ok(String::from_utf8_lossy(&git(git_dir, &args)?)
             .lines()
             .filter(|l| !l.is_empty())
             .map(String::from)
@@ -204,6 +245,7 @@ fn lacks(git_dir: &Path, theirs: &str) -> Res<Vec<String>> {
         "log",
         "--format=",
         "--name-only",
+        "--diff-merges=first-parent",
         "--no-ext-diff",
         "--no-textconv",
         &since,
@@ -372,10 +414,62 @@ mod tests {
         fs::write(work.join(".git/info/attributes"), "* filter=own\n").unwrap();
         let hook = work.join(".git/hooks/post-merge");
         fs::write(&hook, format!("#!/bin/sh\n{touch}\n")).unwrap();
-        run(Path::new("/"), &["--version"]);
         p.push(SETTINGS, "{}");
         assert!(why(p.catch_up(&work)).contains("a program of its own"));
         assert!(!ran.exists());
+    }
+
+    #[test]
+    fn a_submodules_own_files_stay() {
+        let (p, work) = Place::new("catch-up-sub");
+        let from = p.dir.join("from");
+        let id = run(&from, &["rev-parse", "HEAD"]);
+        run(
+            &from,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{id},sub"),
+            ],
+        );
+        run(&from, &["commit", "-qm", "sub"]);
+        assert!(matches!(p.catch_up(&work), Caught::Up { .. }));
+        fs::create_dir_all(work.join("sub")).unwrap();
+        fs::write(work.join("sub/mine"), "mine").unwrap();
+        run(&from, &["rm", "-q", "--cached", "sub"]);
+        run(&from, &["commit", "-qm", "no sub"]);
+        p.push("sub", "a file");
+        p.push(SETTINGS, "{}");
+        assert!(why(p.catch_up(&work)).contains("a submodule"));
+        assert_eq!(fs::read_to_string(work.join("sub/mine")).unwrap(), "mine");
+    }
+
+    #[test]
+    fn a_filter_named_like_git_lfss_and_an_extension_of_it_never_run() {
+        for name in ["filter.lfs.evil.smudge", "lfs.extension.evil.clean"] {
+            let (p, work) = Place::new("catch-up-lfs");
+            run(&work, &["config", name, "false"]);
+            p.push(SETTINGS, "{}");
+            assert!(
+                why(p.catch_up(&work)).contains("a program of its own"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_change_made_in_a_merge_is_said() {
+        let (p, work) = Place::new("catch-up-merge");
+        run(&work, &["switch", "-qc", "feature"]);
+        let from = p.dir.join("from");
+        run(&from, &["switch", "-qc", "side"]);
+        p.push("side.txt", "x");
+        run(&from, &["switch", "-q", "main"]);
+        p.push("b.txt", "x");
+        run(&from, &["merge", "-q", "--no-commit", "--no-ff", "side"]);
+        p.push(SETTINGS, "{}");
+        assert!(why(p.catch_up(&work)).contains("feature"));
     }
 
     #[test]
