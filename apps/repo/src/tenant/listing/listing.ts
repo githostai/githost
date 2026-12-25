@@ -322,7 +322,12 @@ interface ListingChoice {
 type ListingGoalState = "working" | "says_done" | "idle" | "done" | "cleared";
 
 interface ListingEvidence {
-  readonly kind: "pull_request" | "check_run" | "deployment" | "comment";
+  readonly kind:
+    | "pull_request"
+    | "check_run"
+    | "deployment"
+    | "comment"
+    | "commit";
   readonly ref: string;
 }
 

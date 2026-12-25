@@ -1,12 +1,12 @@
 // What an agent gave as showing that its goal is done, as whoever decides Done or Not yet reads it (githost/githost#157):
 // what to call each thing, and where it opens. The agent names them itself, as `owner/name#12` or an address. Pure.
 import type * as Goal from "@githost/auth/goal";
-import { issuePath, pullPath } from "../format.ts";
+import { commitPath, issuePath, pullPath, short } from "../format.ts";
 import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
 
 /** One thing that shows it, as a page says it. */
 export interface ShowsDone {
-  /** Before its name: "pull request", or "its comment on"; null for the thing itself. */
+  /** Before its name: "pull request", "commit", or "its comment on"; null for the thing itself. */
   readonly before: string | null;
   readonly name: string;
   /** Null for words that lead nowhere. */
@@ -32,6 +32,8 @@ const NAME_MAX = 80;
 const REF = /^([\w.-]+\/[\w.-]+)#([1-9]\d{0,9})$/;
 const PAGE = /^\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/([1-9]\d{0,9})\/?$/;
 const COMMENT = /^#issuecomment-(\d+)$/;
+const COMMIT = /^([\w.-]+\/[\w.-]+)@([0-9a-f]{7,40})$/i;
+const COMMIT_PAGE = /^\/([\w.-]+\/[\w.-]+)\/commit\/([0-9a-f]{7,40})\/?$/i;
 
 const addressOf = (ref: string): URL | null =>
   /^https?:\/\/\S+$/.test(ref) && URL.canParse(ref) ? new URL(ref) : null;
@@ -58,8 +60,33 @@ function namedBy(ref: string): Named | null {
       };
 }
 
+/**
+ * The commit `ref` names, as `owner/name@6e998f1` or, where `origin` is given, by its address there; null for anything else. It isn't looked
+ * up: Home shows many agents', and that would be a call for each. Its own page says so where it's gone or not theirs to read.
+ */
+export function commitNamed(
+  ref: string,
+  origin?: string,
+): { readonly name: string; readonly href: string } | null {
+  const url = addressOf(ref);
+  const [, repo, oid] =
+    (url === null
+      ? COMMIT.exec(ref)
+      : url.origin === origin
+        ? COMMIT_PAGE.exec(url.pathname)
+        : null) ?? [];
+  return repo === undefined || oid === undefined
+    ? null
+    : {
+        name: `${short(oid.toLowerCase())} in ${repo}`,
+        href: commitPath(repo, oid.toLowerCase()),
+      };
+}
+
 /** The issues and pull requests they name, for the page's one lookup of titles. */
-export const shownRefs = (evidence: readonly Goal.Evidence[]): StatusRef[] =>
+export const shownRefs = (
+  evidence: readonly Pick<Goal.Evidence, "ref">[],
+): StatusRef[] =>
   evidence.flatMap(({ ref }) => {
     const at = namedBy(ref);
     return at === null ? [] : [{ repo: at.repo, number: at.number }];
@@ -73,7 +100,7 @@ const cut = (text: string): string =>
  * left out. `origin`: this githost's own.
  */
 export function showsDone(
-  evidence: readonly Goal.Evidence[],
+  evidence: readonly Pick<Goal.Evidence, "ref">[],
   links: RefsNow,
   origin: string,
 ): ShowsDone[] {
@@ -103,6 +130,8 @@ export function showsDone(
         },
       ];
     }
+    const commit = commitNamed(ref, origin);
+    if (commit !== null) return [{ before: "commit", ...commit, after: null }];
     const url = addressOf(ref);
     // Without https it's no link, but for this githost's own pages, which open however it's served.
     if (url === null || (url.protocol !== "https:" && url.origin !== origin))
