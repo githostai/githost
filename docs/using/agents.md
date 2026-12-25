@@ -45,6 +45,7 @@ branches with a ref pattern such as `refs/heads/agents/<login>/**`.
 the agent with its name.
 
 **An agent gets the secrets chosen for it however you start it,** with a goal or with only a message.
+On your own computer, githost gives it none: it has whatever that computer lets it use.
 
 - **Your own secret** goes to an agent you chose for it that can write in at least one of the repositories you chose.
   One that's for all your agents goes to those with a goal in a repository you chose, or with no goal and able to
@@ -57,7 +58,7 @@ It's told by name about those chosen for it that it doesn't get, and why, so it 
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't have it from its next
-start or wake on, wherever it runs. The secret's variable may still be there then, but empty. An agent whose session is still running keeps the old value, even while it rests between turns.
+start or wake on. The secret's variable may still be there then, but empty. An agent whose session is still running keeps the old value, even while it rests between turns.
 To give the agent the new value now, end its session and start it again. A copy the agent saved works until you change the secret's value.
 A key for Claude that's held back never reaches the agent, and stops within about 10 seconds. For anything else you want to take back at once, and the agent never to see, save a [key](keys.md).
 
@@ -1042,6 +1043,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   githost's cloud without letting it run again, retire it: they're then [on its page to download](#what-couldnt-be-saved). If githost can't reach that computer, the session can go on working and spending,
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
+  A [secret it was given](#create-an-agent) still works at its service. If one may have leaked, change it there.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
   Its roles stay too, to have again if it's restored: until then a repository's People page says it's revoked
   and can do nothing.

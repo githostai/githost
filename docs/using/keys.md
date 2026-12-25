@@ -131,10 +131,8 @@ in a repository isn't touched, and the question names it. The key stays saved, s
 **Remove it…**, under **The key itself**, deletes the key from githost, and every use of it through githost fails from then on. The key itself still
 works at its service until you end it there, and the page names the service once it's removed. The question before
 names the agents that used the key lately too, and those at work now. The page links to who had that key, in your account's or organization's log.
-**If a key leaked,** the question and the page after it also list the other places that save its name: your account's or
-organization's own keys and secrets, and those of each of its repositories and their environments, with a link to each. Only you, or an
-organization's owners, see that list. It names any repository that hasn't told githost yet, and says there's no other place only once
-every one has. The same key under another name isn't found.
+If it leaked, see [If a key or a secret leaks](#if-a-key-or-a-secret-leaks).
+
 If the repository moves to another owner, every use ends: whoever has it now gives the key again to
 whom they choose. When a person moves it to another account or organization, the saved keys
 themselves are deleted, since they were saved for the last owner's use. An agent's repository that
@@ -146,6 +144,32 @@ question lists the keys they let others use, each with a box to untick, and the 
 account of their own. What you untick is taken away before they're removed.
 An agent you remove can't use the repository's keys while it has no access. The key's page still lists it,
 since giving it access again lets it use them again. **Take away…** there ends its use for good.
+
+## If a key or a secret leaks
+
+githost keeps values in three places: **Keys**, and the **Actions** and **Codespaces** secrets. The same value may be in
+more than one, so go in this order:
+
+1. **End it at its service first,** and make a new one there. That stops every copy, those outside githost too. Nothing you
+   do on githost does that.
+2. **Find the other copies.** When you remove a key, the question and the page after it list the other places that save
+   something under the same name: your account's or organization's own keys and secrets, and those of each of its
+   repositories and their environments, with a link to each. Only you, or an organization's owners, see that list. It names any
+   repository that hasn't told githost yet, and says there's no other place only once every one has. The same value
+   under another name isn't found, so think of what else you may have called it.
+3. **Remove or replace each copy.** A key taken away or removed stops at the next request. A deleted secret doesn't leave
+   what's already running: [the page leads to it](ci.md#secrets-and-forks).
+4. **Take a deleted secret from the agents that still have it.** For an organization's Codespaces secret, the page after
+   you delete it names the organization's agents that may still have it, and its owners find them on the secrets page for a
+   day. [Some aren't named](ci.md#secrets-and-forks). On an agent's page, **Renew…** lets it go on with its work in a new
+   session without the secret. **End session** and **Stop…** end its work there. A file the agent saved, or a program it left
+   running, may still have a copy until its machine is off. An agent that's asleep wakes without the secret.
+5. **Stop the codespaces that have it.** One that's running keeps a deleted secret until it stops, and an agent working
+   in it may have the secret too. An organization's owners can stop them in the organization's settings, under
+   **Codespaces**.
+6. **See who had a key,** under [Who used it](#who-used-it), or with **See who had it** once it's removed.
+
+If what leaked is a githost token, follow [If a token leaks](access.md#if-a-token-leaks) instead.
 
 ## Who used it
 
