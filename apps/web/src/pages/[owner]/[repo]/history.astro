@@ -33,7 +33,7 @@ if (!/^[a-z-]+\/[1-9][0-9]*(?:\/[a-z]+)?$/.test(thing)) return new Response("thi
 // Only a page of this repository's own is a way back.
 const backAsked = sp.get("back") ?? "";
 const back = backAsked.startsWith(`${repoPath(name)}/`) ? backAsked : repoPath(name);
-const found = await repoPage(Astro, name, undefined, "changes");
+const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repoId = found.repoId;
 // A review's, a line comment's, a thread's and a pull request's base and draft are the pulls aspect's.

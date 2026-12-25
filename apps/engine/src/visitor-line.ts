@@ -76,8 +76,8 @@ class VisitorLine {
 
   /**
    * `work` in its turn, its place held until it answers: a body it streams is written from what's been read
-   * by then. `limit` is the read's own, how many commits. A 503 with Retry-After when there's no place for it. `repo` is for the log, which has one line a
-   * minute at most, however many are turned away.
+   * by then. `limit` is the read's own, how many commits. A 503 with Retry-After when there's no place for it.
+   * `repo` is for the log, which has one line a minute at most, however many are turned away.
    */
   async take(
     repo: string,

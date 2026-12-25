@@ -38,6 +38,7 @@ import {
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import { isEnded } from "../refs/refs.ts";
+import { signedOut } from "../git/git.ts";
 import * as SavedOps from "../refs/saved-ops.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeReviewers from "../merge/merge-reviewers.ts";
@@ -451,6 +452,7 @@ async function routePulls(
                   number(),
                   page.pull.head.oid,
                   page.threads.items,
+                  signedOut(access),
                 ),
               },
             }
@@ -987,6 +989,7 @@ async function routePulls(
                   number(),
                   head,
                   page.items,
+                  signedOut(access),
                 ),
               },
         ),

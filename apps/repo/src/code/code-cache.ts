@@ -49,6 +49,8 @@ interface Keeping {
  * many readers of new pages the puts would hold all six, and every other read would wait behind them.
  */
 const MOST_KEEPING = 2;
+/** How long one counts among them: a put that hasn't answered by then gives its place back. */
+const KEEPS_MS = 10_000;
 
 /**
  * The engine's code answers' version. Bump it with any change to what the engine answers for the
@@ -157,8 +159,15 @@ async function cachedRead<T>(
   if (!asked.ok) return asked;
   if (!settled(asked.value).late && keeping.now < MOST_KEEPING) {
     keeping.now++;
+    let counted = true;
+    const done = (): void => {
+      if (counted) keeping.now--;
+      counted = false;
+    };
+    const late = setTimeout(done, KEEPS_MS);
     void keep(kv, key, JSON.stringify({ a: asked.value })).finally(() => {
-      keeping.now--;
+      clearTimeout(late);
+      done();
     });
   }
   return asked;
@@ -263,6 +272,7 @@ async function putBlob(
 
 export type { BlobCacheKv, BlobFacts, CacheScope, CodeCacheKv, Keeping };
 export {
+  KEEPS_MS,
   MAX_VALUE,
   MOST_KEEPING,
   TTL_S,

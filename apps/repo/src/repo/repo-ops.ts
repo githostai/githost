@@ -23,6 +23,7 @@ import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import { mayEnter } from "../code/code-door.ts";
 import * as CodeFront from "../code/code-front.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
+import { signedOut } from "../git/git.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as TemplatesOps from "../templates/templates-ops.ts";
 import type * as Templates from "../templates/templates.ts";
@@ -235,7 +236,7 @@ async function viewRepo(
   const answer = await can(access, "metadata:read");
   if (
     forChanges &&
-    access.claims === undefined &&
+    signedOut(access) &&
     !mayEnter(access.context.storage, Date.now())
   )
     throw visitorsBusy();

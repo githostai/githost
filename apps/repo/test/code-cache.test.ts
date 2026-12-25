@@ -2,6 +2,7 @@
 // a KV failure only costs the engine's call.
 import { describe, expect, it, vi } from "vitest";
 import {
+  KEEPS_MS,
   MAX_VALUE,
   MOST_KEEPING,
   TTL_S,
@@ -158,6 +159,39 @@ describe("code cache", () => {
     });
     await read(20);
     expect(ends.length).toBe(1);
+  });
+
+  it("gives a place back when a put never answers, once however late it does", async () => {
+    vi.useFakeTimers();
+    try {
+      const ends: (() => void)[] = [];
+      const stuck = {
+        ...kv().store,
+        put: () =>
+          new Promise<void>((resolve) => {
+            ends.push(resolve);
+          }),
+      };
+      const e = engine({ ok: true, value: { total: 0 } });
+      const keeping = { now: 0 };
+      for (let n = 0; n < MOST_KEEPING; n++)
+        await cachedRead(
+          stuck,
+          SCOPE,
+          "compare",
+          { ...PARAMS, n },
+          keeping,
+          e.ask,
+        );
+      expect(keeping.now).toBe(MOST_KEEPING);
+      await vi.advanceTimersByTimeAsync(KEEPS_MS);
+      expect(keeping.now).toBe(0);
+      for (const end of ends) end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(keeping.now).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("asks the engine when KV fails, and answers it", async () => {

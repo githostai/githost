@@ -189,6 +189,17 @@ function linesEngine(
   };
 }
 
+/** `engine`, noting of each read whether it's for somebody who isn't signed in. */
+function counting(engine: Engine.Port, visitors: boolean[]): Engine.Port {
+  return {
+    ...engine,
+    code: (granted, action, params) => {
+      visitors.push("visitor" in granted);
+      return engine.code(granted, action, params);
+    },
+  };
+}
+
 const down = linesEngine(() => {
   throw new Error("down");
 });
@@ -1064,6 +1075,7 @@ describe("the threads a page draws on the diff, just after a push", () => {
       const placed = async (
         head: string,
         engine: Engine.Port,
+        visitor = false,
       ): Promise<unknown[]> =>
         (
           await PullsLines.placeThreads(
@@ -1074,11 +1086,13 @@ describe("the threads a page draws on the diff, just after a push", () => {
             n,
             head,
             read(),
+            visitor,
           )
         ).map((t) => [
           t.outdated,
           ...t.comments.map((c) => [c.startLine, c.line, c.commitOid]),
         ]);
+      const visitors: boolean[] = [];
       const asked: LinesAsk[] = [];
       // Line 3 was changed; the rest went down two.
       const engine = linesEngine(
@@ -1099,6 +1113,11 @@ describe("the threads a page draws on the diff, just after a push", () => {
         unasked,
         after: await placed(H2, engine),
         asked: asked.length,
+        visitor: [
+          await placed(H2, counting(engine, visitors), true),
+          await placed(H2, counting(engine, visitors)),
+        ],
+        visitors,
         passed: await placed(H1, engine),
         down: await placed(H2, down),
         stored: read().map((t) => t.comments[0]?.line),
@@ -1116,6 +1135,9 @@ describe("the threads a page draws on the diff, just after a push", () => {
       [false, [null, null, H1]],
     ]);
     expect(out.asked).toBe(1);
+    // For somebody who isn't signed in the same, and the engine hears whose read it is.
+    expect(out.visitor).toEqual([out.after, out.after]);
+    expect(out.visitors).toEqual([true, false]);
     // A page that drew the last head, whose lines are still its own.
     expect(out.passed).toEqual(out.before);
     expect(out.down).toEqual([
