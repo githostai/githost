@@ -7,8 +7,8 @@ export interface BaseOnly {
   readonly logins: readonly string[];
   /** There are more members than were looked at. */
   readonly more: boolean;
-  /** How many have something else; undefined where it isn't known (an organization still on the release before, githost#931). */
-  readonly keep: number | undefined;
+  /** How many have something else. */
+  readonly keep: number;
   /** Which of those lose which repositories; undefined where there are too many to say. */
   readonly losses:
     | {
@@ -135,7 +135,7 @@ export function lossLines(
   if (losses === undefined && only.keep !== 0)
     lines.push({
       lead: `${done ? "Kept" : "Keep"} only what a team or somebody gave them:`,
-      text: `${only.more || only.keep === undefined ? "every other member" : only.keep === 1 ? "1 member" : `${n(only.keep)} members`}. Wherever this ${done ? "was all that let them in, they lost" : "is all that lets them in, they lose"} the repository. Its Collaborators and teams page says how each person came by their access.`,
+      text: `${only.more ? "every other member" : only.keep === 1 ? "1 member" : `${n(only.keep)} members`}. Wherever this ${done ? "was all that let them in, they lost" : "is all that lets them in, they lose"} the repository. Its Collaborators and teams page says how each person came by their access.`,
     });
   const agents = losses?.agents;
   if (agents === undefined) lines.push({ lead: "Agents:", text: AGENTS });
