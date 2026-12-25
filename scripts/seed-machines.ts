@@ -3,7 +3,7 @@
 // computer, since a container of githost's needs Docker, so no route of githost's can say one is up. scripts/demo-team.ts
 // runs this with serve stopped, after seed-team-clock.ts. Each machine is written where githost keeps it: at the agent's
 // account, as last told, and on its row in its organization's listing. Its session's end turns its machine off on that
-// row, by a trigger, as the container's end would; until then a stopped agent's machine is still on. scripts/demo-team.ts
+// row, by a trigger, where a real one stays on some minutes more; until then a stopped agent's machine is still on. scripts/demo-team.ts
 // ends a session it's asked to stop a minute or two later.
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -67,9 +67,9 @@ function onRows(db: DatabaseSync): number {
     db.exec(
       "CREATE TRIGGER seed_machine_off AFTER UPDATE OF run_state, stopped_at ON agent_listing " +
         "WHEN NEW.machine_size IS NOT NULL AND NEW.machine_state <> 'Shutdown' AND " +
-        "(NEW.stopped_at IS NOT NULL OR NEW.run_state IN ('stopping', 'ended', 'asleep')) " +
+        "(NEW.stopped_at IS NOT NULL OR NEW.run_state IN ('stopping', 'none', 'asleep')) " +
         "BEGIN UPDATE agent_listing SET machine_state = " +
-        "iif(NEW.run_state IN ('ended', 'asleep'), 'Shutdown', 'ShuttingDown') WHERE account_id = NEW.account_id; END",
+        "iif(NEW.run_state IN ('none', 'asleep'), 'Shutdown', 'ShuttingDown') WHERE account_id = NEW.account_id; END",
     );
   return n;
 }

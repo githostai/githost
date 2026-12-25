@@ -46,9 +46,12 @@ function queryOf(params: URLSearchParams): Listing.Query {
     sort !== "status" &&
     sort !== "incident" &&
     sort !== "machine" &&
+    sort !== "machine-ended" &&
     sort !== "stopped"
   )
-    throw invalid("sort: tree, changed, status, incident, machine or stopped");
+    throw invalid(
+      "sort: tree, changed, status, incident, machine, machine-ended or stopped",
+    );
   const cause = params.get("cause");
   const about = params.get("about");
   if ((sort === "incident") !== (cause !== null && about !== null))
@@ -73,6 +76,20 @@ function queryOf(params: URLSearchParams): Listing.Query {
     throw invalid("repo: a repository's id");
   if (repo !== null && sort !== "machine")
     throw invalid("repo: in machine order only");
+  const endedText = params.get("ended_since");
+  const endedSince = endedText === null ? undefined : Number(endedText);
+  if ((sort === "machine-ended") !== (endedSince !== undefined))
+    throw invalid("ended_since: with sort=machine-ended alone");
+  if (
+    endedSince !== undefined &&
+    !(
+      Number.isSafeInteger(endedSince) &&
+      endedSince >= Date.now() - Listing.ENDED_WITHIN_MS
+    )
+  )
+    throw invalid("ended_since: an instant within the last two hours, ms");
+  if (sort === "machine-ended" && params.get("after") !== null)
+    throw invalid("after: not in machine-ended order, which is one page");
   const limitText = params.get("limit");
   const limit = limitText === null ? 30 : Number(limitText);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > Listing.MAX_PAGE)
@@ -86,6 +103,7 @@ function queryOf(params: URLSearchParams): Listing.Query {
     ready,
     creator,
     repo,
+    endedSince,
     withMe: withMeAsked(params),
     after: params.get("after"),
     limit,
@@ -485,6 +503,7 @@ async function list(
     ready: q.ready,
     creator: creator?.accountId ?? null,
     repo: q.repo,
+    endedSince: q.endedSince,
     after: q.after,
     limit: q.limit,
   });
