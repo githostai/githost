@@ -1442,34 +1442,48 @@ const MAX_BASE_ONLY_NAMED = 10;
 /** The most members and repositories it says exactly who loses what for, and the repositories it names for each. */
 const MAX_BASE_LOSS_MEMBERS = 100;
 const MAX_BASE_LOSS_REPOS = 100;
+/** Rows of what they and their teams were given, read to work it out: 20 roles each, and as many again. */
+const MAX_BASE_LOSS_ROLES = 3_000;
 const MAX_BASE_LOSS_NAMED = 10;
 
-/** Who of `keep` loses which repositories, the most first; null past what it works out. */
+/**
+ * Who of `keep` loses which repositories, the most first; null past what it works out. `all` is those who lose every one
+ * that isn't public, since what they were given is on public repositories, which anyone can read.
+ */
 function baseLosses(
   context: Tenant.Context,
   keep: readonly number[],
-): BaseLosses | null {
+): { readonly all: readonly number[]; readonly losses: BaseLosses } | null {
   if (keep.length > MAX_BASE_LOSS_MEMBERS) return null;
   const found = ReachSql.selectBaseLosses(
     context.sql,
     context.entity.tenantId,
     keep,
     MAX_BASE_LOSS_REPOS,
+    MAX_BASE_LOSS_ROLES,
   );
   if (found === undefined) return null;
-  const people = [...found.lost]
-    .filter(([, names]) => names.length > 0)
+  const losers = [...found.lost].filter(([, names]) => names.length > 0);
+  const people = losers
+    .filter(([, names]) => names.length < found.repositories)
     .toSorted(([a, x], [b, y]) =>
       y.length !== x.length ? y.length - x.length : a - b,
     );
   return {
-    repositories: found.repositories,
-    count: people.length,
-    people: people.slice(0, MAX_BASE_ONLY_NAMED).map(([accountId, names]) => ({
-      accountId,
-      count: names.length,
-      names: names.slice(0, MAX_BASE_LOSS_NAMED),
-    })),
+    all: losers
+      .filter(([, names]) => names.length === found.repositories)
+      .map(([accountId]) => accountId),
+    losses: {
+      repositories: found.repositories,
+      count: people.length,
+      people: people
+        .slice(0, MAX_BASE_ONLY_NAMED)
+        .map(([accountId, names]) => ({
+          accountId,
+          count: names.length,
+          names: names.slice(0, MAX_BASE_LOSS_NAMED),
+        })),
+    },
   };
 }
 
@@ -1482,12 +1496,14 @@ function baseOnly(access: Tenant.ContextAccess): BaseOnlyAnswer {
     context.sql,
     MAX_BASE_ONLY,
   );
+  const found = more ? null : baseLosses(context, keep);
+  const all = [...accountIds, ...(found?.all ?? [])].toSorted((a, b) => a - b);
   return {
-    count: accountIds.length,
+    count: all.length,
     more,
-    accountIds: accountIds.slice(0, MAX_BASE_ONLY_NAMED),
-    keep: keep.length,
-    losses: more ? null : baseLosses(context, keep),
+    accountIds: all.slice(0, MAX_BASE_ONLY_NAMED),
+    keep: accountIds.length + keep.length - all.length,
+    losses: found?.losses ?? null,
   };
 }
 

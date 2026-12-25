@@ -18,6 +18,7 @@ import { orgSettingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { BASE_ROLES, type BaseRole } from "../../../../lib/orgs";
 import { readOrg } from "../../../../lib/account/orgs";
+import { nobodyLoses } from "../../../../lib/account/base-only";
 import { baseOnlyOf, setBase, setWritersBring, writersBringOf } from "../../../../lib/account/org-settings";
 
 const { services } = Astro.locals;
@@ -62,6 +63,7 @@ const note = flash(Astro.url);
 const lowering = ((to) => (Astro.url.searchParams.get("confirm") === "base" && to !== undefined && lowers(to) ? to : undefined))(roleAsked(Astro.url.searchParams.get("role")));
 /** Who loses everything: asked only where nothing is left, since a lower role leaves each member that much. */
 const only = lowering === "none" ? await baseOnlyOf(services, o) : undefined;
+const unhurt = only === undefined ? undefined : nobodyLoses(only, o.login);
 const confirming = Astro.url.searchParams.get("confirm") === "writers-no";
 const w = await writersBringOf(services, o, confirming);
 const agentsN = (n: number) => (n === 1 ? "1 agent" : `${String(n)} agents`);
@@ -96,7 +98,7 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
         <Confirm id="base" title={`Lower what every member gets from ${label(base)} to ${label(lowering)}?`} action={here} value={`base-${lowering}`} confirm={`Lower it to ${label(lowering)}`} cancel={here}>
           It happens at once, on every {o.login} repository.
           <Fragment slot="facts">
-            {only !== undefined && only.count > 0 && <li><strong>Lose every repository that isn't public:</strong> {onlyThis}{only.more && ", among the first 1,000 members"}. This is all that lets {only.count === 1 ? "them" : "each of them"} in.</li>}
+            {only !== undefined && only.count > 0 && unhurt === undefined && <li><strong>Lose every repository that isn't public:</strong> {onlyThis}{only.more && ", among the first 1,000 members"}. This is all that lets {only.count === 1 ? "them" : "each of them"} in.</li>}
             {only?.losses !== undefined && only.losses.count > 0 && (
               <li><strong>Lose some, and keep what a team or somebody gave them:</strong>
                 <ul class="mp-losses">
@@ -106,7 +108,7 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
               </li>
             )}
             {only !== undefined && only.losses === undefined && only.keep !== 0 && <li><strong>Keep only what a team or somebody gave them:</strong> {only.more || only.keep === undefined ? "every other member" : only.keep === 1 ? "1 member" : `${only.keep.toLocaleString("en-US")} members`}. Wherever this is all that lets them in, they lose the repository. Its Collaborators and teams page says how each person came by their access.</li>}
-            {only !== undefined && only.count === 0 && only.losses?.count === 0 && <li><strong>Nobody loses a repository:</strong> {only.losses.repositories === 0 ? `every one of ${o.login}'s is public, which anyone can read` : "each member has every one from a team, or was given it directly"}.</li>}
+            {unhurt !== undefined && <li><strong>Nobody loses a repository:</strong> {unhurt}.</li>}
             {lowering === "none"
               ? base !== "read" && <li><strong>Lose {label(base)}:</strong> every member, except where a team gives it or somebody gave it to them directly.</li>
               : <li><strong>Lose {label(base)}:</strong> every member, except where a team gives it or somebody gave it to them directly. Everyone keeps at least {label(lowering)}.</li>}

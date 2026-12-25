@@ -1060,6 +1060,35 @@ it("each use that reads up to a cap, at it", async () => {
     use: only,
     rows: await ownRowsOf(stub(), only.act),
   });
+  // The most it reads at all: as many members as it looks at, 100 of them with more of their own than it reads to say who
+  // loses which, so it stops and says only how many keep something. First 100 roles each, then 40 teams each instead.
+  const stops = async (name: string): Promise<void> => {
+    expect(await get("/reach/base/only")()).toMatchObject({
+      count: 899,
+      keep: 100,
+      more: false,
+      losses: null,
+    });
+    capped.set("GET /reach/base/only, " + name, {
+      use: only,
+      rows: await ownRowsOf(stub(), only.act),
+    });
+  };
+  await put(
+    "INSERT INTO access (repo_id, account_id, role, creator_path, given_at) SELECT r.repo_id, m.account_id, 'read', NULL, 1 " +
+      "FROM members m CROSS JOIN repos r WHERE m.role = 'member' ON CONFLICT DO NOTHING",
+    "INSERT INTO members (account_id, role) SELECT account_id, 'member' FROM accounts WHERE account_id BETWEEN 85100 AND 85998",
+  );
+  await stops("more roles than it reads");
+  await put(
+    "DELETE FROM access WHERE account_id BETWEEN 85000 AND 85099",
+    `INSERT INTO teams (team_id, slug, name) VALUES ${values(
+      ids(1_000, 40).map((id) => [id, "t" + String(id), "t" + String(id)]),
+    )}`,
+    "INSERT INTO team_members (team_id, account_id) SELECT t.team_id, a.account_id FROM teams t CROSS JOIN accounts a " +
+      "WHERE t.team_id BETWEEN 1000 AND 1039 AND a.account_id BETWEEN 85000 AND 85099",
+  );
+  await stops("more teams than it reads");
 });
 const capped = new Map<string, { readonly use: Use; readonly rows: Rows }>();
 

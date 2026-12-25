@@ -29,6 +29,7 @@ import {
   type MembersPage,
   type OrgRef,
 } from "./orgs";
+import type { BaseOnly } from "./base-only";
 
 /** How many team members a page lists. */
 export const TEAM_PAGE = 50;
@@ -330,30 +331,7 @@ export async function writersBringOf(
   };
 }
 
-/** Who loses what in the org when what every member gets goes, by login. */
-export interface BaseOnly {
-  /** Those who have nothing else, and the first few. */
-  readonly count: number;
-  readonly logins: readonly string[];
-  /** There are more members than were looked at. */
-  readonly more: boolean;
-  /** How many have something else; undefined where it isn't known (an organization still on the release before, githost#931). */
-  readonly keep: number | undefined;
-  /** Which of those lose which repositories; undefined where there are too many to say. */
-  readonly losses:
-    | {
-        readonly repositories: number;
-        readonly count: number;
-        readonly people: readonly {
-          readonly login: string;
-          readonly count: number;
-          readonly names: readonly string[];
-        }[];
-      }
-    | undefined;
-}
-
-/** The above, for the question before it goes: 1 subrequest, 2 with anybody to name. */
+/** Who loses what when the base role goes, for the question before it does: 1 subrequest, 2 with anybody to name. */
 export async function baseOnlyOf(s: Services, org: OrgRef): Promise<BaseOnly> {
   const only = await onTenant(s, "tenant base only", (t) =>
     Tenant.baseOnly(t, { tenantId: org.id }),

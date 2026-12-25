@@ -112,7 +112,8 @@ its owners see:
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away. Lowering it asks first. When it goes to
   **No access**, the question names the members who have nothing else, who lose every repository that isn't public, and says which
-  repositories each of the others loses (past 100 members or 100 repositories, only how many people that is). It reminds
+  repositories each of the others loses. Past 100 of those others, 100 repositories, or about 3,000 roles between them,
+  it says only how many people that is. It reminds
   you that agents can do no more than the person they act for, so theirs may stop too.
 - **Settings › Codespaces › Who may use them:** who may open its private and internal repositories in a
   codespace. It's everyone who can open the repository until an owner says otherwise. An owner can keep it to

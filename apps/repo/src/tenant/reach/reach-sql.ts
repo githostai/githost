@@ -1161,13 +1161,15 @@ function selectBaseOnly(
 /**
  * The repositories of `ownerId`'s that aren't public which each of `accountIds` reaches only by the base role, by name:
  * all but those a collaborator row of theirs or a team gives. Undefined where there are more than `bound` repositories,
- * since it's each person against each of them.
+ * since it's each person against each of them, or more than `roles` rows to read of what these people and their teams
+ * were given: those that stand no more, or are kept for a deleted repository, are read too, so they count.
  */
 function selectBaseLosses(
   sql: SqlStorage,
   ownerId: number,
   accountIds: readonly number[],
   bound: number,
+  roles: number,
 ):
   | {
       readonly repositories: number;
@@ -1190,33 +1192,52 @@ function selectBaseLosses(
   const kept = new Map(accountIds.map((id) => [id, new Set<number>()]));
   if (closed.length > 0) {
     const people = JSON.stringify(accountIds);
-    for (const { accountId, repoId } of sql.exec<{
-      readonly accountId: number;
-      readonly repoId: number;
-    }>(
-      "SELECT a.account_id AS accountId, a.repo_id AS repoId FROM json_each(?) p CROSS JOIN access a INDEXED BY access_account " +
-        "ON a.account_id = p.value WHERE " +
-        stands("a"),
-      people,
-    ))
-      kept.get(accountId)?.add(repoId);
-    const places = sql
-      .exec<{ readonly accountId: number; readonly teamId: number }>(
-        "SELECT tm.account_id AS accountId, tm.team_id AS teamId FROM json_each(?) p " +
-          "CROSS JOIN team_members tm INDEXED BY team_members_account ON tm.account_id = p.value WHERE " +
-          placeStands("tm"),
+    // Whether a row stands is asked of each in turn, not in a WHERE, so that LIMIT counts every one read.
+    const direct = sql
+      .exec<{
+        readonly accountId: number;
+        readonly repoId: number;
+        readonly holds: number;
+      }>(
+        "SELECT a.account_id AS accountId, a.repo_id AS repoId, " +
+          stands("a") +
+          " AS holds FROM json_each(?) p CROSS JOIN access a INDEXED BY access_account ON a.account_id = p.value LIMIT ?",
         people,
+        roles + 1,
       )
       .toArray();
+    let left = roles - direct.length;
+    if (left < 0) return undefined;
+    for (const { accountId, repoId, holds } of direct)
+      if (holds !== 0) kept.get(accountId)?.add(repoId);
+    const everyPlace = sql
+      .exec<{
+        readonly accountId: number;
+        readonly teamId: number;
+        readonly holds: number;
+      }>(
+        "SELECT tm.account_id AS accountId, tm.team_id AS teamId, " +
+          placeStands("tm") +
+          " AS holds FROM json_each(?) p CROSS JOIN team_members tm INDEXED BY team_members_account " +
+          "ON tm.account_id = p.value LIMIT ?",
+        people,
+        left + 1,
+      )
+      .toArray();
+    left -= everyPlace.length;
+    if (left < 0) return undefined;
+    const places = everyPlace.filter((x) => x.holds !== 0);
     // Each team's grants once, however many of these people are in it.
+    const grants = sql
+      .exec<{ readonly teamId: number; readonly repoId: number }>(
+        "SELECT g.team_id AS teamId, g.repo_id AS repoId FROM json_each(?) t CROSS JOIN team_grants g ON g.team_id = t.value LIMIT ?",
+        JSON.stringify([...new Set(places.map((x) => x.teamId))]),
+        left + 1,
+      )
+      .toArray();
+    if (grants.length > left) return undefined;
     const given = new Map<number, number[]>();
-    for (const { teamId, repoId } of sql.exec<{
-      readonly teamId: number;
-      readonly repoId: number;
-    }>(
-      "SELECT g.team_id AS teamId, g.repo_id AS repoId FROM json_each(?) t CROSS JOIN team_grants g ON g.team_id = t.value",
-      JSON.stringify([...new Set(places.map((x) => x.teamId))]),
-    )) {
+    for (const { teamId, repoId } of grants) {
       const theirs = given.get(teamId);
       if (theirs === undefined) given.set(teamId, [repoId]);
       else theirs.push(repoId);

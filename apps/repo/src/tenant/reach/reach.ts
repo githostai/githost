@@ -494,7 +494,8 @@ interface WritersBringAnswer {
 }
 
 /**
- * The members who have nothing here but the base role, so lose all of it when it goes (githost#1063): `count` of them,
+ * The members who have nothing here but the base role, so lose all of it when it goes (githost#1063), and where it's
+ * worked out, those whose only roles are on public repositories, who lose every other one just the same: `count` of them,
  * among the first members looked at (`more`: there are others past those), and the first few by id.
  */
 interface BaseOnlyAnswer {

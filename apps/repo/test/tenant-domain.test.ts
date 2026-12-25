@@ -8327,6 +8327,8 @@ describe("a writer bringing their own agent (githost#648)", () => {
       // Their only role, and their team's, is on a repository that was deleted: kept for its restore.
       const DELETED = 7_005;
       const TEAM_DELETED = 7_006;
+      // Given only a public repository, which anyone can read: they lose every other one.
+      const OPEN = 7_007;
       const GONE = 9_999_999;
       await runInDurableObject(
         env.TenantDomain.getByName(org()),
@@ -8340,6 +8342,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
               EMPTY,
               DELETED,
               TEAM_DELETED,
+              OPEN,
             ])
               sql.exec(
                 "INSERT INTO members (account_id, role) VALUES (?, 'member')",
@@ -8377,6 +8380,14 @@ describe("a writer bringing their own agent (githost#648)", () => {
               A.org,
             );
             sql.exec(
+              "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (9000002, 'octo-org/open', ?, 'public')",
+              A.org,
+            );
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (9000002, ?, 'write')",
+              OPEN,
+            );
+            sql.exec(
               "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, 903, 'write')",
               GONE,
             );
@@ -8389,9 +8400,16 @@ describe("a writer bringing their own agent (githost#648)", () => {
       );
       const after = (await only()) as Reach.BaseOnlyAnswer;
       expect(after).toMatchObject({
-        count: before.count + 4,
+        count: before.count + 5,
         more: false,
-        accountIds: [...before.accountIds, LONE, EMPTY, DELETED, TEAM_DELETED],
+        accountIds: [
+          ...before.accountIds,
+          LONE,
+          EMPTY,
+          DELETED,
+          TEAM_DELETED,
+          OPEN,
+        ],
         keep: before.keep + 2,
       });
       // Those who keep the one repository they were given lose each other that isn't public, by name.
