@@ -120,7 +120,8 @@ works at its own service, a running job still has a secret), and **work still ru
 - **It isn't green, and its title says what's still so:** "ruth still has Write here", never "Done." It's a plain note
   (`Flash`'s default) where what's left may be just what was wanted, and `attention` only for what hardly anybody would
   want, such as a leaked key that still works.
-- **What to do about it stands beside it,** with the link to where it's done, or who can do it when the reader can't.
+- **What to do about it stands beside it,** with the link to where it's done, or who can do it when the reader can't. Say what
+  it costs where that's more than they came for: taking ruth off a team also ends what it gives them elsewhere.
 - **It's worked out again after the change,** never carried in the address, so an old address can't say what's no longer
   so. `lib/still-in.ts` and `StillIn.astro` do this for a repository's people and teams.
 - **What isn't known is said as that.** A list that isn't everybody, or a read that failed, is never "nobody". What
