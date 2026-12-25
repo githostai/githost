@@ -77,8 +77,11 @@ you leave a repository you were added to.
 Choose **Remove…** beside a person or an agent under **Settings › Collaborators**. Beside a team, only an owner of the
 organization has it. A person's own role there is only one of the ways they may have in, so once it's gone, the page says whether they can still open the repository, and
 what lets them: a team, the organization's base permissions, or being one of its owners. For a team, it names the people on it who
-still have a way in. An organization's owner also reads what ending each way would cost, since taking somebody off a team
-takes away everything the team gives them, and lower base permissions change every member's access.
+still have a way in. An organization's owner also reads what ending each way would cost:
+
+- **Take the person off the team,** and they lose what it gives them in other repositories too.
+- **Take the team out of this repository,** and everyone on it loses the role it gave them here.
+- **Lower the base permissions,** and every member's access changes, on every repository.
 
 What's left may be just what you wanted. Anyone can still read a public repository.
 
@@ -121,7 +124,9 @@ its owners see:
 - **Teams:** under **New team**, name one and choose **Create team**. Its page adds members of the
   organization, and gives it a role on a repository. Everyone in the team has that role there. An
   owner takes a repository away from the team with **Remove…** beside it, and everyone on the team
-  loses that role there at once.
+  loses that role there at once. Before somebody is taken off a team, the question
+  says which repositories the team gives them, naming up to five. Once they're off it, the page links an owner to those, to see
+  whether something else still lets them in.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away. Lowering it asks first. When it goes to
   **No access**, the question names the members who have nothing else, who lose every repository that isn't public, and says which

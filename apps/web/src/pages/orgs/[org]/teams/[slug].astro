@@ -156,7 +156,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             </div>
             {removing === m && (
               <Confirm id="remove-team-member" neutral={m.login !== Astro.locals.me?.name} title={`Remove ${m.login} from ${team.name}?`} action={here} value="remove-team-member" confirm={`Remove from ${team.name}`} cancel={back({})}>
-                {m.type === "Bot" ? <>It stops counting as one of the team in rules and code owners. What it can reach stays the same: the team gave it no access. <AgentAccessNote /></> : <>{m.login} loses what the team gives at once{gives.length === 0 ? ", which is no repository now" : <>: {gives.map((r, i) => <>{i > 0 && ", "}<strong>{r.name}</strong> ({r.role})</>)}{past !== undefined && `, ${past}`}</>}. Anything they have some other way stays. Their agents can do no more than they can.</>}
+                {m.type === "Bot" ? <>It stops counting as one of the team in rules and code owners. What it can reach stays the same: the team gave it no access. <AgentAccessNote /></> : <>{m.login} loses at once what the team gives{gives.length === 0 ? ", which is no repository now" : <>: {gives.map((r, i) => <>{i > 0 && ", "}<strong>{r.name}</strong> ({r.role})</>)}{past !== undefined && `, ${past}`}</>}. Anything they have some other way stays. Their agents can do no more than they can.</>}
                 {m.type === "Bot" && <input slot="fields" type="hidden" name="agent" value="1" />}
                 <input slot="fields" type="hidden" name="login" value={m.login} />
               </Confirm>

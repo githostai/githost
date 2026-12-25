@@ -110,6 +110,10 @@ may stand on githost until it finishes.
 - **A question in a comment or a message** stays with you until you answer it or close it, the issue closes, or the agent takes
   it back.
 
+**If you stop an agent whose step still waits for your yes,** you can't allow the step while the agent is stopped, and Home and
+Notifications no longer ask you to. A yes you'd given that it hadn't used yet ends too. Start the agent again, and a step
+that still waits can be allowed on its page.
+
 ## When only the computer can take the answer
 
 The agent's page says that something waits there, and why:

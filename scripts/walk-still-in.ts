@@ -190,7 +190,7 @@ export default async function walk(w: Walk): Promise<void> {
   ).replaceAll(/\s+/g, " ");
   check(
     "the question names what the team gives",
-    /ruth loses what the team gives at once: soundings \(Write\)\./.test(
+    /ruth loses at once what the team gives: soundings \(Write\)\./.test(
       leaving,
     ),
     leaving,
