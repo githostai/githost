@@ -8324,12 +8324,23 @@ describe("a writer bringing their own agent (githost#648)", () => {
       const TEAMED = 7_002;
       const GIVEN = 7_003;
       const EMPTY = 7_004;
+      // Their only role, and their team's, is on a repository that was deleted: kept for its restore.
+      const DELETED = 7_005;
+      const TEAM_DELETED = 7_006;
+      const GONE = 9_999_999;
       await runInDurableObject(
         env.TenantDomain.getByName(org()),
         (_i: unknown, state: DurableObjectState) =>
           seeded(state, () => {
             const { sql } = state.storage;
-            for (const id of [LONE, TEAMED, GIVEN, EMPTY])
+            for (const id of [
+              LONE,
+              TEAMED,
+              GIVEN,
+              EMPTY,
+              DELETED,
+              TEAM_DELETED,
+            ])
               sql.exec(
                 "INSERT INTO members (account_id, role) VALUES (?, 'member')",
                 id,
@@ -8338,6 +8349,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
               [901, TEAMED],
               // A team that gives nothing keeps nobody in.
               [902, EMPTY],
+              [903, TEAM_DELETED],
             ] as const) {
               sql.exec(
                 "INSERT INTO teams (team_id, slug, name) VALUES (?, ?, ?)",
@@ -8360,12 +8372,21 @@ describe("a writer bringing their own agent (githost#648)", () => {
               REPOS.orgRepo,
               GIVEN,
             );
+            sql.exec(
+              "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, 903, 'write')",
+              GONE,
+            );
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
+              GONE,
+              DELETED,
+            );
           }),
       );
       expect(await only()).toEqual({
-        count: before.count + 2,
+        count: before.count + 4,
         more: false,
-        accountIds: [...before.accountIds, LONE, EMPTY],
+        accountIds: [...before.accountIds, LONE, EMPTY, DELETED, TEAM_DELETED],
       });
       for (const [who, status] of [
         ["member", 403],

@@ -1117,7 +1117,7 @@ function whichMembers(sql: SqlStorage, ids: readonly number[]): MemberRow[] {
 
 /**
  * Of the first `bound` members by id, those who have nothing but the base role: no collaborator row of theirs stands,
- * and no team they're in gives any repository. Owners reach everything and agents get nothing from the base role, so
+ * and no team they're in gives any repository. One on a deleted repository, kept for its restore, is nothing now. Owners reach everything and agents get nothing from the base role, so
  * neither is asked about. `more`: there are members past `bound`. A few index lookups a member, however many
  * repositories there are; which repositories each would lose is every member against every one of them, so it isn't asked.
  */
@@ -1127,11 +1127,11 @@ function selectBaseOnly(
 ): { readonly accountIds: readonly number[]; readonly more: boolean } {
   const rows = sql
     .exec<{ readonly accountId: number; readonly kept: number }>(
-      "SELECT m.account_id AS accountId, (EXISTS (SELECT 1 FROM access a WHERE a.account_id = m.account_id AND " +
+      "SELECT m.account_id AS accountId, (EXISTS (SELECT 1 FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = m.account_id AND " +
         stands("a") +
         ") OR EXISTS (SELECT 1 FROM team_members tm WHERE tm.account_id = m.account_id AND " +
         placeStands("tm") +
-        " AND EXISTS (SELECT 1 FROM team_grants g WHERE g.team_id = tm.team_id))) AS kept " +
+        " AND EXISTS (SELECT 1 FROM team_grants g JOIN repos r ON r.repo_id = g.repo_id WHERE g.team_id = tm.team_id))) AS kept " +
         "FROM members m INDEXED BY members_by_role WHERE m.role = 'member' AND m.account_id < ? ORDER BY m.account_id LIMIT ?",
       AGENT_IDS,
       bound + 1,
