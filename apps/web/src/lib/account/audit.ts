@@ -1108,7 +1108,12 @@ function sentenceOf(
     case "export":
       return `${by} took a backup with a backup token`;
     case "key":
-      return `${by} ${made ? "saved" : gone ? "removed" : "changed"} ${r.on}`;
+      if (made) return `${by} saved ${r.on}`;
+      if (gone) return `${by} removed ${r.on}`;
+      // Only a new value has a new time it was saved. Whoever cleans up after a leak looks for that one.
+      return before["savedAt"] !== after["savedAt"]
+        ? `${by} replaced ${r.on}`
+        : `${by} changed where ${r.on} may go`;
     case "key-use":
       return made
         ? `${by} let ${who} use ${r.on}`
