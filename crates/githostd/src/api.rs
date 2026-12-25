@@ -413,6 +413,43 @@ impl Client {
         serde_json::from_str(&s).map_err(|e| format!("{path}: {e}"))
     }
 
+    /// A file of a repository on its default branch (`GET /api/v3/repos/{repo}/contents/{file}`), on a client holding a
+    /// session's own token. None for a 404: there's no such file, or no such repository for this agent.
+    pub fn file(
+        &self,
+        repo: &str,
+        file: &str,
+        within: Duration,
+        most: u64,
+    ) -> Res<Option<Vec<u8>>> {
+        let path = format!("/api/v3/repos/{repo}/contents/{file}");
+        let mut r = self
+            .http
+            .get(format!("{}{path}", self.host))
+            .config()
+            .timeout_global(Some(within))
+            .build()
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Accept", "application/vnd.github.raw+json")
+            .call()
+            .map_err(|e| format!("{file}: {e}"))?;
+        match r.status().as_u16() {
+            200 => {}
+            404 => return Ok(None),
+            status => return Err(format!("{file}: githost answered {status}")),
+        }
+        let mut b = Vec::new();
+        r.body_mut()
+            .as_reader()
+            .take(most + 1)
+            .read_to_end(&mut b)
+            .map_err(|e| format!("{file}: {e}"))?;
+        if b.len() as u64 > most {
+            return Err(format!("{file} is larger than {most} bytes"));
+        }
+        Ok(Some(b))
+    }
+
     /// The runner as githost has it: its sessions not ended.
     pub fn view(&self) -> Res<Vec<KnownSession>> {
         Ok(self.me()?.sessions)

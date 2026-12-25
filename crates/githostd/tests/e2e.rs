@@ -4946,8 +4946,8 @@ fn in_a_codespace_a_session_begins_in_the_clone() {
     let settings = settings_of(&there);
     assert_eq!(
         settings["permissions"],
-        json!({ "allow": ["mcp__githost"], "additionalDirectories": [folder] }),
-        "the clone's own settings hold the rest"
+        json!({ "allow": ["mcp__githost"], "additionalDirectories": [folder], "ask": ["Bash(git push:*)"] }),
+        "the clone's own settings hold its `allow`"
     );
     assert_eq!(settings["disableAllHooks"], false, "{settings}");
     let state = std::fs::read_to_string(person.join(".claude/.claude.json")).unwrap();
@@ -5182,8 +5182,10 @@ fn on_a_computer_a_repositorys_ask_and_deny_rules_hold() {
     fake.wait_call(60, |c| {
         c.1 == "/api/runner/sessions/s-wren-1/state" && c.2["state"] == "asleep"
     });
-    let changed = json!({ "permissions": { "ask": ["Bash(make deploy)"] }, "hooks": {} });
-    std::fs::write(work.join(".claude/settings.json"), changed.to_string()).unwrap();
+    // A rule made stricter on githost holds though the clone hasn't got it, and one the clone has holds too
+    // (githost#1080).
+    keep("Bash(make deploy)");
+    let head = git(&work, &["rev-parse", "HEAD"]);
     fake.push_job(
         json!({ "id": "r2", "kind": "wake", "agent": { "login": "wren" }, "session": "s-wren-1",
         "message": "Go on." }),
@@ -5191,8 +5193,111 @@ fn on_a_computer_a_repositorys_ask_and_deny_rules_hold() {
     let a = ack_of(&fake, "r2", 60);
     assert_eq!(a["ok"], true, "{a}");
     let held = settings_of(&newest(&roster(&r)))["permissions"].clone();
-    assert_eq!(held["ask"], json!(["Bash(make deploy)"]), "{held}");
-    assert!(!held["deny"].to_string().contains(".env"), "{held}");
+    assert_eq!(
+        held["ask"],
+        json!(["Bash(git push:*)", "Bash(make deploy)"]),
+        "{held}"
+    );
+    assert_eq!(
+        git(&work, &["rev-parse", "HEAD"]),
+        head,
+        "a clone on a person's computer is the agent's to pull"
+    );
+}
+
+/// githost#1080: a change to a repository's settings reaches an agent that has a clone already. Its rules hold from the
+/// next start or wake whatever the clone has, the rest comes with the clone going forward where nothing of the agent's
+/// is in the way, and where something is, that stays as it was, and the agent and its page say so.
+#[test]
+fn changed_settings_reach_an_agent_that_has_a_clone() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    let push = |ask: &str| {
+        let settings = json!({ "permissions": { "ask": [ask] }, "hooks": {} });
+        let files = [
+            (".claude/settings.json", settings),
+            (".fake-claude.json", json!({ "idleMs": 1500 })),
+        ];
+        keeps_for_claude(&fake, "work", &files);
+        git(&fake.bare("work"), &["rev-parse", "main"])
+    };
+    push("Bash(a)");
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    let work = c.folder("wren").join("work");
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    let run = |id: &str, kind: &str, session: &str| {
+        fake.push_job(
+            json!({ "id": id, "kind": kind, "agent": agent, "session": session, "by": "owner",
+            "repos": [{ "url": code }], "begins_in": { "url": code } }),
+        );
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        newest(&std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap())
+    };
+    let asks = |row: &serde_json::Value| settings_of(row)["permissions"]["ask"].clone();
+    let asleep = |session: &str, times: usize| {
+        let of = format!("/api/runner/sessions/{session}/state");
+        let until = Instant::now() + Duration::from_secs(60);
+        while fake
+            .calls(&of)
+            .iter()
+            .filter(|c| c.2["state"] == "asleep")
+            .count()
+            < times
+        {
+            assert!(Instant::now() < until, "it never slept");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let head = || git(&work, &["rev-parse", "HEAD"]);
+
+    let row = run("n1", "start", "s-wren-1");
+    assert_eq!(asks(&row), json!(["Bash(a)"]));
+    assert!(!row.to_string().contains("up to date with main"), "{row}");
+    asleep("s-wren-1", 1);
+    run("n2", "stop", "s-wren-1");
+
+    // A start brings a clone with nothing in the way forward.
+    let tip = push("Bash(b)");
+    let row = run("n3", "start", "s-wren-2");
+    assert_eq!((head(), asks(&row)), (tip, json!(["Bash(b)"])));
+    assert!(row.to_string().contains("up to date with main"), "{row}");
+    asleep("s-wren-2", 1);
+
+    // So does a wake, once the settings changed.
+    let tip = push("Bash(c)");
+    let row = run("n4", "wake", "s-wren-2");
+    assert_eq!((head(), asks(&row)), (tip.clone(), json!(["Bash(c)"])));
+    asleep("s-wren-2", 2);
+
+    // Work on another branch stays there, and the rule holds.
+    git(&work, &["switch", "-qc", "feature"]);
+    std::fs::write(work.join("README.md"), "mine\n").unwrap();
+    push("Bash(d)");
+    let row = run("n5", "wake", "s-wren-2");
+    assert_eq!((head(), asks(&row)), (tip, json!(["Bash(d)"])));
+    let words = "because it's on another branch, feature";
+    assert!(row["next"].to_string().contains(words), "{row}");
+    assert_eq!(
+        std::fs::read_to_string(work.join("README.md")).unwrap(),
+        "mine\n"
+    );
+    fake.wait_call(30, |c| {
+        c.2["sessions"].as_array().is_some_and(|all| {
+            all.iter()
+                .any(|x| x["setup"]["settings"].to_string().contains(words))
+        })
+    });
+    asleep("s-wren-2", 3);
+
+    // Said once; and where githost can't say what's newest, the rules it had hold.
+    fake.state.0.lock().unwrap().files_away = true;
+    let row = run("n6", "wake", "s-wren-2");
+    assert_eq!(asks(&row), json!(["Bash(d)"]));
+    let told = row["next"].to_string();
+    assert!(told.contains("keeps to the rules it had"), "{told}");
 }
 
 /// A wiki too large to bring unasked is said with how to get it; one an earlier session left is said and left as it

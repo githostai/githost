@@ -321,13 +321,19 @@ pub(crate) fn is_of(dir: &Path, url: &str) -> bool {
             .trim_end_matches(".git")
             .to_lowercase()
     };
-    git(
+    origin(dir).is_some_and(|at| plain(&at) == plain(url))
+}
+
+/// The address the clone `dir` fetches from.
+pub(crate) fn origin(dir: &Path) -> Option<String> {
+    let at = git(
         &dir.join(".git"),
         &["config", "--get", "remote.origin.url"],
         &[],
         None,
     )
-    .is_ok_and(|at| plain(&String::from_utf8_lossy(&at)) == plain(url))
+    .ok()?;
+    Some(String::from_utf8_lossy(&at).trim().to_string())
 }
 
 /// The clones right inside `folder`, by name. A wiki's isn't counted, nor a worktree, whose `.git` is a file.

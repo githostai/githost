@@ -285,9 +285,15 @@ pub struct Session {
     /// The rules of its repository that hold though it didn't begin in the clone (githost#1034).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<crate::repo_settings::Rules>,
+    /// Its repository's settings as they are on the default branch, whatever its clone has (githost#1080).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest: Option<crate::repo_settings::Newest>,
     /// Its start is waiting for that clone's newest files.
     #[serde(skip)]
     pub getting: bool,
+    /// That clone was made by this start, so it's as new as can be.
+    #[serde(skip)]
+    pub just_cloned: bool,
     /// What its role's program gives it (kit.rs), kept for every launch of the session.
     #[serde(default)]
     pub kit: crate::kit::Kit,
@@ -1690,8 +1696,10 @@ struct Behind {
 /// How long a start waits for its repository's newest commits. Past it, the session begins in the agent's folder and the
 /// clone is made behind it: githost gives a start 15 minutes, which whole clones of a large repository have used up.
 const FILES_WITHIN: Duration = Duration::from_secs(150);
-/// How long a start waits for its repository's rules, where it doesn't begin in the clone.
-const RULES_WITHIN: Duration = Duration::from_secs(30);
+/// How long a start or a wake waits for githost to say what's in one file of its repository.
+const RULES_WITHIN: Duration = Duration::from_secs(10);
+/// How long it waits for its repository's newest commits, where the clone is there already.
+const CATCH_UP_WITHIN: Duration = Duration::from_secs(30);
 /// In the `.git` of a clone a session began in with its newest commits alone: where the rest comes from, until it's here.
 const HISTORY_TO_COME: &str = "githost-history";
 /// What its agent is told meanwhile.
@@ -4978,6 +4986,10 @@ impl Runner {
         if let Some(rules) = &s.rules {
             crate::kit::add(&mut settings, rules.now());
         }
+        if let Some(newest) = &s.newest {
+            let clone = s.rules.as_ref().map_or(cwd, |r| &r.clone);
+            crate::kit::add(&mut settings, newest.rules(clone));
+        }
         let mut mcp = crate::kit::mcp(
             json!({
                 "type": "http",
@@ -7782,7 +7794,9 @@ impl Runner {
             begins_in: None,
             not_in_clone: None,
             rules: None,
+            newest: None,
             getting: false,
+            just_cloned: false,
         };
         // The session is the runner's from here, so the helpers answer for it while it clones.
         // Capacity is checked again as the slot is taken: other agents' starts run alongside.
@@ -7798,6 +7812,7 @@ impl Runner {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
             let begins = self.begin_in_clone(&mut s, job);
+            let begins = begins + &self.catch_up(&mut s, job, true);
             let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
             let note = begins + &note;
             let (wiki, beside) = self.wiki_beside(&s, job, true);
@@ -8785,7 +8800,7 @@ impl Runner {
         )
     }
 
-    /// The clone of the one repository a start is for, with its newest commits at least, for the session to begin in: so
+    /// The clone of the one repository a start is for, for the session to begin in (`catch_up` makes it current): so
     /// its instructions, rules, hooks, skills and MCP servers are there from its first turn, as for whoever opens Claude
     /// Code in a clone of their own (githost#942). What the agent is told of it. Nothing about it fails a start: one that
     /// can't be had, or whose settings are somebody else's, leaves the session to begin in the agent's folder. So does a
@@ -8901,6 +8916,7 @@ impl Runner {
                 &self.home,
                 json!({ "session": s.session, "begins_in": of.url, "secs": began.elapsed().as_secs() }),
             );
+            s.just_cloned = true;
         }
         // What an agent once cloned here itself can have the same name, and githost's yes isn't for that one.
         if !crate::clones::is_of(&dest, &of.url) {
@@ -9161,58 +9177,159 @@ impl Runner {
     }
 
     /// A repository's `.claude/settings.json`, null for none, and whether it keeps more for Claude Code than `ask` and
-    /// `deny` rules: from its clone, or before that's there from its newest commit, of which only this is fetched.
+    /// `deny` rules: from its clone, or before that's there from its default branch.
     fn kept_settings(&self, s: &Session, url: &str, dest: &Path) -> Res<(serde_json::Value, bool)> {
-        use crate::repo_settings::{MOST, SERVERS, SETTINGS, json_of, keeps_more};
+        use crate::repo_settings::{SERVERS, keeps_more};
         if crate::clones::is_of(dest, url) {
             return Self::kept_in(dest);
         }
-        let env = self.git_as(s);
-        let at =
-            staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join(".rules");
-        let up = at.parent().ok_or("no folder to read them in")?;
-        std::fs::create_dir_all(up).map_err(|e| format!("{}: {e}", up.display()))?;
-        let began = Instant::now();
-        let live = || !self.stopping.load(Ordering::Relaxed) && began.elapsed() < RULES_WITHIN;
-        let to = at.display().to_string();
-        let args = [
-            "clone",
-            "-q",
-            "--bare",
-            "--depth=1",
-            "--filter=blob:none",
-            "--",
-            url,
-            &to,
-        ]
-        .map(String::from);
-        let kept = clone_tried(&args, &env, &at, &live).and_then(|()| {
-            // Nothing pushed to it.
-            if crate::clones::git(&at, &["rev-parse", "-q", "--verify", "HEAD"], &env, None)
-                .is_err()
-            {
-                return Ok((serde_json::Value::Null, false));
-            }
-            let names = ["ls-tree", "--name-only", "HEAD", SETTINGS, SERVERS];
-            let names = crate::clones::git(&at, &names, &env, None)?;
-            let names = String::from_utf8_lossy(&names);
-            let settings = if names.lines().any(|n| n == SETTINGS) {
-                let blob = format!("HEAD:{SETTINGS}");
-                // The one thing fetched after the clone.
-                let left = RULES_WITHIN.saturating_sub(began.elapsed());
-                let get = ["cat-file", "blob", &blob];
-                json_of(
-                    SETTINGS,
-                    &crate::clones::git_within(&at, &get, &env, left, MOST)?,
-                )?
-            } else {
-                serde_json::Value::Null
-            };
-            let more = keeps_more(&settings, names.lines().any(|n| n == SERVERS));
-            Ok((settings, more))
+        let settings = self.newest_settings(s, url)?;
+        let servers = self.newest_file(s, url, SERVERS)?.is_some();
+        Ok((settings.clone(), keeps_more(&settings, servers)))
+    }
+
+    /// A file of a repository as its default branch has it now, asked of githost as the session's agent. None where
+    /// there isn't one. One request, and nothing in any clone changes.
+    fn newest_file(&self, s: &Session, url: &str, file: &str) -> Res<Option<Vec<u8>>> {
+        let repo = url
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split_once('/'))
+            .map(|(_, path)| path.trim_end_matches('/').trim_end_matches(".git"))
+            .ok_or_else(|| format!("{url} names no repository"))?;
+        let token = self.token_for(&s.session)?;
+        Client::new(self.cfg.host(), &token.token).file(
+            repo,
+            file,
+            RULES_WITHIN,
+            crate::repo_settings::MOST,
+        )
+    }
+
+    fn newest_settings(&self, s: &Session, url: &str) -> Res<serde_json::Value> {
+        use crate::repo_settings::{SETTINGS, json_of};
+        self.newest_file(s, url, SETTINGS)?
+            .map_or(Ok(serde_json::Value::Null), |b| json_of(SETTINGS, &b))
+    }
+
+    /// Before a launch, for an agent of one repository: what its default branch says now (githost#1080). Its `ask` and
+    /// `deny` rules hold from here on, whatever branch the clone is on and whatever is in it. A session that begins in
+    /// the clone gets the rest by having the clone brought up to date, where nothing of the agent's is in the way
+    /// (catch_up.rs): at a start, or a wake somebody pressed for (`always`), and at any other wake when the settings
+    /// changed. What the agent is told of it, once; its page says what it doesn't have.
+    fn catch_up(&self, s: &mut Session, job: &Job, always: bool) -> String {
+        use crate::catch_up::Caught;
+        use crate::repo_settings::{Newest, SETTINGS, holds, kept_json};
+        let begun = s.begins_in.clone().filter(|c| c.join(".git").exists());
+        let Some(clone) = begun
+            .clone()
+            .or_else(|| s.rules.as_ref().map(|r| r.clone.clone()))
+        else {
+            s.newest = None;
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.newest = None;
+                }
+            });
+            return String::new();
+        };
+        let before = s.newest.take();
+        let url = before.as_ref().map(|n| n.url.clone()).or_else(|| {
+            job.repos
+                .iter()
+                .find(|r| s.workdir.join(repo_dir(r)) == clone)
+                .map(|r| r.url.clone())
+                .or_else(|| {
+                    // A conversation from before this was asked.
+                    crate::clones::origin(&clone)
+                        .filter(|u| u.starts_with(&format!("{}/", self.cfg.host())))
+                })
         });
-        let _ = std::fs::remove_dir_all(&at);
-        kept
+        let Some(url) = url else {
+            return String::new();
+        };
+        let read = if s.just_cloned {
+            kept_json(&clone, SETTINGS).map(Option::unwrap_or_default)
+        } else {
+            self.newest_settings(s, &url)
+        };
+        let mut told = String::new();
+        let mut said = Vec::new();
+        let settings = match read {
+            Ok(settings) => settings,
+            Err(e) => {
+                record(
+                    &self.home,
+                    json!({ "session": s.session, "no_newest_settings_of": url, "why": e }),
+                );
+                said.push(format!(
+                    "The newest .claude/settings.json on this repository's default branch couldn't be read: {e}. The \
+                     agent keeps to the rules it had. githost-runner looks again at its next start or wake."
+                ));
+                before
+                    .as_ref()
+                    .map(|n| n.settings.clone())
+                    .unwrap_or_default()
+            }
+        };
+        if let Some(work) = begun.filter(|_| !s.just_cloned) {
+            let differs = || {
+                kept_json(&work, SETTINGS).map_or(true, |its| its.unwrap_or_default() != settings)
+            };
+            if (always || differs()) && crate::clones::is_of(&work, &url) {
+                let began = Instant::now();
+                let caught =
+                    crate::catch_up::catch_up(&work, &url, &self.git_as(s), CATCH_UP_WITHIN);
+                record(
+                    &self.home,
+                    json!({ "session": s.session, "catch_up": work, "came_to": format!("{caught:?}"),
+                            "ms": began.elapsed().as_millis() as u64 }),
+                );
+                match caught {
+                    Ok(Caught::Already) => {}
+                    Ok(Caught::Up { branch, from, to }) => {
+                        told = format!(
+                            "\n\nYour clone, {}, had nothing of yours in the way, so githost-runner brought it up to \
+                             date with {branch} on githost: it was at {from}, and is at {to} now.",
+                            work.display()
+                        );
+                    }
+                    Ok(Caught::Behind { branch, files, why }) => said.push(format!(
+                        "The agent's clone doesn't have the newest {} from {branch}, because {why}. Its `ask` and `deny` \
+                         rules hold all the same. The rest counts from the agent's next start or wake after it has \
+                         merged or pulled {branch}.",
+                        files.join(", ")
+                    )),
+                    Err(e) => said.push(format!(
+                        "The agent's clone couldn't be brought up to date: {e}. githost-runner tries again at its next \
+                         start."
+                    )),
+                }
+            }
+        } else if s.not_in_clone.is_none() && !s.just_cloned && holds(&settings) {
+            said.push(
+                "The agent keeps to this repository's `ask` and `deny` rules for Claude Code."
+                    .into(),
+            );
+        }
+        let said = (!said.is_empty()).then(|| said.join(" "));
+        if let Some(said) = &said
+            && before.as_ref().and_then(|n| n.said.as_ref()) != Some(said)
+        {
+            told += &format!(
+                "\n\nWhat your page says of this repository's Claude Code settings: {said}"
+            );
+        }
+        s.newest = Some(Newest {
+            url,
+            settings,
+            said,
+        });
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.newest = s.newest.clone();
+            }
+        });
+        told
     }
 
     /// A repository's newest commits, cloned as the session's agent out of its folder and then moved to `dest`.
@@ -9713,7 +9830,9 @@ impl Runner {
             begins_in: began_in,
             not_in_clone: None,
             rules: None,
+            newest: None,
             getting: false,
+            just_cloned: false,
         };
         let Some(old) = self.transcript_path(&s) else {
             return fresh(format!("no conversation {native_id} in its folder"));
@@ -9757,6 +9876,7 @@ impl Runner {
             } else {
                 self.begin_in_clone(&mut s, job)
             };
+            let begins = begins + &self.catch_up(&mut s, job, true);
             let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
             let note = begins + &note;
             let (wiki, beside) = self.wiki_beside(&s, job, false);
@@ -9884,6 +10004,7 @@ impl Runner {
         self.check_disk()?;
         let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
         let without = self.its_clone_back(&mut s) + &self.rules_since(&mut s);
+        let without = without + &self.catch_up(&mut s, job, job.pressed);
         // Said after what's unheard is noted: it's worked out again at each wake, never repeated.
         let (behind, waiting) = self.plan_behind(&s, &s.owed)?;
         let waiting = without + &waiting;
@@ -12267,6 +12388,10 @@ impl Runner {
                 {
                     v["setup"]["settings"] = json!(not.said);
                 }
+                if let Some(said) = s.newest.as_ref().and_then(|n| n.said.as_ref()) {
+                    let not = v["setup"]["settings"].as_str().unwrap_or_default();
+                    v["setup"]["settings"] = json!(format!("{not} {said}").trim_start());
+                }
                 v
             })
             .collect();
@@ -13386,7 +13511,9 @@ impl Runner {
                 begins_in: None,
                 not_in_clone: None,
                 rules: None,
+                newest: None,
                 getting: false,
+                just_cloned: false,
             };
             if row.is_none() && self.transcript_path(&s).is_none() {
                 self.unresumable(
