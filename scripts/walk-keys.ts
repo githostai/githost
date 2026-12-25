@@ -147,6 +147,17 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-key", "not-a-real-key-2");
   await press(/^Replace it$/);
   await says("replaced", /Replaced\./);
+  await press(/^See this key's history$/);
+  await says(
+    "its history is this key's alone, with what was changed",
+    /TIDE_KEY/,
+  );
+  check(
+    "and it's the log, for this key",
+    /\/settings\/security-log\?key=a\d+\.1$/.test(page.url()),
+    page.url(),
+  );
+  await four("me-key-history");
   await open("/settings/keys/new?name=TIDE_KEY");
   await page.fill("#key-hosts", "api.example.com");
   await page.locator("[name=requests]").fill("GET /v1/a");
@@ -230,7 +241,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await says(
     "removed",
-    /Removed\. githost has forgotten the DEPLOY_TOKEN saved here, .* still works at .* until you end it there/,
+    /Removed\. githost has forgotten the DEPLOY_TOKEN saved here[,.] .* still works at .* until you end it there/,
   );
   await open("/settings/keys/77").catch(() => undefined);
   await says("a key that isn't there", /isn't here anymore/);

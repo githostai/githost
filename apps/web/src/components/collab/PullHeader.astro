@@ -8,6 +8,7 @@
  */
 import type { Pull } from "../../lib/collab";
 import type { Answered } from "../../lib/answered";
+import { LOOK_REST } from "../../lib/theirs-to-merge";
 import { approvedBut } from "../../lib/approved-words";
 import { readyMerges } from "../../lib/ready-merges";
 import { ableTo, authorCant, isGone } from "../../lib/cant-act";
@@ -124,7 +125,6 @@ const mine = (named || wanted || owed) && but === null;
 // check that failed or still runs.
 const look = !failing && mergesIt;
 const checksSay = !look ? null : pull.approved_checks === "failing" ? "A check didn't succeed." : pull.approved_checks === "pending" ? "Its checks haven't finished yet." : null;
-const LOOK_REST = "If it's right, merge it. If it isn't, say what to change.";
 // Said plainly when the move is the viewer's own: what's theirs to do, not a list with their name in it.
 const others = [...(w && w.kind !== "nobody" ? w.logins : []).filter((l) => l !== me), ...(w?.kind === "reviewers" ? teams : [])];
 const mineKind = !named || !w || w.kind === "nobody" ? null : w.kind === "author" && draft ? "draft" : w.kind === "author" && conflict ? "conflict" : w.kind === "author" && failing ? "checks" : w.kind;

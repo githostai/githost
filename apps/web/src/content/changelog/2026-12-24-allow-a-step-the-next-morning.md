@@ -14,3 +14,6 @@ within a day. You can take the yes back until the agent has used it. If the agen
 it some other way by then, it asks you about that. A no wakes the agent too, with your words.
 
 On your own computer, [update `githost-runner`](/docs/using/computers#update-githost-runner) first.
+
+Since December 25, if the agent finishes without the step, **Done…** on its page names the step and closes the question,
+without allowing anything.

@@ -15,6 +15,8 @@ import {
   NOT_PRINTED,
   printIn,
   savedWords,
+  startsIn,
+  withStart,
 } from "../src/lib/running-page.ts";
 
 const HERE = "https://githost.example";
@@ -283,22 +285,64 @@ void test("lineOf: a pull request's version says so before who pushed it", () =>
 
 void test("backTo: the page of githost they came from, and nowhere that sends them here again", () => {
   const here = `${HERE}/ada/trip/open?path=a.html`;
-  assert.equal(
-    backTo(`${HERE}/agents/ada/packer`, here),
+  const none = new Map<string, string>();
+  for (const from of [
     `${HERE}/agents/ada/packer`,
-  );
-  assert.equal(
-    backTo(`${HERE}/ada/trip/blob?path=a.html`, here),
     `${HERE}/ada/trip/blob?path=a.html`,
-  );
+  ])
+    assert.equal(backTo(from, here, none), from);
   for (const from of [
     "",
     "https://elsewhere.example/x",
     `${HERE}/signin?next=%2Fada`,
-    `${HERE}/ada/trip/open?path=b.html`,
+    here,
     `${HERE}/ada/trip/edit?new=1`,
   ])
-    assert.equal(backTo(from, here), undefined);
+    assert.equal(backTo(from, here, none), undefined);
+  // The browser keeps nothing: two pages that link to each other mustn't send somebody round and round.
+  const b = `${HERE}/ada/trip/open?path=b.html`;
+  assert.equal(backTo(b, here, undefined), undefined);
+});
+
+void test("backTo: where they started, however many of the site's pages they went through", () => {
+  const pull = `${HERE}/ada/trip/pull/7`;
+  const page = (p: string) => `${HERE}/ada/trip/open?path=${p}.html`;
+  let kept: string | null = null;
+  /** Opens `to` from `from`, as the browser does, and says where its Back leads. */
+  const open = (from: string, to: string) => {
+    const starts = startsIn(kept);
+    const back = backTo(from, to, starts);
+    if (back !== undefined) kept = withStart(starts, to, back);
+    return back;
+  };
+  assert.equal(open(pull, page("a")), pull);
+  assert.equal(open(page("a"), page("b")), pull);
+  assert.equal(open(page("b"), `${page("c")}#times`), pull);
+  assert.equal(open(page("c"), page("a")), pull);
+  // Signing in on the way, or saving this file, changes nothing of it.
+  assert.equal(open(`${HERE}/signin?next=x`, page("b")), pull);
+  assert.equal(open(`${HERE}/ada/trip/edit?path=b.html`, page("b")), pull);
+  // Opened again from somewhere else, that's where they started.
+  assert.equal(open(`${HERE}/`, page("a")), `${HERE}/`);
+  assert.equal(open(page("a"), page("b")), `${HERE}/`);
+});
+
+void test("backTo: in a tab of its own, the page that opened it, and from there no further round", () => {
+  const [a, b] = ["a", "b"].map((p) => `${HERE}/ada/trip/open?path=${p}.html`);
+  assert.ok(a !== undefined && b !== undefined);
+  const none = startsIn(null);
+  assert.equal(backTo(a, b, none), a);
+  assert.equal(backTo(b, a, startsIn(withStart(none, b, a))), undefined);
+});
+
+void test("startsIn: the newest pages, and nothing of what isn't one", () => {
+  let kept = "[]";
+  for (let i = 0; i < 60; i++)
+    kept = withStart(startsIn(kept), `${HERE}/${String(i)}`, HERE);
+  assert.equal(startsIn(kept).size, 50);
+  assert.equal(startsIn(kept).get(`${HERE}/59`), HERE);
+  for (const not of ["", "{", "{}", "[1]", '[["a"]]', '[["a",1]]'])
+    assert.equal(startsIn(not).size, 0);
 });
 
 void test("standing: a pull request's version and a bare commit aren't said to be the repository's", () => {

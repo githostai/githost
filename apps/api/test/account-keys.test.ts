@@ -91,10 +91,11 @@ describe("an account's keys over REST", () => {
         {
           ...BODY,
           agents: [
-            { agentId: SCOUT, ownerId: 101 },
-            { agentId: DEPLOYER, ownerId: 1 },
+            { agentId: SCOUT, ownerId: 101, until: null, mayPassOn: true },
+            { agentId: DEPLOYER, ownerId: 1, until: null, mayPassOn: true },
           ],
           repoIds: [PIN, PIN],
+          reposUntil: null,
         },
       ],
     ]);
@@ -109,6 +110,29 @@ describe("an account's keys over REST", () => {
         { repoId: 999, fullName: null },
       ],
     });
+  });
+
+  it("saves one until a time, for the agents and the repositories, and not to be passed on", async () => {
+    const until = 4_000_000_000_000;
+    const r = await ask(world(), "POST", KEYS, {
+      ...BODY,
+      agents: ["mona/scout"],
+      repositories: ["pin"],
+      until,
+      mayPassOn: false,
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.asked[0]?.[3]).toEqual({
+      ...BODY,
+      agents: [{ agentId: SCOUT, ownerId: 101, until, mayPassOn: false }],
+      repoIds: [PIN],
+      reposUntil: until,
+    });
+    for (const wrong of [{ until: "Friday" }, { mayPassOn: "no" }]) {
+      const refused = await ask(world(), "POST", KEYS, { ...BODY, ...wrong });
+      expect(refused.status).toBe(422);
+      expect(refused.asked).toEqual([]);
+    }
   });
 
   it("saves nothing where a name is nobody's, and says each that is", async () => {

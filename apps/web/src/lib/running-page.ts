@@ -278,20 +278,70 @@ function keepInSight(section: HTMLElement, line: HTMLElement): void {
   addEventListener("scroll", follow, { passive: true });
 }
 
+/** Where this tab keeps where each page that ran in it was opened from, by the page's address. */
+export const STARTS = "page-starts";
+/** The most pages it's kept for: the newest. */
+const STARTS_MAX = 50;
+
+/** An address without the place in the page, as a browser's referrer is. */
+const pageOf = (address: string): string => address.split("#")[0] ?? address;
+
+/** What STARTS holds; nothing where that isn't what it was. */
+export function startsIn(kept: string | null): ReadonlyMap<string, string> {
+  try {
+    const read: unknown = JSON.parse(kept ?? "[]");
+    return new Map(
+      (Array.isArray(read) ? read : []).flatMap((e: unknown) =>
+        Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "string"
+          ? [[e[0], e[1]] as const]
+          : [],
+      ),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+/** `starts` with where `here` was opened from, as STARTS keeps it. */
+export const withStart = (
+  starts: ReadonlyMap<string, string>,
+  here: string,
+  start: string,
+): string => {
+  const others = [...starts].filter(([page]) => page !== pageOf(here));
+  return JSON.stringify([...others, [pageOf(here), start]].slice(-STARTS_MAX));
+};
+
 /**
- * Where Back goes: the page of githost somebody came here from, where the browser says which. Undefined where it was
- * somewhere else, a page that would only send them here again (signing in, or this one), or a file's editor, which is
- * empty once it has saved this one. Back is then the repository's files.
+ * Where Back goes: the page of githost somebody started from, however many running pages they've followed links through
+ * since (githost#1077). A site's own links, and the browser's Back, go between its pages; this leaves them.
+ *
+ * `starts` is where the pages before this one in the tab were opened from; undefined where the browser keeps nothing. A
+ * running page it doesn't know, as in a tab of its own, is itself where they started. Undefined where they came from
+ * somewhere else or nowhere, and where that would only send them here again: Back is then the repository's files.
  */
-export function backTo(referrer: string, here: string): string | undefined {
+export function backTo(
+  referrer: string,
+  here: string,
+  starts: ReadonlyMap<string, string> | undefined,
+): string | undefined {
   if (!URL.canParse(referrer)) return undefined;
   const from = new URL(referrer);
   const at = new URL(here);
-  const again =
-    from.pathname === at.pathname ||
-    /^\/signin(?:\/|$)/.test(from.pathname) ||
-    /\/(?:open|edit)$/.test(from.pathname);
-  return from.origin !== at.origin || again ? undefined : from.href;
+  if (from.origin !== at.origin) return undefined;
+  // Signing in, a file's editor (empty once it has saved this one), or this page: from wherever it was opened before.
+  const between =
+    /^\/signin(?:\/|$)/.test(from.pathname) || from.pathname.endsWith("/edit");
+  const known = starts?.get(pageOf(between ? here : referrer));
+  const runs = from.pathname.endsWith("/open");
+  const back =
+    known ??
+    (between || (runs && starts === undefined) ? undefined : from.href);
+  if (back === undefined || pageOf(back) === pageOf(here)) return undefined;
+  // This file's page in another shape would lead here again.
+  return !runs && known === undefined && from.pathname === at.pathname
+    ? undefined
+    : back;
 }
 
 /** The most files named where a copy hasn't got them. */
@@ -575,10 +625,19 @@ function run(section: HTMLElement): void {
   });
   shown(held !== null);
   const back = section.querySelector<HTMLAnchorElement>("[data-back]");
-  const from = backTo(document.referrer, location.href);
+  let starts: ReadonlyMap<string, string> | undefined;
+  try {
+    starts = startsIn(sessionStorage.getItem(STARTS));
+  } catch {}
+  const from = backTo(document.referrer, location.href, starts);
   if (back !== null && from !== undefined) {
     back.href = from;
-    back.setAttribute("aria-label", "Back");
+    back.setAttribute("aria-label", "Back to where you started");
+    // Only where Back shows: beside a file's page on a wide screen, that page is where somebody starts from.
+    if (starts !== undefined && back.getClientRects().length > 0)
+      try {
+        sessionStorage.setItem(STARTS, withStart(starts, location.href, from));
+      } catch {}
   }
   // Where it shows, a keyboard and a screen reader start at it, as on any page a form leads to (Flash.astro).
   const done = section.querySelector<HTMLElement>("[data-done]");

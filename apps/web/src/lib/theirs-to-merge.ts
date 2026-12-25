@@ -4,6 +4,10 @@
 import { checkingMerge } from "./checking-merge.ts";
 import { ownersOf, type Pull } from "./collab.ts";
 
+/** What to do once they've looked, said at the top of the page and in the merge box. */
+export const LOOK_REST =
+  "If it's right, merge it. If it isn't, say what to change.";
+
 /**
  * Whether `me` settles it by merging: nothing else stands in the way, and it's their agent asking, or an
  * organization's that named them. Another person's agent may want their opinion and not their merge.

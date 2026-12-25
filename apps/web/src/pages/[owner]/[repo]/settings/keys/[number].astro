@@ -21,6 +21,7 @@ import KeyWhere from "../../../../../components/keys/KeyWhere.astro";
 import KeysFrame from "../../../../../components/keys/KeysFrame.astro";
 import KeyWhy from "../../../../../components/keys/KeyWhy.astro";
 import { alsoSaved, keysHome } from "../../../../../lib/account/also-saved-read";
+import { keyLogPath } from "../../../../../lib/account/keys-place";
 import { whoSteers } from "../../../../../lib/account/who-steers";
 import { viewerCan } from "../../../../../lib/can";
 import { accountPath, dateValue, longDate, repoParam, repoSettingsPath } from "../../../../../lib/format";
@@ -231,6 +232,8 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
 // Where else its name is saved, for the owners of its account alone.
 const home = keysHome(found);
 const of = home.kind === "user" ? undefined : home.login;
+// The viewer's own log has it. Whether they own an organization would take another read on every visit.
+const log = home.kind === "user" && home.login === Astro.locals.me?.name ? keyLogPath(home, { scope: `r${String(found.repoId)}`, number }) : undefined;
 const also = removing ? await alsoSaved(services, home, key.name, { scope: `r${String(found.repoId)}`, number }) : undefined;
 ---
 <KeysFrame title={key.name} found={found}>
@@ -362,7 +365,7 @@ const also = removing ? await alsoSaved(services, home, key.name, { scope: `r${S
 
     <KeyUses here={here} lastUsedAt={key.lastUsedAt} uses={uses} repo={repo} />
     <KeyWhere here={here} name={key.name} version={key.version} where={where} open={open === "where"} typed={typed} problems={problems} focus={focus} />
-    <KeyItself here={here} held={key} open={open === "key"} removing={removing} inUse={users.length > 0 || key.workflows !== null || key.mirror !== null} problems={problems}>{users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} can use it now. Its` : `${String(users.length)} agents can use it now. Their`} next use will fail.`}{lately !== undefined && <KeyLately slot="facts" lately={lately} />}{also !== undefined && <AlsoSavedIn slot="also" name={key.name} of={of} saved={also} />}</KeyItself>
+    <KeyItself here={here} held={key} log={log} open={open === "key"} removing={removing} inUse={users.length > 0 || key.workflows !== null || key.mirror !== null} problems={problems}>{users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} can use it now. Its` : `${String(users.length)} agents can use it now. Their`} next use will fail.`}{lately !== undefined && <KeyLately slot="facts" lately={lately} />}{also !== undefined && <AlsoSavedIn slot="also" name={key.name} of={of} saved={also} />}</KeyItself>
   </div>
 </KeysFrame>
 <style>
