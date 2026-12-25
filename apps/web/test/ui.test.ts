@@ -11565,7 +11565,7 @@ void describe("server rendering", () => {
     // A real agent's file was there again after each of the three (seen on githost.ai, #902).
     assert.match(
       after,
-      /A file an agent saved it in comes back each time the agent starts, even after Renew, End session or Stop\. Ask the agent whether it saved one, and tell it to delete the file\./,
+      /A file an agent saved it in comes back each time the agent starts, even after Renew, End session or Stop\. Ask the agent whether it saved one, and tell it to delete the file\. If the file was in a repository, the value may be on a branch there too: what to do\./,
     );
     const before = named(asked).join("\n");
     assert.match(
