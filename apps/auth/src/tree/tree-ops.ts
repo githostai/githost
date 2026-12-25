@@ -55,6 +55,7 @@ import * as RunnerOps from "../runner/runner-ops.ts";
 import * as Left from "../left/left.ts";
 import * as GoalOps from "../goal/goal-ops.ts";
 import * as LeftSql from "../left/left-sql.ts";
+import * as PermissionOps from "../question/permission-ops.ts";
 import * as OwedOps from "../session/owed-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -268,6 +269,8 @@ async function revoke(
       if (context.entity.type === "Bot") {
         SessionOps.stopEnded(context, enderOf(access), now);
         WaitingStartQueue.end(context, null, Date.now());
+        // With no session open, only this look ends what it asked, and takes it out of its person's Inbox (githost#841).
+        PermissionOps.stopMoved(context, now);
         // Nobody has a start of it to put right any more.
         OwedOps.lookNow(context);
         StreamOps.record(
@@ -677,6 +680,8 @@ async function retire(
       // So are the machines it left before, which have a folder of its each (githost#780).
       const stops = SessionOps.stopEnded(context, ender, now);
       WaitingStartQueue.end(context, null, Date.now());
+      // As for a revoke: with no session open, only this look ends what it asked.
+      PermissionOps.stopMoved(context, now);
       const saves = SessionOps.reclaimFolders(context, ender, now);
       if ((stops || saves) && by !== undefined)
         StopOps.putRetired(context, by, now);
