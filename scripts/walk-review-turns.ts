@@ -2,6 +2,7 @@
 // says how they were answered, in words alone or with commits, and Review opens its conversation (githost#157).
 // Made-up words only.
 import type { Walk } from "./look.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
 
 const REPO = "harbor/slips";
 
@@ -160,6 +161,46 @@ export default async function walk(w: Walk): Promise<void> {
   await ruled(1);
   await box("asked-ruled", "Merging waits for new commits", "mb-bad");
   await put("splice.md");
+  // Pushed before it had read what was asked: what's new can't be the answer.
+  await said(
+    "unread",
+    "lead has pushed, but hasn't read what you asked for yet. lead still gets your request, so you needn't ask again.",
+  );
+  await ruled(null);
+  await box(
+    "unread",
+    "lead has pushed, but hasn't read what you asked for yet lead still gets your request, so you needn't ask again. See what's new meanwhile.",
+    "mb-idle",
+  );
+  check(
+    "Merge is there, and doesn't stand out",
+    (await page.locator("#merge .btn-merge").count()) === 0 &&
+      (await page
+        .locator("#merge button", { hasText: "Merge into main" })
+        .count()) === 1,
+  );
+  // With the page left open, it looks at the pull request itself, which is hearing what was said there (githost#1065).
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  await tool(team, await sessionToken(team, "lead"), "issue", {
+    repo: REPO,
+    number: pull.number,
+  });
+  await page.locator("#merge.mb-ok").waitFor();
+  check(
+    "once lead has read it, the open page says it's their turn",
+    (await page.locator("#merge .mb-title").innerText()).includes(
+      "lead has pushed since you asked for changes",
+    ) &&
+      (await page.locator("main").innerText()).includes(
+        "lead has pushed since you asked for changes. If it's right",
+      ),
+    await page.locator("#merge").innerText(),
+  );
+  await ruled(1);
   await said("pushed", "lead has pushed since you asked for changes.");
   await box(
     "pushed-ruled",
