@@ -114,13 +114,9 @@
 .set-add > .login-picked {
   flex-basis: 100%;
 }
-.login-picked[hidden] {
+/* Once somebody is in the box it keeps its room, so what's under it holds still as they're recognized (LoginBox). */
+.login-picked:empty:not([data-holds]) {
   display: none;
-}
-/* Its room, kept once somebody is in the box: what's under it holds still as they're recognized (LoginBox). */
-.login-picked[hidden][data-holds] {
-  display: flex;
-  visibility: hidden;
 }
 .login-picked-n {
   min-width: 0;

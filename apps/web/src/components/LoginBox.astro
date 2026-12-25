@@ -46,7 +46,7 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
     <ul id={`${id}-list`} class="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
     <span class="sr-only" data-login-said aria-live="polite"></span>
   </div>
-  <p id={`${id}-who`} class="login-picked" data-login-picked data-holds={(value ?? "") === "" ? undefined : ""} aria-live="polite" hidden></p>
+  <p id={`${id}-who`} class="login-picked" data-login-picked data-holds={(value ?? "") === "" ? undefined : ""} aria-live="polite"></p>
 </div>
 <script>
   import { mayBeWhole, namedAgent, noAgent, othersFor, standingWords, suggests, typedLogin, type AgentsFrom, type Picked, type Suggestion } from "../lib/people-box/login-text";
@@ -143,7 +143,6 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
 
     const unnamed = (): void => {
       naming?.abort();
-      picked.hidden = true;
       picked.replaceChildren();
     };
     /** The line under the box: who `login` is, at once if it was picked, and then where they stand. */
@@ -163,7 +162,6 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
             ...(standing === undefined ? [] : [words("login-picked-w", standing)]),
           );
         }
-        picked.hidden = false;
       };
       if (isOther(login)) return;
       if (known !== undefined) draw({ login: known.login, agent: known.agent });
@@ -221,7 +219,6 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
       // Nobody to offer is said, or an empty box looks like one that's still looking.
       if (agents !== undefined && typed !== undefined && answer !== undefined && people.length + others.length === 0) {
         picked!.replaceChildren(words("login-picked-w", noAgent(agents.from, input!.value.trim(), true)));
-        picked!.hidden = false;
       }
       suggestions.show(whole !== undefined && people.length === 1 ? [] : [...people, ...others]);
     }
@@ -242,11 +239,10 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
       const from = askedOf(input.value);
       const typed = input.value;
       const answer = from === undefined ? { people: [] } : await read<{ people: Suggestion[] }>(from, new AbortController().signal);
-      if (answer === undefined || input.value !== typed || !picked.hidden) return;
+      if (answer === undefined || input.value !== typed || picked.childElementCount > 0) return;
       const who = namedAgent(answer.people, typed);
       if (who === undefined) {
         picked.replaceChildren(words("login-picked-w", noAgent(agents.from, typed.trim(), false)));
-        picked.hidden = false;
         return;
       }
       input.value = who.login;
@@ -261,7 +257,7 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
     input.addEventListener("change", () => {
       if (agents !== undefined) return void settle();
       const typed = typedLogin(input.value);
-      if (typed !== undefined && mayBeWhole(typed) && picked.hidden) void nameIt(typed, undefined);
+      if (typed !== undefined && mayBeWhole(typed) && picked.childElementCount === 0) void nameIt(typed, undefined);
     });
     const filled = typedLogin(input.value);
     if (agents !== undefined) { if (!input.hasAttribute("aria-invalid")) void settle(); }

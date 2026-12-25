@@ -171,7 +171,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForTimeout(500);
   check(
     "a failed lookup says nothing",
-    (await at.rows.count()) === 0 && !(await at.picked.isVisible()),
+    (await at.rows.count()) === 0 && (await line(page)) === "",
   );
   await page.unroute("**/-/read/people?*");
   await page.unroute("**/-/read/who?*");
