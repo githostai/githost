@@ -19,6 +19,7 @@ import {
   type Refused,
 } from "./mods-words";
 import { rulesHere, unlessRefused } from "./rules-here";
+import { saidOnOneLine } from "./said-by-mod";
 
 /** The runs read for each mod's last one: the page's, a whole page of them; the panel says nothing of runs. */
 const RUNS = 100;
@@ -99,8 +100,8 @@ export async function modRefused(
 /** The same in one line, where only text can go. */
 export const inOneLine = ({ why, by }: RefusedHere, viewer?: string): string =>
   by === null
-    ? why
-    : `${why} ${by.toLowerCase() === viewer?.toLowerCase() ? "You" : by} set this mod up.`;
+    ? saidOnOneLine(why)
+    : `${saidOnOneLine(why)} ${by.toLowerCase() === viewer?.toLowerCase() ? "You" : by} set this mod up.`;
 
 /** Stop the mods in repository `repoId` sending secret `name`; false: they couldn't already. 1 subrequest. */
 export async function takeBack(

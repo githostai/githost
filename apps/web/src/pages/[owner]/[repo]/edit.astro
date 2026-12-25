@@ -194,7 +194,7 @@ const other = overlap === undefined ? "" : overlap.mine ? "You" : (overlap.by?.n
         {/* Enter in a field commits: a form's first submit button decides, and that would be Edit. */}
         <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true" data-commit>Commit</button>
         {error && <Flash variant="danger" title="Not committed." focus>{error}</Flash>}
-        {refusal !== undefined && <Flash variant="danger" title="Not committed." focus><ModRefused refusal={refusal} repo={name} back={Astro.url.pathname + Astro.url.search} /></Flash>}
+        {refusal !== undefined && <Flash variant="danger" title="Not committed." focus><ModRefused refusal={refusal} repo={name} /></Flash>}
         {gone && <Flash variant="attention" title="Not committed yet." focus>{asked} was deleted or moved while you were editing it. Your text is below: committing now creates the file again.</Flash>}
         {overlap !== undefined && (
           <OverlapNotice by={overlap.by} passages={overlap.passages} labels={[overlap.mine ? "Committed" : "Theirs", "Yours"]} href={blobPath(name, branch, asked)} link="Open the file as it is now">

@@ -112,6 +112,9 @@ The file exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
     commits in between held when a branch is merged that was pushed here before. To keep something out of the history, leave out `ref`.
   - Return nothing to pass, or `{refuse: "message"}` to refuse. Say what to do instead: the
     message is all the pusher sees.
+  - On the website, each line of the message stands by itself, lines that start with `- ` make a list, and what's in
+    `` `backticks` `` is shown as code. Everything else is plain text, links and other Markdown included, since a
+    message may quote what somebody pushed.
   - `next(e)` runs the hooks beneath this one and resolves to their answer: `null` for a pass, or
     `{refuse, by}`. Return it to pass it on, or return your own refusal to reword it.
   - `$.log(...)` writes a line on the pusher's `remote:` output (at most 20 lines a push).

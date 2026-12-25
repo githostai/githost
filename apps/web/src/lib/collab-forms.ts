@@ -4,6 +4,7 @@
 import { saidAt } from "./flash";
 import { reviewSaid } from "./earlier-review";
 import { notAllowed, refusedByMod, refusedByRule } from "./rule-words";
+import { saidOnOneLine } from "./repo/said-by-mod";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
@@ -907,7 +908,7 @@ export function failure(e: unknown): string {
   }
   if (e.status === 404) return "It isn't there anymore, or you can't see it.";
   const byMod = refusedByMod(e.message);
-  if (byMod !== undefined) return byMod.words();
+  if (byMod !== undefined) return saidOnOneLine(byMod.words());
   return e.message.endsWith(".") ? e.message : `${e.message}.`;
 }
 
