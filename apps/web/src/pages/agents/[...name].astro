@@ -1228,7 +1228,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       {left !== null && left.left.length > 0 && <LeftWork page={left} short={short} here={here} confirm={confirm === "left" ? Astro.url.searchParams.get("of") : null} unread={workLeft === null || workAt === null || !workLeft.githosts ? null : { files: workLeft.unread, at: workAt }} />}
       <SinceLooked agent={login} />
-      {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
+      {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} open={goalOpen} />}
       {on !== null && (

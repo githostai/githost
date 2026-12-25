@@ -11,9 +11,11 @@
  * taken back here until it's used.
  * One the agent's session fell asleep on (githost/githost#1004) is answered the same way: the answer is a message, which
  * wakes it, and this says whether the agent has read it.
+ * A command that nothing holds outlives a stop (permission-ops.ts): while the agent is stopped it's shown with no Allow, and
+ * can still be refused. Started again, the agent may be allowed it here.
  * AskedHere keeps it the same question while the page is open.
  *
- * @example <AskToRun short="scout" on="studio" ask={ask} away={null} working about="Add the harbor table" more={0} at={null} action="/agents/ines/scout" />
+ * @example <AskToRun short="scout" on="studio" ask={ask} away={null} stopped={false} working about="Add the harbor table" more={0} at={null} action="/agents/ines/scout" />
  */
 import Button from "../Button.astro";
 import FileName from "../FileName.astro";
@@ -33,6 +35,8 @@ interface Props {
   ask: AskedToRun;
   /** Why an answer given now would reach nobody: there are no buttons then. */
   away: Asked["away"];
+  /** Somebody stopped the agent: nothing runs, and githost refuses a yes until it's started again. */
+  stopped: boolean;
   /** It's in its turn now: what nothing holds hasn't stopped it. */
   working: boolean;
   /** What it had last read from the person when it asked, in their words; null for nothing to show. */
@@ -46,17 +50,19 @@ interface Props {
   /** Where the answer posts. */
   action: string;
 }
-const { short, on, ask, away, working, about, more, kept, at, action } = Astro.props;
+const { short, on, ask, away, stopped, working, about, more, kept, at, action } = Astro.props;
 const there = on ?? "its computer";
 const { stands } = ask;
 const late = stands.kind === "late";
 const open = stands.kind === "open" || stands.kind === "unreached" || late;
 const runs = askedTool(ask.tool, ask.input);
-const { may, hidden } = ask;
+const { hidden } = ask;
 /** Nothing of it reached githost, not even whether it's to run something: only that it's open, and why it stays there. */
 const untold = hidden === "rule" || hidden === "unsaid" || hidden === "unshared";
 /** A question of its own, in place of something it wants to run. */
 const asks = askedTool(ask.tool, null).kind === "question";
+/** What the write takes now: of a stopped agent, only a no to a command nothing holds. */
+const may = stopped ? { ...ask.may, allow: false, reply: false, refuse: ask.may.refuse && !ask.held && !asks } : ask.may;
 const mayAnswer = open && (may.allow || may.reply || may.refuse);
 /** Where in the folder it was given it would run, where that's where: a long path says no more there. */
 const own = ask.folder === null ? null : inOwnFolder(ask.folder, action.slice("/agents/".length));
@@ -64,6 +70,8 @@ const own = ask.folder === null ? null : inOwnFolder(ask.folder, action.slice("/
 const [only] = runs.asks;
 const titled = only !== undefined && runs.asks.length === 1;
 const answerable = mayAnswer && away === null;
+/** It waits for its reader: not while the agent is stopped, whatever they say here. */
+const awaits = answerable && !stopped;
 const settled = !open && stands.kind !== "sending" && stands.kind !== "kept";
 /** What would run is read while it may still be allowed, or taken back. */
 const shows = open || stands.kind === "kept";
@@ -109,9 +117,9 @@ const mark = failed ? "alert" : done ? "check-circle" : !open ? "info" : asks ||
 /** Its line breaks are its own, and nothing in it is hidden. */
 const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(/\r?\n/).map(visibleName).join("\n");
 ---
-<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={answerable ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind} ${ran ? (stands.result ?? "") : ""} ${!answerable ? "" : may.back ? "back" : may.reply ? "reply no" : may.allow ? "yes no" : "no"}`}>
+<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={awaits ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind} ${ran ? (stands.result ?? "") : ""} ${!answerable ? "" : may.back ? "back" : may.reply ? "reply no" : may.allow ? "yes no" : "no"}`}>
   <header class="ask-head">
-    <span class:list={["ask-mark", done ? "is-allowed" : open && "is-open"]}><Icon name={mark} /></span>
+    <span class:list={["ask-mark", done ? "is-allowed" : open && !stopped && "is-open"]}><Icon name={mark} /></span>
     <div class="ask-title">
       <h2 id={`${ID}-h`} role={open ? undefined : "status"}>{(asks && titled && open ? [title] : title.split(short)).map((t, i) => <>{i > 0 && <span class="ask-name">{short}</span>}{t}</>)}</h2>
       <p class="ask-meta">
@@ -129,7 +137,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
       </p>
     </div>
   </header>
-  {stands.kind === "unreached" && <p class="ask-note" role="status"><Icon name="alert" /><span>The answer given here didn't reach {short}, so {short} still waits.{away === null && ` Try again, or answer on ${there}.`}</span></p>}
+  {stands.kind === "unreached" && !stopped && <p class="ask-note" role="status"><Icon name="alert" /><span>The answer given here didn't reach {short}, so {short} still waits.{away === null && ` Try again, or answer on ${there}.`}</span></p>}
   {stands.kind === "open" && answerable && ask.tried && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer wasn't taken. This still waits, so you can answer it now.</span></p>}
   {asks && open && runs.asks.length > 0 && !answerable && <div class="ask-body"><OwnQuestion short={short} asks={runs.asks} answerable={false} id={ID} titled={titled} /></div>}
   {!asks && !untold && (runs.shown.length > 0 || shows) && <div class="ask-body">
@@ -150,16 +158,19 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
     {runs.also.map((w) => <p>{w}</p>)}
     {runs.rest.length > 0 && <><p class="ask-label">It was also given</p><ShownWhole text={runs.rest.join("\n")} name="What else it was given" /></>}
   </div>}
-  {open && !mayAnswer && hidden === "off" && (
+  {open && stopped && (
+    <p class="ask-note ask-last"><Icon name="info" /><span>{asks || untold || ask.held ? `${short} is stopped, so this can't be answered now.` : `${short} is stopped, so this can't run, and can't be allowed now. Once ${short} is started again, you can allow it here.`}</span></p>
+  )}
+  {open && !stopped && !mayAnswer && hidden === "off" && (
     <p class="ask-note ask-last"><Icon name="info" /><span>{short} is in a window opened on {there}, and its questions are answered there. To answer them here from now on, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
   )}
-  {open && hidden === "unshared" && (
+  {open && !stopped && hidden === "unshared" && (
     <p class="ask-note ask-last"><Icon name="lock" /><span>Answer it on {there}. githost isn't shown the question, because {short}'s transcripts from there stay there. To read and answer its questions here from now on, <a href={`${action}#tr-h`}>keep its transcripts on githost</a>, and type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
   )}
-  {open && untold && hidden !== "unshared" && (
+  {open && !stopped && untold && hidden !== "unshared" && (
     <p class="ask-note ask-last"><Icon name="lock" /><span>Answer it on {there}. {hidden === "rule" ? "githost isn't shown the question, because the Claude account there has a data rule, such as zero data retention." : "githost isn't shown the question, because Claude Code there didn't say whether its Claude sign-in has a data rule, such as zero data retention. With an API key or a gateway, it may never say."}{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
   )}
-  {((open && !mayAnswer && hidden !== "off" && !untold) || stands.kind === "only-there") && (
+  {((open && !stopped && !mayAnswer && hidden !== "off" && !untold) || stands.kind === "only-there") && (
     <p class="ask-note ask-last"><Icon name="info" /><span>Answer this one on {there}.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
   )}
   {mayAnswer && away !== null && (
@@ -203,10 +214,10 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   )}
   {answerable && !asks && (
     <div class="ask-form">
-      {late ? <p class="ask-about">{short} has stopped waiting since. Your answer wakes it. If you allow this, {short} may run exactly this on {there}, once, within a day.</p>
+      {stopped ? null : late ? <p class="ask-about">{short} has stopped waiting since. Your answer wakes it. If you allow this, {short} may run exactly this on {there}, once, within a day.</p>
         : !ask.held && <p class="ask-about">{working ? `${short} goes on with other work meanwhile.` : `${short} has done what it could without this.`} If you allow this, {short} may run exactly this, once, within a day.</p>}
       {ask.saidNo !== null && <p class="ask-note"><Icon name="info" /><span>{ask.saidNo.you ? "You" : "Somebody else who may answer"} said no to this <Time at={ask.saidNo.at} format="day-time" />.</span></p>}
-      {!may.allow && (
+      {!may.allow && !stopped && (
         <p class="ask-note"><Icon name="lock" /><span>{hidden === "masked" ? `Part of this looks like a secret, so ${there} kept it back.` : hidden === "long" ? "This is too long to send whole." : "githost can't show all of what this would do."} To allow it, read it on {there} and answer there.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
       )}
       <div class="ask-acts">

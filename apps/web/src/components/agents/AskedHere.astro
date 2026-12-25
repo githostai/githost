@@ -12,7 +12,7 @@
  * tab has the last answer longer, until the next one is sent: where it didn't reach the agent it's put back in the
  * form as it was, also for somebody who left and came back, so nobody writes it twice (githost/githost#157).
  *
- * @example <AskedHere asked={asked} short="scout" on="studio" working about={null} at={null} action="/agents/ines/scout" />
+ * @example <AskedHere asked={asked} short="scout" on="studio" stopped={false} working about={null} at={null} action="/agents/ines/scout" />
  */
 import AskToRun from "./AskToRun.astro";
 import type { Asked } from "../../lib/account/asked-to-run";
@@ -21,6 +21,7 @@ interface Props {
   asked: Asked | null;
   short: string;
   on: string | null;
+  stopped: boolean;
   working: boolean;
   about: string | null;
   at: string | null;
