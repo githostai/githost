@@ -47,6 +47,17 @@ function selectOpen(sql: SqlStorage): readonly Permission.Val[] {
     .map(valOf);
 }
 
+/** Whether a step it was refused waits for somebody's answer. */
+function someUnanswered(sql: SqlStorage): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Permission INDEXED BY PermissionOpen WHERE endedAt IS NULL AND answer IS NULL LIMIT 1",
+      )
+      .toArray().length > 0
+  );
+}
+
 function select(sql: SqlStorage, id: string): Permission.Val | undefined {
   return sql
     .exec<PermissionRow>(
@@ -272,4 +283,5 @@ export {
   setResult,
   setLine,
   setUsed,
+  someUnanswered,
 };

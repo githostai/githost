@@ -174,7 +174,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   Its `cause` is `no-place` while it waits for a place (as many of its owner's agents are running as may at once),
   an asleep one's refused wake's cause, or `null`.
   Each such row also has `held_goal`, the goal it was set, or `null`:
-  `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version", "idle_since"}`.
+  `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version", "idle_since", "answered_at"}`.
   - `set_by` and `last_call.by` are logins.
   - `claim` is `{"at", "evidence"}`, the agent's word that it's done.
   - `last_call` is `{"verdict", "by", "at", "reason", "pull"}`. `pull` is `{"repository", "number"}` where whoever set
@@ -185,7 +185,9 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null`
     for a goal with no version recorded, until the goal next changes.
   - `idle_since` is since when the agent has been stopped with the goal not done and nothing in its way. It's `null`
-    once whoever set the goal, or the person the agent answers to, writes to it.
+    once whoever set the goal, or the person the agent answers to, writes to it, and where the agent stopped within ten
+    minutes of such a word.
+  - `answered_at` is when that word was written, while it's why the agent rests with its goal not done. `null` otherwise.
   - `window`, beside `held_goal`, is `{"owner_id", "computer"}` while the agent is asleep in a Claude Code window on
     somebody's own computer, which githost can't open: what's sent waits until Claude Code is open and connected there.
     `owner_id` is whose computer it is, and `computer` its name where that's you, or `null`. `null` for any other agent.

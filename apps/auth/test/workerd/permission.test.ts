@@ -143,6 +143,15 @@ const allowed = async (): Promise<string> => {
   return id;
 };
 const kept = (id: string) => inAgent((c) => PermissionSql.select(c.sql, id));
+/** What githost says as a turn of the agent's ends: whether its person has been asked about a step, unanswered. */
+const stepAsked = async (): Promise<unknown> => {
+  const r = await send(await plugin(), "POST", "/goal/turn", {
+    nudged: null,
+    live: null,
+  });
+  expect(r.status, JSON.stringify(r)).toBe(200);
+  return (r.body as { stepAsked: unknown }).stepAsked;
+};
 const list = async () =>
   (await send(await person(), "GET", "/questions")).body as {
     open: Record<string, unknown>[];
@@ -258,6 +267,22 @@ beforeEach(async () => {
 });
 
 describe("a question nothing holds", () => {
+  it("is something the agent waits on as its turn ends, until it's answered", async () => {
+    const set = await send(
+      await principalSeal("person", "session"),
+      "PUT",
+      "/goal",
+      { goal: { sentence: "Deploy it", body: "", issue: null } },
+    );
+    expect(set.status, JSON.stringify(set)).toBe(200);
+    expect(await stepAsked()).toBe(false);
+    const id = await asked();
+    expect(await stepAsked()).toBe(true);
+    // Allowed and not run yet: the agent's move.
+    expect(await press(id, "yes")).toMatchObject({ status: 200 });
+    expect(await stepAsked()).toBe(false);
+  });
+
   it("stands while the agent works on, sleeps and starts again, and never says that its session waits", async () => {
     const id = await asked();
     expect(await list()).toMatchObject({

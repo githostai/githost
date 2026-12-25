@@ -14,6 +14,7 @@ import {
   linkWords,
   NOT_PRINTED,
   printIn,
+  savedWords,
 } from "../src/lib/running-page.ts";
 
 const HERE = "https://githost.example";
@@ -381,4 +382,25 @@ void test("NOT_PRINTED: what a policy doesn't stop, and what shows only where sc
   // <link rel="preconnect"> and dns-prefetch reach another site whatever the policy says.
   for (const el of ["link", "noscript", "script", "template", "meta"])
     assert.ok(NOT_PRINTED.split(", ").includes(el), el);
+});
+
+void test("a page saved to send says what the copy hasn't got (githost#1068)", () => {
+  const sent =
+    "Saved a copy as till.html. You can send it to anybody, and it opens without githost.";
+  assert.equal(
+    savedWords("till.html", { without: [], links: false }, false),
+    sent,
+  );
+  assert.equal(
+    savedWords("till.html", { without: ["sort.js"], links: true }, true),
+    `${sent} sort.js isn't in the copy, so it may not look or work as it should. Its links to other files don't work in the copy. What you've filled in here isn't in the copy.`,
+  );
+  assert.equal(
+    savedWords(
+      "till.html",
+      { without: ["a", "b", "c", "d"], links: false },
+      false,
+    ),
+    `${sent} a, b, c and 1 more aren't in the copy, so it may not look or work as it should.`,
+  );
 });

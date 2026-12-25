@@ -41,5 +41,5 @@ const at = linkRef(ref, base);
 Astro.csp?.insertDirective(`frame-src ${Astro.url.origin}${framePath(name, "", path).split("?")[0] ?? ""}`);
 ---
 <Layout title={`${path.split("/").at(-1) ?? path} · ${name}`} bare>
-  <RunningPage repo={name} repoId={found.repoId} ref={at} version={version} pull={pull} commit={listed?.peeled ?? listed?.oid} path={path} changes={history.commits} allChanges={history.next === null} fills />
+  <RunningPage repo={name} repoId={found.repoId} open={found.detail.visibility === "public"} ref={at} version={version} pull={pull} commit={listed?.peeled ?? listed?.oid} path={path} changes={history.commits} allChanges={history.next === null} fills />
 </Layout>
