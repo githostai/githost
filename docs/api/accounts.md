@@ -537,7 +537,7 @@ agent goes on in another session, its session is ended, or its conversation is d
 **A question the agent didn't wait for** (`held` is `false`, and `state` isn't `late`) comes from githost's own machine, where a repository's settings
 say to ask first. Claude Code refused the step, and the agent went on. The question stands until somebody answers it, and
 `rule` is the setting that had it asked. A `yes` waits for the agent to run exactly the same step again in the same
-folder: once, and until `good_until`, a day later. The agent hears of it as a message. Until the step has run, `back` takes
+folder: once, and until `good_until`, a day later. Asked for from the folder the agent woke in, it runs in the one it was allowed in. The agent hears of it as a message. Until the step has run, `back` takes
 the yes back. The yes also ends when the token or sign-in it was given with ends, when whoever gave it may no longer open
 the agent's machine, and when the agent is suspended or retired. `said_no` is who last said no to the very same step, and
 when.
