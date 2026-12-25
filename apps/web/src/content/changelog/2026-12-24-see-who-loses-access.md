@@ -12,4 +12,5 @@ When you lower your organization's **Base permissions**, under **Settings › Me
 you choose **No access**, the question names the members who'd lose every repository that isn't public. **Invite member**
 now says what somebody who joins will get, too.
 
-Since December 25, the question also says which repositories each of the other members would lose.
+Since December 25, the question also says which repositories each of the other members would lose and which they'd keep,
+and names the agents who'd lose one too. You see the list once more when it's done, so that you can tell people.

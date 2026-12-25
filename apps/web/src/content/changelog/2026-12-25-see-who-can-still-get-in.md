@@ -12,3 +12,5 @@ Taking away somebody's role on your organization's repository doesn't always kee
 permissions every member gets, may still let them in. Once you've taken the role away, githost now says whether they can
 still get in, what lets them, and how to end that too. When you take a team's role away, it names the people on the team
 who still can.
+
+Before you take somebody off a team, githost also names the repositories the team gives them.
