@@ -2280,6 +2280,48 @@ void describe("server rendering", () => {
       /builder-1 is starting again\./,
     );
     assert.doesNotMatch((await page()).html, /id="halt-h"/);
+    // Its session over, the machine it ran on stays up some minutes, and what it left running there with it (githost#902).
+    await post({ action: "suspend", why: "leaked a key" });
+    const ended = await page();
+    assert.ok(ended.calls <= 22, `calls ${String(ended.calls)}`);
+    assert.match(
+      ended.html,
+      /id="halt-h"[^>]*>Stopped, and its machine is still on</,
+    );
+    assert.match(
+      ended.html,
+      /builder-1(?:'|&#39;)s session has ended, but the githost machine it ran on hasn(?:'|&#39;)t shut down yet\./,
+    );
+    assert.match(
+      ended.html,
+      /class="ah-unheard"[^>]*>its machine is still on</,
+    );
+    assert.doesNotMatch(ended.html, /still finishing/);
+    assert.match(ended.html, /Start it again/);
+    // Its own computer went quiet: it may still have what it was given, and can be stopped there.
+    await post({ action: "again" });
+    await post({ action: "suspend", why: "twelve minutes ago" });
+    const quiet = (await page()).html;
+    assert.match(
+      quiet,
+      /may still be running, and spending, on laptop, with any key or secret it was given, until that computer is back\./,
+    );
+    assert.match(quiet, /To stop it sooner, stop it on laptop\./);
+    // A machine of githost's has no such word, so nothing says it went quiet or to stop the agent there.
+    await post({ action: "again" });
+    await post({ action: "suspend", why: "twelve minutes ago, at githost" });
+    const long = (await page()).html;
+    assert.match(long, /id="halt-h"[^>]*>Stopped, and still finishing</);
+    assert.match(
+      long,
+      /may still be running on its machine at githost, with any key or secret it was given/,
+    );
+    assert.match(
+      long,
+      /class="ah-unheard"[^>]*>still finishing on its machine at githost</,
+    );
+    assert.match(long, /This is taking longer than usual\./);
+    assert.doesNotMatch(long, /until that computer is back|To stop it sooner/);
   });
 
   void test("a stopped agent with saved keys lists them before it starts, and takes away what's unticked (githost#422)", async (t) => {

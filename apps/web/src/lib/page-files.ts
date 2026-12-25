@@ -500,6 +500,17 @@ export function filesBeside(source: string, frame: string): Beside {
   };
 }
 
+/** A page's doctype as it's written: an old one has a browser lay the page out in its older way. */
+function doctypeOf(is: DocumentType | null): string {
+  if (is === null) return "";
+  const { name, publicId, systemId } = is;
+  const ids = [publicId, systemId]
+    .filter((id) => id !== "")
+    .map((id) => (id.includes('"') ? `'${id}'` : `"${id}"`));
+  const kind = publicId !== "" ? " PUBLIC" : systemId !== "" ? " SYSTEM" : "";
+  return `<!doctype ${name}${kind}${ids.map((id) => ` ${id}`).join("")}>\n`;
+}
+
 /** One file that holds a page and what it shows from beside it (githost/githost#1068). */
 export interface Saved {
   readonly html: string;
@@ -544,6 +555,11 @@ export async function savedPage(
       const path = pathNamed(written, at);
       if (path !== undefined && typeIn(STYLES, path) === undefined) miss(path);
     }
+    // One that's imported by a layer, or too deep, is still only named.
+    for (const m of plain(is).matchAll(IMPORT)) {
+      const path = pathNamed(first(m.slice(1, 6)), at);
+      if (path !== undefined && !styling.imported.has(path)) miss(path);
+    }
     // Its text ends at the first of these, even inside a string.
     return is.replaceAll(/<\/(?=style)/gi, String.raw`<\/`);
   };
@@ -560,12 +576,10 @@ export async function savedPage(
     return undefined;
   };
 
-  let names = 0;
-  const all = (at: string): readonly Element[] => {
-    const found = [...root.querySelectorAll(at)].slice(0, NAMES_MAX - names);
-    names += found.length;
-    return found;
-  };
+  // However many elements name them, each file is read once, and what's written in has the one share (`takes`).
+  const all = (at: string): readonly Element[] => [
+    ...root.querySelectorAll(at),
+  ];
   // In the page's order, since of two styles that say the same thing the later one holds.
   for (const el of all(
     'link[rel~="stylesheet" i][href]:not([rel~="alternate" i]), style',
@@ -584,7 +598,7 @@ export async function savedPage(
     style.textContent = await styled(new TextDecoder().decode(got), path);
     el.replaceWith(style);
   }
-  for (const el of all("[style]"))
+  for (const el of all('[style*="url(" i]'))
     el.setAttribute(
       "style",
       await styled(el.getAttribute("style") ?? "", page),
@@ -600,19 +614,29 @@ export async function savedPage(
       if (is !== undefined) el.setAttribute(attribute, is);
     }
   for (const el of all("img[srcset], source[srcset]")) {
-    let set = el.getAttribute("srcset") ?? "";
-    // The longest first: one name may be the beginning of another.
-    for (const written of [...new Set(setIn(set))]
-      .toSorted((a, b) => b.length - a.length)
-      .slice(0, FILES_MAX)) {
+    const set = el.getAttribute("srcset") ?? "";
+    const made = new Map<string, string>();
+    for (const written of new Set(setIn(set))) {
       const is = await picture(written);
-      if (is !== undefined)
-        set = set
-          .split(/(\s+|,(?=\s|$))/)
-          .map((part) => (part === written ? is : part))
-          .join("");
+      if (is !== undefined) made.set(written, is);
     }
-    el.setAttribute("srcset", set);
+    // "1x,b.png" is a size, and the next one's name.
+    const put = (part: string): string => {
+      const comma = part.indexOf(",");
+      return (
+        made.get(part) ??
+        (comma === -1 || !made.has(part.slice(comma + 1))
+          ? part
+          : `${part.slice(0, comma)}, ${made.get(part.slice(comma + 1)) ?? ""}`)
+      );
+    };
+    el.setAttribute(
+      "srcset",
+      set
+        .split(/(\s+|,(?=\s|$))/)
+        .map(put)
+        .join(""),
+    );
   }
   // What it runs, plays or shows inside it from a file of its own is never written in.
   for (const el of root.querySelectorAll(
@@ -626,7 +650,7 @@ export async function savedPage(
   );
   return {
     // The mark at its start says how it's written, whatever the page says of itself or forgets to.
-    html: `\uFEFF${root.doctype === null ? "" : "<!doctype html>\n"}${root.documentElement.outerHTML}\n`,
+    html: `\uFEFF${doctypeOf(root.doctype)}${root.documentElement.outerHTML}\n`,
     without: [...without],
     links,
   };

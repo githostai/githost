@@ -32,6 +32,7 @@ import {
   type DirectoryAgent,
 } from "@githost/directory/read";
 import type { ModelChoice } from "@githost/lib/agent-model";
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
@@ -899,6 +900,8 @@ export interface AgentHalt {
     readonly by: string;
     readonly top: string | null;
   }[];
+  /** Its session has ended, and the machine of githost's it ran on is still up; false off the overview, or where it isn't known. */
+  readonly machineOn: boolean;
   /** From its home; null off the overview, or where its home doesn't answer the viewer. */
   readonly left: {
     /** Every repository it worked in lately answered; otherwise the counts are so far. */
@@ -1002,6 +1005,31 @@ const tenantAccess = async (s: Services, on: string | null) => ({
   TenantDomain: (await s.env()).TenantDomain,
   token: on ?? undefined,
 });
+
+/**
+ * Whether a stopped agent's machine at githost is still up, by its home's row (1 call). One that failed is gone, or never
+ * came: counted, it would say "still on" of an agent stopped long ago.
+ */
+async function machineStillOn(
+  s: Services,
+  home: { readonly tenantId: number },
+  agentId: number,
+): Promise<boolean> {
+  try {
+    const { agents } = await s.withSeal(async (on) => {
+      s.budget.spend("tenant agent row");
+      return Tenant.listingRows(await tenantAccess(s, on), home, [agentId]);
+    });
+    const state = agents.find((a) => a.accountId === agentId)?.machine?.state;
+    return (
+      state === "Starting" || state === "Available" || state === "ShuttingDown"
+    );
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status < 500))
+      console.error(failureLine("agent page: its machine", error));
+    return false;
+  }
+}
 
 /** `owner/name` as the merged reads' readable takes it; none for a name without its owner. */
 const ownerName = (n: string): { owner: string; name: string }[] => {
@@ -1316,6 +1344,13 @@ async function profileOf(
         )
       : null;
   const sessions = list?.sessions ?? [];
+  // Its session over, a machine of githost's stays up some minutes more, with what the agent was given (githost#902).
+  const machineOn =
+    halted !== null &&
+    tab === "overview" &&
+    sessions[0]?.place === "githost" &&
+    sessions.every((x) => x.endedAt !== null) &&
+    (await machineStillOn(s, home, agent.id));
   const ledger = tab === "sessions" ? (budget?.ledger ?? []) : [];
   // Its newest status leads the overview, so the stream after it starts with what came before.
   const latestRead = streamRead?.latest ?? null;
@@ -1738,6 +1773,7 @@ async function profileOf(
             by: halted.by,
             why: halted.why,
             stops: halted.stops.map(({ at, by, top }) => ({ at, by, top })),
+            machineOn,
             left:
               left === null
                 ? null
