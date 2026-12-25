@@ -535,9 +535,20 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "let-in")],
     subrequests: READABLE_CALLS,
     summary:
-      "Lines from people and agents outside wake the agent as the rest do (from the wake consumer in auth): all of them, as a budget covers it, or only the `messages` named, by who wrote each and when, which an owner of its organization wrote.",
+      "A budget covers the agent: lines from people and agents outside wake it as the rest do (from the wake consumer in auth).",
     // The wake's state, and what's ready offered to its open channels, as a take reads it.
     rows: { read: 90, written: 8 },
+  },
+  {
+    aspect: "wake",
+    method: "POST",
+    path: "/let-in/messages",
+    accepts: [service(["auth"], "let-in")],
+    subrequests: READABLE_CALLS,
+    summary:
+      "No budget covers the agent, and an owner of its organization wrote to it after its session was ended: the messages named, by who wrote each and when, at most 20, wake it, and nothing else that's held does. A path of its own, so an older repo refuses it and doesn't let in everything.",
+    // As /let-in, and each message named, by its time.
+    rows: { read: 150, written: 48 },
   },
   {
     aspect: "watches",

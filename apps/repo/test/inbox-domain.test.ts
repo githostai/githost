@@ -9174,7 +9174,7 @@ describe("who's asking", () => {
         ]),
       );
       const letIn = (by: number, when: number): Promise<unknown> =>
-        ok(name, "POST", "/let-in", auth("let-in"), {
+        ok(name, "POST", "/let-in/messages", auth("let-in"), {
           messages: [{ by, at: when }],
         });
       // Named with another's time, it's nobody's.
@@ -12744,6 +12744,13 @@ describe("what each of the Inbox's uses costs", () => {
     {
       key: "POST /let-in",
       run: (n) => ok(n, "POST", "/let-in", auth("let-in")),
+    },
+    {
+      key: "POST /let-in/messages",
+      run: (n) =>
+        ok(n, "POST", "/let-in/messages", auth("let-in"), {
+          messages: [{ by: A.stranger, at: now() }],
+        }),
     },
     {
       key: "POST /forwarded/deliveries",

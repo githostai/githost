@@ -3,8 +3,8 @@
 //
 // githost-wake: the agent's Inbox has a delivery waiting and nothing takes it (`wake`), something
 // took again after one (`took`), nothing has listened for a while (`gone`), or lines only others
-// asked for wait (`cover`: let in when a budget covers the agent, or else the messages an owner of its organization wrote, POST /session/covered then the
-// Inbox's POST /let-in), or a pull request it opened was merged or needs changes (`pull`: 1, POST /goal/pull). Per wake: the agent's Account says whether its session wakes (POST
+// asked for wait (`cover`: let in when a budget covers the agent, POST /session/covered then the
+// Inbox's POST /let-in, or else only the messages an owner of its organization wrote, POST /let-in/messages), or a pull request it opened was merged or needs changes (`pull`: 1, POST /goal/pull). Per wake: the agent's Account says whether its session wakes (POST
 // /session/wake-check), whoever caused it; then the runner's RunnerQueue gets the wake. ≤ 2 calls a
 // message; a took or a gone is 1 (POST /session/heard).
 //
@@ -113,14 +113,12 @@ async function wakeOne(
       wrote,
     });
     if (!covered && messages === undefined) return { skipped: "no budget" };
-    await InboxClient.letIn(
-      {
-        InboxDomain: env.InboxDomain,
-        token: await sealFor(env, "let-in", "repo", message.agentId),
-      },
-      ref,
-      covered ? {} : { messages },
-    );
+    const inbox = {
+      InboxDomain: env.InboxDomain,
+      token: await sealFor(env, "let-in", "repo", message.agentId),
+    };
+    if (messages === undefined) await InboxClient.letIn(inbox, ref);
+    else await InboxClient.letInMessages(inbox, ref, { messages });
     return { letIn: true };
   }
   const check = await SessionClient.wakeCheck(access, ref, {

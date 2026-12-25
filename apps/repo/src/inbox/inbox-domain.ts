@@ -495,15 +495,14 @@ function questionAnsweredOf(body: Json): Inbox.QuestionAnsweredBody {
   };
 }
 
-function letInOf(body: Json): Inbox.LetIn {
+function letInOf(body: Json): Inbox.LetInMessages {
   const messages = body["messages"];
-  if (messages === undefined) return {};
   if (
     !Array.isArray(messages) ||
     messages.length > Inbound.WAKE_WROTE ||
     !messages.every(Inbound.isWakeAsked)
   )
-    return contract("let-in takes {messages?: [{by, at}]}");
+    return contract("let-in/messages takes {messages: [{by, at}]}");
   return { messages };
 }
 
@@ -1170,10 +1169,11 @@ class InboxDomain extends DurableObject<Env> {
             );
           return json(answer);
         }
-        if (key === "POST /let-in") {
-          // An auth from before githost#902 sends no body, and means all of it.
-          const { messages } =
-            request.body === null ? {} : letInOf(await readObject(request));
+        if (key === "POST /let-in" || key === "POST /let-in/messages") {
+          const messages =
+            key === "POST /let-in"
+              ? undefined
+              : letInOf(await readObject(request)).messages;
           const at = context.ports.now();
           context.storage.transactionSync(() =>
             WakeOps.letIn(context, messages, at),

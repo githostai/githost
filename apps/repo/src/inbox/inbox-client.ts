@@ -508,9 +508,17 @@ async function inboxQuestionAnswered(
 async function inboxLetIn(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
-  body: Inbox.LetIn,
 ): Promise<void> {
-  await callInbox(access, ref, "POST", "/let-in", body);
+  await callInbox(access, ref, "POST", "/let-in");
+}
+
+/** `POST /let-in/messages` (auth `let-in`): only those. */
+async function inboxLetInMessages(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.LetInMessages,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/let-in/messages", body);
 }
 
 // watches
@@ -878,6 +886,7 @@ export {
   inboxLeft as left,
   inboxWaits as waits,
   inboxLetIn as letIn,
+  inboxLetInMessages as letInMessages,
   inboxPersonSaid as personSaid,
   inboxQuestionAnswered as questionAnswered,
   inboxWakeLost as wakeLost,

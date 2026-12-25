@@ -11955,8 +11955,8 @@ describe("an agent whose session was canceled", () => {
       expect(outcomes).toEqual([{ acked: true, retried: null }]);
       return (await sentTo(env.InboxDomain, "i" + String(AGENT)))
         .slice(before)
-        .filter((s) => s.path === "/let-in")
-        .map((s) => s.body);
+        .filter((s) => s.path.startsWith("/let-in"))
+        .map((s) => [s.path, s.body]);
     };
 
     it("with no budget, has an owner's message let in and nobody else's, which then starts it", async () => {
@@ -11970,7 +11970,9 @@ describe("an agent whose session was canceled", () => {
           owners,
           message(ACCOUNTS.admin, Date.now() - 60_000),
         ),
-      ).toEqual([{ messages: [{ by: ACCOUNTS.admin, at }] }]);
+      ).toEqual([
+        ["/let-in/messages", { messages: [{ by: ACCOUNTS.admin, at }] }],
+      ]);
       expect(await held(message(OUTSIDER))).toEqual([]);
       expect(await held()).toEqual([]);
       expect(await wrote(owners)).toEqual({ wake: false, why: "started" });
@@ -11978,7 +11980,7 @@ describe("an agent whose session was canceled", () => {
       await inAccount(AGENT, (c) => {
         Money.given(c, 1_000_000);
       });
-      expect(await held(message(OUTSIDER))).toEqual([{}]);
+      expect(await held(message(OUTSIDER))).toEqual([["/let-in", null]]);
     });
 
     it("with no budget, lets in what an owner writes while its session is stopping, and nothing while it only sleeps", async () => {
@@ -11996,7 +11998,7 @@ describe("an agent whose session was canceled", () => {
       expect(await newest()).toMatchObject({ state: "stopping" });
       const after = message(ACCOUNTS.admin);
       expect(await held(after, before)).toEqual([
-        { messages: [{ by: after.by, at: after.at }] },
+        ["/let-in/messages", { messages: [{ by: after.by, at: after.at }] }],
       ]);
     });
 

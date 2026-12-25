@@ -611,11 +611,11 @@ interface PersonSaid {
 }
 
 /**
- * `POST /let-in` (auth): what people and agents outside asked for wakes the agent as the rest does. `messages`: only
- * those, by who wrote each and when, as the cover named them (githost#902); absent, all of it.
+ * `POST /let-in/messages` (auth): these messages from outside wake the agent as the rest does, by who wrote each and
+ * when, as the cover named them (githost#902). What else is held stays held.
  */
-interface LetIn {
-  readonly messages?: readonly Inbound.WakeAsked[] | undefined;
+interface LetInMessages {
+  readonly messages: readonly Inbound.WakeAsked[];
 }
 
 /** `POST /question-answered` (auth): somebody answered a question the agent's session asked (githost#841). */
@@ -1327,7 +1327,7 @@ export type {
   AgainAnswer,
   TakeAnswer,
   Waiter,
-  LetIn,
+  LetInMessages,
   PersonSaid,
   QuestionAnsweredBody,
   QuestionAnsweredAnswer,
