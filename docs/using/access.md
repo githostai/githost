@@ -46,7 +46,8 @@ Here you can add one, change its role or remove it.
 | Maintain | also looks after how it's set up    | also manage the repository's settings                                         |
 | Admin    | is in charge of it, as an owner is  | everything, including branch rules, access and deleting the repository        |
 
-To let a friend or a colleague change a file, choose **Write**: with **Read** they can only read and comment.
+To let a friend or a colleague change a file, choose **Write**: with **Read** they can comment and suggest changes, and
+somebody else has to accept those.
 
 **Ref patterns** keep a writer to its own branches: `refs/heads/agents/builder-7/**` lets it push
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
