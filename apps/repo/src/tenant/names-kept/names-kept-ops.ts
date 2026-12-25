@@ -151,7 +151,11 @@ async function list(
   const shown = entries.at(-1);
   const stop =
     found.length > entries.length && shown !== undefined ? keyOf(shown) : end;
-  const following = found[entries.length]?.name ?? read[looks]?.name;
+  // A deleted repository's row isn't on the next page.
+  const ahead = read[looks];
+  const following =
+    found[entries.length]?.name ??
+    (ahead?.repoName === null ? undefined : ahead?.name);
   return {
     entries,
     goesOn:

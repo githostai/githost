@@ -26,12 +26,33 @@ export interface AllSaved extends Unheard {
   readonly goesOn: boolean;
 }
 
-/** A page's cursor: a name and where it is, as names-kept.ts writes it (percent-encoded, so without a comma). */
+/** A page's cursor: a name and where it is, as names-kept.ts writes it (percent-encoded, so without a comma, and nine
+ * characters for one of an environment's in many scripts). */
 export const savedKey = (k: string): boolean =>
-  /^%5B[A-Za-z0-9%_.!~*'()-]{1,2000}$/.test(k);
+  /^%5B[A-Za-z0-9%_.!~*'()-]{1,4000}$/.test(k);
 
 /** The pages back that an address keeps: each of its cursors has a name in it, and an address has a limit. */
 export const SAVED_TRAIL = 30;
+
+/**
+ * What a last page with no names on it says. `heard`: every list was read and every repository has told; without that, a
+ * plain "no" would stand under the places it isn't known of, and somebody with a leaked key would take it.
+ */
+export const noneSaid = (
+  find: string,
+  first: boolean,
+  heard: boolean,
+): string => {
+  if (!heard)
+    return find === ""
+      ? `githost has no ${first ? "" : "more "}names. The places above may still have some.`
+      : `None of the ${first ? "" : "other "}names githost has includes “${find}”. The places above may still have it.`;
+  if (find === "")
+    return first ? "No keys or secrets are saved yet." : "No more names.";
+  return first
+    ? `No key or secret here has “${find}” in its name.`
+    : `That was the last of them. Nothing more has “${find}” in its name.`;
+};
 
 /** An answer as the page says it. */
 export function allSavedOf(p: KeysPlace, a: SavedAnswer): AllSaved {

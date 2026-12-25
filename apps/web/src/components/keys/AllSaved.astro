@@ -9,7 +9,7 @@
  *
  * @example <AllSaved place={{ kind: "organization", id: 5, login: "harbor" }} />
  */
-import { SAVED_TRAIL, savedKey } from "../../lib/account/all-saved";
+import { noneSaid, SAVED_TRAIL, savedKey } from "../../lib/account/all-saved";
 import { allSaved } from "../../lib/account/all-saved-read";
 import { allHeard } from "../../lib/account/also-saved";
 import { allSavedPath, type KeysPlace } from "../../lib/account/keys-place";
@@ -95,7 +95,7 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
               <div><Button href={links.next}>Keep looking</Button></div>
             </div>
           ) : (
-            <p class="set-empty">{find !== "" ? (at.after === null ? `No key or secret here has “${find}” in its name.` : `That was the last of them. Nothing more has “${find}” in its name.`) : at.after === null ? "No keys or secrets are saved yet." : "No more names."}</p>
+            <p class="set-empty">{noneSaid(find, at.after === null, allHeard(saved))}</p>
           )}
         </div>
       </Pagination>

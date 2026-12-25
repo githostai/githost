@@ -3,6 +3,7 @@ import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
 import {
   allSavedOf,
+  noneSaid,
   savedKey,
   type SavedAnswer,
 } from "../src/lib/account/all-saved.ts";
@@ -43,6 +44,19 @@ void test("a name is listed once, whatever its capitals, with each place that sa
   );
   strictEqual(all.moreUnheard, 2);
   deepStrictEqual(all.unread, ["Actions secrets"]);
+});
+
+void test("nothing found is a plain no only when everything has been heard from", () => {
+  for (const first of [true, false])
+    for (const find of ["", "NPM"]) {
+      const unheard = noneSaid(find, first, false);
+      strictEqual(/The places above may still have/.test(unheard), true);
+      strictEqual(/The places above/.test(noneSaid(find, first, true)), false);
+    }
+  strictEqual(
+    noneSaid("NPM", true, true),
+    "No key or secret here has “NPM” in its name.",
+  );
 });
 
 void test("the way back keeps each page's cursor, an environment's comma included", () => {

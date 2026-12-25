@@ -424,6 +424,21 @@ describe("every name saved (githost#1072)", () => {
     const second = await page({ find: "go_on", after: first.next ?? "" });
     expect(second.entries.map((e) => e.name)).toEqual(["GO_ON", "GO_ON_ALONE"]);
     expect(second).toMatchObject({ goesOn: false, next: null });
+    // One that would be next, but its repository is deleted.
+    await listed(
+      told(
+        Array.from({ length: NamesKept.MAX_LISTED }, (_, i) =>
+          one("environment", "GO_GONE", `e${String(i)}`),
+        ),
+      ),
+    );
+    const gone = await listed(told([one("actions", "GO_GONE")]));
+    const from = NamesKept.formatKey(["GO_GONE", 0, "", ""]);
+    expect((await page({ after: from })).goesOn).toBe(true);
+    await stream(gone, [{ type: "repo/deleted" }]);
+    const full = await page({ after: from });
+    expect(full.entries).toHaveLength(NamesKept.MAX_LISTED);
+    expect(full.goesOn).toBe(false);
   });
 
   it("reads them in the order of the index, without sorting them all", async () => {
