@@ -156,6 +156,9 @@ export async function startStub(
     early?: number;
     /** A yes waits for this command, given while the computer slept (githost#1004). */
     waits?: string;
+    /** That yes is for another folder than the session's: asked for as this, it's pointed to `waits`. */
+    pointsFrom?: string;
+    pointsTo?: string;
     /** Refuse whoever comes without a token, as githost does. */
     signedIn?: boolean;
   } = {},
@@ -588,11 +591,25 @@ export async function startStub(
             }
             const held = o.held !== false || opts.older === true;
             if (
-              o.uses === true &&
+              (o.uses === true || !held) &&
               keptYes !== undefined &&
               commandOf(o) === keptYes
             )
               return text({ moved: false, id: "y1", held, allowed: true });
+            if (
+              o.points === true &&
+              keptYes !== undefined &&
+              commandOf(o) === opts.pointsFrom
+            )
+              return text({
+                moved: false,
+                id: "y1",
+                held,
+                allowed: false,
+                run: keptYes,
+                folder: opts.pointsTo,
+                settings: [],
+              });
             const had = questions.find((q) =>
               held
                 ? q.args.step === o.step

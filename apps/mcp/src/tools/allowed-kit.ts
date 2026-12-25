@@ -46,7 +46,7 @@ export function wholeStep(step: Allowed): string | undefined {
   return (
     (run === undefined
       ? "The whole command:\n\n"
-      : "Run it with this one command, which goes to its folder first:\n\n") +
+      : "Run it with this one command, which goes to its folder first. Add nothing to it, and do anything else in a step of its own:\n\n") +
     fence +
     "\n" +
     shown +

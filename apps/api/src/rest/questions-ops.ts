@@ -51,6 +51,7 @@ async function questionsOut(
         : { by: loginOf(q.saidNo.by), at: iso(q.saidNo.at) },
     message: q.message,
     ended: q.ended,
+    result: q.result,
     ended_at: iso(q.endedAt),
   });
 }

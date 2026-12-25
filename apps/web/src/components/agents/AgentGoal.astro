@@ -3,7 +3,7 @@
  * An agent's goal on its own page: the goal, how it stands, and the forms that change or answer it. The page draws it
  * first while it waits for the viewer, and under what the agent last said otherwise (githost#893).
  *
- * @example <AgentGoal agent={a} viewer={me.name} short="scout" login="ines/scout" live={live} state={st} here="/agents/ines/scout" acted={null} mayAct={!gone} changing={false} />
+ * @example <AgentGoal agent={a} viewer={me.name} short="scout" login="ines/scout" live={live} state={st} here="/agents/ines/scout" acted={null} mayAct={!gone} open={undefined} />
  */
 import type { ComponentProps } from "astro/types";
 import type { AgentProfile } from "../../lib/account/profile";
@@ -28,24 +28,24 @@ interface Props {
   acted: ComponentProps<typeof GoalLine>["acted"];
   /** The agent is in service, and the viewer isn't the agent itself. */
   mayAct: boolean;
-  /** Its form to change the goal is open. */
-  changing: boolean;
+  /** Which of its forms is open: to change the goal, or to say what's missing. */
+  open: "change" | "not_yet" | undefined;
 }
-const { agent: a, viewer, short, login, live, state, here, acted, mayAct, changing } = Astro.props;
+const { agent: a, viewer, short, login, live, state, here, acted, mayAct, open } = Astro.props;
 const may = a.may.goal;
 const session = live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none";
 ---
-<div class="live-bit" id="goal" data-live-part="goal">
+<div id="goal" data-live-part="goal">
   {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} short={short} unread={notHeard(state, a.goal?.setAt ?? 0)} earlier={may ? goalsPath(login) : null} acted={acted} />}
   {a.goal !== null && viewer !== null && mayAct && (may || a.goal.mayCall) && (
     <div class="acts">
-      <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={may} session={session} action={here} acted={acted} cancel={here} open={changing ? "change" : undefined} />
+      <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={may} session={session} action={here} acted={acted} cancel={here} open={open} />
     </div>
   )}
   {/* Merging its pull request finished it: whoever did never pressed Done, so Not yet stays for what they find later. */}
   {a.goal === null && a.goalCall !== null && a.goalCall.verdict === "done" && a.goalCall.pull !== null && a.goalCall.met !== null && a.goalCall.mayCall && viewer !== null && mayAct && (
     <div class="acts">
-      <GoalForms goal={{ state: "done", sentence: a.goalCall.met.sentence, setBy: a.goalCall.by, version: a.goalCall.version, mayCall: true }} takeBack login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={false} session={session} action={here} acted={acted} />
+      <GoalForms goal={{ state: "done", sentence: a.goalCall.met.sentence, setBy: a.goalCall.by, version: a.goalCall.version, mayCall: true }} takeBack login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={false} session={session} action={here} acted={acted} open={open} />
     </div>
   )}
   {/* Called done just now, it has no goal here any more, so GoalForms isn't there to say what it still has. */}
@@ -54,8 +54,9 @@ const session = live === undefined ? "none" : live.queued ? "waiting" : live.sta
   )}
 </div>
 <style>
-  /* No box of its own, so an empty one takes no gap from the page's column. */
-  .live-bit { display: contents; }
+  /* A box of its own, or a link to #goal has nothing to scroll to (githost#1061), and none while it's empty, which would take a gap from the page's column. */
+  #goal { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; scroll-margin-top: var(--space-5); }
+  #goal:not(:has(> *)) { display: none; }
   .holds-in { padding-inline: var(--head-inset); }
   .acts { margin-top: calc(var(--space-inline) - var(--gap-section)); padding-inline: var(--head-inset); }
 </style>

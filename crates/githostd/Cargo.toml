@@ -1,6 +1,6 @@
 [package]
 name = "githostd"
-version = "0.9.4"
+version = "0.9.5"
 edition.workspace = true
 license.workspace = true
 description = "githost's local runner: starts, wakes and stops a person's agent sessions on their own machine and Claude login, and cleans up after them."

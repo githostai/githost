@@ -4754,10 +4754,15 @@ export const saidNo = (words: string | undefined): string =>
     : `so none of it was done. They wrote:\n${words}`);
 
 /** A step Claude Code has begun, until it ends. */
-/** Where a command is allowed, as the line that runs it there, and the folder it was asked for from. */
-interface Elsewhere {
+/** What was allowed already where nearly that was asked for: the line that runs it, and the folder it was asked for from. */
+interface Allowed {
   readonly run: string;
   readonly here: string;
+  /** The folder it's allowed in, and what it's allowed with besides the command, as `name: value`. */
+  readonly there: string | undefined;
+  readonly settings: readonly string[];
+  /** It's one command of the line asked for; otherwise it's the same one, in another folder. */
+  readonly part: boolean;
 }
 
 interface AskedStep {
@@ -4791,8 +4796,8 @@ interface AskedStep {
     | undefined;
   /** Its person has been asked on githost, and it's refused meanwhile. */
   put: boolean;
-  /** They've allowed it already, in another folder: the command that runs it there. */
-  run: Elsewhere | undefined;
+  /** They've allowed nearly that already: the command that runs what they allowed. */
+  run: Allowed | undefined;
   /** Its answer is a yes that waited on githost, given to a question this computer slept on (githost#1004). */
   kept: boolean;
   /** What was asked and the folder it's in, as Claude Code gave the hook that holds it. */
@@ -5117,8 +5122,13 @@ export class Questions {
     return this.steps.get(id)?.put === true;
   }
 
-  /** The command that runs this step where its person allowed it, which isn't where the agent is. */
-  runsAs(id: string): Elsewhere | undefined {
+  /** Whether it has started: whatever it then says, it wasn't refused. */
+  hasRun(id: string): boolean {
+    return this.steps.get(id)?.ran === true;
+  }
+
+  /** The command that runs what its person allowed, where that's nearly this step. */
+  runsAs(id: string): Allowed | undefined {
     return this.steps.get(id)?.run;
   }
 
@@ -5175,7 +5185,15 @@ export class Questions {
       if (r.allowed !== true) {
         const run = str(r, "run");
         if (run !== undefined) {
-          step.run = { run, here: what.folder };
+          step.run = {
+            run,
+            here: what.folder,
+            there: str(r, "folder"),
+            settings: Array.isArray(r.settings)
+              ? r.settings.filter((s) => typeof s === "string")
+              : [],
+            part: r.part === true,
+          };
           this.pointed.add(where);
         }
         return "asked";
@@ -5904,7 +5922,10 @@ export interface Host {
       path: string,
       options: { as: "bytes"; offset?: number; length?: number },
     ): Promise<string | { base64: string }>;
-    stat(path: string): Promise<{ size: number }>;
+    stat(
+      path: string,
+      options?: { resolve: boolean },
+    ): Promise<{ size: number; realPath?: string | undefined }>;
     list(path: string): Promise<
       readonly {
         name: string;
@@ -10271,8 +10292,40 @@ export const askedHint = (rule: string, command?: string): string =>
   " look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.";
 
 /** Said where they've allowed the very same command in another folder, and it hasn't run (githost#1004). */
-export const elsewhereHint = ({ run, here }: Elsewhere): string =>
+const elsewhereHint = ({ run, here }: Allowed): string =>
   `githost: your person has allowed this once, in another folder. You're in ${here}, so it was refused, and they haven't been asked again. To run it where they allowed it, use exactly this command, with everything else as you had it:\n${run}\nIf you meant ${here}, do the same again from here, and they're asked about that.`;
+
+/**
+ * Said where they've allowed one command of the line, and it hasn't run (githost#1004): a small model given the line to
+ * run put a look at the result on its end.
+ */
+const partHint = ({ run, here, there, settings }: Allowed): string =>
+  `githost: your person has allowed one command of this line, once, and not the rest with it. So the line was refused, and they haven't been asked again. Run what they allowed as a step of its own, exactly like this, with ${settings.length === 0 ? "nothing added" : `${settings.map((s) => `\`${s}\``).join(" and ")} and nothing else added`}:\n${run}\n` +
+  (there === undefined || there === here
+    ? ""
+    : `They allowed it in ${there}, and you're in ${here}. `) +
+  `Do the rest of the line in other steps, before or after it. If it has to be the one line${there === undefined || there === here ? "" : `, or you meant ${here}`}, do the same again, and they're asked about all of it.`;
+
+export const allowedHint = (allowed: Allowed): string =>
+  allowed.part ? partHint(allowed) : elsewhereHint(allowed);
+
+/**
+ * Said beside the result where the plugin went to the folder it was allowed in for an agent that hadn't (githost#1004).
+ * What ran isn't the line the agent wrote, so it reads the one that did. Claude Code says itself which folder it's in now.
+ */
+export const ranThereNote = ({ run, here }: Allowed): string =>
+  `githost: your person allowed this in another folder than ${here}, so it was run there. This is what ran:\n${run}\nIf you meant ${here}, ask for it there again.`;
+
+/** Said where that line was refused, by a rule about it: the agent never wrote it. */
+export const triedThereNote = ({ run }: Allowed): string =>
+  `githost: your person allowed this in another folder, so githost tried it there, as this line, which was refused:\n${run}`;
+
+/**
+ * Said for a command written in the same message as one that was run there: it was meant for the folder the agent
+ * thought it was in, and nobody chose the one its shell is in now.
+ */
+const AFTER_RAN_THERE =
+  "githost: this hasn't been run. A command before it in the same message was run in another folder, where your person allowed it, and your shell may be there now. Read what that one says first, then run this where you mean it to run.";
 
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 
@@ -10591,9 +10644,17 @@ export function register(on: On): void {
   /** What tells a runner on a person's machine which of the conversation it may send. */
   let rulesSaid: RulesSaid | undefined;
   let questions: Questions | undefined;
+  /** The folder this session began in, as an agent that wakes does whatever folder it was in before. */
+  let wokeIn: string | undefined;
+  /** The agent has gone somewhere since, and come back or not: from then on, the folder it's in is one it chose. */
+  let hasMoved = false;
+  /** The plugin has just gone to another folder for it, in a message whose other commands were written before it knew. */
+  let isUnread = false;
   /** What waits for the person, said above their prompt. */
   let waitingLine: string | undefined;
   on("session.start", async ($, e, next) => {
+    // Once: a cleared or compacted conversation goes on wherever it is.
+    wokeIn ??= await $.session.cwd().catch(() => undefined);
     // A reload runs register and session.start again with fresh module state;
     // `every` stops at the reload, so the new copy's loop is the only one.
     if (courier === undefined) {
@@ -11128,29 +11189,99 @@ export function register(on: On): void {
     command: string | undefined,
   ): string => {
     const run = questions?.runsAs(id);
-    if (run !== undefined) return elsewhereHint(run);
+    if (run !== undefined) return allowedHint(run);
     return questions?.isPut(id) === true
       ? askedHint(rule, command)
       : askRuleHint(rule);
   };
   // A step whose question its person may answer from githost, followed from its start to its end (Questions).
-  on("tool.call", { tool: ASKED_TOOLS }, async (_$, e, next) => {
+  on("tool.call", { tool: ASKED_TOOLS }, async ($, e, next) => {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
     if (!isObj(e) || id === undefined) return await next(e);
-    questions?.began(id, str(e, "tool") ?? "", str(e, "agentId"), e);
-    let done: unknown;
-    try {
-      done = await next(e);
-      const rule = runs === true ? askRuleOf(e) : undefined;
-      const refused = rule === undefined ? undefined : refusalOf(done);
-      return rule === undefined || refused === undefined
-        ? done
-        : {
-            deny: `${refused}\n${hintFor(id, rule, str(e, "command"))}`,
-          };
-    } finally {
-      questions?.ended(id, done);
+    const once = async (
+      given: typeof e,
+    ): Promise<{
+      answer: unknown;
+      ran: boolean;
+      allowed?: Allowed | undefined;
+    }> => {
+      questions?.began(
+        id,
+        str(given, "tool") ?? "",
+        str(given, "agentId"),
+        given,
+      );
+      // Of this try alone: a rule that asked about the one before says nothing of it.
+      askRules.delete(id);
+      let done: unknown;
+      try {
+        done = await next(given);
+        const ran = questions?.hasRun(id) === true;
+        // What a step that ran says of permissions is its own: `make: Permission denied`.
+        const rule = runs === true && !ran ? askRuleOf(given) : undefined;
+        const refused = rule === undefined ? undefined : refusalOf(done);
+        return rule === undefined || refused === undefined
+          ? { answer: done, ran }
+          : {
+              answer: {
+                deny: `${refused}\n${hintFor(id, rule, str(given, "command"))}`,
+              },
+              ran,
+              allowed: questions?.runsAs(id),
+            };
+      } finally {
+        questions?.ended(id, done);
+      }
+    };
+    const isHelper = str(e, "agentId") !== undefined;
+    if (isUnread && !isHelper && e.tool === "Bash")
+      return { deny: AFTER_RAN_THERE };
+    // A hook hears one folder from its start to its end, so where a step left the agent shows as the next begins.
+    if (!isHelper && (await $.session.cwd().catch(() => undefined)) !== wokeIn)
+      hasMoved = true;
+    const { answer, allowed, ran } = await once(e);
+    // There and back in one command.
+    if (
+      ran &&
+      !isHelper &&
+      /\b(?:cd|pushd|popd)\b/.test(str(e, "command") ?? "")
+    )
+      hasMoved = true;
+    // Exactly what its person allowed, asked for from the folder it woke in: it hasn't chosen that folder, so the plugin
+    // goes to the one they were shown, and Claude Code and githost judge that line like any other (githost#1004). One
+    // that has gone somewhere since may mean where it is, and is told instead; so is one whose folder has become a link
+    // to another place, or is gone.
+    if (
+      allowed?.there === undefined ||
+      allowed.part ||
+      allowed.here !== wokeIn ||
+      hasMoved ||
+      isHelper ||
+      (await $.fs.stat(allowed.there, { resolve: true }).then(
+        (s) => s.realPath,
+        () => undefined,
+      )) !== allowed.there
+    )
+      return answer;
+    const there = await once({ ...e, command: allowed.run });
+    if (!there.ran || !isObj(there.answer)) {
+      const refused = refusalOf(there.answer);
+      return refused === undefined
+        ? there.answer
+        : { deny: `${refused}\n${triedThereNote(allowed)}` };
     }
+    hasMoved = true;
+    isUnread = true;
+    const { context } = there.answer;
+    return {
+      ...there.answer,
+      context: [
+        ...(Array.isArray(context)
+          ? context.filter((c) => typeof c === "string")
+          : []),
+        ranThereNote(allowed),
+      ],
+    };
   });
   on(
     "tool.check",
@@ -11273,6 +11404,7 @@ export function register(on: On): void {
       isObj(c) ? (str(c, "tool_use_id") ?? []) : [],
     );
     questions?.batchOver(ids);
+    if (isObj(e) && str(e, "agent_id") === undefined) isUnread = false;
     const rules = new Set(ids.flatMap((id) => unsettled.get(id) ?? []));
     for (const id of ids) unsettled.delete(id);
     const said = await next(e);

@@ -3,7 +3,7 @@
  * A pull request's Next sentence where the move is an agent's (githost#842): as the page writes it, until the agent
  * turns out to be out of budget, stopped, never started, held where it starts, or waiting on a usage limit, which is said in its place with what gets it going.
  * That is told to whoever the comment box tells it to (lib/reach.ts), and asked while the page is looked at, less and
- * less often while nothing changes. Anyone else, and a reader without JavaScript, reads the sentence as written.
+ * less often while nothing changes. A page's lines are all of one agent, its author, and asked for once. Anyone else, and a reader without JavaScript, reads the sentence as written.
  *
  * @example <NextAgent agent="ines/scout" shown="scout" todo="finish this draft" repo="ines/atlas" says="This draft is scout's to finish." />
  */
@@ -29,7 +29,7 @@ const viewer = Astro.locals.me?.name;
   import { draw } from "../../lib/reach-draw";
 
   /** Asked for afresh each time: the page that keeps itself up to date may have written it again, or taken it away. */
-  const line = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-next-agent]");
+  const lines = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("[data-next-agent]")];
   let read: ReachRead | OutsideRead | undefined;
   let said = "";
   let moved = Date.now();
@@ -40,23 +40,25 @@ const viewer = Astro.locals.me?.name;
   let until = 0;
 
   const say = (): void => {
-    const l = line();
-    if (l === null || read === undefined) return;
-    const { shown = "", todo = "", viewer = "", says = "" } = l.dataset;
-    const pieces = nextPieces(shown, read, todo, viewer);
-    const now = JSON.stringify(pieces);
-    if (now !== said) moved = Date.now();
-    else if (pieces === null) return;
+    if (read === undefined) return;
+    const known = read;
+    const each = lines().map((l) => {
+      const { shown = "", todo = "", viewer = "" } = l.dataset;
+      return { l, pieces: nextPieces(shown, known, todo, viewer) };
+    });
+    const now = JSON.stringify(each.map((e) => e.pieces));
+    const same = now === said;
+    if (!same) moved = Date.now();
     said = now;
-    if (pieces === null) l.textContent = says;
-    else {
-      l.replaceChildren(...pieces.map(draw));
-      localizeAll(l);
-    }
+    for (const { l, pieces } of each)
+      if (pieces !== null) {
+        l.replaceChildren(...pieces.map(draw));
+        localizeAll(l);
+      } else if (!same) l.textContent = l.dataset["says"] ?? "";
   };
   const ask = async (): Promise<void> => {
-    const l = line();
-    if (l === null || document.hidden || asking || over) return;
+    const [l] = lines();
+    if (l === undefined || document.hidden || asking || over) return;
     asking = true;
     let wait: number | undefined;
     try {
