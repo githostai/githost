@@ -14340,6 +14340,10 @@ void describe("in a browser", () => {
         page.getByRole("button", { name: "Save the page to send it" }).click(),
       ]);
       assert.equal(saved.suggestedFilename(), "index.html");
+      // The menu would cover what's said of the copy.
+      await page
+        .getByRole("button", { name: "Save the page to send it" })
+        .waitFor({ state: "hidden" });
       const text = await page.evaluate<unknown>("savedPage");
       const sent = await ctx.newPage();
       assert.ok(typeof text === "string");
