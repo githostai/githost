@@ -1200,6 +1200,90 @@ describe("pulls: reviews", () => {
     });
   });
 
+  it("a comment by an agent's own person on its pull request asks the agent to look now, and keeps whether it has (githost#1062)", async () => {
+    const BOT = AGENT_IDS + 7;
+    const bot = acting(BOT, "write", OWNER);
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access, "feature", false, bot).number;
+      let at = T0;
+      const answers = () =>
+        (
+          JSON.parse(
+            sql
+              .exec<{ payload: string }>(
+                "SELECT payload FROM repo_events WHERE type IN ('issues.comment_created', 'pulls.review_comment_created') " +
+                  "ORDER BY seq DESC LIMIT 1",
+              )
+              .one().payload,
+          ) as { answers?: unknown }
+        ).answers;
+      const says = (by: Issues.Acting, mentions: readonly number[] = []) => {
+        const { commentId } = IssuesOps.commentOn(
+          access,
+          by,
+          { number: n, body: "How do I try it?", mentions },
+          (at += 1),
+        );
+        return { commentId, answers: answers() };
+      };
+      const person = says(owner);
+      const heard = IssuesSql.selectMentionsHeard(sql, "issue-comment", [
+        person.commentId,
+      ]).get(person.commentId);
+      PullsOps.commentOnLine(
+        access,
+        owner,
+        n,
+        { body: "Why?", path: "a.ts", line: 1, side: "RIGHT" },
+        (at += 1),
+      );
+      const line = answers();
+      const mine = IssuesOps.openIssue(
+        access,
+        bot,
+        { create: { title: "Tides" }, mentions: [] },
+        (at += 1),
+      ).number;
+      IssuesOps.commentOn(
+        access,
+        owner,
+        { number: mine, body: "Noted.", mentions: [] },
+        (at += 1),
+      );
+      return {
+        person: person.answers,
+        heard,
+        line,
+        issue: answers(),
+        another: says(owner, [OTHER]).answers,
+        // Their own agent, in a repository where they only read: named or not.
+        reads: says({ ...owner, role: "read" }).answers,
+        readsNaming: says({ ...owner, role: "read" }, [BOT]).answers,
+        colleague: says(acting(OTHER, "write")).answers,
+        // An organization's agent, in its repository.
+        member: says({ ...acting(OTHER, "write"), ofOrg: OWNER }).answers,
+        visitor: says({ ...acting(OTHER, "read"), ofOrg: OWNER }).answers,
+        agent: says(acting(AGENT_IDS + 8, "write", OWNER)).answers,
+        own: says(bot).answers,
+      };
+    });
+    expect(out).toEqual({
+      person: [BOT],
+      line: [BOT],
+      heard: [{ accountId: BOT, heard: null }],
+      issue: undefined,
+      another: undefined,
+      reads: [BOT],
+      readsNaming: [BOT],
+      colleague: undefined,
+      member: [BOT],
+      visitor: undefined,
+      agent: undefined,
+      own: undefined,
+    });
+  });
+
   it("tells an agent's Account who merged its pull request, or asked for changes in a review that wakes it, and nothing else (githost#1038)", async () => {
     const BOT = AGENT_IDS + 7;
     const bot = acting(BOT, "write", OWNER);

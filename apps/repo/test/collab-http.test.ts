@@ -1545,6 +1545,78 @@ describe("team mentions over HTTP", () => {
     ).toEqual({ status: 200, ...once });
   });
 
+  it.each([
+    ["a person's agent", false, [`${String(OWNER)} asks`]],
+    [
+      "an organization's agent",
+      true,
+      [`${String(OWNER)} asks`, `${String(MEMBER)} asks`],
+    ],
+  ])(
+    "sends %s what its own person writes on its pull request without naming it (githost#1062)",
+    async (_whose, org, expected) => {
+      const AGENT = AGENT_IDS + 7;
+      const f = fakes(
+        new Map([
+          [AGENT, "write"],
+          [MEMBER, "write"],
+        ]),
+      );
+      const { stub, repoId } = await repo("public", {
+        ...f,
+        ports: {
+          ...f.ports,
+          tenant: {
+            ...f.ports.tenant,
+            role: async (t, q) => ({
+              ...(await f.ports.tenant.role(t, q)),
+              org,
+            }),
+          },
+        },
+      });
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...user(AGENT),
+          kind: "agent",
+          owner: OWNER,
+          chain: [OWNER],
+          grantVersion: 0,
+        },
+      });
+      const opened = await stub.fetch("https://repo/pulls", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: "Tides",
+          head: { ref: "tides", oid: B, repoId },
+          base: { ref: "main", oid: A, repoId },
+        }),
+      });
+      expect(opened.status).toBe(201);
+      await drained(stub);
+      const asks: string[] = [];
+      for (const who of [OWNER, MEMBER, OTHER])
+        for (const [path, words] of [
+          ["/issues/1/comments", { body: "How do I try it?" }],
+          ["/pulls/1/comments", { body: "Why?", path: "a.ts", line: 1 }],
+        ] as const) {
+          f.told.length = 0;
+          const said = await call(stub, who, "POST", path, words);
+          expect(said.status).toBe(201);
+          await drained(stub);
+          if (f.told.includes(`${String(AGENT)} answered_you`))
+            asks.push(`${String(who)} asks`);
+        }
+      expect(asks).toEqual(expected.flatMap((a) => [a, a]));
+    },
+  );
+
   it("tells everyone on a big team, the write's own call the first page and the rest from the queue", async () => {
     const big = Array.from({ length: 250 }, (_, i) => 5000 + i);
     // Some are on both teams, and one is mentioned by name too: each is told once.
