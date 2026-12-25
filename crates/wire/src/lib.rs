@@ -10,6 +10,9 @@ pub const FLUSH: &[u8] = b"0000";
 /// Largest payload of one side-band-64k packet (65520 minus 4 length bytes, minus 1 band byte).
 pub const SIDEBAND_64K_MAX: usize = 65515;
 pub const SIDEBAND_MAX: usize = 995;
+/// How the engine's `ERR` line begins when a fetch waited for its turn and didn't get one: nothing is
+/// wrong with the fetch, and the same one may go through a little later.
+pub const BUSY: &str = "githost: the server is busy";
 
 /// Encode one pkt-line.
 pub fn pkt(data: &[u8]) -> Vec<u8> {

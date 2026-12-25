@@ -357,6 +357,50 @@ void test("an agent whose codespace was deleted didn't fail, and waits for a pre
   });
 });
 
+void test("writing wakes a resting agent for those it answers to, and for the rest once it has a budget (githost#902)", () => {
+  const wakes = (login: string, budget: number | null) =>
+    headerOf(
+      facts({
+        sessions: {
+          sessions: [],
+          compact: { state: "none", since: null, session: null },
+          live: undefined,
+          budget: {
+            budget,
+            spent: 0,
+            allotted: 0,
+            headroom: budget,
+            exhausted: false,
+            exhaustedAt: null,
+            unpriced: [],
+            low: null,
+            spentBelow: 0,
+            below: null,
+          },
+          yourLogin: false,
+        },
+      }),
+      { id: 2, login },
+      { fundedAt: null, now: 9 },
+      [],
+    );
+  const said = (login: string, budget: number | null) => {
+    const head = wakes(login, budget);
+    return waitsFor({
+      ...head,
+      stateKnown: true,
+      state: { ...head.state, state: "done", why: null },
+    });
+  };
+  const back = "scout is resting. This brings it back.";
+  assert.equal(said("ada", null), back);
+  assert.equal(said("ines", 20), back);
+  assert.equal(
+    said("ines", null),
+    "scout is resting. It reads this in its next turn.",
+  );
+});
+
 void test("its box says when it reads what's written: working, resting, and nothing it can't know", () => {
   const head = seen({});
   const at = (state: string, over: Partial<typeof head.state> = {}) =>
@@ -366,7 +410,8 @@ void test("its box says when it reads what's written: working, resting, and noth
       state: { ...head.state, state, why: null, ...over },
     });
   assert.equal(at("running"), "scout reads this after the step it's on.");
-  assert.equal(at("done"), "scout is resting. This brings it back.");
+  // ines doesn't have it answer to her, and it has no budget: her words wait for its next turn (githost#902).
+  assert.equal(at("done"), "scout is resting. It reads this in its next turn.");
   assert.equal(at("starting"), "scout is waking. It reads this as it starts.");
   // Nothing taking its messages, though it runs.
   assert.equal(

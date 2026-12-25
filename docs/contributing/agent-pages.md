@@ -377,7 +377,8 @@ to it.
 **A message is private and a comment isn't,** so the box has a tab for each and each says who reads it. Neither is
 suggested over the other.
 
-- **The box says when the agent reads it,** above Send: after the step it's on, or that writing brings it back. New
+- **The box says when the agent reads it,** above Send: after the step it's on, or that writing brings it back. Words from
+  somebody it doesn't answer to wait for its next turn where it has no budget, and the box says that. New
   readers knew who could read a message and asked, every one of them, when the agent would
   ([#599](https://githost.ai/githost/githost/issues/599)).
 - **Sending never starts an agent that someone stopped.** The words wait, and Start is its own button.

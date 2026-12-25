@@ -1079,15 +1079,18 @@ impl Runner<'_> {
 
     /// The commit with every file's contents, fetched by the first step that asks: the runner's own
     /// files, so as itself, not as the job's user.
-    fn objects(&self, deadline: Instant) -> Result<Arc<crate::git::Store>, String> {
+    fn objects(&mut self, deadline: Instant) -> Result<Arc<crate::git::Store>, String> {
         let act = |uid| exec::act_as(uid).map_err(|e| e.to_string());
         if self.uid.is_some() {
             act(None)?;
         }
+        let log = &mut self.log;
         let full = self
             .env
             .store
-            .full(&self.env.sha, deadline, &self.reports.pulse)
+            .full(&self.env.sha, deadline, &self.reports.pulse, &mut |s| {
+                log.line(s)
+            })
             .map_err(|e| e.to_string());
         if self.uid.is_some() {
             act(self.uid)?;
@@ -2524,9 +2527,17 @@ impl Runner<'_> {
                 "Fetching {} with fetch-depth {depth}",
                 self.env.sha
             ));
+            let log = &mut self.log;
             self.env
                 .store
-                .at_depth(&self.env.sha, depth, &dir, deadline, &self.reports.pulse)
+                .at_depth(
+                    &self.env.sha,
+                    depth,
+                    &dir,
+                    deadline,
+                    &self.reports.pulse,
+                    &mut |s| log.line(s),
+                )
                 .and_then(|s| {
                     s.checkout(
                         &self.env.sha,

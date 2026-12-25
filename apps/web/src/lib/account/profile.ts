@@ -532,6 +532,8 @@ export interface ProfileSessions {
   readonly yourLogin: boolean;
   /** It starts by itself once it has somewhere to run (githost#870): when what it starts on was written; null otherwise. */
   readonly waitsToStart: number | null;
+  /** What the viewer wrote or assigned was to start it, and couldn't: when, and why in the words they were sent; null for none. */
+  readonly unstarted: Session.Unstarted | null;
   /** What the start by hand that waits asked; null when none does. */
   readonly waitsOn: Session.WaitsOn | null;
   /** The owners of its organization have heard that it waits. */
@@ -1839,6 +1841,7 @@ async function profileOf(
             chosen: list.chosen,
             yourLogin: list.yourLogin,
             waitsToStart: list.waitsToStart,
+            unstarted: list.unstarted ?? null,
             waitsOn: list.waitsOn,
             ownersTold: list.ownersTold,
             renewedBy: new Map(
