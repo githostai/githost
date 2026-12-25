@@ -117,7 +117,7 @@ answer again when it's sent, so the page never offers what would be refused. Wha
 - **Nothing is said before it's known.** An answer is "sending" until the agent's side takes it, and "Allowed" once the step has
   started. While it's on its way the page looks again after 2 seconds, and then less and less often.
 
-`ASK=run node apps/web/test/review-serve.ts` serves a page with one open. The file says what else `ASK` takes.
+`ASK=run node apps/web/test/review-serve.ts` serves a page with one open. The file says what else `ASK` takes, and `ENDING`, for an agent whose session has ended.
 
 ## An answer goes under the message it answers
 
@@ -224,7 +224,11 @@ A new fact about an agent is a row, unless somebody has to act on it.
   its chain (githost#279) or an owner of its organization (githost#902) does that, and Start it again beside it does the
   same. A site administrator reads only to start it again, since their message starts nothing (`startsByWriting`). Taken over since its last
   conversation, it says instead that the next one is fresh (auth's `afresh`, #835). Stopped, out of budget or failed
-  say their own.
+  say their own. One with no budget of its own, where the one it spends from is spent, names whose that is and links to
+  funding it, for whoever may set its budget (`nextBudget`, 1 call, only then). While githost's machine it ran on is still up,
+  the header says so, stopped or not (`machineOn`): what it left running there still has its keys.
+- **What came of a message is said at the box it was sent from,** on a session's page too, where the box is under the whole
+  conversation and a notice at the top would be out of sight ([#1081](https://githost.ai/githost/githost/issues/1081)).
 - **An agent whose person left its organization** is Stopped, with who left and, to an owner, **Take over…**
   ([#835](https://githost.ai/githost/githost/issues/835), auth's `may.adopt`). Its question says what comes along, that
   taking it over starts nothing, and what the earlier conversations are to the new person. Anyone else who may know why it

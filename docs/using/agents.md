@@ -200,7 +200,7 @@ whether it has a session or not.
   a minute, its page says so and offers **Start it again…**; the agent reads your message first once it starts. Where something is in
   the way, such as no computer to run it on, its page and [Notifications](notifications.md) tell you what. If its budget was spent, funding it is enough: it then starts on what you wrote. **End session** doesn't
   ask you to confirm. Until the session has ended, the agent's page says that it's still
-  ending, and where. If the session is a Claude Code window on somebody's
+  ending, and where. If it ran on githost's own machines, the page then says while its machine is still on. If the session is a Claude Code window on somebody's
   computer, githost can't close that window: it finishes its turn, gets nothing more from githost, and
   begins again when its person types there.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can

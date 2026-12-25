@@ -2702,6 +2702,7 @@ void describe("server rendering", () => {
         | "spent"
         | "funded"
         | "keyed"
+        | "above"
         | null,
     ) => {
       const r = await ns
@@ -2789,6 +2790,68 @@ void describe("server rendering", () => {
       await page(),
       /What an earlier session hadn(?:'|&#39;)t pushed couldn(?:'|&#39;)t be saved to githost, because something in it looks like a key or a secret\. It(?:'|&#39;)s still in its folder on githost(?:'|&#39;)s own machine, and builder-1 is told so when builder-1 next starts\./,
     );
+    // Its machine is githost's, and still up: said with what that means, though nobody stopped it (githost#1081).
+    const stays =
+      /The githost machine it ran on usually shuts down within a few minutes\. Until it does, anything builder-1 left running there goes on/;
+    const on = await page();
+    assert.match(on, /class="ah-unheard"[^>]*>its machine is still on</);
+    assert.match(on, stays);
+    assert.doesNotMatch(over, stays);
+    // With no budget of its own, whose it spends from is named, with the way to fund that one, before anybody writes.
+    await ending("above");
+    const aboveRead = await fetch(`${base}/agents/ada/builder-1`, { headers });
+    const above = await aboveRead.text();
+    const above$ = above.replaceAll("&#39;", "'").replaceAll("&amp;", "&");
+    assert.match(
+      above$,
+      /builder-1 isn't running\. It has no budget of its own, and spends from ledger-bot's, which is spent\. <a href="\/agents\/ada\/ledger-bot\?[^"]*fund=1#fund"[^>]*>Fund ledger-bot…<\/a> first, then write to it or start it again\./,
+    );
+    assert.match(
+      above$,
+      /builder-1 spends from ledger-bot's budget, which is spent\. builder-1 reads this once that budget is funded/,
+    );
+    assert.doesNotMatch(above, /Sending this starts it again/);
+  });
+
+  void test("what came of a message sent under a session's log is said at its box, sent or refused (githost#1081)", async () => {
+    const at = `${base}/agents/ada/builder-1/sessions/s2`;
+    const headers = { cookie: `githost_session=${SESSION}` };
+    for (const [text, said] of [
+      ["Use meters.", "Done."],
+      ["", "Not done."],
+    ] as const) {
+      const sent = await fetch(at, {
+        method: "POST",
+        body: new URLSearchParams({ action: "message", text }),
+        headers: {
+          ...headers,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(sent.status, 303);
+      const to = new URL(sent.headers.get("location")!, base);
+      assert.equal(to.hash, "#written");
+      // Only githost's own redirect may put words there (lib/flash.ts).
+      const stamped = /githost_flash=[^;]*/.exec(
+        sent.headers.get("set-cookie") ?? "",
+      )?.[0];
+      const html = await (
+        await fetch(to, {
+          headers: { cookie: `${headers.cookie}; ${stamped ?? ""}` },
+        })
+      ).text();
+      const box = html.indexOf('id="written"');
+      assert.ok(box > html.indexOf('id="tx-h"'), "the box is under the log");
+      const outcomes = [...html.matchAll(/<strong[^>]*>(Done\.|Not done\.)</g)];
+      assert.deepEqual(
+        outcomes.map((m) => m[1]),
+        [said],
+      );
+      const { index } = outcomes[0]!;
+      assert.ok(index > box && index < html.indexOf("data-write-box", box));
+    }
   });
 
   void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
