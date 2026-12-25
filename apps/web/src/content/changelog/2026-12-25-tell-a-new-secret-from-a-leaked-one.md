@@ -1,7 +1,7 @@
 ---
 title: "Tell a leaked secret from its replacement"
 date: "2026-12-25"
-order: 2
+order: 5
 added: "2026-12-25T21:00:00Z"
 docs:
   label: "If a key or a secret leaks"

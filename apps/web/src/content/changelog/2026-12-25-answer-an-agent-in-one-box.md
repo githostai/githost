@@ -1,6 +1,6 @@
 ---
 title: "Answer an agent's question in one box"
-date: "2026-12-26"
+date: "2026-12-25"
 order: 1
 added: "2026-12-26T00:00:00Z"
 docs:
