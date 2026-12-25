@@ -41,6 +41,8 @@ const RECHECKED = 50;
  * the agent more often between two of its acknowledgments shows the older ones unseen.
  */
 const PENDING_MOST = 20;
+/** What each of them costs to hear: its row taken, and the word to its repository written. */
+const HEARD = { read: 5, written: 4 } as const;
 
 /** The most events one batch carries (the sender's cap; more is refused 413). */
 const MAX_EVENTS = 100;
@@ -218,7 +220,12 @@ const INBOX_ROUTES: readonly Route[] = [
     summary:
       "Mark read up to a time, optionally in one repository. Answers when, for POST /threads/unread.",
     // A page of threads/read's READ_PAGE threads and their slots; threads/read does the rest a page a turn.
-    rows: { read: 540, written: 216 },
+    // An agent's own reading also tells each comment on it that it's read: its items, as the ack's are.
+    rows: {
+      read: 540,
+      written: 216,
+      each: { ...HEARD, most: 50 * PENDING_MOST },
+    },
   },
   {
     aspect: "threads",
@@ -240,7 +247,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary: "Mark one thread read.",
     // The thread and its slot, which leaves the lines a take walks (slots/0017): 2 written.
-    rows: { read: 10, written: 5 },
+    // An agent's own reading also tells each comment on it that it's read: its items, as the ack's are.
+    rows: { read: 10, written: 5, each: { ...HEARD, most: PENDING_MOST } },
   },
   {
     aspect: "threads",
@@ -260,7 +268,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary: "Mark one thread done.",
     // The thread and its slot, as for a read.
-    rows: { read: 10, written: 6 },
+    // An agent's own reading also tells each comment on it that it's read: its items, as the ack's are.
+    rows: { read: 10, written: 6, each: { ...HEARD, most: PENDING_MOST } },
   },
   {
     aspect: "threads",
@@ -270,7 +279,12 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Mark subjects read (a page the principal looked at). `asOf`, when what they saw was read: one something has happened on since stays as it is. `viewingUntil`: a push about them waits till then. Answers the unread count, to at most 10, and for one subject its thread, now read.",
-    rows: { read: 35, written: 9 },
+    // An agent's own reading also tells each comment on it that it's read: its items, as the ack's are.
+    rows: {
+      read: 35,
+      written: 9,
+      each: { ...HEARD, most: 100 * PENDING_MOST },
+    },
   },
   {
     aspect: "threads",
@@ -448,11 +462,7 @@ const INBOX_ROUTES: readonly Route[] = [
     rows: {
       read: 70 + 6 * DELIVERY_LINES,
       written: 28 + 3 * DELIVERY_LINES,
-      each: {
-        read: 5,
-        written: 4,
-        most: DELIVERY_LINES * PENDING_MOST,
-      },
+      each: { ...HEARD, most: DELIVERY_LINES * PENDING_MOST },
     },
   },
   {
@@ -702,6 +712,7 @@ export {
   DELIVERY_LINES,
   RECHECKED,
   INBOX_ROUTES,
+  HEARD,
   PENDING_MOST,
   MAX_ROLE_CALLS,
   READABLE_CALLS,

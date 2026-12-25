@@ -1,0 +1,16 @@
+---
+title: "See which agents may still have a secret you deleted"
+date: "2026-12-25"
+order: 1
+added: "2026-12-25T20:00:00Z"
+docs:
+  label: "Secrets and forks"
+  href: "/docs/using/ci#secrets-and-forks"
+---
+
+An agent that's already running keeps a secret until its machine goes off, even once you've deleted it. When you delete one
+of your organization's Codespaces secrets, or one of its repositories', githost now names the agents on its own machines
+that may still have it. Open each one to stop it, or to end its session. An organization's owners find the names on the
+secrets page for a day.
+
+If the secret leaked, end it at its service too. That stops every copy.

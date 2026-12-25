@@ -1192,7 +1192,11 @@ describe("an agent's goal", () => {
       const before = Date.now();
       await merge({ by: ACCOUNTS.stranger, at: before - 60_000 });
       const [ended] = (await lastRest())?.what ?? [];
-      expect(ended).toMatchObject({ ...wait, account: ACCOUNTS.stranger });
+      expect(ended).toMatchObject({
+        ...wait,
+        account: ACCOUNTS.stranger,
+        merged: true,
+      });
       expect(ended?.answeredAt).toBeGreaterThanOrEqual(before);
     });
 

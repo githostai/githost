@@ -7,7 +7,8 @@
 // What it makes is named walk-keys-live…, and is gone at the end.
 import type { LiveWalk } from "./live.ts";
 
-const NAME = "walk-keys-live";
+// A deleted repository holds its name for 90 days, so each walk has its own.
+const NAME = `walk-keys-live-${Date.now().toString(36)}`;
 const KEY = "WALK_LIVE_KEY";
 
 const field = (body: unknown, key: string): string =>
@@ -120,8 +121,16 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
     await both("key-replace");
     await page.fill("#key-key", "not-a-real-key-2");
-    await press(/^Save$|^Replace/);
-    await says("replaced, and still nobody's", /Nobody has it/);
+    // The form's own button: "Who has it" has a link that says the same.
+    await main
+      .locator("form:has(#key-key)")
+      .getByRole("button", { name: /^Replace it$/ })
+      .click();
+    await page.waitForURL(/did=replaced/);
+    await says(
+      "replaced, and still nobody's",
+      /Replaced\. Nobody has it until you give it/,
+    );
 
     step("looks at who can change the repository");
     await open(`/${repo}/settings/access`);
@@ -153,7 +162,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
       await press(/^See who had it/);
       await says(
         "the log is that key's alone",
-        new RegExp(`Only what happened to key ${KEY}.*${NAME}-a`),
+        new RegExp(
+          `Only what happened to key ${KEY}.*You replaced key ${KEY}.*${NAME}-a`,
+        ),
       );
       await both("log-one-key");
       await open("/settings/keys");

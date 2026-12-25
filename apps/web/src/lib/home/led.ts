@@ -119,6 +119,16 @@ export const onceDone = <T extends Pick<LedAgent, "rests">>(a: T): T =>
     ? { ...a, rests: { ...a.rests, words: "Resting", forReader: false } }
     : a;
 
+/**
+ * Whether a review it asks the reader for, in what waits for them, says all its own row would. It rests on that, or it
+ * has never said anything: its row would then say only that it opened the same pull request, while githost waits to
+ * see that its turn is over (githost#981).
+ */
+export const saidAbove = (
+  a: Pick<LedAgent, "rests" | "said" | "heardYou">,
+): boolean =>
+  a.rests?.forReader === true || (a.said === null && a.heardYou === null);
+
 /** Those a row says nothing of beside its status: it's at work, or something else on the row has said it. */
 const SAID_ELSEWHERE: ReadonlySet<StandingName> = new Set([
   "working",
