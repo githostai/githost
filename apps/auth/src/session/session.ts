@@ -656,6 +656,11 @@ interface SessionReach {
   } | null;
   /** Someone stopped it: it stays so until it's started again. False where it simply isn't running. */
   readonly halted: boolean;
+  /**
+   * What the viewer addresses to it now starts it again (wakeCanceled): its last session was ended by somebody, and it
+   * answers to them. False while it has a live session, was stopped or never ran, and to anyone else.
+   */
+  readonly startsAgain: boolean;
   /** What its start or its wake waits on its person for; null: nothing, or the viewer may not read its sessions. */
   readonly held: SessionListHeld | null;
   /**
@@ -1050,9 +1055,18 @@ type SessionWakeCheck =
         | "started";
     };
 
-/** POST /session/covered's answer: whether a budget with something left covers the agent. */
+/** POST /session/covered: the messages among the lines that wait (lib's Inbound.CoverMessage). */
+interface SessionCoveredBody {
+  readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
+}
+
+/**
+ * POST /session/covered's answer: whether a budget with something left covers the agent. Where none does, the
+ * messages by owners of its organization that would start it again after a cancel, if any: only those are let in.
+ */
 interface SessionCovered {
   readonly covered: boolean;
+  readonly messages?: readonly Inbound.WakeAsked[] | undefined;
 }
 
 /** POST /session/heard. */
@@ -2412,6 +2426,7 @@ export type {
   SessionWokenAlso as WokenAlso,
   SessionWakeCheck as WakeCheck,
   SessionCovered as Covered,
+  SessionCoveredBody as CoveredBody,
   SessionHeardBody as HeardBody,
   SessionListedBody as ListedBody,
   SessionListedStop as ListedStop,

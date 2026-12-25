@@ -322,6 +322,10 @@ export function savedWords(
   ].join(" ");
 }
 
+/** Closes the menu that `item` is in: it would cover what's said above the page. */
+const closeMenu = (item: HTMLElement): void =>
+  item.closest<HTMLElement>("[popover]")?.hidePopover();
+
 /** Has the browser save `html` as `file`. */
 function download(html: string, file: string): void {
   const href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -525,6 +529,7 @@ function run(section: HTMLElement): void {
     place.append(frame);
   };
   forget?.addEventListener("click", () => {
+    closeMenu(forget);
     const yes = document.createElement("button");
     yes.type = "button";
     yes.className = "btn btn-sm btn-danger";
@@ -542,6 +547,7 @@ function run(section: HTMLElement): void {
   if (copy !== null) copy.hidden = false;
   let saving = false;
   copy?.addEventListener("click", () => {
+    closeMenu(copy);
     if (saving) return;
     saving = true;
     const from = new URL(source, location.origin);

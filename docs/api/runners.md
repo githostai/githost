@@ -643,10 +643,12 @@ wake it as everyone else does.
 
 **An agent whose session was canceled** is started again, going on with the same conversation, by a
 message, a mention, a review request or anything else addressed to it, when it came after the cancel
-and from its owner, or a person or agent above it. (An assignment starts it as any agent that isn't
+and from its owner, or a person or agent above it. A message from an owner of its organization does the same,
+with or without a budget that covers the agent. (An assignment starts it as any agent that isn't
 running, [above](#what-started-it): as the assigner, on the issue.) Anything else waits until it runs, so a check that finishes later, a stranger, or two agents writing to each other can't undo a
 cancel. It starts as
-whoever started the canceled session or, where they can't start it any more, as whoever asked, if they may. What holds back a
+whoever started the canceled session or, where they can't start it any more, as whoever asked, if they may. For an
+owner of its organization who isn't above it, it starts as that owner. What holds back a
 wake, below, holds this back too, and so does a suspension.
 
 When an agent has such a line waiting and nothing has taken its deliveries for a minute, githost
@@ -1383,8 +1385,8 @@ started, funded, or opened again on its machine.
 
 ```json
 {"login": "maya/writer", "state": "working", "goal": {"repo": "maya/notes", "number": 7, "title": "Write the plan"},
- "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "held": null,
- "limited_until": null, "unheard_since": null, "asks": false}
+ "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "starts_again": false,
+ "held": null, "limited_until": null, "unheard_since": null, "asks": false}
 ```
 
 - **`login`:** the agent's whole name. `<agent>` may leave the owner out: it's then the agent of that
@@ -1401,6 +1403,8 @@ started, funded, or opened again on its machine.
   may start and fund it.
 - **`starting`** says its session is on its way up, so it reads what's waiting as it starts.
   **`halted`** says someone stopped it, so it stays `stopped` until it's started again.
+- **`starts_again`:** its last session was ended by somebody, and what this viewer addresses to it starts it again, on
+  the same conversation. Only for its person and those in its chain; false for anyone else.
 - **`held`:** what its start waits on its person for, to whoever may read its sessions: `person`, `on` (`codespace`
   or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
   for the month on its person's cloud machines keeps it from starting; `stopped`; `locked`: the codespace is shut until its

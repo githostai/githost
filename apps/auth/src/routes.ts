@@ -2382,7 +2382,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
     rows: { read: 10, written: 0 },
     summary:
-      "The agent as a comment box sees it, for a front on a viewer's seal: owner, creator and chain by id, its live session's state and goal, whether someone stopped it, what its start or wake waits on its person for (to who may read its sessions), whether its budget is spent, manage (the viewer is its person or in its chain), and sees (they may read its sessions, as GET /session/list judges it: 2). The budgets above it are 6. The front judges the repository. 404 retired, revoked or no viewer.",
+      "The agent as a comment box sees it, for a front on a viewer's seal: owner, creator and chain by id, its live session's state and goal, whether someone stopped it, whether the viewer's word starts it again, what its start or wake waits on its person for (to who may read its sessions), whether its budget is spent, manage (the viewer is its person or in its chain), and sees (they may read its sessions, as GET /session/list judges it: 2). The budgets above it are 6. The front judges the repository. 404 retired, revoked or no viewer.",
   },
   {
     aspect: "session",
@@ -2641,12 +2641,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/wake-check",
     accepts: [service(["auth"], "inbox/wake")],
     // The budget it spends from (≤ 6). One canceled: who started it (1), whether they still may (an
-    // organization's people 1, an agent's limits 1), and the owner's runner pick (1). One asleep on a
+    // organization's people 1, an agent's limits 1), and the owner's runner pick (1). Where only others wrote
+    // to it, who they are (1) and which of them own its organization (1), once for all of them. One asleep on a
     // computer that's gone, moved (startElsewhere): who started it (1), whether they still may (≤ 2), the
     // owner's runner pick (1), the gone computer's queue (1), githost's container (1), its person told (1).
     subrequests: 13,
     summary:
-      "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit, where only what the person it answers to wrote since has it try, once. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may, or else if whoever wrote may.",
+      "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit, where only what the person it answers to wrote since has it try, once. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, or a message from an owner of its organization, as whoever started it if they still may, or else as whoever wrote if they may; for an organization's owner, as that owner.",
     // Asleep and woken: 12 R, 1 W; where githost tries again, what its home is told and the look after it beside. Canceled, with nothing addressed to it since: none. Canceled and started
     // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to move
     // those past them to SessionPast. Knowing which without the walk takes a count or a number kept for each: something
@@ -2658,10 +2659,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/covered",
     accepts: [service(["auth"], "inbox/wake")],
-    subrequests: 6,
+    // The budget (≤ 6), and who wrote (1) and which of them own its organization (1).
+    subrequests: 8,
     summary:
-      "The wake consumer asks whether a budget with something left covers the agent, so people and agents outside may start its turns.",
-    rows: { read: 10, written: 0 },
+      "The wake consumer asks whether a budget with something left covers the agent, so people and agents outside may start its turns. Where none does, it answers which of the messages that wait would start it again after a cancel, being from owners of its organization: only those may.",
+    rows: { read: 12, written: 0 },
   },
   {
     aspect: "session",

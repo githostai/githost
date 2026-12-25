@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { after, describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { deepStrictEqual, ok, strictEqual, throws } from "node:assert/strict";
 import * as Api from "../apps/api/src/routes.ts";
 import * as Auth from "../apps/auth/src/routes.ts";
@@ -29,6 +29,7 @@ import * as Mcp from "../apps/mcp/src/routes.ts";
 import * as Repo from "../apps/repo/src/routes.ts";
 import * as Web from "../apps/web/src/routes.ts";
 import { hiddenRoutes } from "../packages/lib/src/route-table.ts";
+import { lock } from "../scripts/build.ts";
 import { readInstance, type Instance } from "../scripts/selfhost/instance.ts";
 import { RESOURCES } from "./all-resources.ts";
 import { mcpOriginOf, OWN_HOSTS, ownHostsOf } from "./worker-config.ts";
@@ -251,6 +252,13 @@ for (const c of CASES) {
       WORKERS.map((w) => [`${c.prefix}-${w.role}`, w.role]),
     );
     const built = new Map<Role, Built>();
+    // web's build is Astro's, which writes one dist per checkout, and the gate builds web beside this
+    // suite: without the lock, one took away files the other was reading (githost/githost#1033).
+    let unlock = (): void => {};
+    before(async () => {
+      unlock = await lock();
+    });
+    after(() => unlock());
     const get = (spec: WorkerSpec): Built => {
       const have = built.get(spec.role);
       if (have !== undefined) return have;

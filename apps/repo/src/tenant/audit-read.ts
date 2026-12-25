@@ -22,17 +22,20 @@ import {
 } from "@githost/directory/read";
 import { parseKeyId } from "@githost/lib/key-place";
 import type { Migration } from "@githost/lib/migrate";
+import * as SecretPlace from "@githost/lib/secret-place";
 import migration0001 from "../../migrations/audit-read/0001-by-when.sql";
 import migration0002 from "../../migrations/audit-read/0002-by-whom.sql";
+import migration0003 from "../../migrations/audit-read/0003-of-secrets.sql";
 import * as ReachSql from "./reach/reach-sql.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import type * as Tenant from "./tenant.ts";
 import { contract, intParam, requiredIntParam } from "./tenant-parse.ts";
 
-/** The log's indexes on when, and on who and when, which its pages are read by. */
+/** The log's indexes on when, on who and when, and on which secret, which its pages are read by. */
 const readMigrations: readonly Migration[] = [
   { aspect: "audit-read", version: 1, name: "by-when", sql: migration0001 },
   { aspect: "audit-read", version: 2, name: "by-whom", sql: migration0002 },
+  { aspect: "audit-read", version: 3, name: "of-secrets", sql: migration0003 },
 ];
 
 /** A filter's word: a `what` or a `why`, which are short fixed words. */
@@ -59,7 +62,17 @@ function keyParam(url: URL): string | undefined {
     : v;
 }
 
-/** `?before=&limit=&by=&what=&why=&key=`: an owner's read, or a site administrator's. */
+/** One secret, as `r12/codespaces/NPM_TOKEN`. */
+function secretParam(url: URL): SecretPlace.Place | undefined {
+  const v = url.searchParams.get("secret");
+  if (v === null || v === "") return undefined;
+  return (
+    SecretPlace.parse(v) ??
+    contract("secret is one secret, as r12/codespaces/NPM_TOKEN")
+  );
+}
+
+/** `?before=&limit=&by=&what=&why=&key=&secret=`: an owner's read, or a site administrator's. */
 async function list(
   access: Tenant.ContextAccess,
   url: URL,
@@ -78,6 +91,7 @@ async function list(
     what: wordParam(url, "what"),
     why: wordParam(url, "why"),
     key: keyParam(url),
+    secret: secretParam(url),
   });
   if (page === null) return contract("before is the seq of an entry here");
   return { ...page, entries: await named(access.context, page.entries) };

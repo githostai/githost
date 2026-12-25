@@ -512,6 +512,15 @@ async function inboxLetIn(
   await callInbox(access, ref, "POST", "/let-in");
 }
 
+/** `POST /let-in/messages` (auth `let-in`): only those. */
+async function inboxLetInMessages(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.LetInMessages,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/let-in/messages", body);
+}
+
 // watches
 
 /** `GET /watches` (the owner). */
@@ -877,6 +886,7 @@ export {
   inboxLeft as left,
   inboxWaits as waits,
   inboxLetIn as letIn,
+  inboxLetInMessages as letInMessages,
   inboxPersonSaid as personSaid,
   inboxQuestionAnswered as questionAnswered,
   inboxWakeLost as wakeLost,

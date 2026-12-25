@@ -853,15 +853,10 @@ const startsNow = firstSent !== undefined && now - firstSent.at < REACH.worstMs 
 const endedAt = live === undefined ? (sessions[0]?.endedAt ?? null) : null;
 /** What its reader wrote to one whose session had ended by then, unread: only what came after the end starts it. */
 const sentSince = endedAt === null || head?.startsByWriting !== true || budget?.exhausted === true ? [] : (a?.stream?.entries ?? []).filter((e) => e.kind === "note" && e.from === me.name && e.heard === null && e.at > endedAt).map((e) => e.at);
-/**
- * After End session, only what somebody it answers to writes starts it: its maker, or an agent above it. An
- * organization's other owners start it by hand, or with an issue (auth's `wakeCanceled`).
- */
-const answersToReader = s.viewerId !== null && a?.chainIds.includes(s.viewerId) === true;
 /** Why it couldn't, once auth has tried and told them: what they've written since is tried anew. */
 const refusedStart = endedAt === null ? null : (sess?.unstarted ?? null);
-const startsAgain = answersToReader && sentSince.some((at) => now - at < REACH.worstMs && at > (refusedStart?.at ?? 0));
-/** Past that, or from anybody else, it didn't (githost/githost#902). */
+const startsAgain = sentSince.some((at) => now - at < REACH.worstMs && at > (refusedStart?.at ?? 0));
+/** Past that, it didn't (githost/githost#902). */
 const startedNothing = startsAgain || sentSince.length === 0 ? null : Math.max(...sentSince);
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
 const idleNew = tab === "overview" && firstSent === undefined && canAct && a !== null && !gone && a.stopped === null && a.halt === null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
@@ -1035,7 +1030,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && halt?.machineOn === true} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain ? null : (refusedStart?.said ?? null)} startedNothing={startedNothing} writingStarts={answersToReader} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && halt?.machineOn === true} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain ? null : (refusedStart?.said ?? null)} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1102,7 +1097,7 @@ const haltRunner = live === undefined ? null : (() => {
       <Flash title={`${short}'s session is still ending.`}>
         {onMachine(live.runner)
           ? <>githost can't close its Claude Code window, so {short} finishes its turn there and then gets nothing more from githost. Type there to go on with it, or start it again here.</>
-          : <>What's in its repositories is pushed first, and this note goes once the session has ended. {short} isn't stopped: {answersToReader ? "write to it then and it starts again" : "start it again then"}, going on with its conversation.</>}
+          : <>What's in its repositories is pushed first, and this note goes once the session has ended. {short} isn't stopped: {head?.startsByWriting === true ? "write to it then and it starts again" : "start it again then"}, going on with its conversation.</>}
       </Flash>
     </div>
   )}

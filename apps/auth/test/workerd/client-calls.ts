@@ -1369,8 +1369,10 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.startByMod(access, ref, f.body);
   },
-  "POST /session/covered": (f: Fixture<null, unknown>, sent: Sent[]) =>
-    SessionClient.covered(account(f, sent), refOf(f)),
+  "POST /session/covered": (
+    f: Fixture<Session.CoveredBody, unknown>,
+    sent: Sent[],
+  ) => SessionClient.covered(account(f, sent), refOf(f), f.body),
   "POST /session/assign": (
     f: Fixture<Inbound.AssignStartMessage, unknown>,
     sent: Sent[],
