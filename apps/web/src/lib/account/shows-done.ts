@@ -63,6 +63,7 @@ function namedBy(ref: string): Named | null {
 /**
  * The commit `ref` names, as `owner/name@6e998f1` or, where `origin` is given, by its address there; null for anything else. It isn't looked
  * up: Home shows many agents', and that would be a call for each. Its own page says so where it's gone or not theirs to read.
+ * Naming its repository gives nothing away while only those who may read the agent's sessions get what it showed.
  */
 export function commitNamed(
   ref: string,
