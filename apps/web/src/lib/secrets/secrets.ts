@@ -17,7 +17,7 @@
 // them; the store); chosenFor 4 (the repositories', the agents' ids, then each one's names); repoChoices and agentChoices 1, with no claim.
 import * as AgentsClient from "@githost/auth/agents-client";
 import * as CodespacesAuth from "@githost/auth/codespaces-client";
-import { namedByIds, ownerRepos } from "@githost/directory/read";
+import { isAgentId, namedByIds, ownerRepos } from "@githost/directory/read";
 import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { LOGIN_NAME, mayRunAgents } from "@githost/lib/secret-names";
@@ -97,6 +97,16 @@ export interface ListedSecret extends Secret {
   readonly selectedAgents: Codespaces.SecretListed["selectedAgents"];
   /** It's for the repositories chosen, and none is: nobody gets it. */
   readonly forNoRepo: boolean;
+  /** When its value was last saved, apart from who gets it; undefined where that isn't known. */
+  readonly valueAt: number | undefined;
+  /** By whom; undefined where that isn't known, or isn't the viewer's to know. */
+  readonly valueBy: SavedBy | undefined;
+}
+
+export interface SavedBy {
+  /** undefined: gone since. */
+  readonly login: string | undefined;
+  readonly byViewer: boolean;
 }
 
 /** The most a level keeps (GitHub's 100), so one page lists them all. */
@@ -205,22 +215,53 @@ const ciSecretOf = (v: { name: string; updatedAt: number }): Secret => ({
   agents: undefined,
 });
 
+/**
+ * Who saved each one's value, by id (1 call): after a leak, "is this one the replacement?" is a question of who saved it,
+ * and when (githost#1072). For whoever may change them.
+ */
+async function savers(
+  s: Services,
+  p: Place,
+  secrets: readonly Codespaces.SecretVal[],
+): Promise<(v: Codespaces.SecretVal) => SavedBy | undefined> {
+  const ids = [...new Set(secrets.flatMap((v) => v.valueBy ?? []))];
+  if (!p.mayChange || ids.length === 0) return () => undefined;
+  try {
+    s.budget.spend("directory names by id");
+    const { agents, accounts } = await namedByIds(await s.directory(), ids);
+    return ({ valueBy: id }) =>
+      id === undefined
+        ? undefined
+        : {
+            login: (isAgentId(id) ? agents.get(id) : accounts.get(id))?.login,
+            byViewer: id === s.viewerId,
+          };
+  } catch (error) {
+    // The list is what the page is for, and says when without who.
+    console.error(failureLine("secrets page: who saved them", error));
+    return () => undefined;
+  }
+}
+
 /** The place's secrets, all of them. */
 export async function listSecrets(
   s: Services,
   p: Place,
 ): Promise<ListedSecret[]> {
   const l = p.level;
-  if (l.kind !== "repository")
-    return (
-      await onKeys(s, "keys secrets", mayRead(s, l), (a) =>
-        CodespacesClient.list(a, scopeOf(p, l), SECRETS_LISTED, 0),
-      )
-    ).secrets.map((v) => ({
+  if (l.kind !== "repository") {
+    const { secrets } = await onKeys(s, "keys secrets", mayRead(s, l), (a) =>
+      CodespacesClient.list(a, scopeOf(p, l), SECRETS_LISTED, 0),
+    );
+    const by = await savers(s, p, secrets);
+    return secrets.map((v) => ({
       ...secretOf(l, v),
       selectedAgents: v.selectedAgents,
       forNoRepo: v.forNoRepo,
+      valueAt: v.valueAt,
+      valueBy: by(v),
     }));
+  }
   if (p.kind === "actions")
     return (
       await onRepo(s, "repo ci secrets", (a) =>
@@ -230,15 +271,20 @@ export async function listSecrets(
       ...ciSecretOf(v),
       selectedAgents: 0 as const,
       forNoRepo: false,
+      // Its date moves with its value alone. Who is only in the audit log.
+      valueAt: v.updatedAt,
+      valueBy: undefined,
     }));
-  return (
-    await onRepo(s, "repo codespaces secrets", (a) =>
-      CodespacesRepo.list(a, l.id, SECRETS_LISTED, 0),
-    )
-  ).secrets.map((v) => ({
+  const { secrets } = await onRepo(s, "repo codespaces secrets", (a) =>
+    CodespacesRepo.list(a, l.id, SECRETS_LISTED, 0),
+  );
+  const by = await savers(s, p, secrets);
+  return secrets.map((v) => ({
     ...secretOf(l, v),
     selectedAgents: 0 as const,
     forNoRepo: false,
+    valueAt: v.valueAt,
+    valueBy: by(v),
   }));
 }
 
