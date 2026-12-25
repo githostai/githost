@@ -13,6 +13,7 @@ import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
 import { requirePerson } from "../keys/keys-http.ts";
+import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import * as Can from "../repo/can.ts";
 import { can } from "../repo/can.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -164,23 +165,27 @@ async function routeCodespaces(
       requirePerson(access);
       const body = await readObject(request);
       const value = valueOf(body);
-      const done = await CodespacesClient.put(
-        keys,
-        scope,
-        name,
-        {
-          ...(value === undefined ? {} : { value }),
-          ...(body["where"] === undefined
-            ? {}
-            : { place: CodespacesOps.placeIn(body["where"]) ?? null }),
-        },
-        write,
+      const done = await SavedNamesMark.around(access.context.sql, () =>
+        CodespacesClient.put(
+          keys,
+          scope,
+          name,
+          {
+            ...(value === undefined ? {} : { value }),
+            ...(body["where"] === undefined
+              ? {}
+              : { place: CodespacesOps.placeIn(body["where"]) ?? null }),
+          },
+          write,
+        ),
       );
       return json(done, done.created ? 201 : 200);
     }
     case "DELETE /codespaces/secrets/:name":
       requirePerson(access);
-      await CodespacesClient.remove(keys, scope, name, write);
+      await SavedNamesMark.around(access.context.sql, () =>
+        CodespacesClient.remove(keys, scope, name, write),
+      );
       return new Response(null, { status: 204 });
     default:
       throw new HttpError({

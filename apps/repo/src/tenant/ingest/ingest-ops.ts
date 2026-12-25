@@ -1976,6 +1976,8 @@ function applyBatch(
         IngestSql.clearRejected(context.sql, batch.stream);
         ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
         ReviewsActor.removed(context.sql);
+        // Its secrets are as they were at that moment, so what it told since may not be so.
+        NamesKeptSql.untold(context.sql, batch.stream.id);
       }
     }
     const first = batch.events[0];

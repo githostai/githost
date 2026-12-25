@@ -69,6 +69,13 @@ function selectSecrets(
     .map(secretOf);
 }
 
+/** Every secret's name: at most MAX_SECRETS. */
+const selectSecretNames = (sql: SqlStorage): string[] =>
+  sql
+    .exec<{ name: string }>("SELECT name FROM ci_secrets ORDER BY name")
+    .toArray()
+    .map((r) => r.name);
+
 /** At most `limit` secrets as stored (sealed), for a run's answer. */
 function selectSealed(
   sql: SqlStorage,
@@ -197,6 +204,7 @@ function deleteAll(sql: SqlStorage): void {
 }
 
 export {
+  selectSecretNames,
   countSecrets,
   deleteAll,
   countVariables,

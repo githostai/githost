@@ -30,6 +30,8 @@
 // yet answers 404 as a deleted one does. Only a 404 that lasts GIVE_UP_ATTEMPTS retries (about a day
 // at the cap) is taken as gone, loudly, so a deleted account's stream doesn't hold the delete saga, or
 // retry, forever.
+import type * as SavedNames from "../saved-names/saved-names.ts";
+import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import { failureLine } from "@githost/lib/failure-line";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -403,6 +405,26 @@ function recordFacts(context: Recording, now: number): void {
   put(context, { to: "tenant", read: "facts" }, now);
 }
 
+/**
+ * Every name a key or a secret is saved under here, for the payer's Tenant (saved-names-actor.ts), in the caller's
+ * transaction, with no event.
+ */
+function recordSavedNames(
+  context: Recording,
+  repoId: number,
+  { names, missing }: SavedNames.Told,
+  now: number,
+): void {
+  put(
+    context,
+    {
+      to: "tenant",
+      item: { type: "repo/saved-names", repoId, names, missing },
+    },
+    now,
+  );
+}
+
 /** Whether the default branch passes changed (DefaultChecksOps), in the caller's transaction, with no event. */
 function recordChecks(
   context: Recording,
@@ -494,6 +516,7 @@ function retell(context: Recording): void {
   QueueSql.replace(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
   });
+  SavedNamesMark.changed(context.sql);
 }
 
 /**
@@ -1299,6 +1322,7 @@ export {
   retell,
   retellPeople,
   telling,
+  recordSavedNames,
   startOver,
   retellQueued,
   FANOUT_ROWS,

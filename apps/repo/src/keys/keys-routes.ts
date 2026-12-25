@@ -469,8 +469,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/asks/:id(\\d+)",
     accepts: [principal],
     subrequests: 2,
-    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 2, written: 0 },
+    // Rows: Its own: 1 read, and the names' telling marked before the keys object is asked and after (saved-names-mark.ts): 4 written, at any size.
+    rows: { read: 8, written: 6 },
     summary:
       "Answer an ask (secrets:write, a person): {value?, where?, until?}. Keys.View. can() (1) and the keys object (1).",
   },
@@ -512,8 +512,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys",
     accepts: [principal],
     subrequests: 2,
-    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 2, written: 0 },
+    // Rows: Its own: 1 read, and the names' telling marked before the keys object is asked and after (saved-names-mark.ts): 4 written, at any size.
+    rows: { read: 8, written: 6 },
     summary:
       "Save a key (secrets:write, a person, or an agent on its own token: keys-http.ts): {name, about?, value, where, sure?}. 201 Keys.View; nobody may use it yet.",
   },
@@ -544,8 +544,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)",
     accepts: [principal],
     subrequests: 2,
-    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 2, written: 0 },
+    // Rows: Its own: 1 read, and the names' telling marked before the keys object is asked and after (saved-names-mark.ts): 4 written, at any size.
+    rows: { read: 8, written: 6 },
     summary: "Remove a key (secrets:write). 204.",
   },
   {
@@ -673,8 +673,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name",
     accepts: [principal],
     subrequests: 3,
-    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 2, written: 0 },
+    // Rows: Its own: 1 read, and the names' telling marked before the keys object is asked and after (saved-names-mark.ts): 4 written, at any size.
+    rows: { read: 8, written: 6 },
     summary:
       "Save a key by its name, or change the one of that name (secrets:write, a person, or an agent on its own token: keys-http.ts): {value, or encrypted_value and key_id sealed to the repository's public key; where (a new key's place, or another); about?; sure?}. 201 Keys.View when new, else 200. A value that doesn't open is 422, and never kept.",
   },
@@ -684,8 +684,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name",
     accepts: [principal],
     subrequests: 3,
-    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 2, written: 0 },
+    // Rows: Its own: 1 read, and the names' telling marked before the keys object is asked and after (saved-names-mark.ts): 4 written, at any size.
+    rows: { read: 8, written: 6 },
     summary: "Remove a key by its name (secrets:write). 204.",
   },
   {
