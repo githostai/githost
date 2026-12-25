@@ -11,3 +11,5 @@ docs:
 When you lower your organization's **Base permissions**, under **Settings › Member privileges**, githost now asks first. If
 you choose **No access**, the question names the members who'd lose every repository that isn't public. **Invite member**
 now says what somebody who joins will get, too.
+
+Since December 25, the question also says which repositories each of the other members would lose.
