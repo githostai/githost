@@ -166,8 +166,8 @@ export interface AgentHead {
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
   /**
-   * What they write starts it if it has never been at work: they may start it, and not only as an administrator,
-   * whose message starts nothing (githost#813).
+   * What they write starts it if it has never been at work, and again after its session was ended: they may start it,
+   * and not only as an administrator, whose message starts nothing (githost#813, githost#902).
    */
   readonly startsByWriting: boolean;
   /**

@@ -2729,12 +2729,12 @@ void describe("server rendering", () => {
     // It isn't stopped, so nothing says that it is.
     assert.doesNotMatch(html, /id="halt-h"/);
     assert.match(note, /write to it then and it starts again/);
-    // Nothing she writes starts one that answers to somebody else, though she may start it herself.
+    // So does what she writes to one that answers to somebody else, where she may start it herself.
     await ending("theirs");
     const theirs = await page();
     assert.match(
       theirs.slice(theirs.indexOf('id="ending"')),
-      /builder-1 isn(?:'|&#39;)t stopped: start it again then, going on with its conversation\./,
+      /builder-1 isn(?:'|&#39;)t stopped: write to it then and it starts again, going on with its conversation\./,
     );
     // Over, both are gone. What she wrote since should have started it, and didn't: it says so, and never to write.
     await ending("over");
