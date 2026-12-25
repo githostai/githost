@@ -32,8 +32,13 @@ export const HEAD_CALLS = 3;
 /** The follow's stream: opened once, and reopened from the next unseen part at most 4 times. */
 export const FOLLOW_OPENS = 5;
 
-/** R2 HEADs looking for a part once the follow can't be reopened, before the band-3 error. */
-export const PART_LOOKS = 8;
+/**
+ * R2 reads that find no part, once the engine no longer knows the flight, before the band-3 error. Only a
+ * part that was already on its way to R2 can still arrive then, in a second or two, and the looks
+ * take 6 s (follow.ts LAST_RESORT_EVERY_MS). A clone whose engine died waits this long to be told
+ * to fetch again (githost#1059).
+ */
+export const PART_LOOKS = 3;
 
 /**
  * How long one follow may wait on its build, summed over its waits (follow.ts `take`), never its
