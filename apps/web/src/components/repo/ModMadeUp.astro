@@ -10,6 +10,7 @@
  */
 import Button from "../Button.astro";
 import KeyWhy from "../keys/KeyWhy.astro";
+import ModWords from "./ModWords.astro";
 import type { MadeUp, MadeUpTried } from "../../lib/repo/mods-offered";
 
 interface Props {
@@ -61,7 +62,7 @@ const SAYS = { refused: "It would refuse this", in: "It would let this in", unas
   {answer !== undefined && (
     <div class="made-says" role="status" tabindex="-1" data-focus-on-load="">
       <p class="made-what">{SAYS[answer.kind]}{answer.kind === "in" && answer.words.length > 0 && ", without reading all of it"}</p>
-      {answer.words.map((w) => <p class="made-words">{w}</p>)}
+      {answer.words.map((w) => <ModWords words={w} />)}
     </div>
   )}
   </div>
@@ -81,5 +82,4 @@ const SAYS = { refused: "It would refuse this", in: "It would let this in", unas
   .made-says { display: flex; flex-direction: column; gap: var(--space-line); padding: var(--space-pair) var(--pad-inline); border-inline-start: 2px solid var(--border-muted); }
   .made-says p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
   .made-what { font-weight: var(--fw-medium); }
-  .made-words { white-space: pre-wrap; }
 </style>

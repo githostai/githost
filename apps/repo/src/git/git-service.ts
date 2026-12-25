@@ -28,6 +28,7 @@ import type { Reads } from "@githost/directory/d1";
 import type { ReadableStream } from "@cloudflare/workers-types";
 import type * as Acts from "../acts/acts.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
+import { wasCut } from "../repo/engine-cut.ts";
 import { resolve, unlessUnseen } from "../repo/unseen.ts";
 import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
@@ -562,14 +563,7 @@ function errLine(bytes: Uint8Array): string | undefined {
  * is a bug, which another try would only repeat.
  */
 function cutHead(e: unknown): boolean {
-  if (!(e instanceof HttpError))
-    return (
-      e instanceof Error &&
-      (Reflect.get(e, "retryable") === true ||
-        /connection|network|disconnected|reset|broken|cut short/i.test(
-          e.message,
-        ))
-    );
+  if (!(e instanceof HttpError)) return wasCut(e);
   return (
     e.status === 500 ||
     e.status === 502 ||
@@ -648,6 +642,7 @@ async function build(
       console.log(
         failureLine(`fetch: the head was cut; try ${String(call + 1)}`, e),
       );
+      await scheduler.wait(AGAIN_MS * call);
     }
   }
 }
@@ -1011,6 +1006,7 @@ async function received(
           e,
         ),
       );
+      await scheduler.wait(AGAIN_MS * attempt);
     }
   }
 }
@@ -1025,6 +1021,11 @@ const MAX_DIRECT = 256 * 1024;
 const MAX_STAGED_BYTES = 128 * 1024 * 1024;
 /** Calls of the engine for one check of a push's pack: the first, and two after a cut. */
 const ENGINE_TRIES = 3;
+/**
+ * Before the second call of a cut one, and twice it before the third. With no wait, all three were
+ * spent within milliseconds of the engine dying, before another could be up (githost#1059).
+ */
+const AGAIN_MS = 1_000;
 
 /**
  * A push's `-o session=<url>` (provenance, docs/api/provenance.md): its normalized URL, null without

@@ -7,8 +7,8 @@
 //
 // - A JSON action: 3 subrequests (D1, RepoDomain, which calls the engine itself, and that), and 1 more (D1)
 //   for a compare whose head is in another repository. Its answer is RepoDomain's, unchanged.
-// - A streamed action (blob, archive, a pull's rawdiff): ≤ 6 (D1, RepoDomain's plan, that, then for a blob the cache's get;
-//   on a miss EngineDomain, and the cache's put for a blob of at most 1 MiB). The bytes are piped
+// - A streamed action (blob, archive, a pull's rawdiff): ≤ 7 (D1, RepoDomain's plan, that, then for a blob the cache's get;
+//   on a miss EngineDomain, once more if the engine stopped with the call in it (repo/engine-cut.ts), and the cache's put for a blob of at most 1 MiB). The bytes are piped
 //   from the engine into the answer, never through a Domain (an archive's EngineDomain builds into
 //   R2 and reads back itself); the answer's headers say what they are
 //   (`x-githost-oid`, `x-githost-size`, `x-githost-ref`), and a refusal or failure is JSON without
@@ -23,6 +23,7 @@ import {
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import type { Reads } from "@githost/directory/d1";
+import { onceMore } from "../repo/engine-cut.ts";
 import { resolve, unlessUnseen } from "../repo/unseen.ts";
 import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
@@ -105,9 +106,8 @@ async function routeCodeService(
       kept.facts.size ?? kept.bytes.byteLength,
       planned.ref,
     );
-  const out = await engine.domain.code(
-    { EngineDomain: env.EngineDomain },
-    planned.plan,
+  const out = await onceMore(action, () =>
+    engine.domain.code({ EngineDomain: env.EngineDomain }, planned.plan),
   );
   if (out.kind === "json")
     return json(engineFailure(out.status, out.value, body.params));

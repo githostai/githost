@@ -87,7 +87,7 @@ export default async function walk(w: Walk): Promise<void> {
   console.log("after: " + (await text(".alone")));
   check(
     "what it told you comes first, about your latest push, whole",
-    yours.includes("refused your push") && yours.includes("0024-drop.sql"),
+    yours.includes("refused your change") && yours.includes("0024-drop.sql"),
     yours,
   );
   const top = (await page.locator(".alone-yours").boundingBox())?.y ?? 9999;
@@ -110,7 +110,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shot("take-out-1440", true);
 
-  // Refused in the website's own editor: who set it up and its page are said there, and that page leads back.
+  // Refused in the website's own editor: who set it up and its page are said there, and that page opens beside it.
   const SQL = "DROP TABLE old_25;\n";
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/harbor/host/edit?ref=main&new=1&path=migrations`);
@@ -125,36 +125,32 @@ export default async function walk(w: Walk): Promise<void> {
     refusal,
   );
   await shot("editor-refused-390");
-  await page
-    .locator(".flash-danger")
-    .getByRole("link", { name: "See what it does" })
-    .click();
-  await page.waitForURL(/\/mods\/migrations\?back=/);
+  const seeMod = async () => {
+    const [mod] = await Promise.all([
+      page.context().waitForEvent("page"),
+      page
+        .locator(".flash-danger")
+        .getByRole("link", { name: "See what it does" })
+        .click(),
+    ]);
+    await mod.waitForLoadState();
+    return mod;
+  };
+  const besideEditor = await seeMod();
   check(
-    "the mod's page has what it told them",
-    /refused your commit[^]*0025-drop\.sql/.test(await text(".alone-yours")),
+    "the mod's page opens beside it, with what it told them",
+    /refused your change[^]*0025-drop\.sql/.test(
+      await text(".alone-yours", besideEditor),
+    ),
   );
-  await shot("from-the-editor-390", true);
-  await page
-    .getByRole("link", { name: "Back to the file you were writing" })
-    .click();
-  await page.waitForURL(/\/edit\?/);
-  await page.waitForTimeout(500);
+  await besideEditor.setViewportSize({ width: 390, height: 844 });
+  await shot("beside-the-editor-390", true, besideEditor);
+  await besideEditor.close();
   check(
-    "and leads back to the file, with its text and name",
-    (await page.locator("#fe-content").inputValue()) === SQL &&
+    "and the editor still has the refusal, the text and the name",
+    (await text(".flash-danger")) === refusal &&
+      (await page.locator("#fe-content").inputValue()) === SQL &&
       (await page.locator("#fe-name").inputValue()) === "0025-drop.sql",
-    await page.locator("#fe-name").inputValue(),
-  );
-  await shot("back-in-the-editor-390");
-  await page.goto(
-    `${mods}/migrations?back=https://example.com/harbor/host/edit`,
-  );
-  check(
-    "it leads nowhere else",
-    (await page
-      .getByRole("link", { name: "Back to the file you were writing" })
-      .count()) === 0,
   );
   // Refused as an upload: the mod's page opens beside it, so the chosen file stays.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -167,14 +163,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator("[data-commit-go]").click();
   await page.locator(".flash-danger", { hasText: "0026-drop.sql" }).waitFor();
   await shot("upload-refused-390", true);
-  const [beside] = await Promise.all([
-    page.context().waitForEvent("page"),
-    page
-      .locator(".flash-danger")
-      .getByRole("link", { name: "See what it does" })
-      .click(),
-  ]);
-  await beside.waitForLoadState();
+  const beside = await seeMod();
   check(
     "from a refused upload, the mod's page opens beside it",
     /0026-drop\.sql/.test(await text(".alone-yours", beside)),
@@ -185,6 +174,67 @@ export default async function walk(w: Walk): Promise<void> {
     (await text("[data-file-chooser]")).includes("0026-drop.sql") &&
       (await page.locator("[data-commit-go]").isEnabled()),
   );
+
+  // A mod that says more: its lines, its list and what to type each stand by themselves, and none of it is HTML.
+  const MOD = `// Keeps folders on somebody's computer out of the notes.
+export function register(on) {
+  on("pre-receive", { paths: ["notes/**"], content: true }, function noFolders($, e, next) {
+    for (const c of e.changes)
+      if (c.new !== undefined && c.new.includes("/home/"))
+        return { refuse: c.path + ":7, 8, 9 each name a folder on somebody's computer. Either:\\n- write \`~/\` there (\`%USERPROFILE%\\\\\` on Windows), or a path from the top of the repository;\\n- or, if the name is made up, write \`you\` in its place, or add \`<!-- paths-ok -->\` to its line, which doesn't show on the page.\\nIf you're pushing with git, amend the commit: a new one on top would leave the path in the history. <b>Not bold</b>, [no link](https://example.com)" };
+    return next(e);
+  });
+}
+`;
+  const added = await fetch(
+    `${base}/api/v3/repos/harbor/host/contents/.githost/mods/no-folders.ts`,
+    {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        message: "Keep folders out of the notes",
+        branch: "main",
+        content: Buffer.from(MOD).toString("base64"),
+      }),
+    },
+  );
+  check("a mod that says more is added", added.ok, await added.text());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/harbor/host/edit?ref=main&new=1&path=notes`);
+  await page.locator("#fe-name").fill("where.md");
+  await page
+    .locator("#fe-content")
+    .fill(["It's in ", "home", "mona", "tables.\n"].join("/"));
+  await page.locator("[data-commit-go]").click();
+  await page.locator(".flash-danger").waitFor();
+  const long = page.locator(".flash-danger");
+  check(
+    "its ways to put it right are a list, with what to type as code",
+    (await long.locator("li").count()) === 2 &&
+      (await long.locator("li code").allInnerTexts()).includes(
+        "<!-- paths-ok -->",
+      ),
+    await long.innerText(),
+  );
+  check(
+    "and the rest is text",
+    (await long.locator("b, a[href*='example.com']").count()) === 0 &&
+      (await long.innerText()).includes("<b>Not bold</b>, [no link]("),
+  );
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await shot(`says-more-390-${colorScheme}`);
+  }
+  await page.goto(`${mods}/no-folders`);
+  await shot("says-more-its-page-390", true);
+  await page.goto(mods);
+  await shot("says-more-its-row-390", true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${mods}/no-folders`);
+  await shot("says-more-its-page-1440");
 
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });

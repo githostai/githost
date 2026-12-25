@@ -42,6 +42,8 @@ const whole = inTwo.lead === "" || inTwo.rest === "" || inTwo.leadWords.length +
   .ld p { margin: 0; }
   /* Under its last words, which were written for a person: apart from them, and quieter. */
   .ld-after { color: var(--fg-muted); font-size: var(--text-sm); }
+  /* What follows, such as what the lead spent, isn't part of its status. */
+  .ld-after:not(:last-child) { margin-bottom: var(--space-inline); }
   .ld summary { cursor: pointer; width: fit-content; color: var(--fg-muted); font-size: var(--text-sm); }
   .ld-at { color: var(--fg-muted); font-size: var(--text-sm); }
 </style>

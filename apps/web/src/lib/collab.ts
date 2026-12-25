@@ -757,9 +757,18 @@ export interface Blocker {
   scope: "pull" | "you";
 }
 
+/** How a hint ends where several rules cover the base: whose it is (repo's merge-gate.ts naming). */
+const ASKED_BY = / \((asked by the rules? for .+)\)$/;
+
+/** Which rule asks it, as a sentence; "" where only one covers the base. */
+export function askedBy(b: Blocker): string {
+  const by = ASKED_BY.exec(b.hint)?.[1];
+  return by === undefined ? "" : `A${by.slice(1)}.`;
+}
+
 /** The required checks a checks blocker names (its hint reads "… at <sha7>: a, b; fix and push"). */
 export function blockerChecks(b: Blocker): string[] {
-  const names = /^[^:]*: ([^;]+)/.exec(b.hint)?.[1];
+  const names = /^[^:]*: ([^;]+)/.exec(b.hint.replace(ASKED_BY, ""))?.[1];
   return names !== undefined
     ? names
         .split(", ")
