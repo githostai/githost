@@ -6,10 +6,12 @@
  * @example <KeysView place={{ kind: "user", id: 7, login: "ada" }} view={view} />
  */
 import { keysPath, type KeysPlace } from "../../lib/account/keys";
+import { keyUsesLogPath } from "../../lib/account/keys-place";
 import type { KeysView } from "../../lib/account/keys-page";
 import PageHeader from "../PageHeader.astro";
 import AccountKeys from "./AccountKeys.astro";
 import AccountKeyView from "./AccountKeyView.astro";
+import AlsoSavedIn from "./AlsoSavedIn.astro";
 import ClaudeKept from "./ClaudeKept.astro";
 import KeyAsks from "./KeyAsks.astro";
 import KeyAskView from "./KeyAskView.astro";
@@ -21,10 +23,12 @@ import WhoGets from "./WhoGets.astro";
 interface Props { place: KeysPlace; view: KeysView }
 const { place, view } = Astro.props;
 const list = keysPath(place);
+const of = place.kind === "user" ? undefined : place.login;
 const whose = place.kind === "user" ? "your" : `${place.login}'s`;
 ---
 {view.mode === "list" ? (
-  <AccountKeys here={list} keys={view.keys} elsewhere={view.elsewhere} canSave={view.canSave} whose={whose} owns={view.owns} did={view.did}>
+  <AccountKeys here={list} log={keyUsesLogPath(place)} keys={view.keys} elsewhere={view.elsewhere} canSave={view.canSave} whose={whose} owns={view.owns} did={view.did}>
+    {view.also !== undefined && view.did?.key !== undefined && <AlsoSavedIn slot="also" name={view.did.key} of={of} saved={view.also} />}
     <KeyAsks slot="asks" list={list} asks={view.asks} />
     <ClaudeKept slot="claude" whose={whose} kept={view.claude.kept} add={view.claude.add} />
   </AccountKeys>
@@ -40,6 +44,7 @@ const whose = place.kind === "user" ? "your" : `${place.login}'s`;
   <><KeyAskView view={view} reach="wherever it works" /><KeyStyles /></>
 ) : (
   <AccountKeyView list={list} held={view.key} uses={view.uses} open={view.open} asking={view.asking} typed={view.typed} about={view.about} problems={view.problems} did={view.did} stale={view.stale}>
+    {view.also !== undefined && <AlsoSavedIn slot="also" name={view.key.name} of={of} saved={view.also} />}
     {view.give !== undefined && <KeyGive here={`${list}/${String(view.key.number)}`} name={view.key.name} any={view.key.where.calls === null} agents={{ of: place.login }} having={view.give.having} repositories={view.give.repositories} agent={view.give.to} until={view.give.until} problems={view.problems} steers={view.give.steers} />}
   </AccountKeyView>
 )}

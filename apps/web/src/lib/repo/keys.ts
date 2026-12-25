@@ -21,6 +21,7 @@ import type * as Keys from "@githost/repo/keys";
 import * as KeysClient from "@githost/repo/keys-repo-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
+import { atWork } from "../account/at-work";
 import { agentGone, type AskedKey, type KeyAsk } from "../keys-asked";
 import type { KeyAct, KeyTaken, KeyThere, UsedIn } from "../keys-held";
 import type { FoundRepo } from "./page";
@@ -51,6 +52,8 @@ export interface KeyUser {
   readonly until: number | null;
   readonly mayPassOn: boolean;
   readonly givenAt: number;
+  /** At work this moment, as far as is known: said only on the key's own page. */
+  readonly atWork: boolean;
   /** When it last sent a request with the key; null if never (the list doesn't say, so null there). */
   readonly lastUsedAt: number | null;
   /** What its machine said of the key, where it was given while the agent ran. */
@@ -85,7 +88,12 @@ export interface KeyList {
 const loginOf = (n: Named, id: number): string | undefined =>
   isAgentId(id) ? n.agents.get(id)?.login : n.accounts.get(id)?.login;
 
-const userOf = (s: Services, n: Named, u: Keys.UserView): KeyUser => ({
+const userOf = (
+  s: Services,
+  n: Named,
+  u: Keys.UserView,
+  busy: ReadonlySet<number>,
+): KeyUser => ({
   agentId: u.agentId,
   login: loginOf(n, u.agentId),
   from: loginOf(n, u.fromId ?? u.givenBy),
@@ -93,6 +101,7 @@ const userOf = (s: Services, n: Named, u: Keys.UserView): KeyUser => ({
   until: u.until,
   mayPassOn: u.mayPassOn,
   givenAt: u.givenAt,
+  atWork: busy.has(u.agentId),
   lastUsedAt: u.lastUsedAt,
   there: u.there,
 });
@@ -125,7 +134,7 @@ export async function keysList(s: Services, r: FoundRepo): Promise<KeyList> {
       name: k.name,
       about: k.about,
       hosts: k.where.hosts,
-      users: k.users.map((u) => userOf(s, n, u)),
+      users: k.users.map((u) => userOf(s, n, u, new Set())),
       userCount: k.userCount,
       workflows: k.workflows !== null,
       mirror: k.mirror !== null,
@@ -212,19 +221,26 @@ export async function keyPage(
     throw e;
   });
   if (k === undefined) return undefined;
-  const n = await names(s, [
-    k.savedBy,
-    k.changedBy,
-    ...k.users.flatMap(userIds),
-    ...(k.workflows === null ? [] : [k.workflows.givenBy]),
-    ...(k.mirror === null ? [] : [k.mirror.givenBy]),
-    ...(k.taken === null
-      ? []
-      : [
-          ...(k.taken.by === null ? [] : [k.taken.by]),
-          ...(k.taken.who.kind === "agent" ? [k.taken.who.id] : []),
-          ...(k.taken.all?.agents ?? []),
-        ]),
+  const [n, busy] = await Promise.all([
+    names(s, [
+      k.savedBy,
+      k.changedBy,
+      ...k.users.flatMap(userIds),
+      ...(k.workflows === null ? [] : [k.workflows.givenBy]),
+      ...(k.mirror === null ? [] : [k.mirror.givenBy]),
+      ...(k.taken === null
+        ? []
+        : [
+            ...(k.taken.by === null ? [] : [k.taken.by]),
+            ...(k.taken.who.kind === "agent" ? [k.taken.who.id] : []),
+            ...(k.taken.all?.agents ?? []),
+          ]),
+    ]),
+    atWork(
+      s,
+      r.view.repo.ownerId,
+      k.users.map((u) => u.agentId),
+    ),
   ]);
   return {
     number: k.number,
@@ -234,7 +250,7 @@ export async function keyPage(
     where: k.where,
     saved: actOf(s, n, k.savedBy, k.savedAt),
     changed: actOf(s, n, k.changedBy, k.changedAt),
-    users: k.users.map((u) => userOf(s, n, u)),
+    users: k.users.map((u) => userOf(s, n, u, busy)),
     workflows:
       k.workflows === null
         ? null
