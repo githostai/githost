@@ -23,5 +23,6 @@ const here = Astro.url.pathname + Astro.url.search;
   import { againIn } from "../../lib/unanswered";
   import { askUntilOpen } from "../../lib/ask-again";
   if (document.querySelector("[data-busy]") !== null)
-    askUntilOpen(location.href, againIn, () => location.reload());
+    // Up to half as long again, so that pages turned away together don't come back together.
+    askUntilOpen(location.href, (asked) => againIn(asked) * (1 + Math.random() / 2), () => location.reload());
 </script>
