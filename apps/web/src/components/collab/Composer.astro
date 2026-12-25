@@ -14,6 +14,7 @@ import IdentityMark from "../IdentityMark.astro";
 import SendId from "../SendId.astro";
 import SignInTo from "../SignInTo.astro";
 import Reach from "./Reach.astro";
+import Body from "./Body.astro";
 import type { ReachHere } from "../../lib/reach";
 interface Props {
   noun: "issue" | "pull request";
@@ -36,8 +37,11 @@ interface Props {
    * answered, or come any other way.
    */
   answers?: string | undefined;
-  /** The question itself, where something stands between it and the box: they see what they're answering as they write. */
-  asked?: { words: string; href: string } | undefined;
+  /**
+   * The question itself, where something stands between it and the box: they see what they're answering as they write.
+   * It's as it was written, since an answer may be "2": a long one scrolls in its place rather than being cut.
+   */
+  asked?: { text: string | null; html: string | undefined; href: string } | undefined;
 }
 const { noun, state, merged = false, reopens = true, can, gutter = true, answers, asked } = Astro.props;
 const issue = noun === "issue";
@@ -53,7 +57,8 @@ const Wrap = gutter ? "div" : Fragment;
 ) : (
 <section class:list={["composer", answers !== undefined && "composer-answers"]} aria-labelledby="composer-h" data-awaits={answers === undefined ? undefined : ""}>
   <h2 id="composer-h" class="composer-h">{answers === undefined ? "Add a comment" : `Answer ${answers}`}</h2>
-  {asked !== undefined && <p class="composer-asked"><q>{asked.words}</q> <a href={asked.href}>See the comment</a></p>}
+  {asked !== undefined && <div class="composer-asked" role="group" aria-label={`What ${answers ?? "it"} asked`} tabindex="0"><Body text={asked.text} html={asked.html} /></div>}
+  {asked !== undefined && <p class="small"><a href={asked.href}>See it in the conversation</a></p>}
   {can.can_comment.ok ? (
     <form method="post" class="stack">
       <SendId />
@@ -101,8 +106,9 @@ const Wrap = gutter ? "div" : Fragment;
   .composer-h { font-size: var(--text-md); font-weight: var(--fw-semibold); margin: 0; }
   .composer-actions { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
   .composer p { margin: 0; }
-  .composer-asked { font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
+  .composer-asked { max-height: min(12rem, 30vh); overflow-y: auto; overflow-wrap: anywhere; padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); }
   .composer .stack > * + * { margin-top: var(--space-parts); }
   #comment-body { scroll-margin-top: 7rem; } /* spacing: come to by its address, it keeps its heading and tabs in sight */
   .composer-answers #comment-body { scroll-margin-top: 16rem; } /* spacing: and the end of the question above it */
+  .composer-asked ~ form #comment-body { scroll-margin-top: 24rem; } /* spacing: and all the box shows of the question */
 </style>

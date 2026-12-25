@@ -181,6 +181,16 @@ export default async function walk(w: Walk): Promise<void> {
         check(`${name} asks her`, asked.isError !== true, asked);
         return Number(issue.body.number);
       },
+      /** Says something on an issue that somebody else opened. */
+      say: async (number: number, markdown: string): Promise<void> => {
+        const said = await live.host.mcp.call("githost", "comment", {
+          repo: `mara/${on}`,
+          number,
+          markdown,
+          session: id,
+        });
+        check(`${name} comments`, said.isError !== true, said);
+      },
       /** It's handed what was written to it, as githost's plugin takes it. */
       take: async (words: string): Promise<void> => {
         let taken = false;
@@ -201,6 +211,10 @@ export default async function walk(w: Walk): Promise<void> {
 
   const LONG =
     "Decide whether the printed tide tables for the northern harbors keep feet beside meters, or drop feet from the 2027 edition onward";
+  // Options to choose from, by number, with no colon before them; and more than a phone's screen of them.
+  const OPTIONS =
+    "@mara How shall the moon be printed?\n\n1. Full words\n2. Signs\n3. Both, with a key";
+  const MANY = `@mara Which wind shall I add?\n\n${Array.from({ length: 14 }, (_, i) => `${String(i + 1)}. The wind at harbor ${String(i + 1)}, as the harbor master there writes it down each morning`).join("\n")}`;
   const questions = [
     ["kelp-reader", LONG, "@mara Do we keep feet beside meters?"],
     [
@@ -208,8 +222,8 @@ export default async function walk(w: Walk): Promise<void> {
       "Which twelve harbors the first tables cover, and in what order they're printed",
       "@mara Is this list of twelve right?",
     ],
-    ["moon-keeper", "Name the moon's phases", "@mara Full words, or signs?"],
-    ["wind-watcher", "Add the wind", "@mara Shall I add the wind?"],
+    ["moon-keeper", "Name the moon's phases", OPTIONS],
+    ["wind-watcher", "Add the wind", MANY],
   ] as const;
   const onIssue: number[] = [];
   const started: Awaited<ReturnType<typeof start>>[] = [];
@@ -219,8 +233,8 @@ export default async function walk(w: Walk): Promise<void> {
     onIssue.push(await agent.ask(title, markdown));
     await agent.stop();
   }
-  const going = await start("sun-counter", "tides");
-  await going.ask("Sunrise by the minute", "@mara To the minute? Going on.");
+  const sun = await start("sun-counter", "tides");
+  await sun.ask("Sunrise by the minute", "@mara To the minute? Going on.");
 
   await page.setViewportSize({ width: 1440, height: 1300 });
   /** Everything in the list, by name: with a row, top to bottom, then named under them. */
@@ -342,6 +356,54 @@ export default async function walk(w: Walk): Promise<void> {
     (await buttons()) === "Answer",
     await buttons(),
   );
+  // With a comment after the question, the box says it again, numbers and all (githost#1089).
+  for (const [n, what, last] of [
+    [2, "options", "Both, with a key"],
+    [3, "a-long-question", "The wind at harbor 14"],
+  ] as const) {
+    const at = String(onIssue[n]);
+    await sun.say(onIssue[n] ?? 0, "The tables for this are in.");
+    await page.goto(`${base}/mara/tides/issues/${at}`);
+    const id = await page
+      .locator('[id^="issuecomment-"]')
+      .first()
+      .getAttribute("id");
+    const to = `${base}/mara/tides/issues/${at}?answer=${String(id).replace("issuecomment-", "")}#${String(id)}`;
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(base);
+        await page.goto(to);
+        await page.locator('.answer-to a[href="#comment-body"]').click();
+        const again = box.locator(".composer-asked");
+        const [asked, writes] = [
+          await again.boundingBox(),
+          await page.locator("#comment-body").boundingBox(),
+        ];
+        check(
+          `${what}: the question and the box are both in sight at ${String(width)}, ${colorScheme}`,
+          asked !== null &&
+            writes !== null &&
+            asked.y >= 0 &&
+            writes.y + writes.height <= 844,
+          { asked, writes },
+        );
+        await shot(`${what}-${String(width)}-${colorScheme}`);
+      }
+    check(
+      `${what}: they're all there, as a numbered list`,
+      (
+        await box.locator(".composer-asked ol > li").last().innerText()
+      ).includes(last),
+    );
+    check(
+      `${what}: no id is on the page twice`,
+      (await page.evaluate<number>(
+        "(() => { const all = [...document.querySelectorAll('[id]')].map((e) => e.id); return all.length - new Set(all).size; })()",
+      )) === 0,
+    );
+  }
   // From Notifications, where another of them waits, not opened yet.
   const fromNews = async (words: string): Promise<string> => {
     await page.goto(`${base}/notifications`);

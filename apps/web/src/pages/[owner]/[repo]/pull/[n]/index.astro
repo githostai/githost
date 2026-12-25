@@ -1,6 +1,5 @@
 ---
 import { answering } from "../../../../../lib/answering";
-import { gist } from "../../../../../lib/feedrows";
 import TickForm from "../../../../../components/collab/TickForm.astro";
 import { withTickBoxes } from "../../../../../lib/tick-boxes";
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
@@ -449,7 +448,7 @@ const naming = { where: pageWhere(Astro.params, Astro.url.pathname), me };
 const question = answering(Astro.url, comments, me?.name);
 const answers = question === undefined ? undefined : agentNamed(question.user.login, undefined, naming.where, naming.me).shown;
 /** Said again in the box: the merge box and the review are between the two. */
-const askedHere = question === undefined ? undefined : { words: gist(question.body ?? ""), href: `#issuecomment-${question.id}` };
+const askedHere = question === undefined ? undefined : { text: question.body, html: question.body_html, href: `#issuecomment-${question.id}` };
 const verb = (r: PullReview) =>
   r.state === "APPROVED" ? "approved these changes" : r.state === "CHANGES_REQUESTED" ? "requested changes" : r.state === "DISMISSED" ? "reviewed (dismissed)" : "reviewed";
 // The merge station's tone, for its icon on the rail: what the merge box's first line says.
