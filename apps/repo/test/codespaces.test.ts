@@ -1524,7 +1524,21 @@ describe("the audit log of a level's secrets", () => {
         at(40, 11, () => {
           replace("REMADE");
           make("RESTORED", 2, "OLD_NAME");
+          make("RESTORED_TWICE", 2, "OLD_NAME");
+          make("RESTORED_REPLACED", 2, "OLD_NAME");
         });
+        // Over the one restored before: an update, whose entry doesn't say it's a restore.
+        at(50, 12, () =>
+          sql.exec(
+            "UPDATE codespaces_secrets SET version = 3, sealed_as = 'OLDER_NAME' WHERE name = 'RESTORED_TWICE'",
+          ),
+        );
+        // As a new value does.
+        at(60, 13, () =>
+          sql.exec(
+            "UPDATE codespaces_secrets SET version = 3, sealed_as = NULL WHERE name = 'RESTORED_REPLACED'",
+          ),
+        );
         migrateTo(7);
 
         const dated = Object.fromEntries(
@@ -1542,6 +1556,8 @@ describe("the audit log of a level's secrets", () => {
           REPLACED: [20, 9],
           REMADE: [40, 11],
           RESTORED: [undefined, undefined],
+          RESTORED_TWICE: [undefined, undefined],
+          RESTORED_REPLACED: [60, 13],
         });
       },
     );
