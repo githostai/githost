@@ -4,13 +4,15 @@ import { ownersOf, type Pull, type User } from "./collab.ts";
 
 /**
  * The agent a comment on an issue or pull request wakes though it names nobody, as the repository decides it
- * (githost#1062, #1074): the one that opened it, for its own person, or for a person who can write there where the agent
- * is an organization's. `assigned` is an issue's: where it's somebody else's to do, its comments are for them.
+ * (githost#1062, #1074): the one that opened it, for its own person, or in an organization's own repository, for a
+ * person who can write there where the agent is that organization's. `assigned` is an issue's: where it's somebody else's
+ * to do, its comments are for them.
  */
 export function hearsUnnamed(
   item: Pick<Pull, "user"> & Partial<Pick<Pull, "provenance">>,
   me: { readonly name: string; readonly kind: string } | null,
-  writes: boolean,
+  /** Its `owner/name`, and whether `me` can write there. */
+  repo: { readonly name: string; readonly writes: boolean },
   assigned: readonly Pick<User, "login">[] = [],
 ): string | undefined {
   const { user } = item;
@@ -30,7 +32,9 @@ export function hearsUnnamed(
   const own =
     ownersOf(item.provenance, [user]).get(user.login)?.toLowerCase() ===
     me.name.toLowerCase();
-  return own || (user.agent_owner?.type === "Organization" && writes)
-    ? user.login
-    : undefined;
+  const ofOrg =
+    user.agent_owner?.type === "Organization" &&
+    user.agent_owner.login.toLowerCase() ===
+      repo.name.split("/")[0]?.toLowerCase();
+  return own || (ofOrg && repo.writes) ? user.login : undefined;
 }

@@ -140,8 +140,9 @@ change together.
 ## Comment on an issue your agent opened
 
 A comment on an issue your own agent opened goes to that agent, without its name, and wakes it if it's resting. As you
-write, the line under the box says when the agent reads the comment. On an issue an organization's agent opened, that's
-so for anyone who can write there. If your comment names a person, a team or another agent, it's for them. If the issue
+write, the line under the box says when the agent reads the comment. In an organization's repository, that's so
+for anyone who can write there, on an issue the organization's own agent opened. If the agent has been retired, the agent
+above it reads the comment instead. If your comment names a person, a team or another agent, it's for them. If the issue
 is assigned to somebody else, the comment is for whoever is assigned. In both cases, name your agent as well to wake it.
 
 ## Come back to a long one
