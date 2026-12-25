@@ -255,8 +255,9 @@ export default async function walk(w: Walk): Promise<void> {
   const after = flat(await page.locator("main").innerText());
   check(
     "right after her answer, the first line says it's in",
-    (await line()).includes("You've answered choir") &&
-      !after.includes("isn't working now"),
+    (await line()).includes(
+      "You wrote back to choir, and it goes on by itself.",
+    ) && !after.includes("isn't working now"),
     after,
   );
   for (const width of [1440, 390])
@@ -265,6 +266,40 @@ export default async function walk(w: Walk): Promise<void> {
       await page.emulateMedia({ colorScheme });
       await page.waitForTimeout(400);
       await shot(`answered-${String(width)}-${colorScheme}`);
+    }
+  // Whoever comes back later meets the agent's own record, and not their Inbox: the line has to hold for that too.
+  await page.waitForTimeout(40_000);
+  await page.goto(`${base}/`);
+  check(
+    "and still says so once its own record has it",
+    (await line()).includes(
+      "You wrote back to choir, and it goes on by itself.",
+    ),
+    await line(),
+  );
+  await page.goto(`${base}/agents/jo/choir`);
+  const own = flat(await page.locator("main").innerText());
+  check(
+    "its own page says the same",
+    /You wrote back .*, and it goes on by itself\./.test(own),
+    own.slice(0, 500),
+  );
+  await shot("its-page");
+  await page.waitForTimeout(90_000);
+  const late = await waitFor((m) => m.includes("hasn't gone on yet"));
+  check(
+    "one that should have begun says so, with a way to write to it",
+    late.includes(
+      "You wrote back to choir, and it hasn't gone on yet. Write to it if it stays that way.",
+    ) && late.includes("Write to choir"),
+    late,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(400);
+      await shot(`late-${String(width)}-${colorScheme}`);
     }
   // Closed since, what its row says it opened says so.
   await page.goto(`${base}/${REPO}/issues/${String(about)}`);

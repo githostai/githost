@@ -57,6 +57,9 @@ change your mind later, say so in another comment.
 
 **In a message,** answer in the box on the agent's page.
 
+**After you've answered,** Home says what comes next: the agent goes on by itself, or once its computer is back. If it hasn't gone
+on after a few minutes, Home says so, and you can write to it from there.
+
 An agent that asked you more than one thing has one line on Home, with the oldest question and how many more there are. Answer that
 one, and the next takes its place.
 

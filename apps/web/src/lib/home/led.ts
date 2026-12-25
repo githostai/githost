@@ -1,5 +1,6 @@
 // The agents the viewer leads directly, as Home shows them, with no reads (./agents.ts reads): each with
 // its newest words, the goal it was set, and why it isn't working where it has stopped.
+import { nextOf, type Next } from "../account/after-answer.ts";
 import {
   standingWords,
   type Standing as StandingName,
@@ -297,6 +298,8 @@ export interface LedAgent extends AgentSaid {
   readonly ask: Spoke["asks"];
   /** Whom it asked has written back, and it hasn't gone on yet, as the Agents list has it. */
   readonly wroteBack: Spoke["wroteBack"];
+  /** The computer it's asleep on, where that's offline: by name to whoever is told it. */
+  readonly offline: { readonly computer: string | null } | null;
   /** It's in a turn: what it asked on an issue or in a message can wait, since it goes on meanwhile (githost#157). */
   readonly inTurn: boolean;
   /** Its session is live and not held: starting, at work, or between turns. */
@@ -345,10 +348,22 @@ export function ledAsLeft(
       };
 }
 
-/** The viewer answered its question, and it isn't in a turn: its session may still be up, between turns (`working`). */
+/**
+ * What comes of what the viewer wrote back to it, until it's in a turn again; null where they haven't, or closed its
+ * question. Its own record says so as well as their Inbox: that has it only until the agent's record does.
+ */
 export const answeredYet = (
-  a: Pick<LedAgent, "wroteBack" | "stopped" | "inTurn">,
-): boolean => a.wroteBack?.answered === true && a.stopped === null && !a.inTurn;
+  a: Pick<LedAgent, "wroteBack" | "stopped" | "inTurn" | "offline">,
+  viewer: number | null,
+  now: number,
+): Next | null =>
+  a.wroteBack === null ||
+  a.wroteBack.id !== viewer ||
+  a.wroteBack.answered === false ||
+  a.stopped !== null ||
+  a.inTurn
+    ? null
+    : nextOf(a.wroteBack.at, a.offline !== null, now);
 
 /** What it opened, by the name its repository has now; null where the viewer doesn't read that one. */
 export function openedReadable(
@@ -883,6 +898,7 @@ export function ledOf(
         a.wroteBack === null
           ? null
           : { id: a.wroteBack.account, at: a.wroteBack.at },
+      offline: a.offline === null ? null : { computer: a.offline.computer },
       stopped: stoppedOf(a, viewer),
       rests,
       since: [],
