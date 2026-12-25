@@ -14,6 +14,7 @@
  *
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
+import { toAnswer } from "../../lib/answering";
 import { causeAndRemedy, causeWords, tryingWords } from "@githost/auth/cause-words";
 import { actOf, asksYou, heldAsk, idleForYou, idleSince, isLate, isQuestion, justAnswered, questionLine, spokeAt, whenRead, windowWords, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY, triesSooner } from "../../lib/account/agent-state";
@@ -244,7 +245,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {inboxAsk !== undefined && (
       <div class="sr-asked">
         <p class="ink-links">{inboxAsk.review === true ? "Asks you to look at" : "Asked you on"} <a href={inboxAsk.href}>{inboxAsk.title}</a>.</p>
-        {inboxAsk.review === true ? <a class="sr-act" href={inboxAsk.href}>Look at it<span class="sr-only">, for {shown}</span></a> : <QuestionActs login={a.login} shown={shown} on={inboxAsk.href} since={null}><a class="sr-act" href={inboxAsk.href}>Answer there<span class="sr-only"> {shown}, on {inboxAsk.title}</span></a></QuestionActs>}
+        {inboxAsk.review === true ? <a class="sr-act" href={inboxAsk.href}>Look at it<span class="sr-only">, for {shown}</span></a> : <QuestionActs login={a.login} shown={shown} on={inboxAsk.href} since={null}><a class="sr-act" href={toAnswer(inboxAsk.href)}>Answer there<span class="sr-only"> {shown}, on {inboxAsk.title}</span></a></QuestionActs>}
       </div>
     )}
     {((asksMe && !question) || heldOther) && (
@@ -253,14 +254,14 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
         {asksMe && held === null && (a.asks?.on === "message" || (askedTwice && asked !== null)) ? <QuestionActs login={a.login} shown={shown} on={asked === null ? null : messageAsked(asked.id)} since={askedTwice && asked !== null ? asked.at : a.asks!.since}>{answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}</QuestionActs>
           : answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}
         {held !== null && held.at !== null && <a class="sr-act" href={held.at.href}>{held.at.label}<span class="sr-only"> for {shown}</span></a>}
-        {!askedTwice && askedAt !== null && <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>}
+        {!askedTwice && askedAt !== null && <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={toAnswer(askedAt)}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>}
       </div>
     )}
     {/* Asked in a message and on an issue: each question has its own words above its own button. */}
     {askedTwice && askedAt !== null && (
       <div class="sr-asked">
         <p class="ink-links">Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(statusWords(askedWords.words))}</q></> : "."}</p>
-        <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>
+        <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={toAnswer(askedAt)}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>
       </div>
     )}
     {steer !== undefined && (!asksMe || (sent !== null && (a.asks?.since ?? 0) <= sent.at)) && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={sent} open={box !== null} /></div>}

@@ -180,7 +180,11 @@ void test("a question is quoted in its asker's words, and its links open at the 
       "Feet or meters?",
       "On",
       { title: "mara/tides#1", href },
-      { label: "Answer there", href },
+      // Whoever presses that comes to answer, and the page's box is for it (githost#1089).
+      {
+        label: "Answer there",
+        href: "/mara/tides/issues/1?answer=31#issuecomment-31",
+      },
       "/mara/tides/issues/1",
       "mara/tide-lead",
     ],

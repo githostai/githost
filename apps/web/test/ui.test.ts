@@ -543,7 +543,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       section("waiting-h"),
-      /href="\/acceptance\/atlas\/pull\/4#issuecomment-41"[^>]*>Answer there<span class="sr-only"[^>]*> builder-1, Stream large files</,
+      /href="\/acceptance\/atlas\/pull\/4\?answer=41#issuecomment-41"[^>]*>Answer there<span class="sr-only"[^>]*> builder-1, Stream large files</,
     );
     // Her laptop asks, through her Inbox, whether its agents' transcripts come to githost: a line to its own
     // page, where she chooses (githost#481). No answer here.

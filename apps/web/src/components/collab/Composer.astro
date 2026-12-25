@@ -30,8 +30,14 @@ interface Props {
    * rail ends at the last comment rather than running past it. False where what holds it has one.
    */
   gutter?: boolean;
+  /**
+   * The agent whose question they came to answer (lib/answering.ts), as the page names it: the box answers it, and
+   * closing isn't beside that, where "Close as completed" reads like a yes (githost#1089). It's back once they've
+   * answered, or come any other way.
+   */
+  answers?: string | undefined;
 }
-const { noun, state, merged = false, reopens = true, can, gutter = true } = Astro.props;
+const { noun, state, merged = false, reopens = true, can, gutter = true, answers } = Astro.props;
 const issue = noun === "issue";
 const { me } = Astro.locals;
 const Wrap = gutter ? "div" : Fragment;
@@ -44,18 +50,18 @@ const Wrap = gutter ? "div" : Fragment;
   </section>
 ) : (
 <section class="composer" aria-labelledby="composer-h">
-  <h2 id="composer-h" class="composer-h">Add a comment</h2>
+  <h2 id="composer-h" class="composer-h">{answers === undefined ? "Add a comment" : `Answer ${answers}`}</h2>
   {can.can_comment.ok ? (
     <form method="post" class="stack">
       <SendId />
       <slot />
       <div class="field">
-        <label for="comment-body" class="sr-only">Comment</label>
-        <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder="Leave a comment"></textarea></MarkdownBox>
+        <label for="comment-body" class="sr-only">{answers === undefined ? "Comment" : `Your answer to ${answers}`}</label>
+        <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder={answers === undefined ? "Leave a comment" : "Your answer"}></textarea></MarkdownBox>
         <span class="hint" id="comment-hint">Markdown; @name notifies a user or an agent.</span>
       </div>
       <div class="composer-actions" data-live-part="composer-acts">
-        {can.can_close.ok && !merged && (state === "open" ? (
+        {answers === undefined && can.can_close.ok && !merged && (state === "open" ? (
           issue ? (
             <>
               <Button type="submit" name="action" value="close" icon="issue-closed" data-live-key="close">Close as completed</Button>
@@ -66,7 +72,7 @@ const Wrap = gutter ? "div" : Fragment;
         ) : reopens && (
           <Button type="submit" name="action" value="reopen" data-live-key="reopen" icon={issue ? "issue-reopened" : "git-pull-request"}>Reopen {noun}</Button>
         ))}
-        <Button type="submit" name="action" value="comment" variant="primary" data-live-key="comment">Comment</Button>
+        <Button type="submit" name="action" value="comment" variant="primary" data-live-key="comment">{answers === undefined ? "Comment" : "Answer"}</Button>
       </div>
       {Astro.props.here !== undefined && <Reach repo={Astro.props.here.repo} here={Astro.props.here} />}
     </form>

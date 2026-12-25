@@ -279,22 +279,77 @@ export default async function walk(w: Walk): Promise<void> {
   await four("waiting", "#waiting-h");
   await page.setViewportSize({ width: 1440, height: 1300 });
   await page.getByRole("link", { name: /^Answer there kelp-reader/ }).click();
-  await page.waitForURL(/\/mara\/harbors\/issues\/\d+#issuecomment-\d+$/);
+  await page.waitForURL(
+    /\/mara\/harbors\/issues\/\d+\?answer=\d+#issuecomment-\d+$/,
+  );
   check(
     "Answer there opens the comment that asks",
-    page.url().includes(`/issues/${String(onIssue[0])}#`) &&
+    page.url().includes(`/issues/${String(onIssue[0])}?`) &&
       (await page.locator(new URL(page.url()).hash).innerText()).includes(
         "Do we keep feet beside meters?",
       ),
     page.url(),
   );
-  await shot("the-question");
-  await call(
-    "POST",
-    `/api/v3/repos/mara/harbors/issues/${String(onIssue[0])}/comments`,
-    seed.token,
-    { body: "@mara/kelp-reader Keep both." },
+  // She came to answer (githost#1089): one press from the question to the box, which says whom she answers, and has
+  // nothing beside it that would close the issue.
+  const asks = page.url();
+  const bare = asks.replace(/\?answer=\d+/, "");
+  const box = page.locator("section.composer");
+  const buttons = async (): Promise<string> =>
+    (await box.locator(".composer-actions button").allInnerTexts()).join(", ");
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(base);
+      await page.goto(asks);
+      await shot(`the-question-${String(width)}-${colorScheme}`);
+      await page.getByRole("link", { name: "Answer kelp-reader" }).click();
+      check(
+        `the cursor is in the box at ${String(width)}, ${colorScheme}`,
+        (await page.evaluate("document.activeElement?.id")) === "comment-body",
+      );
+      await shot(`the-box-${String(width)}-${colorScheme}`);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`the box fits ${String(width)}`, over <= 0, over);
+    }
+  check(
+    "it says whom she answers",
+    (await box.locator("h2").innerText()) === "Answer kelp-reader",
   );
+  check(
+    "and Answer is its one button",
+    (await buttons()) === "Answer",
+    await buttons(),
+  );
+  await page.goto(bare);
+  check(
+    "come to any other way, the box is as ever",
+    (await buttons()) === "Close as completed, Close as not planned, Comment",
+    await buttons(),
+  );
+  await page.goto(asks);
+  await page.locator("#comment-body").fill("Keep both.");
+  await box.getByRole("button", { name: "Answer" }).click();
+  await page.waitForURL(/done=/);
+  await page
+    .locator("section.composer h2", { hasText: "Add a comment" })
+    .waitFor();
+  check(
+    "answered, closing is back",
+    (await buttons()).includes("Close as completed"),
+    await buttons(),
+  );
+  await shot("answered-on-the-issue");
+  await page.goto(asks);
+  check(
+    "and the same link has nothing left to answer",
+    (await box.locator("h2").innerText()) === "Add a comment",
+  );
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 1300 });
   // It never takes the message: answered is answered, whether or not it has read that.
   const took = await until(
     "answered, and not read yet, it leaves the list",
