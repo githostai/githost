@@ -914,6 +914,23 @@ void test("a key's entries say what was done with it", () => {
     said({ what: "key", before: {} }),
     "mona removed key NPM_TOKEN in geo/orbit",
   );
+  // A new value is told from a change of where it may go.
+  strictEqual(
+    said({
+      what: "key",
+      before: { version: 1, savedAt: 1_000 },
+      after: { version: 2, savedAt: 2_000 },
+    }),
+    "mona replaced key NPM_TOKEN in geo/orbit",
+  );
+  strictEqual(
+    said({
+      what: "key",
+      before: { version: 1, savedAt: 1_000, where: { hosts: ["a.example"] } },
+      after: { version: 2, savedAt: 1_000, where: { hosts: ["b.example"] } },
+    }),
+    "mona changed where key NPM_TOKEN in geo/orbit may go",
+  );
   strictEqual(
     said({ what: "key-use", who, after: {} }),
     "mona let geo/atlas use key NPM_TOKEN in geo/orbit",

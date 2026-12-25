@@ -1353,10 +1353,10 @@ async function writersBring(
 async function baseOnly(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-): Promise<Reach.BaseOnlyAnswer> {
-  return (
-    await callTenant(access, ref, "GET", "/reach/base/only")
-  ).json<Reach.BaseOnlyAnswer>();
+): Promise<Older<Reach.BaseOnlyAnswer, "keep" | "losses">> {
+  return (await callTenant(access, ref, "GET", "/reach/base/only")).json<
+    Older<Reach.BaseOnlyAnswer, "keep" | "losses">
+  >();
 }
 
 /** `PUT /reach/writers-bring` (an org owner): yes or no, and the setting as it then stands. */

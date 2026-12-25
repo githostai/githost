@@ -8327,6 +8327,8 @@ describe("a writer bringing their own agent (githost#648)", () => {
       // Their only role, and their team's, is on a repository that was deleted: kept for its restore.
       const DELETED = 7_005;
       const TEAM_DELETED = 7_006;
+      // Given only a public repository, which anyone can read: they lose every other one.
+      const OPEN = 7_007;
       const GONE = 9_999_999;
       await runInDurableObject(
         env.TenantDomain.getByName(org()),
@@ -8340,6 +8342,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
               EMPTY,
               DELETED,
               TEAM_DELETED,
+              OPEN,
             ])
               sql.exec(
                 "INSERT INTO members (account_id, role) VALUES (?, 'member')",
@@ -8373,6 +8376,18 @@ describe("a writer bringing their own agent (githost#648)", () => {
               GIVEN,
             );
             sql.exec(
+              "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (9000001, 'octo-org/second', ?, 'internal')",
+              A.org,
+            );
+            sql.exec(
+              "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (9000002, 'octo-org/open', ?, 'public')",
+              A.org,
+            );
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (9000002, ?, 'write')",
+              OPEN,
+            );
+            sql.exec(
               "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, 903, 'write')",
               GONE,
             );
@@ -8383,11 +8398,41 @@ describe("a writer bringing their own agent (githost#648)", () => {
             );
           }),
       );
-      expect(await only()).toEqual({
-        count: before.count + 4,
+      const after = (await only()) as Reach.BaseOnlyAnswer;
+      expect(after).toMatchObject({
+        count: before.count + 5,
         more: false,
-        accountIds: [...before.accountIds, LONE, EMPTY, DELETED, TEAM_DELETED],
+        accountIds: [
+          ...before.accountIds,
+          LONE,
+          EMPTY,
+          DELETED,
+          TEAM_DELETED,
+          OPEN,
+        ],
+        keep: before.keep + 2,
       });
+      // Those who keep the one repository they were given lose each other that isn't public, by name.
+      const closed = await runInDurableObject(
+        env.TenantDomain.getByName(org()),
+        (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ name: string }>(
+              "SELECT name FROM repos WHERE owner_id = ? AND visibility <> 'public' AND repo_id <> ? ORDER BY name_lc",
+              A.org,
+              REPOS.orgRepo,
+            )
+            .toArray()
+            .map((r) => r.name),
+      );
+      expect(closed.length).toBeGreaterThan(0);
+      expect(after.losses?.repositories).toBe(closed.length + 1);
+      for (const accountId of [TEAMED, GIVEN])
+        expect(after.losses?.people).toContainEqual({
+          accountId,
+          count: closed.length,
+          names: closed,
+        });
       for (const [who, status] of [
         ["member", 403],
         ["stranger", 404],
