@@ -2482,7 +2482,8 @@ void describe("server rendering", () => {
 
   void test("an agent that has never run says why what you wrote didn't start it, and promises no start (githost#902)", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
-    const ns = await up.getDurableObjectNamespace(
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
       "AccountDomain",
       "githost-web",
     );
