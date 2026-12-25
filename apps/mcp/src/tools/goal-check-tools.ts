@@ -434,7 +434,7 @@ const turnEnd: Tool = {
           ]
         : []),
       // githost has asked its person about a step it was refused: told that nothing is pending, it would ask them again.
-      ...(turn.stepAsked === true
+      ...(turn.stepAsked
         ? [
             {
               on: "permission",
