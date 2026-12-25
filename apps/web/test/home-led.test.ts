@@ -860,17 +860,28 @@ void test("one that has said nothing says what it opened, where the viewer reads
   );
 });
 
-void test("one whose question the viewer answered hasn't gone on until it's in a turn, though its session is up (githost#1089)", () => {
-  const wroteBack = { id: 1, at: 5, answered: true };
-  const between = { wroteBack, stopped: null, inTurn: false };
-  assert.equal(answeredYet(between), true);
-  assert.equal(answeredYet({ ...between, inTurn: true }), false);
-  // Closed without an answer, or nothing said to it.
+void test("one the viewer wrote back to says what comes of it until it's in a turn, by its own record as by their Inbox (githost#1089)", () => {
+  // As the agent's own record has it, which can't say whether it was an answer: what Home reads once a few seconds are past.
+  const wroteBack = { id: 1, at: 5 };
+  const between = { wroteBack, stopped: null, inTurn: false, offline: null };
+  assert.equal(answeredYet(between, 1, 6), "soon");
+  assert.equal(answeredYet(between, 1, 6 + 10 * 60_000), "late");
   assert.equal(
-    answeredYet({ ...between, wroteBack: { ...wroteBack, answered: false } }),
-    false,
+    answeredYet({ ...between, offline: { computer: "cedar" } }, 1, 6),
+    "offline",
   );
-  assert.equal(answeredYet({ ...between, wroteBack: null }), false);
+  assert.equal(answeredYet({ ...between, inTurn: true }, 1, 6), null);
+  // Somebody else's words, a question closed without an answer, or nothing said to it.
+  assert.equal(answeredYet(between, 2, 6), null);
+  assert.equal(
+    answeredYet(
+      { ...between, wroteBack: { ...wroteBack, answered: false } },
+      1,
+      6,
+    ),
+    null,
+  );
+  assert.equal(answeredYet({ ...between, wroteBack: null }, 1, 6), null);
 });
 
 void test("one that isn't at work says so, and since when: its status is from before that (githost#157)", () => {

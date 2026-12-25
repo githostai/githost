@@ -195,9 +195,10 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-name", "DEPLOY_TOKEN");
   await page.fill("#key-key", "not-a-real-key-3");
   await page.fill("#key-hosts", "deploy.example.com");
-  await page
-    .getByRole("checkbox", { name: "harbor/lead", exact: true })
-    .check();
+  // harbor has more agents than are listed, so a field finds any of them.
+  await page.fill("#key-to", "lead");
+  await page.press("#key-to", "Tab");
+  await holds("#key-to", "harbor/lead");
   await page.getByText("Or any agent working in a repository").click();
   await page
     .getByRole("checkbox", { name: "harbor/host", exact: true })

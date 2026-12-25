@@ -42,6 +42,7 @@ import {
   type ClosedWindow,
   type LostComputer,
 } from "./away-computer.ts";
+import { WAKING_MS } from "./after-answer.ts";
 import type { RestClause, RestShown } from "./rest-words";
 import type {
   AgentHalt,
@@ -235,9 +236,6 @@ const REFUSED: ReadonlySet<string> = new Set([
   "no-plugin",
   "no-githost",
 ]);
-
-/** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
-const WAKING_MS = 2 * 60_000;
 
 /**
  * Asleep with a wake asked for and not yet taken: Waking, since it can still fail. Once its runner takes

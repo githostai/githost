@@ -1,7 +1,8 @@
 // When a secret's value was saved, by whom, and its own log, on githost.ai (githost#1072), as an organization's owner:
 // one name saved for a repository, its environment, an organization and a person. One copy gets a new value and
 // another only a change of who gets it, and each log has to tell the two apart. The list of all of them dates each place.
-// Then a key is given to an agent that never starts, which may not let agents below it use it (githost#388). Beside it, a saved key's history, the
+// Then a key is given to an agent that never starts, which may not let agents below it use it (githost#388), and another is
+// saved for nobody with a last day, and given afterward. Beside them, a saved key's history, the
 // Access card on a private repository of one's own, and Settings › Computers (githost#388).
 //
 //   GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> scripts/walk-secret-history-live.ts
@@ -19,6 +20,8 @@ const BELOW = `walk-secrets-below-${STAMP}`;
 const REPO = `${ORG}/tides`;
 const NAME = "WALK_TIDE_TOKEN";
 const KEY = "WALK_ONE_AGENT_KEY";
+/** Saved for nobody, then given. */
+const LATER = "WALK_GIVEN_LATER_KEY";
 const field = (v: unknown, k: string): unknown => Reflect.get(Object(v), k);
 
 export default async function walk(w: LiveWalk): Promise<void> {
@@ -66,7 +69,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const me = (await api("GET", "/user")).body;
   const login = String(field(me, "login"));
   const mine = `${login}/${OWN}`;
-  let ownKey: number | undefined;
+  const ownKeys: { readonly path: string; readonly name: string }[] = [];
   try {
     step(
       "makes an organization with a repository, and a repository of one's own",
@@ -260,7 +263,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await main.getByRole("button", { name: /^Save$/ }).click();
     await page.waitForURL(/\/settings\/keys\/\d+/);
     const key = new URL(page.url()).pathname;
-    ownKey = Number(key.split("/").at(-1));
+    ownKeys.push({ path: key, name: KEY });
     await open(key);
     check(
       "the agent has it, and may not pass it on",
@@ -314,6 +317,67 @@ export default async function walk(w: LiveWalk): Promise<void> {
       (await text()).slice(0, 900),
     );
 
+    step("a key saved for nobody, with its last day, then given");
+    const DAY = "2031-01-31";
+    const both = /Until January 31, 2031 · May not pass it on/;
+    await open(`/settings/keys/new?name=${LATER}`);
+    await passOn.uncheck();
+    await page.fill("#key-until", DAY);
+    await page.fill("#key-hosts", "api.example.com");
+    await page.locator("[name=requests]").fill("GET /v1/tides/**");
+    await page.fill("#key-key", "not-a-real-key-1");
+    await main.getByRole("button", { name: /^Save$/ }).click();
+    await page.waitForURL(/\/settings\/keys\/\d+/);
+    const later = new URL(page.url()).pathname;
+    ownKeys.push({ path: later, name: LATER });
+    check(
+      "it says what goes along",
+      /its last day, January 31, 2031, and that agents below may not use it/.test(
+        await text(),
+      ),
+      (await text()).slice(0, 900),
+    );
+    await four("later-saved");
+    await main.getByRole("link", { name: /^Give it to an agent$/ }).click();
+    await page.locator("#key-agent").waitFor();
+    check(
+      "the day and the no are in the form",
+      (await page.inputValue("#key-until")) === DAY &&
+        !(await passOn.isChecked()),
+    );
+    // Part of the name, as somebody would look for it, and one no other account's agent has.
+    await page
+      .locator("#key-agent")
+      .pressSequentially(`own-${STAMP}`, { delay: 40 });
+    const found = page.getByRole("option", { name: new RegExp(OWN) }).first();
+    await found.waitFor();
+    // A press on a list that has only just changed is let go, so nobody takes a row that moved under them.
+    await page.waitForTimeout(800);
+    await found.click();
+    check(
+      "the agent is found by part of its name",
+      (await page.inputValue("#key-agent")) === agent,
+      await page.inputValue("#key-agent"),
+    );
+    await four("later-give");
+    await main.getByRole("button", { name: /^Give the key$/ }).click();
+    await page.waitForLoadState("load");
+    await open(later);
+    check(
+      "its page says both",
+      both.test(await text()),
+      (await text()).slice(0, 900),
+    );
+    await four("later-given");
+    await open("/settings/keys");
+    const listed = main.locator("li", { hasText: LATER }).first();
+    const line = (await listed.innerText()).replaceAll(/\s+/g, " ");
+    check(
+      "the list says until when",
+      /until January 31, 2031/.test(line),
+      line,
+    );
+
     step("one's own private repository, and Computers");
     await open(`/${mine}`);
     check(
@@ -332,14 +396,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await shot("computers-1440-light");
   } finally {
     step("takes it all away");
-    if (ownKey !== undefined) {
-      await page.goto(`${base}/settings/keys/${String(ownKey)}?confirm=remove`);
+    for (const { path, name } of ownKeys) {
+      await page.goto(`${base}${path}?confirm=remove`);
       await main
-        .getByRole("button", { name: new RegExp(`^Remove ${KEY}`) })
+        .getByRole("button", { name: new RegExp(`^Remove ${name}`) })
         .click();
       await page.waitForLoadState("load");
       await page.goto(`${base}/settings/keys`);
-      check("one's own key is gone", !(await text()).includes(KEY));
+      check(`one's own ${name} is gone`, !(await text()).includes(name));
     }
     for (const name of [BELOW, OWN]) {
       const agentGone = await api(

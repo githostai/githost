@@ -929,7 +929,12 @@ class RepoDomain extends DurableObject<Env> {
     };
     switch (routing.request.method) {
       case "GET":
-        return json(await RepoOps.viewRepo(access));
+        return json(
+          await RepoOps.viewRepo(
+            access,
+            routing.url.searchParams.get("page") === "changes",
+          ),
+        );
       case "PATCH": {
         const edit = Messages.parseEdit(await readJson(routing.request));
         return json(await RepoOps.editRepo(access, edit, now));

@@ -17,11 +17,11 @@ void test("a plan that asks at its end shows the question and its choices, and n
     ),
     `<p>There are two ways:</p>\n${LIST}\n${which}`,
   );
-  // The question first, then its choices, with something said after them.
+  // The question first, then its choices, and all that's said after them.
   const asks = "<p><strong>Which one?</strong></p>";
   assert.equal(
     askedPart(`${PLAN}\n${asks}\n${LIST}\n<p>I'll wait for you.</p>`),
-    `${asks}\n${LIST}`,
+    `${asks}\n${LIST}\n<p>I'll wait for you.</p>`,
   );
   // A heading leads into them too, without the address it has where the comment stands.
   assert.equal(
@@ -31,8 +31,11 @@ void test("a plan that asks at its end shows the question and its choices, and n
   // As a heading, and with no choices at all.
   assert.equal(
     askedPart(`${PLAN}\n<h3>Shall I start?</h3>\n<p>It takes a while.</p>`),
-    "<h3>Shall I start?</h3>",
+    "<h3>Shall I start?</h3>\n<p>It takes a while.</p>",
   );
+  // Two questions: both, from the first, which is the one Home may quote.
+  const two = `<p>May neighbors see who reserved?</p>\n<p>One more thing.</p>\n${asks}\n${LIST}`;
+  assert.equal(askedPart(`${PLAN}\n${two}`), two);
 });
 
 void test("a list under another heading isn't what the question chooses from", () => {

@@ -12,7 +12,7 @@ import type {
 import { unb64url } from "@githost/lib/bytes";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { MAX_PACK_HEAD, splitAt } from "./split-stream.ts";
-import { ENGINE_CUT_TYPE, LAST_CHOICE } from "./engine.ts";
+import { ENGINE_CUT_TYPE, LAST_CHOICE, VISITORS_BUSY_TYPE } from "./engine.ts";
 import { PARTS_MAX } from "./flight-bounds.ts";
 import type {
   CodeRequest,
@@ -474,6 +474,18 @@ function cutCall(message: unknown): HttpError {
   });
 }
 
+/** EngineDomain's 503 for a visitor's read there's no place for, as it was thrown there (visitor-line.ts). */
+function turnedAway(res: Response, v: Json): HttpError {
+  const after = Number(res.headers.get("retry-after") ?? "");
+  return new HttpError({
+    status: 503,
+    type: VISITORS_BUSY_TYPE,
+    message:
+      typeof v.message === "string" ? v.message : "Try again in a moment.",
+    ...(after > 0 ? { retryAfter: after } : {}),
+  });
+}
+
 /** EngineDomain's client. */
 export const engineDomain: Pick<
   EngineDomainClient,
@@ -555,6 +567,12 @@ export const engineDomain: Pick<
         value.type === ENGINE_CUT_TYPE
       )
         throw cutCall(value.message);
+      if (
+        res.status === 503 &&
+        isRecord(value) &&
+        value.type === VISITORS_BUSY_TYPE
+      )
+        throw turnedAway(res, value);
       return { kind: "json", status: res.status, value };
     }
     if (!res.ok) throw await fromHttpErrorResponse(res);
@@ -582,6 +600,8 @@ export const engineDomain: Pick<
     // repository's: `message`) keeps its status; anything else is the engine failing.
     if (res.status === 503 && isRecord(v) && v.type === ENGINE_CUT_TYPE)
       throw cutCall(v.message);
+    if (res.status === 503 && isRecord(v) && v.type === VISITORS_BUSY_TYPE)
+      throw turnedAway(res, v);
     if (
       (res.status === 400 || res.status === 422) &&
       isRecord(v) &&

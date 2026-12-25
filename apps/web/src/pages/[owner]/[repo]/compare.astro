@@ -73,7 +73,7 @@ const q = Astro.url.searchParams;
 // Whitespace hidden or shown: the address's `w`, else the reader's remembered choice (lib/diff-view.ts).
 const dv = diffView(Astro.url, (c) => Astro.cookies.get(c)?.value);
 if (dv.redirect !== null && Astro.request.method === "GET") return Astro.redirect(dv.redirect, 302);
-const found = await repoPage(Astro, name);
+const found = await repoPage(Astro, name, undefined, q.has("base") && q.has("head") ? "changes" : undefined);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const place = { repoId: found.repoId, full: name };

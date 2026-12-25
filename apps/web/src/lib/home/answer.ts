@@ -9,6 +9,7 @@
 // (./failing.ts) comes first. Those it didn't read may fail too, so it never says all is well; a read
 // that failed is said, and never read as nothing wrong.
 
+import { nextWords, type Next } from "../account/after-answer.ts";
 import { timesWords, usualOf } from "../account/usual-day.ts";
 import { causeRow, isCause } from "@githost/lib/causes";
 import { LEFT_MS } from "@githost/lib/unheard";
@@ -867,13 +868,28 @@ export interface Moving {
   readonly others: boolean;
 }
 
-/** That their answer was given and what it was given to hasn't gone on: their Inbox can't tell whether it has read it. */
-const repliedWords = ([only, ...more]: readonly string[]): string =>
-  only === undefined
-    ? ""
-    : more.length === 0
-      ? `You've answered ${only}, and it hasn't gone on yet.`
-      : `You've answered ${String(more.length + 1)} of your agents, and they haven't gone on yet.`;
+/** One the reader wrote back to, by name, and what comes of that. */
+export interface Replied {
+  readonly name: string;
+  readonly next: Next;
+  /** Its computer, as a sentence calls it. */
+  readonly computer: string;
+}
+
+/** Whether they have anything to do about those they wrote back to: only for one that should have begun (githost#1089). */
+function repliedWords(replied: readonly Replied[]): string {
+  const [only] = replied;
+  if (only === undefined) return "";
+  const all = (next: Next) => replied.every((r) => r.next === next);
+  if (replied.length === 1)
+    return `You wrote back to ${only.name}, and it ${nextWords(only.next, only.computer)}.${only.next === "late" ? " Write to it if it stays that way." : ""}`;
+  const them = `You wrote back to ${String(replied.length)} of your agents`;
+  return all("soon")
+    ? `${them}, and they go on by themselves.`
+    : all("late")
+      ? `${them}, and they haven't gone on yet.`
+      : `${them}.`;
+}
 
 /**
  * That none waits for the reader, then whether anything is moving. githost can't tell one that's done from one that
@@ -1052,8 +1068,8 @@ export function answerOf(i: {
   readonly tries?: number | undefined;
   /** Who rests on the reader's word with its goal not done, by name (led.ts `word`). */
   readonly written?: readonly string[] | undefined;
-  /** Whose question they've answered, where it hasn't gone on since, by name (led.ts `answeredYet`). */
-  readonly answered?: readonly string[] | undefined;
+  /** Who they wrote back to, where it hasn't gone on since (led.ts `answeredYet`). */
+  readonly answered?: readonly Replied[] | undefined;
   /** Whose merged work left them something to do lately, by name (led.ts LEFT_SAID_MS). */
   readonly left?: readonly string[] | undefined;
 }): Answer {
@@ -1157,7 +1173,7 @@ export function answerOf(i: {
           ? ["No agents at work yet."]
           : begun !== undefined
             ? [begun]
-            : movingWords(i.moving, [...replied, ...wrote]);
+            : movingWords(i.moving, [...replied.map((r) => r.name), ...wrote]);
   const said = [
     spends,
     ...news,

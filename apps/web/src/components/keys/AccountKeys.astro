@@ -12,7 +12,7 @@
  * @example <AccountKeys here="/settings/keys" all="/settings/saved" log="/settings/security-log?what=key-use" keys={keys} elsewhere={{ repositories: [], more: 0 }} canSave whose="your" />
  */
 import { type AccountKeyRow, type KeysElsewhere, whoHas } from "../../lib/keys-held";
-import { orgSettingsPath, plural } from "../../lib/format";
+import { dateValue, longDate, orgSettingsPath, plural } from "../../lib/format";
 import { removedText } from "../../lib/keys-removed";
 import { filled } from "../../lib/slots";
 import Button from "../Button.astro";
@@ -79,9 +79,9 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
                   <p class="ak-nobody"><Icon name="alert" /> <b>Nobody has it.</b>{k.has.had[0] !== undefined && <> {k.has.had[0].login === undefined ? "An agent that's gone" : <Who name={k.has.had[0].login} kind="Bot" link={false} mark={false} />} had it until <Time at={k.has.had[0].until ?? now} format="date" />.</>}</p>
                 ) : (
                   <ul class="key-who" aria-label={`Who has ${k.name}`}>
-                    {k.has.agents.slice(0, FEW).map((h) => <li>{h.login === undefined ? "An agent that's gone" : <Who name={h.login} kind="Bot" link={false} />}{h.passedTo.length > 0 && ` and ${String(h.passedTo.length)} it started`}{h.stopped ? " (stopped)" : h.runsOn === "computer" ? " (on a computer, so it can't use it)" : ""}</li>)}
+                    {k.has.agents.slice(0, FEW).map((h) => <li>{h.login === undefined ? "An agent that's gone" : <Who name={h.login} kind="Bot" link={false} />}{h.passedTo.length > 0 && ` and ${String(h.passedTo.length)} it started`}{h.stopped ? " (stopped)" : h.runsOn === "computer" ? " (on a computer, so it can't use it)" : ""}{h.until !== null && <span>until <time datetime={dateValue(h.until)}>{longDate(h.until)}</time></span>}</li>)}
                     {k.moreAgents + Math.max(0, k.has.agents.length - FEW) > 0 && <li>and {plural(k.moreAgents + Math.max(0, k.has.agents.length - FEW), "more agent")}</li>}
-                    {k.has.repositories.map((r) => <li><Icon name="repo" /> {r.agents === null ? "Any agent working" : r.agents === 1 ? "The agent" : `The ${String(r.agents)} agents`} in {r.name ?? "a repository you can't open"}</li>)}
+                    {k.has.repositories.map((r) => <li><Icon name="repo" /> {r.agents === null ? "Any agent working" : r.agents === 1 ? "The agent" : `The ${String(r.agents)} agents`} in {r.name ?? "a repository you can't open"}{r.until !== null && <span>until <time datetime={dateValue(r.until)}>{longDate(r.until)}</time></span>}</li>)}
                     {k.moreRepositories > 0 && <li><Icon name="repo" /> Agents in {plural(k.moreRepositories, "more repository", "more repositories")}</li>}
                   </ul>
                 )}

@@ -523,6 +523,8 @@ export interface CodeGranted extends Granted {
    * object the others lack (code.rs view_for). Empty when none may be left out.
    */
   readonly lazy: readonly string[];
+  /** The read is for somebody who isn't signed in: it takes its turn among theirs (visitor-line.ts). */
+  readonly visitor?: true | undefined;
 }
 
 export interface CodeRequest extends CodeGranted {
@@ -1930,6 +1932,8 @@ export interface IndexResult {
  * `commit` the one they index. `q` is the query text past repo's qualifiers, as GitHub reads it.
  */
 export interface SearchCodeRequest extends Granted {
+  /** As CodeGranted's. */
+  readonly visitor?: true | undefined;
   commit: string;
   segments: string[];
   q: string;
@@ -2546,6 +2550,9 @@ export const REACH_CHANGED_TYPE = "reach-changed";
  * call that anyone can see, and the next one starts the engine again.
  */
 export const ENGINE_CUT_TYPE = "engine-restarting";
+
+/** The `type` of its 503 when more visitors are reading the repository than it has places for (visitor-line.ts). */
+export const VISITORS_BUSY_TYPE = "visitors-busy";
 
 // --- EngineEgress (WorkerEntrypoint, props {repo}: the Container's only way out) ---
 
