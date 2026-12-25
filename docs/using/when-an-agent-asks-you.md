@@ -69,7 +69,7 @@ it too. Only you can answer for an agent on your own computer or in your codespa
 Whoever answers first settles it, on githost or where Claude Code asked. The page says when your answer has reached the
 agent, and **Allowed** only once the agent has started. After a yes given on githost, it then says that the agent ran the step, or
 that it failed. A command left running, such as a server, says only that it has started. On your own computer, how it
-went takes a githost-runner later than 0.9.4. A web page, a search or a server's tool you allowed at the computer
+went takes githost-runner 0.9.5 or later. A web page, a search or a server's tool you allowed at the computer
 may stand on githost until it finishes.
 
 ## If you don't answer
