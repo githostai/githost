@@ -4990,6 +4990,15 @@ const BELOW_LEDGER: readonly Listing.Listed[] = [
  * ada's agents, the one that spoke last first: builder-1 on atlas#3, naming ledger-bot; ledger-bot, out
  * of budget; quiet, which ada stopped; new-hand, which has said nothing.
  */
+/** builder-1's machine at githost, still up after its session ended (#902). */
+const MACHINE_UP: Listing.Listed["machine"] = {
+  size: "standard-1",
+  state: "Available",
+  since: now - H,
+  idleMinutes: 30,
+  repoId: 7,
+  mayOpen: true,
+};
 const SPOKEN: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     withMe: {
@@ -6355,7 +6364,9 @@ const TENANTS: Record<
     if (method === "GET" && url.pathname === "/agents/listing/rows") {
       const ids = new Set((url.searchParams.get("ids") ?? "").split(","));
       return json({
-        agents: SPOKEN.filter((a) => ids.has(String(a.accountId))),
+        agents: SPOKEN.filter((a) => ids.has(String(a.accountId))).map((a) =>
+          a.accountId === BUILDER ? { ...a, machine: MACHINE_UP } : a,
+        ),
       } satisfies Listing.Rows);
     }
     // Her agents as they started one another (/agents/tree), or those below one.

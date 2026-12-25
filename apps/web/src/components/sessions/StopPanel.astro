@@ -10,7 +10,7 @@
  * Start it again sits beside it: it takes the stop off and brings the agent back, from where it was
  * (lib/account/start-again.ts). One githost never ran only has its stop taken off.
  *
- * @example <StopPanel short="planner" halt={h} state="stopping" runner={{ name: "ines-mac", lastCall: t }} viewer="ada" canAct hasKeys={false} here="/agents/ada/planner" />
+ * @example <StopPanel short="planner" halt={h} state="stopping" on="ines-mac" runner={{ name: "ines-mac", lastCall: t }} viewer="ada" canAct hasKeys={false} here="/agents/ada/planner" />
  */
 import Button from "../Button.astro";
 import Time from "../Time.astro";
@@ -27,7 +27,9 @@ interface Props {
   state: CompactState;
   /** Whether githost ever started a session for it: an agent with none works outside githost. */
   hadSession: boolean;
-  /** The computer its session runs on, and when that last called githost (auth's runner credential). */
+  /** Where its session runs, as the page names it: a person's computer, a codespace, "its machine at githost"; null where that isn't known. */
+  on: string | null;
+  /** The person's own computer its session runs on, and when that last called githost (auth's runner credential); null anywhere else, or where the viewer isn't told. */
   runner: { name: string; lastCall: number | null } | null;
   /** The viewer's login: "You stopped it" for their own. */
   viewer: string;
@@ -40,21 +42,23 @@ interface Props {
   /** The agent's page, where Start it again posts. */
   here: string;
 }
-const { short, halt, state, hadSession, runner, viewer, canAct, work, hasKeys, here } = Astro.props;
+const { short, halt, state, hadSession, on, runner, viewer, canAct, work, hasKeys, here } = Astro.props;
 const now = Date.now();
 /** githostd asks for work about every 25 seconds, and auth notes a call at most once a minute. */
 const QUIET_MS = 2 * 60_000;
 const stopping = state !== "none";
-const computer = runner?.name ?? "its computer";
-const Computer = runner?.name ?? "Its computer";
+/** Its session is over, and what it left running on githost's machine isn't, until the machine is off (githost#902). */
+const machineOn = !stopping && halt.machineOn;
+const where = on ?? "the computer it ran on";
 // Heard from since the stop: the computer has the stop and is ending the session.
 const heard = runner?.lastCall != null && runner.lastCall >= halt.at;
 const quietSince = heard ? (runner?.lastCall ?? halt.at) : halt.at;
-const silent = stopping && now - quietSince >= QUIET_MS;
+// Only a person's computer can go quiet: a machine of githost's, a codespace, or one the viewer isn't told of has no word here.
+const silent = stopping && runner !== null && now - quietSince >= QUIET_MS;
 // An agent githost didn't start is stopped on githost only: the heading claims no more than that.
 // Stopped is the agent's state the moment it's said (githost#145, #146), and until its session has ended the heading says
 // that too: somebody who stops it over a leaked secret needs to know it may still have it (githost#902).
-const heading = !hadSession ? "Stopped on githost" : stopping ? "Stopped, and still finishing" : "Stopped";
+const heading = !hadSession ? "Stopped on githost" : stopping ? "Stopped, and still finishing" : machineOn ? "Stopped, and its machine is still on" : "Stopped";
 /** Its computer has the stop, and still hasn't ended the session. */
 const SLOW_MS = 10 * 60_000;
 const slow = stopping && !silent && now - halt.at >= SLOW_MS;
@@ -82,9 +86,9 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
   <p class="halt-p">
     {byYou ? "You" : halt.by} stopped it{led ? <> with <a href={`${here}/stopped`}>everyone under it</a></> : withOthers.length > 0 && own === undefined && <> with <a href={topHref(withOthers[0]!.top!)}>{topWords(withOthers[0]!.top!)}</a></>} <Time at={halt.at} />{halt.why !== "" ? <>: “{halt.why}”{/[.!?…]$/.test(halt.why.trim()) ? "" : "."}</> : "."}{" "}
     {silent
-      ? `${short} can't change anything on githost. It may still be running on ${computer}, and spending, until that computer is back. Then it stops.`
+      ? `${short} can't change anything on githost. It may still be running, and spending, on ${where}, with any key or secret it was given, until that computer is back. Then it stops.`
       : stopping
-        ? `${short} can't change anything on githost now, but may still be running on ${computer}, with any key or secret it was given, until its session there has ended.`
+        ? `${short} can't change anything on githost now, but may still be running on ${where}, with any key or secret it was given, until its session there has ended.`
         : "It does nothing on githost until it's started again."}
     {stopping && !silent && " What it hadn't pushed from its repositories is kept."}
     {!stopping && !unsaved && halt.saved.length > 0 && ` What it hadn't pushed from its repositories is saved${wiki ? ", with changes to the wiki that aren't published" : ""}.`}
@@ -93,9 +97,10 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
     {!stopping && unsaved && work !== null && <>{" "}{work.line}{work.more !== null && <> <a href={work.at}>{work.more}</a></>}</>}
     {!stopping && !hadSession && " If somebody runs it outside githost, that goes on, and it can do nothing here."}
   </p>
+  {machineOn && <p class="halt-p">{short}'s session has ended, but the githost machine it ran on hasn't shut down yet. Until it does, anything {short} left running there can still use any key or secret it was given. The machine usually shuts down within a few minutes.</p>}
   {own !== undefined && withOthers.map((x) => <p class="halt-p">It was also stopped with <a href={topHref(x.top!)}>{topWords(x.top!)}</a>, by {x.by === viewer ? "you" : x.by}, <Time at={x.at} />. Starting those again leaves this one stopped.</p>)}
-  {slow && <p class="halt-p">This is taking longer than usual.{runner !== null && ` To stop it sooner, stop it on ${computer}.`}</p>}
-  {silent && <p class="halt-p">{heard && runner?.lastCall != null && <>{Computer} was last heard from <Time at={runner.lastCall} />. </>}To stop it sooner, stop it on {computer}.</p>}
+  {slow && <p class="halt-p">This is taking longer than usual.{runner !== null && ` To stop it sooner, stop it on ${where}.`}</p>}
+  {silent && <p class="halt-p">{heard && runner?.lastCall != null && <>{runner.name} was last heard from <Time at={runner.lastCall} />. </>}To stop it sooner, stop it on {where}.</p>}
   {left !== null && left.merging > 0 && (
     <div class="halt-part">
       <p class="halt-p">{soFar ? "So far: it" : "It"} had set {plural(left.merging, "pull request")} to merge by {left.merging === 1 ? "itself" : "themselves"}. That's off now, and stays off when it's started again.</p>
