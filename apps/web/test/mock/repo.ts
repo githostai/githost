@@ -4898,6 +4898,33 @@ const WITH_MACHINES: readonly Listing.Listed[] = (
     },
   }),
 );
+const DELETED_SECRETS = () =>
+  (
+    [
+      ["LEAKED_TOKEN", 8 * 60_000, null],
+      ["OLD_TOKEN", 48 * H, null],
+      ["HELD_TOKEN", H, { hosts: ["api.example.com"] }],
+    ] as const
+  ).map(([name, ago, where], i) => ({
+    seq: 900 - i,
+    origin: "r7",
+    entry: {
+      at: Date.now() - ago,
+      what: "secret",
+      who: null,
+      on: { kind: "repository", id: 7 },
+      before: { name, for: "codespaces", version: 1, where },
+      after: null,
+    },
+    names: [],
+    deleted: [],
+    teams: [],
+    projects: [],
+    repository: "acceptance/atlas",
+    key: null,
+    signIn: null,
+    reason: null,
+  }));
 const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
@@ -7303,6 +7330,15 @@ export class TenantDomain {
           Number(url.searchParams.get("limit") ?? "50"),
         ),
       );
+    // Its audit log's secrets: atlas (7) had three deleted. One is two days gone, and nobody ever saw one held back.
+    if (
+      request.method === "GET" &&
+      url.pathname === "/audit" &&
+      url.searchParams.get("what") === "secret" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t1"
+    )
+      return json({ entries: DELETED_SECRETS(), next: null });
     // An organization's agents with a machine, or those whose machine was started for one repository.
     if (
       request.method === "GET" &&

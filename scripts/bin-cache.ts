@@ -245,16 +245,28 @@ function own(lock: string): void {
   renameSync(tmp, owner);
 }
 
-/** Take the lock for this set of keys: true if taken, false if someone else holds it. */
+/**
+ * Take the lock for this set of keys: true if taken, false if someone else holds it. It throws where the cache can't
+ * be written (a sandbox, a full disk): nobody would ever let go of a lock that isn't there.
+ */
 function tryLock(lock: string): boolean {
   try {
     mkdirSync(lock);
-  } catch {
-    return false;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
   }
-  own(lock);
+  try {
+    own(lock);
+  } catch (e) {
+    rmSync(lock, { recursive: true, force: true });
+    throw e;
+  }
   return true;
 }
+
+const said = (e: unknown): string =>
+  e instanceof Error ? e.message : String(e);
 
 /** Copy a built binary into the cache: temporary name, fsync, rename. */
 function publish(o: CacheOptions, name: string, from: string): string {
@@ -302,7 +314,8 @@ export function evict(
 /**
  * Each binary's path from the cache; if any is missing, `build` runs (it returns the built
  * binaries' paths) and its output is published, unless another builder of the same keys is at
- * work: then this waits for what that one publishes, for as long as its heartbeat lasts.
+ * work: then this waits for what that one publishes, for as long as its heartbeat lasts. Where the
+ * cache can't be written, the build runs without it, and the log says why.
  */
 export async function cachedBuild(
   o: CacheOptions,
@@ -315,10 +328,21 @@ export async function cachedBuild(
     .update(o.names.map((n) => `${n}:${keyOf(o, n)}`).join("\n"))
     .digest("hex")
     .slice(0, 24);
-  mkdirSync(join(o.dir, "locks"), { recursive: true });
   const lock = join(o.dir, "locks", id);
-  let said = false;
-  while (!tryLock(lock)) {
+  const take = (): boolean | { why: string } => {
+    try {
+      mkdirSync(join(o.dir, "locks"), { recursive: true });
+      return tryLock(lock);
+    } catch (e) {
+      return { why: said(e) };
+    }
+  };
+  let waiting = false;
+  for (let got = take(); got !== true; got = take()) {
+    if (got !== false) {
+      o.log(`bin cache: building without it: ${got.why}`);
+      return { paths: await build(), built: true };
+    }
     const done = lookup(o);
     if (done !== null) return { paths: done, built: false };
     if (stale(lock)) {
@@ -326,11 +350,11 @@ export async function cachedBuild(
       rmSync(lock, { recursive: true, force: true });
       continue;
     }
-    if (!said) {
+    if (!waiting) {
       o.log(
         "bin cache: another checkout is building these binaries; waiting for it",
       );
-      said = true;
+      waiting = true;
     }
     await new Promise((r) => setTimeout(r, pollMs));
   }
@@ -358,13 +382,21 @@ export async function cachedBuild(
       o.log(`bin cache: not publishing: ${wrong}`);
       return { paths: built, built: true };
     }
-    const paths: Record<string, string> = {};
-    for (const [n, p] of each) paths[n] = publish(o, n, p);
-    evict(o.dir, o.names, Date.now(), o.keep ?? KEEP);
-    return { paths, built: true };
+    try {
+      const paths: Record<string, string> = {};
+      for (const [n, p] of each) paths[n] = publish(o, n, p);
+      evict(o.dir, o.names, Date.now(), o.keep ?? KEEP);
+      return { paths, built: true };
+    } catch (e) {
+      // What was built is good without being shared.
+      o.log(`bin cache: not publishing: ${said(e)}`);
+      return { paths: built, built: true };
+    }
   } finally {
     clearInterval(beat);
-    rmSync(lock, { recursive: true, force: true });
+    try {
+      rmSync(lock, { recursive: true, force: true });
+    } catch {}
   }
 }
 

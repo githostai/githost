@@ -2234,12 +2234,16 @@ void describe("server rendering", () => {
       after.html.indexOf('id="halt-h"'),
       after.html.indexOf("</section>", after.html.indexOf('id="halt-h"')),
     );
-    // Its session is still ending on its computer, but it's stopped the moment it's said: the
-    // heading is the agent's state, never the machine's (githost#145).
-    assert.match(panel, /id="halt-h"[^>]*>Stopped</);
+    // It's stopped the moment it's said (githost#145), and its session is still ending on its computer: both are said,
+    // in the heading and at the top, since it may still have a secret that leaked (githost#902).
+    assert.match(panel, /id="halt-h"[^>]*>Stopped, and still finishing</);
+    assert.match(
+      after.html,
+      /class="ah-unheard"[^>]*>still finishing on [^<]+</,
+    );
     assert.match(
       panel,
-      /You stopped it <time[^>]*>[^<]*<\/time>: “looping”\. It does nothing on githost now\./,
+      /You stopped it <time[^>]*>[^<]*<\/time>: “looping”\. builder-1 can(?:'|&#39;)t change anything on githost now, but may still be running on [^.]+, with any key or secret it was given, until its session there has ended\./,
     );
     // Its header says so, in the agent's own terms: Stopped by you · when.
     assert.match(
@@ -2319,7 +2323,7 @@ void describe("server rendering", () => {
     assert.match(await refused.text(), /It wasn(?:'|&#39;)t started\./);
     assert.match(
       await (await fetch(at, { headers })).text(),
-      /id="halt-h"[^>]*>Stopped</,
+      /id="halt-h"[^>]*>Stopped, and still finishing</,
     );
     // Left ticked, it stays, and nothing is said of it.
     const kept = await post("/again", {
@@ -11321,6 +11325,19 @@ void describe("server rendering", () => {
       assert.doesNotMatch(said, /night-watch|in-line|resting|elsewhere/);
     }
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
+    // Opened afresh, the page still says what was deleted in the last day, and who may have it.
+    const later = await page("/acceptance/atlas/settings/secrets/codespaces");
+    assert.match(later, /Deleted in the last day:(?:\s|<[^>]+>)*LEAKED_TOKEN</);
+    assert.doesNotMatch(later, /OLD_TOKEN|HELD_TOKEN/);
+    assert.match(
+      named(later).join("\n"),
+      /probably have it: acceptance\/keeper, acceptance\/going-down\.\n/,
+    );
+    // Another repository had none.
+    assert.doesNotMatch(
+      await page("/acceptance/empty-repo/settings/secrets/codespaces"),
+      /Deleted in the last day/,
+    );
     // At the organization, which repository each works in is the reader's to weigh.
     assert.match(
       named(
