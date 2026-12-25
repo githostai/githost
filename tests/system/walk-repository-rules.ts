@@ -252,6 +252,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
     ].join("\n");
     const started = await api("POST", `${at}/sessions`, {
       runner: computer,
+      // With several, a start clones those it names.
+      ...(second === undefined ? {} : { repos: [repo, second] }),
       message: before === undefined ? steps : HELLO,
     });
     check("it's started", started.status === 202, started.status);
@@ -271,9 +273,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       check("a message is taken", sent.status === 201, sent.status);
     }
 
+    /** The conversation as the model last had it. Once a turn is over, Claude Code asks it other things too. */
+    const conversation = (): string =>
+      model.asked.findLast((a) => a.includes('"tool_result"')) ?? "{}";
     /** What Claude Code gave the agent back for each step, in order. */
     const results = (): string[] =>
-      arr(obj(JSON.parse(model.asked.at(-1) ?? "{}"))["messages"] ?? [])
+      arr(obj(JSON.parse(conversation()))["messages"] ?? [])
         .flatMap((m) => {
           const { content } = obj(m);
           return Array.isArray(content) ? content.map((b) => obj(b)) : [];
@@ -293,13 +298,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
         inside(
           `for g in $(find ~ -path '*/${name}/.git' -prune); do git -C "$(dirname "$g")" tag; done`,
         ).includes("never-made");
-      await until("the push lands", 240, async () =>
-        (await branches()).includes("asked-first"),
-      );
+      await until("its steps are over", 240, () => results().length >= 5);
       console.log(`  ${results().join("\n  ")}`);
+      check("it pushed", (await branches()).includes("asked-first"));
       check("the step one repository denies ran", tagged());
       check("nobody was asked", (await open()).length === 0);
-      const told = (model.asked.at(-1) ?? "").includes(
+      const told = conversation().includes(
         "You have several repositories, so none of their own Claude Code settings",
       );
       check("the agent is told", told);
@@ -312,7 +316,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       });
       check(
         "its page names the one",
-        says?.endsWith(`: ${name}.`) === true,
+        says?.includes(`: ${name}. `) === true,
         says,
       );
       await shot("1-several", true);
@@ -329,10 +333,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     check("it asks about the push", asks.includes(ASKED), asks.slice(0, 400));
     console.log(`  ${results().join("\n  ")}`);
     if (before !== undefined)
-      check(
-        "it's the conversation it began",
-        (model.asked.at(-1) ?? "").includes(HELLO),
-      );
+      check("it's the conversation it began", conversation().includes(HELLO));
     check(
       "a step no rule names ran, and nobody was asked",
       results().some((r) => r.includes("plain-ran")),
