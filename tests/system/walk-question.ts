@@ -913,6 +913,7 @@ exit $s`;
       await until("its person is asked again", 180, async () =>
         (await open()).some((q) => q["state"] === "open"),
       );
+      await told(LATE_STEP);
       check(
         "nothing ran, there or where the agent woke",
         inside(`ls ${home}/${PIER} ${home}/late-steps 2>/dev/null || true`) ===
