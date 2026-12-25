@@ -5,8 +5,10 @@
 // - an incremental fetch from a complete client streams the newest packs when its haves cover
 //   their bottoms (planStream);
 // - the rest of a clone of a few commits (`--unshallow`) is a full clone's packs (unshallowed);
-// - anything else (shallow, a filter, depth, too many packs, a fork pull's run, a want that's no
-//   ref's, kept tip's or pull request's) is the engine's upload-pack, which serves a want by id only
+// - a want the default branch was at, and has only moved forward from, is one of its commits
+//   (heldWant): a clone of it is planned as one of the branch's tip, whose packs hold it;
+// - anything else (shallow, a filter, depth, too many packs, a fork pull's run, any other want that's
+//   no ref's, kept tip's or pull request's) is the engine's upload-pack, which serves a want by id only
 //   when something in the repository reaches it (packs/readable-ops.ts);
 // - a want that's a fork pull's head (advertised as refs/pull/<n>/head, git-sql.ts) is the engine's
 //   too, with that head's packs lent for the call, as a fork pull's read is:
@@ -110,8 +112,22 @@ async function planFetch(
   const keys = borrowed.length === 0 ? lent : borrowed;
   // Wants by id: checked by the engine, which only its upload-pack does. A fork pull's run asks for
   // its head, which ci-checkout.ts checked against the run.
-  const readable =
+  const byId =
     borrowed.length === 0 ? readableFor(context, head.wants) : undefined;
+  const held = byId === undefined ? undefined : heldWant(context, byId.ids);
+  const readable = held === undefined ? byId : undefined;
+  // The refs' own commits that reach the wants: the wants themselves, but for one the default branch
+  // has moved on from, its tip. What decides which packs hold everything the wants reach.
+  const reaching =
+    held === undefined
+      ? head.wants
+      : [
+          ...new Set(
+            head.wants.map((w) =>
+              w.toLowerCase() === held.want ? held.tip : w,
+            ),
+          ),
+        ];
   const plain =
     readable === undefined &&
     head.deepenSince === null &&
@@ -129,7 +145,7 @@ async function planFetch(
       context,
       purpose,
       forId,
-      packsFor(context, [...head.wants, ...head.shallow], packs),
+      packsFor(context, [...reaching, ...head.shallow], packs),
       keys,
     );
 
@@ -195,7 +211,7 @@ async function planFetch(
     // asked for by someone who can write there.
     const declined =
       cloneDeclined(packs) ??
-      (packsFor(context, head.wants, packs).some((p) => p.hidden)
+      (packsFor(context, reaching, packs).some((p) => p.hidden)
         ? "a want may be only in a hidden pack"
         : undefined);
     if (declined === undefined) {
@@ -217,7 +233,7 @@ async function planFetch(
     // pushes since brought, never the whole clone's pack.
     const now = Date.now();
     const c = context.storage.transactionSync(() =>
-      CoverOps.covered(sql, packs, head.wants, now),
+      CoverOps.covered(sql, packs, reaching, now),
     );
     // A tail is built from exactly the packs the engine's build of this clone would read
     // (packsFor, as `grant`), by the same walk: it can send nothing that build wouldn't.
@@ -228,7 +244,7 @@ async function planFetch(
       );
       // The next cover, asked while this one serves: queued, started by the repository's alarm.
       if (CoverOps.renewDue(sql, served, now))
-        CoverOps.ask(context, now, head.wants);
+        CoverOps.ask(context, now, reaching);
       const stream = {
         stream: negotiated,
         ...(await CoverOps.concatOf(context, forId, packs, served)),
@@ -239,7 +255,7 @@ async function planFetch(
         tail: {
           request: {
             ...(await grant()),
-            wants: [...head.wants],
+            wants: [...reaching],
             haves: [...served.tail.haves],
             exclude: [...served.tail.exclude],
           },
@@ -250,7 +266,7 @@ async function planFetch(
     // None: one is asked for, so the clones after this one stream it. A caller that takes lines
     // waits for a rest beside a base, a fetch's work, told how it goes; for a base, or with any
     // other caller, the engine builds this one, as before.
-    const asked = CoverOps.ask(context, now, head.wants);
+    const asked = CoverOps.ask(context, now, reaching);
     // Larger than any engine's disk: the engine path would fill until the disk is full and fail
     // minutes in (it refuses at its first range now). Such a clone waits for the cover, which reads
     // the stored packs by range, or is told to come back for it.
@@ -443,6 +459,26 @@ function unshallowed(
   const common = head.haves.filter((h) => known.has(h));
   const has = new Set(common);
   return head.shallow.every((s) => has.has(s)) ? { common } : undefined;
+}
+
+/**
+ * The one want of a fetch that no ref is at, when the default branch was at it and has only moved
+ * forward since (its log alone, RefsSql.hasHeld): the branch's history holds it, so whoever may read
+ * the branch may read it, and what the branch's tip reaches holds all it reaches. A workflow's jobs ask
+ * for their run's commit, which is this once somebody pushes after the run began (githost#1073).
+ * One: that's what a job asks, and each costs up to 50 rows.
+ */
+function heldWant(
+  context: Repo.Context,
+  ids: readonly string[],
+): { readonly want: string; readonly tip: string } | undefined {
+  const [want] = ids;
+  if (want === undefined || ids.length > 1) return undefined;
+  const ref = "refs/heads/" + context.entity.defaultBranch;
+  const tip = RefsSql.select(context.sql, ref)?.oid;
+  return tip !== undefined && RefsSql.hasHeld(context.sql, ref, want)
+    ? { want, tip }
+    : undefined;
 }
 
 /** Whether a clone asks for the last few commits only. */

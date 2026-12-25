@@ -370,6 +370,58 @@ fn a_followed_clone_is_answered_at_once_and_its_pack_is_in_r2() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// Clones of a commit no ref is at, each checked against what may be read by its id, share one build as
+/// a tip's do (githost#1073: 21 of a workflow's jobs each built the whole history, four at a time). One
+/// whose own check refuses it joins nothing, though a flight of that very pack is there to join.
+#[test]
+fn clones_of_a_commit_asked_for_by_id_share_a_build_and_each_is_checked() {
+    let dir = tmp("by-id");
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).expect("src");
+    git(&src, &["init", "-q", "-b", "main"]);
+    let mut seed = 0x1405_7b7e_f767_814f_u64;
+    for i in 0..64 {
+        std::fs::write(src.join(format!("{i:04}.bin")), random(&mut seed, BLOB)).expect("write");
+    }
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "all"]);
+    let commit = text(git(&src, &["rev-parse", "HEAD"]));
+    let base = git_in(&src, &["pack-objects", "--all", "--stdout", "-q"], b"");
+    let url = gateway(HashMap::from([("r1/0-base.pack".to_owned(), base)]));
+    let engine = engine(&dir.join("data"), &url, 2048 * MIB);
+    // `fresh`: the packs that vouch for what they hold.
+    let ask = |fresh: &[&str], follow: bool| {
+        let head = serde_json::json!({"packs": ["r1/0-base.pack"], "readable": {"fresh": fresh, "ids": [commit]}}).to_string();
+        let mut body = (head.len() as u32).to_be_bytes().to_vec();
+        body.extend_from_slice(head.as_bytes());
+        body.extend_from_slice((pkt(&format!("want {commit} multi_ack_detailed side-band-64k ofs-delta\n")) + "0000" + &pkt("done\n")).as_bytes());
+        let mut req = ureq::post(format!("{}/repos/r1/upload-pack", engine.url)).header("x-githost-secret", SECRET).header("x-githost-framed", "1");
+        if follow {
+            req = req.header("x-githost-follow", "1");
+        }
+        let mut res = req.send(&body[..]).expect("upload-pack");
+        let flight = res.headers().get("x-githost-flight").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+        (flight, res.body_mut().with_config().limit(u64::MAX).read_to_vec().expect("body"))
+    };
+    for follow in [false, true] {
+        let before = load(&engine.url);
+        let hashes: Vec<String> = std::thread::scope(|s| {
+            let asked: Vec<_> = (0..8).map(|_| s.spawn(|| ask(&["r1/0-base.pack"], follow).0)).collect();
+            asked.into_iter().map(|a| a.join().expect("a clone")).collect()
+        });
+        assert!(hashes.iter().all(|h| *h == hashes[0]), "{hashes:?}");
+        let more = |n: &str| load(&engine.url)["flights"][n].as_u64().expect("a count") - before["flights"][n].as_u64().expect("a count");
+        assert_eq!((more("led"), more("joined")), (1, 7), "followed: {follow}");
+        // Nothing vouches for it here: refused, with the flight still there.
+        let (flight, said) = ask(&[], follow);
+        let said = String::from_utf8_lossy(&said);
+        assert!(flight.is_empty() && said.contains("not our ref"), "{said}");
+        assert_eq!((more("led"), more("joined")), (1, 7), "followed: {follow}");
+    }
+    drop(engine);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// A reader (`GITHOST_ENGINE_READER=1`) serves reads alone. It builds from the
 /// packs a request lists and no others, whatever else it holds. Full, it turns a try with a
 /// second choice away before reading it, as `reader-busy`, while a last choice queues for room.
