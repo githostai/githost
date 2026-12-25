@@ -71,6 +71,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
     machine: null,
   },
   wroteBack: null,
+  heardYou: null,
   inTurn: false,
   working: false,
   stopped: null,
@@ -756,4 +757,18 @@ void test("one job is one row: work an agent says is done, or asks about, and as
     asked(review(), review({ href: "/mara/tides/pull/3/files" })).length,
     3,
   );
+});
+
+void test("an agent that waits for a Done and has read what you wrote since says where its answer is (githost#981)", () => {
+  const heardYou = { at: T0 + 5, wroteAt: null };
+  const row = (over: Partial<Led>) =>
+    waitingOf(
+      from({
+        led: [
+          led("mara/ebb", { asksYou: null, saysDone: T0, ask: null, ...over }),
+        ],
+      }),
+    )[0]?.heardYou;
+  assert.deepEqual(row({ heardYou }), heardYou);
+  assert.equal(row({}), undefined);
 });

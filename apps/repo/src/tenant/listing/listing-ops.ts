@@ -292,12 +292,33 @@ function withMeOf(
 
 /** Whether the newest message the reader sent `accountId` is still unread there. A fine-grained token has none (withMeOf). */
 function unreadFrom(access: Tenant.ContextAccess, accountId: number): boolean {
-  const p = TenantAuth.principalOf(access);
-  const last =
-    p.token !== null
-      ? undefined
-      : TimelineSql.selectLastFrom(access.context.sql, accountId, p.id, 0);
+  const last = lastFrom(access, accountId);
   return last !== undefined && last.heardAt === null;
+}
+
+/** The newest message the reader sent `accountId`: one index seek. */
+function lastFrom(access: Tenant.ContextAccess, accountId: number) {
+  const p = TenantAuth.principalOf(access);
+  return p.token !== null
+    ? undefined
+    : TimelineSql.selectLastFrom(access.context.sql, accountId, p.id, 0);
+}
+
+/** Whether `accountId` has read `last`, the newest message the reader sent it, and written to them since: an index seek. */
+function heardFrom(
+  access: Tenant.ContextAccess,
+  accountId: number,
+  last: ReturnType<typeof lastFrom>,
+): Listing.HeardYou | undefined {
+  if (last === undefined || last.heardAt === null) return undefined;
+  const next = TimelineSql.selectFirstTo(
+    access.context.sql,
+    accountId,
+    TenantAuth.principalOf(access).id,
+    [last.at, last.seq],
+    0,
+  );
+  return { at: last.heardAt, wroteAt: next?.at ?? null };
 }
 
 /**
@@ -540,6 +561,12 @@ async function said(
   const wrote = new Set(
     scanned.filter((r) => Standing.wroteTo(r, caller, now) !== null),
   );
+  // One they wrote to today is one they're waiting to hear from, however many others are at work (githost#981).
+  const lasts = new Map(
+    scanned.map((r) => [r.accountId, lastFrom(access, r.accountId)]),
+  );
+  const writtenTo = (r: Listing.Row): boolean =>
+    (lasts.get(r.accountId)?.at ?? 0) >= now - Listing.QUIET_MS;
   const quiet = (r: Listing.Row): boolean =>
     !Listing.isLiveRun(r.run.state) &&
     !waitsOnCaller(r) &&
@@ -565,9 +592,11 @@ async function said(
       ? 0
       : wrote.has(r)
         ? 1
-        : Listing.isLiveRun(r.run.state)
+        : writtenTo(r)
           ? 2
-          : 3;
+          : Listing.isLiveRun(r.run.state)
+            ? 3
+            : 4;
   const still = scanned.filter(quiet);
   const current = scanned.filter((r) => !quiet(r));
   const shown = current
@@ -577,7 +606,10 @@ async function said(
   return {
     said: page,
     led: {
-      agents: await listedOf(access, shown, false),
+      agents: (await listedOf(access, shown, false)).map((a) => ({
+        ...a,
+        heardYou: heardFrom(access, a.accountId, lasts.get(a.accountId)),
+      })),
       more: places.length > led,
       quiet: still.length,
       quietIds: still.map((r) => r.accountId),

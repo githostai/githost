@@ -16,6 +16,7 @@ import ShownDone from "../agents/ShownDone.astro";
 import QuestionActs from "../agents/QuestionActs.astro";
 import CouldntRead from "../CouldntRead.astro";
 import Icon from "../Icon.astro";
+import HeardYou from "./HeardYou.astro";
 import Mentions from "./Mentions.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
@@ -89,6 +90,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
               {r.step !== undefined && <p class="wt-quote wt-step" dir="ltr"><code>{shownLines(r.step).flat().map((p) => ("together" in p ? <span class="wt-word">{p.together.map(written)}</span> : p.apart.map(written)))}</code></p>}
               {r.rest !== undefined && <p class="wt-on">{r.rest}</p>}
               {r.shows !== undefined && r.shows.length > 0 && <p class="wt-words ink-links">To check it, see <ShownDone shows={r.shows} />.</p>}
+              {r.heardYou !== undefined && r.who !== null && name !== null && <p class="wt-words ink-links"><HeardYou heard={r.heardYou} login={r.who} shown={name} /></p>}
               {r.act !== null && (
                 <div class="wt-act">
                   {r.closes !== undefined && r.who !== null && name !== null
