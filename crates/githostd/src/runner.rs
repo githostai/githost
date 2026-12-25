@@ -9250,7 +9250,7 @@ impl Runner {
     /// changed. What the agent is told of it, once; its page says what it doesn't have.
     fn catch_up(&self, s: &mut Session, job: &Job, always: bool) -> String {
         use crate::catch_up::Caught;
-        use crate::repo_settings::{Newest, SETTINGS, holds, kept_json};
+        use crate::repo_settings::{Newest, SETTINGS, holds, keeps_more, kept_json};
         let begun = s.begins_in.clone().filter(|c| c.join(".git").exists());
         // Moved or taken away by its agent, the clone gives nothing, and the rules hold.
         let Some(clone) = s
@@ -9346,11 +9346,25 @@ impl Runner {
                     )),
                 }
             }
-        } else if s.not_in_clone.is_none() && !s.just_cloned && holds(&settings) {
-            said.push(
-                "The agent keeps to this repository's `ask` and `deny` rules for Claude Code."
-                    .into(),
-            );
+        } else if s.not_in_clone.is_none() && !s.just_cloned {
+            // What a start would have said (`rules_from`), had it been there then.
+            let rules = holds(&settings);
+            if keeps_more(&settings, false) {
+                said.push(format!(
+                    "Of this repository's Claude Code settings, {}, because the agent doesn't work from inside its \
+                     clone. Its hooks, MCP servers and `allow` rules aren't used.",
+                    if rules {
+                        "only its `ask` and `deny` rules are used"
+                    } else {
+                        "none are used"
+                    }
+                ));
+            } else if rules {
+                said.push(
+                    "The agent keeps to this repository's `ask` and `deny` rules for Claude Code."
+                        .into(),
+                );
+            }
         }
         let said = (!said.is_empty()).then(|| said.join(" "));
         if let Some(said) = &said
