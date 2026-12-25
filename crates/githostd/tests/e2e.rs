@@ -5241,6 +5241,7 @@ fn on_a_computer_a_hook_added_later_is_said_not_to_be_used() {
 #[test]
 fn changed_settings_reach_an_agent_that_has_a_clone() {
     let fake = Fake::start();
+    fake.state.0.lock().unwrap().takes_wait = true;
     let code = fake.repo("work");
     let push = |ask: &str| {
         let settings = json!({ "permissions": { "ask": [ask] }, "hooks": {} });
