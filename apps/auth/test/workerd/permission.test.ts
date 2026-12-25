@@ -993,6 +993,39 @@ describe("a yes that waits", () => {
     expect((await press(id, "yes")).status).toBe(200);
   });
 
+  it.each(["/retire", "/revoke"])(
+    "is over, and its line with it, for an agent gone by POST %s with no session open (#841)",
+    async (path) => {
+      const id = await asked();
+      await moveTo("ended");
+      expect(await lines()).toHaveLength(1);
+      expect(await kept(id)).toMatchObject({ ended: null });
+      // As once its own look has passed: nobody else has it looked at again.
+      await inAgent((c) =>
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'question/look'"),
+      );
+      const gone = await send(await person(), "POST", path, {});
+      expect(gone.status, JSON.stringify(gone)).toBeLessThan(300);
+      const due = await inAgent((c) =>
+        c.sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'question/look'",
+          )
+          .toArray(),
+      );
+      expect(due.map((one) => one.scheduled <= Date.now())).toEqual([true]);
+      await lookIn(0);
+      expect(await kept(id)).toMatchObject({ ended: "left", input: null });
+      expect((await heard()).at(-1)).toMatchObject({
+        quiet: true,
+        state: { now: { ask: "0" } },
+      });
+      expect(await inAgent((c) => PermissionSql.selectLines(c.sql))).toEqual(
+        [],
+      );
+    },
+  );
+
   it("ends as the agent is suspended with the one above it, with no session open", async () => {
     const id = await allowed();
     await moveTo("ended");
