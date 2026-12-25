@@ -471,6 +471,10 @@ function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
   };
 }
 
+/** What ends a sentence whose last words are a title: nothing where the title ends one itself. */
+export const endOf = (title: string): string =>
+  /[.!?…]$/.test(title.trimEnd()) ? "" : ".";
+
 /** The most of a command or a question a row shows, in characters: the agent's page has all of it. */
 const STEP_MOST = 160;
 
