@@ -70,7 +70,10 @@ const viewer = Astro.locals.me?.name ?? "";
     const who = el("a", "reach-who", login);
     who.href = agentPath(login);
     words.append(who);
-    words.append(...statePieces(login, r, here, viewer).map(draw));
+    // Links in a sentence, underlined wherever the box is: a line's is in the diff's table, whose links stand alone.
+    const rest = el("span", "ink-links");
+    rest.append(...statePieces(login, r, here, viewer).map(draw));
+    words.append(rest);
     localizeAll(words);
     state.append(mark(login), words);
     const told = el("div", "reach-row reach-told");
