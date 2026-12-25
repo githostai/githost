@@ -8543,12 +8543,20 @@ void describe("server rendering", () => {
       lower,
       /Lower what every member gets from Read to No access\?/,
     );
-    assert.match(lower, /Lose all access:<\/strong> grace and 2 more\./);
+    assert.match(
+      lower,
+      /Lose every repository that isn(?:'|&#39;)t public:<\/strong> grace and 2 more\./,
+    );
     assert.match(lower, /name="action" value="base-none"/);
     // The mock's base stays Read, and what isn't lower than it isn't asked about.
     assert.doesNotMatch(
       await get(`${MP}?confirm=base&role=write`),
       /Lower what every member gets/,
+    );
+    // An old question's button never gives more than what's there now.
+    await done(
+      await post(MP, { action: "base-write" }),
+      /failed=Somebody has changed it since you were asked: it's Read now/,
     );
     await done(
       await post(MP, { action: "base-none" }),

@@ -1127,11 +1127,15 @@ function selectBaseOnly(
 ): { readonly accountIds: readonly number[]; readonly more: boolean } {
   const rows = sql
     .exec<{ readonly accountId: number; readonly kept: number }>(
-      "SELECT m.account_id AS accountId, (EXISTS (SELECT 1 FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = m.account_id AND " +
+      // Which teams give anything is worked out once, not once a member: a team whose repositories were all deleted has
+      // every grant of its read to know it gives nothing. The + keeps a member's teams read by their own index.
+      "WITH giving AS MATERIALIZED (SELECT t.team_id FROM teams t WHERE EXISTS (SELECT 1 FROM team_grants g " +
+        "JOIN repos r ON r.repo_id = g.repo_id WHERE g.team_id = t.team_id)) " +
+        "SELECT m.account_id AS accountId, (EXISTS (SELECT 1 FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = m.account_id AND " +
         stands("a") +
         ") OR EXISTS (SELECT 1 FROM team_members tm WHERE tm.account_id = m.account_id AND " +
         placeStands("tm") +
-        " AND EXISTS (SELECT 1 FROM team_grants g JOIN repos r ON r.repo_id = g.repo_id WHERE g.team_id = tm.team_id))) AS kept " +
+        " AND +tm.team_id IN (SELECT team_id FROM giving))) AS kept " +
         "FROM members m INDEXED BY members_by_role WHERE m.role = 'member' AND m.account_id < ? ORDER BY m.account_id LIMIT ?",
       AGENT_IDS,
       bound + 1,

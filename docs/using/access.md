@@ -111,7 +111,7 @@ its owners see:
   loses that role there at once.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away. Lowering it asks first. When it goes to
-  **No access**, the question names the members who have nothing else, who lose all they had here, and it reminds
+  **No access**, the question names the members who have nothing else, who lose every repository that isn't public, and it reminds
   you that agents can do no more than the person they act for, so theirs may stop too.
 - **Settings › Codespaces › Who may use them:** who may open its private and internal repositories in a
   codespace. It's everyone who can open the repository until an owner says otherwise. An owner can keep it to

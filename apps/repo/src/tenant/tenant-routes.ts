@@ -644,9 +644,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The members who have nothing here but the base role, so lose all of it when it goes (githost#1063): {count, more, accountIds}, among the first 1,000 members, the first 10 by id. An owner's.",
-    // Up to 1,001 members by their index, and for each the first of their own rows and of their teams': 4,009 with 1,100
-    // members, each on a team that gives nothing (reach-rows.test.ts), and a quarter more.
-    rows: { read: 5_100, written: 0 },
+    // Up to 1,001 members by their index, for each the first of their own rows and their teams, and each team's grants
+    // once: 5,026 with 1,100 members on a team whose 500 repositories were all deleted (reach-rows.test.ts), and a
+    // quarter more.
+    rows: { read: 6_300, written: 0 },
   },
   {
     aspect: "reach",

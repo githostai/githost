@@ -1025,11 +1025,14 @@ it("each use that reads up to a cap, at it", async () => {
     use: kept,
     rows: await ownRowsOf(stub(), kept.act),
   });
-  // Past MAX_BASE_ONLY members, each on a team that gives nothing, with a deleted team's rows still going.
+  // Past MAX_BASE_ONLY members, each on a team whose 500 repositories were all deleted, with a deleted team's rows still going.
   await put(
     `INSERT INTO members (account_id, role) SELECT account_id, 'member' FROM accounts WHERE account_id BETWEEN 85000 AND ${String(85_000 + many - 1)}`,
     "INSERT INTO teams (team_id, slug, name) VALUES (900, 'quiet', 'quiet')",
     `INSERT INTO team_members (team_id, account_id) SELECT 900, account_id FROM accounts WHERE account_id BETWEEN 85000 AND ${String(85_000 + many - 1)}`,
+    `INSERT INTO team_grants (repo_id, team_id, role) VALUES ${values(
+      ids(9_000_000, 500).map((id) => [id, 900, "read"]),
+    )}`,
     "INSERT INTO teams_gone (team_id) VALUES (899)",
   );
   const only = use("GET", "/reach/base/only", get("/reach/base/only"));

@@ -49,6 +49,8 @@ if (Astro.request.method === "POST") {
     const role = sure ?? roleAsked(form.get("role"));
     if (role === undefined) return Astro.redirect(`${here}?${new URLSearchParams({ failed: "Choose what every member gets." })}`, 303);
     if (sure === undefined && lowers(role)) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "base", role })}#base`, 303);
+    // Somebody lowered it further while the question was open: its button lowers, and never gives more.
+    if (sure !== undefined && ORDER.indexOf(role) > ORDER.indexOf(base)) return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Somebody has changed it since you were asked: it's ${label(base)} now, which is less than ${label(role)}.` })}`, 303);
     await setBase(services, o, role);
     return Astro.redirect(`${here}?${new URLSearchParams({ done: role === "none" ? "Members now have no access by default: only what teams and direct access give." : `Members now get ${label(role)} on every repository.` })}`, 303);
   } catch (e) {
@@ -88,8 +90,8 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
           It happens at once, on every {o.login} repository.
           <Fragment slot="facts">
             {only !== undefined && (only.count === 0
-              ? <li><strong>Lose all access:</strong> nobody{only.more && " among the first 1,000 members"}. Each member has something from a team, or was given it directly.</li>
-              : <li><strong>Lose all access:</strong> {onlyThis}{only.more && ", among the first 1,000 members"}. {only.count === 1 ? "This is all they have" : "This is all each of them has"} in {o.login}.</li>)}
+              ? <li><strong>Lose every repository that isn't public:</strong> nobody{only.more && " among the first 1,000 members"}. Each member has something from a team, or was given it directly.</li>
+              : <li><strong>Lose every repository that isn't public:</strong> {onlyThis}{only.more && ", among the first 1,000 members"}. This is all that lets {only.count === 1 ? "them" : "each of them"} in.</li>)}
             {lowering === "none"
               ? <li><strong>Everybody else:</strong> each keeps what a team gives or somebody gave them directly, and loses the rest. A repository's Collaborators and teams page says how each person came by their access.</li>
               : <li><strong>Lose {label(base)}:</strong> every member, except where a team gives it or somebody gave it to them directly. Everyone keeps at least {label(lowering)}.</li>}

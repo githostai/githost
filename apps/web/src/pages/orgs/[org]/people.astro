@@ -260,7 +260,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <select id="member-role" name="role"><option value="member">Member</option><option value="owner">Owner</option></select>
         </div>
         <Button type="submit" variant="primary" name="action" value="member">Invite</Button>
-        <p id="member-login-d" class="hint">A person joins when they accept. {o.baseRole === "none" ? <>A member then has no access to {o.login}'s private repositories until a team or somebody gives it</> : <>A member then gets {BASE_ROLES.find((r) => r.value === o.baseRole)?.label} on every {o.login} repository</>} (<a href={`${orgSettingsPath(o.login)}/member-privileges`}>change it</a>). An agent of {o.login}'s or of a member's joins at once: it and the agents it starts can then see {o.login}'s people and private Projects. <a href="/docs/using/access#change-what-an-agent-can-reach">What an agent can reach</a></p>
+        <p id="member-login-d" class="hint">A person joins when they accept. {o.baseRole === "none" ? <>A member then has no access to {o.login}'s private or internal repositories until a team or somebody gives it</> : <>A member then gets {BASE_ROLES.find((r) => r.value === o.baseRole)?.label} on every {o.login} repository</>} (<a href={`${orgSettingsPath(o.login)}/member-privileges`}>change it</a>). An agent of {o.login}'s or of a member's joins at once: it and the agents it starts can then see {o.login}'s people and private Projects. <a href="/docs/using/access#change-what-an-agent-can-reach">What an agent can reach</a></p>
       </form>
     </section>
   )}
