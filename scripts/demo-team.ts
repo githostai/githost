@@ -45,17 +45,36 @@ if (!again) rmSync(state, { recursive: true, force: true });
 let serve: ChildProcess | undefined;
 let seed: ChildProcess | undefined;
 let beat: NodeJS.Timeout | undefined;
-const stop = () => {
+/** Sends TERM and waits for it to be gone, serve's own children with it. */
+const down = async (child: ChildProcess | undefined): Promise<void> => {
+  if (
+    child === undefined ||
+    child.exitCode !== null ||
+    child.signalCode !== null
+  )
+    return;
+  const gone = new Promise((done) => child.on("exit", done));
+  child.kill("SIGTERM");
+  await gone;
+};
+let stopping = false;
+/** Leaves only once both are gone, and starts nothing more: stopped halfway through seeding, it has steps to go. */
+const stop = (): void => {
+  if (stopping) return;
+  stopping = true;
   if (beat !== undefined) clearInterval(beat);
-  seed?.kill("SIGTERM");
-  serve?.kill("SIGTERM");
-  void idp.close();
+  void Promise.all([down(seed), down(serve)]).then(() => process.exit(0));
+};
+/** Never goes on once it's told to stop. */
+const unlessStopping = async (): Promise<void> => {
+  if (stopping) await new Promise<never>(() => {});
 };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
 
 /** serve:system on `state`, resolved once it says it's ready. */
-async function up(): Promise<ChildProcess> {
+async function up(): Promise<void> {
+  await unlessStopping();
   const child = spawn(
     process.execPath,
     [join(root, "scripts/serve-system.ts")],
@@ -72,27 +91,24 @@ async function up(): Promise<ChildProcess> {
       stdio: ["ignore", "pipe", "inherit"],
     },
   );
+  // At once, not when it's ready: a stop before then has to reach it.
+  serve = child;
   await new Promise<void>((ready, fail) => {
-    child.on("exit", (c) =>
-      fail(new Error(`serve:system exited ${String(c)}`)),
-    );
+    child.on("exit", (c) => {
+      if (!stopping) fail(new Error(`serve:system exited ${String(c)}`));
+    });
     createInterface({ input: child.stdout }).on("line", (l) => {
       console.log(l);
       if (l.includes("ready")) ready();
     });
   });
-  return child;
 }
-const down = async (child: ChildProcess) => {
-  const gone = new Promise((done) => child.on("exit", done));
-  child.kill("SIGTERM");
-  await gone;
-};
 const run = async (
   script: string,
   args: string[],
   extra: Record<string, string> = {},
 ) => {
+  await unlessStopping();
   seed = spawn(process.execPath, [join(root, script), ...args], {
     cwd: root,
     env: { ...process.env, ...extra },
@@ -101,6 +117,7 @@ const run = async (
   const code = await new Promise<number | null>((done) =>
     seed!.on("exit", done),
   );
+  await unlessStopping();
   if (code !== 0) console.error(`demo-team: ${script} exited ${String(code)}`);
   return code;
 };
@@ -116,7 +133,7 @@ const turn = again
     });
 const held: Record<string, string> = turn.env;
 const t0 = performance.now();
-serve = await up();
+await up();
 const served = performance.now();
 if (!again) {
   await run("scripts/seed-team.ts", [work], {
@@ -130,7 +147,7 @@ if (!again) {
   const spendDays = process.env["SEED_SPEND_DAYS"];
   if (spendDays !== undefined)
     await run("scripts/seed-spend-days.ts", [state, spendDays]);
-  serve = await up();
+  await up();
 }
 turn.release();
 
