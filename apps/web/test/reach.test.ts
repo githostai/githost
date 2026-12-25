@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   markWords,
+  askedByName,
   assignedPieces,
   goalIsHere,
   mentionIds,
@@ -602,4 +603,14 @@ void test("and by nobody else once it names somebody", () => {
   assert.deepEqual(readersOf("@sam, see this", at, hears), ["sam"]);
   // The name at the caret isn't finished, and is somebody already.
   assert.deepEqual(readersOf("Ask @sam", 8, hears), []);
+});
+
+void test("a posted comment asked only whom it names: one that names nobody asked nobody", () => {
+  const reach = [{ agent: "ines/builder-7", act: "now" as const }];
+  assert.deepEqual(askedByName({ body: "Thanks, that's it.", reach }), []);
+  assert.deepEqual(askedByName({ body: "Look again, @builder-7", reach }), [
+    "ines/builder-7",
+  ]);
+  assert.deepEqual(askedByName({ body: "Look again, @builder-7" }), []);
+  assert.deepEqual(askedByName({ body: null, reach }), []);
 });
