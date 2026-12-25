@@ -11507,7 +11507,7 @@ void describe("server rendering", () => {
       const said = lines.join("\n");
       assert.match(
         said,
-        /started for this repository, so they probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/made-since\.\n/,
+        /started for this repository, so they probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/made-since, acceptance\/just-ended\.\n/,
       );
       assert.match(
         said,
@@ -11515,7 +11515,7 @@ void describe("server rendering", () => {
       );
       assert.match(
         said,
-        /Not named here, but could have it: agents of other owners who can write here, and codespaces already running/,
+        /Not named here, but could have it: agents of other owners who can write here, agents that have just been retired, and codespaces already running/,
       );
       // What takes it from one, and what a copy there may outlive.
       assert.match(
@@ -11530,13 +11530,16 @@ void describe("server rendering", () => {
         /any agent working on acceptance\/atlas in a codespace on one of acceptance's repositories\. Stop the codespaces in acceptance's settings\./,
       );
       // Not up, or started for another repository.
-      assert.doesNotMatch(said, /night-watch|in-line|resting|elsewhere/);
+      assert.doesNotMatch(
+        said,
+        /night-watch|in-line|resting|elsewhere|long-failed/,
+      );
     }
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
     // Not a green message that sounds finished, while a copy may be left (#1071).
     assert.match(
       gone,
-      /class="flash flash-attention"[^>]*>(?:(?!<strong>).)*<strong>Secret GONE_TOKEN deleted, but 4 agents may still have it\.</s,
+      /class="flash flash-attention"[^>]*>(?:(?!<strong>).)*<strong>Secret GONE_TOKEN deleted, but 5 agents may still have it\.</s,
     );
     // Opened afresh, the page still says what was deleted in the last day, and who may have it: nobody made since.
     const later = await page("/acceptance/atlas/settings/secrets/codespaces");
@@ -11544,7 +11547,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(later, /OLD_TOKEN|HELD_TOKEN/);
     assert.match(
       named(later).join("\n"),
-      /probably have it: acceptance\/keeper, acceptance\/going-down\.\n/,
+      /probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/just-ended\.\n/,
     );
     // Another repository had none.
     assert.doesNotMatch(
@@ -11558,7 +11561,7 @@ void describe("server rendering", () => {
           "/orgs/acceptance/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
         ),
       ).join("\n"),
-      /could have it: acceptance\/keeper, acceptance\/going-down, acceptance\/wanderer, acceptance\/elsewhere, acceptance\/made-since\./,
+      /could have it: acceptance\/keeper, acceptance\/going-down, acceptance\/wanderer, acceptance\/elsewhere, acceptance\/made-since, acceptance\/just-ended\./,
     );
     assert.match(
       gone,

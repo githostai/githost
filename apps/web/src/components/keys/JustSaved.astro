@@ -1,0 +1,21 @@
+---
+/**
+ * In the question before a key or a secret is deleted: that it's new, so it may be the replacement for the one that
+ * leaked (githost#1072). Three readers who cleared a leaked key's copies met one saved minutes before, and none saw its
+ * date, in the row right above, before pressing. Nothing for one that's older. A line for Confirm's `facts`.
+ *
+ * @example <JustSaved at={secret.updatedAt} was="It was last changed" />
+ */
+import Time from "../Time.astro";
+
+interface Props {
+  /** Milliseconds since the epoch. */
+  at: number;
+  /** What happened then, up to the time: "You saved it". */
+  was: string;
+}
+const { at, was } = Astro.props;
+/** A leak is mostly dealt with within a day. */
+const NEW = 24 * 60 * 60 * 1000;
+---
+{Date.now() - at < NEW && <li><strong>{was} <Time at={at} format="words" />.</strong> If that was to replace one that leaked, keep it: this deletes the new one.</li>}

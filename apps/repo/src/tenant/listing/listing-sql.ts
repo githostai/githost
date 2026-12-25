@@ -27,6 +27,7 @@ import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
+import listingMachineEnded0001 from "../../../migrations/listing-machine-ended/0001-index.sql";
 import listingMachineLive0001 from "../../../migrations/listing-machine-live/0001-index.sql";
 import listingMachineLive0002 from "../../../migrations/listing-machine-live/0002-drop.sql";
 import listingTeamLive0001 from "../../../migrations/listing-team-live/0001-index.sql";
@@ -294,6 +295,13 @@ const listingMigrations: readonly Migration[] = [
     name: "drop",
     sql: listingMachineLive0002,
   },
+  // A machine still on after its agent's session: the index of those by when it ended.
+  {
+    aspect: "listing-machine-ended",
+    version: 1,
+    name: "index",
+    sql: listingMachineEnded0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -440,6 +448,12 @@ const STOPPED =
  * and agent_listing_machine_live_repo (migrations/listing-machine-live), repeated for the same reason.
  */
 const WITH_MACHINE = "machine_size IS NOT NULL AND run_state <> 'none'";
+/**
+ * An agent whose session has ended and whose machine may still be on: the condition of agent_listing_machine_ended
+ * (migrations/listing-machine-ended), repeated for the same reason.
+ */
+const MACHINE_ENDED =
+  "machine_size IS NOT NULL AND run_state = 'none' AND machine_state NOT IN ('Shutdown', 'Queued')";
 
 const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
@@ -1910,7 +1924,7 @@ function setChoice(
 
 /**
  * Its machine (account/machine), null when it has none: the row alone, never its order. An index moves
- * only as it gains or loses one, or starts one for another repository.
+ * only as it gains or loses one, starts one for another repository, or goes off after its session has ended.
  */
 function setMachine(
   sql: SqlStorage,
@@ -2059,6 +2073,8 @@ function page(
     readonly creator: number | null;
     /** A repository's id: machine order alone. */
     readonly repo: number | null;
+    /** Since when their session ended, ms: machine-ended order alone. */
+    readonly endedSince?: number | undefined;
     readonly after: string | null;
     readonly limit: number;
   },
@@ -2083,6 +2099,19 @@ function page(
       .toArray()
       .map(fromRow);
   }
+  if (q.sort === "machine-ended")
+    return sql
+      .exec<Row>(
+        "SELECT " +
+          COLUMNS +
+          " FROM agent_listing INDEXED BY agent_listing_machine_ended WHERE " +
+          MACHINE_ENDED +
+          " AND run_since >= ? ORDER BY run_since DESC LIMIT ?",
+        q.endedSince ?? Number.MAX_SAFE_INTEGER,
+        q.limit + 1,
+      )
+      .toArray()
+      .map(fromRow);
   if (q.sort === "machine")
     return (
       q.repo === null

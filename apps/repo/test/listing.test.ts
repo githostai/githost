@@ -30,6 +30,7 @@ import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as IncidentSql from "../src/tenant/listing/incident-sql.ts";
 import * as ListingOps from "../src/tenant/listing/listing-ops.ts";
+import listingMachineEnded0001 from "../migrations/listing-machine-ended/0001-index.sql";
 import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
 import * as RetiredSql from "../src/tenant/listing/retired-sql.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
@@ -4225,13 +4226,14 @@ describe("the owner's listing row", () => {
       id: number,
       seq: number,
       state: "asleep" | "none",
+      since = 20,
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
       at: 20,
       accountId: id,
       state,
-      since: 20,
+      since,
       session: state === "none" ? null : "s" + String(id),
       resting: null,
       cause: null,
@@ -4312,13 +4314,56 @@ describe("the owner's listing row", () => {
       (await page(query)).agents.map((a) => a.accountId);
     await deliver(AGENT, [run(AGENT, 4, "none")]);
     expect([await ids(""), await ids("&repo=77")]).toEqual([[CHILD], []]);
-    await deliver(AGENT, [run(AGENT, 5, "asleep")]);
+    // It's still on, though, so somebody asking what may have a deleted secret is told of it, until it's off (githost#902).
+    const HOUR = 60 * 60_000;
+    const ended = async () =>
+      (
+        (await ok(
+          "GET",
+          "/agents/listing?sort=machine-ended&limit=10&ended_since=" +
+            String(Date.now() - HOUR),
+          await personSeal(),
+        )) as Listing.Page
+      ).agents.map((a) => a.accountId);
+    // This one ended long ago: one whose machine never said that it's off isn't named for good.
+    expect(await ended()).toEqual([]);
+    let seq = 4;
+    const now = Date.now();
+    const tell = (m: Listing.Machine["state"]) =>
+      deliver(AGENT, [machine(AGENT, ++seq, { ...up, state: m })]);
+    await deliver(AGENT, [
+      run(AGENT, ++seq, "asleep"),
+      run(AGENT, ++seq, "none", now),
+    ]);
+    expect([await ids(""), await ended()]).toEqual([[CHILD], [AGENT]]);
+    for (const [state, named] of [
+      ["ShuttingDown", [AGENT]],
+      ["Shutdown", []],
+      ["Failed", [AGENT]],
+      ["Queued", []],
+      ["Available", [AGENT]],
+    ] as const) {
+      await tell(state);
+      expect([state, await ended()]).toEqual([state, named]);
+    }
+    for (const query of [
+      "sort=machine-ended",
+      "sort=machine&ended_since=" + String(now),
+      "sort=machine-ended&ended_since=" + String(now - 26 * HOUR),
+    ])
+      expect(
+        (await call("GET", "/agents/listing?" + query, await personSeal()))
+          .status,
+        query,
+      ).toBe(422);
+    await deliver(AGENT, [run(AGENT, ++seq, "asleep")]);
+    expect(await ended()).toEqual([]);
     expect([await ids(""), await ids("&repo=77")]).toEqual([
       [AGENT, CHILD],
       [AGENT],
     ]);
     // Its machine gone: off the list, the row kept.
-    await deliver(AGENT, [machine(AGENT, 6, null)]);
+    await deliver(AGENT, [machine(AGENT, ++seq, null)]);
     expect(await ids("")).toEqual([CHILD]);
     expect(
       (
@@ -4375,6 +4420,49 @@ describe("the owner's listing row", () => {
     expect(large.all.read).toBeLessThanOrEqual(30);
     expect(large.repo.read).toBeLessThanOrEqual(30);
     expect([large.all.written, large.repo.written]).toEqual([0, 0]);
+  });
+
+  it("finds the machines still on after their sessions, those ended before the index was made too, in rows that follow what's found", async () => {
+    const now = 10_000_000;
+    const rowsAt = (team: number) =>
+      within((raw) => {
+        raw.exec("DELETE FROM agent_listing");
+        raw.exec("DROP INDEX agent_listing_machine_ended");
+        for (let i = 0; i < team; i++)
+          raw.exec(
+            "INSERT INTO agent_listing (account_id, login, name, created_at, path, changed_at, said_at, " +
+              "machine_size, machine_state, run_state, run_since) VALUES (?, ?, '', 0, ?, 0, 0, 'standard-1', ?, ?, ?)",
+            2 ** 40 + 30_000 + i,
+            "e" + String(i),
+            CreatorPath.segment(A.person) +
+              CreatorPath.segment(2 ** 40 + 30_000 + i),
+            // The first three may have one still on. After them: off, at work, or ended long ago.
+            i < 3 ? "Available" : i % 3 === 0 ? "Shutdown" : "Available",
+            i >= 3 && i % 3 === 1 ? "running" : "none",
+            i < 3 ? now + i : i % 3 === 2 ? 5 : now,
+          );
+        raw.exec(listingMachineEnded0001);
+        const m = metered(raw);
+        expect(
+          ListingSql.page(m.sql, {
+            sort: "machine-ended",
+            incident: null,
+            below: null,
+            ready: false,
+            creator: null,
+            repo: null,
+            endedSince: now,
+            after: null,
+            limit: 10,
+          }).map((r) => r.login),
+        ).toEqual(["e2", "e1", "e0"]);
+        return m.rows();
+      });
+    const [small, large] = [await rowsAt(30), await rowsAt(1_500)];
+    console.info("machines still on after their sessions, rows", large);
+    expect(large).toEqual(small);
+    expect(large.read).toBeLessThanOrEqual(10);
+    expect(large.written).toBe(0);
   });
 
   it("says which of an organization's agents start from someone who left it", async () => {

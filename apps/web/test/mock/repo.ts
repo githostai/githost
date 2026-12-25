@@ -4885,6 +4885,10 @@ const withMachines = (): readonly Listing.Listed[] =>
       ["wanderer", "Available", null],
       ["resting", "Shutdown", null],
       ["elsewhere", "Available", 8],
+      // Its session has ended, and its machine is still on.
+      ["just-ended", "Available", 7],
+      // The same, and it failed: long ago, so it's off.
+      ["long-failed", "Failed", 7],
       // Made since LEAKED_TOKEN was deleted (DELETED_SECRETS, by the real clock too), so it never had it.
       ["made-since", "Available", 7, Date.now() - 2 * 60_000],
     ] as const
@@ -4892,6 +4896,24 @@ const withMachines = (): readonly Listing.Listed[] =>
     teamRow(2 ** 40 + 9020 + i, login, 0, {
       createdAt: made ?? now - 90 * H,
       name: `The ${login}`,
+      run:
+        login === "just-ended" || login === "long-failed"
+          ? {
+              state: "none",
+              since: now,
+              session: null,
+              resting: null,
+              cause: "ended",
+              last: "s1",
+            }
+          : {
+              state: "running",
+              since: now - H,
+              session: "s1",
+              resting: null,
+              cause: null,
+              last: null,
+            },
       machine: {
         size: "standard-1",
         state,
@@ -7384,14 +7406,17 @@ export class TenantDomain {
     if (
       request.method === "GET" &&
       url.pathname === "/agents/listing" &&
-      url.searchParams.get("sort") === "machine" &&
+      /^machine(?:-ended)?$/.test(url.searchParams.get("sort") ?? "") &&
       request.headers.get("authorization") !== null &&
       this.name === "t1"
     ) {
       const repo = url.searchParams.get("repo");
+      const ended = url.searchParams.get("sort") === "machine-ended";
       return json({
         agents: withMachines().filter(
-          (a) => repo === null || String(a.machine?.repoId) === repo,
+          (a) =>
+            (a.run.state === "none") === ended &&
+            (repo === null || String(a.machine?.repoId) === repo),
         ),
         next: null,
         total: null,

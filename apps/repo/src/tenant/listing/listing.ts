@@ -13,6 +13,11 @@ import type * as Status from "../status/status.ts";
 
 /** Most rows one page answers. */
 const MAX_PAGE = 100;
+/**
+ * How long ago a session may have ended for its agent's machine to be asked after: somebody in it keeps one on for up to
+ * its longest run (the engine's container-life.ts), a day, and an hour more for the asking.
+ */
+const ENDED_WITHIN_MS = 25 * 60 * 60_000;
 
 /** An agent's run as its compact state says (auth's Session.Compact), until step 5's transitions. */
 type ListingRunState =
@@ -584,7 +589,8 @@ interface ListingQuery {
   /**
    * `tree`: path order; `changed`: newest change first; `status`: the live ones, and the
    * retired that said something, the one that spoke last first; `incident`: those one incident counts;
-   * `machine`: those with a machine, by id (a person's codespaces); `stopped`: the live ones that ran here,
+   * `machine`: those with a machine, by id (a person's codespaces); `machine-ended`: those whose session has ended and
+   * whose machine may still be on, the newest end first, on one page; `stopped`: the live ones that ran here,
    * or were stopped, and aren't at work, newest change first.
    */
   readonly sort:
@@ -593,6 +599,7 @@ interface ListingQuery {
     | "status"
     | "incident"
     | "machine"
+    | "machine-ended"
     | "stopped";
   /** The incident whose agents these are: `incident` order only, and required there. */
   readonly incident: Pick<ListingIncident, "cause" | "about"> | null;
@@ -606,6 +613,8 @@ interface ListingQuery {
   readonly creator: number | string | null;
   /** Only machines last started for this repository, by id. Machine order only. */
   readonly repo: number | null;
+  /** Since when their session ended, ms, at most ENDED_WITHIN_MS ago: `machine-ended` order only, and required there. */
+  readonly endedSince?: number | undefined;
   /** Each row with the reader's own conversation with it (`withMe`). */
   readonly withMe: boolean;
   /** The previous page's `next`. */
@@ -821,7 +830,14 @@ export {
   tryingOf,
 };
 export { LED_SCAN, QUIET_MS, RESTS_ON_WORD_MS, TEAM_LOOK };
-export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
+export {
+  ENDED_WITHIN_MS,
+  MAX_INCIDENTS,
+  MAX_LED,
+  MAX_PAGE,
+  MAX_SAID,
+  MAX_STARTABLE,
+};
 export type {
   ListingAway as Away,
   ListingAsks as Asks,

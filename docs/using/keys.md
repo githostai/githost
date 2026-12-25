@@ -160,13 +160,16 @@ more than one, so go in this order:
    repositories and their environments, with a link to each. Only you, or an organization's owners, see that list. It names any
    repository that hasn't told githost yet, and says there's no other place only once every one has. The same value
    under another name isn't found, so think of what else you may have called it.
-3. **Remove or replace each copy.** A key taken away or removed stops at the next request. A deleted secret doesn't leave
+3. **Remove or replace each copy.** First look at when it was saved, in case somebody has already put the new one there: a
+   secret's list says when each was last updated, and a key's page says when it was saved or replaced. The question before you delete one says so too, when that was in the last day. A key taken away or removed stops at the next request. A deleted secret doesn't leave
    what's already running: [the page leads to it](ci.md#secrets-and-forks).
 4. **Take a deleted secret from the agents that still have it.** For an organization's Codespaces secret, the page after
    you delete it names the organization's agents that may still have it, and its owners find them on the secrets page for a
    day. [Some aren't named](ci.md#secrets-and-forks). On an agent's page, **Renew…** lets it go on with its work in a new
    session without the secret. **End session** and **Stop…** end its work there. A file the agent saved, or a program it left
    running, may still have a copy until its machine is off. An agent that's asleep wakes without the secret.
+   To see whether an agent is done with it, open the secrets page again the same day: the agent is named there until its
+   machine is off, which can be some minutes after its session ends. After a day nobody is named, even if a machine is still on.
 5. **Stop the codespaces that have it.** One that's running keeps a deleted secret until it stops, and an agent working
    in it may have the secret too. An organization's owners can stop them in the organization's settings, under
    **Codespaces**.
