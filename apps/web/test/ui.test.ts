@@ -505,7 +505,7 @@ void describe("server rendering", () => {
     // Its goal leads to where its page has it, as it looks like it does (githost#267).
     assert.match(
       section("agents-h"),
-      /class="hl-goal"[^>]*><span class="hl-goal-state"[^>]*>Goal: <\/span><a href="[^"]*ledger-bot#goal"/,
+      /class="hl-goal hl-asks"[^>]*><span class="hl-goal-state"[^>]*>Asked for <\/span><a href="[^"]*ledger-bot#goal"/,
     );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);

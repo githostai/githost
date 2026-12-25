@@ -4,7 +4,7 @@
  * the agent's own words, with when it said them. One that has stopped says that and why, in place of its last words,
  * which aren't current. One that isn't at work says so first, and since when: its last words are from before that, and
  * "Next: the opening hours" reads as if it were on them (githost#157). One that has never said anything says what it opened. With `goals`, where no Project's order says what the work is for, each opens
- * with the goal it was set, named as one while it's open since a goal says what's true once it's met, which leads to where the agent's page has it. One whose goal the reader's merge made done opens with it anywhere, and says so (githost#1038). One that rests on a word from whom it answers to, its goal not done, says so calmly and has a button to write to it (githost#1067). Those that wait for the reader are above these, in Waiting.
+ * with the goal it was set, said as what was asked for until it's done, since a goal says what's true once it's met, which leads to where the agent's page has it. One whose goal the reader's merge made done opens with it anywhere, and says so (githost#1038). One that rests on a word from whom it answers to, its goal not done, says so calmly and has a button to write to it (githost#1067). Those that wait for the reader are above these, in Waiting.
  *
  * @example <LedAgents agents={atWork} goals={orders.length === 0} me={me} who={home.who} />
  */
@@ -38,6 +38,9 @@ const names = (text: string, i: Issue) =>
 const word = (r: Pick<LedAgent, "rests" | "wroteBack"> & { readonly held: object | null }) =>
   r.held === null && r.wroteBack === null ? (r.rests?.word ?? null) : null;
 
+/** Its goal isn't done, so the sentence isn't true yet: the agent's page has the same words for it. */
+const asksStill = (g: NonNullable<LedAgent["goal"]>): boolean => g.state !== "done" && g.merged === undefined;
+
 /** When it said its status, as of the last thing its row says: beside "You wrote to it", "that" would be the reader's words. */
 const saidWhen = (r: Parameters<typeof word>[0], at: number): string => {
   const w = word(r);
@@ -63,7 +66,7 @@ const rows = agents.flatMap((a) => {
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
         </p>
         {r.goal !== null && (goals || r.goal.merged !== undefined) && (
-          <p class="hl-goal">{r.goal.state === "open" && r.goal.merged === undefined && <span class="hl-goal-state">Goal: </span>}<a href={`${accountPath(r.login, "agent")}#goal`}>{r.goal.sentence}</a>{r.goal.state !== "open" && r.goal.merged === undefined && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
+          <p class:list={["hl-goal", { "hl-asks": asksStill(r.goal) }]}>{asksStill(r.goal) && <span class="hl-goal-state">Asked for </span>}<a href={`${accountPath(r.login, "agent")}#goal`}>{r.goal.sentence}</a>{r.goal.state !== "open" && r.goal.merged === undefined && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
         {r.goal?.merged !== undefined && <p class="hl-merged ink-links">You merged {r.goal.merged.title === null ? "the pull request that shows it" : <a href={pullPath(r.goal.merged.repo, r.goal.merged.number)}>{r.goal.merged.title}</a>} <Time at={r.goal.merged.at} format="words" />, so this is done.{r.goal.merged.mayTakeBack && <> Something still missing? <a href={`${accountPath(r.login, "agent")}?goal=not-yet#goal`}>Not yet…<span class="sr-only"> {r.shown}</span></a></>}</p>}
         {r.held !== null && <p class="hl-asked ink-links">{r.held.line}</p>}
@@ -108,6 +111,7 @@ const rows = agents.flatMap((a) => {
   .hl-name:not(:hover, :focus-visible) { text-decoration-line: none; }
   .hl-for { color: var(--fg-muted); }
   .hl-agent .hl-goal { margin-top: var(--space-pair); font-size: var(--text-md); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .hl-agent .hl-goal.hl-asks { font-weight: var(--fw-normal); }
   .hl-goal a { color: var(--fg-default); }
   .hl-goal a:not(:hover, :focus-visible) { text-decoration-line: none; }
   .hl-goal-state { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
