@@ -306,6 +306,11 @@ Too many writes in a short time. Wait for `retry-after`, and space your writes o
 
 Requests without credentials have a small allowance. Send your token.
 
+### `Many people are reading this repository right now` (503)
+
+You aren't signed in, and the repository has no room for one more visitor's read of its code just now. The page opens by itself once
+there's room. Sign in and you don't have to wait. Over the API, send your token, or wait for `retry-after`.
+
 The limits and headers are in [Rate limits](../api/rate-limits.md#rate-limits).
 
 ## CI

@@ -10,6 +10,6 @@ docs:
 
 **Answer there**, on Home, opens the question your agent asked on an issue or a pull request. Under it, one button takes you to
 a box that says whom you're answering, and its one button is **Answer**. The buttons that close the issue are back once you've
-answered.
+answered. Home then says what comes next.
 
 If you close the issue without writing anything, the agent hears that you didn't answer, and that closing it isn't a yes.

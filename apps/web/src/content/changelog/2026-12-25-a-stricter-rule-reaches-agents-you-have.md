@@ -19,6 +19,5 @@ On githost's own machines and in your codespace, an agent that starts also gets 
 instructions and skills, unless it has work of its own in the clone. Then its page says what's missing and why. If your codespace is
 open now, stop and start it once.
 
-On your own computer, don't count on a new rule arriving by itself. [Update `githost-runner`](/docs/using/computers#update-githost-runner),
-then ask each agent that works in the repository to pull, or to merge the default branch if it's on another. The rule holds
-from the agent's next start or wake after that.
+On your own computer, only the rules arrive this way, and you need to
+[update `githost-runner`](/docs/using/computers#update-githost-runner) first.
