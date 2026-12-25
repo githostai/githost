@@ -5,7 +5,7 @@
  *
  * @example <KeptWork kept={s.kept} computer="cedar" counted />
  */
-import { leftOutWords } from "../../lib/account/left-work";
+import { leftOutWords, refusedForKey } from "../../lib/account/left-work";
 import { commitPath, repoPath, treePath } from "../../lib/format";
 import { keptWords, type Kept } from "../../lib/sessions";
 
@@ -25,11 +25,13 @@ const { kept, computer, counted } = Astro.props;
       <li>
         {k.repository !== null ? <a href={repoPath(k.repository)}>{where}</a> : <span class="mono">{where}</span>}{" "}
         <span class:list={{ muted: k.result === "nothing", "ss-out": k.result === "failed" || k.result === "skipped" }}>{keptWords(k)}</span>
-        {k.ref !== null && (k.repository !== null
+        {k.ref !== null && k.result !== "failed" && (k.repository !== null
           ? <> <a class="mono" href={treePath(k.repository, k.ref)}>{k.ref}</a></>
           : <> <span class="mono">{k.ref}</span></>)}
-        {k.sha !== null && k.repository !== null && <> at <a class="mono" href={commitPath(k.repository, k.sha)}>{k.sha.slice(0, 7)}</a></>}
-        {k.result !== null && k.result !== "nothing" && k.notes.length > 0 && <span class="muted">: {k.notes.join(". ")}</span>}
+        {k.sha !== null && k.repository !== null && k.result !== "failed" && <> at <a class="mono" href={commitPath(k.repository, k.sha)}>{k.sha.slice(0, 7)}</a></>}
+        {refusedForKey(k) && <span class="muted">: something in it looks like a key or a secret, so githost didn't take it</span>}
+        {k.result === "failed" && k.notes.length > 0 && <details class="ss-notes"><summary>What its machine said</summary><p>{k.notes.join(". ")}</p></details>}
+        {k.result === "skipped" && k.notes.length > 0 && <span class="muted">: {k.notes.join(". ")}</span>}
         {(k.result === null || k.result === "nothing") && k.leftOut > 0 && <span class="ss-left">{leftOutWords(k, computer, counted)}.</span>}
       </li>
     );
@@ -38,5 +40,7 @@ const { kept, computer, counted } = Astro.props;
 <style>
   .ss-kept { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .ss-out { color: var(--fg-attention); }
+  .ss-notes summary { cursor: pointer; inline-size: fit-content; }
+  .ss-notes p { margin: var(--space-line) 0 0; color: var(--fg-muted); }
   .ss-left { display: block; color: var(--fg-muted); }
 </style>
