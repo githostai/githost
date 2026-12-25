@@ -54,6 +54,7 @@ import {
 } from "./agent-state";
 import { type TasksShown, tasksOf } from "./agent-header";
 import { onTenant } from "./on-tenant";
+import { commitNamed } from "./shows-done";
 import { outdone } from "./last-words";
 import { partOrNull } from "./page-parts";
 import { readSaid } from "./read-answers";
@@ -206,11 +207,13 @@ async function newestStatus(
   }
 }
 
-/** Where a piece of evidence opens: `owner/name#12`, or a web address; null for anything else. */
+/** Where a piece of evidence opens: `owner/name#12`, `owner/name@6e998f1`, or a web address; null for anything else. */
 function opensAt(ref: string): string | null {
   const at = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref);
   if (at?.[1] !== undefined && at[2] !== undefined)
     return issuePath(at[1], Number(at[2]));
+  const commit = commitNamed(ref);
+  if (commit !== null) return commit.href;
   return /^https:\/\/\S+$/.test(ref) && URL.canParse(ref) ? ref : null;
 }
 
