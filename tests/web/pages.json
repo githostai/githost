@@ -1000,6 +1000,9 @@
   "orgs/[org]/settings/runners/join/[id].astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
   ],
+  "orgs/[org]/settings/saved.astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -1102,6 +1105,9 @@
   ],
   "settings/runners/join/[id].astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
+  ],
+  "settings/saved.astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "settings/security-log.astro": [
     "settings: sign-in methods and the instance's sign-in settings, axe-clean",

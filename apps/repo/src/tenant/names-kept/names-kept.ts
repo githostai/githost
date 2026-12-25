@@ -34,6 +34,63 @@ interface Answer {
   readonly unknown: Unknown;
 }
 
+/** One name saved in one place. */
+interface Entry extends Place {
+  readonly name: string;
+}
+
+/** A page of every name the account and its repositories save (githost#1072), in the order of `Key`. */
+interface List {
+  readonly entries: readonly Entry[];
+  /** Where the next page starts; null: this is the last. A search's page may be short, or empty, with one after it. */
+  readonly next: string | null;
+  readonly unknown: Unknown;
+}
+
+/** Where an entry stands: its name whatever its capitals, then its repository (0: the account's own), kind and place. */
+type Key = readonly [name: string, repoId: number, kind: string, place: string];
+
+/** Capitals as SQLite's NOCASE folds them, A to Z alone: the order of the names' index. */
+const folded = (name: string): string =>
+  name.replaceAll(/[A-Z]/g, (c) => c.toLowerCase());
+
+/** The order the index has them in. */
+function compare(a: Key, b: Key): number {
+  const x = [folded(a[0]), a[1], a[2], a[3]] as const;
+  const y = [folded(b[0]), b[1], b[2], b[3]] as const;
+  for (const [i, v] of x.entries()) {
+    const w = y[i];
+    if (w !== undefined && v !== w) return v < w ? -1 : 1;
+  }
+  return 0;
+}
+
+/** With no comma in it, so a page's address can hold several (apps/web/src/lib/paging.ts). */
+const formatKey = (key: Key): string => encodeURIComponent(JSON.stringify(key));
+
+/** A `next` as it came back; undefined where it isn't one. */
+function parseKey(raw: string): Key | undefined {
+  let v: unknown;
+  try {
+    v = JSON.parse(decodeURIComponent(raw));
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(v) || v.length !== 4) return undefined;
+  const [name, repoId, kind, place] = v as readonly unknown[];
+  return typeof name === "string" &&
+    typeof repoId === "number" &&
+    Number.isSafeInteger(repoId) &&
+    typeof kind === "string" &&
+    typeof place === "string"
+    ? [name, repoId, kind, place]
+    : undefined;
+}
+
+/** Entries on one page. */
+const MAX_LISTED = 100;
+/** Names a page looks through for those a search asks for. */
+const MAX_SEARCHED = 3_000;
 const MAX_PLACES = 100;
 const MAX_UNKNOWN = 50;
 /** Most of a name's places it counts. */
@@ -41,5 +98,16 @@ const MAX_COUNTED = 1_000;
 /** Most repositories it looks through for those that haven't told. */
 const MAX_LOOKED = 3_000;
 
-export type { Answer, Place, Repository, Unknown };
-export { MAX_COUNTED, MAX_LOOKED, MAX_PLACES, MAX_UNKNOWN };
+export type { Answer, Entry, Key, List, Place, Repository, Unknown };
+export {
+  compare,
+  folded,
+  formatKey,
+  MAX_COUNTED,
+  MAX_LISTED,
+  MAX_LOOKED,
+  MAX_PLACES,
+  MAX_SEARCHED,
+  MAX_UNKNOWN,
+  parseKey,
+};

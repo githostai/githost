@@ -1,0 +1,13 @@
+---
+// Every key and secret saved in an organization and its repositories, by name, for its owners:
+// /orgs/ORG/settings/saved. Calls: the shell's, the org (3), then 1 (lib/account/all-saved-read.ts).
+import AllSaved from "../../../../components/keys/AllSaved.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { readOrg } from "../../../../lib/account/orgs";
+
+const o = await readOrg(Astro.locals.services, Astro.params.org!);
+if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
+---
+<SettingsLayout org={{ login: o.login, name: o.name }} title="All keys and secrets" current="saved">
+  <AllSaved place={{ kind: "organization", id: o.id, login: o.login }} />
+</SettingsLayout>

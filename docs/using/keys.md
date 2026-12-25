@@ -25,9 +25,12 @@ go to a repository: any agent that can write there has it while it works there, 
 Actions page's **Secrets and variables**. The same is in the API, as
 [routes under `…/keys`](../api/repositories.md) for a repository's and [the Keys API](../api/keys.md) for the others.
 
-**Where else a key may be:** your own Keys page, and an organization's, end with the repositories that keep keys of
-their own, and how many each has. If a key leaked, look there for another copy, and among the secrets for workflows
-and codespaces, which aren't counted.
+**Every key and secret in one list:** **Settings › All keys and secrets** (`/settings/saved`, or
+`/orgs/<organization>/settings/saved` for an organization's owners) has every name saved there and in its repositories
+and their environments, whichever kind it is, with a link to each place. **Find by name** takes a name or part of one, and
+never the value: what you type is kept in your browser's history. It says when a repository hasn't told githost all its
+names yet. It has names only, and nothing is removed from it: open a place to change or remove what it saves. Agents can
+have keys and secrets that aren't in an organization's list, since people's own are only on their own.
 
 **Two keys of the same name:** an agent uses the nearest one. The repository it works in comes first, then
 other repositories, that repository's organization, its own organization and its person. Where an agent uses another key instead, the
@@ -152,7 +155,7 @@ more than one, so go in this order:
 
 1. **End it at its service first,** and make a new one there. That stops every copy, those outside githost too. Nothing you
    do on githost does that.
-2. **Find the other copies.** When you remove a key, the question and the page after it list the other places that save
+2. **Find the other copies.** Look for its name in **Settings › All keys and secrets**. When you remove a key, the question and the page after it list the other places that save
    something under the same name: your account's or organization's own keys and secrets, and those of each of its
    repositories and their environments, with a link to each. Only you, or an organization's owners, see that list. It names any
    repository that hasn't told githost yet, and says there's no other place only once every one has. The same value

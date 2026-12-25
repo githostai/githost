@@ -20107,6 +20107,8 @@ export function register(on) {
       // form with what it's selected for (the most a page reads), then a refused save.
       await asked("/settings/codespaces", 200);
       await asked("/settings/codespaces/secrets/new", 200);
+      await asked("/settings/saved?find=tide", 200);
+      await asked("/orgs/guild/settings/saved", 200, [guild]);
       await asked("/orgs/guild/settings/secrets/codespaces", 200, [guild]);
       await asked("/orgs/guild/settings/secrets/actions/new", 200, [guild]);
       await asked(`${atlas}/settings/secrets/actions`, 200);

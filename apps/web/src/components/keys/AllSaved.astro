@@ -1,0 +1,134 @@
+---
+/**
+ * Every key and secret saved in an organization, or by a person, and in its repositories: a name, and each place that
+ * saves it, which is where it's changed or removed (githost#1072). For somebody who has a name, or part of one, and not
+ * which kind it is.
+ *
+ * It says that something isn't saved only when all of it was looked through, and names what hasn't been heard from.
+ * It isn't what an agent can use: people's own keys and secrets reach agents too, and only their owners see those.
+ *
+ * @example <AllSaved place={{ kind: "organization", id: 5, login: "harbor" }} />
+ */
+import { SAVED_TRAIL, savedKey } from "../../lib/account/all-saved";
+import { allSaved } from "../../lib/account/all-saved-read";
+import { allHeard } from "../../lib/account/also-saved";
+import { allSavedPath, type KeysPlace } from "../../lib/account/keys-place";
+import { plural } from "../../lib/format";
+import { keyAt, keyLinks } from "../../lib/paging";
+import Button from "../Button.astro";
+import CouldntRead from "../CouldntRead.astro";
+import Icon from "../Icon.astro";
+import PageHeader from "../PageHeader.astro";
+import Pagination from "../Pagination.astro";
+
+interface Props { place: KeysPlace }
+const { place } = Astro.props;
+const here = allSavedPath(place);
+const org = place.kind === "organization";
+const whose = org ? `${place.login}'s` : "your";
+const within = org ? `${place.login} and its repositories` : "your account and your repositories";
+const find = (Astro.url.searchParams.get("find") ?? "").trim().slice(0, 100);
+const asked = keyAt(Astro.url, savedKey);
+const at = { ...asked, trail: asked.trail.slice(-SAVED_TRAIL) };
+const saved = await allSaved(Astro.locals.services, place, find, at.after);
+const links = keyLinks(Astro.url, at, saved === "unread" ? null : saved.next);
+/** As many places, or repositories, as show before the rest are a press away. */
+const FEW = 5;
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+---
+<PageHeader title="All keys and secrets" description={`Every name saved in ${within}, and where. Open a place to change or remove what it saves. Nobody can read the values here.`} />
+<div class="stack-lg">
+  <form method="get" action={here} class="sv-find" role="search" aria-label="Keys and secrets">
+    <label for="sv-find">Find by name</label>
+    <div class="sv-box">
+      <input id="sv-find" type="search" name="find" value={find} aria-describedby="sv-hint" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" />
+      <button type="submit" class="btn">Find</button>
+    </div>
+    <p id="sv-hint" class="sv-note">A name or part of one, such as NPM. Don't paste the key itself: it would be kept in your browser's history.</p>
+  </form>
+  {saved === "unread" ? <CouldntRead what={`the keys and secrets of ${within}`} /> : (
+    <Fragment>
+      {!allHeard(saved) && (
+        <section class="sv-unheard" aria-labelledby="sv-unheard-h">
+          <h2 id="sv-unheard-h"><Icon name="alert" /> This list may be missing some</h2>
+          {saved.unread.length > 0 && <p>{org ? whose : "Your"} own {list.format(saved.unread)} couldn't be read just now. <a href={Astro.url.pathname + Astro.url.search}>Reload</a></p>}
+          {(saved.unheard.length > 0 || saved.moreUnheard !== 0) && (
+            <Fragment>
+              <p>githost doesn't have every name from these repositories yet. Look in each one's own keys, secrets and environments:</p>
+              <ul class="sv-places">{saved.unheard.slice(0, FEW).map((r) => <li><a href={r.href}>{r.name}</a></li>)}</ul>
+              {saved.unheard.length > FEW && (
+                <details class="sv-more">
+                  <summary>{saved.unheard.length - FEW} more</summary>
+                  <ul class="sv-places">{saved.unheard.slice(FEW).map((r) => <li><a href={r.href}>{r.name}</a></li>)}</ul>
+                </details>
+              )}
+              {saved.moreUnheard !== 0 && <p>{saved.moreUnheard === null ? "There are more repositories than githost looks through." : `And ${plural(saved.moreUnheard, "more repository", "more repositories")}.`}</p>}
+            </Fragment>
+          )}
+        </section>
+      )}
+      <Pagination label="Pages of keys and secrets" previous={links.previous} following={saved.names.length === 0 ? undefined : links.next}>
+        <div class="set-sheet">
+          {saved.names.length > 0 ? (
+            <ul class="set-rows" aria-label={find === "" ? "Keys and secrets" : `Keys and secrets with “${find}” in their name`}>
+              {saved.names.map((n, i) => (
+                <li class="set-row">
+                  <div class="set-row-main sv-row">
+                    <p class="sv-name">{n.name}</p>
+                    <ul class="sv-places" aria-label={`Where ${n.name} is saved`}>
+                      {n.places.slice(0, FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where}</a> · {x.what}</li>)}
+                    </ul>
+                    {n.places.length > FEW && (
+                      <details class="sv-more">
+                        <summary>{plural(n.places.length - FEW, "more place", "more places")}</summary>
+                        <ul class="sv-places">{n.places.slice(FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where}</a> · {x.what}</li>)}</ul>
+                      </details>
+                    )}
+                    {saved.next !== null && i === saved.names.length - 1 && <p class="sv-note">The next page may have more places for this name.</p>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : saved.next !== null ? (
+            <div class="set-body">
+              <p class="sv-line">Not among the names looked through so far. There are more to look through.</p>
+              <div><Button href={links.next}>Keep looking</Button></div>
+            </div>
+          ) : (
+            <p class="set-empty">{find !== "" ? (at.after === null ? `No key or secret here has “${find}” in its name.` : `No more names with “${find}” in them.`) : at.after === null ? "No keys or secrets are saved yet." : "No more names."}</p>
+          )}
+        </div>
+      </Pagination>
+      <section class="sv-kinds" aria-labelledby="sv-kinds-h">
+        <h2 id="sv-kinds-h">Who gets each kind</h2>
+        <dl>
+          <div><dt>Saved key</dt><dd>The agents and workflows it's given to. githost adds it to their requests, so they never see it.</dd></div>
+          {org && <div><dt>Actions secret</dt><dd>Workflow jobs in the repositories it's for.</dd></div>}
+          {!org && <div><dt>Actions secret</dt><dd>Workflow jobs in that repository.</dd></div>}
+          <div><dt>Environment secret</dt><dd>Only jobs that deploy to that environment.</dd></div>
+          <div><dt>Codespaces secret</dt><dd>Agents and people's codespaces that work there.</dd></div>
+        </dl>
+        <p class="sv-note">The same key may be saved under another name too{org && `, or in somebody's own settings, which only they can see`}.</p>
+      </section>
+    </Fragment>
+  )}
+</div>
+<style>
+  .sv-find { display: grid; gap: var(--space-inline); max-inline-size: 36rem; }
+  .sv-find > label { font-weight: var(--fw-semibold); }
+  .sv-box { display: flex; gap: var(--space-inline); }
+  .sv-box > input { flex: 1; min-inline-size: 0; }
+  .sv-note, .sv-line { margin: 0; text-wrap: pretty; }
+  .sv-note { font-size: var(--text-sm); color: var(--fg-muted); }
+  .sv-row { display: grid; gap: var(--space-pair); min-inline-size: 0; }
+  .sv-name { margin: 0; font-family: var(--font-mono); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+  .sv-places { display: grid; gap: var(--space-pair); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .sv-more summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--fw-medium); min-height: 1.5rem; }
+  .sv-unheard, .sv-kinds { display: grid; gap: var(--space-inline); }
+  .sv-unheard h2, .sv-kinds h2 { margin: 0; font-size: var(--text-md); }
+  .sv-unheard h2 :global(.octicon) { color: var(--fg-attention); }
+  .sv-unheard p { margin: 0; text-wrap: pretty; }
+  .sv-kinds dl { display: grid; gap: var(--space-inline); margin: 0; font-size: var(--text-sm); }
+  .sv-kinds dt { font-weight: var(--fw-medium); }
+  .sv-kinds dd { margin: 0; color: var(--fg-muted); }
+</style>

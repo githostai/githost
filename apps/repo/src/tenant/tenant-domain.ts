@@ -2876,6 +2876,14 @@ class TenantDomain extends DurableObject<Env> {
             url.searchParams.get("after"),
           ),
         );
+      case "GET /names-kept":
+        return json(
+          await NamesKeptOps.list(
+            access,
+            url.searchParams.get("find") ?? "",
+            url.searchParams.get("after"),
+          ),
+        );
       case "GET /account-keys/names/:name":
         return json(
           await NamesKeptOps.places(

@@ -1,0 +1,12 @@
+---
+// Every key and secret you save, for your agents and in your repositories, by name: /settings/saved. Yours alone; your
+// Tenant decides. Calls: the shell's, then 1 (lib/account/all-saved-read.ts).
+import AllSaved from "../../components/keys/AllSaved.astro";
+import SettingsLayout from "../../layouts/SettingsLayout.astro";
+
+const { me, services } = Astro.locals;
+if (me === null || me.kind !== "user" || services.viewerId === null) return Astro.rewrite("/404");
+---
+<SettingsLayout title="All keys and secrets" current="saved">
+  <AllSaved place={{ kind: "user", id: services.viewerId, login: me.name }} />
+</SettingsLayout>

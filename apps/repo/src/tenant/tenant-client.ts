@@ -469,6 +469,21 @@ const accountKeys = {
         "/account-keys/names/" + encodeURIComponent(name) + query({ except }),
       )
     ).json<NamesKept.Answer>(),
+  /** Every name saved there and in its repositories, a page from `after`; `find`, part of a name. */
+  names: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    q: { readonly find: string; readonly after: string | null },
+  ): Promise<NamesKept.List> =>
+    (
+      await callTenant(
+        access,
+        ref,
+        "GET",
+        "/names-kept" +
+          query({ find: q.find === "" ? null : q.find, after: q.after }),
+      )
+    ).json<NamesKept.List>(),
   used: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,

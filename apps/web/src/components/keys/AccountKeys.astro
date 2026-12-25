@@ -9,7 +9,7 @@
  *
  * The `asks` slot comes first: agents waiting for a key (KeyAsks). The `claude` slot, above the keys, is what the agents themselves run on (ClaudeKept).
  *
- * @example <AccountKeys here="/settings/keys" log="/settings/security-log?what=key-use" keys={keys} elsewhere={{ repositories: [], more: 0 }} canSave whose="your" />
+ * @example <AccountKeys here="/settings/keys" all="/settings/saved" log="/settings/security-log?what=key-use" keys={keys} elsewhere={{ repositories: [], more: 0 }} canSave whose="your" />
  */
 import { type AccountKeyRow, type KeysElsewhere, whoHas } from "../../lib/keys-held";
 import { orgSettingsPath, plural } from "../../lib/format";
@@ -37,6 +37,8 @@ interface Props {
   others?: string | undefined;
   /** False on an instance that can't keep keys. */
   canSave: boolean;
+  /** Every key and secret, whichever kind (AllSaved). */
+  all: string;
   /** Whose agents: "your", or "harbor's". */
   whose: string;
   /** Organizations whose keys the reader keeps too, on their own settings: named here, since somebody looking for one starts here. */
@@ -44,7 +46,7 @@ interface Props {
   /** What just happened to a key, and its name. */
   did?: { readonly what: "removed" | "gone" | "ask-gone"; readonly key: string | undefined } | undefined;
 }
-const { here, log, others, keys, elsewhere, canSave, whose, owns = [], did } = Astro.props;
+const { here, all, log, others, keys, elsewhere, canSave, whose, owns = [], did } = Astro.props;
 const also = await filled(Astro.slots, "also");
 const now = Date.now();
 /** How many agents a row names; its own page has them all. */
@@ -55,6 +57,7 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
   {canSave && <Button slot="actions" variant="primary" href={`${here}/new`}>Save a key</Button>}
 </PageHeader>
 <div class="stack-lg">
+  <p class="key-meta">Looking for a key, and not sure where it's saved? <a href={all}>Find it among all keys and secrets</a>.</p>
   {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
   {did?.what === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url, others)}{" "}<a href={log}>See who had it</a></Flash>}
   {also !== "" && <section class="set-sheet set-body" aria-label="Other places that save it"><Fragment set:html={also} /></section>}
@@ -93,7 +96,7 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
     {owns.length > 0 && (
       <p class="key-meta">Keys for an organization's agents are in its own settings: {owns.map((org, i) => <>{i > 0 && ", "}<a href={`${orgSettingsPath(org)}/keys`}>{org}'s keys</a></>)}.</p>
     )}
-    {elsewhere.repositories.length === 0 && <p class="key-meta">This list leaves out keys saved in one repository: those are in its own Settings › Keys. Secrets for workflows and codespaces have lists of their own too. If a key leaked, look in those for other copies of it.</p>}
+    {elsewhere.repositories.length === 0 && <p class="key-meta">This list leaves out keys saved in one repository: those are in its own Settings › Keys. Secrets for workflows and codespaces have lists of their own too.</p>}
   </section>
   {elsewhere.repositories.length > 0 && <KeysInRepositories {...elsewhere} />}
 </div>

@@ -61,7 +61,7 @@ void test("each place is said as what it is, and leads to where it's removed", (
     {
       where: "geo/orbit",
       what: "environment secret, in a/b",
-      href: "/geo/orbit/settings/environments/a%2Fb",
+      href: "/geo/orbit/settings/environments/a%2Fb/secrets",
     },
   ]);
   deepStrictEqual(

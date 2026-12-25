@@ -19,7 +19,7 @@ const rest = repositories.slice(KEEPING_SHOWN);
 <section class="set-sec" aria-labelledby="in-repos-h">
   <h2 id="in-repos-h">Saved in one repository</h2>
   <div class="set-sheet set-body">
-    <p class="key-meta">These repositories have keys of their own, which aren't listed above. If a key leaked, look there for another copy of it, and among the secrets for workflows and codespaces, which have lists of their own.</p>
+    <p class="key-meta">These repositories have keys of their own, which aren't listed above. Secrets for workflows and codespaces have lists of their own too.</p>
     <ul class="key-who">
       {first.map((r) => <li><Icon name="repo" /> <a href={repoSettingsPath(r.name, "keys")}>{r.name}</a> {plural(r.keys, "key")}</li>)}
     </ul>

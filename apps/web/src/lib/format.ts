@@ -439,6 +439,7 @@ export const settingsPath = (
     | "security-log"
     | "agents"
     | "keys"
+    | "saved"
     | "runners"
     | "billing",
 ) => `/settings${section !== undefined ? `/${section}` : ""}`;

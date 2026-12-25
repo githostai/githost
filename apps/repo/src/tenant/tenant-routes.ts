@@ -1721,6 +1721,18 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "account-keys",
     method: "GET",
+    path: "/names-kept",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "Every key's and secret's name saved here and in the repositories, a page at a time in order: NamesKept.List. ?find=<part of a name> and ?after=<a page's next>. For the same readers as /account-keys/names/:name, from the same rows and the same two calls.",
+    // Rows: a search's window of MAX_SEARCHED names, each with its repository, and MAX_LOOKED repositories looked at for
+    // one that hasn't told: 12,159 read with more than either (names-kept.test.ts). A quarter more.
+    rows: { read: 15_500, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "GET",
     path: "/account-keys/names/:name",
     accepts: [principal],
     subrequests: 2,

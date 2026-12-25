@@ -3,7 +3,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import type { Kind, Told } from "../../saved-names/saved-names.ts";
 import migration0001 from "../../../migrations/names-kept/0001-tables.sql";
-import type { Repository } from "./names-kept.ts";
+import type { Key, Repository } from "./names-kept.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "names-kept", version: 1, name: "tables", sql: migration0001 },
@@ -104,6 +104,38 @@ function selectPlaces(
 }
 
 /**
+ * What the repositories here save after `after`, in the index's own order, `limit` at most. One no longer listed (deleted,
+ * and kept to be restored) has no repoName, and is read all the same, so that a page goes on from where it stopped.
+ */
+function selectNames(
+  sql: SqlStorage,
+  after: Key | null,
+  limit: number,
+): readonly (Omit<PlaceRow, "repoName"> & {
+  readonly name: string;
+  readonly repoName: string | null;
+})[] {
+  return sql
+    .exec<
+      Omit<PlaceRow, "repoName"> & {
+        readonly name: string;
+        readonly repoName: string | null;
+      }
+    >(
+      "SELECT k.name, k.kind, k.place, k.repo_id AS repoId, r.name AS repoName FROM (SELECT name, repo_id, kind, place " +
+        "FROM names_kept " +
+        (after === null
+          ? ""
+          : "WHERE (name, repo_id, kind, place) > (?, ?, ?, ?) ") +
+        "ORDER BY name, repo_id, kind, place LIMIT ?) k LEFT JOIN repos r ON r.repo_id = k.repo_id " +
+        "ORDER BY k.name, k.repo_id, k.kind, k.place",
+      ...(after ?? []),
+      limit,
+    )
+    .toArray();
+}
+
+/**
  * The repositories listed here that haven't told, or couldn't tell all, by name: the first `shown`, and how many of the
  * first `limit` there are; null where there are more than that to look at.
  */
@@ -137,4 +169,12 @@ function selectUntold(
   };
 }
 
-export { forget, migrations, put, selectPlaces, selectUntold, untold };
+export {
+  forget,
+  migrations,
+  put,
+  selectNames,
+  selectPlaces,
+  selectUntold,
+  untold,
+};

@@ -330,6 +330,125 @@ describe("the names a home keeps", () => {
   });
 });
 
+const page = async ({
+  find = "",
+  after = null as string | null,
+  of = ORG,
+  by = person(OWNER),
+} = {}): Promise<NamesKept.List> =>
+  ok(
+    call<NamesKept.List>(
+      tenantOf(of),
+      await sealOf(by),
+      "GET",
+      `/names-kept?find=${encodeURIComponent(find)}${after === null ? "" : `&after=${encodeURIComponent(after)}`}`,
+    ),
+  );
+/** Every page of it. */
+async function pages(find: string): Promise<readonly NamesKept.Entry[]> {
+  const all: NamesKept.Entry[] = [];
+  let after: string | null = null;
+  do {
+    const p = await page({ find, after });
+    all.push(...p.entries);
+    after = p.next;
+  } while (after !== null);
+  return all;
+}
+
+describe("every name saved (githost#1072)", () => {
+  it("lists the account's own among the repositories', by name whatever its capitals, each once over the pages", async () => {
+    const names = Array.from(
+      { length: 130 },
+      (_, i) => "PG_" + String(i).padStart(3, "0"),
+    );
+    const repoId = await listed(
+      told([
+        ...names.map((n) => one("actions", n)),
+        one("key", "pg_000", "4"),
+        one("environment", "PG_000", "production"),
+      ]),
+    );
+    const other = await listed(told([one("codespaces", "PG_000")]));
+    for (const name of ["PG_000", "PG_099", "PG_A"])
+      await ok(
+        call(
+          tenantOf(ORG),
+          await sealOf(person(OWNER)),
+          "POST",
+          "/account-keys",
+          { name, value: VALUE, where: WHERE },
+        ),
+      );
+    const first = await page({ find: "pg_" });
+    expect(first.entries).toHaveLength(NamesKept.MAX_LISTED);
+    expect(first.next).not.toBeNull();
+    expect(JSON.stringify(first)).not.toContain(VALUE);
+    const all = await pages("pg_");
+    expect(all).toHaveLength(130 + 3 + 3);
+    expect(
+      all
+        .slice(0, 5)
+        .map((e) => [e.name, e.repository?.repoId ?? "own", e.kind]),
+    ).toEqual([
+      ["PG_000", "own", "key"],
+      ["PG_000", repoId, "actions"],
+      ["PG_000", repoId, "environment"],
+      ["pg_000", repoId, "key"],
+      ["PG_000", other, "codespaces"],
+    ]);
+    // "_" and digits come before letters, as the index has them.
+    expect(all.at(-1)?.name).toBe("PG_A");
+    const everything = await pages("");
+    expect(new Set(everything.map((e) => JSON.stringify(e))).size).toBe(
+      everything.length,
+    );
+    expect(everything.filter((e) => /^pg_/i.test(e.name))).toEqual(all);
+    // Anywhere in the name.
+    expect((await pages("g_12")).map((e) => e.name)).toEqual(
+      names.filter((n) => n.includes("G_12")),
+    );
+  });
+
+  it("reads them in the order of the index, without sorting them all", async () => {
+    const plan = await runInDurableObject(
+      tenantOf(ORG),
+      (_: unknown, { storage: { sql } }: DurableObjectState) =>
+        sql
+          .exec<{ detail: string }>(
+            "EXPLAIN QUERY PLAN SELECT name, repo_id, kind, place FROM names_kept " +
+              "WHERE (name, repo_id, kind, place) > ('A', 0, '', '') ORDER BY name, repo_id, kind, place LIMIT 3",
+          )
+          .toArray()
+          .map((r) => r.detail)
+          .join("; "),
+    );
+    expect(plan).toContain("names_kept_by_name");
+    expect(plan).not.toContain("TEMP B-TREE");
+  });
+
+  it("leaves out a deleted repository's, and is only for whoever's they are, in person", async () => {
+    const repoId = await listed(told([one("actions", "GONE_SOON")]));
+    expect(await pages("gone_soon")).toHaveLength(1);
+    await stream(repoId, [{ type: "repo/deleted" }]);
+    expect(await pages("gone_soon")).toHaveLength(0);
+    const { status } = await call(
+      tenantOf(ORG),
+      await sealOf(person(WRITER)),
+      "GET",
+      "/names-kept",
+    );
+    expect([403, 404]).toContain(status);
+    const bad = await call(
+      tenantOf(ORG),
+      await sealOf(person(OWNER)),
+      "GET",
+      "/names-kept?after=x",
+    );
+    expect(bad.status).toBe(400);
+  });
+});
+
 describe("an organization with very many repositories", () => {
   it("answers in the same two calls: the first places and repositories, and how many there are", async () => {
     const names = vi.spyOn(KeysClient, "names");
@@ -374,5 +493,17 @@ describe("an organization with very many repositories", () => {
     expect(used.written).toBe(0);
     expect(most.total).toBeNull();
     expect(most.unknown.total).toBeNull();
+    // The list of all of them reads no more: a page, and a search that looks through as many names as it may.
+    const listing =
+      OBJECT_ROUTES["TenantDomain"]?.find((r) => r.path === "/names-kept")?.rows
+        ?.read ?? 0;
+    const searched = await ownRowsOf(tenantOf(ORG), async () => {
+      expect((await page({ find: "nowhere" })).next).not.toBeNull();
+    });
+    expect(searched.read).toBeLessThanOrEqual(listing);
+    const paged = await ownRowsOf(tenantOf(ORG), async () => {
+      expect((await page()).entries).toHaveLength(NamesKept.MAX_LISTED);
+    });
+    expect(paged.read).toBeLessThan(searched.read);
   });
 });
