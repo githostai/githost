@@ -1,7 +1,7 @@
 ---
 title: "See when a stopped agent has really finished"
 date: "2026-12-25"
-order: 4
+order: 5
 added: "2026-12-25T20:00:00Z"
 docs:
   label: "Stop an agent"
