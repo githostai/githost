@@ -5,11 +5,12 @@
  *
  * - The goal still open: the agent is told, and goes on; one that can't, as one that's stopped, is said with what gets
  *   it going (NextAgent). Whoever set the goal also reads where to say that something's missing.
+ *   It never says that they're finished: that nothing's listed means only that the agent said nothing (githost#1069).
  * - The merge was their Done: it says so, since they never pressed Done, with Not yet for what they find later. Not yet
  *   posts to the agent's own page, which says what came of it.
  * - The agent says it's done, and the merge doesn't answer it, as when it gave something else to show it: that it asks them.
  *
- * @example <GoalTold told={told} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} viewer="ada" repo="ada/boats" listed={false} />
+ * @example <GoalTold told={told} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} viewer="ada" repo="ada/boats" />
  */
 import type { GoalOnPull } from "../../lib/goal-on-pull";
 import { agentPath } from "../../lib/format";
@@ -21,10 +22,8 @@ interface Props {
   agent: { readonly id: number; readonly login: string; readonly shown: string };
   viewer: string;
   repo: string;
-  /** The card also lists what the agent left them to do (MergeAsks), so they aren't finished here. */
-  listed: boolean;
 }
-const { told, agent, viewer, repo, listed } = Astro.props;
+const { told, agent, viewer, repo } = Astro.props;
 const at = agentPath(agent.login);
 ---
 {told.kind === "told" ? (
@@ -38,7 +37,7 @@ const at = agentPath(agent.login);
   </div>
 ) : (
   <div class="mb-told" data-live-key="goal-open">
-    <p class="mb-told-t"><NextAgent agent={agent.login} shown={agent.shown} todo="finish what's left, or say it's done" repo={repo} says={`${agent.shown} is told that you merged this. ${told.mine ? `It finishes what's left, or says it's done.${listed ? "" : " You don't have to do anything more here."}` : ""}`.trim()} /></p>
+    <p class="mb-told-t"><NextAgent agent={agent.login} shown={agent.shown} todo="finish what's left, or say it's done" repo={repo} says={`${agent.shown} is told that you merged this. ${told.mine ? `It finishes what's left, or says it's done.` : ""}`.trim()} /></p>
     {told.mine && <p class="mb-told-t">Something missing? <a href={`${at}#write-text`}>Tell {agent.shown}</a></p>}
   </div>
 )}
