@@ -100,6 +100,36 @@ export default async function walk(w: Walk): Promise<void> {
     }
   }
 
+  // As a page opens, with nobody resizing it, and the typeface coming late: the tabs grow, All tabs shows, and the
+  // current tab still ends up whole.
+  await page.route(/\.woff2/, async (route) => {
+    await new Promise((r) => setTimeout(r, 700));
+    await route.continue();
+  });
+  for (const width of [360, 390, 430, 600])
+    for (const [name, path] of open) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(base + path);
+      await page.evaluate("document.fonts.ready.then(() => undefined)");
+      await page.waitForTimeout(400);
+      const cut = await page.evaluate<
+        string[]
+      >(`[...document.querySelectorAll(".tabstrip > .underline-nav")].flatMap((nav) => {
+        const now = nav.querySelector("[aria-current=page]");
+        if (now === null || nav.offsetWidth === 0) return [];
+        const n = nav.getBoundingClientRect();
+        const c = now.getBoundingClientRect();
+        return c.left >= n.left - 1 && c.right <= n.right + 1 ? [] : [now.textContent.trim() + ": " + String(Math.round(c.left - n.left)) + " to " + String(Math.round(c.right - n.left)) + " of " + String(Math.round(n.width))];
+      })`);
+      check(
+        `${name} opened at ${String(width)}: the current tab is whole`,
+        cut.length === 0,
+        cut.join("; "),
+      );
+      if (width === 390) await shot(`${name}-opened-390`);
+    }
+  await page.unroute(/\.woff2/);
+
   // On a phone, to an organization's settings.
   await page.setViewportSize({ width: 390, height: 844 });
   for (const [name, path] of open) {
