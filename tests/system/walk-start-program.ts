@@ -571,7 +571,7 @@ try {
       `${repo}/issues/1/comments`,
       String(get(minted.body, "token")),
       {
-        body: "### What I understood\n\nYou type a name a street used to have, and see where it is on today's map.\n\n- My guess: you can look up today's name too, and see what it was called before.\n- My guess: in Portuguese and English. You wrote in English, about Lisbon.\n\n### What I'm doing first\n\nFinding which old names are already published, and putting ten of them on a page you can open.",
+        body: "### What I understood\n\nYou type a name a street used to have, and see where it is on today's map.\n\n- My guess: you can look up today's name too, and see what it was called before.\n- My guess: in Portuguese and English. You wrote in English, about Lisbon.\n\n### What I'll do first\n\nFinding which old names are already published, and putting ten of them on a page you can open.",
       },
     );
     strictEqual(wrote.status, 201, JSON.stringify(wrote.body));
