@@ -14,6 +14,6 @@ void describe("flight bounds", () => {
   });
 
   void it("makes a fixed, small number of subrequests, whatever the pack", () => {
-    assert.equal(FOLLOW_SUBREQUESTS, 58);
+    assert.equal(FOLLOW_SUBREQUESTS, 53);
   });
 });
