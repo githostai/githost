@@ -154,6 +154,19 @@ export function passOnText(
   return `It also has the key from ${names.format([...new Set(also.map((l) => l ?? "an agent that's gone"))])}, and may still let agents below it use the key that way.`;
 }
 
+/**
+ * The same, beside an agent that has the key, for whoever comes back to check (githost#388). Said both ways: a page that
+ * said it only of those that may left a no looking like nothing was known.
+ */
+export function passOnFact(
+  mayPassOn: boolean,
+  also: readonly (string | undefined)[],
+): string {
+  if (mayPassOn) return "May pass it on";
+  if (also.length === 0) return "May not pass it on";
+  return `May pass on the one it got from ${names.format([...new Set(also.map((l) => l ?? "an agent that's gone"))])}`;
+}
+
 /** An agent another one passed the key on to. */
 export interface KeyPassed {
   readonly agentId: number;

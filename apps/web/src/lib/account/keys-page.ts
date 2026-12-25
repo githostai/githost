@@ -30,6 +30,9 @@ import {
   EMPTY_KEY,
   firstProblem,
   IN,
+  limitsIn,
+  limitsQuery,
+  limitsText,
   nameProblem,
   PASTE_AGAIN,
   readKey,
@@ -38,9 +41,11 @@ import {
   readWhere,
   samePlace,
   typedOf,
+  type KeyLimits,
   type KeyProblems,
   type KeyTyped,
 } from "../keys-form";
+import { longDate } from "../format";
 import { askPage, type AskView } from "../keys-ask-page";
 import type { KeyAsk } from "../keys-asked";
 import type { KeyUses } from "../repo/keys";
@@ -51,6 +56,7 @@ import {
   accountKeyNumbered,
   accountKeys,
   accountKeyUses,
+  agentNamed,
   answerAccountAsk,
   changeAccountKey,
   claudeKept,
@@ -65,6 +71,7 @@ import {
   takeFromAgent,
   takeFromEveryone,
   takeFromRepository,
+  type KeyAgent,
   type KeyChoices,
   type KeysPlace,
 } from "./keys";
@@ -119,6 +126,8 @@ export interface NewView {
   readonly taken: number | undefined;
   readonly choices: KeyChoices;
   readonly agents: readonly number[];
+  /** The agent named in the field that finds one, where there are more than are listed. */
+  readonly to: string;
   readonly repositories: readonly number[];
   readonly until: string;
   readonly passOn: boolean;
@@ -144,6 +153,8 @@ export interface KeyView {
   readonly problems: KeyProblems;
   readonly stale: boolean;
   readonly did: Did | undefined;
+  /** What was chosen as it was saved for nobody, for the form that gives it. */
+  readonly limits: KeyLimits;
   /** Who can have one of those that have it use it, once that's asked. */
   readonly steers:
     | { readonly agentId: number; readonly by: readonly Steerer[] | null }
@@ -282,7 +293,12 @@ async function newView(
   const choices = keyChoices(services, p);
   if (Astro.request.method !== "POST") {
     const offered = await choices;
-    const named = new Set(q.getAll("agent").map((l) => l.toLowerCase()));
+    const linked = q.getAll("agent");
+    // With more agents than are listed, a field finds any of them, and the first a link names is in it.
+    const to = offered.moreAgents ? (linked[0] ?? "") : "";
+    const named = new Set(
+      linked.filter((l) => l !== to).map((l) => l.toLowerCase()),
+    );
     return {
       mode: "new",
       typed: askedFor(q),
@@ -292,6 +308,7 @@ async function newView(
       agents: offered.agents
         .filter((a) => named.has(a.name.toLowerCase()))
         .map((a) => a.id),
+      to,
       repositories: [],
       until: "",
       passOn: true,
@@ -300,6 +317,8 @@ async function newView(
   const form = await Astro.request.formData();
   const typed = readTyped(form);
   const agents = idsIn(form, "agent");
+  const typedTo = formText(form, "to");
+  const to = ownedBy(p.login, typedTo);
   const repositories = p.kind === "organization" ? idsIn(form, "repo") : [];
   const until = formText(form, "until");
   const passOn = form.has("pass");
@@ -319,30 +338,50 @@ async function newView(
     "key" in key &&
     "until" in ends &&
     firstProblem(problems) === undefined
-  )
+  ) {
+    // The list offers this account's own agents alone. One that's typed may be anybody's, so it's sent with whose it is.
+    const given: KeyAgent[] = agents.map((id) => ({ id, ownerId: p.id }));
+    let typedId: number | undefined;
     try {
+      if (to !== "") {
+        const agent = await agentNamed(services, to);
+        typedId = agent.id;
+        if (!agents.includes(agent.id)) given.push(agent);
+      }
       const saved = await saveAccountKey(services, p, {
         name: typed.name,
         about: typed.about,
         value: key.key,
         where: where.place,
-        agentIds: agents,
+        agents: given,
         repoIds: repositories,
         until: ends.until,
         mayPassOn: passOn,
       });
-      return Astro.redirect(`${keysPath(p)}/${String(saved)}?did=saved`, 303);
+      // Saved for no agent, so nothing holds what was chosen for one: it goes along to the form that gives it.
+      const limits =
+        given.length > 0
+          ? {}
+          : limitsQuery({
+              until: repositories.length > 0 ? "" : until,
+              passOn,
+            });
+      return Astro.redirect(
+        `${keysPath(p)}/${String(saved)}?${new URLSearchParams({ did: "saved", ...limits }).toString()}`,
+        303,
+      );
     } catch (e) {
       const names = new Map((await choices).agents.map((a) => [a.id, a.name]));
       problems = accountRefusal(refused(e), {
         owner: p.login,
         yours: p.kind === "user",
         key: typed.name.toUpperCase(),
-        login: (id) => names.get(id),
+        login: (id) => (id === typedId ? to : names.get(id)),
       });
       if (problems.name !== undefined)
         taken = await accountKeyNumbered(services, p, typed.name);
     }
+  }
   problems.key ??= PASTE_AGAIN;
   Astro.response.status = 422;
   return {
@@ -352,6 +391,8 @@ async function newView(
     taken,
     choices: await choices,
     agents,
+    // As typed, like every field here: written otherwise, it's taken for words the answer lost (kept-words.ts showsWords).
+    to: typedTo,
     repositories,
     until,
     passOn,
@@ -412,10 +453,16 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
     case "saved": {
       const agents = key.agents.filter((h) => !ended(h, now)).map(nameOf);
       const repositories = key.repositories.map(placeOf);
+      const limits = limitsIn(q, now);
+      const ends = readUntil(limits.until, now);
+      const chose = limitsText(
+        limits,
+        "until" in ends && ends.until !== null ? longDate(ends.until) : "",
+      );
       return agents.length + repositories.length === 0
         ? {
             title: "Saved.",
-            text: "Nobody has it until you give it to an agent.",
+            text: `Nobody has it until you give it to an agent.${chose === undefined ? "" : ` ${chose}`}`,
           }
         : gave(
             "Saved.",
@@ -513,6 +560,8 @@ async function keyView(
   // Opened for one agent (?give=1&to=owner/name): its field starts filled in.
   let to = q.get("to") ?? "";
   if (!to.startsWith(IN)) to = ownedBy(p.login, to);
+  /** What was typed for it, which a refusal shows again as it was. */
+  let typedTo: string | undefined;
   let until = q.get("until") ?? "";
   // The form sent to see who could use it (?reach=1) says it as a box does: absent where it's unticked.
   // For one that had the key, it starts as that was: giving it again isn't taking back a no.
@@ -520,7 +569,7 @@ async function keyView(
     q.get("reach") === "1"
       ? q.has("pass")
       : (key.agents.find((h) => h.login !== undefined && h.login === to)
-          ?.mayPassOn ?? true);
+          ?.mayPassOn ?? limitsIn(q, Date.now()).passOn);
   let problems: KeyProblems = {};
   let stale = false;
 
@@ -562,7 +611,8 @@ async function keyView(
       const value = pasted || edit === "key" ? readKey(posted) : undefined;
       if (edit === "where") typed = readTyped(posted);
       if (edit === "about") about = formText(posted, "about").trim();
-      to = formText(posted, "to").trim();
+      typedTo = formText(posted, "to");
+      to = typedTo.trim();
       if (!to.startsWith(IN)) to = ownedBy(p.login, to);
       until = formText(posted, "until");
       passOn = posted.has("pass");
@@ -661,7 +711,7 @@ async function keyView(
       repositories: (repositories ?? [])
         .filter((r) => !hasRepo.has(r.id))
         .map((r) => r.name),
-      to,
+      to: typedTo ?? to,
       until,
       passOn,
       steers:
@@ -702,6 +752,11 @@ async function keyView(
     problems,
     stale,
     did: posted === undefined ? didOf(q, key) : undefined,
+    // Those in the form that gives it, once that's been sent, so Cancel leads back with them.
+    limits:
+      q.get("reach") === "1" || (posted !== undefined && open === "give")
+        ? { until, passOn }
+        : limitsIn(q, now),
     steers:
       open === undefined && posted === undefined ? await steering() : undefined,
     give,

@@ -212,7 +212,10 @@ interface AccountKeysAdmit {
 
 interface AccountKeysAdmitted {
   readonly agentId: number;
-  readonly grant: KeyGrant;
+  /** `not-theirs`: the agent is its home's, and the account neither owns it nor is above it, which is all it's told. */
+  readonly grant:
+    | KeyGrant
+    | { readonly may: false; readonly why: "not-theirs" };
 }
 
 /** How one key an agent was given stands: its name, or null once it's gone. */

@@ -7,6 +7,7 @@ import {
   type KeyRepository,
   notSetText,
   passedText,
+  passOnFact,
   passOnText,
   passableFrom,
   personsUse,
@@ -206,4 +207,11 @@ void test("passOnText: a no isn't the whole answer while the agent has the key f
     /may not let/,
   );
   assert.match(passOnText(true, ["ada/lead"]), /^It may let/);
+  // Beside the agent, the same, whichever it is.
+  assert.equal(passOnFact(true, []), "May pass it on");
+  assert.equal(passOnFact(false, []), "May not pass it on");
+  assert.equal(
+    passOnFact(false, ["ada/lead"]),
+    "May pass on the one it got from ada/lead",
+  );
 });

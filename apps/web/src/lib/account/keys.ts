@@ -599,6 +599,30 @@ export async function keyChoices(
   };
 }
 
+/** An agent a key is given to, and whose it is: only its owner's keys are for it, which the write checks. */
+export interface KeyAgent {
+  readonly id: number;
+  readonly ownerId: number;
+}
+
+/** The agent called `login` (1 call), or a refusal that names it. */
+export async function agentNamed(
+  s: Services,
+  login: string,
+): Promise<KeyAgent> {
+  s.budget.spend("directory agent by login");
+  const agent = (await agentsByLogins(await s.directory(), [login])).get(
+    login.toLowerCase(),
+  );
+  if (agent === undefined)
+    throw new HttpError({
+      status: 422,
+      type: "no-agent",
+      message: `There's no agent called ${login}`,
+    });
+  return { id: agent.id, ownerId: agent.ownerId };
+}
+
 /** Save a key and give it in the same write, all or none. The key's number. */
 export async function saveAccountKey(
   s: Services,
@@ -608,20 +632,19 @@ export async function saveAccountKey(
     readonly about: string;
     readonly value: string;
     readonly where: KeyPlace.Place;
-    readonly agentIds: readonly number[];
+    readonly agents: readonly KeyAgent[];
     readonly repoIds: readonly number[];
     readonly until: number | null;
     readonly mayPassOn: boolean;
   },
 ): Promise<number> {
-  const { agentIds, until, mayPassOn, ...rest } = body;
+  const { agents, until, mayPassOn, ...rest } = body;
   const saved = await onTenant(s, p, "tenant save account key", (on, ref) =>
     Tenant.accountKeys.save(on, ref, {
       ...rest,
-      // The form offers this account's own agents alone.
-      agents: agentIds.map((agentId) => ({
-        agentId,
-        ownerId: p.id,
+      agents: agents.map(({ id, ownerId }) => ({
+        agentId: id,
+        ownerId,
         until,
         mayPassOn,
       })),
@@ -656,16 +679,7 @@ export async function giveToAgent(
   until: number | null,
   mayPassOn: boolean,
 ): Promise<number> {
-  s.budget.spend("directory agent by login");
-  const agent = (await agentsByLogins(await s.directory(), [login])).get(
-    login.toLowerCase(),
-  );
-  if (agent === undefined)
-    throw new HttpError({
-      status: 422,
-      type: "no-agent",
-      message: `There's no agent called ${login}`,
-    });
+  const agent = await agentNamed(s, login);
   await onTenant(s, p, "tenant give account key", (on, ref) =>
     Tenant.accountKeys.give(on, ref, number, agent.id, {
       ownerId: agent.ownerId,
