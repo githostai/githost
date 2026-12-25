@@ -71,16 +71,43 @@ class Line {
   }
 }
 
+/** How often the log says that visitors are turned away, at most. */
+const SAYS_MS = 60_000;
+
+/** The visitors turned away in one place (`where`), for the log: one line a minute at most, with how many since the last. */
+class TurnedAway {
+  private readonly where: string;
+  private count = 0;
+  private saidAt = -SAYS_MS;
+
+  constructor(where: string) {
+    this.where = where;
+  }
+
+  add(): void {
+    this.count++;
+  }
+
+  /** Asked at every read, let in or not, so the last of a crowd are said by the next reader who comes. */
+  say(repo: string, now: number): void {
+    if (this.count === 0 || now - this.saidAt < SAYS_MS) return;
+    console.info(
+      `${this.where}: ${repo} has more visitors' reads than places: ${String(this.count)} turned away since the last such line`,
+    );
+    this.count = 0;
+    this.saidAt = now;
+  }
+}
+
 class VisitorLine {
   private readonly changes = new Line(CHANGES);
   private readonly files = new Line(FILES);
-  private turnedAway = 0;
-  private saidAt = 0;
+  private readonly turnedAway = new TurnedAway("engine");
 
   /**
    * `work` in its turn, its place held until it answers: a body it streams is written from what's been read
    * by then. `limit` is the read's own, how many commits. A 503 with Retry-After when there's no place for it.
-   * `repo` is for the log, which has one line a minute at most, however many are turned away.
+   * `repo` is for the log.
    */
   async take(
     repo: string,
@@ -91,26 +118,14 @@ class VisitorLine {
   ): Promise<Response> {
     const line = opensFile(action, limit) ? this.files : this.changes;
     const release = await line.enter(waitsNever(action) ? 0 : waitMs);
-    if (release === undefined) {
-      this.note(repo, action);
-      throw visitorsBusy();
-    }
+    if (release === undefined) this.turnedAway.add();
+    this.turnedAway.say(repo, Date.now());
+    if (release === undefined) throw visitorsBusy();
     try {
       return await work();
     } finally {
       release();
     }
-  }
-
-  private note(repo: string, action: string): void {
-    this.turnedAway++;
-    const now = Date.now();
-    if (now - this.saidAt < 60_000) return;
-    this.saidAt = now;
-    console.info(
-      `engine: ${repo} has more visitors' reads than places: ${String(this.turnedAway)} turned away since the last such line, now a ${action}`,
-    );
-    this.turnedAway = 0;
   }
 }
 
@@ -128,6 +143,8 @@ function visitorsBusy(): HttpError {
 export {
   CHANGES,
   FILES,
+  SAYS_MS,
+  TurnedAway,
   VISITORS_RETRY_S,
   VisitorLine,
   opensFile,

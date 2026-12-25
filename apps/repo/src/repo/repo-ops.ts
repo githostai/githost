@@ -237,7 +237,11 @@ async function viewRepo(
   if (
     forChanges &&
     signedOut(access) &&
-    !mayEnter(access.context.storage, Date.now())
+    !mayEnter(
+      access.context.storage,
+      `r${String(access.context.entity.repoId)}`,
+      Date.now(),
+    )
   )
     throw visitorsBusy();
   const { sql, entity } = access.context;

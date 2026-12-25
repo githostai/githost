@@ -7,7 +7,7 @@
 // In memory, by the object's storage: this object hears every reader of its repository, so its count is whole and
 // costs no call and no write.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
-import { CHANGES, opensFile } from "@githost/engine/visitors";
+import { CHANGES, TurnedAway, opensFile } from "@githost/engine/visitors";
 import type { ReadAction } from "./code.ts";
 
 /** The reads such pages end with. */
@@ -29,22 +29,33 @@ interface Door {
   readonly coming: number[];
   /** Such reads being answered now. */
   reading: number;
+  readonly turnedAway: TurnedAway;
 }
 const doors = new WeakMap<DurableObjectStorage, Door>();
 
 function doorOf(storage: DurableObjectStorage): Door {
-  const door = doors.get(storage) ?? { coming: [], reading: 0 };
+  const door = doors.get(storage) ?? {
+    coming: [],
+    reading: 0,
+    turnedAway: new TurnedAway("repo"),
+  };
   doors.set(storage, door);
   return door;
 }
 
-/** Whether a page of changes for somebody who isn't signed in may go on. */
-function mayEnter(storage: DurableObjectStorage, now: number): boolean {
-  const { coming, reading } = doorOf(storage);
+/** Whether a page of changes for somebody who isn't signed in may go on. `repo` is for the log. */
+function mayEnter(
+  storage: DurableObjectStorage,
+  repo: string,
+  now: number,
+): boolean {
+  const { coming, reading, turnedAway } = doorOf(storage);
   while (coming[0] !== undefined && now - coming[0] > COMES_MS) coming.shift();
-  if (coming.length + reading >= MOST) return false;
-  coming.push(now);
-  return true;
+  const enters = coming.length + reading < MOST;
+  if (enters) coming.push(now);
+  else turnedAway.add();
+  turnedAway.say(repo, now);
+  return enters;
 }
 
 /** `read`, an `action` for somebody who isn't signed in, counted until it's answered. */
