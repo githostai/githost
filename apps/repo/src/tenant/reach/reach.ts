@@ -494,13 +494,32 @@ interface WritersBringAnswer {
 }
 
 /**
- * The members who have nothing here but the base role, so lose all of it when it goes (githost#1063): `count` of them,
+ * The members who have nothing here but the base role, so lose all of it when it goes (githost#1063), and where it's
+ * worked out, those whose only roles are on public repositories, who lose every other one just the same: `count` of them,
  * among the first members looked at (`more`: there are others past those), and the first few by id.
  */
 interface BaseOnlyAnswer {
   readonly count: number;
   readonly more: boolean;
   readonly accountIds: readonly number[];
+  /** The members looked at who have something else, so keep that and lose the rest. */
+  readonly keep: number;
+  /** Who of those loses which repositories, the most first; null where there are too many to work out. */
+  readonly losses: BaseLosses | null;
+}
+
+/** What members who keep something lose with the base role: of the organization's repositories that aren't public. */
+interface BaseLosses {
+  /** How many repositories aren't public: with none, nobody loses anything. */
+  readonly repositories: number;
+  /** How many people lose some, and the first of them. */
+  readonly count: number;
+  readonly people: readonly {
+    readonly accountId: number;
+    readonly count: number;
+    /** The first few by name. */
+    readonly names: readonly string[];
+  }[];
 }
 
 interface NamedAnswer {
@@ -1328,6 +1347,7 @@ export type {
   NamedRefusal,
   WritersBringAnswer,
   BaseOnlyAnswer,
+  BaseLosses,
   NamedBody,
   MemberPut,
   Member,

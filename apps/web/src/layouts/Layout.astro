@@ -137,7 +137,7 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
     )}
     <script>
       import { passSent } from "../lib/pass-over.ts";
-      import { landOnTab } from "../lib/tab-strip.ts";
+      import { keepCurrent } from "../lib/tab-strip.ts";
       import { sayTyped } from "../lib/typed-fields.ts";
       import { freshWhenBack } from "../lib/went-back.ts";
       // Every form says what was typed in it as it's sent, so a save that's refused can give it back.
@@ -291,37 +291,9 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
             strip.toggleAttribute("data-over", last.getBoundingClientRect().right - first.getBoundingClientRect().left > room + 1);
           }
         };
-        const mark = () => {
-          const more = nav.scrollWidth - nav.clientWidth;
-          const atStart = nav.scrollLeft <= 1, atEnd = nav.scrollLeft >= more - 1;
-          if (more <= 1) delete nav.dataset.more;
-          else nav.dataset.more = atStart ? "end" : atEnd ? "start" : "both";
-        };
-        const cur = nav.querySelector<HTMLElement>("[aria-current=page]");
-        // Bring the current tab toward the middle, clear of both fades, with a tab's start where the
-        // start side's fade ends (1.5rem, the end side's 2.5rem: underline-nav.css).
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-        const center = () =>
-          cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 1.5 * rem, clear: 2.5 * rem });
-        // Center again whenever a tab's width changes (the typeface arrives, a count comes in), and as the window narrows or widens, unless the reader
-        // has scrolled the strip themselves.
-        fit();
-        let placed = center();
-        const again = () => {
-          // The reader's own scroll is told from the browser's: a strip with less left to scroll, as when the window
-          // widens until every tab fits, is moved back to its end, and that isn't the reader.
-          const end = Math.max(0, nav.scrollWidth - nav.clientWidth);
-          const theirs = Math.abs(nav.scrollLeft - Math.min(placed, end)) > 1;
-          fit();
-          if (!theirs) placed = center();
-          mark();
-        };
-        const widths = new ResizeObserver(again);
-        for (const li of lis) widths.observe(li);
-        widths.observe(nav);
-        mark();
-        nav.addEventListener("scroll", mark, { passive: true });
-        addEventListener("resize", again);
+        // A tab's start stands where the start side's fade ends (1.5rem; the end side's is 2.5rem: underline-nav.css).
+        keepCurrent(nav, { edge: 1.5 * rem, clear: 2.5 * rem, before: fit });
       }
 
       // Rendered Markdown: a code block, table or formula that scrolls sideways takes focus, so

@@ -160,7 +160,7 @@ void test("a mention asks it to look now, and the line says what that does", () 
   // Stopped or out of budget, a mention can't reach it now.
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
-    "ines/planner is stopped. It reads this when you start it again.",
+    "ines/planner isn't running. It reads this when you start it.",
   );
 });
 
@@ -210,12 +210,16 @@ void test("a comment not read yet says why, and nothing where it's only on its w
 
 void test("stopped and out of budget: Start it… and Fund it… only for its person or chain", () => {
   assert.equal(
-    words("ines/planner", read({ state: "stopped", manage: true }), null),
+    words(
+      "ines/planner",
+      read({ state: "stopped", halted: true, manage: true }),
+      null,
+    ),
     "ines/planner is stopped. It reads this when you start it again. Start it…",
   );
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
-    "ines/planner is stopped. It reads this when you start it again.",
+    "ines/planner isn't running. It reads this when you start it.",
   );
   assert.equal(
     words("ines/ledger-bot", read({ state: "exhausted", funder: "pat" }), null),
@@ -228,7 +232,7 @@ void test("stopped and out of budget: Start it… and Fund it… only for its pe
       read({ login: "pat/planner", owner: "pat", state: "stopped" }),
       null,
     ),
-    "pat/planner is stopped. It reads this when pat starts it again.",
+    "pat/planner isn't running. It reads this when pat starts it.",
   );
 });
 
