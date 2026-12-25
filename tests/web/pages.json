@@ -40,6 +40,9 @@
   "-/read/opened.ts": [
     "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back"
   ],
+  "-/read/orgs.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/people.ts": [
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
