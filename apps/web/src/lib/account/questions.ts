@@ -2,9 +2,17 @@
 // own check): somebody who may type where the agent runs. Anyone else's page has no question on it.
 import type * as Question from "@githost/auth/question";
 import * as QuestionClient from "@githost/auth/question-client";
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
-import { goesWith, shownOf, type Asked, type Written } from "./asked-to-run";
+import {
+  goesWith,
+  shownOf,
+  stillAsked,
+  type Asked,
+  type StillAsked,
+  type Written,
+} from "./asked-to-run";
 import { repliesIn } from "./own-question";
 import { agentNamed, onAccount } from "./sessions";
 
@@ -30,6 +38,21 @@ async function askedThere(
   const list = await listOf(s, agent);
   return list === null ? null : goesWith(list.open, session, s.viewerId, short);
 }
+
+/**
+ * What it still asks for, where Done is offered or was just pressed (1 call). None for a reader who may not answer, and
+ * none where that can't be read: Done then closes none of them, and they stay on its person's list.
+ */
+const askedBeside = (
+  s: Services,
+  agent: number,
+): Promise<readonly StillAsked[]> =>
+  listOf(s, agent)
+    .then((list) => (list === null ? [] : stillAsked(list)))
+    .catch((e: unknown) => {
+      console.error(failureLine("questions beside Done: couldn't be read", e));
+      return [];
+    });
 
 /** The question its page shows (1 call); null for none, or none for this reader. */
 async function askedOf(
@@ -123,4 +146,4 @@ async function answerAsked(
   }
 }
 
-export { answerAsked, askedOf, askedThere };
+export { answerAsked, askedBeside, askedOf, askedThere };

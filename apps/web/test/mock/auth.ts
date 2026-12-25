@@ -51,8 +51,16 @@ const OLD_SCRIBE = 2 ** 40 + 40;
 let leftRows: readonly object[] = [];
 /** builder-1 read "tomorrow", said so in its session, and stopped with its goal open three minutes ago (githost#1067). */
 let told = false;
-/** builder-1's session was told to end: its computer hasn't yet, or had half an hour ago. Or it hasn't, and builder-1 is hopper's. Or it had, and what ada wrote since couldn't start it (githost#902). */
-let ending: "yet" | "theirs" | "over" | "refused" | null = null;
+/** builder-1's session was told to end: its computer hasn't yet, or had half an hour ago. Or it hasn't, and builder-1 is hopper's. Or it had, and what ada wrote since couldn't start it, or its budget is spent, or has been funded since. Or what it hadn't pushed was refused for a key in it (githost#902). */
+let ending:
+  | "yet"
+  | "theirs"
+  | "over"
+  | "refused"
+  | "spent"
+  | "funded"
+  | "keyed"
+  | null = null;
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
 const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
@@ -181,6 +189,11 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
       },
     },
   },
+  // It says its goal is done, and still asks for this and one more (githost/githost#1075).
+  finished: {
+    held: false,
+    input: JSON.stringify({ command: "npm run tides", description: "Tides" }),
+  },
   kept: { ...YES, state: "allowed", can: ["back"] },
   ran: { ...YES, state: "over", ended: "allowed" },
   back: { ...YES, state: "over", ended: "taken_back" },
@@ -283,7 +296,14 @@ function askedList(which: string): Question.List {
       ...ASKS[which],
       ...(["kept", "ran", "back", "unused"].includes(which) ? YES_AT(now) : {}),
     },
-    ...(isLate(which) ? [] : [open("q2", "git push origin index-speed")]),
+    ...(isLate(which)
+      ? []
+      : [
+          {
+            ...open("q2", "git push origin index-speed"),
+            held: which !== "finished",
+          },
+        ]),
   ].map((q): Question.View => {
     if (which === "there" && q.id === "q1" && now > firstRead + 9_000)
       return over(q, "allowed_there", firstRead + 9_000);
@@ -1138,7 +1158,12 @@ export class AccountDomain {
                 sentence: "Atlas's index loads in under a second",
                 body: "Measure first.\nThen fix the slowest query.",
                 issue: { repository: "ada/atlas", number: 3 },
-                state: told ? "idle" : "working",
+                state:
+                  this.env.ASK === "finished"
+                    ? "says_done"
+                    : told
+                      ? "idle"
+                      : "working",
                 stateAt: told ? Date.now() - 180_000 : 1,
                 setBy: 101,
                 setAt: Date.UTC(2026, 11, 1),
@@ -2692,7 +2717,10 @@ async function sessionRoutes(
       said === "yet" ||
       said === "theirs" ||
       said === "over" ||
-      said === "refused"
+      said === "refused" ||
+      said === "spent" ||
+      said === "funded" ||
+      said === "keyed"
         ? said
         : null;
     return new Response(null, { status: 204 });
@@ -2866,7 +2894,7 @@ async function sessionRoutes(
             at.name !== `a${String(2 ** 40 + 1)}` ||
             record(x).endedAt !== null
               ? x
-              : ending !== "over" && ending !== "refused"
+              : ending === "yet" || ending === "theirs"
                 ? { ...record(x), state: "stopping", since: Date.now() }
                 : {
                     ...record(x),
@@ -2875,6 +2903,26 @@ async function sessionRoutes(
                     endedBy: 101,
                     endedWhy: null,
                     stopCause: "stopped",
+                    ...(ending === "keyed"
+                      ? {
+                          nativeId: "n-keyed",
+                          runner: "m1",
+                          place: "githost",
+                          kept: [
+                            {
+                              repo: "atlas",
+                              repository: "acceptance/atlas",
+                              ref: "ended/ada/builder-1/20261225T144948Z-atlas",
+                              sha: "237c81fdd08c1d82f46a4af23a7b27e99ca874bb",
+                              result: "failed",
+                              notes: [
+                                "githost didn't take the push to https://githost.example/acceptance/atlas.git: unpack ok; ng refs/heads/ended/ada/builder-1/20261225T144948Z-atlas push declined due to repository rule violations",
+                                "kept instead in the agent's folder, at .githost-kept/20261225T144948Z-atlas.bundle (637 B)",
+                              ],
+                            },
+                          ],
+                        }
+                      : {}),
                   },
           )
           .map((x) =>
@@ -2911,11 +2959,18 @@ async function sessionRoutes(
         offline: null,
         lost: null,
         afresh: at.name === `a${String(TIDY)}`,
-        ...(ending === "refused" && at.name === `a${String(2 ** 40 + 1)}`
+        ...((ending === "refused" ||
+          ending === "spent" ||
+          ending === "funded") &&
+        at.name === `a${String(2 ** 40 + 1)}`
           ? {
               unstarted: {
                 at: Date.now() - 60_000,
-                said: "ada/builder-1 didn't start again: ada has no computer connected to run it on",
+                said:
+                  ending !== "refused"
+                    ? "ada/builder-1 didn't start again: ada/builder-1 has nothing left of its $5.00004 budget: fund it first"
+                    : "ada/builder-1 didn't start again: ada has no computer connected to run it on",
+                ...(ending === "refused" ? {} : { waits: "budget" }),
               },
             }
           : {}),
@@ -3134,7 +3189,20 @@ async function sessionRoutes(
     );
   }
   if (method === "GET" && path === "/budget")
-    return json(JSON.stringify(fixture.budget));
+    return json(
+      JSON.stringify(
+        ending === "spent" && at.name === `a${String(2 ** 40 + 1)}`
+          ? {
+              ...record(fixture.budget),
+              state: {
+                ...record(record(fixture.budget).state),
+                spent: 5_000_000,
+                exhaustedAt: Date.now() - 600_000,
+              },
+            }
+          : fixture.budget,
+      ),
+    );
   if (method === "GET" && path === "/usage/goals")
     return json(
       JSON.stringify({

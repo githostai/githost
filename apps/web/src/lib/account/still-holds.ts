@@ -3,7 +3,7 @@
 // leads to the question that retires it. Nothing here is asked before Done counts, and leaving it changes nothing.
 //
 // Bounds, in subrequests: the agent by its login (1), its account (1), its open issues and its open pull requests (3
-// each), its roles (1), its keys (1) and how many are under it (1). Whatever it holds, no more.
+// each), its roles (1), its keys (1), how many are under it (1) and what it still asks for (1). Whatever it holds, no more.
 import * as PageClient from "@githost/auth/page-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
@@ -13,7 +13,9 @@ import type { Services } from "../services/request";
 import { namedKeys, readKeysHeld } from "./agent-keys";
 import { holdsWords } from "./holds-words.ts";
 import { goesWithMachine } from "./left-work.ts";
+import type { StillAsked } from "./asked-to-run";
 import { partOrNull } from "./page-parts";
+import { askedBeside } from "./questions";
 import { agentNamed, onAccount } from "./sessions";
 import { countUnder } from "./stopped-together";
 
@@ -25,6 +27,8 @@ export interface StillHeld {
   readonly words: string;
   /** What retiring it deletes for good, in a sentence; null where nothing goes. */
   readonly lost: string | null;
+  /** What it still asks to do: Done closes only what was named beside it, which a list of agents doesn't have. */
+  readonly asks: readonly StillAsked[];
 }
 
 /** A part the viewer may not see is left out, as on the agent's own page. */
@@ -60,7 +64,7 @@ export async function readStillHeld(
         null,
       )
     ).page.total_count;
-  const [page, issues, pulls, repos, keys, agents] = await Promise.all([
+  const [page, issues, pulls, repos, keys, agents, asks] = await Promise.all([
     onAccount(s, "auth page", (a) =>
       PageClient.getPage(
         a,
@@ -85,6 +89,7 @@ export async function readStillHeld(
     ),
     readKeysHeld(s, agent, null),
     countUnder(s, agent.id),
+    askedBeside(s, agent.id),
   ]);
   const account = partOrNull(page.account);
   const tree = partOrNull(page.tree);
@@ -118,5 +123,7 @@ export async function readStillHeld(
     last?.place === "githost"
       ? goesWithMachine(agent.name, { opens: true, revoked: false }).lost
       : null;
-  return words === "" && lost === null ? null : { words, lost };
+  return words === "" && lost === null && asks.length === 0
+    ? null
+    : { words, lost, asks };
 }
