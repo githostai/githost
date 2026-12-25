@@ -273,6 +273,23 @@ describe("when a name's value was last saved, and by whom", () => {
 });
 
 describe("a repository that hasn't said", () => {
+  it("is one whose telling came without dates, until the next one has them", async () => {
+    // As a release before dates queued it, delivered only now.
+    const undated = {
+      type: "repo/saved-names",
+      names: [{ kind: "actions", name: "LATE", place: "" }],
+      missing: [],
+    };
+    const repoId = await listed(told([]));
+    expect((await stream(repoId, [undated])).refused).toHaveLength(1);
+    expect(await unheard(repoId)).toBe(true);
+    await stream(repoId, [
+      told([one("actions", "LATE", "", { at: 5, byId: OWNER })]),
+    ]);
+    expect(await unheard(repoId)).toBe(false);
+    expect((await rowsOf(repoId)).names).toEqual(["LATE"]);
+  });
+
   it("is named, and isn't once it has told, though it has none", async () => {
     const repoId = await listed();
     expect(await unheard(repoId)).toBe(true);
