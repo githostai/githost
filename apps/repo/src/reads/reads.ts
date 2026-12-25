@@ -298,6 +298,8 @@ interface NamedBody {
   readonly refs: readonly NamedRef[];
   /** Ask what landed for each issue since then too (Said.Landed): of each repository's first Said.MAX_LANDED. */
   readonly landedSince?: number | undefined;
+  /** Ask who merged each pull request merged since then, and what it still leaves the reader to do (Said.IssueNow's `mergedByYou` and `left`): of each repository's first Said.MAX_LEFT. */
+  readonly leftSince?: number | undefined;
 }
 
 /**
@@ -315,6 +317,8 @@ interface NamedAnswer {
     /** When it was merged, or else closed; null while it's open. */
     readonly closedAt: number | null;
     readonly landed?: Said.Landed | undefined;
+    readonly mergedByYou?: boolean | undefined;
+    readonly left?: Said.IssueNow["left"];
   }[];
   /** In a repository the reader reads, and not looked up: past MAX_NAMED_REPOS, or it didn't answer. */
   readonly unread: readonly { readonly ref: number; readonly repo: string }[];

@@ -14,11 +14,13 @@
 // Removing is judged where it's asked for and done everywhere, the home and the other copies first.
 // So a failure leaves the status listed where the caller saw it, and asking again finishes.
 import { HttpError } from "@githost/lib/http-error";
+import { mergeLeft } from "@githost/lib/merge-list";
 import * as ActedSql from "../acted/acted-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import { allows, can } from "../repo/can.ts";
 import { actingOf } from "../repo/acting.ts";
 import { rank } from "../repo/actions.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Status from "../tenant/status/status.ts";
@@ -255,16 +257,58 @@ async function remove(
   SaidSql.remove(context.sql, ref, said.agentId, removed);
 }
 
-/** `GET /statuses/issues`, once the caller may read them: with `since`, what landed for the first of them since then. */
+/**
+ * `GET /statuses/issues`, once the caller may read them: with `since`, what landed for the first of them since then, and
+ * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered.
+ */
 function issues(
   { context: { sql, entity } }: Repo.ContextAccess,
   numbers: readonly number[],
   since: number | undefined,
+  left:
+    | {
+        readonly since: number;
+        readonly caller: Pick<CanAnswer, "pushes" | "withheld" | "subject">;
+      }
+    | undefined,
 ): Said.IssueNow[] {
   const first = new Set(numbers.slice(0, Said.MAX_LANDED));
-  return IssuesSql.selectTitles(sql, numbers).map(({ number, ...now }) => ({
+  const titles = IssuesSql.selectTitles(sql, numbers);
+  // In the order asked for: the first are the ones that matter most.
+  const merged = new Set(
+    titles.flatMap((t) => (t.state === "merged" ? [t.number] : [])),
+  );
+  const isPublic = RepoSql.select(sql)?.visibility === "public";
+  const lefts = new Map(
+    left === undefined ||
+      merged.size === 0 ||
+      left.caller.withheld.includes("pulls")
+      ? []
+      : IssuesSql.selectMergedBodies(
+          sql,
+          numbers.filter((n) => merged.has(n)).slice(0, Said.MAX_LEFT),
+          left.since,
+        ).map(
+          (p) =>
+            [
+              p.number,
+              {
+                mergedByYou:
+                  p.mergedById !== null &&
+                  p.mergedById === left.caller.subject.accountId,
+                left: mergeLeft(p.body, {
+                  writes: left.caller.pushes,
+                  isPublic,
+                  relation: p.relation,
+                }),
+              },
+            ] as const,
+        ),
+  );
+  return titles.map(({ number, ...now }) => ({
     issue: { number },
     ...now,
+    ...lefts.get(number),
     ...(since === undefined || now.isPull || !first.has(number)
       ? {}
       : {

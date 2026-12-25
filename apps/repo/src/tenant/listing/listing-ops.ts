@@ -627,13 +627,32 @@ async function said(
     // Stable: within a rank, the order they last said something in.
     .toSorted((a, b) => rank(a) - rank(b))
     .slice(0, led);
+  const isShown = new Set(shown.map((r) => r.accountId));
+  // By when each was called done, not by when it last spoke: a finished agent says no more, and is soon past the rest.
+  const finished = ListingSql.selectCalled(
+    sql,
+    now - Listing.KEEPS_FINISHED_MS,
+    Listing.FINISHED_SCAN,
+  )
+    .filter(
+      (r) =>
+        r.creatorId === caller &&
+        !isShown.has(r.accountId) &&
+        r.held?.state === "done" &&
+        r.held.lastCall?.pull !== undefined,
+    )
+    .slice(0, led);
+  const listed = await listedOf(access, [...shown, ...finished], false);
   return {
     said: page,
     led: {
-      agents: (await listedOf(access, shown, false)).map((a) => ({
-        ...a,
-        heardYou: heardFrom(access, a.accountId, lasts.get(a.accountId)),
-      })),
+      agents: listed
+        .filter((a) => isShown.has(a.accountId))
+        .map((a) => ({
+          ...a,
+          heardYou: heardFrom(access, a.accountId, lasts.get(a.accountId)),
+        })),
+      finished: listed.filter((a) => !isShown.has(a.accountId)),
       more: places.length > led,
       quiet: still.length,
       quietIds: still.map((r) => r.accountId),

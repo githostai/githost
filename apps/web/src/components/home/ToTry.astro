@@ -21,7 +21,7 @@ const heading = place === "under" ? "try-h" : "try-beside-h";
 const [Tag, named] = place === "under" ? (["section", { "aria-labelledby": heading }] as const) : (["div", {}] as const);
 ---
 <Tag class:list={["tt", place]} {...named}>
-  <div class="sec-head"><h2 id={heading}>Ready to try</h2></div>
+  <div class="sec-head"><h2 id={heading}>Ready to use</h2></div>
   <ul class:list={["sheet", "tt-list", `n${items.length}`]}>
     {items.map((t) => (
       <li class="tt-one" data-live-key={t.href}>

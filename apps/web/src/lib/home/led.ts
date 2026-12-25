@@ -4,6 +4,7 @@ import {
   standingWords,
   type Standing as StandingName,
 } from "@githost/lib/standing";
+import type { MergeLeft } from "@githost/lib/merge-list";
 import { Listing, Standing } from "@githost/repo/tenant";
 import { waitsForPlace } from "@githost/lib/machine-state";
 import { conditionOf } from "../account/condition.ts";
@@ -74,6 +75,23 @@ export interface LedGoal {
   readonly titled?: true | undefined;
   /** The viewer never pressed Done: they merged this, which said so for them (githost#1038). */
   readonly merged?: Merged | undefined;
+  /** Whoever merged it: the pull request that made it done, and when. Null where no merge did. */
+  readonly doneBy: DoneBy | null;
+}
+
+/** The merge that made a goal done. */
+export interface DoneBy extends StatusRef {
+  readonly at: number;
+  /** The viewer set that goal, or merged it: what it leaves to do is theirs to hear (githost#1084). */
+  readonly yours: boolean;
+}
+
+/** What a merge leaves the viewer to do, in the agent's words, as the merged card has it (@githost/lib/merge-list). */
+export interface Left extends MergeLeft, StatusRef {
+  /** The pull request's. */
+  readonly title: string;
+  /** When it was merged. */
+  readonly at: number;
 }
 
 /** What the viewer merged that made an agent's goal done. */
@@ -249,6 +267,8 @@ export interface LedAgent extends AgentSaid {
   readonly since: readonly DoneSince[];
   /** Where it has said nothing: what it opened, which is what there is to see of it (githost/program#474). */
   readonly opened: Opened | null;
+  /** What a merge of its work still leaves the viewer to do; null for nothing, or nothing said (leftOf). */
+  readonly left: Left | null;
   /** When it last spoke, or was made where it never has: the order they're shown in. */
   readonly saidAt: number;
   /** Null where it has none, or the viewer may not read it. */
@@ -445,6 +465,14 @@ function goalOf(
         sentence: h.sentence,
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
         shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
+        doneBy:
+          call === null || pull === undefined
+            ? null
+            : {
+                ...pull,
+                at: call.at,
+                yours: h.setBy === viewerId || call.by === viewerId,
+              },
         ...(call === null || pull === undefined || call.by !== viewerId
           ? {}
           : {
@@ -466,9 +494,9 @@ export const goalRefs = (agents: readonly LedAgent[]): StatusRef[] =>
       : [
           onlyRef(goal.sentence) ?? [],
           shownRefs(goal.shows),
-          goal.merged === undefined
+          goal.doneBy === null
             ? []
-            : { repo: goal.merged.repo, number: goal.merged.number },
+            : { repo: goal.doneBy.repo, number: goal.doneBy.number },
         ].flat(),
   );
 
@@ -519,6 +547,85 @@ export const doneSince = (
         })
         .toSorted((a, b) => b.at - a.at)
         .slice(0, MOST_SINCE);
+
+/** How far back a merge may be and still have something said of what it leaves to do. */
+export const LEFT_SHOWN_MS = Listing.KEEPS_FINISHED_MS;
+
+/** How long the page's first line says so too: Friday evening's is still there on Monday morning. */
+export const LEFT_SAID_MS = 3 * 24 * 3_600_000;
+
+/**
+ * What a merge of its work still leaves the viewer to do, by its description as it reads now, so a box ticked anywhere
+ * counts at once: the merge that made its goal done, or else one its status names that the viewer made themselves.
+ */
+export function leftOf(
+  a: Pick<LedAgent, "goal" | "said">,
+  links: RefsNow,
+): Left | null {
+  const doneBy = a.goal?.doneBy ?? null;
+  const refs = [
+    ...(doneBy === null ? [] : [{ ref: doneBy, yours: doneBy.yours }]),
+    ...(a.said === null
+      ? []
+      : statusRefs(a.said).map((ref) => ({ ref, yours: false }))),
+  ];
+  for (const { ref, yours } of refs) {
+    const now = links.get(refKey(ref));
+    if (
+      now?.left !== undefined &&
+      now.closedAt !== undefined &&
+      (yours || now.mergedByYou === true)
+    )
+      return {
+        ...now.left,
+        repo: now.repo,
+        number: ref.number,
+        title: now.title,
+        at: now.closedAt,
+      };
+  }
+  return null;
+}
+
+/**
+ * What's still between it and the viewer, with nobody held up: it rests on their word with its goal not done, or a merge
+ * left them something to do. Those rows have a place of their own, before what's finished (githost#1067, githost#1084).
+ */
+export const stillWithYou = (
+  a: Pick<LedAgent, "rests" | "stopped" | "left">,
+): boolean =>
+  a.left !== null || (a.stopped === null && a.rests?.word?.yours === true);
+
+/** Its status is from before the merge that finished its goal: whatever it waited for then has happened (githost#1084). */
+export const saidBeforeDone = (a: Pick<LedAgent, "goal" | "said">): boolean =>
+  a.said !== null &&
+  a.goal !== null &&
+  a.goal.doneBy !== null &&
+  a.said.at <= a.goal.doneBy.at;
+
+/**
+ * The rows, with those a merge left the viewer something to do before those at work, and after those that wait for a word
+ * from them. `finished` are only there for that: ones that had left the list, or never made it.
+ */
+export function withLeft(
+  agents: readonly LedAgent[],
+  finished: readonly LedAgent[],
+): readonly LedAgent[] {
+  const rank = (a: LedAgent): number =>
+    waitsSince(a) !== null
+      ? 0
+      : wroteFirst(a)
+        ? 1
+        : answered(a)
+          ? 2
+          : a.left !== null
+            ? 3
+            : 4;
+  // Stable: within a rank they keep their order.
+  return [...agents, ...finished.filter((a) => a.left !== null)].toSorted(
+    (a, b) => rank(a) - rank(b),
+  );
+}
 
 /** With its goal in words, and what was merged for it, by the titles that lookup found. */
 export function goalNamed(a: LedAgent, links: RefsNow): LedAgent {
@@ -667,6 +774,8 @@ export interface Led {
   /** Every agent they lead is in one or the other. */
   readonly whole: boolean;
   readonly away: readonly AwayComputer[];
+  /** Those not in `agents` whose goal a merge made done in the last week, the latest first: shown where it left something to do. */
+  readonly finished: readonly LedAgent[];
 }
 
 /** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
@@ -686,9 +795,7 @@ export function ledOf(
     pages.flatMap((p) => p.teams.map((t) => [t.accountId, t] as const)),
   );
   const quietIds = pages.flatMap((p) => p.quietIds);
-  const all = pages
-    .flatMap((p) => p.agents)
-    .map((a): LedAgent => {
+  const agentOf = (a: Listing.Led["agents"][number]): LedAgent => {
       const st = a.status;
       const o = opened.get(a.accountId);
       const rests = notAtWork(a, viewerId, now);
@@ -731,6 +838,7 @@ export function ledOf(
         stopped: stoppedOf(a, viewer),
         rests,
         since: [],
+        left: null,
         team: teamOf(teams.get(a.accountId)),
         working:
           Listing.isLiveRun(a.run.state) &&
@@ -754,7 +862,10 @@ export function ledOf(
           a.stop === null &&
           (a.spend?.spent ?? 0) === 0,
       };
-    })
+    };
+  const all = pages
+    .flatMap((p) => p.agents)
+    .map(agentOf)
     // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. After those that
     // have stopped for it, those that asked and go on. Then those that wrote to the viewer and stopped (githost#1041), those that
     // may have answered what the viewer wrote (githost#981), then
@@ -784,6 +895,10 @@ export function ledOf(
     quietIds,
     quietTeam: teamOfAll(quietIds.map((id) => teamOf(teams.get(id)))),
     whole: all.length <= shown && pages.every((p) => p.whole),
+    finished: pages
+      .flatMap((p) => p.finished)
+      .map(agentOf)
+      .toSorted((a, b) => (b.goal?.doneBy?.at ?? 0) - (a.goal?.doneBy?.at ?? 0)),
     away: awayOf(
       pages.flatMap((p) => p.away),
       new Set(

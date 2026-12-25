@@ -3,7 +3,7 @@
 // journey 1; the wiki's What-the-main-pages-read). The opening line answers it (lib/home/answer.ts), from which of
 // their agents need somebody, in every organization, and what they spent. Under it: what's gone wrong, one entry a cause,
 // with what the agents do next and the one thing a person could; everything that waits for them, in one list
-// (lib/home/waiting.ts); what their agents finished that they can try (lib/home/to-try.ts); what comes first, from the Projects their agents' issues are on; what it costs; and what the
+// (lib/home/waiting.ts); what their agents finished that they can use (lib/home/to-try.ts); what comes first, from the Projects their agents' issues are on; what it costs; and what the
 // agents they lead directly say now, but for those that wait, each with its goal where no Project says what comes first (lib/home/led.ts). A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first (githost#157).
 // Each part says why it's empty, and says so when it couldn't read (githost#135): the opening line too.
 // "Since" counts from the start of their visit before this one (lib/inbox/read.ts visitSince), with nothing to press.
@@ -28,7 +28,7 @@ import Waiting from "../components/home/Waiting.astro";
 import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
-import { movingOf, onceDone, saidAbove, waitsSince } from "../lib/home/led";
+import { LEFT_SAID_MS, movingOf, onceDone, saidAbove, stillWithYou, waitsSince, withLeft } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
@@ -83,9 +83,14 @@ const active = agentRows.flatMap((r) => (r.said !== null && since(r.said.at) ? [
 // The ones they lead directly: the list itself. Everyone else's words are on /agents.
 const led = home.led.agents;
 /** The rest of them: one that waits for the reader, for a review too, is in Waiting for you, and not said twice. */
-const atWork = led.filter((a) => waitsSince(a) === null && !waiting.some((w) => w.who === home.who(a.agentId).login && (w.key === w.who || saidAbove(a))))
+const theirs = withLeft(led, home.led.finished).filter((a) => waitsSince(a) === null && !waiting.some((w) => w.who === home.who(a.agentId).login && (w.key === w.who || saidAbove(a))))
   // One that asked for a review they've given: their list, read whole, has nothing of its any more.
   .map((a) => (home.waitingUnread || home.waitingMore || waiting.some((w) => w.who === home.who(a.agentId).login) ? a : onceDone(a)));
+/** What's between them and the reader still, though no agent is held up by it; then everybody else. */
+const withYou = theirs.filter(stillWithYou);
+const atWork = theirs.filter((a) => !stillWithYou(a));
+/** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
+const quiet = home.led.quiet - withYou.filter((a) => home.led.quietIds.includes(a.agentId)).length;
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */
 const waits = new Set(waiting.map((w) => w.who));
 /** Which of their agents need somebody, wherever those are (githost#157). */
@@ -161,23 +166,25 @@ const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !min
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
-  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", spends: "" }
-  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.length, moving, waiting: {
+  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "" }
+  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: withYou.filter((a) => a.stopped === null && a.rests?.word?.yours === true).map(nameOf), left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving, waiting: {
     names: waiting.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: waiting.every((w) => w.who === w.key),
     yours: waiting.every((w) => w.who !== null && (home.owners.includes(ownerOfLogin(w.who) ?? "") || agentRows.some((r) => r.login === w.who) || led.some((a) => home.who(a.agentId).login === w.who))),
     whole: home.waitingWhole,
   } });
-/** Ready to try stands in one of two places, by the page's width (ToTry.astro): a link to each, and one shows. */
+/** Ready to use stands in one of two places, by the page's width (ToTry.astro): a link to each, and one shows. */
 const TRY = "#try-h";
+/** Where the jobs still between an agent and the reader are. */
+const STILL = "#still-h";
 /**
  * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do; so is
- * what's ready to try, and spend that's high is one to who spent it: beside a link, a newcomer pressed it and nothing happened (githost#388).
+ * what's ready to use, what's still with them, and spend that's high is one to who spent it: beside a link, a newcomer pressed it and nothing happened (githost#388).
  */
 const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }, k) => {
   const plain = (words: string): { words: string; href: string | null; quiet: boolean } => ({ words, href: null, quiet });
   let parts = [plain(k > 0 && text !== "" ? ` ${text}` : text)];
-  for (const [words, href] of [[answer.spends, "/agents/spend"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
+  for (const [words, href] of [[answer.spends, "/agents/spend"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [answer.written, STILL], [answer.left, STILL], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
     parts = parts.flatMap((p) => {
       const at = words === "" || p.href !== null ? -1 : p.words.indexOf(words);
       return at < 0 ? [p] : [plain(p.words.slice(0, at)), { words, href, quiet: false }, plain(p.words.slice(at + words.length))];
@@ -254,6 +261,15 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
       <div class="hm-live" data-live-part="waiting" data-live-still>
       {(home.waitingUnread || waiting.length > 0 || home.mentioned > 0) && <Waiting rows={waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />}
       </div>
+      {/* Nobody is held up by these, so they aren't waits; but they're the reader's, and come before what's over (githost#1067, githost#1084). */}
+      <div class="hm-live" data-live-part="still">
+      {withYou.length > 0 && (
+        <section aria-labelledby="still-h" class="hm-sec">
+          <div class="sec-head"><h2 id="still-h">Still with you</h2></div>
+          <LedAgents agents={withYou} goals me={me} who={home.who} />
+        </section>
+      )}
+      </div>
       {/* Somebody who has stopped for them comes before something to enjoy; that comes before the agents at work. */}
       {home.toTry.length > 0 && <ToTry items={home.toTry} place="under" />}
 
@@ -262,14 +278,14 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           <div class="sec-head"><h2 id="order-none">What comes first</h2></div>
           <CouldntRead what="the order your work is in" />
         </section>
-      ) : goalsFirst ? (atWork.length === 0 && !home.agentsUnread && home.led.quiet === 0 && home.led.away.length === 0 && !home.led.more ? null : (
+      ) : goalsFirst ? (atWork.length === 0 && !home.agentsUnread && quiet === 0 && home.led.away.length === 0 && !home.led.more ? null : (
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
           <div class="sec-head"><h2 id="agents-h">Your agents</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what="some of your agents" />}
           {atWork.length > 0 && <LedAgents agents={atWork} goals me={me} who={home.who} />}
           <AwayComputers computers={home.led.away} who={home.who} />
-          {home.led.quiet > 0 && <p class="hint ink-links">{plural(home.led.quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
-          {home.led.more && home.led.quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
+          {quiet > 0 && <p class="hint ink-links">{plural(quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
+          {home.led.more && quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
           {noOrder?.why === "no-project" && <p class="hint ink-links">Their issues aren't in a Project yet. Once they are, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
         </section>
       )) : orders.length === 0 ? (
@@ -381,14 +397,14 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
           {atWork.length > 0 ? (
             <LedAgents agents={atWork} goals={false} me={me} who={home.who} />
-          ) : led.length > 0 ? null : home.agentsUnread ? null : home.led.quiet > 0 || home.led.away.length > 0 ? null : anyAgents ? (
+          ) : led.length > 0 ? null : home.agentsUnread ? null : quiet > 0 || home.led.away.length > 0 ? null : anyAgents ? (
             <p class="empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
           ) : (
             <p class="empty ink-links">When an agent says what it's on, it shows here. <a href="/settings/agents?new=1">Make an agent</a>, and say where it works and what to do.</p>
           )}
           <AwayComputers computers={home.led.away} who={home.who} />
-          {home.led.quiet > 0 && <p class="hint ink-links">{plural(home.led.quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
-          {home.led.more && home.led.quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
+          {quiet > 0 && <p class="hint ink-links">{plural(quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
+          {home.led.more && quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
         </section>
       )}
 

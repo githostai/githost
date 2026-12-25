@@ -1,6 +1,7 @@
 // The said aspect's contract: what agents said they were on that named this repository.
 // A copy of the status each keeps at its home (tenant/status), here so that whoever reads the issues
 // reads it with no call to anyone's home.
+import type { MergeLeft } from "@githost/lib/merge-list";
 import type { Issue, Removed } from "../tenant/status/status.ts";
 
 /** A page, at most. */
@@ -99,6 +100,9 @@ interface SaidLanded {
   readonly more: boolean;
 }
 
+/** Of the pull requests a `GET /statuses/issues?leftSince=` names, how many say what's left to do: the first. */
+const MAX_LEFT = 30;
+
 /** An issue or pull request a status named, as it stands now. */
 interface SaidIssueNow {
   readonly issue: SaidIssue;
@@ -109,6 +113,13 @@ interface SaidIssueNow {
   readonly closedAt: number | null;
   /** Only where it was asked for, of an issue. */
   readonly landed?: SaidLanded | undefined;
+  /** Only where it was asked for, of a pull request merged since then: the caller merged it. */
+  readonly mergedByYou?: boolean | undefined;
+  /**
+   * Of the same: what its description still leaves for whoever
+   * merged it, as it reads now, where the caller is one the merged card shows it to (githost#1084).
+   */
+  readonly left?: MergeLeft | undefined;
 }
 
 export type {
@@ -124,4 +135,11 @@ export type {
   SaidList as List,
   SaidNow as Now,
 };
-export { LANDED_LOOK, MAX_ISSUES, MAX_LANDED, MAX_PAGE, NOW_AGENTS };
+export {
+  LANDED_LOOK,
+  MAX_ISSUES,
+  MAX_LANDED,
+  MAX_LEFT,
+  MAX_PAGE,
+  NOW_AGENTS,
+};

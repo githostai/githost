@@ -1507,6 +1507,25 @@ function selectAskedOf(
       );
 }
 
+/** The agents whose goals were called since `since`, the latest first: at most `limit`, by the index on when. */
+function selectCalled(
+  sql: SqlStorage,
+  since: number,
+  limit: number,
+): Listing.Row[] {
+  return sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM agent_listing INDEXED BY agent_listing_called WHERE called_at IS NOT NULL AND revoked_at IS NULL AND called_at > ? " +
+        "ORDER BY called_at DESC, account_id DESC LIMIT ?",
+      since,
+      limit,
+    )
+    .toArray()
+    .map(fromRow);
+}
+
 /** The question in a message that its row says it asks, for its own page: undefined for none, or where it has a session. */
 function selectOpenAsk(
   sql: SqlStorage,
@@ -2342,6 +2361,7 @@ export {
   select,
   selectActed,
   selectBudgetsAbove,
+  selectCalled,
   selectWorkingFor,
   selectAsk,
   selectOpenAsk,

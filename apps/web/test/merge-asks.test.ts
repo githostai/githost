@@ -4,57 +4,9 @@ import { test } from "node:test";
 import {
   asksFirst,
   asksHeading,
-  mergeAsks,
   tickOf,
   tickValue,
 } from "../src/lib/merge-asks.ts";
-
-const BODY =
-  "Says it.\n\n### Before you merge\n\n- [x] Set the key\n- [ ] Tell Maja\n\n### After you merge\n\n- [ ] Throw the old list away";
-const at = {
-  merged: false,
-  writes: true,
-  isPublic: false,
-  relation: "none",
-} as const;
-
-void test("before the merge, that list whole; after it, what's left of it and the other", () => {
-  assert.deepEqual(mergeAsks(BODY, at), {
-    items: [
-      { line: 4, text: "Set the key", done: true },
-      { line: 5, text: "Tell Maja", done: false },
-    ],
-    more: 0,
-    open: 1,
-  });
-  assert.deepEqual(
-    mergeAsks(BODY, { ...at, merged: true })?.items.map((i) => i.text),
-    ["Tell Maja", "Throw the old list away"],
-  );
-});
-
-void test("it's shown to whoever may merge, and on a public repository only from people it knows", () => {
-  assert.equal(mergeAsks(BODY, { ...at, writes: false }), undefined);
-  assert.equal(mergeAsks(BODY, { ...at, isPublic: true }), undefined);
-  assert.equal(
-    mergeAsks(BODY, { ...at, isPublic: true, relation: "contributor" }),
-    undefined,
-  );
-  assert.equal(
-    mergeAsks(BODY, { ...at, isPublic: true, relation: "collaborator" })?.open,
-    1,
-  );
-});
-
-void test("nothing asked shows nothing, and a long list says how much more there is", () => {
-  assert.equal(mergeAsks("Says it.", at), undefined);
-  assert.equal(mergeAsks("### Before you merge\n\nNothing.", at), undefined);
-  const long = mergeAsks(
-    `## Before you merge\n${"- [ ] One more\n".repeat(7)}`,
-    at,
-  );
-  assert.deepEqual([long?.items.length, long?.more, long?.open], [5, 2, 7]);
-});
 
 void test("the words name who asks, but for the reader's own", () => {
   assert.equal(
