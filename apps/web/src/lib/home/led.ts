@@ -62,6 +62,8 @@ export interface Opened {
   readonly kind: "issue" | "pull";
   readonly title: string;
   readonly at: number;
+  /** When it was closed or merged, where it has been. */
+  readonly over?: { readonly at: number; readonly merged: boolean } | undefined;
 }
 
 /** The goal an agent was set, in the words it was set in. */
@@ -343,13 +345,28 @@ export function ledAsLeft(
       };
 }
 
+/** The viewer answered its question, and it isn't in a turn: its session may still be up, between turns (`working`). */
+export const answeredYet = (
+  a: Pick<LedAgent, "wroteBack" | "stopped" | "inTurn">,
+): boolean => a.wroteBack?.answered === true && a.stopped === null && !a.inTurn;
+
 /** What it opened, by the name its repository has now; null where the viewer doesn't read that one. */
 export function openedReadable(
   o: Opened | null,
   names: ReadonlyMap<number, string>,
+  /** What the page's references are now: whether it's closed since (githost#1089). */
+  links: RefsNow,
 ): (Opened & { readonly repo: string }) | null {
   const repo = o === null ? undefined : names.get(o.repoId);
-  return o === null || repo === undefined ? null : { ...o, repo };
+  if (o === null || repo === undefined) return null;
+  const now = links.get(refKey({ repo, number: o.number }));
+  return now?.closedAt === undefined
+    ? { ...o, repo }
+    : {
+        ...o,
+        repo,
+        over: { at: now.closedAt, merged: now.state === "merged" },
+      };
 }
 
 /** Since when it has waited for the viewer: for their answer, or their Done or Not yet. Null where it doesn't, or was stopped. */

@@ -89,7 +89,7 @@ const rows = agents.flatMap((a) => {
           ) : r.opened !== null && r.opened.repo !== null ? (
             <div data-live-key="opened">
               <p class="hl-said ink-links">Opened <a href={(r.opened.kind === "pull" ? pullPath : issuePath)(r.opened.repo, r.opened.number)}>#{r.opened.number}, {r.opened.title}</a></p>
-              <p class="meta-line facts-line"><span><Time at={r.opened.at} /></span><span>{r.opened.kind === "pull" ? "a pull request" : "an issue"} in {r.opened.repo}</span></p>
+              <p class="meta-line facts-line"><span><Time at={r.opened.at} /></span><span>{r.opened.kind === "pull" ? "a pull request" : "an issue"} in {r.opened.repo}</span>{r.opened.over !== undefined && <span>{r.opened.over.merged ? "merged" : "closed"} <Time at={r.opened.over.at} format="words" /></span>}</p>
             </div>
           ) : /* It has a session, where it may have said plenty: the line above leads there. */ r.rests?.ended === true && r.wroteBack === null ? null : <p class="hl-none">No status yet.</p>)
           ) : (

@@ -867,13 +867,21 @@ export interface Moving {
   readonly others: boolean;
 }
 
+/** That their answer was given and what it was given to hasn't gone on: their Inbox can't tell whether it has read it. */
+const repliedWords = ([only, ...more]: readonly string[]): string =>
+  only === undefined
+    ? ""
+    : more.length === 0
+      ? `You've answered ${only}, and it hasn't gone on yet.`
+      : `You've answered ${String(more.length + 1)} of your agents, and they haven't gone on yet.`;
+
 /**
  * That none waits for the reader, then whether anything is moving. githost can't tell one that's done from one that
  * stopped halfway without a goal, so it never says that none is stuck, nor that one rests (githost#157).
  */
 function movingWords(
   m: Moving | undefined,
-  /** Those said to have been written to last, right before this: the rest are "the others". */
+  /** Those said to have been answered or written to last, right before this: the rest are "the others". */
   written: readonly string[],
 ): readonly string[] {
   const none = `None of your ${written.length > 0 ? "other " : ""}agents is waiting for you`;
@@ -1044,6 +1052,8 @@ export function answerOf(i: {
   readonly tries?: number | undefined;
   /** Who rests on the reader's word with its goal not done, by name (led.ts `word`). */
   readonly written?: readonly string[] | undefined;
+  /** Whose question they've answered, where it hasn't gone on since, by name (led.ts `answeredYet`). */
+  readonly answered?: readonly string[] | undefined;
   /** Whose merged work left them something to do lately, by name (led.ts LEFT_SAID_MS). */
   readonly left?: readonly string[] | undefined;
 }): Answer {
@@ -1097,10 +1107,16 @@ export function answerOf(i: {
     stuck.length === 0;
   const wrote = calm ? (i.written ?? []) : [];
   const written = writtenWords(wrote);
+  // Right after a yes, that it "isn't working now" reads as if the yes were lost (githost#1089).
+  const replied = calm ? (i.answered ?? []) : [];
   const left = leftWords(calm ? (i.left ?? []) : []);
-  const news = [waits === "" ? "" : theirs, written, unheard, goesOn].filter(
-    (x) => x !== "",
-  );
+  const news = [
+    waits === "" ? "" : theirs,
+    repliedWords(replied),
+    written,
+    unheard,
+    goesOn,
+  ].filter((x) => x !== "");
   if (stuck.length > 0 || failing.length > 0) {
     // One thing is said whole. Several are counted, and each has its entry right under the line, a failing branch's
     // first: named up here too, they'd be the same words twice, and most of a phone's screen (githost#157).
@@ -1141,7 +1157,7 @@ export function answerOf(i: {
           ? ["No agents at work yet."]
           : begun !== undefined
             ? [begun]
-            : movingWords(i.moving, wrote);
+            : movingWords(i.moving, [...replied, ...wrote]);
   const said = [
     spends,
     ...news,
@@ -1151,6 +1167,7 @@ export function answerOf(i: {
     ...(spends === "" &&
     tries === "" &&
     written === "" &&
+    replied.length === 0 &&
     left === "" &&
     anyAgents &&
     usual !== null
