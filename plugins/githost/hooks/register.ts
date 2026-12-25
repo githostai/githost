@@ -2792,6 +2792,19 @@ function unmarkedOf({ goal, waiting }: TurnEnd): string[] {
   return words.length === waiting.length ? words : [];
 }
 
+/**
+ * Said at a rest whose whole wait is on its person's answer about a command (githost#1075). It may have finished without
+ * the command, and nothing else asks it: while the question is open, it counts as waiting. One that needs the command
+ * goes on waiting, so this never says to keep going, and says not to ask again.
+ */
+export const renderPut = (goal: NonNullable<TurnEnd["goal"]>): string =>
+  [
+    "githost: you stopped with your goal open, and all it waits on is your person's answer about what a rule here asks them first. Your goal:",
+    `${quoteWords(goal.sentence)}${goal.url === "" ? "" : `\n(${flat(goal.url, 200)})`}`,
+    "If all of it is met without that, say so with `goal_done` and what shows it. They keep the question, and can still answer it.",
+    "If any of it still needs that, it isn't met: stop here, and their answer wakes you. Don't try it again or ask them again meanwhile.",
+  ].join("\n");
+
 /** Its last word to someone had no answer in the time it counted. It may have been no question at all. */
 const renderUnanswered = (to: string, at: number, now: number): string =>
   `Your last word to ${flat(to, 80)} was ${ago(at, now)}, and they haven't answered. If you needed an answer, go on with your best guess, or with other work.`;
@@ -2950,6 +2963,9 @@ export class GoalCheck {
   private readonly named = new Set<string>();
   /** Its words to a person that it has been told don't say it waits for an answer. */
   private readonly unmarked = new Set<string>();
+  /** What this conversation has had put to its person, and whether any of that is since it was last asked if its goal is met. */
+  private readonly putHere = new Set<string>();
+  private newlyPut = false;
   /** Its questions open as its last turn ended, and those it has been told of beside a prompt, each by when it asked. */
   private open: readonly Question[] = [];
   private readonly reminded = new Set<string>();
@@ -2962,6 +2978,13 @@ export class GoalCheck {
   ) {
     this.ask = ask;
     this.rest = rest;
+  }
+
+  /** Its person has been asked on githost about a step it was refused: `question`, the same one where it's refused again. */
+  put(question: string): void {
+    if (this.putHere.has(question)) return;
+    this.putHere.add(question);
+    this.newlyPut = true;
   }
 
   /** The main conversation used a tool. */
@@ -3026,7 +3049,13 @@ export class GoalCheck {
       return undefined;
     const words = unmarkedOf(end).filter((w) => !this.unmarked.has(w));
     for (const w of words) this.unmarked.add(w);
+    const ifMet =
+      this.newlyPut &&
+      !end.goal.saysDone &&
+      end.waiting.every((w) => w.on === "permission");
+    if (ifMet) this.newlyPut = false;
     const said = [
+      ...(ifMet ? [renderPut(end.goal)] : []),
       ...(words.length === 0 ? [] : [UNMARKED]),
       ...[this.unnamed(end)].flatMap((asks) =>
         asks.length === 0 ? [] : [renderAsks(asks)],
@@ -4997,6 +5026,9 @@ export class Questions {
   /** Something was settled here that couldn't be told to githost at all, so no yes that waits there is used here. */
   private untold = false;
 
+  /** Told each question put to its person while the step is refused, by its id. */
+  onPut: ((question: string) => void) | undefined;
+
   constructor(dock: QuestionDock) {
     this.dock = dock;
   }
@@ -5233,6 +5265,7 @@ export class Questions {
       if (r.allowed !== true) {
         step.run = nearIn(r, what.folder);
         if (step.run !== undefined) this.pointed.add(where);
+        else this.onPut?.(question);
         return "asked";
       }
       let used: unknown;
@@ -10764,6 +10797,7 @@ export function register(on: On): void {
       timers = new Timers(timerDock($, kept));
       byRunner = undefined;
       questions = new Questions(questionDock($, kept));
+      questions.onPut = (question) => goalCheck?.put(question);
       const command = {
         name: ANSWERS_COMMAND,
         description:

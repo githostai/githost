@@ -5,6 +5,7 @@ import {
   renderAsk,
   renderAsks,
   renderNudge,
+  renderPut,
   UNMARKED,
 } from "../../../plugins/githost/hooks/register.ts";
 import { GOAL_REMINDER, REMINDER } from "../src/transcript/reminders.ts";
@@ -39,7 +40,12 @@ void test("auth knows each thing the plugin says of a goal as an agent stops (gi
     saysDone: false,
     idle: false,
   };
-  for (const said of [renderNudge(goal), renderAsks(["- a review"]), UNMARKED])
+  for (const said of [
+    renderNudge(goal),
+    renderPut(goal),
+    renderAsks(["- a review"]),
+    UNMARKED,
+  ])
     assert.match(`Stop hook feedback:\n${said}`, GOAL_REMINDER);
   assert.doesNotMatch("Stop hook feedback:\n2 tests fail.", GOAL_REMINDER);
 });
