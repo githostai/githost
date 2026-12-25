@@ -13,4 +13,5 @@ permissions every member gets, may still let them in. Once you've taken the role
 still get in, what lets them, and how to end that too. When you take a team's role away, it names the people on the team
 who still can.
 
-Before you take somebody off a team, githost also names the repositories the team gives them.
+You can also see it beforehand: the repository's list of people names each team that lets somebody in. And before you take
+somebody off a team, githost names the repositories the team gives them.
