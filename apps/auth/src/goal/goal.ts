@@ -193,6 +193,11 @@ interface GoalTurn {
    */
   readonly remoteControlLive: boolean;
   /**
+   * A step it was refused has its question on githost, and nobody has answered: it's asked already, and hears when they
+   * do (githost/githost#1004).
+   */
+  readonly stepAsked: boolean;
+  /**
    * What it asked people in comments in the last minute, unanswered. Its home hears of a comment from the repository, which can
    * be after the turn it was written in has ended (githost/githost#1026).
    */

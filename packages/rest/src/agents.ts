@@ -718,6 +718,8 @@ function heldGoalOf(names: Named, a: Tenant.Listing.Listed) {
     version: h.version,
     // Since when it has been stopped with this goal not done, and nobody it answers to has written since.
     idle_since: iso(h.idleSince),
+    // When they last wrote, where it stopped having read that; absent in an answer from before this was said.
+    answered_at: iso(h.answeredAt ?? null),
   };
 }
 

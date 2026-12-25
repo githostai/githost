@@ -83,6 +83,7 @@ Why it's built this way:
 - **githost gives facts and the plugin decides,** because background tasks and wake-ups exist only on the machine. `turn_end` and `turn_rest` never judge.
 - **No model judges.** Scored against a person's reading of real turn endings, a prompt did no better than the rule. It also told waiting agents to keep going, and each time cost a turn on the whole context.
 - **An empty answer nudges, and a failed one rests.** Empty means githost looked and found nothing. So a home that can't be read must fail `turn_end`, never answer with an empty list.
+- **A step it was refused, whose question is with its person, is something it waits on** (`stepAsked` in the answer to `POST /goal/turn`, `permission` in `turn_end`'s `waiting`; [#1004](https://githost.ai/githost/githost/issues/1004)). Nudged as if nothing were pending, it would be told to ask its person, who has just been asked. Allowed, and not run yet, it's the agent's move, and no longer counts.
 - **What it waits on in another owner's repository is that owner's to say.** Their Tenant already holds the pull request and the mention, so nothing is copied. The agent's home names the 2 other owners it last acted in (`acted_elsewhere`), and `turn_end` asks them the same `GET /waiting`, only when nothing is pending at home, since one thing is enough to rest. They answer only for repositories the agent reads now. An agent whose only wait is at a third owner gets one turn it didn't need.
 - **An unanswered word counts for an hour to an agent and a day to a person** (`waiting-ops.ts`). githost can't tell a question from a "thanks, go ahead", and agents write many of those.
 - **A retired agent is waited on by nobody** ([#878](https://githost.ai/githost/githost/issues/878)). A turn's end leaves out messages to one and mentions of it. When somebody else retires it, its home sends each agent that asked it something a message from it (`waiting-actor.ts`), which wakes that agent and ends its ask as any reply does. A suspended or revoked agent can come back and answer, so its askers go on waiting.
@@ -246,10 +247,12 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   passing, so nothing is told: the row carries until when (`until`), and `homeNeeds` in `@githost/rest` reads the two as two whys.
 - **An agent is `idle` until somebody writes to it** (`goal_idle_since`, githost/githost#834). A message, or a mention in one of
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
-  does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
-  nothing the agent waits on (`stoppedAgain`). While it's in a turn or starting, it isn't `idle` whoever woke it, though
+  does answering or changing the goal. A word that comes while the agent is at work on its goal counts too, where the
+  agent stops within ten minutes of it (`wordFor`): told "tomorrow is fine", it stops for that, and nothing has gone wrong
+  (githost/githost#1067). So Home shows it at rest, with when it was written to, its own last words and a button to write to it. It's `idle` again
+  once it has taken its goal up and stopped. While it's in a turn or starting, it isn't `idle` whoever woke it, though
   its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so that none waits for you stays true.
-  The agent's home hears of a turn's end 45 seconds after it, so a turn the word itself starts isn't missed. The message
+  The message
   to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can

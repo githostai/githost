@@ -14034,6 +14034,47 @@ void describe("in a browser", () => {
         (await copied.getAttribute("src")) ?? "",
         /^data:image\/png;base64,/,
       );
+      // Saved to send, it's one file with those in it, and what isn't in it is said (githost#1068).
+      await page.getByRole("button", { name: "More about this page" }).click();
+      await page
+        .getByText(/^(?:Anybody with the link|Only people who can read) /)
+        .waitFor();
+      // What's saved is kept here too: a browser that's lent to the tests may refuse to put a file anywhere.
+      await page.evaluate(() => {
+        const made = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => {
+          if (blob instanceof Blob)
+            Object.assign(globalThis, { savedPage: blob.text() });
+          return made(blob);
+        };
+      });
+      const [saved] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Save the page to send it" }).click(),
+      ]);
+      assert.equal(saved.suggestedFilename(), "index.html");
+      const text = await page.evaluate<unknown>("savedPage");
+      const sent = await ctx.newPage();
+      assert.ok(typeof text === "string");
+      await sent.setContent(text);
+      assert.equal(
+        await sent
+          .locator("#boat")
+          .evaluate((e) =>
+            e instanceof HTMLImageElement ? e.naturalWidth : 0,
+          ),
+        40,
+      );
+      assert.equal(
+        await sent.locator("#h").evaluate((e) => getComputedStyle(e).color),
+        "rgb(1, 2, 3)",
+      );
+      await page
+        .locator("[data-says]", {
+          hasText:
+            /^Saved a copy as index\.html\..* (?:gone\.png and menu\.js|menu\.js and gone\.png) aren't in the copy/,
+        })
+        .waitFor();
     } finally {
       await ctx.close();
     }

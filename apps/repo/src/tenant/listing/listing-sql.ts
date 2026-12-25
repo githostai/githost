@@ -458,7 +458,7 @@ const COLUMNS =
   "called_at AS calledAt, goal_said AS goalSaid, changed_at AS changedAt, ready, said_at AS saidAt, " +
   "machine_size AS machineSize, machine_state AS machineState, machine_since AS machineSince, " +
   "machine_idle_minutes AS machineIdleMinutes, machine_repo_id AS machineRepoId, " +
-  "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince, " +
+  "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince, goal_answered_at AS goalAnsweredAt, " +
   "run_offline AS runOffline, run_offline_since AS runOfflineSince, run_offline_of AS runOfflineOf, run_trying AS runTrying, run_window AS runWindow, acted_at AS actedAt";
 
 type Row = {
@@ -534,6 +534,7 @@ type Row = {
   readonly needs: string | null;
   readonly needsWho: number | null;
   readonly goalIdleSince: number | null;
+  readonly goalAnsweredAt: number | null;
   readonly runOffline: string | null;
   readonly runOfflineSince: number | null;
   readonly runOfflineOf: number | null;
@@ -842,6 +843,11 @@ function goalOf(r: Row): Listing.HeldGoal | null {
     lastCall: ListingGoal.callOf(call) ?? null,
     version: typeof version === "number" ? version : null,
     idleSince: r.needs === "idle" ? r.goalIdleSince : null,
+    ...(state === "idle" &&
+    r.goalIdleSince === null &&
+    r.goalAnsweredAt !== null
+      ? { answeredAt: r.goalAnsweredAt }
+      : {}),
   };
 }
 
@@ -1740,6 +1746,25 @@ function selectWorkingFor(
     .toArray()[0];
 }
 
+/**
+ * How soon after a word from whom it answers to an agent may stop and have only answered it: "tomorrow is fine" ends a turn
+ * at once (githost#1067). One that worked for longer took its goal up, and has stopped by itself. As long as auth's
+ * TAKEN_UP_MS, by which an idle goal counts as taken up.
+ */
+const ANSWERS_WITHIN_MS = 10 * 60_000;
+
+/** When it was last written to by whom it answers to, where that still says why it's idle as of `goal`; null where not. */
+function wordFor(held: Row, goal: Listing.Goal, at: number): number | null {
+  const word = held.goalAnsweredAt;
+  if (word === null || held.goalSetAt !== goal.setAt) return null;
+  if (held.goalState === goal.state) return word;
+  return held.goalState === "working" &&
+    goal.state === "idle" &&
+    at - word < ANSWERS_WITHIN_MS
+    ? word
+    : null;
+}
+
 /** The goal it was set, as it stands (account/goal): its state, claim or call moves it in the changed order. */
 function setGoal(
   sql: SqlStorage,
@@ -1763,7 +1788,10 @@ function setGoal(
           ? null
           : held.goalState === "idle"
             ? held.goalIdleSince
-            : at,
+            : wordFor(held, goal, at) === null
+              ? at
+              : null,
+      goal_answered_at: wordFor(held, goal, at),
       goal_sentence: goal.sentence,
       goal_set_by: goal.setBy,
       goal_set_at: goal.setAt,
@@ -1781,8 +1809,9 @@ function setGoal(
 
 /**
  * `writerId` wrote to these agents at `at`. For one whose goal is idle, and who set it or heads the agent's chain, that's
- * the word it needed (githost#834): it needs nobody until a turn of its ends after that with the goal still not done
- * (stoppedAgain), or it takes the goal up and goes idle again. A row each.
+ * the word it needed (githost#834): it needs nobody until it takes the goal up and stops again. For one at work on its goal
+ * it's kept too, since an agent told "tomorrow is fine" stops for that (githost#1067, wordFor), but not before its first
+ * turn on it, where the word is what started it. A row each.
  */
 function wroteTo(
   sql: SqlStorage,
@@ -1791,10 +1820,11 @@ function wroteTo(
   at: number,
 ): void {
   if (agentIds.length === 0) return;
-  const idle = sql
+  const heard = sql
     .exec<{ accountId: number }>(
       "SELECT account_id AS accountId FROM agent_listing WHERE account_id IN (SELECT value FROM json_each(?)) " +
-        "AND goal_state = 'idle' AND coalesce(goal_idle_since, goal_answered_at, 0) <= ? " +
+        "AND (goal_state = 'idle' OR (goal_state = 'working' AND acted_at > goal_set_at)) " +
+        "AND coalesce(goal_idle_since, goal_answered_at, 0) <= ? " +
         "AND (goal_set_by = ? OR head_id = ?)",
       JSON.stringify(agentIds),
       at,
@@ -1802,7 +1832,7 @@ function wroteTo(
       writerId,
     )
     .toArray();
-  for (const { accountId } of idle)
+  for (const { accountId } of heard)
     patch(
       sql,
       accountId,
@@ -1810,33 +1840,6 @@ function wroteTo(
       () => false,
       at,
     );
-}
-
-/**
- * Told a run (`run`, before setRun keeps it) that ends a turn, with nothing it waits on: where its goal is idle and
- * it was written to before that turn ended, it has stopped again and says so again (githost#834). The turn is over
- * once its rest is told, or its session fell asleep or ended straight from work. The same rest told twice is no news.
- */
-function stoppedAgain(
-  sql: SqlStorage,
-  accountId: number,
-  run: Listing.Run,
-  at: number,
-): void {
-  const over =
-    run.resting ??
-    (run.state === "asleep" || run.state === "none" ? run.since : null);
-  if (over === null) return;
-  const again = sql
-    .exec(
-      "SELECT 1 FROM agent_listing WHERE account_id = ? AND run_state = 'running' AND run_resting IS NULL " +
-        "AND goal_state = 'idle' AND goal_idle_since IS NULL AND coalesce(goal_answered_at, 0) < ?",
-      accountId,
-      over,
-    )
-    .toArray();
-  if (again.length > 0)
-    patch(sql, accountId, { goal_idle_since: over }, () => false, at);
 }
 
 /**
@@ -2301,7 +2304,6 @@ export {
   selectOpenAsk,
   selectAskedOf,
   selectWaitersOn,
-  stoppedAgain,
   tellPerson,
   wroteTo,
   selectByLogin,
