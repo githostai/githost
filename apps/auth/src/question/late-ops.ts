@@ -10,7 +10,7 @@
 // the session for gone. Its plugin asks the same step again once it's back (QuestionOps.open). The question then stands
 // again under its own id, and with the answer it was given meanwhile, so Claude Code goes on. The agent hears the
 // message as well. Holding that back until the laptop returned would keep the agent from going on anywhere else.
-import { askedTool, mayAllow, partOf } from "@githost/lib/asked-tool";
+import { askedTool, mayAllow, takesPlaceOf } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -144,9 +144,7 @@ function replacedBy(
       isLate(q) &&
       ((q.tool === body.tool && q.digest === body.digest) ||
         (q.same !== null && q.same === same) ||
-        (q.folder === body.folder &&
-          partOf(body, q) &&
-          !ranOut(context, live, q)))
+        (takesPlaceOf(body, q) && !ranOut(context, live, q)))
     )
       QuestionSql.remove(context.sql, q.id);
 }

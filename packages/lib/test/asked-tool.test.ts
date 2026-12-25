@@ -8,6 +8,7 @@ import {
   sameStep,
   settingsOf,
   stepIn,
+  takesPlaceOf,
 } from "../src/asked-tool.ts";
 
 const asked = (tool: string, input: object) =>
@@ -359,6 +360,38 @@ void test("a command asked for by itself is part of the longer one that ran it (
   assert.ok(
     !partOf({ tool: "Bash", input: "{}" }, { tool: "Bash", input: null }),
   );
+});
+
+void test("a command asked for where the longer one goes first takes its place too (githost/githost#1004)", () => {
+  const tides = "npm run tides";
+  const takes = (command: string, folder: string, whole = "/srv/clone") =>
+    takesPlaceOf(
+      { tool: "Bash", input: JSON.stringify({ command: tides }), folder },
+      { tool: "Bash", input: JSON.stringify({ command }), folder: whole },
+    );
+  // As a real agent asked for it, from the top of its clone.
+  const long = `cd harbor/tides && cat tides.js && ${tides} 2>&1; echo "exit=$?"`;
+  assert.ok(takes(long, "/srv/clone/harbor/tides"));
+  assert.ok(takes(long, "/srv/clone"));
+  for (const line of [
+    `cd "harbor/tides"; ${tides} | tail`,
+    `cd './harbor/tides/' && ls && ${tides}`,
+    `cd ../clone/harbor/tides\n${tides}`,
+    `cd /srv/clone/harbor/tides && ls; ${tides}`,
+  ])
+    assert.ok(takes(line, "/srv/clone/harbor/tides"), line);
+  for (const [line, folder] of [
+    // Another folder is another step.
+    [long, "/srv/clone/harbor"],
+    [long, "/srv/clone/harbor/tides/old"],
+    [`ls; cd harbor/tides && ${tides}`, "/srv/clone/harbor/tides"],
+    // Where it goes can't be read.
+    [`cd - && ${tides}`, "/srv/clone/-"],
+    [`cd $HOME && ${tides}`, "/srv/clone/$HOME"],
+    // Another command.
+    ["cd harbor/tides && npm run tides-all", "/srv/clone/harbor/tides"],
+  ] as const)
+    assert.ok(!takes(line, folder), line);
 });
 
 void test('a server\'s tool names its server, and one named like githost is only "the server" (githost/githost#948)', () => {
