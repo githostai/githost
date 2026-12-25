@@ -13284,6 +13284,7 @@ describe("the owner's list", () => {
       ...what: readonly {
         readonly account: number;
         readonly answeredAt?: number;
+        readonly merged?: true;
       }[]
     ): Promise<unknown> => {
       await inAccount(AGENT, (c) => {
@@ -13325,6 +13326,12 @@ describe("the owner's list", () => {
     expect(await restsOn({ account: person, answeredAt: 5 })).toMatchObject({
       on: [],
     });
+    expect(await lastRun()).toMatchObject({ answered: person });
+    // Whoever merged it ended that wait too, and needn't have written anything (githost#981).
+    expect(
+      await restsOn({ account: person, answeredAt: 6, merged: true }),
+    ).toMatchObject({ on: [] });
+    expect(await lastRun()).toMatchObject({ answered: null });
     // Asleep, it still waits for what it waited for, and what it started is gone (githost#981).
     await restsOn({ account: person });
     await move(moveOf(id, 2, "asleep"));

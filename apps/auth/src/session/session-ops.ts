@@ -1397,7 +1397,7 @@ function asksOf(
   return null;
 }
 
-/** Whom it asked has written back, and it hasn't gone on: the newest, where it waits for no one else. */
+/** Whom it asked has written back, and it hasn't gone on: the newest, where it waits for no one else. A merge is no word to it (githost#981). */
 function answeredOf(
   rest: Session.Rest | null,
 ): { readonly account: number; readonly at: number } | null {
@@ -1407,6 +1407,7 @@ function answeredOf(
     (last, w) =>
       w.account !== null &&
       w.answeredAt !== undefined &&
+      w.merged !== true &&
       w.answeredAt > (last?.at ?? 0)
         ? { account: w.account, at: w.answeredAt }
         : last,
@@ -1475,7 +1476,7 @@ function takeMerge(
   setRest(context, live, {
     ...rest,
     what: rest.what.map((w) =>
-      ended(w) ? { ...w, account: merge.by, answeredAt: now } : w,
+      ended(w) ? { ...w, account: merge.by, answeredAt: now, merged: true } : w,
     ),
   });
 }
