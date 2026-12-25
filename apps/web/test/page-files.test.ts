@@ -1,16 +1,23 @@
 // The files beside a page that runs (lib/page-files.ts): which its source names, and how much is read.
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import {
   BYTES_MAX,
   FILES_MAX,
   pathNamed,
   reader,
+  savedPage,
   setIn,
   styleWith,
   urlsIn,
   writing,
 } from "../src/lib/page-files.ts";
+
+// The slice of jsdom this test uses (the package ships no types here).
+const { JSDOM } = createRequire(import.meta.url)("jsdom") as {
+  JSDOM: new (html: string) => { window: { DOMParser: typeof DOMParser } };
+};
 
 void test("pathNamed: a file of the repository, counted from the one that names it, and nothing outside", () => {
   const from = "site/look/site.css";
@@ -155,4 +162,59 @@ void test("no text a page can hold makes reading it slow", () => {
   }
   // Seconds of room on a busy machine: written the slow way, one of these alone took a minute.
   assert.ok(performance.now() - began < 10_000);
+});
+
+void test("a page saved to send has what it shows in one file, and says what isn't in it (githost#1068)", async () => {
+  const files: Readonly<Record<string, string>> = {
+    "till/prices.html": `<!doctype html><title>Prices</title>
+      <link rel="stylesheet" href="look/till.css" media="screen"><style>i::after { content: "</styl" "e>"; background: url(dot.png) }</style>
+      <img src="tea.png" srcset="tea.png 1x, tea.png.webp 2x"><b style="background: url('dot.png')">Té</b>
+      <img src="gone.png"><img src="https://example.com/far.png"><script src="sort.js"></script>
+      <script>if (1 < 2) document.title = "</b>";</script><a href="cakes.html">Cakes</a>`,
+    "till/look/till.css":
+      'b { background: url("../dot.png"); content: "</style>" }',
+    "till/dot.png": "dot",
+    "till/tea.png": "tea",
+    "till/tea.png.webp": "TEA",
+  };
+  const window = new JSDOM("").window;
+  Reflect.set(globalThis, "DOMParser", window.DOMParser);
+  const read = (path: string) =>
+    Promise.resolve(
+      files[path] === undefined
+        ? new Response("", { status: 404 })
+        : new Response(files[path]),
+    );
+  const saved = await savedPage(read, "till/prices.html");
+  assert.ok(saved !== undefined);
+  const { html, without, links } = saved;
+  assert.ok(html.startsWith("\uFEFF<!doctype html>\n<html>"));
+  assert.deepEqual([...without].toSorted(), ["gone.png", "sort.js"]);
+  assert.equal(links, true);
+  // As a browser with no githost reads it.
+  const is = new window.DOMParser().parseFromString(html, "text/html");
+  const [sheet, own] = [...is.querySelectorAll("style")];
+  assert.equal(sheet?.getAttribute("media"), "screen");
+  assert.match(
+    sheet.textContent,
+    /url\("data:image\/png;base64,ZG90"\).*<\\\/style>/,
+  );
+  assert.match(own?.textContent ?? "", /url\("data:image\/png;base64,ZG90"\)/);
+  assert.equal(is.querySelector("link"), null);
+  assert.equal(
+    is.querySelector("img")?.getAttribute("srcset"),
+    "data:image/png;base64,dGVh 1x, data:image/webp;base64,VEVB 2x",
+  );
+  assert.equal(
+    is.querySelector("img")?.getAttribute("src"),
+    "data:image/png;base64,dGVh",
+  );
+  assert.match(is.querySelector("b")?.getAttribute("style") ?? "", /ZG90/);
+  assert.equal(is.querySelector("b")?.textContent, "Té");
+  assert.equal(
+    [...is.querySelectorAll("script")].at(-1)?.textContent,
+    'if (1 < 2) document.title = "</b>";',
+  );
+  // One that can't be read is no page to send.
+  assert.equal(await savedPage(read, "till/none.html"), undefined);
 });
