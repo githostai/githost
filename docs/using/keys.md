@@ -65,7 +65,9 @@ or an API key, billed by use.
   nothing else in it.
 - **Which agents get it,** for your own key or an organization's: the agents you tick, until a day if you like, which also
   ends the use of the repositories you tick. With
-  none, nobody has it until you give it to one. If one of them can't have it, the form says which and nothing is saved.
+  none, nobody has it until you give it to one: do that from the page you land on, and the form there starts with the
+  date and the choice about agents below that you just made. With more than 100 agents, there's a field that finds any
+  of them in place of the list. If one of them can't have it, the form says which and nothing is saved.
 - **Workflows in this repository,** for a repository's key, never ticked for you: see [below](#workflows).
 - **What it's for,** so whoever finds it here later knows.
 
@@ -79,7 +81,7 @@ agent use it** asks which agent and, if you like, a date. The agent can use the 
 
 **The agent may let agents below it use the key too** starts ticked. Untick it if only this agent should have the key. The same
 box is there when you save a new key and when you answer an agent's ask. Beside each agent that has the key, its page says
-**May pass it on** where that's so. Giving the key to the same agent again starts from what you chose before. If you
+**May pass it on** or **May not pass it on**. Giving the key to the same agent again starts from what you chose before. If you
 untick the box then, the agents it had passed the key on to lose it. If the agent also has the key from another agent, it may still be able
 to pass the key on that way, and the page says so.
 

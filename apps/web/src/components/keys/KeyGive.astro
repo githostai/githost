@@ -36,10 +36,12 @@ interface Props {
   passOn: boolean;
   problems: KeyProblems;
   steers?: { readonly agent: string; readonly by: readonly Steerer[] | null } | { readonly repository: string } | undefined;
+  /** Where Cancel leads, with what was chosen so far. */
+  cancel?: string;
   /** The way to put right why the agent couldn't be given it. */
   fix?: { readonly href: string; readonly text: string } | undefined;
 }
-const { here, name, any, agents, having, repositories = [], agent, until, passOn, problems, steers, fix } = Astro.props;
+const { here, name, any, agents, having, repositories = [], agent, until, passOn, problems, steers, cancel, fix } = Astro.props;
 /** With repositories to choose too, the hint can't be about one agent. */
 const hint = repositories.length > 0
   ? any ? "Type an agent's name, or a repository's for any agent working there. Agents hear the name to use the key by. Any request is allowed, so an agent may be able to get the key itself." : "Type an agent's name, or a repository's for any agent working there. Agents hear the name to use the key by, and never get the key."
@@ -70,7 +72,7 @@ const hint = repositories.length > 0
     ) : <WhoSteers agent={steers.agent} steerers={steers.by} />)}
     <KeyWhy id="key-form-why" why={problems.form} />
   </div>
-  <div class="set-foot"><Button href={`${here}#who`}>Cancel</Button><Button type="submit" formmethod="get" formaction={`${here}#give`} name="reach" value="1">See who could use the key</Button><Button type="submit" variant="primary" name="action" value="give">Give the key</Button></div>
+  <div class="set-foot"><Button href={cancel ?? `${here}#who`}>Cancel</Button><Button type="submit" formmethod="get" formaction={`${here}#give`} name="reach" value="1">See who could use the key</Button><Button type="submit" variant="primary" name="action" value="give">Give the key</Button></div>
 </form>
 <style>
   .kg-in { display: grid; gap: var(--space-inline); overflow-wrap: anywhere; }
