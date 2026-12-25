@@ -8,6 +8,8 @@
 // found where its reader may not know it's there: `silent` says which. A form's post isn't: what it asked
 // for may have been done, and the error page says so little that it doesn't claim otherwise.
 //
+// Nor is a page of a repository that more people are reading than it has room for (lib/busy.ts).
+//
 // After a form is read, Astro refuses to rewrite the request, whose body is spent: a page that answers
 // a form it won't take with the not-found page throws, and would go out as a 500 too. The page shown
 // is a request of its own then.
@@ -17,6 +19,7 @@
 // workerd throws, and not in each page.
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api-error.ts";
+import { isBusy } from "./busy.ts";
 import { isUnanswered } from "./unanswered.ts";
 
 /** What workerd's `formData()` throws for a body that isn't a form: no type, another type, no boundary, or cut short. */
@@ -69,6 +72,7 @@ export async function caughtPage(
           headers: { "content-type": "text/plain; charset=utf-8" },
         },
       );
+    if (silent !== null && isBusy(e)) return next("/-/busy");
     if (silent !== null && isUnanswered(e)) return next(await silent());
     throw e;
   }

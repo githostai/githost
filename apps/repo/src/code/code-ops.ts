@@ -23,10 +23,12 @@ import type {
 } from "@githost/engine/contract";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
+import { anonymous } from "../git/git.ts";
 import { grantFor } from "../git/git-fetch.ts";
 import { cachedRead } from "./code-cache.ts";
 import * as CodeFront from "./code-front.ts";
 import * as CodeSlow from "./code-slow.ts";
+import { together } from "./code-together.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { lazyFor, readableFor } from "../packs/readable-ops.ts";
@@ -120,6 +122,21 @@ async function grantWith(
   const granted = await grantFor(context, purpose, forId, packs, borrowed);
   return { ...granted, lazy: lazyFor(context, packs) };
 }
+
+/** codeGrant for a surface's read, which says when nobody's signed in: the engine has a few places for those. */
+async function readGrant(
+  call: CodeCall,
+  pull: number | null = null,
+  reading: readonly Repo.Oid[] | null = null,
+): Promise<CodeGranted> {
+  return marked(
+    call,
+    await codeGrant(call.context, call.forId, "code", pull, reading),
+  );
+}
+
+const marked = (call: CodeCall, granted: CodeGranted): CodeGranted =>
+  anonymous(call.access) ? { ...granted, visitor: true } : granted;
 
 /** The ids `params` names for the engine to read, or null when it names none. */
 function oidsIn(params: Engine.Params): readonly Repo.Oid[] | null {
@@ -276,7 +293,7 @@ async function lookUp(
   };
   const answer = await context.ports.engine.code<
     CodeActions["prefix"]["answer"]
-  >(await codeGrant(context, call.forId, "code"), "prefix", params);
+  >(await readGrant(call), "prefix", params);
   if (!answer.ok)
     throw new EngineFail(answer.status, {
       ...answer.detail,
@@ -633,7 +650,7 @@ async function engine<T>(
     const at = Date.now();
     const said = await CodeSlow.counted(context.entity.repoId, async () =>
       context.ports.engine.code<T>(
-        await codeGrant(context, call.forId, "code", call.pull, oidsIn(asked)),
+        await readGrant(call, call.pull, oidsIn(asked)),
         action,
         asked,
       ),
@@ -644,7 +661,7 @@ async function engine<T>(
   };
   // How long to wait changes when an answer comes, not what a whole one says: it's no part of its key.
   const { hlWait: _wait, ...keyed } = params;
-  const answer =
+  const read = async (): Promise<Engine.Answer<T>> =>
     (await fromFront<T>(call, action, params, fresh)) ??
     // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
     // hot read reaches the engine once a day, or after a rewrite lets objects go (code-cache.ts).
@@ -658,6 +675,18 @@ async function engine<T>(
       keyed,
       () => fresh(params),
     ));
+  const answer = anonymous(call.access)
+    ? await together(
+        context.storage,
+        JSON.stringify([
+          action,
+          call.pull,
+          PacksSql.selectCacheEpoch(context.sql),
+          params,
+        ]),
+        read,
+      )
+    : await read();
   const took = Date.now() - began;
   if (took > CodeSlow.SLOW_MS)
     console.info(
@@ -668,7 +697,7 @@ async function engine<T>(
         engineMs,
         others,
         packs: PacksSql.select(context.sql).length,
-        signedIn: call.forId !== null,
+        signedIn: !anonymous(call.access),
       }),
     );
   if (answer.ok) return answer.value;
@@ -865,7 +894,7 @@ async function search(call: CodeCall, p: Params): Answer<"search"> {
   let found: SearchCodeResult;
   try {
     found = await context.ports.engine.searchCode({
-      ...(await codeGrant(context, call.forId)),
+      ...(await readGrant(call)),
       commit: manifest.indexed,
       segments: manifest.segments.map((s) => s.key),
       q,
@@ -1310,7 +1339,7 @@ async function engineAcross<T>(
   params: Engine.Params,
 ): Promise<T> {
   const answer = await call.context.ports.engine.code<T>(
-    await grantWith(call.context, call.forId, "code", borrowed),
+    marked(call, await grantWith(call.context, call.forId, "code", borrowed)),
     action,
     checked(call, params),
   );
@@ -1759,9 +1788,7 @@ async function planArchive(call: CodeCall, p: Params): Promise<StreamPlanned> {
     ...(optBool(p, "head") ? { head: true } : {}),
   });
   // This repository's packs alone, whatever pull is named: nothing here checks that one brings the commit.
-  const granted = await codeGrant(call.context, call.forId, "code", null, [
-    oid,
-  ]);
+  const granted = await readGrant(call, null, [oid]);
   return {
     ok: true,
     plan: { ...granted, action: "archive", params },
@@ -1786,7 +1813,7 @@ async function planRawdiff(call: CodeCall, p: Params): Promise<StreamPlanned> {
   if (format !== "diff" && format !== "patch")
     return fail(400, "format must be diff or patch");
   const sides = pullSides(call);
-  const granted = await codeGrant(call.context, call.forId, "code", call.pull, [
+  const granted = await readGrant(call, call.pull, [
     sides.base.oid,
     sides.head.oid,
   ]);
@@ -1828,7 +1855,7 @@ async function planObject(call: CodeCall, p: Params): Promise<StreamPlanned> {
   if (encoding !== undefined && encoding !== "base64")
     return fail(400, "encoding must be base64");
   // As an archive: a blob by its id says no commit a pull could bring.
-  const granted = await codeGrant(call.context, call.forId, "code", null);
+  const granted = await readGrant(call);
   return {
     ok: true,
     plan: {
@@ -1869,13 +1896,7 @@ async function planStream(
         ? { head: intParam(p, "head", 0, Number.MAX_SAFE_INTEGER) }
         : {}),
     });
-    const granted = await codeGrant(
-      call.context,
-      call.forId,
-      "code",
-      from.pull,
-      [oid],
-    );
+    const granted = await readGrant(call, from.pull, [oid]);
     return {
       ok: true,
       plan: { ...granted, action, params },

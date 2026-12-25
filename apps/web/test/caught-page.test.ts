@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { VISITORS_BUSY_TYPE } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "../src/lib/api-error.ts";
 import { caughtPage, pageAt } from "../src/lib/caught-page.ts";
@@ -129,4 +130,22 @@ void test("a page githost didn't answer goes where its reader may be told, and a
       where,
     );
   await assert.rejects(caughtPage(throwing(gone), to, null), gone);
+});
+
+void test("a repository with more visitors than it has room for is said as busy, and a form's post goes to the error page", async () => {
+  const busy = new HttpError({
+    status: 503,
+    type: VISITORS_BUSY_TYPE,
+    message: "Try again in a moment.",
+    retryAfter: 15,
+  });
+  assert.equal(
+    await (
+      await caughtPage(throwing(busy), to, () =>
+        Promise.resolve("/-/unanswered"),
+      )
+    ).text(),
+    "/-/busy",
+  );
+  await assert.rejects(caughtPage(throwing(busy), to, null), busy);
 });
