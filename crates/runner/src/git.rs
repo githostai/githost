@@ -41,8 +41,11 @@ impl Objects {
         dir: &Path,
         deadline: Instant,
         pulse: &Pulse,
+        say: &mut dyn FnMut(&str),
     ) -> Res<Store> {
-        fetch(&self.base, &self.token, sha, depth, dir, deadline, pulse)
+        patiently(deadline, say, || {
+            fetch(&self.base, &self.token, sha, depth, dir, deadline, pulse)
+        })
     }
 
     /// The commit's whole tree, one deep: fetched by the first step that asks, kept for the next.
@@ -51,6 +54,7 @@ impl Objects {
         sha: &ObjectId,
         deadline: Instant,
         pulse: &Pulse,
+        say: &mut dyn FnMut(&str),
     ) -> Res<std::sync::Arc<Store>> {
         let mut g = self.full.lock().unwrap();
         if let Some(s) = g.as_ref() {
@@ -58,15 +62,9 @@ impl Objects {
         }
         let dir = self.dir.join("full");
         std::fs::remove_dir_all(&dir).ok();
-        let s = std::sync::Arc::new(fetch(
-            &self.base,
-            &self.token,
-            sha,
-            1,
-            &dir,
-            deadline,
-            pulse,
-        )?);
+        let s = std::sync::Arc::new(patiently(deadline, say, || {
+            fetch(&self.base, &self.token, sha, 1, &dir, deadline, pulse)
+        })?);
         *g = Some(s.clone());
         Ok(s)
     }
@@ -95,6 +93,59 @@ fn read_pkt(r: &mut dyn Read) -> Res<Option<Vec<u8>>> {
     let mut data = vec![0u8; n - 4];
     r.read_exact(&mut data)?;
     Ok(Some(data))
+}
+
+/// How often a fetch is made while githost's git server is busy. Each try waits up to two minutes in
+/// the server's own line (flight.rs, `WAIT_CAP`), so this is about ten minutes: many jobs that start
+/// at once, each fetching the whole history, are through by then.
+const TRIES: u32 = 5;
+
+/// githost's git server had no turn for the fetch. Its own words are the server's.
+#[derive(Debug)]
+struct Busy(String);
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Busy {}
+
+/// `fetch`, made again while the server is too busy for it, up to [`TRIES`] times and never past
+/// `deadline`. Twelve of a run's twenty jobs once failed here in their first two minutes, with a
+/// refusal that said to try again (githost/githost#1033). Any other failure is the fetch's answer.
+fn patiently<T>(
+    deadline: Instant,
+    say: &mut dyn FnMut(&str),
+    mut fetch: impl FnMut() -> Res<T>,
+) -> Res<T> {
+    let started = Instant::now();
+    for next in 2.. {
+        let busy = match fetch() {
+            Err(e) if e.is::<Busy>() => e,
+            other => return other,
+        };
+        // 5 to 15 seconds, so that jobs refused together don't all come back together.
+        let spread = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::from(d.subsec_nanos()) % 10_000);
+        let pause = Duration::from_millis(5_000 + spread);
+        if next > TRIES || Instant::now() + pause >= deadline {
+            return Err(format!(
+                "{busy} (tried {} times in {} s)",
+                next - 1,
+                started.elapsed().as_secs()
+            )
+            .into());
+        }
+        say(&format!(
+            "githost's git server is busy. Trying again in {} seconds (try {next} of {TRIES})",
+            pause.as_secs()
+        ));
+        std::thread::sleep(pause);
+    }
+    unreachable!("the last try returns")
 }
 
 /// Fetch commit `want` (and history `depth` deep; 0 = all of it) from `base` (githost's git front,
@@ -159,6 +210,11 @@ pub fn fetch(
                 } else if line.starts_with("unshallow ") {
                 } else if line == "NAK" || line.starts_with("ACK ") {
                     break;
+                } else if let Some(e) = line
+                    .strip_prefix("ERR ")
+                    .filter(|e| e.starts_with(githost_wire::BUSY))
+                {
+                    return Err(Busy(e.to_owned()).into());
                 } else if let Some(e) = line.strip_prefix("ERR ") {
                     return Err(format!("the gateway refused the fetch: {e}").into());
                 } else {
