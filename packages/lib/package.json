@@ -11,6 +11,7 @@
     "./unheard": "./src/unheard.ts",
     "./standing": "./src/standing.ts",
     "./left-out": "./src/left-out.ts",
+    "./task-boxes": "./src/task-boxes.ts",
     "./lfs": "./src/lfs.ts",
     "./reason": "./src/reason.ts",
     "./cannot-start": "./src/cannot-start.ts",

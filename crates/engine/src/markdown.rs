@@ -105,20 +105,48 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
     if !words.is_empty() {
         html.push_str(&left_out(&words));
     }
+    let boxes = boxes(src, &html);
+    html.push_str(&boxes);
     html
+}
+
+/// GitHub's flavor, as every text here is read.
+const FLAVOR: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_STRIKETHROUGH)
+    .union(Options::ENABLE_TASKLISTS)
+    .union(Options::ENABLE_FOOTNOTES)
+    .union(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS)
+    .union(Options::ENABLE_GFM)
+    .union(Options::ENABLE_MATH);
+
+/// Follows a conversation's HTML that has task lists: `<!--githost:boxes 3,4-->`, the line of `src`, from 0, that each box
+/// is on, in order, so that a page can tick one where it stands (packages/lib/src/task-boxes.ts reads it, and it's taken off
+/// what the API answers). Nothing where the HTML hasn't as many boxes: a writer may make some in HTML, and a page would tick
+/// another line than the one pressed.
+fn boxes(src: &str, html: &str) -> String {
+    if !["[ ]", "[x]", "[X]"].iter().any(|b| src.contains(b)) {
+        return String::new();
+    }
+    let (mut line, mut upto) = (0, 0);
+    let mut lines: Vec<String> = Vec::new();
+    for (ev, at) in Parser::new_ext(src, FLAVOR).into_offset_iter() {
+        if matches!(ev, Event::TaskListMarker(_)) {
+            line += src[upto..at.start].matches('\n').count();
+            upto = at.start;
+            lines.push(line.to_string());
+        }
+    }
+    if lines.is_empty() || lines.len() != html.matches("<input type=\"checkbox\" disabled=\"\"").count() {
+        return String::new();
+    }
+    format!("<!--githost:boxes {}-->", lines.join(","))
 }
 
 /// The HTML, and the words of `src` that whoever reads it isn't shown.
 fn rendered(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, refs: Option<&Refs>) -> (String, Vec<String>) {
     // Front matter (a leading `---` YAML block) is the writer's metadata, not prose: it's parsed as
     // a metadata block, which push_html doesn't write. The web page shows it as Facts, from the blob.
-    let opts = Options::ENABLE_TABLES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
-        | Options::ENABLE_GFM
-        | Options::ENABLE_MATH;
+    let opts = FLAVOR;
     let events = merge_text(money(Parser::new_ext(src, opts).collect(), opts).into_iter());
     let unwritten = unwritten(src, opts, &events);
     let formulas: Vec<String> = events
@@ -1193,6 +1221,22 @@ mod tests {
         assert!(html.contains(r#"<li><label><input type="checkbox" disabled="" checked=""> done</label></li>"#), "{html}");
         assert!(html.contains(r#"<th align="center">"#) && !html.contains("style="), "{html}");
         assert!(html.contains(r#"<code class="language-rust"><span class="t-t">fn</span>"#), "{html}");
+    }
+
+    #[test]
+    fn a_conversation_says_which_line_each_box_is_on() {
+        let of = |src: &str| {
+            let html = render_with(src, &|_, _| None, None);
+            html.split_once("<!--githost:boxes ").map(|(_, rest)| rest.trim_end_matches("-->").to_owned())
+        };
+        assert_eq!(of("Do:\r\n\r\n- [ ] a\r\n  more of a\r\n- [x] b\r\n  1. [ ] c\r\n\r\n> - [X] d\r\n").as_deref(), Some("2,4,5,7"));
+        // What only looks like one has no box, and isn't counted.
+        assert_eq!(of("```\n- [ ] code\n```\n\n[ ] prose `[x]`\n\n<!--\n- [ ] hidden\n-->\n\n* [ ] é\n").as_deref(), Some("10"));
+        assert_eq!(of("Nothing [ ] here."), None);
+        // A box its writer made in HTML: which is which can't be told.
+        assert_eq!(of("<input type=\"checkbox\" disabled>\n\n- [ ] a\n"), None);
+        // A file's HTML never says it: nobody ticks one there.
+        assert!(!render("- [ ] a\n", &|_, _| None).contains("githost:boxes"));
     }
 
     #[test]

@@ -8,7 +8,7 @@
 import { MAX_LOOKUP } from "@githost/directory/read";
 import { candidates } from "@githost/rest/bodies";
 import { HttpError } from "@githost/lib/http-error";
-import { withTick } from "@githost/lib/merge-list";
+import { withTick } from "@githost/lib/task-boxes";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import * as PullsClient from "@githost/repo/pulls-client";

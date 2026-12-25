@@ -1,6 +1,8 @@
 // What whoever merges a pull request has to do themselves (githost#1057), kept in its description as a task list under
 // a heading of its own, so a person can edit it and any program on GitHub's API reads it.
 
+import type { TaskBox } from "./task-boxes.ts";
+
 const HEADINGS = {
   before: "Before you merge",
   after: "After you merge",
@@ -17,18 +19,11 @@ export type MergeLines = {
   readonly [W in When]?: readonly string[] | undefined;
 };
 
-/** One thing to do. `line`: which of the description's lines its box is on, from 0. */
-export interface MergeBox {
-  readonly text: string;
-  readonly done: boolean;
-  readonly line: number;
-}
-
 /** Where a list stands: from its heading to past its last box. */
 interface Section {
   readonly from: number;
   readonly to: number;
-  readonly boxes: readonly MergeBox[];
+  readonly boxes: readonly TaskBox[];
 }
 
 // Each matches a line's start alone, and the rest is trimmed: a pattern that looks for the end across a long run of
@@ -102,7 +97,7 @@ function sectionsOf(lines: readonly string[]): {
 
 /** What a description says is to be done before the merge and after it. */
 export function mergeListsOf(body: string): {
-  readonly [W in When]: readonly MergeBox[];
+  readonly [W in When]: readonly TaskBox[];
 } {
   const { before, after } = sectionsOf(body.split(/\r?\n/));
   return { before: before?.boxes ?? [], after: after?.boxes ?? [] };
@@ -115,7 +110,7 @@ const plain = (line: string): string =>
     .trim()
     .replace(/^(?:[-*+] )?(?:\[[ xX]\] )?/, "");
 
-const written = (when: When, boxes: readonly Omit<MergeBox, "line">[]) => [
+const written = (when: When, boxes: readonly Omit<TaskBox, "line">[]) => [
   `### ${HEADINGS[when]}`,
   "",
   ...boxes.map((b) => `- [${b.done ? "x" : " "}] ${b.text}`),
@@ -177,25 +172,4 @@ export function withMergeLists(
   return [above.join("\n").trimEnd(), ...added.map((s) => s.join("\n"))]
     .filter((part) => part !== "")
     .join("\n\n");
-}
-
-/**
- * The description with the box that says `text` ticked, or not (githost#1057): the one on `line` where it still says so,
- * else the first that does, since an edit above moves it. Undefined where no box of either list says that any more.
- */
-export function withTick(
-  body: string,
-  box: { readonly line: number; readonly text: string },
-  done: boolean,
-): string | undefined {
-  const { before, after } = mergeListsOf(body);
-  const same = [...before, ...after].filter((i) => i.text === box.text);
-  const found = same.find((i) => i.line === box.line) ?? same[0];
-  if (found === undefined) return undefined;
-  const lines = body.split("\n");
-  lines[found.line] = (lines[found.line] ?? "").replace(
-    /\[[ xX]\]/,
-    done ? "[x]" : "[ ]",
-  );
-  return lines.join("\n");
 }

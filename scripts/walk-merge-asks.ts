@@ -213,7 +213,9 @@ export default async function walk(w: Walk): Promise<void> {
   await refused.waitFor();
   check(
     "a line that's no longer there is refused, in the merge box",
-    flat(await refused.innerText()).includes("doesn't ask for that any more"),
+    flat(await refused.innerText()).includes(
+      "has changed since, so nothing was ticked",
+    ),
     flat(await refused.innerText()),
   );
   check(
