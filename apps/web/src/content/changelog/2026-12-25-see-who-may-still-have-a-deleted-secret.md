@@ -14,4 +14,5 @@ that may still have it. Open each one and choose **Renew…** to let it go on wi
 session** or **Stop…** to end its work there. An organization's owners find the names on the secrets page for a day, and
 on a repository's page they can end several agents' sessions at once.
 
-If the secret leaked, end it at its service too. That stops every copy.
+If the secret leaked, end it at its service too. That stops every copy, including one that an agent saved in a file: the
+file comes back each time the agent starts, until the agent deletes it.
