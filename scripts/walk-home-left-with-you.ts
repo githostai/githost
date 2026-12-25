@@ -43,7 +43,7 @@ export default async function walk(w: Walk): Promise<void> {
     return (text === "" ? undefined : JSON.parse(text)) as T;
   };
   const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
-  const still = page.locator('[data-live-part="still"]');
+  const still = page.locator('section[aria-labelledby="still-h"]');
   const row = still.locator(".hl-agent", { hasText: DONE });
   const box = row.locator("button.asks-b");
   const line = async (): Promise<string> =>

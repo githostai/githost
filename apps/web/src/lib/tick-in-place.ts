@@ -41,6 +41,8 @@ async function send(form: HTMLFormElement, box: HTMLElement): Promise<void> {
         ? said.replace(/^on:/, "off:")
         : said.replace(/^off:/, "on:"),
     );
+    // Nor does the open page's own refresh, which leaves out what isn't a part of it.
+    form.closest("[data-live-part]")?.removeAttribute("data-live-part");
     renew(ANSWER, read);
     return;
   }
