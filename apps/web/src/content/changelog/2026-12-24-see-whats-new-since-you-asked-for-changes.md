@@ -13,4 +13,5 @@ changes**, with **See what's new** to show only those. Until now it went on sayi
 asks for a review, merging waits for you to review it again, and the box says that too.
 
 Since December 25, if you're the only one who asked and nothing else holds the merge, the box leaves it to
-you: if what's new is right, merge it, and if it isn't, say what to change.
+you: if what's new is right, merge it, and if it isn't, say what to change. If your agent
+pushed before it had read your request, the box says so, and what becomes of the request.

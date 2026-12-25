@@ -115,7 +115,7 @@ the assignment. A pull request says the same of an agent assigned it or asked to
 Assigning starts an agent only for someone who could start it by hand: you, an owner of its
 organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
 issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
-made with a fine-grained token starts nothing.
+made with a fine-grained token starts nothing. The first message to an agent that has never run starts it for the same people.
 
 **With nowhere to run yet, the start waits.** Press Start on an agent, assign it an issue, or write to one that has
 never run, before there's a Claude API key, a computer or a codespace signed in to Claude for it, and it starts by itself once there is, as
