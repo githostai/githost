@@ -14,3 +14,6 @@ see every place it's saved, with a link to each. So if a key leaks, you can find
 
 Before you delete a copy that was saved or changed in the last day, githost says when that was, since it may be the new one you
 want to keep. The list never shows a value. A copy saved under another name won't come up, so look for that name too.
+
+Since December 26, each place also says when its value was last saved, and by whom, so you can tell a copy from before the leak
+from its replacement.
