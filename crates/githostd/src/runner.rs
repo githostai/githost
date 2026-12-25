@@ -1362,6 +1362,8 @@ struct Way {
     all_wanted: AtomicBool,
     /// A job that launches a session has come.
     launching: AtomicBool,
+    /// When this machine first asked githost for a job. Until then nothing here knows what it came up for.
+    asked: std::sync::OnceLock<Instant>,
     /// When a session was launched here, first.
     launched: std::sync::OnceLock<Instant>,
 }
@@ -1378,7 +1380,7 @@ impl Way {
 
 /// The longest a clone makes way, from when it could have come, and from a launch whose agent has no turn to begin.
 const MAKES_WAY: Duration = Duration::from_secs(30);
-/// The longest it does with no such job: a machine can be up for something else.
+/// The longest it does with no such job, from when the machine first asked for one: it can be up for something else.
 const MAKES_WAY_FOR_A_JOB: Duration = Duration::from_secs(2);
 const MAKES_WAY_LAUNCHED: Duration = Duration::from_secs(10);
 
@@ -8318,14 +8320,18 @@ impl Runner {
                     })
             })
         };
-        let most = || {
-            if self.way.launching.load(Ordering::Relaxed) {
-                MAKES_WAY
-            } else {
-                MAKES_WAY_FOR_A_JOB
-            }
+        // A machine first ends the session it had, where githost has ended that one, and asks for its job after: a
+        // history that didn't wait for the job came back beside the launch and slowed it (githost#1044).
+        let nobody_comes = || {
+            !self.way.launching.load(Ordering::Relaxed)
+                && self
+                    .way
+                    .asked
+                    .get()
+                    .is_some_and(|at| since.max(*at).elapsed() >= MAKES_WAY_FOR_A_JOB)
         };
-        while since.elapsed() < most()
+        while since.elapsed() < MAKES_WAY
+            && !nobody_comes()
             && !wanted()
             && !self.way.all_wanted.load(Ordering::Relaxed)
             && !self.stopping.load(Ordering::Relaxed)
@@ -13779,6 +13785,7 @@ impl Runner {
         }
         let mut connects = channel.as_ref().map_or(0, |ch| ch.connects());
         let mut out = OutOfReach::default();
+        let _ = self.way.asked.set(Instant::now());
         while !self.stopping.load(Ordering::Relaxed) {
             // After the few seconds the socket is given above: a githost that took the report but
             // whose socket doesn't open still has this computer, and polls for its jobs.
@@ -17304,6 +17311,14 @@ mod tests {
             h.r.make_way(began, || way.wants(&work));
             began.elapsed()
         };
+        std::thread::scope(|t| {
+            let made = t.spawn(took);
+            std::thread::sleep(MAKES_WAY_FOR_A_JOB + Duration::from_secs(1));
+            assert!(!made.is_finished(), "it hasn't asked for its job yet");
+            way.asked.set(Instant::now()).unwrap();
+            let waited = made.join().unwrap();
+            assert!(waited >= MAKES_WAY_FOR_A_JOB * 2 && waited < MAKES_WAY);
+        });
         let nobody = took();
         assert!(nobody >= MAKES_WAY_FOR_A_JOB && nobody < MAKES_WAY);
         way.launching.store(true, Ordering::Relaxed);
