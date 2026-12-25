@@ -211,9 +211,10 @@ export default async function walk(w: Walk): Promise<void> {
 
   const LONG =
     "Decide whether the printed tide tables for the northern harbors keep feet beside meters, or drop feet from the 2027 edition onward";
-  // Options to choose from, by number, with no colon before them; and more than a phone's screen of them.
+  // A plan that asks at its end, with its options before the question, as a program's lead writes one; and more options
+  // than a phone's screen holds.
   const OPTIONS =
-    "@mara How shall the moon be printed?\n\n1. Full words\n2. Signs\n3. Both, with a key";
+    "@mara here's my plan.\n\n## What I understood\n\nThe printed tables show the moon beside each day. Harbor masters read them in poor light, often without glasses, and the printer charges by the page, so whatever goes in has to be short and still be read at arm's length by somebody who is holding a rope in the other hand.\n\n## How the moon could be printed\n\n1. Full words\n2. Signs\n3. Both, with a key\n\nI'd take the first. Which one do you want, and shall I go ahead?";
   const MANY = `@mara Which wind shall I add?\n\n${Array.from({ length: 14 }, (_, i) => `${String(i + 1)}. The wind at harbor ${String(i + 1)}, as the harbor master there writes it down each morning`).join("\n")}`;
   const questions = [
     ["kelp-reader", LONG, "@mara Do we keep feet beside meters?"],
@@ -398,10 +399,28 @@ export default async function walk(w: Walk): Promise<void> {
       ).includes(last),
     );
     check(
-      `${what}: no id is on the page twice`,
-      (await page.evaluate<number>(
-        "(() => { const all = [...document.querySelectorAll('[id]')].map((e) => e.id); return all.length - new Set(all).size; })()",
-      )) === 0,
+      `${what}: it's the question, not what the comment opens with`,
+      /\bwhich\b.*\?/i.test(await box.locator(".composer-asked").innerText()) &&
+        (what !== "options" ||
+          (await box.locator(".composer-asked").innerText()).includes(
+            "How the moon could be printed",
+          )) &&
+        !(await box.locator(".composer-asked").innerText()).includes(
+          "What I understood",
+        ),
+    );
+    // The page as it is without the question said again, to tell what the box adds.
+    const twice = (): Promise<string[]> =>
+      page.evaluate<string[]>(
+        "(() => { const all = [...document.querySelectorAll('[id]')].map((e) => e.id); return [...new Set(all.filter((id, i) => all.indexOf(id) !== i))]; })()",
+      );
+    const withBox = await twice();
+    await page.goto(`${base}/mara/tides/issues/${at}`);
+    const without = await twice();
+    check(
+      `${what}: the box puts no id on the page twice`,
+      withBox.every((x) => without.includes(x)),
+      { withBox, without },
     );
   }
   // From Notifications, where another of them waits, not opened yet.

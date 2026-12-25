@@ -28,7 +28,7 @@ import Waiting from "../components/home/Waiting.astro";
 import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
-import { LEFT_SAID_MS, movingOf, onceDone, onYourWord, saidAbove, stillWithYou, waitsSince, withLeft } from "../lib/home/led";
+import { answeredYet, LEFT_SAID_MS, movingOf, onceDone, onYourWord, saidAbove, stillWithYou, waitsSince, withLeft } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
@@ -167,7 +167,7 @@ const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !=
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "" }
-  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: withYou.filter(onYourWord).map(nameOf), left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving, waiting: {
+  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: withYou.filter((a) => onYourWord(a) && !answeredYet(a)).map(nameOf), answered: led.filter(answeredYet).map(nameOf), left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving, waiting: {
     names: waiting.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: waiting.every((w) => w.who === w.key),
     yours: waiting.every((w) => w.who !== null && (home.owners.includes(ownerOfLogin(w.who) ?? "") || agentRows.some((r) => r.login === w.who) || led.some((a) => home.who(a.agentId).login === w.who))),

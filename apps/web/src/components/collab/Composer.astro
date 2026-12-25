@@ -39,9 +39,10 @@ interface Props {
   answers?: string | undefined;
   /**
    * The question itself, where something stands between it and the box: they see what they're answering as they write.
-   * It's as it was written, since an answer may be "2": a long one scrolls in its place rather than being cut.
+   * It's as it was written, since an answer may be "2": a long one scrolls in its place rather than being cut. Only the
+   * link where the question can't be told from the rest (lib/asked-part.ts).
    */
-  asked?: { text: string | null; html: string | undefined; href: string } | undefined;
+  asked?: { html: string | undefined; href: string } | undefined;
 }
 const { noun, state, merged = false, reopens = true, can, gutter = true, answers, asked } = Astro.props;
 const issue = noun === "issue";
@@ -57,7 +58,7 @@ const Wrap = gutter ? "div" : Fragment;
 ) : (
 <section class:list={["composer", answers !== undefined && "composer-answers"]} aria-labelledby="composer-h" data-awaits={answers === undefined ? undefined : ""}>
   <h2 id="composer-h" class="composer-h">{answers === undefined ? "Add a comment" : `Answer ${answers}`}</h2>
-  {asked !== undefined && <div class="composer-asked" role="group" aria-label={`What ${answers ?? "it"} asked`} tabindex="0"><Body text={asked.text} html={asked.html} /></div>}
+  {asked?.html !== undefined && <div class="composer-asked" role="group" aria-label={`What ${answers ?? "it"} asked`} tabindex="0"><Body text="" html={asked.html} /></div>}
   {asked !== undefined && <p class="small"><a href={asked.href}>See it in the conversation</a></p>}
   {can.can_comment.ok ? (
     <form method="post" class="stack">
@@ -106,9 +107,10 @@ const Wrap = gutter ? "div" : Fragment;
   .composer-h { font-size: var(--text-md); font-weight: var(--fw-semibold); margin: 0; }
   .composer-actions { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
   .composer p { margin: 0; }
-  .composer-asked { max-height: min(12rem, 30vh); overflow-y: auto; overflow-wrap: anywhere; padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); }
+  .composer-asked { max-height: min(14rem, 30vh); overflow-y: auto; overflow-wrap: anywhere; padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); }
   .composer .stack > * + * { margin-top: var(--space-parts); }
   #comment-body { scroll-margin-top: 7rem; } /* spacing: come to by its address, it keeps its heading and tabs in sight */
+  .composer-asked :global(:is(h1, h2, h3, h4, h5, h6)) { margin-block: 0 var(--space-inline); padding: 0; border: 0; font-size: var(--text-body); } /* no larger than the box's own */
   .composer-answers #comment-body { scroll-margin-top: 16rem; } /* spacing: and the end of the question above it */
   .composer-asked ~ form #comment-body { scroll-margin-top: 24rem; } /* spacing: and all the box shows of the question */
 </style>
