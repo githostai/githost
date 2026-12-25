@@ -15,6 +15,7 @@ import {
   SAW_PART,
 } from "@githost/repo/pushhooks";
 import type { RuleHook, RuleLine, RuleSpent } from "./rules-shown";
+import { saidOnOneLine } from "./said-by-mod.ts";
 
 type Listed = Listing["mods"][number];
 type Hook = Listed["hooks"][number];
@@ -424,7 +425,7 @@ function lastOf(
       words && outcome === "refuse" && message !== null && message !== ""
         ? {
             to: refused.agent === "" ? null : refused.agent,
-            words: cut(message, TOLD_MAX),
+            words: cut(saidOnOneLine(message), TOLD_MAX),
           }
         : null,
     unseen:
