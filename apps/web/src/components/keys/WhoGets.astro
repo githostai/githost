@@ -48,7 +48,7 @@ const pickedRepos = new Set(chosen.repositories);
 <fieldset class="key-choice" aria-describedby={why === undefined ? undefined : "key-gets-why"}>
   <legend>Which agents get it?</legend>
   <KeyWhy id="key-gets-why" why={why} />
-  {more && (
+  {(more || to !== "") && (
     <div class="field">
       <label for="key-to">Agent <span class="key-optional">(optional)</span></label>
       <LoginBox id="key-to" name="to" agents={{ of }} value={to} invalid={why !== undefined} describedby="key-to-hint" />

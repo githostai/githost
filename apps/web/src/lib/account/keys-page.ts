@@ -317,7 +317,8 @@ async function newView(
   const form = await Astro.request.formData();
   const typed = readTyped(form);
   const agents = idsIn(form, "agent");
-  const to = ownedBy(p.login, formText(form, "to"));
+  const typedTo = formText(form, "to");
+  const to = ownedBy(p.login, typedTo);
   const repositories = p.kind === "organization" ? idsIn(form, "repo") : [];
   const until = formText(form, "until");
   const passOn = form.has("pass");
@@ -390,7 +391,8 @@ async function newView(
     taken,
     choices: await choices,
     agents,
-    to,
+    // As typed, like every field here: written otherwise, it's taken for words the answer lost (kept-words.ts showsWords).
+    to: typedTo,
     repositories,
     until,
     passOn,
@@ -558,6 +560,8 @@ async function keyView(
   // Opened for one agent (?give=1&to=owner/name): its field starts filled in.
   let to = q.get("to") ?? "";
   if (!to.startsWith(IN)) to = ownedBy(p.login, to);
+  /** What was typed for it, which a refusal shows again as it was. */
+  let typedTo: string | undefined;
   let until = q.get("until") ?? "";
   // The form sent to see who could use it (?reach=1) says it as a box does: absent where it's unticked.
   // For one that had the key, it starts as that was: giving it again isn't taking back a no.
@@ -607,7 +611,8 @@ async function keyView(
       const value = pasted || edit === "key" ? readKey(posted) : undefined;
       if (edit === "where") typed = readTyped(posted);
       if (edit === "about") about = formText(posted, "about").trim();
-      to = formText(posted, "to").trim();
+      typedTo = formText(posted, "to");
+      to = typedTo.trim();
       if (!to.startsWith(IN)) to = ownedBy(p.login, to);
       until = formText(posted, "until");
       passOn = posted.has("pass");
@@ -706,7 +711,7 @@ async function keyView(
       repositories: (repositories ?? [])
         .filter((r) => !hasRepo.has(r.id))
         .map((r) => r.name),
-      to,
+      to: typedTo ?? to,
       until,
       passOn,
       steers:

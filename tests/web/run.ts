@@ -13686,6 +13686,17 @@ export function register(on) {
           text(notHers.html).includes("doesn't answer to you"),
         `a key for somebody else's agent: ${notHers.status} ${text(notHers.html).slice(0, 300)}`,
       );
+      // Typed without its owner, and nobody's: the form again, with the reason and what was typed.
+      const unknownTo = await post(`${mine}/new`, { ...limited, to: "nobody" });
+      expect(
+        unknownTo.status === 422 &&
+          text(unknownTo.html).includes(
+            "There's no agent called ada/nobody.",
+          ) &&
+          /id="key-to"[^>]*value="nobody"/.test(unknownTo.html) &&
+          unknownTo.html.includes('value="LIMITED_KEY"'),
+        `a key for an agent that isn't there: ${unknownTo.status} ${text(unknownTo.html).slice(0, 300)}`,
+      );
       const forNobody = await post(`${mine}/new`, limited);
       const landed = await get(forNobody.location ?? mine);
       expect(
@@ -13706,6 +13717,21 @@ export function register(on) {
       );
       await audited(giveHref ?? mine, starts.html);
       const limitedAt = (forNobody.location ?? "").split("?")[0]!;
+      const giveNobody = await post(limitedAt, {
+        action: "give",
+        was: "LIMITED_KEY",
+        give: "1",
+        to: "nobody",
+        until: "2031-01-02",
+      });
+      expect(
+        giveNobody.status === 422 &&
+          text(giveNobody.html).includes(
+            "There's no agent called ada/nobody.",
+          ) &&
+          /id="key-agent"[^>]*value="nobody"/.test(giveNobody.html),
+        `giving it to an agent that isn't there: ${giveNobody.status} ${text(giveNobody.html).slice(0, 300)}`,
+      );
       const removedIt = await post(limitedAt, { action: "remove" });
       expect(removedIt.status === 303, `removing it: ${removedIt.status}`);
       const byName = await post(`${mine}/new`, { ...limited, to: "ada-bot" });

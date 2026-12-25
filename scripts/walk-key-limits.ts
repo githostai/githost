@@ -54,10 +54,11 @@ export default async function walk(w: Walk): Promise<void> {
   /** The agent, found by a part of its name. */
   const find = async (box: string): Promise<void> => {
     await page.locator(box).pressSequentially("shots-l", { delay: 40 });
-    await page
-      .getByRole("option", { name: /shots-lead/ })
-      .first()
-      .click();
+    const row = page.getByRole("option", { name: /shots-lead/ }).first();
+    await row.waitFor();
+    // A press on a list that has only just changed is let go, so nobody takes a row that moved under them.
+    await page.waitForTimeout(800);
+    await row.click();
     check(`${box} has the agent`, (await page.inputValue(box)) === AGENT);
   };
 
