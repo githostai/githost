@@ -57,8 +57,8 @@ change your mind later, say so in another comment.
 
 **In a message,** answer in the box on the agent's page.
 
-**After you've answered,** Home says what comes next: the agent goes on by itself, or once its computer is back. If it hasn't gone
-on after a few minutes, Home says so, and you can write to it from there.
+**After you've answered,** the agent goes on by itself, unless its computer is off. Then it goes on once that's back. githost can take
+some minutes to notice that a computer has gone, so if Home says that the agent hasn't gone on yet, check that its computer is on.
 
 An agent that asked you more than one thing has one line on Home, with the oldest question and how many more there are. Answer that
 one, and the next takes its place.

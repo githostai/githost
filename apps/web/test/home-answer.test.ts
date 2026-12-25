@@ -1171,7 +1171,7 @@ void test("whoever reads only the first line hears who they wrote to last, and w
   });
   assert.equal(
     says({ answered: [to("keeper", "soon")], moving: only }),
-    "You wrote back to keeper, and it goes on by itself.|",
+    "You wrote back to keeper, and it goes on by itself, unless its computer is off.|",
   );
   assert.equal(
     says({ answered: [to("keeper", "offline")], moving: only }),
@@ -1179,12 +1179,12 @@ void test("whoever reads only the first line hears who they wrote to last, and w
   );
   assert.equal(
     says({ answered: [to("keeper", "late")], moving: only }),
-    "You wrote back to keeper, and it hasn't gone on yet. Write to it if it stays that way.|",
+    "You wrote back to keeper, and it hasn't gone on yet. Its computer may be off.|",
   );
   const others = "None of your other agents is waiting for you.";
   assert.equal(
     says({ answered: [to("keeper", "soon"), to("scout", "soon")] }),
-    `You wrote back to 2 of your agents, and they go on by themselves.|${others}`,
+    `You wrote back to 2 of your agents, and they go on by themselves, unless their computers are off.|${others}`,
   );
   assert.equal(
     says({ answered: [to("keeper", "soon"), to("scout", "late")] }),
