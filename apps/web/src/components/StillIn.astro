@@ -35,11 +35,8 @@ const sep = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? (n > 2 ? ", 
 /** Given one again since, by somebody else or in another tab. */
 const again = ways.some((s) => s.kind === "direct");
 const byBase = (s: PersonSource) => s.kind === "org" && s.owns !== true;
-const teams = ends.filter((s) => !byBase(s)).map((s) => `the ${s.team ?? ""} team`);
-const endings = [
-  ...(teams.length === 0 ? [] : [`take them off ${new Intl.ListFormat("en").format(teams)}`]),
-  ...(ends.some(byBase) ? ["lower the base permissions, which changes it for every member"] : []),
-].join(", and ");
+const teams = ends.filter((s) => !byBase(s)).length;
+const fromBase = ends.some(byBase);
 const people = who.kind === "team" ? (who.left?.people ?? []) : [];
 const base = who.kind === "team" ? who.left?.base : undefined;
 const teamLeaves = who.kind === "team" && who.left !== undefined && (base !== undefined || people.length > 0);
@@ -56,7 +53,8 @@ const find = (login: string) => `${list}?${new URLSearchParams({ find: login })}
         <>
           What they have now comes from {ways.map((s, i) => <>{sep(i, ways.length)}<LiftedBy by={s} org={org} link={owns} /></>)}.{" "}
           {owns
-            ? <>To end that too, {endings}.</>
+            ? <>{teams > 0 && <>To end that too, take them off the {teams === 1 ? "team, and they lose everything it gives" : "teams, and they lose everything those give"} them, in other repositories too. Or <a href="#teams-h">take the {teams === 1 ? "team" : "teams"} out of this repository</a>, and everyone on {teams === 1 ? "it" : "them"} loses that role here.</>}
+                {fromBase && <>{" "}{teams > 0 ? "The base permissions would have to be lowered as well" : "To end that too, lower the base permissions"}, which changes them for every member, on every repository.</>}</>
             : `An owner of ${org} can change that.`}
         </>
       )}</>}
