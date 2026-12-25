@@ -81,13 +81,7 @@ const log = (s: string): void => {
  * What the next deploy answers differently on purpose, each with the change that decided it. A line goes once
  * the version an instance runs has the change.
  */
-const CHANGED: typeof RULES = [
-  {
-    re: /^watches\.subscriptions_more$/,
-    kind: "ignore",
-    why: "the tool `watches` says where to read on, as `subscriptions_next`, and no longer only that there's more (githost#1076)",
-  },
-];
+const CHANGED: typeof RULES = [];
 /** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
 const SAME = [
   ...RULES,
