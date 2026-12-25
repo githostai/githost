@@ -14,6 +14,7 @@ import { deletableIn } from "../../../../lib/repo/deletable-images";
 import { deletedSaid } from "../../../../lib/comment-images";
 import { deleteFrom } from "../../../../lib/repo/images";
 import { viewerCan } from "../../../../lib/can";
+import { hearsUnnamed } from "../../../../lib/hears-unnamed";
 import { formLeftOut } from "../../../../lib/mentions";
 import { issueEntries } from "../../../../lib/entries";
 import MoreRow from "../../../../components/MoreRow.astro";
@@ -336,7 +337,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
-        {composes && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
+        {composes && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number, hears: hearsUnnamed(issue, me ?? null, { name, writes: repo.permissions?.push === true }, issue.assignees) }} />}
       </div>
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={away} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then

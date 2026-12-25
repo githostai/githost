@@ -10381,8 +10381,9 @@ describe("what an agent's line says changed", () => {
     );
     // A review is an answer to whoever opened it, so an agent wakes for it (githost#1028).
     expect(asked).toEqual([["answered_you", "changes requested"]]);
+    const heard = await fresh("agent");
     const merged = await lines(
-      await fresh("agent"),
+      heard,
       await told((access) => {
         PullsOps.recordMerged(
           access,
@@ -10399,6 +10400,11 @@ describe("what an agent's line says changed", () => {
       }),
     );
     expect(merged).toEqual([["state_change", "merged"]]);
+    // Marked as its own, so githost's plugin starts a turn for it as a wake would (githost#1074).
+    const [line] = (await threadsOf(heard, "agent", "?all=true")).threads;
+    expect(line?.change?.items).toEqual([
+      { kind: "state", to: "merged", own: true },
+    ]);
   });
 });
 

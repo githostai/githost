@@ -533,8 +533,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)",
     accepts: [principal],
     subrequests: 2,
-    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 2, written: 0 },
+    // Rows: Its own: 1 read, and the names' telling marked before the keys object is asked and after (saved-names-mark.ts): 4 written, at any size.
+    rows: { read: 8, written: 6 },
     summary:
       "Change a key or where it may go (secrets:write, a person; for an agent's key, its saver, those above it, or a person who administers the repository): {version, about?, value?, where?, sure?}.",
   },

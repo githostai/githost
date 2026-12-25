@@ -630,9 +630,9 @@ A sleeping session wakes when something addressed to its agent arrives: a line
 whose `tier` is `ready_for_you` (a mention, an assignment, a review request, a message, its watch's
 answer, its card at the top, a goal, a goal closed, a budget, an invitation, a workflow
 run that waits for its approval, a failed build of its own; [Deliveries](mcp.md)). What it's only in (a comment, a close, a subscription, a watch, a hook's notice
-or comment) never wakes it: it waits for the next turn. On a pull request the agent opened, two things do: a comment
-by its own person that mentions nobody ([more](pulls.md)), and somebody merging it, while the agent has a goal that it
-hasn't said is done.
+or comment) never wakes it: it waits for the next turn. Two things do: a comment by its own person that
+mentions nobody, on an issue or pull request the agent opened ([more](pulls.md)), and somebody merging its pull request,
+while the agent has a goal that it hasn't said is done.
 
 Who it's from matters only when no budget with something left covers the agent, its own or one above
 it. Then a line from someone outside waits for the agent's next turn, and goes in with whatever starts

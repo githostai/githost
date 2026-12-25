@@ -51,8 +51,8 @@ const OLD_SCRIBE = 2 ** 40 + 40;
 let leftRows: readonly object[] = [];
 /** builder-1 read "tomorrow", said so in its session, and stopped with its goal open three minutes ago (githost#1067). */
 let told = false;
-/** builder-1's session was told to end, and its computer hasn't ended it yet (githost#902). */
-let ending = false;
+/** builder-1's session was told to end: its computer hasn't yet, or had half an hour ago. Or it hasn't, and builder-1 is hopper's. Or it had, and what ada wrote since couldn't start it (githost#902). */
+let ending: "yet" | "theirs" | "over" | "refused" | null = null;
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
 const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
@@ -2687,7 +2687,14 @@ async function sessionRoutes(
     return new Response(null, { status: 204 });
   }
   if (method === "PUT" && path === "/__ending") {
-    ending = (await request.json()) === true;
+    const said: unknown = await request.json();
+    ending =
+      said === "yet" ||
+      said === "theirs" ||
+      said === "over" ||
+      said === "refused"
+        ? said
+        : null;
     return new Response(null, { status: 204 });
   }
   if (method === "PUT" && path === "/__left") {
@@ -2715,7 +2722,9 @@ async function sessionRoutes(
       JSON.stringify({
         accountId,
         creatorId: scribe ? 2 ** 40 + 1 : tidy && !tidyTaken ? 103 : 101,
-        chain: scribe ? [2 ** 40 + 1, 101] : [tidy && !tidyTaken ? 103 : 101],
+        chain: scribe
+          ? [2 ** 40 + 1, 101]
+          : [(tidy && !tidyTaken) || ending === "theirs" ? 103 : 101],
         ownerId,
         retired: scribe
           ? { at: Date.now() - 30 * 3_600_000, by: "ada", returned: 3_250_000 }
@@ -2853,11 +2862,20 @@ async function sessionRoutes(
               : x,
           )
           .map((x) =>
-            ending &&
-            at.name === `a${String(2 ** 40 + 1)}` &&
-            record(x).endedAt === null
-              ? { ...record(x), state: "stopping", since: Date.now() }
-              : x,
+            ending === null ||
+            at.name !== `a${String(2 ** 40 + 1)}` ||
+            record(x).endedAt !== null
+              ? x
+              : ending !== "over" && ending !== "refused"
+                ? { ...record(x), state: "stopping", since: Date.now() }
+                : {
+                    ...record(x),
+                    state: "ended",
+                    endedAt: Date.now() - 30 * 60_000,
+                    endedBy: 101,
+                    endedWhy: null,
+                    stopCause: "stopped",
+                  },
           )
           .map((x) =>
             // Asleep on what it asked until it's answered; then up again, asking nothing.
@@ -2893,6 +2911,14 @@ async function sessionRoutes(
         offline: null,
         lost: null,
         afresh: at.name === `a${String(TIDY)}`,
+        ...(ending === "refused" && at.name === `a${String(2 ** 40 + 1)}`
+          ? {
+              unstarted: {
+                at: Date.now() - 60_000,
+                said: "ada/builder-1 didn't start again: ada has no computer connected to run it on",
+              },
+            }
+          : {}),
         // builder-1 has six subagents at work.
         tasks:
           at.name === `a${String(2 ** 40 + 1)}`

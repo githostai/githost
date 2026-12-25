@@ -21,34 +21,38 @@ function allOf(
   /** Undefined: its keys object didn't answer. */
   inKeys: SavedNames.InKeys | undefined,
 ): SavedNames.Told {
-  const { keys, secrets } = inKeys ?? { keys: [], secrets: [] };
+  const kept = inKeys ?? { keys: [], secrets: [], changes: [] };
   const inEnvironments = CiReviewsSql.selectSecretNames(
     sql,
     SavedNames.MAX_ENVIRONMENT_NAMES + 1,
   );
   return {
     names: [
-      ...keys.map(({ number, name }) => ({
+      ...kept.keys.map(({ number, name }) => ({
         kind: "key" as const,
         name,
         place: String(number),
+        ...SavedNames.changeOf(kept, "key", name),
       })),
-      ...CiSecretsSql.selectSecretNames(sql).map((name) => ({
+      ...CiSecretsSql.selectSecretNames(sql).map((s) => ({
         kind: "actions" as const,
-        name,
+        ...s,
         place: "",
       })),
-      ...secrets.map((name) => ({
+      ...kept.secrets.map((name) => ({
         kind: "codespaces" as const,
         name,
         place: "",
+        ...SavedNames.changeOf(kept, "secret", name),
       })),
       ...inEnvironments
         .slice(0, SavedNames.MAX_ENVIRONMENT_NAMES)
-        .map(({ environment, name }) => ({
+        .map(({ environment, name, at, byId }) => ({
           kind: "environment" as const,
           name,
           place: environment,
+          at,
+          byId,
         })),
     ],
     missing: [

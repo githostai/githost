@@ -1383,6 +1383,76 @@ describe("the audit log of a level's secrets", () => {
     expect((await logOf(name)).entries).toHaveLength(1);
   });
 
+  it("dates a value by when it was saved, not by a change of who gets it or a sign-in's renewal", async () => {
+    const id = fresh();
+    const scope: Codespaces.Scope = { kind: "account", accountId: id };
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(id)),
+      (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const all = CodespacesSql.migrations(() => scope);
+        const dated = (name: string) => {
+          const v = CodespacesSql.selectSecret(sql, name);
+          return [v?.valueAt, v?.valueBy];
+        };
+        applyAspectMigrations(state.storage, [
+          ...AuditSql.migrations,
+          ...all.slice(0, -1),
+        ]);
+        AuditSql.act(
+          state.storage,
+          { actor: Audit.NOBODY, now: 1, homes: [] },
+          () => {
+            // From before it was kept: never changed, changed since but not in value, and replaced.
+            for (const [name, version, updated] of [
+              ["NEW", 1, 5],
+              ["LIMITED", 1, 9],
+              ["REPLACED", 2, 9],
+            ] as const)
+              sql.exec(
+                "INSERT INTO codespaces_secrets (name, box, version, visibility, created_at, updated_at, updated_by, agents, shape) " +
+                  "VALUES (?, 'b1.x', ?, 'all', 5, ?, 7, 'all', '{}')",
+                name,
+                version,
+                updated,
+              );
+            applyAspectMigrations(state.storage, [
+              ...AuditSql.migrations,
+              ...all,
+            ]);
+            expect(dated("NEW")).toEqual([5, 7]);
+            expect(dated("LIMITED")).toEqual([5, undefined]);
+            expect(dated("REPLACED")).toEqual([undefined, undefined]);
+
+            const put = (now: number, by: number, box?: string) =>
+              CodespacesSql.putSecret(sql, {
+                name: "REPLACED",
+                value:
+                  box === undefined
+                    ? undefined
+                    : { box, shape: Codespaces.UNKNOWN_SHAPE },
+                place: null,
+                visibility: "private",
+                agents: "all",
+                now,
+                by,
+              });
+            put(20, 8, "b1.y");
+            expect(dated("REPLACED")).toEqual([20, 8]);
+            put(30, 9);
+            CodespacesSql.writeBack(sql, "REPLACED", 3, "b1.z", 40);
+            expect(dated("REPLACED")).toEqual([20, 8]);
+            // A release that doesn't keep them replaces it: the date it has is another value's.
+            sql.exec(
+              "UPDATE codespaces_secrets SET box = 'b1.w', version = version + 1 WHERE name = 'REPLACED'",
+            );
+            expect(dated("REPLACED")).toEqual([undefined, undefined]);
+          },
+        );
+      },
+    );
+  });
+
   it("starts with what stood before it was recorded: a person's at once, a repository's when Repo says whose it is", async () => {
     const id = fresh();
     const scope: Codespaces.Scope = { kind: "account", accountId: id };

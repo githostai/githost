@@ -12,10 +12,11 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import migration0003 from "../../migrations/codespaces/0003-tables.sql";
 import migration0004 from "../../migrations/codespaces/0004-givers.sql";
 import migration0005 from "../../migrations/codespaces/0005-audit.sql";
+import migration0007 from "../../migrations/codespaces/0007-value-saved.sql";
 import * as Codespaces from "./codespaces.ts";
 
 /**
- * Append only. `scope`: this object's own, by its name, for the last: its triggers' entries say whose the
+ * Append only. `scope`: this object's own, by its name, for the audit's start: its triggers' entries say whose the
  * secrets are, and what stands already is in the log before its first change. A repository's owner is known
  * here once it has saved a key or moved; otherwise only from Repo's next word, so its secrets' entries wait for
  * that (keys-ops.ts meet).
@@ -41,6 +42,7 @@ const migrations = (scope: () => Codespaces.Scope): readonly Migration[] => [
       if (home !== undefined) startAudit(storage, home, Date.now());
     },
   },
+  { aspect: "codespaces", version: 7, name: "value-saved", sql: migration0007 },
 ];
 
 /** Who answers for the repository, where its keys' tables have heard: a repository's object builds those first. */
@@ -96,6 +98,10 @@ type Row = {
   readonly created_at: number;
   readonly updated_at: number;
   readonly updated_by: number;
+  readonly value_at: number | null;
+  readonly value_by: number | null;
+  /** The version those are of: another one's say nothing of this value. */
+  readonly value_version: number | null;
   readonly agents: Codespaces.Agents;
   /** Set with every value (putSecret), so never null. */
   readonly shape: string;
@@ -125,6 +131,9 @@ const secretOf = (r: Row): Codespaces.SecretVal => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   updatedBy: r.updated_by,
+  ...(r.value_version === r.version
+    ? { valueAt: r.value_at ?? undefined, valueBy: r.value_by ?? undefined }
+    : {}),
   version: r.version,
   visibility: r.visibility,
   place: placeOf(r.place),
@@ -211,11 +220,13 @@ function putSecret(sql: SqlStorage, w: Write): void {
     );
   else
     sql.exec(
-      `INSERT INTO codespaces_secrets (name, box, version, place, visibility, agents, shape, created_at, updated_at, updated_by)
-       VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO codespaces_secrets (name, box, version, place, visibility, agents, shape, created_at, updated_at, updated_by,
+         value_at, value_by, value_version)
+       VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?7, ?8, 1)
        ON CONFLICT (name) DO UPDATE SET box = excluded.box, version = version + 1, place = excluded.place,
          visibility = excluded.visibility, agents = excluded.agents, shape = excluded.shape,
-         sealed_as = NULL, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+         sealed_as = NULL, updated_at = excluded.updated_at, updated_by = excluded.updated_by,
+         value_at = excluded.value_at, value_by = excluded.value_by, value_version = version + 1`,
       w.name,
       w.value.box,
       place,
@@ -223,21 +234,24 @@ function putSecret(sql: SqlStorage, w: Write): void {
       w.agents,
       JSON.stringify(w.value.shape),
       w.now,
-      w.now,
       w.by,
     );
 }
 
-/** Every secret's name: at most MAX_SECRETS. */
-const selectNames = (sql: SqlStorage): string[] =>
+/** Every secret's name, and when its value was last saved and by whom, where that's known: at most MAX_SECRETS. */
+const selectNames = (
+  sql: SqlStorage,
+): { name: string; at: number | null; byId: number | null }[] =>
   sql
-    .exec<{ name: string }>("SELECT name FROM codespaces_secrets ORDER BY name")
-    .toArray()
-    .map((r) => r.name);
+    .exec<{ name: string; at: number | null; byId: number | null }>(
+      "SELECT name, iif(value_version = version, value_at, NULL) AS at, " +
+        "iif(value_version = version, value_by, NULL) AS byId FROM codespaces_secrets ORDER BY name",
+    )
+    .toArray();
 
 /**
  * A holder's write-back (a refreshed login): the box replaced, its version kept, and only while it is still
- * `version`. Whether it was.
+ * `version`. Whether it was. Nobody saved a value, so value_at stands.
  */
 function writeBack(
   sql: SqlStorage,

@@ -170,6 +170,11 @@ export interface AgentHead {
    * whose message starts nothing (githost#813).
    */
   readonly startsByWriting: boolean;
+  /**
+   * What they write wakes it when it's asleep: it answers to them, or has a budget of its own to wake on (the Inbox's
+   * onlyOthers). An organization's other owners' words wait for its next turn where neither is so (githost#902).
+   */
+  readonly wakesByWriting: boolean;
   /** Fund… is offered: they add money to it, or, an agent, give it some of the budget they spend from. */
   readonly canFund: boolean;
   /** What they fund it with comes out of the budget they spend from (auth's `may.give`). */
@@ -470,6 +475,8 @@ export function headerOf(
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
     startsByWriting: acts && may.start && !may.startAsAdmin,
+    wakesByWriting:
+      a.chain.includes(viewer.login) || (budget?.budget ?? null) !== null,
     canFund: acts && (may.fund || may.give),
     fundsFromOwn: acts && !may.fund && may.give,
     halted: halt !== null || personLeft,
@@ -697,6 +704,7 @@ export function waitsFor(
     | "unavailable"
     | "budget"
     | "startsByWriting"
+    | "wakesByWriting"
     | "short"
     | "state"
     | "stateKnown"
@@ -767,7 +775,7 @@ export function waitsFor(
   if (h.state.state === "starting")
     return `${h.short} is waking. It reads this as it starts.`;
   return h.state.state === "done"
-    ? `${h.short} is resting. This brings it back.`
+    ? `${h.short} is resting. ${h.wakesByWriting ? "This brings it back." : "It reads this in its next turn."}`
     : null;
 }
 

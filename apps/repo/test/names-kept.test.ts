@@ -90,7 +90,8 @@ const one = (
   kind: SavedNames.Kind,
   name: string,
   place = "",
-): SavedNames.Saved => ({ kind, name, place });
+  { at = null, byId = null }: Partial<SavedNames.Change> = {},
+): SavedNames.Saved => ({ kind, name, place, at, byId });
 
 async function listed(...then: readonly Record<string, unknown>[]) {
   const repoId = next++;
@@ -138,7 +139,7 @@ describe("where a name is saved", () => {
       ),
     );
     const repository = { repoId, name: "n-" + String(repoId) };
-    const none = { number: null, environment: null };
+    const none = { number: null, environment: null, at: null, byId: null };
     const found = await answer("leaked");
     expect(found).toMatchObject({ name: "LEAKED", total: 5 });
     expect(found.places).toEqual([
@@ -147,6 +148,8 @@ describe("where a name is saved", () => {
         kind: "key",
         repository: null,
         number: key.number,
+        at: expect.any(Number) as number,
+        byId: OWNER,
       },
       { ...none, kind: "actions", repository },
       { ...none, kind: "codespaces", repository },
@@ -236,6 +239,38 @@ describe("where a name is saved", () => {
       places: [],
       unknown: { own: [] },
     });
+  });
+});
+
+describe("when a name's value was last saved, and by whom", () => {
+  const changeIn = async (repoId: number, name: string) =>
+    (await answer(name)).places
+      .filter((p) => p.repository?.repoId === repoId)
+      .map((p) => [p.kind, p.at, p.byId]);
+
+  it("follows what the repository tells, and writes only what differs", async () => {
+    const other = one("actions", "UNMOVED", "", { at: 5, byId: OWNER });
+    const repoId = await listed(
+      told([one("actions", "DATED", "", { at: 10, byId: OWNER }), other]),
+    );
+    expect(await changeIn(repoId, "DATED")).toEqual([["actions", 10, OWNER]]);
+    await stream(repoId, [
+      told([one("actions", "DATED", "", { at: 20, byId: WRITER }), other]),
+    ]);
+    expect(await changeIn(repoId, "DATED")).toEqual([["actions", 20, WRITER]]);
+    expect(await changeIn(repoId, "UNMOVED")).toEqual([["actions", 5, OWNER]]);
+  });
+
+  it("isn't known from a repository still on the version before, and nothing it said is refused", async () => {
+    const repoId = await listed({
+      type: "repo/saved-names",
+      names: [{ kind: "actions", name: "UNDATED", place: "" }],
+      missing: [],
+    });
+    expect(await changeIn(repoId, "UNDATED")).toEqual([
+      ["actions", null, null],
+    ]);
+    expect(await unheard(repoId)).toBe(false);
   });
 });
 

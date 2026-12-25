@@ -31,6 +31,9 @@ struct State {
     cancel_jobs: bool,
     /// How long git's fetches take before they answer.
     slow_git: Duration,
+    /// Whether a fetch is refused the first time it's asked for, because the server is busy.
+    busy_git: bool,
+    refused_git: Vec<Vec<u8>>,
     /// How long githost takes to take a whole log, and when it had each.
     slow_log: Duration,
     whole_at: BTreeMap<u64, u128>,
@@ -255,6 +258,22 @@ fn serve(st: &Arc<Mutex<State>>, repos: &Path, mut req: tiny_http::Request) {
             let dir = repos.join(owner).join(name);
             let slow = st.lock().unwrap().slow_git;
             std::thread::sleep(slow);
+            {
+                let mut s = st.lock().unwrap();
+                if s.busy_git && !s.refused_git.contains(&body) {
+                    s.refused_git.push(body);
+                    drop(s);
+                    let refusal = format!(
+                        "ERR {}, and this waited 120 s for its turn; try again in a minute\n",
+                        githost_wire::BUSY
+                    );
+                    req.respond(tiny_http::Response::from_data(githost_wire::pkt(
+                        refusal.as_bytes(),
+                    )))
+                    .ok();
+                    return;
+                }
+            }
             let mut child = Command::new("git")
                 .args([
                     "-c",
@@ -1843,6 +1862,31 @@ jobs:
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// Many jobs that start at once can find githost's git server busy: a checkout says so and tries
+/// again, at either depth, and its job goes on (githost/githost#1033).
+#[test]
+fn a_checkout_tries_again_while_the_git_server_is_busy() {
+    let root = tmp("busy");
+    let repos = root.join("repos");
+    let fake = Fake::start(&repos);
+    let sha = commit(
+        &repos,
+        "acme/b",
+        &[(
+            ".github/workflows/b.yml",
+            "on: push\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/checkout@v4\n        with: {fetch-depth: 0, path: all}\n      - run: test -f .github/workflows/b.yml && test -f all/.github/workflows/b.yml\n",
+        )],
+    );
+    let sh = shared(&fake, &root.join("data"));
+    fake.state.lock().unwrap().busy_git = true;
+    push(&fake, &sh, "acme/b", &sha, json!({}));
+    let l = fake.log("b");
+    assert_eq!(fake.conclusion("b"), "success", "{l}");
+    let again = l.matches("git server is busy. Trying again in").count();
+    assert_eq!(again, 2, "{l}");
+    assert!(l.contains("(try 2 of 5)"), "{l}");
+}
+
 /// On a person's own computer a job has their home folder and its programs, no limits of ours, and no
 /// warning about a runner they never set up.
 #[test]
@@ -1877,7 +1921,14 @@ fn a_persons_computer_runs_a_job_as_them() {
         l.contains(&home.join(".cargo/bin").display().to_string()),
         "{l}"
     );
-    assert!(l.contains("files=unlimited"), "{l}");
+    // The limit is this test's own, passed on: "unlimited" on most computers, and githost's in a
+    // job on githost.
+    let own = Command::new("sh")
+        .args(["-c", "ulimit -f"])
+        .output()
+        .unwrap();
+    let own = String::from_utf8(own.stdout).unwrap();
+    assert!(l.contains(&format!("files={}", own.trim())), "{l}");
     assert!(
         l.contains("Sandbox: none: steps run as the person")
             && !l.contains("GITHOST_RUNNER_ALLOW_UNISOLATED"),
@@ -2816,7 +2867,10 @@ fn image_runs_docker() {
         200
     );
     for (i, (job, want)) in [
-        ("plain", &["no-docker-yet", "pull-run-ok", "limit=67108864"][..]),
+        (
+            "plain",
+            &["no-docker-yet", "pull-run-ok", "limit=67108864"][..],
+        ),
         (
             "services",
             &[

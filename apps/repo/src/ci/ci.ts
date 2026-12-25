@@ -892,7 +892,10 @@ export type {
 export interface SecretVal {
   readonly name: string;
   readonly createdAt: Repo.Millis;
+  /** When its value was last saved: nothing else moves it. */
   readonly updatedAt: Repo.Millis;
+  /** By whom (githost#1072). Absent where that isn't known: from before it was kept, or a Repo on the release before. */
+  readonly valueBy?: number | undefined;
 }
 
 export interface Secrets {

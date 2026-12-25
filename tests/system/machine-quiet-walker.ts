@@ -38,8 +38,6 @@ let told = 0;
 for (let took = 1; ; took++) {
   await courier.tick();
   console.log(JSON.stringify({ took }));
-  // What it took goes to the session as the plugin would hand it over: the inbox, then a turn.
-  await courier.due().catch(() => undefined);
   for (const text of transcript.slice(told))
     console.log(JSON.stringify({ told: text }));
   told = transcript.length;

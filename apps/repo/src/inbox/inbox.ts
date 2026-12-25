@@ -232,6 +232,8 @@ type Change =
   | {
       readonly kind: "state";
       readonly to: "open" | "closed" | "merged";
+      /** Told as the subject's author: a merge of the agent's own pull request (githost#1074). */
+      readonly own?: true | undefined;
     }
   | { readonly kind: "draft"; readonly on: boolean }
   /** A pull request merges into another branch now. */

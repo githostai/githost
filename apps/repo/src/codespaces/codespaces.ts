@@ -92,8 +92,15 @@ type Visibility = "all" | "private" | "selected";
 interface SecretVal {
   readonly name: string;
   readonly createdAt: number;
+  /** Its last change of any kind: who gets it as well as its value, and githost's own renewal of a sign-in. */
   readonly updatedAt: number;
   readonly updatedBy: number;
+  /**
+   * When its value was last saved, and by whom (githost#1072). Absent where that isn't known: the value was replaced
+   * before these were kept, or an object on the release before answers.
+   */
+  readonly valueAt?: number | undefined;
+  readonly valueBy?: number | undefined;
   /** Up by one each time someone sets the value; a holder's write-back keeps it. */
   readonly version: number;
   readonly visibility: Visibility;

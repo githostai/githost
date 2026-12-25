@@ -79,6 +79,12 @@ interface Props {
   canMove?: boolean | undefined;
   /** The reader has just written to it after its session ended, and that starts it. */
   startsAgain?: boolean | undefined;
+  /** When the reader wrote to it after its session ended, where that should have started it by now and didn't. */
+  startedNothing?: number | null | undefined;
+  /** Why what the reader wrote or assigned couldn't start it, a sentence without its period, as they were told; null where nothing was refused. */
+  whyNotStarted?: string | null | undefined;
+  /** What the reader writes starts it again after its session ended: it answers to them. */
+  writingStarts?: boolean | undefined;
   /** Labels after its name: Retired, Revoked, administrator. */
   labels?: readonly { text: string; variant?: "default" | "danger" | "attention" | "accent" }[] | undefined;
   /** The viewer may steer it: start, stop, renew, set its goal (the server still decides). */
@@ -148,7 +154,7 @@ interface Props {
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
 }
-const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false } = Astro.props;
+const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, writingStarts = true } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -289,7 +295,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           from the session that ended (githost#279, seen on githost.ai). Start it again does the same, beside it. */}
       {/* What went with its codespace, before the button that starts it: said to every reader, in counts (githost#860). */}
       {state.went !== undefined && !halted && stateKnown && <p class="ah-need">{state.neverBegan !== undefined ? wentUnbegunWords(short, state.went) : wentWords(short, state.went)}{steer && state.neverBegan === undefined && <> Start {short} again and a new conversation begins, on the same goal.</>}</p>}
-      {endedOnly && <p class="ah-need">{startsAgain ? `${short} is starting again, and reads what you sent first.` : <>{short} isn't running. {afresh ? `Write to ${short} or start it: ${short} begins a fresh conversation, on the same goal.` : state.windowEnded === true ? "Its session was a Claude Code window on somebody's computer: type there to go on with it, or start it again here." : "Write to it and it starts again, going on with its conversation."}</>}</p>}
+      {endedOnly && <p class="ah-need">{startsAgain ? `${short} is starting again, and reads what you sent first.` : <>{short} isn't running. {whyNotStarted !== null ? <>{startedNothing !== null && <>You wrote to it <Time at={startedNothing} />, and </>}{whyNotStarted}. What you sent is kept: once that's put right, start {short} again, and {short} reads it first.</> : startedNothing !== null && state.windowEnded !== true ? <>What you wrote <Time at={startedNothing} /> hasn't started it. Your words are kept: start {short} again, and {short} reads them first. If something is in the way, githost says what.</> : afresh ? `${writingStarts ? `Write to ${short} or start it` : `Start ${short} again`}: ${short} begins a fresh conversation, on the same goal.` : state.windowEnded === true ? "Its session was a Claude Code window on somebody's computer: type there to go on with it, or start it again here." : writingStarts ? "Write to it and it starts again, going on with its conversation." : "Start it again, and it goes on with its conversation."}</>}</p>}
       {/* Waiting for the month to turn: whose limit, until when, and the way to raise it or who can (githost#739). */}
       {state.limited === true && stateKnown && (limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : <p class="ah-need">{state.why}.{state.until != null && <> It carries on by itself <Time at={state.until} />.</>}</p>)}

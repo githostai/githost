@@ -380,7 +380,7 @@ export const CEILINGS: Record<string, number> = {
   "issues.astro": 5, // a search (lib/search/read.ts searchIssues): the merged reviews, the people they name, their repositories, plus the shell's fixed calls; the @me batch and the shell's share one call, measured 5, as /pulls
   "repos.astro": 7,
   // The search (one call), and, when a line links to your repositories, your repositories.
-  "search/index.astro": 13, // a word: the repositories (1), whether it's an owner (1), and the agents with it in their name (at most 9, whatever their number: lib/account/find-agents.ts), plus the shell's 2; an issue search that names a repository is 7: the directory, whether you read it, the reviews, then their people and repositories; across wikis, one
+  "search/index.astro": 15, // +2 for a key's name: the reader's organizations and their names, to link to their keys; a word: the repositories (1), whether it's an owner (1), and the agents with it in their name (at most 9, whatever their number: lib/account/find-agents.ts), plus the shell's 2; an issue search that names a repository is 7: the directory, whether you read it, the reviews, then their people and repositories; across wikis, one
   "settings/agents.astro": 12, // the viewer's agents (with stats) and which have a role everywhere, the secrets a new one can be given while its form shows (2), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,
@@ -407,7 +407,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/saved.astro": 7, // the shell's, the org (3) and the sign-in switches (1), then the names (1)
   "settings/codespaces/[...path].astro": 14, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 16, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
-  "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 10, // the repository's page reads; the list, its organization's (2) and, as one is deleted, the agents that may still have it (2), or those deleted in the last day (1) and their agents (2); a secret's form: it and the key (2), plus the shell's; a save and its reply, 2
+  "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 10, // the repository's page reads; the list and who changed each (2), its organization's (2) and, as one is deleted, the agents that may still have it (3), or those deleted in the last day (1) and their agents (3); a secret's form: it and the key (2), plus the shell's; a save and its reply, 2
   // The shell's 2, then the sealed request's view; an answer that's refused, then shows it again (+1).
   "connect.astro": 4,
   // gh's device flow: the shell's 2, then a look (the address's charge, auth's look), or an approve

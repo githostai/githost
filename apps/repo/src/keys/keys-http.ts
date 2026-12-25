@@ -243,11 +243,9 @@ async function routeKeys(
       requireSaver(access);
       const body = KeysParse.readChange(await readObject(request));
       return json(
-        await KeysClient.change(keys, home, ref, {
-          ...body,
-          ...by,
-          admin,
-        }),
+        await SavedNamesMark.around(access.context.sql, () =>
+          KeysClient.change(keys, home, ref, { ...body, ...by, admin }),
+        ),
       );
     }
     case "DELETE /keys/:number(\\d+)":
@@ -497,7 +495,9 @@ async function byName(
         value: value ?? null,
       });
       return json(
-        await KeysClient.change(keys, home, ref, { ...changed, ...by, admin }),
+        await SavedNamesMark.around(context.sql, () =>
+          KeysClient.change(keys, home, ref, { ...changed, ...by, admin }),
+        ),
       );
     }
     case "DELETE":

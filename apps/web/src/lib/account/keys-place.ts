@@ -19,11 +19,12 @@ export const keyLogPath = (
 ): string =>
   `${p.kind === "user" ? settingsPath("security-log") : `${orgSettingsPath(p.login)}/audit-log`}?${key === undefined ? "what=key-use" : `key=${formatKeyId(key)}`}`;
 
-/** Every key and secret saved there and in its repositories, in one list. */
-export const allSavedPath = (p: Pick<KeysPlace, "kind" | "login">): string =>
-  p.kind === "user"
-    ? settingsPath("saved")
-    : `${orgSettingsPath(p.login)}/saved`;
+/** Every key and secret saved there and in its repositories, in one list; `find`, those with it in their name. */
+export const allSavedPath = (
+  p: Pick<KeysPlace, "kind" | "login">,
+  find?: string,
+): string =>
+  `${p.kind === "user" ? settingsPath("saved") : `${orgSettingsPath(p.login)}/saved`}${find === undefined ? "" : `?${new URLSearchParams({ find })}`}`;
 
 /** The list's page. */
 export const keysPath = (p: KeysPlace): string =>

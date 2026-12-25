@@ -1378,22 +1378,26 @@ function heardBy(
 }
 
 /**
- * The agent that opened pull request `row`, where its own person comments on it without naming anyone
- * (githost#1062): they're talking to that agent, so it looks now and wakes for it, as for a review
+ * The agent that opened issue or pull request `row`, where its own person comments on it without naming anyone
+ * (githost#1062, #1074): they're talking to that agent, so it looks now and wakes for it, as for a review
  * (githost#1028). Its person is its owner, whatever their role here. An organization's agent has none this
  * repository knows of, so there it's any person who can write. Naming somebody says who the words are for, and a
- * name wakes whom it names by itself, except from somebody who can't write here (judgeReach).
+ * name wakes whom it names by itself, except from somebody who can't write here (judgeReach). So does assigning an
+ * issue: one that's somebody else's to do has its comments for them, unless the agent is assigned to it as well.
  */
 function ownersWords(
+  sql: SqlStorage,
   acting: Issues.Acting,
-  row: Pick<IssuesSql.IssueRow, "isPull" | "authorId" | "authorOwnerId">,
+  row: Pick<
+    IssuesSql.IssueRow,
+    "number" | "isPull" | "authorId" | "authorOwnerId"
+  >,
   mentions: readonly Repo.AccountId[],
   teamMentions: Notify.TeamMentions | undefined,
 ): readonly Repo.AccountId[] {
   const by = acting.actor.accountId;
   // githost's own (a mod, a job) has an id below 1, and two agents would wake each other without end.
   if (
-    row.isPull === 0 ||
     !isAgentId(row.authorId) ||
     row.authorOwnerId === null ||
     isAgentId(by) ||
@@ -1410,7 +1414,16 @@ function ownersWords(
   const toIt =
     (mentions.length === 0 && noTeam) ||
     (mentions.includes(row.authorId) && !writes);
-  return theirs && toIt ? [row.authorId] : [];
+  if (!theirs || !toIt) return [];
+  if (row.isPull === 0 && !mentions.includes(row.authorId)) {
+    const assigned = IssuesSql.selectAssignees(sql, row.number);
+    if (
+      !assigned.includes(row.authorId) &&
+      assigned.some((accountId) => accountId !== by)
+    )
+      return [];
+  }
+  return [row.authorId];
 }
 
 /** A mod's comment: those its hook may wake look now, and everyone else hears it at their next pause. */
@@ -1443,7 +1456,13 @@ function commentOn(
             acting,
             post.number,
             post.mentions,
-            ownersWords(acting, row, post.mentions, post.teamMentions),
+            ownersWords(
+              context.sql,
+              acting,
+              row,
+              post.mentions,
+              post.teamMentions,
+            ),
           );
     const comment = IssuesSql.insertComment(
       context.sql,

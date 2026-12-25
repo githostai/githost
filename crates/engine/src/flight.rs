@@ -33,7 +33,7 @@
 //! terms (git's `ERR` line, which it prints as "remote error"), never left to hang until something
 //! between it and the engine cuts it (a runner's fetch gives up at 180 s).
 //!
-//! **Single-flight.** A whole clone (no haves, no shallow, no filter, no path-restricted reader)
+//! **Single-flight.** A whole clone (no haves, no shallow, no filter, no packs borrowed from a fork)
 //! of the same wants from the same packs is the same pack, byte for byte: the protocol lines before
 //! it are written per request, and the gateway frames the rest. So the first such request leads a
 //! [`Flight`]: it builds the pack once, under one permit, into a file on the disk, and every
@@ -313,7 +313,7 @@ impl Busy {
 
 impl std::fmt::Display for Busy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "githost: the server is busy, and this waited {} s for its turn; try again in a minute", self.0.as_secs())
+        write!(f, "{}, and this waited {} s for its turn; try again in a minute", githost_wire::BUSY, self.0.as_secs())
     }
 }
 
@@ -1008,7 +1008,7 @@ pub(crate) fn key(repo: &str, packs: &[String], wants: &[gix::ObjectId], tags: &
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Alone {
     /// Not a pack anyone else's request would be (main.rs `shares_a_flight`): a fetch with haves,
-    /// shallow, filtered, or a restricted reader's.
+    /// shallow, filtered, or from packs borrowed for it.
     Unshared,
     /// The disk can't hold its file beside the live packs and the flights still being written (a
     /// local flight: an R2 one is built in memory instead).

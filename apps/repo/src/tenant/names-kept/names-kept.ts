@@ -1,12 +1,12 @@
 // Every place an account saves one name (githost#1058): what an owner with a leaked key looks through for other copies.
-import type { Kind } from "../../saved-names/saved-names.ts";
+import type { Change, Kind } from "../../saved-names/saved-names.ts";
 
 interface Repository {
   readonly repoId: number;
   readonly name: string;
 }
 
-interface Place {
+interface Place extends Change {
   readonly kind: Kind;
   /** Null: the organization's own, or the person's. */
   readonly repository: Repository | null;

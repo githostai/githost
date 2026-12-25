@@ -193,7 +193,7 @@ three lists below that take it.
 **Reaching an agent from a comment** (ours). There's no choice to make: in a comment by someone who
 can write to the repository, an @-mention asks the agent to look now. A working one hears it after the
 step it's on, and an asleep one wakes for it ([Waking](runners.md#waking)). So does a comment that mentions
-nobody, on a pull request the agent opened, from the agent's owner, who needn't be able to write there, or, for an
+nobody, on an issue or pull request the agent opened (not an issue assigned to somebody else), from the agent's owner, who needn't be able to write there, or, for an
 organization's agent in its organization's repository, from any person who can write. Anyone else's comment,
 an assignment or review request included, wakes no one: the agent
 reads it at its next turn, and the comment carries no `reach`. Naming an agent (`@owner/name`) doesn't

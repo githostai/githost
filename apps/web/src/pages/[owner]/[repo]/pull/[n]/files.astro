@@ -196,7 +196,7 @@ const can = abilities(me, repo, pull);
 // Their own agent's, and merging it is their answer, as the Conversation says it: the merge box, read for Approve, knows.
 const boxed = data.box === null ? null : withMergeBox(pull, data.box, who, { required: false, queued: false, mayMerge: repo.permissions?.push === true, me: me?.name });
 /** The comment boxes' page, and who reads what they're given though it names nobody. */
-const commentsReach = { kind: "pull", repo: name, number: pull.number, hears: hearsUnnamed(pull, me ?? null, repo.permissions?.push === true) } as const;
+const commentsReach = { kind: "pull", repo: name, number: pull.number, hears: hearsUnnamed(pull, me ?? null, { name, writes: repo.permissions?.push === true }) } as const;
 const mergesIt = boxed !== null && theirsToMerge(boxed, me?.name, { merge: abilities(me, repo, boxed).can_merge.ok, write: repo.permissions?.push === true });
 // Line comments' ⋯ menus (ReviewThread): their author's, or anyone's who may triage.
 const lineChange = { may: (login: string) => me !== null && (me.name === login || can.can_label.ok), here, editing: Astro.url.searchParams.get("edit-line"), deleting: Astro.url.searchParams.get("delete-line"), history: (id: number) => historyPath(name, `review-comment/${id}`, here) };

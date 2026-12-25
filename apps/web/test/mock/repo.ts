@@ -8017,6 +8017,9 @@ const secretsKept = [
     name: "DEPLOY_TOKEN",
     place: { hosts: ["api.cloudflare.com"] },
     forNoRepo: false,
+    // Its value is ada/builder-1's, and older than the viewer's change of who gets it.
+    valueAt: now - 50 * H,
+    valueBy: 2 ** 40 + 1,
   },
   // For the repositories chosen, and none is.
   { name: "NPM_TOKEN", place: null, forNoRepo: true },

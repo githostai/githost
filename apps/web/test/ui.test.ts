@@ -2693,7 +2693,7 @@ void describe("server rendering", () => {
       "AccountDomain",
       "githost-web",
     );
-    const ending = async (is: boolean) => {
+    const ending = async (is: "yet" | "theirs" | "over" | "refused" | null) => {
       const r = await ns
         .get(ns.idFromName(`a${String(2 ** 40 + 1)}`))
         .fetch("https://domain/__ending", {
@@ -2703,7 +2703,7 @@ void describe("server rendering", () => {
       assert.equal(r.status, 204);
     };
     const headers = { cookie: `githost_session=${SESSION}` };
-    t.after(() => ending(false));
+    t.after(() => ending(null));
     const pressed = await fetch(`${base}/agents/ada/builder-1`, {
       method: "POST",
       body: new URLSearchParams({ action: "stop" }),
@@ -2716,7 +2716,7 @@ void describe("server rendering", () => {
     });
     assert.equal(pressed.status, 303);
     assert.equal(pressed.headers.get("location"), "/agents/ada/builder-1");
-    await ending(true);
+    await ending("yet");
     const page = async () =>
       (await fetch(`${base}/agents/ada/builder-1`, { headers })).text();
     const html = await page();
@@ -2728,9 +2728,35 @@ void describe("server rendering", () => {
     );
     // It isn't stopped, so nothing says that it is.
     assert.doesNotMatch(html, /id="halt-h"/);
-    // Over, both are gone.
-    await ending(false);
-    assert.doesNotMatch(await page(), /id="ending"|still finishing/);
+    assert.match(note, /write to it then and it starts again/);
+    // Nothing she writes starts one that answers to somebody else, though she may start it herself.
+    await ending("theirs");
+    const theirs = await page();
+    assert.match(
+      theirs.slice(theirs.indexOf('id="ending"')),
+      /builder-1 isn(?:'|&#39;)t stopped: start it again then, going on with its conversation\./,
+    );
+    // Over, both are gone. What she wrote since should have started it, and didn't: it says so, and never to write.
+    await ending("over");
+    const over = await page();
+    assert.doesNotMatch(over, /id="ending"|still finishing/);
+    assert.match(
+      over,
+      /builder-1 isn(?:'|&#39;)t running\. What you wrote <time[^>]*>[^<]+<\/time> hasn(?:'|&#39;)t started it\. Your words are kept: start builder-1 again, and builder-1 reads them first\./,
+    );
+    assert.match(over, /Start it again…/);
+    assert.doesNotMatch(over, /Write to it and it starts again/);
+    // Auth said why it couldn't: that, and what to do about it, instead of that there may be something in the way.
+    await ending("refused");
+    const refused = await page();
+    assert.match(
+      refused,
+      /You wrote to it <time[^>]*>[^<]+<\/time>, and ada\/builder-1 didn(?:'|&#39;)t start again: ada has no computer connected to run it on\. What you sent is kept: once that(?:'|&#39;)s put right, start builder-1 again, and builder-1 reads it first\./,
+    );
+    assert.doesNotMatch(
+      refused,
+      /hasn(?:'|&#39;)t started it|is starting again/,
+    );
   });
 
   void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
@@ -11513,28 +11539,35 @@ void describe("server rendering", () => {
         said,
         /not started for any one repository, so they could have it: acceptance\/wanderer\.\n/,
       );
-      assert.match(
-        said,
-        /Not named here, but could have it: agents of other owners who can write here, agents that have just been retired, and codespaces already running/,
-      );
-      // What takes it from one, and what a copy there may outlive.
-      assert.match(
-        said,
-        /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,/,
-      );
-      assert.match(said, /and the agent isn't named anymore\./);
-      assert.match(said, /Agents that are asleep wake without it\./);
-      // One in a codespace has its goal's repository's, wherever the codespace is.
-      assert.match(
-        said,
-        /any agent working on acceptance\/atlas in a codespace on one of acceptance's repositories\. Stop the codespaces in acceptance's settings\./,
-      );
       // Not up, or started for another repository.
       assert.doesNotMatch(
         said,
         /night-watch|in-line|resting|elsewhere|long-failed/,
       );
     }
+    // Who else could have it, what takes it from one, and what a copy there may outlive: once it's deleted. The question
+    // only says that there's more to come, so its button isn't pushed off a phone's screen.
+    const after = named(gone).join("\n");
+    assert.match(
+      after,
+      /Not named here, but could have it: agents of other owners who can write here, agents that have just been retired, and codespaces already running/,
+    );
+    // One in a codespace has its goal's repository's, wherever the codespace is.
+    assert.match(
+      after,
+      /any agent working on acceptance\/atlas in a codespace on one of acceptance's repositories\. Stop the codespaces in acceptance's settings\./,
+    );
+    assert.match(after, /Agents that are asleep wake without it\./);
+    assert.match(
+      after,
+      /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,.* and the agent isn't named anymore\./,
+    );
+    const before = named(asked).join("\n");
+    assert.match(
+      before,
+      /Others could have it too\. Once it's deleted, this page says which, and how to take it from an agent\./,
+    );
+    assert.doesNotMatch(before, /Not named here|A renewed agent|To take it/);
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
     // Their sessions are ended in one press, asked first, each with a box: not the one whose session is over.
     const gonePath =
@@ -11546,6 +11579,11 @@ void describe("server rendering", () => {
     const ask = await page(`${gonePath}&confirm=end-sessions`);
     assert.match(ask, /End the sessions of 4 agents\?/);
     assert.match(ask, /Untick any you've renewed/);
+    // Not by writing to it: an owner's message doesn't start an agent that answers to somebody else.
+    assert.match(
+      ask,
+      /start one again from its page, or assign it an issue, and it goes on without the secret\./,
+    );
     assert.deepEqual(
       [...ask.matchAll(/>([^<>]+)<\/span> \(could have it\)/g)].map(
         (m) => m[1],
@@ -11582,10 +11620,10 @@ void describe("server rendering", () => {
       to,
       `${gonePath}&ended=1&not=acceptance%2Fno-such-agent&not=ada%2Ftern`,
     );
-    const after = await page(to);
-    assert.match(after, /1 session is ending, or already over\./);
+    const answer = await page(to);
+    assert.match(answer, /1 session is ending, or already over\./);
     assert.match(
-      after,
+      answer,
       /2 sessions weren't ended:(?:\s|<[^>]+>)*acceptance\/no-such-agent</,
     );
     // At an organization, most of those named may never have had it, so no one press ends them all.
@@ -11594,6 +11632,22 @@ void describe("server rendering", () => {
         "/orgs/acceptance/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
       ),
       /End all \d+ sessions/,
+    );
+    // When each one's value was saved, and by whom: that tells a replacement from the one that leaked, and a change of who
+    // gets it isn't one (#1072). Where it isn't known, the page says so.
+    const text = (html: string): string =>
+      html
+        .replaceAll(/<(?:style|script)[^>]*>.*?<\/(?:style|script)>/gs, "")
+        .replaceAll(/<[^>]+>/g, " ")
+        .replaceAll(/\s+/g, " ");
+    assert.match(
+      text(gone),
+      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Updated [^·]{0,40} ; its value may be older /,
+    );
+    // An Actions secret's date is its value's. Where who isn't known, nothing is said of that.
+    assert.match(
+      text(jobs),
+      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Value saved (?:(?! by )[^·]){0,40}/,
     );
     // Not a green message that sounds finished, while a copy may be left (#1071).
     assert.match(
