@@ -18,6 +18,7 @@ const agent = (agentId: number, until: number | null): KeyHolder => ({
   from: "ada",
   fromViewer: true,
   until,
+  mayPassOn: true,
   stopped: false,
   givenAt: 1,
   atWork: false,

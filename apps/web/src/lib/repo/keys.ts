@@ -506,6 +506,7 @@ export async function giveKey(
   number: number,
   login: string,
   until: number | null,
+  mayPassOn: boolean,
 ): Promise<number> {
   s.budget.spend("directory agent by login");
   const agent = (await agentsByLogins(await s.directory(), [login])).get(
@@ -521,7 +522,7 @@ export async function giveKey(
     KeysClient.give(a, r.repoId, { number }, agent.id, {
       ownerId: agent.ownerId,
       until,
-      mayPassOn: true,
+      mayPassOn,
     }),
   );
   return agent.id;

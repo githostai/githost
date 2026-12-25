@@ -95,6 +95,8 @@ export default async function walk(w: Walk): Promise<void> {
     "the link chose scout",
     await page.getByRole("checkbox", { name: /mara\/scout/ }).isChecked(),
   );
+  const passOn = page.getByRole("checkbox", { name: /use the key too$/ });
+  check("scout may pass it on, unless mara says no", await passOn.isChecked());
   await page.fill("#key-key", "not-a-real-key-1");
   await four("me-new");
   await page.fill("#key-key", "not-a-real-key-1");
@@ -126,14 +128,27 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("me-nobody");
   await press(/^Give it to an agent$/);
+  await passOn.uncheck();
   await page.fill("#key-agent", "scout");
   await page.press("#key-agent", "Tab");
   await holds("#key-agent", "mara/scout");
   await press(/^See who could use/);
   await says("who can have it use the key", /mara/);
+  check("what was unticked stays so", !(await passOn.isChecked()));
   await four("me-give");
   await press(/^Give the key$/);
   await says("given again", /Done\. If mara\/scout is at work, it has the key/);
+  check(
+    "scout may not pass it on now",
+    !/May pass it on/.test(await main()),
+    (await main()).slice(0, 1200),
+  );
+  await press(/^See who could use the key through mara\/scout$/);
+  await says(
+    "who can have it used is beside the one that has it",
+    /Who can have mara\/scout use this key Whoever tells it what to do/,
+  );
+  await four("me-steers");
   await open(`${key}?edit=about`);
   await page.fill("#key-about", "Reads the tide tables for the harbor page.");
   await press(/^Save$/);

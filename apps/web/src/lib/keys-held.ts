@@ -97,6 +97,8 @@ export interface KeyHolder {
   readonly fromViewer: boolean;
   /** The last moment it may use it; null: until it's taken away. */
   readonly until: number | null;
+  /** It may let agents below it use the key too. */
+  readonly mayPassOn: boolean;
   /** Stopped or paused by somebody: it uses no key until it's started again. */
   readonly stopped: boolean;
   readonly givenAt: number;

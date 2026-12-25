@@ -785,6 +785,20 @@ describe("passing a key on", () => {
     await tell(helper.id, OWNER, { type: "account/chain", chain: lead.chain });
     const after = await use(OWNER, key, helper);
     const child = await makeAgent(await makeRepo(), { maker: beside });
+    // Said as the key is saved (githost#388), or as it's given later.
+    const theirs = await at<AccountKeys.View>(OWNER, "POST", "", {
+      name: "THEIRS_" + String(saved++),
+      value: VALUE,
+      where: WHERE,
+      agents: [{ agentId: beside.id, ownerId: OWNER, mayPassOn: false }],
+      repoIds: [],
+    });
+    expect(theirs.body.users).toMatchObject([{ mayPassOn: false }]);
+    await sendAll(OWNER);
+    expect(await pass(beside, theirs.body.name, child)).toMatchObject({
+      status: 403,
+      body: { type: "not-yours-to-pass" },
+    });
     await ok(
       at(OWNER, "PUT", usersPath(key, beside), {
         ownerId: OWNER,

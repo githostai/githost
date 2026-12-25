@@ -69,6 +69,8 @@ let about = key.about;
 // Give it opened for one agent (?give=1&to=owner/name: Save a key from that agent's page): its field starts filled in.
 let agent = open === "give" ? ownedBy(owner, q.get("to") ?? "") : "";
 let until = open === "give" ? (q.get("until") ?? "") : "";
+// The form sent to see who could use it (?reach=1) leaves an unticked box out.
+let passOn = q.get("reach") !== "1" || q.has("pass");
 let problems: KeyProblems = {};
 let stale = false;
 let noAccess = false;
@@ -138,6 +140,7 @@ if (posted !== undefined) {
     if (action === "give") {
       agent = ownedBy(owner, formText(posted, "to"));
       until = formText(posted, "until");
+      passOn = posted.has("pass");
     }
     const where = action === "where" ? readWhere(typed, held.where) : undefined;
     if (where !== undefined && "problems" in where) problems = { ...problems, ...where.problems };
@@ -149,7 +152,7 @@ if (posted !== undefined) {
     if (firstProblem(problems) === undefined) {
       const sent = value !== undefined && "key" in value ? { value: value.key } : {};
       try {
-        if (action === "give") gave = await giveKey(services, found, number, agent, "until" in ends ? ends.until : null);
+        if (action === "give") gave = await giveKey(services, found, number, agent, "until" in ends ? ends.until : null, passOn);
         else if (action === "about") await changeKey(services, found, number, { version, about });
         else if (action === "key") await changeKey(services, found, number, { version, ...sent });
         else if (where !== undefined && "place" in where && (pasted || !samePlace(where.place, held.where)))
@@ -354,7 +357,7 @@ const also = removing ? await alsoSaved(services, home, key.name, { scope: `r${S
         {open === "give" ? (choices.length === 0 && !may.more ? (
           <div class="set-add"><p class="key-plain">{may.logins.length === 0 ? `No agent has access to ${repo} yet.` : `Every agent with access to ${repo} may use it already.`} <a href={`${repoSettingsPath(repo, "access")}?add=1#grant`}>Give one access</a> first.</p></div>
         ) : (
-          <KeyGive here={here} name={key.name} any={where.calls === null} agents={{ in: repo, readers: true }} having={[...has].filter((l) => l !== undefined)} agent={agent} until={until} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
+          <KeyGive here={here} name={key.name} any={where.calls === null} agents={{ in: repo, readers: true }} having={[...has].filter((l) => l !== undefined)} agent={agent} until={until} passOn={passOn} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
         )) : <div class="set-foot key-foot"><Button size="sm" href={`${here}?give=1#give`}>Let an agent use it</Button></div>}
       </div>
       <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.</p>

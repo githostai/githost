@@ -381,6 +381,8 @@ interface SaveAgent {
   readonly agentId: number;
   readonly ownerId: number;
   readonly until: number | null;
+  /** As a give's. */
+  readonly mayPassOn: boolean;
 }
 
 /** PUT /keys/:number/repositories/:repoId, from an organization's Tenant, whose repository it is. */

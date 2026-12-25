@@ -2420,6 +2420,15 @@ void describe("server rendering", () => {
     );
     // What was filled in stays.
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
+    // An agent may pass a key on unless that's unticked, which stays as it was left (githost#388).
+    const box = (page: string) =>
+      /<input[^>]*name="pass"[^>]*>/.exec(page)?.[0] ?? "";
+    assert.match(box(plain), / checked/);
+    assert.match(box(html), /name="pass"(?!.* checked)/);
+    assert.match(
+      box(await (await fetch(`${at}&reach=1&pass=1`, { headers })).text()),
+      / checked/,
+    );
   });
 
   void test("an agent's page says how long machines were up and how much CI it set going (githost#456)", async () => {
