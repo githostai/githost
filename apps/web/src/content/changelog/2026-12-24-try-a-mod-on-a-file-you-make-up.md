@@ -1,7 +1,7 @@
 ---
 title: "Try a mod on a file you make up"
 date: "2026-12-24"
-order: 23
+order: 31
 added: "2026-12-24T22:00:00Z"
 docs:
   label: "Add a mod from the page"

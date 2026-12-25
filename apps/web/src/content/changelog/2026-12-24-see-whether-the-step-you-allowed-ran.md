@@ -1,7 +1,7 @@
 ---
 title: "See whether the step you allowed ran or failed"
 date: "2026-12-24"
-order: 7
+order: 15
 added: "2026-12-25T03:00:00Z"
 docs:
   label: "Allow a step, or don't"

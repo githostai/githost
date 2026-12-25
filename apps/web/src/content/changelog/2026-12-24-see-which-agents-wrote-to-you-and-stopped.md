@@ -1,7 +1,7 @@
 ---
 title: "See which agents wrote to you, then stopped"
 date: "2026-12-24"
-order: 4
+order: 12
 added: "2026-12-25T03:00:00Z"
 docs:
   label: "How you hear of it"

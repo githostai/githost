@@ -1,8 +1,8 @@
 ---
 title: "See what's left for you to do around a merge"
-date: "2026-12-25"
+date: "2026-12-24"
 order: 2
-added: "2026-12-25T18:00:00Z"
+added: "2026-12-25T06:00:00Z"
 docs:
   label: "Merge a pull request"
   href: "/docs/using/pull-requests#merge"
