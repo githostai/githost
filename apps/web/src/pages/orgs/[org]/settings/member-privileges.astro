@@ -88,13 +88,13 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
           It happens at once, on every {o.login} repository.
           <Fragment slot="facts">
             {only !== undefined && (only.count === 0
-              ? <li><strong>Lose all access:</strong> nobody{only.more && " among the first 1,000 members"}. Each member has something from a team, or was given it directly</li>
-              : <li><strong>Lose all access:</strong> {onlyThis}{only.more && ", among the first 1,000 members"}. {only.count === 1 ? "This is all they have" : "This is all each of them has"} in {o.login}</li>)}
+              ? <li><strong>Lose all access:</strong> nobody{only.more && " among the first 1,000 members"}. Each member has something from a team, or was given it directly.</li>
+              : <li><strong>Lose all access:</strong> {onlyThis}{only.more && ", among the first 1,000 members"}. {only.count === 1 ? "This is all they have" : "This is all each of them has"} in {o.login}.</li>)}
             {lowering === "none"
-              ? <li><strong>Everybody else:</strong> each keeps what a team gives or somebody gave them directly, and loses the rest. A repository's Collaborators and teams page says how each person came by their access</li>
-              : <li><strong>Lose {label(base)}:</strong> every member, except where a team gives it or somebody gave it to them directly. Everyone keeps at least {label(lowering)}</li>}
-            <li><strong>Agents:</strong> an agent can do no more than the person it acts for, so theirs may stop too, in work that's under way</li>
-            <li><strong>Not changed:</strong> owners{lowering === "none" && ", and public repositories, which anyone can read"}</li>
+              ? <li><strong>Everybody else:</strong> each keeps what a team gives or somebody gave them directly, and loses the rest. A repository's Collaborators and teams page says how each person came by their access.</li>
+              : <li><strong>Lose {label(base)}:</strong> every member, except where a team gives it or somebody gave it to them directly. Everyone keeps at least {label(lowering)}.</li>}
+            <li><strong>Agents:</strong> an agent can do no more than the person it acts for, so theirs may stop too, in work that's under way.</li>
+            <li><strong>Not changed:</strong> owners{lowering === "none" && ", and public repositories, which anyone can read"}.</li>
           </Fragment>
         </Confirm>
       ) : (
