@@ -126,9 +126,15 @@ Taken from an agent, it goes from every agent that one passed it on to.
 **Take away…** beside an agent, or beside the workflows, ends that use at once: the next request
 with the key fails, in a job or a session that's already running too. You can give it again later.
 **Take it from everyone…**, above the list when more than one has the key, ends every use of it in one press,
-through a repository too, and first says how many of its agents used it lately. A different key saved under the same name
+through a repository too, and first names the agents at work now and those that used it in the last 7 days, so you can warn whoever they work for. A different key saved under the same name
 in a repository isn't touched, and the question names it. The key stays saved, so you can give it again to those who need it. If somebody may have the key itself, end it at the service too.
-**Remove it…**, under **The key itself**, deletes the key, and every use of it fails from then on.
+**Remove it…**, under **The key itself**, deletes the key from githost, and every use of it through githost fails from then on. The key itself still
+works at its service until you end it there, and the page names the service once it's removed. The question before
+names the agents that used the key lately too, and those at work now. The page links to who had it, in your account's or organization's log.
+**If a key leaked,** the question and the page after it also list the other places that save its name: your account's or
+organization's own keys and secrets, and those of each of its repositories and their environments, with a link to each. Only you, or an
+organization's owners, see that list. It names any repository that hasn't told githost yet, and says there's no other place only once
+every one has. The same key under another name isn't found.
 If the repository moves to another owner, every use ends: whoever has it now gives the key again to
 whom they choose. When a person moves it to another account or organization, the saved keys
 themselves are deleted, since they were saved for the last owner's use. An agent's repository that

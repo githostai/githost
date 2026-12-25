@@ -14,6 +14,7 @@ import * as ImagesActor from "../images/images-actor.ts";
 import * as LfsActor from "../lfs/lfs-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import * as KeysTold from "../keys/keys-told.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -484,7 +485,11 @@ async function receiveRepoTransfer(
       });
       mark("settled");
     }
-    RepoSql.deleteTransfer(context.sql, message.generation);
+    context.storage.transactionSync(() => {
+      RepoSql.deleteTransfer(context.sql, message.generation);
+      // Its new owner's home hears what's saved here, now that the last owner's keys are gone.
+      SavedNamesMark.changed(context.sql);
+    });
   } catch (error) {
     const failures = RepoSql.failTransfer(
       context.sql,

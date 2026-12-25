@@ -1457,7 +1457,7 @@ interface LastWords extends AnswerWords {
   readonly session: string;
   /** How they end, where they're `cut`: what's between the two is in the session. */
   readonly end?: string | undefined;
-  /** When githost asked it to say its status, after these words: one it has said since is part of the same ending. */
+  /** When githost asked for its status or about its goal, after these words: a status since is part of the same ending. */
   readonly remindedAt?: number | undefined;
 }
 
@@ -1580,6 +1580,10 @@ type SessionRow = {
    * answered, until whoever made it hears that it's back. Null: no such try.
    */
   readonly earlyTry: number | null;
+  /** The Claude limit's reset it slept on when it last woke before that had come, ms; null for any other wake. */
+  readonly wokeFrom: number | null;
+  /** When its home was last told that Claude answered it (account/answered); null: never. */
+  readonly answerToldAt: number | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1609,6 +1613,10 @@ interface SessionVal extends SessionView {
    * answered, until whoever made it hears that it's back. Null: no such try.
    */
   readonly earlyTry: number | null;
+  /** The Claude limit's reset it slept on when it last woke before that had come, ms; null for any other wake. */
+  readonly wokeFrom: number | null;
+  /** When its home was last told that Claude answered it (account/answered); null: never. */
+  readonly answerToldAt: number | null;
   /** When the computer it sleeps on for being offline left, where `wakeRefused` says that's why; null: not said. */
   readonly offlineAt: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
@@ -1858,6 +1866,8 @@ function fromSessionRow(row: SessionRow): SessionVal {
     stopsBy: row.stopsBy,
     leftAt: row.leftAt,
     earlyTry: row.earlyTry,
+    wokeFrom: row.wokeFrom,
+    answerToldAt: row.answerToldAt,
     offlineAt: row.offlineAt,
     doing:
       (row.activity === "working" || row.activity === "idle") &&

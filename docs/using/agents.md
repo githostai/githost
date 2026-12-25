@@ -728,6 +728,8 @@ repositories there. A person's agent gets any its person can write to, whether o
 its role there, unless an administrator set that role and you aren't one. A lower role lowers the agents below it there too. One that can't be added is said beside its name,
 and nothing changes for the others.
 
+The agent's **Repositories** tab has the next two buttons as well.
+
 **Change…**, beside a repository you administer, opens its role there under the repository's **Settings ›
 Collaborators**: from Admin down to Read, and which branches and folders it's kept to.
 
@@ -929,7 +931,8 @@ agents.
   ran on still holds it. If somebody had stopped it, that stop is taken off.
 - **Fund…** is there in its place for one that ran out of budget.
 - One that's waiting for your Claude usage to come back says when, and goes on by itself. If your usage is back sooner,
-  as after you change your plan, write to the agent: it tries Claude again at once.
+  as after you change your plan, write to the agent: it tries Claude again at once. Once Claude answers one of your
+  agents, the others waiting on the same sign-in go on too, usually within a few minutes.
 
 ### A repository's agents at work
 

@@ -223,8 +223,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/cd4fb97adbed19e5a8b449063f181d24e805e838 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/cd4fb97adbed19e5a8b449063f181d24e805e838 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/99df069f7fce9d6328f0b88eb838c489e7f69560 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/99df069f7fce9d6328f0b88eb838c489e7f69560 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -792,6 +792,8 @@
     "connections: Settings → Connections lists none and is axe-clean; a consent page without a request says so"
   ],
   "docs/[...slug].astro": [
+    "page /docs/api/gh renders real data and is axe-clean",
+    "page /docs/api/v3 renders real data and is axe-clean",
     "signed out, /features lists everything githost does, each line opening its docs page, and /pricing links to it",
     "signed out, the docs and the changelog are readable, and their header asks only whether joining is open"
   ],

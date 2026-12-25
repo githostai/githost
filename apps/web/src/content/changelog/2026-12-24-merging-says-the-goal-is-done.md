@@ -1,8 +1,8 @@
 ---
 title: "Merging tells your agent it's done"
-date: "2026-12-25"
-order: 2
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 3
+added: "2026-12-25T03:00:00Z"
 docs:
   label: "Merge a pull request"
   href: "/docs/using/pull-requests#merge"

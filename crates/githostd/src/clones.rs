@@ -330,6 +330,24 @@ pub(crate) fn is_of(dir: &Path, url: &str) -> bool {
     .is_ok_and(|at| plain(&String::from_utf8_lossy(&at)) == plain(url))
 }
 
+/// The clones right inside `folder`, by name. A wiki's isn't counted, nor a worktree, whose `.git` is a file.
+pub(crate) fn all_in(folder: &Path) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.join(".git").is_dir()
+                && !p.is_symlink()
+                && p.extension().is_none_or(|x| x != "wiki")
+                && !unfinished(p)
+        })
+        .collect();
+    all.sort();
+    all
+}
+
 fn text(b: Vec<u8>) -> String {
     String::from_utf8_lossy(&b).into_owned()
 }

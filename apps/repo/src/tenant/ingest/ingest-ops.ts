@@ -6,6 +6,8 @@
 // past, and kept whole: `POST /ingest/replay` applies it again once a deploy has fixed the cause.
 // An event that narrows someone's authority never leaves the old, wider authority standing: one that
 // throws denies its agent (fails closed) or, where it can't, stalls the stream as before (AUTHORITY).
+import * as SavedNames from "../../saved-names/saved-names.ts";
+import * as NamesKeptSql from "../names-kept/names-kept-sql.ts";
 import { errorText, failureLine } from "@githost/lib/failure-line";
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
@@ -372,6 +374,17 @@ function reviewTextOf(v: unknown): Reviews.Text | null {
     body,
     comments: v.comments.slice(0, SEARCH_TEXT - body.length),
   };
+}
+
+/** What a repo/saved-names says is saved there; null when any of it doesn't fit. */
+function savedNamesOf(v: unknown): readonly SavedNames.Saved[] | null {
+  if (!Array.isArray(v) || v.length > SavedNames.MAX_NAMES) return null;
+  const names = v.flatMap((n: unknown): SavedNames.Saved[] =>
+    isObject(n) && SavedNames.isKind(n.kind) && isStr(n.name) && isStr(n.place)
+      ? [{ kind: n.kind, name: n.name, place: n.place }]
+      : [],
+  );
+  return names.length === v.length ? names : null;
 }
 
 /** Who a review/upsert adds: its mentions, at most the Repo's 50 a text, and a comment's author. */
@@ -855,6 +868,15 @@ function parseEvent(v: unknown): StreamEvent | null {
         ? { ...base, type: v.type, repoId: v.repoId, checks }
         : null;
     }
+    case "repo/saved-names": {
+      const names = savedNamesOf(v.names);
+      return isInt(v.repoId) &&
+        names !== null &&
+        Array.isArray(v.missing) &&
+        v.missing.every(SavedNames.isKind)
+        ? { ...base, type: v.type, repoId: v.repoId, names, missing: v.missing }
+        : null;
+    }
     case "repo/label": {
       const label = labelOf(v.label);
       return isInt(v.repoId) && label !== null
@@ -1101,6 +1123,7 @@ function applyEvent(
     case "repo/visibility":
     case "repo/facts":
     case "repo/checks":
+    case "repo/saved-names":
     case "repo/label":
     case "repo/milestone":
     case "repo/deleted":
@@ -1451,6 +1474,11 @@ function applyEvent(
       // As with facts: a repository not listed here takes none, and its restore sends them.
       DirectorySql.setChecks(sql, e.repoId, e.checks);
       return true;
+    case "repo/saved-names":
+      // As with facts: one not listed here takes none, and its restore sends them.
+      if (DirectorySql.selectRepo(sql, e.repoId) !== undefined)
+        NamesKeptSql.put(sql, e.repoId, e);
+      return true;
     case "repo/label":
       ReviewsSql.putLabel(sql, e.repoId, e.label);
       return true;
@@ -1681,6 +1709,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "repo/visibility",
   "repo/facts",
   "repo/checks",
+  "repo/saved-names",
   "repo/label",
   "repo/milestone",
   "repo/tags-replaced",
@@ -1698,11 +1727,16 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "wiki/page-removed",
 ]);
 
-/** A refused event as it's kept: a push without its title, since clearing titles doesn't reach what's kept here. */
-const withoutPushTitle = (raw: unknown): unknown =>
-  isObject(raw) && raw["type"] === "feed/event" && raw["kind"] === "refs.pushed"
-    ? { ...raw, title: null }
-    : raw;
+/**
+ * A refused event as it's kept: a push without its title, since clearing titles doesn't reach what's kept here, and a
+ * repository's keys and secrets without their names, which only its owners may read.
+ */
+function asKept(raw: unknown): unknown {
+  if (!isObject(raw)) return raw;
+  if (raw["type"] === "feed/event" && raw["kind"] === "refs.pushed")
+    return { ...raw, title: null };
+  return raw["type"] === "repo/saved-names" ? { ...raw, names: null } : raw;
+}
 
 /** The event type in a raw body, if it carries one as a string. */
 function rawEventType(raw: unknown): string | undefined {
@@ -1849,6 +1883,7 @@ function narrowAhead(
  * refuses it. A standing carries its own version; the rest add (a moment, a feed event) or end.
  */
 const STATES: ReadonlySet<StreamEvent["type"]> = new Set<StreamEvent["type"]>([
+  "repo/saved-names",
   "account/renamed",
   "account/profile",
   "account/plan",
@@ -1941,6 +1976,8 @@ function applyBatch(
         IngestSql.clearRejected(context.sql, batch.stream);
         ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
         ReviewsActor.removed(context.sql);
+        // Its secrets are as they were at that moment, so what it told since may not be so.
+        NamesKeptSql.untold(context.sql, batch.stream.id);
       }
     }
     const first = batch.events[0];
@@ -1956,8 +1993,15 @@ function applyBatch(
         batch.stream,
         at,
         now,
-        withoutPushTitle(body),
+        asKept(body),
       );
+      // What it told before may no longer be so.
+      if (
+        isObject(body) &&
+        body["type"] === "repo/saved-names" &&
+        batch.stream.kind === "repo"
+      )
+        NamesKeptSql.untold(context.sql, batch.stream.id);
       RetentionOps.written(context, now);
       console.error(
         "tenant t" +

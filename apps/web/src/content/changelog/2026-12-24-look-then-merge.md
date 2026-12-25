@@ -1,7 +1,7 @@
 ---
 title: "Look at your agent's work, then merge it"
 date: "2026-12-24"
-order: 2
+order: 12
 added: "2026-12-24T23:30:00Z"
 docs:
   label: "Merge a pull request"

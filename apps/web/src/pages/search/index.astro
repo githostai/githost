@@ -18,6 +18,7 @@ import { findAgents, nameTyped, NONE_FOUND, type FoundAgents } from "../../lib/a
 import type { SearchIssue, SearchPage, SearchRepo } from "../../lib/api";
 import { findAgentsPath, profilePath, repoHandle, repoSearchPath, searchPath } from "../../lib/format";
 import { load, loadFound } from "../../lib/page";
+import { secretNamed } from "../../lib/search/secret-named";
 import { leftOutWhy, wikiNamed, type WikiResults } from "../../lib/wiki-search";
 import { SEARCH_LISTED, involvingYou, issueQuery, leftOut, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, searchWikis, wikiQuery, WIKI_PAGES, WIKIS_LISTED, type Counted } from "../../lib/search/read";
 
@@ -173,6 +174,7 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
         {agents.more && <p class="se-all"><a href={findAgentsPath(q)}>All {agents.total.toLocaleString("en")} agents with “{q}” in their name</a></p>}
       </section>
     )}
+    {secretNamed(q) && <p slot="none" class="sr-none">Search doesn't look in keys or secrets. Yours are in <a href="/settings/keys">Settings › Keys</a>. An organization's or a repository's are in its own Settings.</p>}
     {owner !== null && (
       <p slot="lines" class="sr-line"><a href={`${profilePath(owner)}?tab=repositories`}>See {owner}'s repositories</a></p>
     )}

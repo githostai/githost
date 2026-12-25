@@ -397,7 +397,7 @@ function parseHeardBody(body: unknown): Session.HeardBody {
 /** PUT /session/listed's body: what the runner's placement needs, and nothing else. */
 function parseListedBody(body: unknown): Session.ListedBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, generation, compact, runner, startedBy = null } = body;
+  const { agentId, generation, compact, runner, startedBy } = body;
   if (!isId(agentId)) throw invalid("agentId: an agent's id");
   if (
     typeof generation !== "number" ||
@@ -1539,8 +1539,36 @@ function setRest(
   const keeps =
     still && before !== null && asks !== null && sameWait(before, asks);
   GoalSql.setRest(context.sql, live, keeps ? { ...next, at: prior.at } : next);
-  if (!sameAsk(asks, before) || answeredOf(prior)?.at !== answeredOf(next)?.at)
+  if (
+    !sameAsk(asks, before) ||
+    answeredOf(prior)?.at !== answeredOf(next)?.at
+  ) {
+    if (asks !== null) restsOnAsk(context, live);
     recordNow(context);
+  }
+}
+
+/**
+ * It asked somebody and its turn is over: its home is told of the rest with the question, and not once that has
+ * lasted RESTING_TOLD_MS, or lists would say it's working while its page says whom it waits for (githost#1026).
+ * Before the recordNow that tells it.
+ */
+function restsOnAsk(context: Account.Context, ref: Session.Ref): void {
+  const compact = compactNow(context);
+  const session = SessionSql.select(context.sql, ref);
+  if (
+    compact.state === "running" &&
+    compact.session === ref.id &&
+    session !== undefined &&
+    session.doing !== null &&
+    session.doing.activity === "idle" &&
+    session.doing.activitySince >= session.since
+  )
+    SessionSql.setResting(
+      context.sql,
+      ref.accountId,
+      session.doing.activitySince,
+    );
 }
 
 // Whether the agent's goal hasn't moved since `at`: no goal, or one last moved at or before it.
@@ -1616,10 +1644,11 @@ function activityMoved(
         scheduled: now + Session.RESTING_TOLD_MS,
       },
     );
-    // A question still open is told now: as the turn began its home was told of none, and lists would say it's
-    // working until the rest had lasted, while its page says whom it asked (githost#1026).
-    if (asksOf(GoalSql.selectRest(context.sql, ref)) !== null)
+    // A question still open is told now, and that it rests on it: as the turn began its home was told of neither.
+    if (asksOf(GoalSql.selectRest(context.sql, ref)) !== null) {
+      restsOnAsk(context, ref);
       recordNow(context);
+    }
     return;
   }
   const row = SessionSql.selectState(context.sql, ref.accountId);
@@ -9143,12 +9172,49 @@ function personOf(context: Account.Context, agent: Account.BotDef): number {
 function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   const session = SessionSql.select(context.sql, ref);
   if (session === undefined || at < awakeSince(session)) return;
+  tellAnswered(context, session, at);
   // Tried before its limit's reset, it got through: that reset holds it no more.
   if (triesEarly(session, at)) SessionSql.setEarlyTry(context.sql, ref, 0);
   if (session.wakeRefused === null) return;
   SessionSql.setWakeRefused(context.sql, ref, null, null);
   // Whoever has a line that it failed reads there that it's back.
   OwedOps.lookNow(context);
+}
+
+/**
+ * Claude answered its first turn since it came up: its home hears whose sign-in that's on, and what limit it had slept
+ * on, so that others asleep on it go on sooner (githost#1049). Once each time it comes up, not each turn. A session on
+ * a person's own machine is on a sign-in githost doesn't know. Call it in a transaction.
+ */
+function tellAnswered(
+  context: Account.Context,
+  session: Session.Val,
+  at: number,
+): void {
+  const { sql, entity } = context;
+  if (entity.type !== "Bot" || Machine.onMachine(session.runner)) return;
+  // Each waking clears it (moveSession), but for a turn heard of before the move that says it runs.
+  const told = session.answerToldAt;
+  if (told !== null && (session.state !== "asleep" || told > session.since))
+    return;
+  const now = Date.now();
+  // A quick turn is over before its runner says that it runs: its wait still stands then.
+  const slept =
+    session.state === "asleep" ? session.waitsUntil : session.wokeFrom;
+  SessionSql.setAnswerTold(sql, session, now);
+  StreamOps.record(
+    context,
+    {
+      type: "account/answered",
+      accountId: entity.accountId,
+      about: aboutOf(context, session, "limit", undefined),
+      waited: slept !== null && slept > now ? slept : null,
+      // By its machine's clock, which may run fast.
+      answeredAt: Math.min(at, now),
+    },
+    now,
+  );
+  StreamOps.scheduleRecorded(context, now);
 }
 
 /** From when a turn is one since `session` last woke: the wake asked of it, or its running move; asleep and unasked, never. */

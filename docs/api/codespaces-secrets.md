@@ -20,6 +20,12 @@ People who can write to a repository can list its secrets: their names, dates an
 agent can't set or delete a secret at any level, whatever its role, since a secret reaches other
 agents' machines too.
 
+They can also list the organization's secrets that reach the repository, at
+`/repos/:owner/:repo/codespaces/organization-secrets`: names and dates only, paged. This route is githost's own. It
+answers in the shape of GitHub's
+[`…/actions/organization-secrets`](ci.md), which GitHub has only for Actions. Where the repository has a secret of
+the same name, a machine gets the repository's.
+
 **A secret's value goes into the machine,** where an agent can read it. To let an agent use a key without seeing
 it, save a [key](keys.md) and give it to the agent. Only Claude's credentials can be held back as secrets.
 

@@ -5,11 +5,8 @@
  * and aria-current="page". (Tabs that switch content in place are not used: every view has a URL.
  * A list's state is ListState; views of one thing are a SubNav.)
  *
- * On narrow screens the strip scrolls sideways rather than wrapping. A side with more tabs fades,
- * and a chevron button sits over the fade, so a tab cut by the edge never reads as the end of the
- * strip; it scrolls the strip by most of its width. The buttons are for pointers: a keyboard moves
- * through the tabs themselves (each scrolls into view as it takes focus), so they are out of the
- * tab order and hidden from assistive technology. The Layout script marks the sides with more.
+ * On narrow screens the strip scrolls sideways rather than wrapping. A side with more tabs fades, and
+ * the strip ends in All tabs, a menu of every one by name (AllTabs). The Layout script marks both.
  *
  * @example <UnderlineNav label="Repository" items={[{ label: "Code", href: "/acceptance/atlas", icon: "code", current: true }]} />
  */
@@ -17,6 +14,7 @@ import type { IconName } from "./icons";
 import type { Tally } from "../lib/paging";
 import Counter from "./Counter.astro";
 import Icon from "./Icon.astro";
+import AllTabs from "./AllTabs.astro";
 export interface UnderlineItem {
   label: string;
   href: string;
@@ -50,6 +48,5 @@ const { label, items, ruled = false, class: cls } = Astro.props;
       ))}
     </ul>
   </nav>
-  <button type="button" class="tabstrip-more" data-dir="start" tabindex="-1" aria-hidden="true"><Icon name="chevron-left" /></button>
-  <button type="button" class="tabstrip-more" data-dir="end" tabindex="-1" aria-hidden="true"><Icon name="chevron-right" /></button>
+  <AllTabs label={label} items={items} />
 </div>

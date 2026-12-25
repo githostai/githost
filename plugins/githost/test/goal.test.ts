@@ -161,6 +161,42 @@ void describe("continue or rest", () => {
     );
   });
 
+  void test("all it waits on is a word to a person that asks nothing: told so once for each, and it still rests as waiting (githost#1041)", async () => {
+    const { check, githost, rested } = setUp();
+    const until = (h: number) =>
+      new Date(Date.UTC(2026, 11, 24, h)).toISOString();
+    const word = {
+      on: "message",
+      person: true,
+      until: until(9),
+      account: 7,
+      thing: "message/0a1b",
+    };
+    const stops = async (waiting: readonly object[]) => {
+      githost(async () => ({ ...answer(), waiting }));
+      return await check.stopping({ background: false }, false);
+    };
+    assert.match(
+      (await stops([word])) ?? "",
+      /^githost: you stopped with your goal open.*`asks: true`/,
+    );
+    assert.equal(rested.at(-1)?.["as"], "waiting");
+    // Told of this one, it isn't again; of a newer one, it is.
+    assert.equal(await stops([word]), undefined);
+    const newer = { ...word, until: until(10), thing: "message/2c3d" };
+    assert.notEqual(await stops([newer]), undefined);
+    const other = { ...word, until: until(11), thing: "message/4e5f" };
+    // It asked; it waits on something else as well; the word was to another agent; or its own command runs.
+    assert.equal(await stops([{ ...other, asks: true }]), undefined);
+    assert.equal(
+      await stops([other, { on: "check", person: false }]),
+      undefined,
+    );
+    assert.equal(await stops([{ ...other, person: false }]), undefined);
+    githost(async () => ({ ...answer(), waiting: [other] }));
+    assert.equal(await check.stopping({ background: true }, false), undefined);
+  });
+
   void test("a prompt after the nudge starts over, and its turn isn't counted as the nudge's", async () => {
     const { check, asked } = setUp();
     assert.notEqual(

@@ -2,13 +2,13 @@
 /**
  * One key kept for a person's agents or an organization's: who has it, what used it and where, where it may go,
  * and the key itself. What's being changed opens in place (`open`), and so does a question (`asking`). The
- * default slot is the form that gives it to an agent.
+ * default slot is the form that gives it to an agent, and `also` where else its name is saved, in the question before it's removed.
  *
  * @example <AccountKeyView list="/settings/keys" key={key} did={undefined} … />
  */
 import { messagesPath } from "../../lib/format";
 import type { AccountKey } from "../../lib/keys-held";
-import { whoHas } from "../../lib/keys-held";
+import { beforeTakingAll, whoHas } from "../../lib/keys-held";
 import type { KeyProblems, KeyTyped } from "../../lib/keys-form";
 import { firstProblem } from "../../lib/keys-form";
 import type { KeyUses as Uses } from "../../lib/repo/keys";
@@ -17,6 +17,7 @@ import Flash from "../Flash.astro";
 import PageHeader from "../PageHeader.astro";
 import KeyHolders from "./KeyHolders.astro";
 import KeyItself from "./KeyItself.astro";
+import KeyLately from "./KeyLately.astro";
 import KeyStyles from "./KeyStyles.astro";
 import KeyUses from "./KeyUses.astro";
 import KeyWhere from "./KeyWhere.astro";
@@ -41,7 +42,9 @@ interface Props {
 const { list, held, uses, open, asking, typed, about, problems, did, stale = false } = Astro.props;
 const here = `${list}/${String(held.number)}`;
 const focus = firstProblem(problems);
-const has = whoHas(held, Date.now());
+const now = Date.now();
+const has = whoHas(held, now);
+const { lately, others } = beforeTakingAll(has.agents, now, has.repositories.length > 0);
 const loses = has.agents.flatMap((h) => [h, ...h.passedTo]).map((h) => h.login ?? "an agent that's gone");
 const lose = [...(loses.length > 3 ? [`${String(loses.length)} agents`] : loses), ...has.repositories.map((r) => `agents in ${r.name ?? "a repository you can't open"}`)];
 ---
@@ -68,6 +71,6 @@ const lose = [...(loses.length > 3 ? [`${String(loses.length)} agents`] : loses)
   <KeyHolders here={here} held={held} taking={asking === "remove" ? undefined : asking} giving={open === "give"} record={uses === null && held.lastUsed !== null ? { href: `${here}?uses=1#uses`, last: held.lastUsed } : undefined}><slot /></KeyHolders>
   {uses !== null && <KeyUses here={here} lastUsedAt={held.lastUsed?.at ?? null} uses={uses} />}
   <KeyWhere here={here} name={held.name} version={held.version} where={held.where} open={open === "where"} typed={typed} problems={problems} focus={focus} />
-  <KeyItself here={here} held={held} open={open === "key"} removing={asking === "remove"} inUse={!has.nobody} problems={problems}>{has.nobody ? "Nobody has it." : `${new Intl.ListFormat("en").format(lose)} ${lose.length === 1 && loses.length === 1 ? "has it now, and its" : "have it now, and their"} next use of this key fails.`}{held.agents.flatMap((h) => h.instead.map((k) => ` ${h.login ?? "An agent that's gone"} keeps ${k.of === undefined ? "another" : `${k.of}'s`} ${held.name}.`))}</KeyItself>
+  <KeyItself here={here} held={held} open={open === "key"} removing={asking === "remove"} inUse={!has.nobody} problems={problems}>{has.nobody ? "Nobody has it." : `${new Intl.ListFormat("en").format(lose)} ${lose.length === 1 && loses.length === 1 ? "has it now, and its" : "have it now, and their"} next use of this key fails.`}<Fragment slot="facts">{lately !== undefined && <KeyLately lately={lately} />}{others.length > 0 && <li><strong>Not removed:</strong> {new Intl.ListFormat("en").format(others.map((o) => `${o}'s ${held.name}`))}, {others.length === 1 ? "a key" : "keys"} of the same name that some of them use instead.</li>}</Fragment><slot name="also" slot="also" /></KeyItself>
 </div>
 <KeyStyles />

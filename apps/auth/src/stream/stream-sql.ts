@@ -98,7 +98,6 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<Ingest.AccountEvent["type"]>([
   "account/standing",
   "account/chain",
   "account/run",
-  // Not sent yet: a version that sends it can leave one here for this one to deliver.
   "account/answered",
   "account/spend",
   "account/model",

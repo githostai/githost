@@ -105,6 +105,10 @@ export default async function walk(w: Walk): Promise<void> {
         );
       await page.goto(pull, { waitUntil: early ? "commit" : "load" });
       if (!early) await page.waitForTimeout(500);
+      // Folded until it's asked for, on a pull request of your own agent's (githost#1038).
+      await page
+        .locator(".review-form details.rf-again:not([open]) > summary")
+        .press("Enter");
       await approve.press("Space");
       await review.fill(EARLY);
       // Away before the page's script has run: nothing kept them.
@@ -119,6 +123,34 @@ export default async function walk(w: Walk): Promise<void> {
           (await approve.isChecked()) === !early,
         { left: await left(), state: await state() },
       );
+      w.check(
+        "review: and they're in sight, not folded away",
+        await review.waitFor({ state: "visible", timeout: 5_000 }).then(
+          () => true,
+          () => false,
+        ),
+      );
+      if (early) {
+        // The same words, kept with no answer chosen, in the page the pictures are taken of.
+        const kept = await page.evaluate<Record<string, string>>(
+          "({ ...sessionStorage })",
+        );
+        await w.page.goto(pull);
+        await w.page.evaluate(
+          `Object.entries(${JSON.stringify(kept)}).forEach(([k, v]) => sessionStorage.setItem(k, v))`,
+        );
+        await w.page.goto(pull);
+        const words = w.page.locator('textarea[data-keep="review"]');
+        await words.waitFor({ state: "visible" });
+        for (const width of [1440, 390])
+          for (const colorScheme of ["light", "dark"] as const) {
+            await w.page.setViewportSize({ width, height: 844 });
+            await w.page.emulateMedia({ colorScheme });
+            await words.scrollIntoViewIfNeeded();
+            await w.shot(`review-back-${String(width)}-${colorScheme}`);
+          }
+        await w.page.evaluate("sessionStorage.clear()");
+      }
       await page.evaluate("sessionStorage.clear()");
     }
   } finally {

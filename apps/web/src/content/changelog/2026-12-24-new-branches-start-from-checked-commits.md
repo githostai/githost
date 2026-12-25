@@ -1,8 +1,8 @@
 ---
 title: "Let new branches start only from checked commits"
-date: "2026-12-25"
-order: 4
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 9
+added: "2026-12-25T03:00:00Z"
 docs:
   label: "Protect a branch"
   href: "/docs/using/access#protect-a-branch"

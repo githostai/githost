@@ -17,6 +17,7 @@
 // for programs: the name is found in the list, then the number's route is taken. A value may come sealed
 // to the repository's public key, as `gh secret set` seals one; it's opened here, as a workflow secret
 // is, and only the plain value goes on to the keys object, in the call that keeps it.
+import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import * as Audit from "@githost/lib/audit";
 import { isOwnAgentToken } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -195,7 +196,12 @@ async function routeKeys(
     case "POST /keys": {
       requireSaver(access);
       const body = KeysParse.readSave(await readObject(request));
-      return json(await KeysClient.save(keys, home, { ...body, ...by }), 201);
+      return json(
+        await SavedNamesMark.around(access.context.sql, () =>
+          KeysClient.save(keys, home, { ...body, ...by }),
+        ),
+        201,
+      );
     }
     case "GET /keys/:number(\\d+)":
       return json(await KeysClient.view(keys, home, ref));
@@ -209,11 +215,14 @@ async function routeKeys(
         value: (await plainValue(access.context, body)) ?? null,
       });
       return json(
-        await KeysClient.answer(keys, home, Number(params["id"]), {
-          ...answered,
-          ...by,
-          admin,
-        }),
+        // It may save the key asked for.
+        await SavedNamesMark.around(access.context.sql, () =>
+          KeysClient.answer(keys, home, Number(params["id"]), {
+            ...answered,
+            ...by,
+            admin,
+          }),
+        ),
       );
     }
     case "GET /keys/asks/:id(\\d+)":
@@ -242,7 +251,9 @@ async function routeKeys(
       );
     }
     case "DELETE /keys/:number(\\d+)":
-      await KeysClient.remove(keys, home, ref, by);
+      await SavedNamesMark.around(access.context.sql, () =>
+        KeysClient.remove(keys, home, ref, by),
+      );
       return new Response(null, { status: 204 });
     case "PUT /keys/:number(\\d+)/workflows": {
       requirePerson(access);
@@ -474,7 +485,9 @@ async function byName(
       if (listed === undefined || ref === undefined) {
         const saved = KeysParse.readSave({ ...body, name, value });
         return json(
-          await KeysClient.save(keys, home, { ...saved, ...by }),
+          await SavedNamesMark.around(context.sql, () =>
+            KeysClient.save(keys, home, { ...saved, ...by }),
+          ),
           201,
         );
       }
@@ -492,7 +505,10 @@ async function byName(
       if (workflows) await KeysClient.takeWorkflows(keys, home, ref, by);
       else if (mirror) await KeysClient.takeMirror(keys, home, ref, by);
       else if (users) await KeysClient.takeAway(keys, home, ref, agentId, by);
-      else await KeysClient.remove(keys, home, ref, by);
+      else
+        await SavedNamesMark.around(context.sql, () =>
+          KeysClient.remove(keys, home, ref, by),
+        );
       return new Response(null, { status: 204 });
     default:
       throw notFound();

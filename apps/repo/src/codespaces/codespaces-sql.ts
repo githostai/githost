@@ -228,6 +228,13 @@ function putSecret(sql: SqlStorage, w: Write): void {
     );
 }
 
+/** Every secret's name: at most MAX_SECRETS. */
+const selectNames = (sql: SqlStorage): string[] =>
+  sql
+    .exec<{ name: string }>("SELECT name FROM codespaces_secrets ORDER BY name")
+    .toArray()
+    .map((r) => r.name);
+
 /**
  * A holder's write-back (a refreshed login): the box replaced, its version kept, and only while it is still
  * `version`. Whether it was.
@@ -337,6 +344,44 @@ function removeSelected(sql: SqlStorage, name: string, repoId: number): void {
 const marks = (ids: readonly number[]): string => ids.map(() => "?").join(", ");
 
 /**
+ * Whether secret `s` applies in a repository: every one at "all", the "private" ones when it's private, and the
+ * "selected" ones selected for it. The one rule for what a start gets and for what a repository is told reaches it.
+ * Binds whether it's private, its id, each of `alsoIn`, and whether there's no repository.
+ */
+const appliesIn = (alsoIn: readonly number[]): string =>
+  `(s.visibility = 'all'
+          OR (s.visibility = 'private' AND ?)
+          OR (s.visibility = 'selected' AND EXISTS (
+                SELECT 1 FROM codespaces_selected c WHERE c.name = s.name
+                  AND (c.repo_id = ? OR (c.repo_id IN (${marks(alsoIn)}) AND (? OR s.agents = 'selected'))))))`;
+
+/** The names and dates of those that apply in `repoId`, by name: at most MAX_SECRETS, all a level keeps. */
+function selectReaching(
+  sql: SqlStorage,
+  repoId: number,
+  isPrivate: boolean,
+  max: number,
+): Codespaces.ReachingVal[] {
+  return sql
+    .exec<{ name: string; created_at: number; updated_at: number }>(
+      `SELECT s.name, s.created_at, s.updated_at FROM codespaces_secrets s
+       WHERE s.name <> ? AND ${appliesIn([])}
+       ORDER BY s.name LIMIT ?`,
+      Codespaces.LOGIN_NAME,
+      isPrivate ? 1 : 0,
+      repoId,
+      0,
+      max,
+    )
+    .toArray()
+    .map((r) => ({
+      name: r.name,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
+}
+
+/**
  * The secrets that apply to a start in `repoId`, with their boxes: every one at "all", the "private" ones
  * when it's private, and the "selected" ones selected for it. With no repository, only "all". At most
  * MAX_SECRETS, which is all a level keeps. Never the login (Codespaces.LOGIN_NAME): it's handed only to its
@@ -355,11 +400,7 @@ function selectForStart(
     .exec<Row>(
       `SELECT * FROM codespaces_secrets s
        WHERE s.name <> ?
-         AND (s.visibility = 'all'
-          OR (s.visibility = 'private' AND ?)
-          OR (s.visibility = 'selected' AND EXISTS (
-                SELECT 1 FROM codespaces_selected c WHERE c.name = s.name
-                  AND (c.repo_id = ? OR (c.repo_id IN (${marks(alsoIn)}) AND (? OR s.agents = 'selected'))))))
+         AND ${appliesIn(alsoIn)}
          AND (? OR s.agents = 'all' OR EXISTS (
                 SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?))
        ORDER BY s.name LIMIT ?`,
@@ -412,11 +453,7 @@ function selectApplying(
     .exec<{ box: string; place: string | null; sealed_as: string | null }>(
       `SELECT box, place, sealed_as FROM codespaces_secrets s
        WHERE s.name = ? AND s.name <> ?
-         AND (s.visibility = 'all'
-          OR (s.visibility = 'private' AND ?)
-          OR (s.visibility = 'selected' AND EXISTS (
-                SELECT 1 FROM codespaces_selected c WHERE c.name = s.name
-                  AND (c.repo_id = ? OR (c.repo_id IN (${marks(alsoIn)}) AND (? OR s.agents = 'selected'))))))
+         AND ${appliesIn(alsoIn)}
          AND (? OR s.agents = 'all' OR EXISTS (
                 SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?))`,
       name,
@@ -757,6 +794,7 @@ export {
   takeFrom,
   usesSecret,
   selectApplying,
+  selectNames,
   selectForAgent,
   selectSelectedAgents,
   setSelectedAgents,
@@ -774,6 +812,7 @@ export {
   selectBoxFor,
   selectChosen,
   selectForStart,
+  selectReaching,
   selectKey,
   selectSecret,
   selectSecrets,

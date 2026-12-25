@@ -247,15 +247,21 @@ impl OneClone<'_> {
             text += &format!("\n{IGNORED}/\n  What git ignores there, such as .env files.\n");
         }
         if let Some(bundle) = &bundle {
+            // With no remote there's nothing to clone, and the bundle has every commit.
+            let begin = if remote_in(kept).is_some() {
+                "In a clone of the repository:\n\n"
+            } else {
+                "The repository had no remote, so there's nothing to clone. In a new, empty folder:\n\n  git init\n"
+            };
             text += &format!(
-                "\ncommits.bundle\n  The same work as git commits. In a clone of the repository:\n\n  \
-                 git fetch /path/to/commits.bundle {}\n  git switch -c from-codespace FETCH_HEAD\n",
+                "\ncommits.bundle\n  The same work as git commits. {begin}  git fetch /path/to/commits.bundle {}\n  \
+                 git switch -c from-codespace FETCH_HEAD\n",
                 bundle.refname
             );
         }
         if there {
             text += &format!(
-                "\n{LARGE}/\n  The files those commits keep in Git LFS. Copy `{LARGE}` into that clone's `.git` folder, \
+                "\n{LARGE}/\n  The files those commits keep in Git LFS. Copy `{LARGE}` into that repository's `.git` folder, \
                  and git-lfs finds them:\n  `git lfs checkout` puts them in place, and `git push` sends them.\n"
             );
         }
@@ -299,15 +305,22 @@ impl OneClone<'_> {
     }
 
     fn first_words(&self, kept: &Kept) -> String {
-        let of = kept
-            .url
-            .as_deref()
-            .or(kept.remote.as_deref())
-            .unwrap_or(&kept.repo);
+        let what = match remote_in(kept) {
+            Some(remote) => format!("what {} hadn't pushed to {remote}", self.folder.login),
+            None if kept.repo == "." => {
+                format!(
+                    "what {} had in the repository in their own folder",
+                    self.folder.login
+                )
+            }
+            None => format!(
+                "what {} had in the repository in the folder `{}`",
+                self.folder.login, kept.repo
+            ),
+        };
         format!(
-            "This is what {} hadn't pushed to {of} in the codespace {}, as it was when githost saved it, before \
-             deleting the codespace.\n",
-            self.folder.login, self.from.codespace
+            "This is {what} in the codespace {}, as it was when githost saved it, before deleting the codespace.\n",
+            self.from.codespace
         )
     }
 
@@ -344,6 +357,12 @@ enum Contents {
     Unread,
     /// Nobody brought it here, or it's where no setting of the clone's says.
     Nowhere,
+}
+
+/// Where a clone's work would be pushed, on githost or elsewhere. None for a repository with no remote, and for one git
+/// can't read.
+fn remote_in(kept: &Kept) -> Option<&str> {
+    kept.url.as_deref().or(kept.remote.as_deref())
 }
 
 /// Read to the end to know it's the file: git-lfs takes its copy at its name.

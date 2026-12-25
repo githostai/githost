@@ -58,6 +58,12 @@ function requireScope(
       refused();
     return;
   }
+  // Which of an organization's secrets reach a repository: its Repo's, which found that the asker may list the
+  // repository's own and that the owner is an organization (codespaces-org.ts). It's told names and dates alone.
+  if (c.purpose === "organization-secrets") {
+    if (opened?.iss !== "repo" || scope.kind !== "account") refused();
+    return;
+  }
   // Claude's paths (codespaces-claude-http.ts), at an account's level only: api's, and auth's for that account.
   if (c.purpose === "codespaces-claude") {
     if (scope.kind !== "account") return refused();
@@ -262,6 +268,17 @@ async function answer(
     case "GET /codespaces/secrets": {
       const { limit, offset } = pageOf(url);
       return json(CodespacesOps.listSecrets(context, limit, offset));
+    }
+    case "GET /codespaces/reaching": {
+      const of = Number(url.searchParams.get("repoId"));
+      if (!isId(of)) return invalid("repoId is a repository's id");
+      return json(
+        CodespacesOps.reaching(context, {
+          repoId: of,
+          private: url.searchParams.get("private") === "true",
+          ...pageOf(url),
+        }),
+      );
     }
     case "POST /codespaces/start":
       return json(

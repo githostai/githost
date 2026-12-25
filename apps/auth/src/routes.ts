@@ -1248,7 +1248,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "{write, name?}: may the caller read or change this account's Codespaces secrets: the person itself or an org owner, on a full credential (whichMembers, 1); CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator (their Account, 1), the second only at a person's account. {token, by}: auth's `codespaces` claim for this account, for its keys object.",
+      "{write, name?}: may the caller read or change this account's Codespaces secrets, or an organization's Actions secrets or variables ({for}): the person itself or an org owner, on a full credential (whichMembers, 1); CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator (their Account, 1), the second only at a person's account. {token, by}: auth's `codespaces` claim for this account, for its keys object.",
     // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
     rows: { read: 10, written: 0 },
   },
@@ -2009,10 +2009,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "questions")],
     // In a window, whether its person still shares what's said there: their membership, and their own object.
     subrequests: 2,
-    // The question written, its session's mark, and its home told once.
-    rows: { read: 90, written: 40 },
+    // The question written, its session's mark, and its home told once. The open ones are read again for whether the
+    // same command is allowed in another folder.
+    rows: { read: 115, written: 40 },
     summary:
-      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew, or a question of its own stands again under its id, with the answer it was given meanwhile. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already.",
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?, uses?, points?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew, or a question of its own stands again under its id, with the answer it was given meanwhile. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already. With `points`, the same command allowed in another folder and not run yet is answered with `run`, the line that runs it there, and nobody is asked (githost#1004).",
   },
   {
     aspect: "question",
@@ -2835,7 +2836,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // system suite on a loaded machine read 54. The few rows past that are for what varies.
     rows: {
       read: 48,
-      written: 33,
+      // Four of them the first answer since it woke, told its home (tellAnswered).
+      written: 37,
       each: { read: 3, written: 1, most: 50 },
     },
   },
@@ -2848,7 +2850,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "What one call to Claude used, as the engine read Claude's answer at its door, on its claim for this agent's container: the spend of an agent in githost's own container, on its newest such session, once per call by its container's numbering ({stream, seq}; {over: stream} drops the number kept), priced and written to the budget that let it go (`budgetId`, POST /claude/spend; or the one it spends from now), its own or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to). When that can't be reached, with the next call or from the agent's queue (budget/told).",
-    rows: { read: 26, written: 8 },
+    // Four of each the first answer since it woke, told its home (tellAnswered).
+    rows: { read: 30, written: 12 },
   },
   {
     aspect: "usage",

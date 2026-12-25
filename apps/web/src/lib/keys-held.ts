@@ -99,6 +99,9 @@ export interface KeyHolder {
   readonly until: number | null;
   /** Stopped or paused by somebody: it uses no key until it's started again. */
   readonly stopped: boolean;
+  readonly givenAt: number;
+  /** At work this moment, as far as is known: said only on a key's own page. */
+  readonly atWork: boolean;
   /** Undefined for one that has never started, or where that isn't known. */
   readonly runsOn: RunsOn | undefined;
   /** When it last sent a request with it in each place it was working, latest first. */
@@ -120,6 +123,8 @@ export interface KeyPassed {
   /** It passed the key on in its turn, so others lose it with it. */
   readonly passedOn: boolean;
   readonly stopped: boolean;
+  readonly givenAt: number;
+  readonly atWork: boolean;
   /** When it last sent a request with it in each place, latest first. */
   readonly used: KeyHolder["used"];
 }
@@ -230,17 +235,79 @@ export function whoHas(held: KeyHeld, now: number) {
   };
 }
 
-const WEEK = 7 * 24 * 60 * 60_000;
+const DAY = 24 * 60 * 60_000;
+const WEEK = 7 * DAY;
+/** How long the record of a key's use goes back. */
+const RECORD = 90 * DAY;
 
-/** What somebody about to take the key from everyone wants to know: whose work stops, and what that leaves alone. */
-export function beforeTakingAll(agents: readonly KeyHolder[], now: number) {
-  const byName = agents.flatMap((h) => [h, ...h.passedTo]);
+/** Whether nothing in the record since `givenAt` means it was never used since: past the record, only that long. */
+export const recordHasAll = (givenAt: number, now: number): boolean =>
+  givenAt > now - RECORD;
+
+/** Agents by name while they're few, then how many more. */
+function fewNamed(agents: readonly { readonly login: string | undefined }[]) {
+  const shown = agents
+    .slice(0, agents.length > 5 ? 4 : 5)
+    .map((a) => a.login ?? "an agent that's gone");
+  const more = agents.length - shown.length;
+  return names.format([
+    ...shown,
+    ...(more > 0 ? [`${String(more)} more`] : []),
+  ]);
+}
+
+/** Whose work stops when a key goes, for somebody who'd warn them. */
+export interface Lately {
+  /** Those at work now; undefined where none is, as far as githost knows. */
+  readonly atWork: string | undefined;
+  /** Those that used it in the last week, latest first; undefined where none did. */
+  readonly used: string | undefined;
+  /** Some have it through a repository alone, and who they are isn't known here. */
+  readonly through: boolean;
+}
+
+/** Whose work stops, named while they're few (KeyLately.astro says it). Undefined where no agent has the key by name. */
+export function latelyOf(
+  agents: readonly {
+    readonly login: string | undefined;
+    readonly at: number | null;
+    readonly atWork: boolean;
+  }[],
+  now: number,
+  through = false,
+): Lately | undefined {
+  if (agents.length === 0) return undefined;
+  const used = agents
+    .flatMap((a) =>
+      a.at === null || a.at <= now - WEEK ? [] : [{ ...a, at: a.at }],
+    )
+    .toSorted((a, b) => b.at - a.at);
+  const busy = agents.filter((a) => a.atWork);
   return {
-    /** How many of the agents that have it by name used it in the last week; undefined where there are none. */
-    lately:
-      byName.length === 0
-        ? undefined
-        : byName.filter((h) => h.used.some((u) => u.at > now - WEEK)).length,
+    atWork: busy.length === 0 ? undefined : fewNamed(busy),
+    used: used.length === 0 ? undefined : fewNamed(used),
+    through,
+  };
+}
+
+/** What somebody about to take the key from everyone, or remove it, wants to know: whose work stops, and what that leaves alone. */
+export function beforeTakingAll(
+  agents: readonly KeyHolder[],
+  now: number,
+  through: boolean,
+) {
+  return {
+    lately: latelyOf(
+      agents
+        .flatMap((h) => [h, ...h.passedTo])
+        .map((h) => ({
+          login: h.login,
+          at: h.used[0]?.at ?? null,
+          atWork: h.atWork,
+        })),
+      now,
+      through,
+    ),
     /** Whose other keys of the same name some of them use instead, each once. */
     others: [
       ...new Set(

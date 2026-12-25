@@ -13,6 +13,7 @@ import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
 import { requirePerson } from "../keys/keys-http.ts";
+import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import * as Can from "../repo/can.ts";
 import { can } from "../repo/can.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -22,6 +23,7 @@ import { readObject } from "../tenant/tenant-parse.ts";
 import type * as Codespaces from "./codespaces.ts";
 import * as CodespacesClient from "./codespaces-client.ts";
 import * as CodespacesOps from "./codespaces-ops.ts";
+import { orgSecretsReaching } from "./codespaces-org.ts";
 import { REPO_CODESPACES_ROUTES } from "./codespaces-routes.ts";
 
 const invalid = (message: string): never => {
@@ -126,6 +128,18 @@ async function routeCodespaces(
       type: "forbidden",
       message: "A secret is managed by someone with an account",
     });
+  const limit = Number(url.searchParams.get("limit") ?? "30");
+  const offset = Number(url.searchParams.get("offset") ?? "0");
+  if (route.path === "/codespaces/organization-secrets")
+    return json(
+      await orgSecretsReaching(
+        access.context,
+        "codespaces",
+        subject.accountId,
+        limit,
+        offset,
+      ),
+    );
   const { env, entity } = access.context;
   const keys: CodespacesClient.Access = {
     KeysDomain: env.KeysDomain,
@@ -140,8 +154,6 @@ async function routeCodespaces(
     home: { tenantId: entity.tenantId, generation: entity.generation },
   };
   const name = (params["name"] ?? "").toUpperCase();
-  const limit = Number(url.searchParams.get("limit") ?? "30");
-  const offset = Number(url.searchParams.get("offset") ?? "0");
   switch (route.method + " " + route.path.replace(/\(.*?\)/g, "")) {
     case "GET /codespaces/public-key":
       return json(await CodespacesClient.publicKey(keys, scope));
@@ -153,23 +165,27 @@ async function routeCodespaces(
       requirePerson(access);
       const body = await readObject(request);
       const value = valueOf(body);
-      const done = await CodespacesClient.put(
-        keys,
-        scope,
-        name,
-        {
-          ...(value === undefined ? {} : { value }),
-          ...(body["where"] === undefined
-            ? {}
-            : { place: CodespacesOps.placeIn(body["where"]) ?? null }),
-        },
-        write,
+      const done = await SavedNamesMark.around(access.context.sql, () =>
+        CodespacesClient.put(
+          keys,
+          scope,
+          name,
+          {
+            ...(value === undefined ? {} : { value }),
+            ...(body["where"] === undefined
+              ? {}
+              : { place: CodespacesOps.placeIn(body["where"]) ?? null }),
+          },
+          write,
+        ),
       );
       return json(done, done.created ? 201 : 200);
     }
     case "DELETE /codespaces/secrets/:name":
       requirePerson(access);
-      await CodespacesClient.remove(keys, scope, name, write);
+      await SavedNamesMark.around(access.context.sql, () =>
+        CodespacesClient.remove(keys, scope, name, write),
+      );
       return new Response(null, { status: 204 });
     default:
       throw new HttpError({

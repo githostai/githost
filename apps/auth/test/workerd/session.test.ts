@@ -481,8 +481,8 @@ async function makerHeard(
     );
 }
 
-/** The agent's account/run events, told its home or still to be, oldest first. */
-async function runEvents(): Promise<unknown[]> {
+/** The agent's account/run events, or its other ones of `type`, told its home or still to be, oldest first. */
+async function runEvents(type = "account/run"): Promise<unknown[]> {
   const sent = (
     await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))
   ).flatMap((s): readonly unknown[] => {
@@ -499,8 +499,7 @@ async function runEvents(): Promise<unknown[]> {
   const bySeq = new Map(
     [...sent, ...waiting]
       .filter(
-        (e) =>
-          field(e, "type") === "account/run" && field(e, "accountId") === AGENT,
+        (e) => field(e, "type") === type && field(e, "accountId") === AGENT,
       )
       .map((e) => [Number(field(e, "seq")), e]),
   );
@@ -8571,7 +8570,11 @@ describe("a Claude limit that may have lifted before its reset (githost#1049)", 
     expect(await newest()).toMatchObject({ waitsUntil: until, wokenBy: null });
     return { id, before: (await jobs()).length };
   };
-  const answered = async (id: string): Promise<void> => {
+  const answered = async (
+    id: string,
+    turn = "t1",
+    at = Date.now() + 1_000,
+  ): Promise<void> => {
     const answer = await call(
       AGENT,
       await seal("agent"),
@@ -8581,9 +8584,9 @@ describe("a Claude limit that may have lifted before its reset (githost#1049)", 
         session: id,
         turns: [
           {
-            turn: "t1",
+            turn,
             state: "idle",
-            at: Date.now() + 1_000,
+            at,
             usage: [
               {
                 model: "claude-opus-5-5",
@@ -8781,6 +8784,40 @@ describe("a Claude limit that may have lifted before its reset (githost#1049)", 
     await move(moveOf(id, 3, "running"));
     await move(moveOf(id, 4, "asleep", { cut: "machine-stopped" }));
     expect(await makerHeard(true)).toEqual([WAITS]);
+  });
+
+  it("tells its home that Claude answered it, and what it had waited for, once each time it comes up", async () => {
+    const until = Date.now() + HOUR;
+    const { id } = await waiting(until);
+    const told = async (): Promise<unknown[]> =>
+      (await runEvents("account/answered")).map((e) => field(e, "waited"));
+    await answered(id, "t0", Date.now() - HOUR);
+    expect(await told()).toEqual([]);
+    await move(moveOf(id, 3, "running"));
+    await answered(id);
+    await answered(id, "t2");
+    expect(await told()).toEqual([until]);
+    await move(moveOf(id, 4, "asleep"));
+    await move(moveOf(id, 5, "running"));
+    await answered(id, "t3", Date.now() + HOUR);
+    expect(await told()).toEqual([until, null]);
+    const last = (await runEvents("account/answered")).at(-1);
+    expect(last).toMatchObject({
+      about: { kind: "runner", id: "r1", of: ACCOUNTS.person },
+    });
+    // Woken by somebody, answered, asleep and up again with no wake said: each is told, the quick one once.
+    await move(moveOf(id, 6, "asleep"));
+    expect(await wakeCheck({})).toMatchObject({ wake: true });
+    await answered(id, "t4", Date.now() + HOUR);
+    await move(moveOf(id, 7, "running"));
+    await answered(id, "t5", Date.now() + HOUR);
+    expect(await told()).toHaveLength(3);
+    await move(moveOf(id, 8, "asleep"));
+    await move(moveOf(id, 9, "running"));
+    await answered(id, "t6", Date.now() + HOUR);
+    expect(await told()).toHaveLength(4);
+    // By a machine's clock that runs fast, it's no later than githost heard of it.
+    expect(Number(field(last, "answeredAt"))).toBeLessThanOrEqual(Date.now());
   });
 
   it("is an ordinary wake at its reset, when the try never came up", async () => {
@@ -10173,15 +10210,17 @@ describe("the wake check", () => {
     await turn("working", now + 20);
     expect(await told()).toMatchObject({ asks: null, answered: null });
     expect(await rest()).toMatchObject({ what: [{ ...on(12), at: now - 5 }] });
-    // That turn over with the question still open, its home hears it at once. So does the home of an agent whose
-    // short turn was heard to begin only after it had asked (githost#1026).
+    // That turn over with the question still open, its home hears it at once, and that it rests on it, or lists would
+    // say it's working. So does the home of an agent whose short turn was heard to begin only after it had asked
+    // (githost#1026).
     await turn("idle", now + 25);
     expect(await told()).toMatchObject({
       asksAt: now - 5,
       asksThing: "issue/12",
-      resting: null,
+      resting: now + 25,
     });
     await turn("working", now + 28);
+    expect(await told()).toMatchObject({ asks: null, resting: null });
     // It takes one back, and nothing else it waits on goes with it (githost#886).
     await post("/goal/asked", { what: [on(13)], asks: true, at: now + 30 });
     await post("/goal/asked", { what: [on(12)], asks: false, at: now + 40 });
@@ -13549,6 +13588,7 @@ describe("the owner's list", () => {
         generation: 1,
         compact: { state: "running", since: 1, session: id },
         runner: "r1",
+        startedBy: null,
       },
     );
     expect(stale.status).toBe(204);
@@ -13564,6 +13604,7 @@ describe("the owner's list", () => {
         generation: 9,
         compact: { state: "running", since: 1, session: id },
         runner: "r1",
+        startedBy: null,
       },
     );
     expect(other.status).toBe(403);

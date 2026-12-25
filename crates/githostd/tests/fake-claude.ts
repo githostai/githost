@@ -87,6 +87,8 @@ type Knobs = {
   /** A conversation somebody has open in a terminal of their own: listed with the session's id. */
   window?: { sessionId: string; pid: number };
   failStart?: boolean;
+  /** This many launches find their folder's trust written away by another session just before them. */
+  losesTrust?: number;
   skipMcp?: boolean;
   /** How long a launch's command goes on after its session began, as on a busy machine. */
   returnsAfterMs?: number;
@@ -338,8 +340,16 @@ function trusted(cwd: string): boolean {
     }
     if (dirname(d) === d) break;
   }
+  const lost = join(dir, "trust-lost");
+  const times = existsSync(lost) ? readFileSync(lost, "utf8").length : 0;
   const within = (k: string, of: string): boolean =>
     of === k || of.startsWith(k.endsWith("/") ? k : `${k}/`);
+  if (times < (knobs.losesTrust ?? 0)) {
+    appendFileSync(lost, "x");
+    for (const k of Object.keys(j.projects ?? {}))
+      if (within(k, real)) delete j.projects?.[k];
+    writeFileSync(join(home, ".claude.json"), JSON.stringify(j));
+  }
   return Object.entries(j.projects ?? {}).some(
     ([k, v]) =>
       v.hasTrustDialogAccepted === true &&

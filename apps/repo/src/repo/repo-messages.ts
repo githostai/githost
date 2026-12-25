@@ -7,6 +7,8 @@ import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import type * as AgentWork from "../agent-work/agent-work.ts";
+import * as SavedNamesActor from "../saved-names/saved-names-actor.ts";
+import type * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import * as AuditActor from "../audit/audit-actor.ts";
 import * as CiActor from "../ci/ci-actor.ts";
 import * as IssuesActor from "../issues/issues-actor.ts";
@@ -50,6 +52,7 @@ import type * as RepoSql from "./repo-sql.ts";
 type RepoDomainMessage =
   | RepoActor.Message
   | AuditActor.Message
+  | SavedNamesMark.Message
   | StoredActor.Message
   | RefsActor.Message
   | ObjectsActor.Message
@@ -100,6 +103,8 @@ async function receiveRepoDomainMessage(
       return RepoActor.receive(access, message as RepoActor.Message);
     case "audit":
       return AuditActor.receive(access, message as AuditActor.Message);
+    case "saved-names":
+      return SavedNamesActor.receive(access, message as SavedNamesMark.Message);
     case "stored":
       return StoredActor.receive(access, message as StoredActor.Message);
     case "refs":
@@ -182,6 +187,7 @@ async function receiveRepoDomainMessage(
 const repoDomainPolicies: Queue.Policies<RepoDomainMessage> = {
   ...RepoActor.policies,
   ...AuditActor.policies,
+  ...SavedNamesActor.policies,
   ...StoredActor.policies,
   ...RefsActor.policies,
   ...ObjectsActor.policies,

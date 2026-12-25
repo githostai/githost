@@ -110,6 +110,95 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shot("take-out-1440", true);
 
+  // Refused in the website's own editor: who set it up and its page are said there, and that page leads back.
+  const SQL = "DROP TABLE old_25;\n";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/harbor/host/edit?ref=main&new=1&path=migrations`);
+  await page.locator("#fe-name").fill("0025-drop.sql");
+  await page.locator("#fe-content").fill(SQL);
+  await page.locator("[data-commit-go]").click();
+  await page.locator(".flash-danger").waitFor();
+  const refusal = await text(".flash-danger");
+  check(
+    "the editor says what was wrong, and who set the mod up",
+    refusal.includes("drops data") && refusal.includes("set this mod up"),
+    refusal,
+  );
+  await shot("editor-refused-390");
+  await page
+    .locator(".flash-danger")
+    .getByRole("link", { name: "See what it does" })
+    .click();
+  await page.waitForURL(/\/mods\/migrations\?back=/);
+  check(
+    "the mod's page has what it told them",
+    /refused your commit[^]*0025-drop\.sql/.test(await text(".alone-yours")),
+  );
+  await shot("from-the-editor-390", true);
+  await page
+    .getByRole("link", { name: "Back to the file you were writing" })
+    .click();
+  await page.waitForURL(/\/edit\?/);
+  await page.waitForTimeout(500);
+  check(
+    "and leads back to the file, with its text and name",
+    (await page.locator("#fe-content").inputValue()) === SQL &&
+      (await page.locator("#fe-name").inputValue()) === "0025-drop.sql",
+    await page.locator("#fe-name").inputValue(),
+  );
+  await shot("back-in-the-editor-390");
+  await page.goto(
+    `${mods}/migrations?back=https://example.com/harbor/host/edit`,
+  );
+  check(
+    "it leads nowhere else",
+    (await page
+      .getByRole("link", { name: "Back to the file you were writing" })
+      .count()) === 0,
+  );
+  // Refused as an upload: the mod's page opens beside it, so the chosen file stays.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/harbor/host/upload?ref=main&path=migrations`);
+  await page.locator("#up-files").setInputFiles({
+    name: "0026-drop.sql",
+    mimeType: "text/plain",
+    buffer: Buffer.from("DROP TABLE old_26;\n"),
+  });
+  await page.locator("[data-commit-go]").click();
+  await page.locator(".flash-danger", { hasText: "0026-drop.sql" }).waitFor();
+  await shot("upload-refused-390", true);
+  const [beside] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page
+      .locator(".flash-danger")
+      .getByRole("link", { name: "See what it does" })
+      .click(),
+  ]);
+  await beside.waitForLoadState();
+  check(
+    "from a refused upload, the mod's page opens beside it",
+    /0026-drop\.sql/.test(await text(".alone-yours", beside)),
+  );
+  await beside.close();
+  check(
+    "and the file is still chosen, ready to commit",
+    (await text("[data-file-chooser]")).includes("0026-drop.sql") &&
+      (await page.locator("[data-commit-go]").isEnabled()),
+  );
+
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${base}/harbor/host`);
+    const front = await text("[aria-labelledby=mods-here-h]");
+    check(
+      `the front page says a mod can refuse a commit, at ${String(width)}`,
+      front.includes("can refuse a commit or a push that changes migrations/"),
+      front,
+    );
+    await page.locator("#mods-here-h").scrollIntoViewIfNeeded();
+    await shot(`front-${String(width)}`);
+  }
+
   // One of several hooks, which judges no push.
   await page.goto(`${mods}/pages`);
   check(
@@ -142,7 +231,7 @@ export default async function walk(w: Walk): Promise<void> {
   console.log("a stranger reads: " + told);
   check(
     "a stranger learns that it refused, and not what, whose or where",
-    told.includes("4 pushes in all") &&
+    told.includes("6 pushes in all") &&
       !/drop\.sql|drops data, so|harbor\/lead|to main/.test(told),
     told,
   );

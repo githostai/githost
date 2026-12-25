@@ -418,7 +418,7 @@ function code(action: string, p: Record<string, unknown>): Response {
       });
     case "history":
       // The page that runs is ada's agent's own work: pushed and written by it.
-      if (path === "tally.html")
+      if (path === "tally.html" || path === "site/index.html")
         return answered({
           commits: commits.slice(0, 1).map((c) => ({
             ...c,
@@ -906,6 +906,56 @@ draw();
 </html>
 `;
 
+/** A page of a site, whose pictures and styles are files beside it (githost#1054): one of them isn't there. */
+const SITE_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<title>Boats</title>
+<link rel="stylesheet" href="look/site.css">
+<script src="menu.js"></script>
+</head>
+<body>
+<h1 id="h">Boats</h1>
+<img id="boat" src="pictures/boat.png" alt="A boat" onerror="this.remove()">
+<img id="sized" srcset="pictures/boat.png 1x, pictures/dot.png 2x" alt="A boat, by size">
+<img id="gone" src="pictures/gone.png" alt="A boat that isn't there" onerror="this.dataset.failed = 'yes'">
+<p id="own" style="background: url(pictures/dot.png)">Open every day.</p>
+<p id="added"></p>
+<button id="print" onclick="print()">Print</button>
+<script>
+const more = new Image();
+more.src = "pictures/secret.png";
+document.getElementById("added").append(more);
+</script>
+</body>
+</html>
+`;
+/** Its files. The stylesheet names its own from its own folder, and imports another. */
+const SITE_FILES: Readonly<Record<string, string | Uint8Array<ArrayBuffer>>> = {
+  "site/index.html": SITE_PAGE,
+  "site/look/site.css": `@import "colors.css";\n#h { background: url("../pictures/dot.png"); }\n`,
+  "site/look/colors.css": "h1 { color: rgb(1, 2, 3); }\n",
+  "site/menu.js": "document.title = 'ran';\n",
+  "site/pictures/boat.png": new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAIAAADRv8uKAAAAK0lEQVR4nO3NMQ0AAAgDsIlAJ+oQiAw4mvRvqudExGKxWCwWi8VisVj8N17poa1sPEnmUQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  ),
+  "site/pictures/dot.png": new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGP4cMIGK2IYWhIABKd9ARQ+R7IAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  ),
+  "site/pictures/secret.png": new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGP4cMIGK2IYWhIABKd9ARQ+R7IAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  ),
+};
+
 /** A file kept in Git LFS, 4.2 MB: all that git holds of it. */
 const LFS_POINTER = `version https://git-lfs.github.com/spec/v1
 oid sha256:${"4d7a2146".repeat(8)}
@@ -918,6 +968,18 @@ const LFS_REMOVED = "0badf11e".repeat(8);
 const LFS_HERE = "5e0c91b3".repeat(8);
 
 function blob(p: Record<string, unknown>): Response {
+  const site = SITE_FILES[typeof p.path === "string" ? p.path : ""];
+  if (site !== undefined)
+    return new Response(site, {
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-githost-oid": oid(0x12),
+        "x-githost-size": String(
+          typeof site === "string" ? Buffer.byteLength(site) : site.length,
+        ),
+        "x-githost-ref": "refs/heads/main",
+      },
+    });
   if (
     p.path !== "README.md" &&
     p.path !== "src/parse.ts" &&
@@ -2866,6 +2928,23 @@ export class RepoDomain {
     this.deleted =
       ctx.id.name === "r11" || ctx.id.name === "r12" ? ctx.id.name : null;
   }
+  /** The repository's own secrets, and its organization's that reach it; undefined for any other call, or signed out. */
+  secrets(request: Request): Response | undefined {
+    const { pathname } = new URL(request.url);
+    if (request.headers.get("authorization") === null) return undefined;
+    // atlas's; no Codespaces one reaches empty-repo, whose Actions ones can't be read.
+    if (/^\/(ci|codespaces)\/organization-secrets$/.test(pathname))
+      return this.empty && pathname.startsWith("/ci/")
+        ? json({ type: "unavailable", message: "Try again" }, 503)
+        : orgSecretsAnswer(this.atlas, pathname.startsWith("/ci/"));
+    if (pathname === "/ci/secrets/public-key")
+      return secretsAnswer("GET", "/public-key");
+    if (pathname.startsWith("/ci/secrets"))
+      return secretsAnswer(request.method, pathname.slice("/ci".length));
+    return pathname.startsWith("/codespaces/")
+      ? secretsAnswer(request.method, pathname.slice("/codespaces".length))
+      : undefined;
+  }
   /** One id posts once, as the Repo has it (apps/repo/src/sends): "none" for what carries none, "made" the first time. */
   async sendOnce(request: Request): Promise<Response | "none" | "made"> {
     const { pathname } = new URL(request.url);
@@ -2955,6 +3034,8 @@ export class RepoDomain {
     }
     if (this.hidden)
       return json({ type: "not-found", message: "Not Found" }, 404);
+    const secrets = this.secrets(request);
+    if (secrets !== undefined) return secrets;
     if (this.empty) return emptyRepo(request);
     if (this.notes) return notesRepo(request);
     if (this.legacy) return legacyRepo(request);
@@ -3077,15 +3158,6 @@ export class RepoDomain {
       return (
         scoutToStrangers(url) ??
         json({ type: "not-found", message: "Not Found" }, 404)
-      );
-    if (url.pathname === "/ci/secrets/public-key")
-      return secretsAnswer("GET", "/public-key");
-    if (url.pathname.startsWith("/ci/secrets"))
-      return secretsAnswer(request.method, url.pathname.slice("/ci".length));
-    if (url.pathname.startsWith("/codespaces/"))
-      return secretsAnswer(
-        request.method,
-        url.pathname.slice("/codespaces".length),
       );
     if (request.method === "PUT" && url.pathname === "/ci/workflows/enabled") {
       const ask = (await request.json()) as {
@@ -7790,6 +7862,23 @@ const secretsKept = [
   selectedAgents: 0,
   ...x,
 }));
+/** An organization's secrets that reach one of its repositories, as its Repo names them: NPM_TOKEN is atlas's own too. */
+function orgSecretsAnswer(some: boolean, jobs: boolean): Response {
+  const names = !some
+    ? []
+    : jobs
+      ? ["NPM_TOKEN", "PAGERDUTY_INTEGRATION_KEY_FOR_ESCALATIONS"]
+      : ["ANTHROPIC_API_KEY", "NPM_TOKEN", "SENTRY_AUTH_TOKEN"];
+  return json({
+    totalCount: names.length,
+    secrets: names.map((name, i) => ({
+      name,
+      createdAt: now - 90 * H,
+      updatedAt: now - (i + 30) * H,
+    })),
+  });
+}
+
 /** A level's secrets, at `path` past its own prefix: `/public-key`, `/secrets[/NAME[/repositories|/agents]]`. */
 function secretsAnswer(method: string, path: string): Response {
   const [, at, name, rest] = path.split("/");

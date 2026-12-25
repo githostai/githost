@@ -200,6 +200,13 @@ function constructRepo(
     );
     // Its makers' role, in the same batch as its listing: no moment when it's there and they aren't.
     ReplicationOps.recordMakers(context, made, makers, now);
+    // It saves none, so its home needn't wonder.
+    ReplicationOps.recordSavedNames(
+      context,
+      made.repoId,
+      { names: [], missing: [] },
+      now,
+    );
     // A fork's network, borrowed packs and first refs, in the same transaction (forks-ops.ts).
     if (fork !== null) {
       ForksOps.initFork(context.sql, made.parentId, fork.init, fork.act, now);

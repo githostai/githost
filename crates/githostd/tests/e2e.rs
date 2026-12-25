@@ -852,6 +852,13 @@ fn leaving_again_after_a_refused_save_still_names_the_work() {
     assert!(folder.join("work/new.txt").exists());
 }
 
+/// Copies githost-runner to `to`, by a process of its own: a program another test starts just then would inherit the copy
+/// while it's open to be written, and Linux runs no file that is (ETXTBSY).
+fn copy_program(to: &Path) {
+    let copied = Command::new("cp").arg(program()).arg(to).status();
+    assert!(copied.unwrap().success());
+}
+
 #[test]
 fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
     // As Homebrew lays it out: a folder for each version, and a link to the one that's installed.
@@ -860,7 +867,7 @@ fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
     let version = |v: &str| {
         let at = brew.join("Cellar/githostd").join(v).join("bin/githostd");
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::copy(program(), &at).unwrap();
+        copy_program(&at);
         at
     };
     let link = brew.join("githostd");
@@ -893,25 +900,29 @@ fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
     let hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    let asked = {
+    let (asked, said) = {
         let mut c = Command::new("sh")
             .args(["-c", hook])
             .stdin(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         let call = json!({ "tool_name": "Read", "tool_input": { "file_path": r.home.join("agents/ivy/notes.md") }, "cwd": r.home.join("agents/ivy") });
         // It answers without reading this where it has nothing to pass on, and may be gone by now.
         let _ =
             std::io::Write::write_all(&mut c.stdin.take().unwrap(), call.to_string().as_bytes());
-        c.wait().unwrap().code()
+        let out = c.wait_with_output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
     };
     let log = || std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default();
     let at = || std::fs::read_to_string(r.home.join("helper-addr")).unwrap_or_default();
     assert_eq!(
         asked,
         Some(0),
-        "{hook}: it's at {}, and said {}",
+        "{hook}: {said}\nit's at {}, and said {}",
         at(),
         log()
     );
@@ -962,7 +973,7 @@ fn a_runner_says_its_versions_and_goes_on_as_a_newer_one_installed_where_it_ran_
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("brew-new-{}", std::process::id()));
     let old = brew.join("Cellar/githostd/1/bin/githostd");
     std::fs::create_dir_all(old.parent().unwrap()).unwrap();
-    std::fs::copy(program(), &old).unwrap();
+    copy_program(&old);
     let link = brew.join("githostd");
     std::os::unix::fs::symlink(&old, &link).unwrap();
 
@@ -1241,6 +1252,51 @@ fn a_start_that_cant_go_on_with_a_conversation_keeps_it_and_leaves_a_persons_win
         (&json!(true), &json!(true), &native),
         "{a}"
     );
+}
+
+/// Every Claude Code on a computer writes the person's `.claude.json` whole, from what it read earlier. One that's
+/// just starting can so write away the trust another agent's folder was given a moment before, and Claude Code
+/// refuses to start there. The folder is trusted again, and the launch asked again.
+#[test]
+fn a_launch_whose_folders_trust_was_written_away_is_asked_again() {
+    let fake = Fake::start();
+    fake.agent("vera", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    fake.push_job(
+        json!({ "id": "v1", "kind": "start", "agent": { "login": "vera" }, "session": "s-vera-1" }),
+    );
+    let first = ack_of(&fake, "v1", 60);
+    assert_eq!(first["ok"], true, "{first}");
+    fake.wait_call(40, |c| {
+        c.1 == "/api/runner/sessions/s-vera-1/state" && c.2["state"] == "asleep"
+    });
+    // A repository of its own takes no trust from the agents' folder.
+    git(&r.home.join("agents/vera"), &["init", "-q"]);
+    let lost = r.home.join("claude/fake/trust-lost");
+    let wake = |id: &str, times: usize| {
+        let _ = std::fs::remove_file(&lost);
+        std::fs::write(
+            r.home.join("claude/fake/knobs.json"),
+            json!({ "losesTrust": times }).to_string(),
+        )
+        .unwrap();
+        fake.push_job(json!({ "id": id, "kind": "wake", "agent": { "login": "vera" }, "session": "s-vera-1" }));
+        let a = ack_of(&fake, id, 60);
+        (a, std::fs::read(&lost).unwrap_or_default().len())
+    };
+    // Lost every time, it's a failure, and says what Claude Code said.
+    let (a, times) = wake("v2", 1000);
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(
+        a["error"]
+            .as_str()
+            .unwrap()
+            .contains("Workspace not trusted"),
+        "{a}"
+    );
+    assert_eq!(times, 5, "{a}");
+    let (a, times) = wake("v3", 2);
+    assert_eq!((&a["ok"], times), (&json!(true), 2), "{a}");
 }
 
 #[test]
@@ -4916,6 +4972,166 @@ fn in_a_codespace_a_session_begins_in_the_clone() {
     );
 }
 
+/// A conversation no start decided the rules of, as one that began on an earlier githost-runner: its next wake does,
+/// says so once, and the page says it from then on (githost#1034).
+#[test]
+fn a_wake_gives_an_older_conversation_its_repositorys_rules() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let code = fake.repo("work");
+    let keeps = json!({ "permissions": { "ask": ["Bash(git push:*)"], "deny": ["Bash(git tag:*)"] }, "hooks": {} });
+    keeps_for_claude(&fake, "work", &[(".claude/settings.json", keeps)]);
+    let r = start_runner(&fake, json!({}), json!({ "idleMs": 1500 }));
+    let asleep = |times: usize| {
+        let until = Instant::now() + Duration::from_secs(60);
+        let state = "/api/runner/sessions/s-wren-1/state";
+        while fake
+            .calls(state)
+            .iter()
+            .filter(|c| c.2["state"] == "asleep")
+            .count()
+            < times
+        {
+            assert!(Instant::now() < until, "it never slept");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    fake.push_job(
+        json!({ "id": "o1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1" }),
+    );
+    let a = ack_of(&fake, "o1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    asleep(1);
+    let folder = r.home.join("agents/wren");
+    let from = fake.bare("work");
+    git(&folder, &["clone", "-q", from.to_str().unwrap(), "work"]);
+    // A wake reads the clone that's there and asks nobody, whatever address the clone names.
+    let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    elsewhere.set_nonblocking(true).unwrap();
+    let work = folder.join("work");
+    let named = format!("http://{}/x.git", elsewhere.local_addr().unwrap());
+    git(&work, &["remote", "set-url", "origin", &named]);
+    let more = work.join(".git/more");
+    std::fs::write(&more, format!("[remote \"origin\"]\n\turl = {code}\n")).unwrap();
+    git(
+        &work,
+        &["config", "--add", "include.path", more.to_str().unwrap()],
+    );
+    assert!(settings_of(&newest(&roster(&r)))["permissions"]["ask"].is_null());
+    let wake = |id: &str| {
+        fake.push_job(json!({ "id": id, "kind": "wake", "agent": { "login": "wren" }, "session": "s-wren-1" }));
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        newest(&roster(&r))
+    };
+    let words = "Of this repository's own Claude Code settings";
+    let there = wake("o2");
+    let held = settings_of(&there)["permissions"].clone();
+    assert_eq!(held["ask"], json!(["Bash(git push:*)"]), "{held}");
+    assert!(
+        held["deny"].to_string().contains("Bash(git tag:*)"),
+        "{held}"
+    );
+    assert!(there["next"].to_string().contains(words), "{there}");
+    assert!(elsewhere.accept().is_err(), "it asked where the clone said");
+    fake.wait_call(30, |c| {
+        c.2.to_string()
+            .contains("only its `ask` and `deny` rules are used")
+    });
+    asleep(2);
+    let there = wake("o3");
+    let held = settings_of(&there)["permissions"].clone();
+    assert_eq!(held["ask"], json!(["Bash(git push:*)"]), "{held}");
+    assert!(
+        !there["next"].to_string().contains(words),
+        "said once: {there}"
+    );
+}
+
+/// With several repositories none of their settings are used, and the agent and its page say so where any keeps some
+/// (githost#1034): from the start where they're cloned for it, and once at a wake where it cloned them itself.
+#[test]
+fn an_agent_with_several_repositories_hears_their_rules_arent_used() {
+    let fake = Fake::start();
+    let (work, other) = (fake.repo("work"), fake.repo("other"));
+    let keeps = json!({ "permissions": { "deny": ["Bash(git tag:*)"] } });
+    keeps_for_claude(&fake, "work", &[(".claude/settings.json", keeps)]);
+    let r = start_runner(&fake, json!({}), json!({ "idleMs": 1500 }));
+    let words = "You have several repositories, so none of their own Claude Code settings";
+    let page = "Those that keep some: work.";
+    let asleep = |session: &str| {
+        let of = format!("/api/runner/sessions/{session}/state");
+        fake.wait_call(60, |c| c.1 == of && c.2["state"] == "asleep");
+    };
+    let done = |job: serde_json::Value| {
+        let id = job["id"].as_str().unwrap().to_string();
+        fake.push_job(job);
+        let a = ack_of(&fake, &id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        newest(&roster(&r))
+    };
+    let said_of = |agent: &str| {
+        fake.wait_call(60, |c| {
+            c.2["sessions"].as_array().is_some_and(|all| {
+                all.iter().any(|x| {
+                    x["agent"] == agent && x["setup"]["settings"].to_string().contains(page)
+                })
+            })
+        });
+    };
+
+    fake.agent("wren", "x");
+    let there = done(
+        json!({ "id": "m1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "repos": [{ "url": work }, { "url": other }] }),
+    );
+    assert!(there["prompt"].to_string().contains(words), "{there}");
+    assert!(settings_of(&there)["permissions"]["deny"].is_null());
+    said_of("wren");
+
+    fake.agent("robin", "x");
+    let there = done(
+        json!({ "id": "m2", "kind": "start", "agent": { "login": "robin" }, "session": "s-robin-1" }),
+    );
+    assert!(!there.to_string().contains(words), "{there}");
+    asleep("s-robin-1");
+    let folder = r.home.join("agents/robin");
+    for name in ["work", "other"] {
+        git(
+            &folder,
+            &["clone", "-q", fake.bare(name).to_str().unwrap(), name],
+        );
+    }
+    let wake = |id: &str| {
+        done(
+            json!({ "id": id, "kind": "wake", "agent": { "login": "robin" }, "session": "s-robin-1" }),
+        )
+    };
+    let there = wake("m3");
+    assert!(there["next"].to_string().contains(words), "{there}");
+    assert!(there["next"].to_string().contains(page), "{there}");
+    said_of("robin");
+    let slept = |n: usize| {
+        let until = Instant::now() + Duration::from_secs(60);
+        while fake
+            .calls("/api/runner/sessions/s-robin-1/state")
+            .iter()
+            .filter(|c| c.2["state"] == "asleep")
+            .count()
+            < n
+        {
+            assert!(Instant::now() < until, "it never slept");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    slept(2);
+    let there = wake("m4");
+    assert!(
+        !there["next"].to_string().contains(words),
+        "said once: {there}"
+    );
+}
+
 /// On a person's own computer an agent keeps to its repository's `ask` and `deny` rules from its first turn, though it
 /// begins outside the clone (githost#1034), and to what they are now each time it wakes.
 #[test]
@@ -5825,6 +6041,28 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
         &["clone", "-q", &authed, dir.to_str().unwrap()],
     );
     git(dir, &["remote", "set-url", "origin", url]);
+}
+
+/// The trust an agent's own folder has from the one all agents work in can be written away too (githost#1053).
+#[test]
+fn a_launch_in_an_agents_own_folder_is_asked_again_where_its_trust_was_written_away() {
+    let fake = Fake::start();
+    fake.agent("wren", "unused-until-minted");
+    let person = home();
+    let fakes = person.join(".claude/fake");
+    std::fs::create_dir_all(&fakes).unwrap();
+    std::fs::write(
+        fakes.join("knobs.json"),
+        json!({ "losesTrust": 2 }).to_string(),
+    )
+    .unwrap();
+    let _c = Contained::start(&fake, &person);
+    fake.push_job(
+        json!({ "id": "j1", "kind": "start", "agent": { "login": "wren" }, "session": "s-1" }),
+    );
+    let a = ack_of(&fake, "j1", 60);
+    let lost = std::fs::read(fakes.join("trust-lost")).unwrap_or_default();
+    assert_eq!((&a["ok"], lost.len()), (&json!(true), 2), "{a}");
 }
 
 /// Claude Code's first run on a new machine takes seconds, its program read from a disk nothing has read yet

@@ -40,6 +40,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
+import type { Locator } from "playwright-core";
 import { startModel } from "../../plugins/githost/test/made-up-model.ts";
 import { withoutRules } from "../../plugins/githost/test/terminal.ts";
 import type { LiveWalk } from "../../scripts/live.ts";
@@ -68,6 +69,8 @@ const COMPUTER = "studio";
 const OFFLINE_S = 10;
 const ALLOWED = "touch allowed && echo it-ran";
 const REFUSED = "touch refused";
+/** Allowed, and it fails: whoever allowed it is told. */
+const FAILS = "mkdir no-such-pier/berth";
 const NO = "Leave the second file out.";
 /** What the agent asks in its own words: one with a choice to make, one where several may fit. */
 const [WHICH, WHERE] = ["Which database?", "Which regions?"];
@@ -146,7 +149,9 @@ const LATER = {
 const LATE_WORDS = "Tie up on the lee side.";
 const LATE_NO = "Once was enough.";
 /** What it's allowed to run after it has gone to sleep: a line each time, to count them by. */
-const LATE_STEP = "echo again >> ~/late-steps";
+const LATE_STEP = "echo again >> late-steps";
+/** The folder it asks that from. Its computer back, the agent is at the top of its own again. */
+const PIER = "pier";
 const WHILE_ASLEEP = "Written while its computer slept.";
 /** From when a sleep is long enough to see what becomes of an agent that rests there. */
 const RESTS_FROM_S = 25 * 60;
@@ -367,6 +372,7 @@ exit $s`;
         `CALL Bash ${JSON.stringify({ command: ALLOWED, description: "Make the first file" })}`,
         `CALL AskUserQuestion ${JSON.stringify(ASKS)}`,
         `CALL Bash ${JSON.stringify({ command: REFUSED, description: "Make the second file" })}`,
+        `CALL Bash ${JSON.stringify({ command: FAILS, description: "Make a folder for the berth" })}`,
         `CALL WebFetch ${JSON.stringify({ url: PAGE, prompt: "What is it?" })}`,
         `CALL mcp__harbor__book_berth ${JSON.stringify({ note: BERTH })}`,
         `CALL Bash ${JSON.stringify({ command: LONG, description: "Write the list of berths" })}`,
@@ -566,7 +572,7 @@ exit $s`;
     await card.getByRole("button", { name: "Allow once" }).tap();
     await until("the command ran", 60, () => files().includes("/allowed"));
     check("the command ran on the computer", true);
-    await says("the page says so", /Allowed\./);
+    await says("the page says that it ran", /ran it/);
     await looks("2-allowed");
 
     if (ASLEEP_S > 0)
@@ -584,11 +590,22 @@ exit $s`;
     const answer = card.getByRole("button", { name: "Answer", exact: true });
     const which = card.locator("[data-ask]").first();
     const where = card.locator("[data-ask]").last();
+    // From the card's top, whichever way the page has scrolled.
+    const topOf = async (l: Locator): Promise<number> =>
+      (await l.boundingBox())?.y ?? Number.NaN;
+    const stands = async (): Promise<number> =>
+      Math.round((await topOf(answer)) - (await topOf(card)));
+    const stood = await stands();
+    await which.getByText("SQLite", { exact: true }).tap();
+    check("a choice doesn't move Answer", (await stands()) === stood);
+    await card.getByRole("button", { name: "Clear my choice" }).tap();
+    check("nor does clearing it", (await stands()) === stood);
     await which.getByText("SQLite", { exact: true }).tap();
     await answer.tap();
     await sleep(1000);
     check("a question left out isn't sent", await answer.isVisible());
     await which.getByRole("textbox").fill(BESIDE);
+    check("nor do a few words", (await stands()) === stood);
     await where.getByText("East", { exact: true }).tap();
     await where.getByText("West", { exact: true }).tap();
     await looks("2c-chosen");
@@ -624,6 +641,12 @@ exit $s`;
     await looks("3-refused");
     check("the second file isn't there", !files().includes("/refused"));
 
+    step("allows one that fails");
+    await told(FAILS);
+    await card.getByRole("button", { name: "Allow once" }).tap();
+    await says("the page says that it failed", /ran it, and it failed\./);
+    await looks("3a-failed");
+
     step("allows a web page");
     await told(PAGE);
     check(
@@ -632,7 +655,7 @@ exit $s`;
     );
     await looks("3b-web");
     await card.getByRole("button", { name: "Allow once" }).tap();
-    await says("the page says so", /Allowed\./);
+    await says("the page says that it ran", /ran it/);
 
     step("allows a connected server's tool");
     await told(BERTH);
@@ -654,7 +677,7 @@ exit $s`;
       model.asked.some((a) => a.includes("booked-it")),
     );
     check("the agent went on with its result", true);
-    await says("the page says so", /Allowed\./);
+    await says("the page says that it ran", /ran it/);
     await looks("3d-server-allowed");
 
     step("reads a long script whole, and allows it");
@@ -693,7 +716,7 @@ exit $s`;
     console.log(
       `  "Waiting for you" was gone ${((Date.now() - pressed) / 1000).toFixed(1)} s after the press`,
     );
-    await says("the page says so", /Allowed\./);
+    await says("the page says that it ran", /ran it/);
     await until("the script ran", 60, () =>
       inside("cat ~/berths.txt 2>/dev/null || true").includes("berth 35"),
     );
@@ -804,10 +827,14 @@ exit $s`;
       const call = (description: string): string =>
         `CALL Bash ${JSON.stringify({ command: LATE_STEP, description })}`;
       const ran = (): number =>
-        inside("cat ~/late-steps 2>/dev/null || true")
+        inside(`cat ${home}/${PIER}/late-steps 2>/dev/null || true`)
           .split("\n")
           .filter((l) => l !== "").length;
-      await write(`One command.\n${call("Add a line")}`);
+      const home = `~/.githost-runner/agents/${login}`;
+      inside(`mkdir -p ${home}/${PIER}`);
+      await write(
+        `Two commands.\nCALL Bash ${JSON.stringify({ command: `cd ${PIER}`, description: "Go to the pier" })}\n${call("Add a line")}`,
+      );
       await told(LATE_STEP);
       await goes("5d-late-step");
       const id = String((await open())[0]?.["id"]);
@@ -817,9 +844,27 @@ exit $s`;
         /runs it when it gets/,
       );
       await looks("5e-late-allowed");
-      await write(`Carry on with it.\n${call("Add the line")}`);
       await comesBack();
+      // What an agent runs is what the message has in its block: here that goes to the folder first (githost#1004).
+      let line = "";
+      await until("the yes reaches the agent", 600, () => {
+        line =
+          model.asked
+            .flatMap((a) => [
+              ...a.matchAll(/cd [^\s"\\]+\/pier && echo again >> late-steps/g),
+            ])
+            .at(-1)?.[0] ?? "";
+        return line !== "";
+      });
+      check("the yes says where to run it, in one line", true, line);
+      await write(
+        `Carry on with it.\nCALL Bash ${JSON.stringify({ command: line, description: "Add the line" })}`,
+      );
       await until("the step runs", 600, () => ran() > 0);
+      check(
+        "it ran in that folder, and not where the agent woke",
+        inside(`ls ${home}/late-steps 2>/dev/null || true`) === "",
+      );
       await sleep(10_000);
       check("it ran once, and nobody was asked", ran() === 1, ran());
       const stand = (await open()).map((q) => q["state"]);

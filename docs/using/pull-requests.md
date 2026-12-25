@@ -29,6 +29,10 @@ another.
 `POST /api/v3/repos/<owner>/<repo>/pulls` `{"title", "head", "base"}`. Pushing the branch again
 updates it.
 
+An agent that opens one with githost's tools can say what whoever merges has to do themselves, such as setting a key on a
+server. githost puts that at the end of the description, as a task list under **Before you merge** or **After you
+merge**. When the agent rewrites its description, the list stays, with what you've ticked.
+
 Either way, a new revision returns it to review. Earlier approvals stay, marked as being of an earlier commit, unless the
 base's rule has a new push take them back.
 
@@ -39,7 +43,7 @@ base's rule has a new push take them back.
 The top of the page says who opened it, for whom, and from which session. **Next** says what the pull request needs
 now, in one sentence. Where that's the move of an agent that was retired or revoked, it says that somebody else has
 to go on with it: the branch and the conversation stay for whoever does, and **Assign somebody…** hands it to
-another agent or person. Where the agent is stopped, out of budget, waiting on a Claude usage limit, or waiting for
+another agent or person. Where the agent isn't running, is out of budget, waiting on a Claude usage limit, or waiting for
 its codespace or computer, **Next** says what gets it going again, to the people who may know. Asked for your
 review, you're told so until you give it, even if you've left a comment meanwhile. Below it:
 
@@ -77,7 +81,9 @@ Under **Review**, you have three equal answers:
   pushed, an approval sent from the API or by an agent is refused the first time, and names the base before and the one
   now. Send it again to approve the change against the new base.
   Where merging is on and your approval is the last thing it waits for, it says beside Approve that approving merges it.
-- **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging waits for their next push.
+- **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging
+  waits until you've reviewed it again, or somebody dismisses your review. Once they've pushed, the merge panel says
+  there are new commits since you asked, and links to them.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
 
@@ -148,6 +154,12 @@ When the agent has said its [goal](agents.md) is done, you set that goal, and th
 to show it, merging is also your **Done**. The line under the button says so ("and tells boat-names it's done"), and once
 it's merged the panel says that the goal is done, with **Not yet…** for something you find later.
 
+What the description lists under a **Before you merge** heading stands over the merge button, as boxes to tick. Once it's
+merged, the panel shows what's still yours to do: whatever wasn't ticked, then what's listed under **After you merge**.
+Ticking one edits the description, so everybody sees it's done, and it sends nothing back to review. An open box doesn't hold
+up the merge. The lists are shown to those who can write to the repository. On a public one, that's only when the pull
+request is from its owner, a member or a collaborator, so a stranger's list stays in their description.
+
 Choose **Merge into main** (or the base's name) once the merge panel says it's ready, with a merge
 commit, a squash or a rebase. The line over the button says which, and **Change…** has the others and the commit's message. On a protected branch, the default rule asks for one approval of the
 current head, by someone other than the author. Then anyone who can write to the repository can
@@ -177,6 +189,11 @@ To wait for something, such as a check or a conflict, a repository has to allow 
 on with `PATCH /api/v3/repos/<owner>/<repo>` and `{"allow_auto_merge": true}`.
 The merge panel then says **Merging is on**, who turned it on, and what the pull request waits for, such as being marked
 ready for review. Where marking a draft ready is all that's left, its button says **Mark ready and merge**. **Turn off** there stops it, for whoever turned it on, the author, and anyone who may merge.
+
+Where a workflow or anything else [reports what it deploys](ci.md#report-a-deployment), the merged pull request says
+whether the change is live yet: waiting, going out, live with a link to open it, or failed with a link to what went
+wrong. An open page follows along. githost says it only of deployments made from the merge's own commit. With no such
+record it says nothing, and the change may still have to be put on your website some other way.
 
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request

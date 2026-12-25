@@ -1,0 +1,38 @@
+---
+/**
+ * "All tabs", at the end of a strip of them that doesn't fit: a menu of every one by name, in the strip's order, with
+ * the current one marked. An arrow says only that something is further along; whoever looks for Settings looks for the word
+ * (githost#902). It lists them all, not those out of sight, since which those are changes as the strip is swiped. Never
+ * "More": an agent's page has a More just above, with Stop and Retire in it.
+ *
+ * It goes in a `.tabstrip`, after its nav, and shows while Layout's script marks the strip `data-over`.
+ *
+ * @example <div class="tabstrip"><nav class="underline-nav">…</nav><AllTabs label="Repository" items={items} /></div>
+ */
+import Counter from "./Counter.astro";
+import Icon from "./Icon.astro";
+import Menu from "./Menu.astro";
+import type { UnderlineItem } from "./UnderlineNav.astro";
+
+interface Props {
+  /** The strip's name, which tells one such button on a page from another where it can't be seen. */
+  label: string;
+  items: UnderlineItem[];
+  /** What it holds, as its button says it. */
+  says?: string;
+}
+const { label, items, says = "All tabs" } = Astro.props;
+---
+<Menu label={`${says}: ${label}`} class="tabstrip-all" summaryClass="btn btn-sm" align="end" caret>
+  <Fragment slot="summary">{says}</Fragment>
+  <ul class="menu-list">
+    {items.map((t) => (
+      <li>
+        <a href={t.href} aria-current={t.current ? "page" : undefined}>
+          {t.icon && <Icon name={t.icon} />}<span>{t.label}</span>
+          {t.count != null && (typeof t.count === "number" ? t.count : t.count.n) > 0 && <Counter n={t.count} srLabel={t.countLabel} max={999} />}
+        </a>
+      </li>
+    ))}
+  </ul>
+</Menu>

@@ -184,5 +184,27 @@ function factsOf(r: RowFacts): StandingFacts<number> {
 const ofRow = (r: RowFacts, now: number): Stands<number> =>
   standsOf(factsOf(r), now);
 
-export type { RowFacts as Row, Stands };
-export { factsOf, ofRow };
+/** Where an agent wrote to somebody: in a message, or in a comment that names them. */
+type WroteIn = "message" | "comment";
+
+/**
+ * Where it wrote to `who` and ended its turn, with its goal open and nothing else to go on by; null where it didn't. It
+ * never said that it can't go on without an answer, so nobody knows that it waits for them. But only they can tell, and
+ * nothing else of it says so once they've read what it wrote (githost#1041).
+ */
+function wroteTo(r: RowFacts, who: number | null, now: number): WroteIn | null {
+  if (who === null || (r.held?.state !== "working" && r.held?.state !== "idle"))
+    return null;
+  const stands = ofRow(r, now);
+  if (stands.is !== "waiting" || stands.who !== who || stands.until !== null)
+    return null;
+  const on = stands.waits?.on ?? [];
+  return on.includes("message")
+    ? "message"
+    : on.includes("mention")
+      ? "comment"
+      : null;
+}
+
+export type { RowFacts as Row, Stands, WroteIn };
+export { factsOf, ofRow, wroteTo };

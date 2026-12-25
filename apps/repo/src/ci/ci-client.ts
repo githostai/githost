@@ -10,6 +10,7 @@ import {
 } from "../client-url.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as Codespaces from "../codespaces/codespaces.ts";
 import type * as Ci from "./ci.ts";
 import { jobBase } from "./ci-path.ts";
 
@@ -824,6 +825,26 @@ async function listSecrets(
   ).json<Ci.Secrets>();
 }
 
+/** `GET /ci/organization-secrets`: those of its organization's that reach its jobs, names and dates. */
+async function listOrgSecrets(
+  access: CollabAccess,
+  repoId: number,
+  limit: number,
+  offset: number,
+): Promise<Codespaces.Reaching> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/ci/organization-secrets?limit=" +
+        String(limit) +
+        "&offset=" +
+        String(offset),
+    )
+  ).json<Codespaces.Reaching>();
+}
+
 /** `GET /ci/secrets/:name`. */
 async function getSecret(
   access: CollabAccess,
@@ -1229,6 +1250,7 @@ export {
   deleteVariable,
   getSecret,
   getVariable,
+  listOrgSecrets,
   listSecrets,
   listVariables,
   putSecret,

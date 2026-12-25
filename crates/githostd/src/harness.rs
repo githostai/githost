@@ -23,6 +23,8 @@ pub struct Launch {
     pub name: String,
     pub settings: PathBuf,
     pub mcp: PathBuf,
+    /// The folder all agents work in, where githost-runner trusts it itself and no person has to.
+    pub trusts: Option<PathBuf>,
     /// It begins in a clone whose Claude Code settings are used, so its MCP servers are too (githost#942).
     pub repositorys: bool,
     /// The environment `claude` runs in, built from nothing.
@@ -499,6 +501,38 @@ impl Claude {
         a
     }
 
+    /// Runs a launch's command. Every Claude Code here writes the person's `.claude.json` whole, from what it
+    /// read earlier, so one that's just starting can take out the trust githost-runner gave this launch's
+    /// folder, or the one all agents work in, a moment before (githost#1053). Claude Code then refuses, having
+    /// started nothing. So the folder is trusted again and the command run again, a few times. On a person's own
+    /// computer the folder all agents work in is theirs to trust, and it's only looked at again.
+    fn launches(&self, args: &[String], l: &Launch) -> Res<(i32, String, String)> {
+        let mut tries = 5;
+        loop {
+            tries -= 1;
+            let ran = run_as(
+                &self.program,
+                args,
+                Some(&l.workdir),
+                &l.env,
+                Duration::from_secs(120),
+            )?;
+            let refused = ran.0 != 0 && [&ran.1, &ran.2].iter().any(|s| s.contains(NOT_TRUSTED));
+            if !refused || tries == 0 {
+                return Ok(ran);
+            }
+            eprintln!(
+                "githost-runner: Claude Code didn't find an agent's folder trusted; trusting it again"
+            );
+            std::thread::sleep(Duration::from_millis(300));
+            // Not done, Claude Code refuses again, and says so.
+            let _ = crate::trust::trust_if_repository(&l.workdir);
+            if let Some(root) = &l.trusts {
+                let _ = crate::trust::trust_again(root);
+            }
+        }
+    }
+
     pub fn start(&self, l: &Launch) -> Res<Native> {
         let before = crate::util::now() * 1000 - 5000;
         let mut args = vec![
@@ -517,13 +551,7 @@ impl Claude {
         args.extend(self.runs_on(l));
         args.extend(self.config_flags(l));
         args.extend(remote_control(l));
-        let (code, out, err) = run_as(
-            &self.program,
-            &args,
-            Some(&l.workdir),
-            &l.env,
-            Duration::from_secs(120),
-        )?;
+        let (code, out, err) = self.launches(&args, l)?;
         if code != 0 {
             return Err(not_launched("claude --bg", code, &last_lines(&err, &out)));
         }
@@ -652,13 +680,7 @@ impl Claude {
         if !l.prompt.is_empty() {
             args.push(l.prompt.clone());
         }
-        let (code, out, err) = run_as(
-            &self.program,
-            &args,
-            Some(&l.workdir),
-            &l.env,
-            Duration::from_secs(120),
-        )?;
+        let (code, out, err) = self.launches(&args, l)?;
         if code != 0 {
             return Err(not_launched(
                 "claude --resume",
@@ -798,6 +820,9 @@ impl Claude {
 /// Why nothing starts while Claude Code's background service hangs, and what to do. The person's own sessions run in
 /// it too, so ending it is theirs to do.
 pub(crate) const HUNG: &str = "Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again.";
+
+/// What Claude Code says as it refuses to start in a folder nobody has trusted.
+const NOT_TRUSTED: &str = "Workspace not trusted";
 
 /// Why a session couldn't be launched, for its person.
 fn not_launched(ran: &str, code: i32, said: &str) -> String {
