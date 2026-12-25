@@ -4,6 +4,7 @@
 // pull_sessions, pull_outgoing, pulls_versions (migrations/pulls). A pull's title, body, labels,
 // state and conversation are its issue part (the issues aspect, same number); its auto-merge and
 // queue entry are the merge aspect's.
+import type { MergeLines } from "@githost/lib/merge-list";
 import type * as Acts from "../acts/acts.ts";
 import type * as Ci from "../ci/ci.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -408,6 +409,11 @@ interface PullPatch {
   readonly base?: PullBranchAsked | undefined;
   readonly draft?: boolean | undefined;
   readonly maintainerCanModify?: boolean | undefined;
+  /**
+   * What whoever merges has to do, as an agent says it (githost#1057). There, even with nothing in it, the description
+   * keeps the lists and the ticks it has now where these and `body` don't speak of them.
+   */
+  readonly mergeLists?: MergeLines | undefined;
 }
 
 /** POST /pulls/:n/merge. `expectedHead` refuses with conflict if the head moved. */

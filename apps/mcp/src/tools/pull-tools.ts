@@ -16,6 +16,7 @@
 import { authorIds } from "@githost/github-shapes/people";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_MERGE_LINES, withMergeLists } from "@githost/lib/merge-list";
 import * as InboxClient from "@githost/repo/inbox";
 import type * as Merge from "@githost/repo/merge";
 import * as MergeClient from "@githost/repo/merge-client";
@@ -488,6 +489,14 @@ const pullRequest: Tool = {
   },
 };
 
+/** What whoever merges does themselves (githost#1057). Asked for in fields, since agents seldom keep to a format. */
+const mergeLines = (description: string) => ({
+  type: "array",
+  items: { type: "string" },
+  maxItems: MAX_MERGE_LINES,
+  description,
+});
+
 const openPullRequest: Tool = {
   name: "open_pull_request",
   title: "Open a pull request",
@@ -507,6 +516,12 @@ const openPullRequest: Tool = {
       },
       title: { type: "string" },
       body: { type: "string", description: "The description, in Markdown." },
+      before_merge: mergeLines(
+        'What only whoever merges can do, and has to do first, each in a short line: ["Move the old photos to the archive"]. githost adds it to the end of the description. What you can do or check yourself is yours. Leave it out when they have nothing to do.',
+      ),
+      after_merge: mergeLines(
+        "The same, for what's left for them to do once it's merged.",
+      ),
       images: IMAGES_SCHEMA,
       draft: { type: "boolean" },
       reviewers: S.logins("Whom to ask to look at it, or to merge it"),
@@ -532,7 +547,15 @@ const openPullRequest: Tool = {
     if (headArg === undefined) return badArguments("head is required");
     if (a.draft !== undefined && typeof a.draft !== "boolean")
       return badArguments("draft must be true or false");
-    const text = str(a, "body");
+    const before = strings(a, "before_merge", MAX_MERGE_LINES);
+    if (typeof before === "string") return badArguments(before);
+    const after = strings(a, "after_merge", MAX_MERGE_LINES);
+    if (typeof after === "string") return badArguments(after);
+    const said = str(a, "body");
+    const text =
+      before === undefined && after === undefined
+        ? said
+        : withMergeLists("", said, { before, after });
     const images = imagesOf(a);
     if (typeof images === "string") return badArguments(images);
     const asked = strings(a, "reviewers", MAX_REVIEWERS);
@@ -610,8 +633,13 @@ const updatePullRequest: Tool = {
       title: { type: "string" },
       body: {
         type: "string",
-        description: "The new description, in Markdown.",
+        description:
+          "The new description, in Markdown. What whoever merges has to do stays in it, with what they've ticked.",
       },
+      before_merge: mergeLines(
+        "What whoever merges has to do first, in place of what was listed (open_pull_request). [] when nothing is left.",
+      ),
+      after_merge: mergeLines("The same, for once it's merged."),
       images: IMAGES_SCHEMA,
       base: { type: "string", description: "A new branch to merge into." },
       draft: { type: "boolean" },
@@ -650,6 +678,15 @@ const updatePullRequest: Tool = {
     const title = str(a, "title");
     // An empty body clears it, so it's passed as given, "" included.
     const text = typeof a.body === "string" ? a.body : undefined;
+    const before = strings(a, "before_merge", MAX_MERGE_LINES);
+    if (typeof before === "string") return badArguments(before);
+    const after = strings(a, "after_merge", MAX_MERGE_LINES);
+    if (typeof after === "string") return badArguments(after);
+    // Any new description, so that it doesn't lose what's listed there now.
+    const mergeLists =
+      text === undefined && before === undefined && after === undefined
+        ? undefined
+        : { before, after };
     const images = imagesForEdit(a, { named: "body", body: text });
     if (typeof images === "string") return badArguments(images);
     const draft = typeof a.draft === "boolean" ? a.draft : undefined;
@@ -657,17 +694,18 @@ const updatePullRequest: Tool = {
     if (typeof asked === "string") return badArguments(asked);
     const withdrawn = strings(a, "remove_reviewers", MAX_REVIEWERS);
     if (typeof withdrawn === "string") return badArguments(withdrawn);
+    const words = [text ?? "", ...(before ?? []), ...(after ?? [])].join("\n");
     const asking = asked ?? [];
     const withdrawing = withdrawn ?? [];
-    const edits = [title, text, baseArg, draft, state];
+    const edits = [title, text, mergeLists, baseArg, draft, state];
     const editing = edits.some((x) => x !== undefined);
     if (!editing && asking.length + withdrawing.length === 0)
       return badArguments(
-        "give at least one of title, body, base, draft, state, reviewers or remove_reviewers",
+        "give at least one of title, body, before_merge, after_merge, base, draft, state, reviewers or remove_reviewers",
       );
     const full = r.owner + "/" + r.name;
     const names = await resolve(ctx, r.owner, r.name, [
-      ...mentionLogins(text, full),
+      ...mentionLogins(words, full),
       ...asking,
       ...withdrawing,
     ]);
@@ -699,7 +737,8 @@ const updatePullRequest: Tool = {
           state,
           base,
           draft,
-          ...mentionsAmong(names, body, full),
+          mergeLists,
+          ...mentionsAmong(names, words, full),
         }),
       );
     // Asked first, so a refused reviewer leaves the request with whoever held it, never with nobody.

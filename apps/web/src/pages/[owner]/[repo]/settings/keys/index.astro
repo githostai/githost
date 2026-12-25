@@ -8,11 +8,14 @@ import Icon from "../../../../../components/Icon.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import Time from "../../../../../components/Time.astro";
 import Who from "../../../../../components/Who.astro";
+import AlsoSavedIn from "../../../../../components/keys/AlsoSavedIn.astro";
 import KeyAsks from "../../../../../components/keys/KeyAsks.astro";
 import KeysFrame from "../../../../../components/keys/KeysFrame.astro";
+import { alsoSaved, keysHome } from "../../../../../lib/account/also-saved-read";
+import { keyUsesLogPath } from "../../../../../lib/account/keys-place";
 import { viewerCan } from "../../../../../lib/can";
 import { repoParam, repoSettingsPath } from "../../../../../lib/format";
-import { keyNamed, removedText } from "../../../../../lib/keys-removed";
+import { keyNamed, removedKey, removedText, stillListed } from "../../../../../lib/keys-removed";
 import { keysList } from "../../../../../lib/repo/keys";
 import { repoPage } from "../../../../../lib/repo/page";
 
@@ -30,8 +33,14 @@ const listed = !viewerCan(found.detail, "secrets:write") ? undefined : await key
 const shut = listed === undefined;
 if (shut) Astro.response.status = 403;
 const { keys, workflowSecrets, canSave, asks } = listed ?? none;
-const did = Astro.url.searchParams.get("did");
+const said = Astro.url.searchParams.get("did");
+// Not "removed" of a key that's listed below: a link from elsewhere can say so.
+const did = stillListed(Astro.url, keys) && said !== "ask-gone" ? null : said;
 const which = keyNamed(Astro.url);
+// Where else the name of a key just removed is saved, for the owners of its account alone.
+const gone = shut || did === null ? undefined : removedKey(Astro.url);
+const home = keysHome(found);
+const also = gone === undefined ? undefined : await alsoSaved(services, home, gone.name, gone.number === undefined ? undefined : { scope: `r${String(found.repoId)}`, number: gone.number });
 ---
 <KeysFrame title="Keys" found={found} shut={shut}>
   <PageHeader title="Keys" description={`What ${name}'s agents can use, and where.`}>
@@ -39,7 +48,8 @@ const which = keyNamed(Astro.url);
   </PageHeader>
   <div class="stack-lg">
     {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
-    {did === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url)}</Flash>}
+    {did === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url)}{also !== undefined && <>{" "}<a href={keyUsesLogPath(home)}>See who had it</a></>}</Flash>}
+    {also !== undefined && gone !== undefined && <section class="set-sheet set-body" aria-label="Other places that save it"><AlsoSavedIn name={gone.name} of={home.kind === "user" ? undefined : home.login} saved={also} /></section>}
     {did === "gone" && <Flash title={which === undefined ? "That key isn't here anymore." : `Someone removed ${which}.`} focus />}
     {did === "ask-gone" && <Flash title="That ask isn't here anymore." focus>It was answered a while ago, or a newer ask took its place. To let the agent use a key now, save it here.</Flash>}
     <KeyAsks list={here} asks={asks} />

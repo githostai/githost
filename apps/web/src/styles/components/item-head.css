@@ -12,7 +12,7 @@
 @media (min-width: 34rem) {
   .item-head-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title actions" "meta meta" "waiting waiting"; }
 }
-.pull-header .underline-nav { border-bottom: 1px solid var(--border-default); }
+.pull-header .tabstrip { border-bottom: 1px solid var(--border-default); }
 .item-head-acts { grid-area: actions; align-self: start; padding-top: var(--space-pair); }
 .item-head-title { grid-area: title; margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: var(--tracking-title); overflow-wrap: anywhere; min-width: 0; text-wrap: balance; }
 .item-head-title .num { color: var(--fg-subtle); font-weight: var(--fw-normal); letter-spacing: 0; }

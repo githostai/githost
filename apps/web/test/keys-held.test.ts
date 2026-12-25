@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   beforeTakingAll,
-  latelyText,
+  latelyOf,
   type KeyHolder,
   type KeyRepository,
   notSetText,
@@ -20,6 +20,7 @@ const agent = (agentId: number, until: number | null): KeyHolder => ({
   until,
   stopped: false,
   givenAt: 1,
+  atWork: false,
   runsOn: undefined,
   used: [],
   there: null,
@@ -120,6 +121,7 @@ void test("beforeTakingAll: who used it this week, passed on or not, and same-na
         passedOn: false,
         stopped: false,
         givenAt: 1,
+        atWork: false,
         used: used(1),
       },
     ],
@@ -130,7 +132,7 @@ void test("beforeTakingAll: who used it this week, passed on or not, and same-na
     instead: [near, { ...near, of: undefined }],
   };
   assert.deepEqual(beforeTakingAll([lead, other], now, false), {
-    lately: "ada/agent-2 used it in the last 7 days.",
+    lately: { atWork: undefined, used: "ada/agent-2", through: false },
     others: ["ada/atlas", "a repository you can't open"],
   });
   assert.deepEqual(beforeTakingAll([], now, true), {
@@ -139,30 +141,29 @@ void test("beforeTakingAll: who used it this week, passed on or not, and same-na
   });
 });
 
-void test("latelyText: names those who used it in the last week, latest first, and counts past five", () => {
+void test("latelyOf: names those who used it in the last week, latest first, and who is at work, and counts past five", () => {
   const day = 24 * 60 * 60_000;
   const now = 100 * day;
   const used = (...daysAgo: (number | null)[]) =>
     daysAgo.map((d, i) => ({
       login: `ada/a${String(i + 1)}`,
       at: d === null ? null : now - d * day,
+      atWork: false,
     }));
-  assert.equal(latelyText([], now), undefined);
+  assert.equal(latelyOf([], now), undefined);
+  assert.equal(latelyOf(used(null, 8), now)?.used, undefined);
+  assert.equal(latelyOf(used(3, null, 1), now)?.used, "ada/a3 and ada/a1");
   assert.equal(
-    latelyText(used(null, 8), now),
-    "No agent used it in the last 7 days.",
+    latelyOf(used(1, 2, 3, 4, 5, 6), now)?.used,
+    "ada/a1, ada/a2, ada/a3, ada/a4, and 2 more",
   );
+  assert.equal(latelyOf(used(null), now, true)?.through, true);
+  const [one, two] = used(null, 8);
+  assert.ok(one !== undefined && two !== undefined);
+  assert.equal(latelyOf([one, two], now)?.atWork, undefined);
   assert.equal(
-    latelyText(used(3, null, 1), now),
-    "ada/a3 and ada/a1 used it in the last 7 days.",
-  );
-  assert.equal(
-    latelyText(used(1, 2, 3, 4, 5, 6), now),
-    "ada/a1, ada/a2, ada/a3, ada/a4, and 2 more used it in the last 7 days.",
-  );
-  assert.equal(
-    latelyText(used(null), now, true),
-    "No agent used it in the last 7 days, not counting those that have it through a repository.",
+    latelyOf([{ ...one, atWork: true }, two], now)?.atWork,
+    "ada/a1",
   );
   assert.equal(recordHasAll(now - 89 * day, now), true);
   assert.equal(recordHasAll(now - 91 * day, now), false);

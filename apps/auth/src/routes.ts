@@ -2836,7 +2836,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // system suite on a loaded machine read 54. The few rows past that are for what varies.
     rows: {
       read: 48,
-      written: 33,
+      // Four of them the first answer since it woke, told its home (tellAnswered).
+      written: 37,
       each: { read: 3, written: 1, most: 50 },
     },
   },
@@ -2849,7 +2850,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "What one call to Claude used, as the engine read Claude's answer at its door, on its claim for this agent's container: the spend of an agent in githost's own container, on its newest such session, once per call by its container's numbering ({stream, seq}; {over: stream} drops the number kept), priced and written to the budget that let it go (`budgetId`, POST /claude/spend; or the one it spends from now), its own or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to). When that can't be reached, with the next call or from the agent's queue (budget/told).",
-    rows: { read: 26, written: 8 },
+    // Four of each the first answer since it woke, told its home (tellAnswered).
+    rows: { read: 30, written: 12 },
   },
   {
     aspect: "usage",

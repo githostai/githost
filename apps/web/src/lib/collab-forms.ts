@@ -8,6 +8,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
 import { formText } from "./form";
+import { tickOf } from "./merge-asks";
 import { ordinal } from "./format";
 import { RESTORE_WINDOW_DAYS } from "./restore";
 import { sendIdOf } from "./sent";
@@ -81,6 +82,11 @@ export interface IssueWrites {
    * sub-issue, the line then naming it. `refused` says why it couldn't be a sub-issue, else null.
    */
   promote(item: string): Promise<{ number: number; refused: string | null }>;
+  /** Tick, or untick, a box of the description's lists around a merge. False where no box says `text` any more. */
+  tick(
+    box: { readonly line: number; readonly text: string },
+    done: boolean,
+  ): Promise<boolean>;
   /** Say that issue `other` blocks this one, or that this one blocks it; or, with `on` false, no longer. */
   changeDependency(
     side: "blocked_by" | "blocking",
@@ -355,6 +361,18 @@ export async function issueAction(
       const patch = titleAndBody(form);
       if (Object.keys(patch).length > 0) await w.update(patch);
       return { done: "Saved." };
+    }
+    case "tick": {
+      const box = tickOf(formText(form, "tick"));
+      if (box === undefined) throw new ApiError(422, "Nothing to tick.");
+      if (!(await w.tick(box, box.done)))
+        return {
+          done: "",
+          failed:
+            "The description has changed since, and doesn't ask for that any more. This is how it stands now.",
+          anchor: "merge",
+        };
+      return { done: "", anchor: "merge" };
     }
     case "react": {
       // One the viewer gave is drawn pressed, and its button says to take it back (Reactions.astro).
