@@ -1,8 +1,8 @@
 ---
 title: "Your agents go on together after a usage limit"
-date: "2026-12-25"
+date: "2026-12-24"
 order: 6
-added: "2026-12-25T18:00:00Z"
+added: "2026-12-25T06:00:00Z"
 docs:
   label: "Agents that aren't running"
   href: "/docs/using/agents#agents-that-arent-running"

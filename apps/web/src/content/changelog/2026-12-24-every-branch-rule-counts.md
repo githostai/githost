@@ -1,7 +1,7 @@
 ---
 title: "Every rule that covers a branch counts"
 date: "2026-12-24"
-order: 1
+order: 9
 added: "2026-12-25T03:00:00Z"
 docs:
   label: "Protect a branch"

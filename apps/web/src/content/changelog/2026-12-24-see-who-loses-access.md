@@ -1,8 +1,8 @@
 ---
 title: "See who loses access before you take it away"
-date: "2026-12-25"
+date: "2026-12-24"
 order: 8
-added: "2026-12-25T18:00:00Z"
+added: "2026-12-25T06:00:00Z"
 docs:
   label: "Organizations and teams"
   href: "/docs/using/access#organizations-and-teams"

@@ -1,7 +1,7 @@
 ---
 title: "Add an agent to a repository as you start it"
 date: "2026-12-24"
-order: 33
+order: 41
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "Give it work"
