@@ -1,4 +1,4 @@
-// What somebody's first private repository says of who can open it (githost#388): only them, then that the friend they
+// What somebody's first private repository says of who can open it (githost#388): that they've let nobody else in, then that the friend they
 // invited hasn't accepted yet; and what each role lets that friend do, in words that need no git.
 //
 //   SEED_ACCESS=1 node scripts/look.ts --walk scripts/walk-first-repository-access.ts
@@ -31,8 +31,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/jo/spring-concert`);
   const alone = await card();
   check(
-    "a new private repository says only its owner can open it",
-    /Only you can open it\./.test(alone) && !/Others|invited/.test(alone),
+    "a new private repository says its owner has let nobody else in",
+    /You haven't given anybody else access\./.test(alone) &&
+      !/Others|invited/.test(alone),
     alone,
   );
   await looks("alone");
@@ -56,7 +57,9 @@ export default async function walk(w: Walk): Promise<void> {
   const asked = await card();
   check(
     "it says the friend hasn't accepted yet",
-    /Only you can open it\. 1 invited, not accepted yet\./.test(asked),
+    /You haven't given anybody else access\. 1 invited, not accepted yet\./.test(
+      asked,
+    ),
     asked,
   );
   await looks("invited");

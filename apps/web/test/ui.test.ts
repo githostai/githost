@@ -3206,7 +3206,7 @@ void describe("server rendering", () => {
     }
   });
 
-  void test("a person's own private repository says only they can open it, and who hasn't accepted yet", async () => {
+  void test("a person's own private repository says they let nobody else in, and who hasn't accepted yet", async () => {
     const page = await (
       await fetch(`${base}/ada/notes`, {
         headers: { cookie: `githost_session=${SESSION}` },
@@ -3215,7 +3215,7 @@ void describe("server rendering", () => {
     const panel = page.split('id="access-h"')[1]?.split("</section>")[0] ?? "";
     assert.match(
       panel.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
-      /Only you can open it\. ?1 invited, not accepted yet\./,
+      /You haven(?:'|&#39;)t given anybody else access\. ?1 invited, not accepted yet\./,
     );
     assert.match(panel, /href="\/ada\/notes\/settings\/access"/);
   });

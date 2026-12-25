@@ -83,17 +83,15 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.waitForURL(/find=/);
     const hrefs = await page
       .locator(".sv-places a")
-      .evaluateAll((as) =>
-        as.map((a) => (a as unknown as { href: string }).href),
-      );
+      .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
     check("four places", hrefs.length === 4, hrefs.length);
     for (const h of new Set(hrefs)) {
-      const at = await page.goto(h);
+      const at = await page.goto(new URL(h, base).href);
       check(
         "the place has it",
         at?.status() === 200 &&
           (await page.locator("main").innerText()).includes(NAME),
-        new URL(h).pathname.replaceAll(ORG, "ORG"),
+        new URL(h, base).pathname.replaceAll(ORG, "ORG"),
       );
     }
     await open(`/orgs/${ORG}/settings/saved?find=zebra`);
