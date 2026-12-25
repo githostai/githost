@@ -227,9 +227,17 @@ type SecretRow = {
   readonly name: string;
   readonly createdAt: number;
   readonly updatedAt: number;
+  readonly valueBy: number | null;
 };
 
-const SECRET_COLUMNS = "name, created_at AS createdAt, updated_at AS updatedAt";
+const SECRET_COLUMNS =
+  "name, created_at AS createdAt, updated_at AS updatedAt, " +
+  "iif(updated_by_at = updated_at, updated_by, NULL) AS valueBy";
+
+const secretOf = (r: SecretRow): Ci.SecretVal => ({
+  ...r,
+  valueBy: r.valueBy ?? undefined,
+});
 
 function selectSecret(
   sql: SqlStorage,
@@ -244,7 +252,8 @@ function selectSecret(
       environmentId,
       name,
     )
-    .toArray()[0];
+    .toArray()
+    .map(secretOf)[0];
 }
 
 function selectSecrets(
@@ -262,7 +271,8 @@ function selectSecrets(
       limit,
       offset,
     )
-    .toArray();
+    .toArray()
+    .map(secretOf);
 }
 
 /** At most `limit` of them as stored (sealed), for the job that's given them. */

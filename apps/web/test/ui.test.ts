@@ -11644,9 +11644,11 @@ void describe("server rendering", () => {
       text(gone),
       /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Updated [^·]{0,40} ; its value may be older /,
     );
-    // An Actions secret's date is its value's. Who isn't kept with it, and nothing is said of that.
-    assert.match(text(jobs), / Value saved /);
-    assert.doesNotMatch(text(jobs), /Value saved [^·]{0,40} by /);
+    // An Actions secret's date is its value's. Where who isn't known, nothing is said of that.
+    assert.match(
+      text(jobs),
+      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Value saved (?:(?! by )[^·]){0,40}/,
+    );
     // Not a green message that sounds finished, while a copy may be left (#1071).
     assert.match(
       gone,

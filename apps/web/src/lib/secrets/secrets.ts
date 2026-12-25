@@ -215,6 +215,8 @@ const ciSecretOf = (v: { name: string; updatedAt: number }): Secret => ({
   agents: undefined,
 });
 
+type Saved = Pick<Codespaces.SecretVal, "valueBy">;
+
 /**
  * Who saved each one's value, by id (1 call): after a leak, "is this one the replacement?" is a question of who saved it,
  * and when (githost#1072). For whoever may change them.
@@ -222,8 +224,8 @@ const ciSecretOf = (v: { name: string; updatedAt: number }): Secret => ({
 async function savers(
   s: Services,
   p: Place,
-  secrets: readonly Codespaces.SecretVal[],
-): Promise<(v: Codespaces.SecretVal) => SavedBy | undefined> {
+  secrets: readonly Saved[],
+): Promise<(v: Saved) => SavedBy | undefined> {
   const ids = [...new Set(secrets.flatMap((v) => v.valueBy ?? []))];
   if (!p.mayChange || ids.length === 0) return () => undefined;
   try {
@@ -262,19 +264,20 @@ export async function listSecrets(
       valueBy: by(v),
     }));
   }
-  if (p.kind === "actions")
-    return (
-      await onRepo(s, "repo ci secrets", (a) =>
-        CiClient.listSecrets(a, l.id, l.environment, SECRETS_LISTED, 0),
-      )
-    ).secrets.map((v) => ({
+  if (p.kind === "actions") {
+    const { secrets } = await onRepo(s, "repo ci secrets", (a) =>
+      CiClient.listSecrets(a, l.id, l.environment, SECRETS_LISTED, 0),
+    );
+    const by = await savers(s, p, secrets);
+    return secrets.map((v) => ({
       ...ciSecretOf(v),
       selectedAgents: 0 as const,
       forNoRepo: false,
-      // Its date moves with its value alone. Who is only in the audit log.
+      // Its date moves with its value alone.
       valueAt: v.updatedAt,
-      valueBy: undefined,
+      valueBy: by(v),
     }));
+  }
   const { secrets } = await onRepo(s, "repo codespaces secrets", (a) =>
     CodespacesRepo.list(a, l.id, SECRETS_LISTED, 0),
   );
