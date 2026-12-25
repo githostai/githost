@@ -91,6 +91,8 @@ const THEIRS = /^\/(?:notifications|user\/(?:notices|ready))(?:[/?]|$)/;
 const SESSION = /^(?:__Host-)?githost_session$/;
 /** The longest one walk may take, unless its `minutes` says it needs longer. */
 const WALK_MS = 10 * 60_000;
+/** A page unanswered for this long is said with how far the browser got: one left sooner was only gone on from. */
+const UNANSWERED_MS = 8_000;
 
 /** A failure whose words are ours, and safe to print. */
 class Said extends Error {}
@@ -459,6 +461,43 @@ async function signIn(
   await page.close();
 }
 
+/**
+ * Says of a page that never came whether the browser had sent its request, or never got a connection to send it on: the
+ * second never reached githost. Chrome's own events, since Playwright's timing says neither until there's an answer.
+ */
+async function sayUnanswered(
+  context: BrowserContext,
+  page: Page,
+): Promise<void> {
+  const chrome = await context.newCDPSession(page);
+  const asked = new Map<string, { path: string; at: number; sent: boolean }>();
+  chrome.on("Network.requestWillBeSent", (r) => {
+    // Its path alone: a query may hold a code.
+    if (r.type === "Document")
+      asked.set(r.requestId, {
+        path: new URL(r.request.url).pathname,
+        at: Date.now(),
+        sent: false,
+      });
+  });
+  chrome.on("Network.requestWillBeSentExtraInfo", (r) => {
+    const a = asked.get(r.requestId);
+    if (a !== undefined) a.sent = true;
+  });
+  chrome.on("Network.responseReceived", (r) => {
+    asked.delete(r.requestId);
+  });
+  chrome.on("Network.loadingFailed", (r) => {
+    const a = asked.get(r.requestId);
+    asked.delete(r.requestId);
+    if (a === undefined || Date.now() - a.at < UNANSWERED_MS) return;
+    console.log(
+      `live: ${a.path}, asked for at ${new Date(a.at).toISOString()}, had no answer in ${String(Date.now() - a.at)} ms: ${a.sent ? "the browser had sent it" : "the browser never got a connection to send it on"} (${r.errorText})`,
+    );
+  });
+  await chrome.send("Network.enable");
+}
+
 async function run(
   file: string,
   context: BrowserContext,
@@ -478,6 +517,8 @@ async function run(
     if (r.request().isNavigationRequest() && r.frame() === page.mainFrame())
       status = r.status();
   });
+  if (context.browser()?.browserType().name() === "chromium")
+    await sayUnanswered(context, page);
   const says: LiveWalk["check"] = (what, ok, saw) => {
     if (!over) given.check(what, ok, saw);
   };

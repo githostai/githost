@@ -31,7 +31,21 @@ export default async function walk(w: Walk): Promise<void> {
   };
   const setGoal = (sentence: string): Promise<void> =>
     api("PUT", `/users/${LOGIN}/goal`, { sentence });
-  await setGoal("High water is said in the harbor's own time");
+  // As most goals are set: an issue, and no words of its own.
+  const TITLE = "High water is said in the harbor's own time";
+  const issue = await fetch(`${base}/api/v3/repos/harbor/host/issues`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${seed.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ title: TITLE }),
+  });
+  const { number } = (await issue.json()) as { number: number };
+  await api("PUT", `/users/${LOGIN}/goal`, {
+    sentence: `harbor/host#${String(number)}`,
+    issue: { repository: "harbor/host", number },
+  });
   const token = await sessionToken(team, AGENT);
   const pull = async (name: string, title: string): Promise<string> => {
     await tool(team, token, "commit_files", {
@@ -122,7 +136,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says(
     "it says it's done with this alone: the open card says so by itself",
     card,
-    `You merged this, so ${AGENT}'s goal is done`,
+    `You merged this, so ${AGENT}'s goal is done: “${TITLE}”`,
   );
   check(
     "with Not yet",

@@ -13,6 +13,7 @@ import {
   ledOf,
   movingOf,
   onceDone,
+  saidAbove,
   openedReadable,
   waitsSince,
 } from "../src/lib/home/led.ts";
@@ -1130,4 +1131,22 @@ void test("an agent that has read what you wrote says so once it may have answer
     ledOf([page], "ada", 1, LED_SHOWN, HEARD + 5).agents.map((a) => a.agentId),
     [2, 1],
   );
+});
+
+void test("an agent waiting for a review has no second row that says only what it opened (githost#981)", () => {
+  const rests = {
+    words: "Waiting for you",
+    since: 1,
+    happened: false,
+    forReader: true,
+    ended: true,
+    wrote: null,
+  };
+  const said = { text: "On the harbor page", at: 1, issue: null };
+  const a = { rests: null, said: null, heardYou: null };
+  assert.equal(saidAbove(a), true);
+  assert.equal(saidAbove({ ...a, said }), false);
+  assert.equal(saidAbove({ ...a, said, rests }), true);
+  // It has read what the reader wrote, which nothing above says.
+  assert.equal(saidAbove({ ...a, heardYou: { at: 1, wroteAt: null } }), false);
 });
