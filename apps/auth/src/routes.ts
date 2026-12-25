@@ -2382,7 +2382,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
     rows: { read: 10, written: 0 },
     summary:
-      "The agent as a comment box sees it, for a front on a viewer's seal: owner, creator and chain by id, its live session's state and goal, whether someone stopped it, what its start or wake waits on its person for (to who may read its sessions), whether its budget is spent, manage (the viewer is its person or in its chain), and sees (they may read its sessions, as GET /session/list judges it: 2). The budgets above it are 6. The front judges the repository. 404 retired, revoked or no viewer.",
+      "The agent as a comment box sees it, for a front on a viewer's seal: owner, creator and chain by id, its live session's state and goal, whether someone stopped it, whether the viewer's word starts it again, what its start or wake waits on its person for (to who may read its sessions), whether its budget is spent, manage (the viewer is its person or in its chain), and sees (they may read its sessions, as GET /session/list judges it: 2). The budgets above it are 6. The front judges the repository. 404 retired, revoked or no viewer.",
   },
   {
     aspect: "session",

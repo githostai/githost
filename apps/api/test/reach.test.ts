@@ -74,6 +74,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
       halted: false,
       held: null,
       limited_until: null,
+      starts_again: false,
       unheard_since: null,
       asks: false,
     });
@@ -166,6 +167,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
         halted: false,
         held: null,
         limited_until: null,
+        starts_again: false,
         unheard_since: null,
         asks: false,
       });

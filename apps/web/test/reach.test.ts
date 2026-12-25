@@ -33,6 +33,7 @@ const read = (over: Partial<ReachRead> = {}): ReachRead => ({
   halted: false,
   held: null,
   limited_until: null,
+  starts_again: false,
   unheard_since: null,
   asks: false,
   ...over,
@@ -220,6 +221,15 @@ void test("stopped and out of budget: Start it… and Fund it… only for its pe
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
     "ines/planner isn't running. It reads this when you start it.",
+  );
+  // Its session was ended, and their comment is what starts it (githost#1074).
+  assert.equal(
+    words(
+      "ines/planner",
+      read({ state: "stopped", manage: true, starts_again: true }),
+      null,
+    ),
+    "ines/planner isn't running. Posting this starts it again, and it reads this then.",
   );
   assert.equal(
     words("ines/ledger-bot", read({ state: "exhausted", funder: "pat" }), null),

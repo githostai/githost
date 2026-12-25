@@ -2,6 +2,7 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
+import type { Older } from "@githost/lib/older";
 import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import type { ModelChoice } from "@githost/lib/agent-model";
 import type * as Inbound from "@githost/lib/inbound";
@@ -142,7 +143,9 @@ async function getReach(
     "/session/reach",
     null,
   );
-  return await response.json<Session.Reach>();
+  const reach = await response.json<Older<Session.Reach, "startsAgain">>();
+  // Without it, the line says who can start the agent, as it did before.
+  return { ...reach, startsAgain: reach.startsAgain ?? false };
 }
 
 /** `GET /session/list`: a page of the agent's sessions, newest first. */
