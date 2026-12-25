@@ -3,7 +3,7 @@
 // lead has written, the page says only that it's starting or reading.
 //
 // Bounds, in subrequests, the shell's 2 apart: startedPage 10 (the proposal; the issue, the session, the budget, the goal, the lead's status and who can read the repository
-// together; the comments' HTML 3; 12 while the lead waits for something to run on: what there is, 2; 11 where the lead stopped without writing: what it said last), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
+// together; the comments' HTML 3; 12 while the lead waits for something to run on: what there is, 2; 11 where the lead rests without having written: what it said last), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
 // its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
 import { failureLine } from "@githost/lib/failure-line";
@@ -28,8 +28,8 @@ import { repoIssueWrites } from "../repo/collab-writes";
 import type { Services } from "../services/request";
 import {
   doingNow,
+  restsUnsaid,
   standsOf,
-  stoppedUnsaid,
   toldSince,
   waitsOn,
   wrapsUp,
@@ -139,7 +139,7 @@ export interface StartedPage {
     readonly stands: Stands;
     /** What it said it's on, in its status, where that's newer than anything it wrote on the issue; null otherwise. */
     readonly doing: Doing | null;
-    /** The last thing it said in its session, where it stopped without writing to them (stoppedUnsaid); null otherwise. */
+    /** The last thing it said in its session, where it rests without having written to them since they spoke (restsUnsaid); null otherwise. */
     readonly last: LeadSaid | null;
     /** A question to them open in its session, answered there: how the agent's page says it. */
     readonly question: string | null;
@@ -475,10 +475,10 @@ export async function startedPage(
       remarks,
     ),
   });
-  // The last thing it said in its session, where that may be all it said of why it stopped (1 more call, only then).
+  // The last thing it said in its session, where that may be all it said of why it rests (1 more call, only then).
   // Nothing for a reader who may not open the session, or where its conversation isn't kept.
   const last =
-    !retired && detail !== null && stoppedUnsaid(stands, remarks)
+    !retired && detail !== null && restsUnsaid(stands, remarks)
       ? ((await readSaid(s, agentId, [], detail.id)).last ?? null)
       : null;
   const doing = doingNow(status, stands, remarks);
