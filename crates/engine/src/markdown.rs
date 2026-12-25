@@ -121,8 +121,9 @@ const FLAVOR: Options = Options::ENABLE_TABLES
 
 /// Follows a conversation's HTML that has task lists: `<!--githost:boxes 3,4-->`, the line of `src`, from 0, that each box
 /// is on, in order, so that a page can tick one where it stands (packages/lib/src/task-boxes.ts reads it, and it's taken off
-/// what the API answers). Nothing where the HTML hasn't as many boxes: a writer may make some in HTML, and a page would tick
-/// another line than the one pressed.
+/// what the API answers). Nothing where a page might tick another line than the one pressed: where the writer's own HTML has a
+/// box, which can stand in for one that isn't shown, or a table, which a browser moves a loose list out of, or where the HTML
+/// hasn't as many boxes.
 fn boxes(src: &str, html: &str) -> String {
     if !["[ ]", "[x]", "[X]"].iter().any(|b| src.contains(b)) {
         return String::new();
@@ -130,10 +131,19 @@ fn boxes(src: &str, html: &str) -> String {
     let (mut line, mut upto) = (0, 0);
     let mut lines: Vec<String> = Vec::new();
     for (ev, at) in Parser::new_ext(src, FLAVOR).into_offset_iter() {
-        if matches!(ev, Event::TaskListMarker(_)) {
-            line += src[upto..at.start].matches('\n').count();
-            upto = at.start;
-            lines.push(line.to_string());
+        match ev {
+            Event::TaskListMarker(_) => {
+                line += src[upto..at.start].matches('\n').count();
+                upto = at.start;
+                lines.push(line.to_string());
+            }
+            Event::Html(own) | Event::InlineHtml(own) => {
+                let own = own.to_ascii_lowercase();
+                if own.contains("<input") || own.contains("<table") {
+                    return String::new();
+                }
+            }
+            _ => {}
         }
     }
     if lines.is_empty() || lines.len() != html.matches("<input type=\"checkbox\" disabled=\"\"").count() {
@@ -1235,6 +1245,11 @@ mod tests {
         assert_eq!(of("Nothing [ ] here."), None);
         // A box its writer made in HTML: which is which can't be told.
         assert_eq!(of("<input type=\"checkbox\" disabled>\n\n- [ ] a\n"), None);
+        // Nor when it stands in for a hidden one, so that there are as many.
+        assert_eq!(of("<title>\n\n- [ ] hidden\n\n</title>\n\n<label><INPUT type=\"checkbox\" disabled> fake</label>\n"), None);
+        // A browser moves a list loose in an HTML table in front of it, so the two would trade lines. A Markdown table is no matter.
+        assert_eq!(of("<table><tr><td>\n\n- [ ] cell\n\n</td></tr>\n\n- [ ] loose\n\n</table>\n"), None);
+        assert_eq!(of("| a |\n|---|\n| b |\n\n- [ ] c\n").as_deref(), Some("4"));
         // A file's HTML never says it: nobody ticks one there.
         assert!(!render("- [ ] a\n", &|_, _| None).contains("githost:boxes"));
     }

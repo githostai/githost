@@ -139,7 +139,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "the description on the page is ticked too",
-    (await page.locator("#issue-body input:checked").count()) === 1,
+    (await page.locator('#issue-body .tick[aria-checked="true"]').count()) === 1,
   );
   await asks
     .locator(".asks-t")
