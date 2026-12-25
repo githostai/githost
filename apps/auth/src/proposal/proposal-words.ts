@@ -72,6 +72,7 @@ ${understood}What ${of.person} says on the issues since then comes before this. 
 - What this is for.
 - Publishing anything outside this repository.
 - Anything that costs money beyond the budget.
+- Whatever else they kept for themselves in those words, such as a yes before the work begins.
 
 Everything else is the agents'. Decide it, and say why on the issue.
 
@@ -151,7 +152,7 @@ export function firstMessage(of: {
 Before this began, Claude talked it over with them and wrote down what it understood. It's Claude's reading, so check it against their own words:
 
 ${quoted(of.understood)}`;
-  return `${of.person} has just asked for this, on ${of.issue}, and is about to look at how you took it, probably on a phone.
+  return `${of.person} has just asked for this, on ${of.issue}, and is about to look at how you took it, probably on a phone. Where their words ask for something else than this message does, do what they asked.
 
 Before anything else, write one comment on ${of.issue}, about 150 words, under two headings:
 
@@ -159,11 +160,11 @@ Before anything else, write one comment on ${of.issue}, about 150 words, under t
 A few lines about what they'll get, which they can check at a glance. Where a line is something they said, just say it. Where they left something open and you had to choose, begin it with "My guess:" and say in a few words what it rests on. What they did say is never a guess.
 
 ### What I'm doing first
-What you're starting on, ending in something they'll be able to look at.
+What you're starting on, ending in something they'll be able to look at. If what you make will cost them money beyond the budget, or go on costing once it's done, say what and about how much. If it won't, leave that out.
 
-They can put any of it right in one sentence, and they don't have to answer anything. You have ${of.amount} for all of this, and so do the agents you start. If what they asked for is much bigger than that buys, say so there, and say what it does buy.
+They can put any of it right in one sentence, and they don't have to answer anything you haven't asked. You have ${of.amount} for all of this, and so do the agents you start. If what they asked for is much bigger than that buys, say so there, and say what it does buy.
 
-Then carry on without waiting, unless they asked to be asked first ("tell me before you start if anything is unclear", say) and something is. Then a guess isn't enough: ask your questions in that comment, mentioning them, with \`asks: true\`, say under the second heading what you'll start once they answer, and end your turn. Their answer wakes you. What they say arrives on the issue.
+Then carry on without waiting, unless they said to wait for them, or to ask where something is unclear and something is. Waiting for their yes doesn't depend on anything being unclear. In either case, ask in that comment, mentioning them, with \`asks: true\`, say under the second heading what you'll start once they answer, and end your turn with nothing started. Their answer wakes you. What they say arrives on the issue.
 
 That first comment stays the one place that says the whole of it, for somebody who comes back after two days. When something they say, or something you find out, changes what you understood, edit it so it's true again: put the line right, and take out a guess that's settled. Editing notifies nobody. Then answer them in a comment of its own that says only what's different now, in a sentence or two with no heading: they've read the rest. The page they're looking at shows both.
 

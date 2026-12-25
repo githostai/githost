@@ -393,6 +393,7 @@ fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
             large: Vec::new(),
             changed: vec!["README.md".into(), "notes.md".into()],
             ignored: vec!["secrets/".into()],
+            keyed: false,
         },
         "what a build makes again isn't named"
     );
@@ -425,6 +426,32 @@ fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
     assert_eq!(git(&fresh, &["show", "kept:notes.md"]), "not committed");
     assert_eq!(git(&fresh, &["show", "kept~1:README.md"]), "committed");
     git(&fresh, &["fsck", "--strict", "--no-dangling"]);
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// Push protection's refusal is written down as that beside the bundle, for the agent's next first words, and
+/// never what it found (githost#902).
+#[test]
+fn a_save_refused_for_a_key_says_so_beside_its_bundle_and_never_the_key() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-keyed");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let key = format!("sk_live_{}", "aB3dE5fG7hJ9kLmNpQrStUvW");
+    std::fs::write(repo.join("loose.txt"), &key).unwrap();
+    fake.find_a_key("r-keyed");
+    let branch = "ended/alice/20261225T144948Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "failed", "{k:?}");
+    let bundle = k.bundle.clone().unwrap_or_else(|| panic!("{k:?}"));
+    assert!(ended::keyed(&wd, &bundle), "{k:?}");
+    let beside = std::fs::read_to_string(ended::beside(&wd.join(&bundle))).unwrap();
+    assert!(
+        beside.contains("loose.txt") && !beside.contains(&key),
+        "{beside}"
+    );
+    assert!(!format!("{k:?}").contains(&key), "{k:?}");
     let _ = std::fs::remove_dir_all(&wd);
 }
 
