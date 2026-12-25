@@ -65,8 +65,8 @@ why. Ask the agent to merge the default branch, and the change counts from its n
 On a computer of yours, githost leaves the clone alone, since only the rules are used there. That needs githost-runner 0.9.8
 or later. With an older one, ask the agent to pull.
 
-In a codespace that was already open on December 24, 2026, stop and start the codespace once, then start the agent again.
-Until then the agent goes on without its repository's settings.
+In a codespace that was already open on December 25, 2026, stop and start the codespace once, then start the agent again.
+Until then, a change reaches the agent there only when it pulls.
 
 ## On your own computer
 
