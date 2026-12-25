@@ -2596,6 +2596,7 @@ impl Pty {
                 }
                 libc::close(master);
                 libc::chdir(dir.as_ptr());
+                crate::sys::keep_private();
                 libc::execve(prog.as_ptr(), argv.as_ptr(), envp.as_ptr());
                 libc::_exit(127);
             }
@@ -3424,7 +3425,7 @@ pub(crate) mod tests {
         let c = d.join("c");
         std::fs::create_dir(&c).unwrap();
         let git = |args: &[&str]| {
-            let o = std::process::Command::new("git")
+            let o = crate::sys::command("git")
                 .args(args)
                 .current_dir(&c)
                 .output();
@@ -3491,7 +3492,7 @@ pub(crate) mod tests {
     fn a_push_from_an_agents_folder_is_its_persons() {
         let d = tmp("push-as");
         let sh = |script: &str| {
-            let o = std::process::Command::new("sh")
+            let o = crate::sys::command("sh")
                 .args(["-ec", script])
                 .current_dir(&d)
                 .output();
@@ -4030,11 +4031,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_shell_gets_nothing_else_thats_open() {
+        if skipped() {
+            return;
+        }
+        let open = crate::sys::tests::Unmarked::open();
+        let args = ["-c".to_string(), open.asks()];
+        let mut shell = Pty::spawn("/bin/sh", &args, Path::new("/"), &[], 80, 24).unwrap();
+        let mut said = Vec::new();
+        // Linux ends a terminal's reading with an error.
+        let _ = std::io::Read::read_to_end(&mut shell.master, &mut said);
+        shell.wait();
+        assert_eq!(String::from_utf8_lossy(&said).trim(), "has-not");
+    }
+
+    #[test]
     fn a_shell_that_was_only_stopped_hasnt_ended() {
-        let mut shell = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
+        let mut shell = crate::sys::command("sleep").arg("60").spawn().unwrap();
         let pid = shell.id() as libc::pid_t;
         let master = std::fs::File::open("/dev/null").unwrap();
         let (done, ended) = std::sync::mpsc::channel();

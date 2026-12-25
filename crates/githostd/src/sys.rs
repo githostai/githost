@@ -43,6 +43,16 @@ pub fn is_root() -> bool {
     }
 }
 
+/// The one way githostd makes a `Command`: the program gets its own input, output and errors, and nothing else that's
+/// open here (clippy.toml refuses any other way).
+#[cfg(unix)]
+pub use githost_job_runner::start::{command, keep_private};
+#[cfg(windows)]
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[expect(clippy::disallowed_methods, reason = "this is where it's made")]
+    std::process::Command::new(program)
+}
+
 #[cfg(unix)]
 mod imp {
     pub fn alive(pid: i64) -> bool {
@@ -155,18 +165,18 @@ mod imp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
     fn a_child_lives_until_it_is_killed() {
         let mut c = if cfg!(windows) {
-            std::process::Command::new("ping")
+            crate::sys::command("ping")
                 .args(["-n", "30", "127.0.0.1"])
                 .stdout(std::process::Stdio::null())
                 .spawn()
         } else {
-            std::process::Command::new("sleep").arg("30").spawn()
+            crate::sys::command("sleep").arg("30").spawn()
         }
         .unwrap();
         let pid = i64::from(c.id());
@@ -184,5 +194,53 @@ mod tests {
         c.wait().unwrap();
         assert!(!alive(pid));
         assert!(!alive(0) && !alive(-1));
+    }
+
+    /// Something open here that isn't marked private, as a pipe is for a moment after it's made. Closed when dropped.
+    #[cfg(unix)]
+    pub(crate) struct Unmarked(libc::c_int);
+
+    #[cfg(unix)]
+    impl Unmarked {
+        pub(crate) fn open() -> Unmarked {
+            use std::os::fd::AsRawFd;
+            let f = std::fs::File::open("/dev/null").unwrap();
+            // SAFETY: a copy of an open descriptor, which this leaves unmarked.
+            let fd = unsafe { libc::fcntl(f.as_raw_fd(), libc::F_DUPFD, 3) };
+            assert!(fd > 2);
+            Unmarked(fd)
+        }
+
+        /// An sh script that says whether it has it.
+        pub(crate) fn asks(&self) -> String {
+            format!(
+                "if [ -e /dev/fd/{} ]; then echo has-it; else echo has-not; fi",
+                self.0
+            )
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for Unmarked {
+        fn drop(&mut self) {
+            // SAFETY: ours, and open until now.
+            unsafe { libc::close(self.0) };
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_gets_nothing_else_thats_open() {
+        let open = Unmarked::open();
+        let said = |mut c: std::process::Command| {
+            let o = c.args(["-c", &open.asks()]).output().unwrap();
+            String::from_utf8(o.stdout).unwrap()
+        };
+        #[expect(clippy::disallowed_methods, reason = "to show that it would have it")]
+        let plain = std::process::Command::new("/bin/sh");
+        assert_eq!(said(plain), "has-it\n");
+        assert_eq!(said(command("/bin/sh")), "has-not\n");
+        // One that can't start still says so.
+        assert!(command("/no/such/program").spawn().is_err());
     }
 }

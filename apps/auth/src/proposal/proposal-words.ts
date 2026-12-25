@@ -159,7 +159,7 @@ Before anything else, write one comment on ${of.issue}, about 150 words, under t
 ### What I understood
 A few lines about what they'll get, which they can check at a glance. Where a line is something they said, just say it. Where they left something open and you had to choose, begin it with "My guess:" and say in a few words what it rests on. What they did say is never a guess.
 
-### What I'm doing first
+### What I'll do first
 What you're starting on, ending in something they'll be able to look at. If what you make will cost them money beyond the budget, or go on costing once it's done, say what and about how much. If it won't, leave that out.
 
 They can put any of it right in one sentence, and they don't have to answer anything you haven't asked. You have ${of.amount} for all of this, and so do the agents you start. If what they asked for is much bigger than that buys, say so there, and say what it does buy.

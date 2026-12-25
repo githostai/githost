@@ -543,7 +543,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       section("waiting-h"),
-      /href="\/acceptance\/atlas\/pull\/4#issuecomment-41"[^>]*>Answer there<span class="sr-only"[^>]*> builder-1, Stream large files</,
+      /href="\/acceptance\/atlas\/pull\/4\?answer=41#issuecomment-41"[^>]*>Answer there<span class="sr-only"[^>]*> builder-1, Stream large files</,
     );
     // Her laptop asks, through her Inbox, whether its agents' transcripts come to githost: a line to its own
     // page, where she chooses (githost#481). No answer here.
@@ -2480,6 +2480,45 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("an agent that has never run says why what you wrote didn't start it, and promises no start (githost#902)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "AccountDomain",
+      "githost-web",
+    );
+    const refused = async (is: "refused" | null) => {
+      const put = await ns
+        .get(ns.idFromName(`a${String(2 ** 40 + 1)}`))
+        .fetch("https://domain/__ending", {
+          method: "PUT",
+          body: JSON.stringify(is),
+        });
+      assert.equal(put.status, 204);
+    };
+    const why =
+      /ada\/tern wasn(?:'|&#39;)t started by your message: tidepool is a computer whose list doesn(?:'|&#39;)t have ada on it\. What you sent is kept, and tern reads it first\./;
+    const read = async (at: string) =>
+      (await fetch(`${base}${at}`, { headers })).text();
+    assert.doesNotMatch(await read("/agents/ada/tern"), why);
+    await refused("refused");
+    try {
+      const page = await read("/agents/ada/tern");
+      assert.match(page, why);
+      for (const html of [page, await read("/agents/ada/tern/messages")]) {
+        assert.match(
+          html,
+          /tern hasn(?:'|&#39;)t started yet\. Sending this tries again\./,
+        );
+        assert.doesNotMatch(html, /Sending this starts it/);
+        // With no start promised, nothing is said of its keys there.
+        assert.doesNotMatch(html, /On a computer, tern can/);
+      }
+    } finally {
+      await refused(null);
+    }
+  });
+
   void test("an agent nobody has started says, before you write to it, that sending starts it (githost#813)", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     for (const at of ["/agents/ada/tern", "/agents/ada/tern/messages"]) {
@@ -2489,6 +2528,11 @@ void describe("server rendering", () => {
       assert.match(
         html,
         /tern hasn(?:'|&#39;)t started yet\. Sending this starts it on [^.<]+\./,
+      );
+      // It may start on a computer of hers, where its key doesn't work: said, with the way to a start that has it (githost#1081).
+      assert.match(
+        html,
+        /On a computer, tern can(?:'|&#39;)t use its key TILE_CDN_TOKEN\. <a href="\/agents\/ada\/tern\?tab=sessions&(?:amp;|#38;)?start=1"[^>]*>Start it on githost or in a codespace<\/a> to use it\./,
       );
       assert.match(
         html,
@@ -2784,6 +2828,7 @@ void describe("server rendering", () => {
       refused,
       /hasn(?:'|&#39;)t started it|is starting again/,
     );
+    assert.doesNotMatch(refused, /Sending this starts it again/);
     // Its budget spent, that's what stops it: said with the way to fund it, and never that writing starts it.
     await ending("spent");
     const spent = await page();
@@ -12142,14 +12187,17 @@ void describe("server rendering", () => {
     for (const n of [1, 2, 3, 4]) {
       const page = await read(n);
       assert.match(page, /What you asked for/);
-      assert.match(page, /stops when \$20 is spent/);
+      assert.match(page, /stops after \$20 of work/);
     }
     // Its repository is a link once there's one to open.
     const making = await read(1);
-    assert.match(making, /ada\/valley-birds is being made\./);
+    assert.match(
+      making,
+      /ada\/valley-birds, where the work is kept, is being made\./,
+    );
     assert.doesNotMatch(making, /href="\/ada\/valley-birds"/);
     const made = await read(2);
-    assert.match(made, /is made\. Your lead is next\./);
+    assert.match(made, /where the work is kept, is made\. Your lead is next\./);
     assert.match(made, /href="\/ada\/valley-birds"/);
     assert.match(made, /Your lead will be ada\/lead, which can change only/);
     // Stopped before anything was made: it says that once, and which files.

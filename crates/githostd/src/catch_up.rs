@@ -265,10 +265,9 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
-    use std::process::Command;
 
     fn run(dir: &Path, args: &[&str]) -> String {
-        let o = Command::new("git")
+        let o = crate::sys::command("git")
             .args([
                 "-c",
                 "user.name=T",

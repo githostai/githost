@@ -37,6 +37,8 @@ export interface Exchange {
   readonly about: HeaderFacts;
   /** Since when its first start waits for somewhere to run; null for none waiting. */
   readonly waitsToStart: number | null;
+  /** Whether what the viewer sent before was refused a start, and it hasn't started since. */
+  readonly refused: boolean;
   /** Oldest first. */
   readonly said: readonly Said[];
   /** What the agent said back to those it read, by the message's id (answers.ts). */
@@ -123,6 +125,7 @@ async function exchangeWith(
   return {
     about: aboutOf(read, (id) => namedOf(who(id)).name, personRevoked),
     waitsToStart: partOrNull(read.page.sessions)?.waitsToStart ?? null,
+    refused: (partOrNull(read.page.sessions)?.unstarted ?? null) !== null,
     said: (page?.events ?? [])
       .flatMap((e): Said[] =>
         e.kind === "message"

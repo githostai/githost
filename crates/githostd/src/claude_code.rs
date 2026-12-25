@@ -56,7 +56,7 @@ const OLDEST: [u32; 3] = [2, 1, 348];
 /// Whether `claude` is here and new enough. If not, what to do about it. Asked before every start,
 /// and as a computer joins.
 pub fn claude_ready(claude: &str, env: &[(String, String)]) -> Result<(), String> {
-    let version = std::process::Command::new(claude)
+    let version = crate::sys::command(claude)
         .arg("--version")
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
@@ -166,7 +166,7 @@ fn refusal(said: &str) -> Option<String> {
 
 /// The version `claude --version` says, in the environment a session would have, if it says one.
 pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> {
-    let out = std::process::Command::new(claude)
+    let out = crate::sys::command(claude)
         .arg("--version")
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
@@ -188,7 +188,7 @@ pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> 
 /// In a person's own codespace, make the image's Claude Code theirs, so it updates itself as on their computer
 /// (own-claude.sh). A second or so, once a codespace; nothing after that.
 pub fn make_theirs() -> Result<(), String> {
-    let out = std::process::Command::new("sh")
+    let out = crate::sys::command("sh")
         .args(["-c", include_str!("../own-claude.sh")])
         .stdin(std::process::Stdio::null())
         .output()

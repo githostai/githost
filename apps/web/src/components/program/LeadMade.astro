@@ -20,7 +20,8 @@ interface Props {
   first?: boolean | undefined;
 }
 const { made, pointed, first = false } = Astro.props;
-const shownRef = (ref: string) => ref.replace(/^https:\/\//, "");
+// A commit goes by its short hash.
+const shownRef = (ref: string) => ref.replace(/^https:\/\//, "").replace(/(@[0-9a-f]{8})[0-9a-f]+$/i, "$1");
 ---
 {made !== undefined && (
   <div class="lm-open"><Button href={made.href} variant={first ? "primary" : "default"}>Open what your lead made</Button> <span class="lm-ref">{shownRef(made.ref)}</span></div>

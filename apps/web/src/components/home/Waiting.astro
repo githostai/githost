@@ -5,7 +5,7 @@
  *
  * @example <Waiting rows={home.waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />
  */
-import { WAITING_SHOWN, type WaitingRow } from "../../lib/home/waiting";
+import { endOf, WAITING_SHOWN, type WaitingRow } from "../../lib/home/waiting";
 import type { News } from "../../lib/home/ready";
 import { askShown } from "../../lib/account/ask-words";
 import { shownLines } from "../../lib/account/shown-lines";
@@ -72,6 +72,8 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
       {shown.map((r) => {
         const name = r.who === null ? null : nameOf(r.who);
         const about = r.on === null ? "" : `, ${r.on.title}`;
+        const inRepo = r.repo !== null && !(r.on?.title ?? "").startsWith(`${r.repo}#`);
+        const last = r.who !== null && r.on !== null && !inRepo && (r.then ?? "") === "" ? r.on.title : "";
         return (
           <li class="item-row wt-row" data-live-key={r.key} data-live-row={name ?? r.on?.title ?? "Something"} data-live-waits="">
             <span class="wt-mark">{r.who === null ? <span class="wt-tile"><Icon name={r.computer !== undefined ? "device-desktop" : "inbox"} /></span> : <IdentityMark name={r.who} kind={isAgent(r.who) ? "agent" : "user"} size={32} />}</span>
@@ -84,7 +86,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
               </p>
               {r.quote !== null && <p class="wt-quote">“{askShown(statusWords(r.quote))}”</p>}
               {(r.words !== "" || (r.who !== null && r.on !== null)) && (
-                <p class:list={["ink-links", r.quote !== null ? "wt-on" : "wt-words"]}>{r.who === null && r.computer === undefined ? r.words.replace(/^./, (c) => c.toUpperCase()) : r.words}{r.who !== null && r.on !== null && <>{" "}<a href={r.on.href}>{r.on.title}</a></>}{r.repo !== null && !(r.on?.title ?? "").startsWith(`${r.repo}#`) && <>{(r.who !== null && r.on !== null) || /[^.]$/.test(r.words) ? " in " : " In "}<a href={repoPath(r.repo)}>{r.repo}</a></>}{(r.then ?? "") !== "" && `, ${r.then}`}{(r.who !== null && r.on !== null) || r.repo !== null ? "." : ""}{r.others > 0 && ` ${plural(r.others, "more question")} waiting.`}</p>
+                <p class:list={["ink-links", r.quote !== null ? "wt-on" : "wt-words"]}>{r.who === null && r.computer === undefined ? r.words.replace(/^./, (c) => c.toUpperCase()) : r.words}{r.who !== null && r.on !== null && <>{" "}<a href={r.on.href}>{r.on.title}</a></>}{r.repo !== null && inRepo && <>{(r.who !== null && r.on !== null) || /[^.]$/.test(r.words) ? " in " : " In "}<a href={repoPath(r.repo)}>{r.repo}</a></>}{(r.then ?? "") !== "" && `, ${r.then}`}{(r.who !== null && r.on !== null) || r.repo !== null ? endOf(last) : ""}{r.others > 0 && ` ${plural(r.others, "more question")} waiting.`}</p>
               )}
               {r.why !== undefined && <p class="wt-on">{name ?? "It"} says it's for: <q>{r.why}</q></p>}
               {r.step !== undefined && <p class="wt-quote wt-step" dir="ltr"><code>{shownLines(r.step).flat().map((p) => ("together" in p ? <span class="wt-word">{p.together.map(written)}</span> : p.apart.map(written)))}</code></p>}
@@ -100,7 +102,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
               )}
               {r.also !== undefined && (
                 <div class="wt-more" data-live-key="more">
-                  <p class="wt-words ink-links">{r.done ? "It says it's done, and asks you to look at" : "It also asks you to look at"} <a href={r.also.href}>{r.also.title}</a>{r.also.then !== "" && `, ${r.also.then}`}.</p>
+                  <p class="wt-words ink-links">{r.done ? "It says it's done, and asks you to look at" : "It also asks you to look at"} <a href={r.also.href}>{r.also.title}</a>{r.also.then !== "" ? `, ${r.also.then}.` : endOf(r.also.title)}</p>
                   <div class="wt-act"><a class="btn btn-sm" href={r.also.href}>Look at it<span class="sr-only">, {r.also.title}</span></a></div>
                 </div>
               )}
@@ -115,11 +117,14 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
       )}
     </ul>
   )}
+  {/* Once for them all, and before the press: nobody could tell what becomes of what they asked for (githost#1089). */}
+  {shown.some((r) => r.closes !== undefined) && <p class="wt-closing">If you close a question without answering, the agent hears that you did, and that it isn't a yes.</p>}
   {mentioned > 0 && <Mentions count={mentioned} news={news} also={rows.length > 0} />}
 </section>
 )}
 <style>
   .wt { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .wt-closing { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-row.item-row { grid-template-columns: 2rem minmax(0, 1fr); }
   .wt-also.item-row { grid-template-columns: minmax(0, 1fr); }
   .wt-mark { display: flex; padding-top: 0.1rem; } /* spacing: sets it on the line beside it by eye */
@@ -135,7 +140,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
   .wt .wt-step { padding-inline-start: 4ch /* spacing: a wrapped line's indent, in the text's own characters */; text-indent: -4ch; font-family: var(--font-mono); }
   .wt-word { display: inline-block; max-width: 100%; text-indent: 0; }
   /* The question is what a person comes for: in ink, at reading size. What it was asked on is under it, quieter. */
-  .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); }
+  .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-act { margin-top: var(--space-inline); }
   /* Seen to while the page is open: it keeps its room, so nothing moves under a hand, and offers nothing (live-page.ts). */

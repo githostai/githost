@@ -15,7 +15,6 @@ use crate::own_codespace::{Standing, folder_name};
 use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -158,7 +157,7 @@ pub fn run(home: &Path, root: &Path, at_once: bool, shell: &str) -> std::io::Err
     let name = Path::new(shell)
         .file_name()
         .map_or("sh".into(), |n| n.to_string_lossy());
-    let mut c = Command::new(shell);
+    let mut c = crate::sys::command(shell);
     // As a login shell, as every terminal's is (machine_door.rs `Pty::spawn`).
     c.arg0(format!("-{name}"));
     if let Some(folder) = &start.folder {

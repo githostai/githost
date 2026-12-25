@@ -1,5 +1,7 @@
 //! The image's browsers.ts (browsers/browsers.test.ts, with Node's test runner): its door to
 //! Playwright's server passes the browsers the image has and refuses the rest with what to do.
+#![allow(clippy::disallowed_methods)]
+// sys::command is for the programs githostd starts.
 
 // The browsers are githost's container image's, which is Linux.
 #![cfg(unix)]

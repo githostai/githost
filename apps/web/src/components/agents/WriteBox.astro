@@ -22,6 +22,7 @@ import { aboveIt } from "../../lib/account/readers";
 import { readersField, type WriteTo } from "../../lib/account/write-to";
 import { issuePath, repoIssuesPath } from "../../lib/format";
 import { askInMessage, askShown } from "../../lib/account/ask-words";
+import type { KeysAtStart } from "../../lib/ways";
 import { statusWords } from "../../lib/status-html";
 interface Props {
   /** Where a comment goes; null offers Message alone (nowhere the viewer may comment). */
@@ -48,6 +49,8 @@ interface Props {
   writerAgent?: boolean;
   /** Why what's written waits, a sentence, where nothing would read it now. */
   waits?: string | null;
+  /** After it: that the start it tells of wouldn't have the agent's saved keys, and the way to one that would. */
+  keys?: (KeysAtStart & { readonly href: string }) | null;
   /** Where everything the two have written to each other is; not on that page itself. */
   all?: string | undefined;
   /** Inside the "On" card: no sheet of its own. */
@@ -68,7 +71,7 @@ interface Props {
   /** That message where the box is the one to show it: its question stands above the words, and it's what they answer, whatever else the page shows (githost#955). */
   answering?: { readonly id: string; readonly text: string } | null;
 }
-const { to, title, login, short, action, tab = "message", draft = "", chain = null, viewer = "", writerAgent = false, waits = null, all, inCard = false, quiet = false, inRow = false, failed = null, saidHere = false, answers = null, answering = null } = Astro.props;
+const { to, title, login, short, action, tab = "message", draft = "", chain = null, viewer = "", writerAgent = false, waits = null, keys = null, all, inCard = false, quiet = false, inRow = false, failed = null, saidHere = false, answers = null, answering = null } = Astro.props;
 const thread = to?.kind === "thread" ? to : null;
 const repos = to?.kind === "open" ? to.repos : [];
 const canComment = to !== null && (thread !== null || repos.length > 0);
@@ -155,7 +158,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
     </div>
     <div class="write-box-actions">
       {/* When it'll be read, where the eye goes next. */}
-      <p class="write-when" data-live-part={inRow ? undefined : "write-when"}>{waits}{!inRow && <span class="write-keys"> ⌘ or Ctrl + Enter sends.</span>}</p>
+      <p class="write-when" data-live-part={inRow ? undefined : "write-when"}>{waits}{keys !== null && <> {keys.said} <a href={keys.href}>{keys.act}</a>{keys.so}</>}{!inRow && <span class="write-keys"> ⌘ or Ctrl + Enter sends.</span>}</p>
       {inRow && <button type="button" class="write-cancel" data-write-cancel hidden>Cancel</button>}
       {all !== undefined && <a class="write-all" href={`${all}#write`}>All your messages with {short}</a>}
       <span data-for="message" hidden={!isMessage}><Button type="submit" name="action" value="message" variant={quiet ? "default" : "primary"}>Send</Button></span>

@@ -18,7 +18,7 @@
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -290,7 +290,7 @@ impl Sandbox {
                 vec!["/bin/sh".into(), "-c".into(), "echo ok > probe".into()],
                 scratch,
             );
-            let mut cmd = Command::new(&argv[0]);
+            let mut cmd = crate::start::command(&argv[0]);
             cmd.args(&argv[1..])
                 .current_dir(scratch)
                 .stdin(Stdio::null());
@@ -522,7 +522,7 @@ pub fn spawn(
     limits: Option<Limits>,
     uid: Option<u32>,
 ) -> io::Result<Child> {
-    let mut cmd = Command::new(&argv[0]);
+    let mut cmd = crate::start::command(&argv[0]);
     cmd.args(&argv[1..])
         .current_dir(cwd)
         .env_clear()

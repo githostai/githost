@@ -3,6 +3,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import {
+  startsOnComputer,
   startsWhere,
   type ClaudeHere,
   type WhereCodespace,
@@ -38,6 +39,8 @@ export const keyElsewhere = (
 export interface FirstStart {
   /** After "Sending this starts it": "on laptop". Null where the reader isn't told. */
   readonly startsOn: string | null;
+  /** Whether that's somebody's own computer, where saved keys don't work (where.ts startsOnComputer). */
+  readonly onComputer: "surely" | "maybe" | null;
   /** There's nothing it could start on. */
   readonly noWay: boolean;
 }
@@ -78,6 +81,8 @@ export async function firstStart(
             codespaces,
             agent.owner === viewer ? "your" : `${agent.owner}'s`,
           ),
+    onComputer:
+      place === null ? null : startsOnComputer(place, runners, codespaces),
     noWay:
       keyElsewhere(claude, waitsToStart) !== null ||
       waitsForAWay({

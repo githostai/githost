@@ -130,7 +130,7 @@ pub(crate) fn git(
     env: &[(String, String)],
     input: Option<&[u8]>,
 ) -> Res<Vec<u8>> {
-    let mut c = Command::new("git");
+    let mut c = crate::sys::command("git");
     c.args(UNTRUSTED).arg("--git-dir").arg(git_dir);
     run(c, args, env, input)
 }
@@ -143,7 +143,7 @@ pub(crate) fn git_to_its_end(
     env: &[(String, String)],
     input: Option<&[u8]>,
 ) -> Res<Vec<u8>> {
-    let mut c = Command::new("git");
+    let mut c = crate::sys::command("git");
     c.args(UNTRUSTED).env("GIT_DIR", git_dir);
     run(c, args, env, input)
 }
@@ -192,7 +192,7 @@ fn run(
 /// Whether Git can be run here. If not, what to do about it. Asked as a computer joins. A Mac without Apple's command
 /// line tools has a `git` that only fails, and offers to install them.
 pub fn git_ready() -> Result<(), String> {
-    let ran = Command::new("git")
+    let ran = crate::sys::command("git")
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -215,7 +215,7 @@ pub fn git_ready() -> Result<(), String> {
 
 /// git in `git_dir`, like [`git_to_its_end`], left running: to be asked one thing after another on its standard input.
 pub(crate) fn asking(git_dir: &Path, args: &[&str]) -> Res<std::process::Child> {
-    Command::new("git")
+    crate::sys::command("git")
         .args(UNTRUSTED)
         .args(args)
         .env("GIT_DIR", git_dir)
@@ -249,7 +249,7 @@ pub(crate) fn git_within(
     limit: Duration,
     most: u64,
 ) -> Res<Vec<u8>> {
-    let mut c = Command::new("git");
+    let mut c = crate::sys::command("git");
     c.args(UNTRUSTED)
         .arg("--git-dir")
         .arg(git_dir)
@@ -374,7 +374,7 @@ fn text(b: Vec<u8>) -> String {
 /// A setting of the clone's own, read from its file: git doesn't take a `.git` without `objects`
 /// for a repository.
 fn config(git_dir: &Path, key: &str) -> String {
-    Command::new("git")
+    crate::sys::command("git")
         .args(["config", "--file"])
         .arg(git_dir.join("config"))
         .args(["--get", key])
@@ -681,7 +681,7 @@ fn wake_into(git_dir: &Path, env: &[(String, String)], limit: Duration) -> Res<V
     let _ = fs::remove_dir_all(&waking);
     // A bare repository of its own: the clone's refs name objects it lacks, and a fetch into it
     // would refuse them.
-    let init = Command::new("git")
+    let init = crate::sys::command("git")
         .args(["init", "-q", "--bare"])
         .arg(&waking)
         .output()

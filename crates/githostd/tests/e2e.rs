@@ -1,6 +1,8 @@
 //! githostd end to end: the real binary, a fake githost (real git behind it) and a fake `claude`
 //! that behaves as Claude Code's docs describe. One agent is started, goes to sleep, is woken,
 //! stopped and retired, and each step is checked from githost's side.
+#![allow(clippy::disallowed_methods)]
+// sys::command is for the programs githostd starts.
 
 // These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
 // signal it as Unix does: on Windows, tests/claude.rs runs it with the real Claude Code instead.
@@ -4546,8 +4548,15 @@ fn every_clone_comes_files_first_and_a_sleep_keeps_them() {
     let c = Contained::start_as(
         &fake,
         &home(),
-        &[("GITHOSTD_IDLE_SECS", "8"), ("GITHOSTD_BRING_SECS", "0")],
+        &[("GITHOSTD_IDLE_SECS", "20"), ("GITHOSTD_BRING_SECS", "0")],
     );
+    // Claude Code stays until then: a slow machine takes seconds to bring the files, which a sleep cuts off.
+    std::fs::create_dir_all(c.folder("wren")).unwrap();
+    std::fs::write(
+        c.folder("wren").join(".fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
     let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
     fake.push_job(
         json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
@@ -5241,6 +5250,7 @@ fn on_a_computer_a_hook_added_later_is_said_not_to_be_used() {
 #[test]
 fn changed_settings_reach_an_agent_that_has_a_clone() {
     let fake = Fake::start();
+    fake.state.0.lock().unwrap().takes_wait = true;
     let code = fake.repo("work");
     let push = |ask: &str| {
         let settings = json!({ "permissions": { "ask": [ask] }, "hooks": {} });

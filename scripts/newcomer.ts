@@ -29,7 +29,7 @@ import type { Walk } from "./look.ts";
 export const minutes = 90;
 
 const EITHER =
-  "scroll X Y AMOUNT, type WORDS, key Enter, wait SECONDS, back, close (this tab), bye (when they've finished)";
+  "scroll X Y AMOUNT, type WORDS, key Enter, wait SECONDS, back, home (open the site anew, by its own address), close (this tab), bye (when they've finished)";
 /** What a newcomer can do in the window, with a pointer and on a phone. */
 const STEPS = {
   pointer: `look, click X Y, double X Y, right X Y, hover X Y, drag X Y X2 Y2, ${EITHER}. Keys go together as ControlOrMeta+s.`,
@@ -141,6 +141,9 @@ export default async function newcomer({
         return await page.keyboard.press(a[0] ?? "");
       case "wait":
         return await page.waitForTimeout(Math.min(60, x ?? 1) * 1000);
+      case "home":
+        await page.goto(`${base}/`, { waitUntil: "load" });
+        return;
       case "back":
         // Not goBack(): it waits for the page to load, and one the browser had kept in memory comes back without loading.
         await page.evaluate("void setTimeout(() => history.back(), 0)");

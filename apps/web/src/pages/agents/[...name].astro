@@ -89,13 +89,13 @@ import { expiresSoon } from "../../lib/tokens";
 import { firstStart, onlyOwn } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
-import { claudeKeyPath, couldntStartAt, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
+import { claudeKeyPath, couldntStartAt, keysAtStart, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
 import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
-import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, ranAt, ranWhere, startsWhere, stillThere, whereChoices } from "../../lib/where";
+import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, ranAt, ranWhere, startsOnComputer, startsWhere, stillThere, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
@@ -849,16 +849,17 @@ const first = sessionForm === "start" && a !== null && sess !== null && sessions
 const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...(Astro.url.searchParams.get("nowhere") !== null ? [["nowhere", "1"]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
 /** What it can do in the repository its goal's issue is in, where that's less than the work needs (githost#1002; at most 1). Not beside a stop, or a wait for a machine or a place, which say more and read what they need. */
 const goalShort = tab === "overview" && canAct && a !== null && !gone && a.halt === null && head?.held === null && head.state.limited !== true && head.state.waiting !== true && a.goal !== null && a.goal.state !== "says_done" && a.goal.issue !== null ? await goalReach(s, a.agent.id, a.goal.issue.repository, a.roles, a.agent.owner) : null;
+/** Why what its reader wrote or assigned couldn't start it, once auth has tried and told them, whether it has run before or not: what they've written since is tried anew. */
+const refusedStart = live === undefined ? (sess?.unstarted ?? null) : null;
 /** What its reader wrote to one that has never had a session, and it hasn't read: it has something to do. */
-const firstSent = sessions.length > 0 ? undefined : a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name && e.heard === null);
+const firstUnread = sessions.length > 0 ? [] : (a?.stream?.entries ?? []).filter((e) => e.kind === "note" && e.from === me.name && e.heard === null);
+const firstSent = firstUnread[0];
 /** That starts it, which takes githost some seconds: past a minute, it didn't. */
-const startsNow = firstSent !== undefined && now - firstSent.at < REACH.worstMs && head?.state.unbegun === true && head.startsByWriting && !noWay && budget?.exhausted !== true;
+const startsNow = firstUnread.some((e) => now - e.at < REACH.worstMs && e.at > (refusedStart?.at ?? 0)) && head?.state.unbegun === true && head.startsByWriting && !noWay && budget?.exhausted !== true;
 // The same for one whose session ended: the header asked for a message, and has it.
 const endedAt = live === undefined ? (sessions[0]?.endedAt ?? null) : null;
 /** What its reader wrote to one whose session had ended by then, unread: only what came after the end starts it. */
 const sentSince = endedAt === null || head?.startsByWriting !== true || budget?.exhausted === true ? [] : (a?.stream?.entries ?? []).filter((e) => e.kind === "note" && e.from === me.name && e.heard === null && e.at > endedAt).map((e) => e.at);
-/** Why it couldn't, once auth has tried and told them: what they've written since is tried anew. */
-const refusedStart = endedAt === null ? null : (sess?.unstarted ?? null);
 const startsAgain = sentSince.some((at) => now - at < REACH.worstMs && at > (refusedStart?.at ?? 0));
 /** With no budget of its own, the one above that it spends from, where that's spent and keeps it from starting: for whoever could fund it (1 call, only for one that has ended). */
 const aboveNow = tab === "overview" && endedAt !== null && head?.state.label === "Session ended" && budget !== null && budget.budget === null && a?.creatorIsAgent === true && maySetBudget && !startsAgain ? await nextBudget(s, a).catch(() => null) : null;
@@ -979,7 +980,7 @@ const waitingFor = st.waiting === true && a !== null && halt === null && confirm
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
 const startsOn = firstWords && place !== null ? startsWhere(place, runners, codespaces, whose) : null;
-const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn);
+const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn, refusedStart !== null);
 /** End session was pressed, and its computer hasn't ended it yet. A stop has a panel that says as much. */
 const ending = retired === null && halt === null && live?.state === "stopping";
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
@@ -1010,6 +1011,8 @@ const outside = a !== null && !a.chain.some((l) => l.toLowerCase() === viewerNam
 // Someone else's agent may not read it right away, said alike whatever its budget (githost#200):
 // where nothing above explains a wait, the box says that much before sending.
 const waitsSaid = startsNow ? `${short} is starting, and reads what you sent first.` : spentAbove !== null ? `${short} spends from ${spentAbove.shown}'s budget, which is spent. ${short} reads this once that budget is funded and ${short} has started again.` : waits ?? (outside ? "It may not read this right away." : null);
+/** Whether the start that sending makes has its saved keys, said only where the box says that sending starts it (githost#1081). */
+const keysThen = startsOn === null || refusedStart !== null || place === null || startsNow || spentAbove !== null || st.noWay === true || budget?.exhausted === true ? undefined : keysAtStart(short, a?.uses.keys ?? [], startsOnComputer(place, runners, codespaces), startOwner?.org === true, now);
 const writeTo = !mayWrite || a.writeTo === null || (a.writeTo.kind === "open" && a.writeTo.repos.length === 0) ? null : a.writeTo;
 // Words another page wrote for them to send (the codespace page's "Tell it…"): filled in, never sent.
 const writeDraft = (Astro.url.searchParams.get("draft") ?? "").slice(0, 16384);
@@ -1037,7 +1040,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && !startsAgain && a?.machineOn === true} spentAbove={spentAbove} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain ? null : (refusedStart?.said ?? null)} startsOnceFunded={!startsAgain && refusedStart?.waits === "budget"} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && !startsAgain && a?.machineOn === true} spentAbove={spentAbove} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain || startsNow || noWay || notHere !== null ? null : (refusedStart?.said ?? null)} firstUnread={firstSent !== undefined} startsOnceFunded={!startsAgain && refusedStart?.waits === "budget"} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1267,14 +1270,14 @@ const haltRunner = live === undefined ? null : (() => {
         <OnCard status={on.latest} wrote={head?.word?.yours === true ? head.word.at : null} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
-          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
+          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: sessionsPath(name, { start: "1" }) }} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
         </OnCard>
       )}
       {/* Its stream is its chain's alone. Refused to someone in it (its person included), it's a read
           that failed, never an agent with nothing to say (githost#135); refused to anyone else, they
           aren't one of those who read it, and nothing is said where its status would be. */}
       {on === null && answersFor && <CouldntRead what={`what ${short} is on`} />}
-      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} saidHere answering={a?.answering ?? null} />}
+      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: sessionsPath(name, { start: "1" }) }} saidHere answering={a?.answering ?? null} />}
       <div class="live-bit" data-live-part="below">
       {(a.needsYou.length > 0 || a.belowMore) && (
         <section aria-labelledby="below-h" class="pf-sec">

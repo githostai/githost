@@ -21,8 +21,9 @@ import { headerOf, tabsUnder, waitsFor } from "../../../lib/account/agent-header
 import { exchange } from "../../../lib/account/exchange";
 import { firstStart } from "../../../lib/account/first-start";
 import { writeToAgent } from "../../../lib/account/write-to";
-import { agentPath, loginParam, messagesPath, sessionAtPath } from "../../../lib/format";
+import { agentPath, loginParam, messagesPath, sessionAtPath, sessionsPath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
+import { keysAtStart } from "../../../lib/ways";
 
 const name = loginParam(Astro.params.name);
 const { services, me } = Astro.locals;
@@ -51,7 +52,11 @@ const first = before === null && !head.revoked && !head.retired && head.state.un
   ? await firstStart(services, about.agent, me.name, read.waitsToStart)
   : null;
 const state = first?.noWay === true ? { ...head.state, noWay: true as const } : head.state;
-const waits = waitsFor({ ...head, state }, true, first?.startsOn ?? null);
+const waits = waitsFor({ ...head, state }, true, first?.startsOn ?? null, read.refused);
+// Whether that start has its saved keys, and the way to one that does (githost#1081).
+const keys = first === null || read.refused || first.startsOn === null || state.noWay === true || head.budget?.exhausted === true
+  ? undefined
+  : keysAtStart(short, about.uses.keys ?? [], first.onComputer, about.agent.ownerType === "Organization", Date.now());
 // Why it isn't read, as its page says it. Starting, that page may know its computer is offline: this one says only that.
 const unreadWords = (sentAt: number): string =>
   state.state === "starting" && state.unbegun !== true ? "Not read yet" : notHeard(state, sentAt);
@@ -90,7 +95,7 @@ const note = flash(Astro.url);
     )}
     {before !== null && <p class="ex-page"><a href={`${here}#write`}>The newest messages</a></p>}
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    {before === null && !head.revoked && !head.retired && <WriteBox to={null} title={null} login={login} short={short} action={here} chain={about.chain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waits} saidHere />}
+    {before === null && !head.revoked && !head.retired && <WriteBox to={null} title={null} login={login} short={short} action={here} chain={about.chain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waits} keys={keys === undefined ? null : { ...keys, href: sessionsPath(name, { start: "1" }) }} saidHere />}
   </div>
 </ProfileLayout>
 <style>

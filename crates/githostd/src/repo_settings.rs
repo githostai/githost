@@ -359,7 +359,7 @@ mod tests {
         assert!(kept(&clone, SETTINGS).is_err());
         std::fs::remove_file(&file).unwrap();
         // A pipe nobody writes to: opened the usual way, it would never come back.
-        let made = std::process::Command::new("mkfifo").arg(&file).status();
+        let made = crate::sys::command("mkfifo").arg(&file).status();
         assert!(made.unwrap().success());
         assert!(kept(&clone, SETTINGS).is_err());
     }
