@@ -1200,7 +1200,7 @@ describe("pulls: reviews", () => {
     });
   });
 
-  it("a comment by an agent's own person on its pull request asks the agent to look now, and keeps whether it has (githost#1062)", async () => {
+  it("a comment by an agent's own person on its pull request or issue asks the agent to look now, and keeps whether it has (githost#1062, #1074)", async () => {
     const BOT = AGENT_IDS + 7;
     const bot = acting(BOT, "write", OWNER);
     const out = await withCollab((access) => {
@@ -1245,17 +1245,35 @@ describe("pulls: reviews", () => {
         { create: { title: "Tides" }, mentions: [] },
         (at += 1),
       ).number;
-      IssuesOps.commentOn(
-        access,
-        owner,
-        { number: mine, body: "Noted.", mentions: [] },
-        (at += 1),
-      );
+      const onIssue = (by: Issues.Acting, assignees: readonly number[]) => {
+        IssuesOps.editIssue(
+          access,
+          owner,
+          {
+            number: mine,
+            patch: { assignees: [...assignees] },
+            mentions: [],
+          },
+          (at += 1),
+        );
+        IssuesOps.commentOn(
+          access,
+          by,
+          { number: mine, body: "Noted.", mentions: [] },
+          (at += 1),
+        );
+        return answers();
+      };
       return {
         person: person.answers,
         heard,
         line,
-        issue: answers(),
+        issue: onIssue(owner, []),
+        issueColleague: onIssue(acting(OTHER, "write"), []),
+        // Handed to somebody, its comments are for them. The person who took it themselves is still answering.
+        issueOthers: onIssue(owner, [OTHER]),
+        issueTheirs: onIssue(owner, [OWNER]),
+        issueShared: onIssue(owner, [BOT, OTHER]),
         another: says(owner, [OTHER]).answers,
         // Their own agent, in a repository where they only read: named or not.
         reads: says({ ...owner, role: "read" }).answers,
@@ -1272,7 +1290,11 @@ describe("pulls: reviews", () => {
       person: [BOT],
       line: [BOT],
       heard: [{ accountId: BOT, heard: null }],
-      issue: undefined,
+      issue: [BOT],
+      issueColleague: undefined,
+      issueOthers: undefined,
+      issueTheirs: [BOT],
+      issueShared: [BOT],
       another: undefined,
       reads: [BOT],
       readsNaming: [BOT],

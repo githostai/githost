@@ -578,22 +578,52 @@ void test("a comment that names nobody is read by the agent that opened the pull
       ...over,
     },
   });
+  const writer = { name: "Acme/atlas", writes: true };
+  const reader = { name: "Acme/atlas", writes: false };
   const ines = { name: "ines", kind: "user" };
-  assert.equal(hearsUnnamed(agent(), ines, false), "ines/builder-7");
+  assert.equal(hearsUnnamed(agent(), ines, reader), "ines/builder-7");
   assert.equal(
-    hearsUnnamed(agent(), { name: "sam", kind: "user" }, true),
+    hearsUnnamed(agent(), { name: "sam", kind: "user" }, writer),
     undefined,
   );
   // An agent's own words never wake another so.
   assert.equal(
-    hearsUnnamed(agent(), { name: "ines", kind: "agent" }, true),
+    hearsUnnamed(agent(), { name: "ines", kind: "agent" }, writer),
     undefined,
   );
-  assert.equal(hearsUnnamed(agent(), null, false), undefined);
-  assert.equal(hearsUnnamed(agent({ type: "User" }), ines, true), undefined);
+  assert.equal(hearsUnnamed(agent(), null, reader), undefined);
+  assert.equal(hearsUnnamed(agent({ type: "User" }), ines, writer), undefined);
   const org = agent({ agent_owner: { login: "acme", type: "Organization" } });
-  assert.equal(hearsUnnamed(org, ines, true), "ines/builder-7");
-  assert.equal(hearsUnnamed(org, ines, false), undefined);
+  assert.equal(hearsUnnamed(org, ines, writer), "ines/builder-7");
+  assert.equal(hearsUnnamed(org, ines, reader), undefined);
+  // In somebody else's repository, nothing says who its people are.
+  assert.equal(
+    hearsUnnamed(org, ines, { name: "sam/tides", writes: true }),
+    undefined,
+  );
+});
+
+void test("on an issue the agent opened too, unless it's somebody else's to do", () => {
+  const ines = { name: "ines", kind: "user" };
+  const issue: { user: User } = {
+    user: {
+      login: "ines/builder-7",
+      type: "Bot",
+      agent_owner: { login: "ines", type: "User" },
+    },
+  };
+  const to = (...logins: string[]) =>
+    hearsUnnamed(
+      issue,
+      ines,
+      { name: "ines/tides", writes: true },
+      logins.map((login) => ({ login })),
+    );
+  assert.equal(to(), "ines/builder-7");
+  assert.equal(to("ines"), "ines/builder-7");
+  assert.equal(to("sam"), undefined);
+  assert.equal(to("ines", "sam"), undefined);
+  assert.equal(to("sam", "ines/builder-7"), "ines/builder-7");
 });
 
 void test("and by nobody else once it names somebody", () => {
