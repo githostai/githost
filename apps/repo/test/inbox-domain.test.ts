@@ -149,6 +149,8 @@ interface Fake {
   covered: boolean;
   covers: number;
   coversOwed: number;
+  /** What it asked auth about a budget. */
+  coverAsked: Inbox.WakeMessage[];
   /** A repository the Tenant says no one reads (every pair on it left out). */
   readable: Map<number, boolean>;
   /** A pair's role, as `<repoId>:<accountId>`; any other pair on a readable repository is read. */
@@ -202,6 +204,7 @@ const freshFake = (): Fake => ({
   covered: true,
   covers: 0,
   coversOwed: 0,
+  coverAsked: [],
   readable: new Map(),
   roles: new Map(),
   readableThrows: false,
@@ -253,6 +256,7 @@ const ports: Ctx.Ports = {
       if (fake.wakeThrows) throw new Error("the wake queue is down");
       if (message.kind === "cover") {
         fake.covers++;
+        fake.coverAsked.push(message);
         fake.coversOwed++;
       } else fake.wakes.push(message);
     },
@@ -9130,6 +9134,62 @@ describe("who's asking", () => {
       const said = JSON.stringify(await take(name, true));
       expect(said).toContain("New 3.");
       expect(said).not.toMatch(/Old\.|New 2/);
+    });
+
+    it("is woken by the one message auth names, an organization owner's, and not by a stranger's beside it (githost#902)", async () => {
+      const name = await gone();
+      given(null);
+      const at = now();
+      const written = (
+        id: string,
+        by: number,
+        when: number,
+      ): Inbox.Delivery => ({
+        ...delivery(when, {
+          event: id,
+          actor: { accountId: by, kind: "User", ownerId: null },
+          reason: "message",
+        }),
+        repo: null,
+        subject: { type: "Message", id, title: id, url: "" },
+        at: when,
+      });
+      await deliver(name, written("strangers", A.stranger, at));
+      await deliver(name, written("owners", A.member, at + 1));
+      // A stranger's again, from the same moment as the owner's.
+      await deliver(name, written("strangers-too", A.stranger, at + 1));
+      await settle(name);
+      expect(wakes()).toEqual([]);
+      const asked = fake.coverAsked.at(-1);
+      if (asked?.kind !== "cover") throw new Error("auth wasn't asked");
+      expect(isWakeQueueMessage(asked)).toBe(true);
+      expect(
+        fake.coverAsked.flatMap((m) =>
+          m.kind === "cover" ? (m.wrote ?? []) : [],
+        ),
+      ).toEqual(
+        expect.arrayContaining([
+          { by: A.stranger, at, on: null },
+          { by: A.member, at: at + 1, on: null },
+        ]),
+      );
+      const letIn = (by: number, when: number): Promise<unknown> =>
+        ok(name, "POST", "/let-in", auth("let-in"), {
+          messages: [{ by, at: when }],
+        });
+      // Named with another's time, it's nobody's.
+      await letIn(A.member, at);
+      await settle(name);
+      expect(wakes()).toEqual([]);
+      await letIn(A.member, at + 1);
+      await settle(name);
+      // The strangers' lines are no cause of it: they go in with the turn it starts, as anything held does.
+      expect(wakes()).toEqual([[A.member]]);
+      expect(titles(await take(name))).toEqual([
+        "owners",
+        "strangers",
+        "strangers-too",
+      ]);
     });
 
     it("tells an outsider their message may wait, budget or none, and its own people nothing", async () => {

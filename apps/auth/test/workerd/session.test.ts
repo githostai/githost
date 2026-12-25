@@ -11848,6 +11848,8 @@ describe("an agent whose session was canceled", () => {
         "unstarted",
         "said",
       );
+    /** Somebody the organization doesn't know. */
+    const OUTSIDER = 7;
     const message = (
       by: number,
       at = Date.now() + 1000,
@@ -11935,6 +11937,67 @@ describe("an agent whose session was canceled", () => {
       await setChain("agent", ["person"]);
       expect(await wrote(message(ACCOUNTS.admin))).toEqual(none);
       expect(await newest()).toMatchObject({ state: "ended" });
+    });
+
+    /** The lines held for want of a budget, as the wake consumer asks about them; what the Inbox is told to let in. */
+    const held = async (
+      ...said: readonly Inbound.WakeWrote[]
+    ): Promise<unknown> => {
+      const before = (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+        .length;
+      const { batch, outcomes } = batchOf("githost-wake", [
+        {
+          body: { kind: "cover", agentId: AGENT, wrote: said, at: Date.now() },
+          attempts: 1,
+        },
+      ]);
+      await SessionQueue.consumeWakes(workerEnv(), batch);
+      expect(outcomes).toEqual([{ acked: true, retried: null }]);
+      return (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+        .slice(before)
+        .filter((s) => s.path === "/let-in")
+        .map((s) => s.body);
+    };
+
+    it("with no budget, has an owner's message let in and nobody else's, which then starts it", async () => {
+      await inOrganization();
+      const at = Date.now() + 1000;
+      const owners = message(ACCOUNTS.admin, at);
+      expect(
+        await held(
+          message(AGENT + 7, at + 2),
+          message(OUTSIDER, at + 1),
+          owners,
+          message(ACCOUNTS.admin, Date.now() - 60_000),
+        ),
+      ).toEqual([{ messages: [{ by: ACCOUNTS.admin, at }] }]);
+      expect(await held(message(OUTSIDER))).toEqual([]);
+      expect(await held()).toEqual([]);
+      expect(await wrote(owners)).toEqual({ wake: false, why: "started" });
+      // With a budget, all of it is.
+      await inAccount(AGENT, (c) => {
+        Money.given(c, 1_000_000);
+      });
+      expect(await held(message(OUTSIDER))).toEqual([{}]);
+    });
+
+    it("with no budget, lets in what an owner writes while its session is stopping, and nothing while it only sleeps", async () => {
+      await world();
+      const id = await started();
+      await setChain("agent", ["stranger"]);
+      await setMembers("person", ["admin"], ["admin", "stranger"]);
+      await move(moveOf(id, 1, "running"));
+      expect(await held(message(ACCOUNTS.admin))).toEqual([]);
+      await move(moveOf(id, 2, "asleep"));
+      expect(await held(message(ACCOUNTS.admin))).toEqual([]);
+      await move(moveOf(id, 3, "running"));
+      const before = message(ACCOUNTS.admin, Date.now() - 60_000);
+      await cancel();
+      expect(await newest()).toMatchObject({ state: "stopping" });
+      const after = message(ACCOUNTS.admin);
+      expect(await held(after, before)).toEqual([
+        { messages: [{ by: after.by, at: after.at }] },
+      ]);
     });
 
     it("stays suspended for an owner's message", async () => {
@@ -14899,7 +14962,7 @@ describe("each route's calls, within its row", () => {
       [
         "POST /session/covered",
         await service("inbox/wake"),
-        (a) => SessionOps.covered(a),
+        (a) => SessionOps.covered(a, {}),
       ],
       [
         "POST /session/heard",

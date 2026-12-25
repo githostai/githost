@@ -1032,7 +1032,7 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /session/wake-check":
         return await SessionDomain.postWakeCheck(access, request);
       case "POST /session/covered":
-        return await SessionDomain.postCovered(access);
+        return await SessionDomain.postCovered(access, request);
       case "POST /session/heard":
         return await SessionDomain.postHeard(access, request);
       case "PUT /session/machine-ask":

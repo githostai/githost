@@ -610,6 +610,14 @@ interface PersonSaid {
   readonly text: string;
 }
 
+/**
+ * `POST /let-in` (auth): what people and agents outside asked for wakes the agent as the rest does. `messages`: only
+ * those, by who wrote each and when, as the cover named them (githost#902); absent, all of it.
+ */
+interface LetIn {
+  readonly messages?: readonly Inbound.WakeAsked[] | undefined;
+}
+
 /** `POST /question-answered` (auth): somebody answered a question the agent's session asked (githost#841). */
 interface QuestionAnsweredBody {
   /** The session that asked, as its credential names it. */
@@ -876,8 +884,14 @@ type WakeMessage =
       /** It's the agent's live window, named by its generation: its session's own. */
       readonly window?: true | undefined;
     }
-  /** Lines only others asked for wait: let in if a budget covers the agent. */
-  | { readonly kind: "cover"; readonly agentId: number; readonly at: number };
+  /** Lines only others asked for wait: let in if a budget covers the agent, or else what an owner of its organization wrote. */
+  | {
+      readonly kind: "cover";
+      readonly agentId: number;
+      /** The messages among them, newest first (lib's Inbound.CoverMessage). */
+      readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
+      readonly at: number;
+    };
 
 /** What a client needs to call an Inbox (backend-client): the namespace, and the caller's seal for this call. */
 interface InboxDomainAccess {
@@ -1313,6 +1327,7 @@ export type {
   AgainAnswer,
   TakeAnswer,
   Waiter,
+  LetIn,
   PersonSaid,
   QuestionAnsweredBody,
   QuestionAnsweredAnswer,

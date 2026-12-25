@@ -560,8 +560,12 @@ async function postWakeCheck(
 }
 
 /** POST /session/covered. */
-async function postCovered(access: Account.ContextAccess): Promise<Response> {
-  return AccountOps.json(await SessionOps.covered(access));
+async function postCovered(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = SessionOps.parseCoveredBody(await AccountOps.readJson(request));
+  return AccountOps.json(await SessionOps.covered(access, body));
 }
 
 /** POST /session/heard. */

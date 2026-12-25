@@ -343,6 +343,14 @@ const wokenByOf = (
 ): number | null =>
   body.authors.find((a) => a !== agentId) ?? body.authors[0] ?? null;
 
+/** POST /session/covered's body. */
+function parseCoveredBody(body: unknown): Session.CoveredBody {
+  if (!Session.isRecord(body)) throw invalid("Expected an object");
+  if (body.wrote !== undefined && !Inbound.isWakeWrote(body.wrote))
+    throw invalid("wrote: {by, at, on} each");
+  return { wrote: body.wrote };
+}
+
 /** POST /session/wake-check's body. */
 function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
@@ -10880,25 +10888,46 @@ async function ownerAsked(
   | { readonly asked: Inbound.WakeAsked; readonly owner: Stop.Standing }
   | undefined
 > {
-  const { context } = access;
-  // Most checks carry no message from anybody else, so they read nothing here.
-  const messages = (body.wrote ?? []).filter(
-    (w) => w.on === null && !isAgentId(w.by) && w.by !== bot.ownerId,
-  );
-  if (messages.length === 0) return undefined;
-  const chain = chainOf(context);
-  if (chain.length === 0 || chain.at(-1) === bot.ownerId) return undefined;
-  const written = messages
-    .filter((w) => !chain.includes(w.by))
-    .toSorted((a, b) => b.at - a.at);
+  const written = outsideWrote(access.context, bot, body.wrote ?? []);
   const newest = written[0];
   if (
     newest === undefined ||
-    typeof goesOnAfter(context, newest, true) === "string"
+    typeof goesOnAfter(access.context, newest, true) === "string"
   )
     return undefined;
+  return (await ofOwners(access, written))[0];
+}
+
+/** The messages to an organization's agent that people who aren't above it wrote, newest first; a person's own has none. */
+function outsideWrote(
+  context: Account.Context,
+  bot: Account.BotDef,
+  wrote: readonly Inbound.WakeWrote[],
+): readonly Inbound.WakeWrote[] {
+  // Most checks carry no message from anybody else, so they read nothing here.
+  const messages = wrote.filter(
+    (w) => w.on === null && !isAgentId(w.by) && w.by !== bot.ownerId,
+  );
+  if (messages.length === 0) return [];
+  const chain = chainOf(context);
+  if (chain.length === 0 || chain.at(-1) === bot.ownerId) return [];
+  return messages
+    .filter((w) => !chain.includes(w.by))
+    .toSorted((a, b) => b.at - a.at);
+}
+
+/** Those of `written` by owners of the agent's organization as it is now, and what they are to it (2 calls). */
+async function ofOwners(
+  access: Account.ContextAccess,
+  written: readonly Inbound.WakeWrote[],
+): Promise<
+  readonly {
+    readonly asked: Inbound.WakeAsked;
+    readonly owner: Stop.Standing;
+  }[]
+> {
   const { accounts } = await namedByIds(
-    context.directory,
+    access.context.directory,
     written.map((w) => w.by),
   );
   const people = [...accounts.values()].map(({ id, login }) => ({
@@ -10906,15 +10935,11 @@ async function ownerAsked(
     kind: "user" as const,
     login,
   }));
-  const owners = (await StopOps.standingsOf(access, people)).filter(
-    (s) => s?.rank === "owner",
-  );
-  for (const { by, at } of written) {
-    const owner = owners.find((s) => s?.id === by);
-    if (owner !== undefined && owner !== null)
-      return { asked: { by, at }, owner };
-  }
-  return undefined;
+  const standings = await StopOps.standingsOf(access, people);
+  return written.flatMap(({ by, at }) => {
+    const owner = standings.find((s) => s?.id === by);
+    return owner?.rank === "owner" ? [{ asked: { by, at }, owner }] : [];
+  });
 }
 
 /** What `id` is to this agent now; null where they're gone or couldn't start it. 2 calls at most. */
@@ -11234,20 +11259,43 @@ function goesOnAfter(
     : "asked before it was stopped, or before it answered to them";
 }
 
+/** Whether an owner's message starts it again now, or once the cancel it came after has ended its session: that's asked once. */
+function startsOnceEnded(
+  context: Account.Context,
+  asked: Inbound.WakeAsked,
+): boolean {
+  const { sql, entity } = context;
+  const open = SessionSql.selectOpen(sql, entity.accountId);
+  return open?.state === "stopping"
+    ? asked.at > (SessionSql.selectStoppedAt(sql, open) ?? Infinity)
+    : typeof goesOnAfter(context, asked, true) !== "string";
+}
+
 /**
  * POST /session/covered (the wake consumer, auth `inbox/wake` for this agent): whether a budget with
- * something left covers it, its own or one above it (1 call, and 1 for each it's passed on to).
+ * something left covers it, its own or one above it (1 call, and 1 for each it's passed on to). Else which of the
+ * messages that wait would start it again after a cancel, as owners of its organization wrote them (2): whether it then
+ * starts, and why it can't, is wakeCheck's to say (githost#902). One that's only asleep isn't woken for them: an owner
+ * can't do that by hand, and it would go on where it is, on what may be a member's own Claude plan.
  */
 async function covered(
   access: Account.ContextAccess,
+  body: Session.CoveredBody,
 ): Promise<Session.Covered> {
   const { context } = access;
   requireActingFor(access, context.entity.accountId);
   if (context.entity.type !== "Bot") return { covered: false };
   const budget = await BudgetSpendOps.standing(context, access.rid);
-  return {
-    covered: budget.state.budget !== null && budget.spentAt === null,
-  };
+  if (budget.state.budget !== null && budget.spentAt === null)
+    return { covered: true };
+  const written = outsideWrote(context, context.entity, body.wrote ?? []);
+  const newest = written[0];
+  if (newest === undefined || !startsOnceEnded(context, newest))
+    return { covered: false };
+  const messages = (await ofOwners(access, written))
+    .map((w) => w.asked)
+    .filter((asked) => startsOnceEnded(context, asked));
+  return { covered: false, ...(messages.length === 0 ? {} : { messages }) };
 }
 
 /**
@@ -12091,6 +12139,7 @@ export {
   parseStopBody,
   parseStartBody,
   parseProgramStart,
+  parseCoveredBody,
   parseWakeCheckBody,
   putListed,
   relist,

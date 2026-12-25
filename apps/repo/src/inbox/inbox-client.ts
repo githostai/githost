@@ -508,8 +508,9 @@ async function inboxQuestionAnswered(
 async function inboxLetIn(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
+  body: Inbox.LetIn,
 ): Promise<void> {
-  await callInbox(access, ref, "POST", "/let-in");
+  await callInbox(access, ref, "POST", "/let-in", body);
 }
 
 // watches

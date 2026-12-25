@@ -724,22 +724,59 @@ function countReady(
     .one().n;
 }
 
-/** The unheard lines only others asked for, that their budget hasn't been asked about: marked asked. */
-function askOutside(sql: SqlStorage, scope: Inbox.Scope | null): boolean {
+/** The unheard lines only others asked for, that their budget hasn't been asked about: marked asked. Their keys. */
+function askOutside(
+  sql: SqlStorage,
+  scope: Inbox.Scope | null,
+): readonly string[] {
   const scoped = scopeTerm(scope, "th");
-  return (
-    sql
-      .exec(
-        "UPDATE asks SET outside = 2 WHERE outside = 1 AND key IN (" +
-          "SELECT a.key FROM asks a JOIN slots s ON s.key = a.key JOIN threads th ON th.key = a.key " +
-          "WHERE a.outside = 1 AND s.fired IS NOT NULL AND (s.delivered IS NULL OR s.delivered != s.fired) " +
-          "AND th.unread = 1 AND th.done = 0 AND " +
-          scoped.sql +
-          ") RETURNING key",
-        ...scoped.args,
-      )
-      .toArray().length > 0
-  );
+  return sql
+    .exec<{ key: string }>(
+      "UPDATE asks SET outside = 2 WHERE outside = 1 AND key IN (" +
+        "SELECT a.key FROM asks a JOIN slots s ON s.key = a.key JOIN threads th ON th.key = a.key " +
+        "WHERE a.outside = 1 AND s.fired IS NOT NULL AND (s.delivered IS NULL OR s.delivered != s.fired) " +
+        "AND th.unread = 1 AND th.done = 0 AND " +
+        scoped.sql +
+        ") RETURNING key",
+      ...scoped.args,
+    )
+    .toArray()
+    .map((r) => r.key);
+}
+
+/** Of the lines `keys`, the messages, newest first, at most `limit`. */
+function messagesOf(
+  sql: SqlStorage,
+  keys: readonly string[],
+  limit: number,
+): WaitingRow[] {
+  return sql
+    .exec<WaitingRow>(
+      WAITING +
+        " FROM json_each(?) k CROSS JOIN slots s ON s.key = k.value CROSS JOIN threads th ON th.key = s.key" +
+        " WHERE th.reason = 'message' ORDER BY s.at DESC, s.key LIMIT ?",
+      JSON.stringify(keys),
+      limit,
+    )
+    .toArray();
+}
+
+/** The held messages `said` names, by who wrote each and when: found by its time, so what else is held isn't read. */
+function heldMessages(
+  sql: SqlStorage,
+  said: readonly Inbound.WakeAsked[],
+): readonly string[] {
+  return sql
+    .exec<{ key: string }>(
+      "SELECT s.key FROM json_each(?) m CROSS JOIN slots s INDEXED BY slots_unacked CROSS JOIN threads th ON th.key = s.key " +
+        "WHERE s.lane = ? AND s.at = json_extract(m.value, '$.at') AND s.fired IS NOT NULL " +
+        "AND (s.delivered IS NULL OR s.delivered != s.fired) AND th.reason = 'message' " +
+        "AND json_extract(th.actor, '$.accountId') = json_extract(m.value, '$.by')",
+      JSON.stringify(said),
+      LANE.waits,
+    )
+    .toArray()
+    .map((r) => r.key);
 }
 
 /** Keep the line back until `until`. */
@@ -1023,6 +1060,10 @@ type WaitingRow = {
   readonly newestAt: number;
 };
 
+const WAITING =
+  "SELECT th.actor, s.by, th.reason, s.repo_id AS repoId, s.subject, s.seen_facets AS seen, " +
+  "s.now_facets AS now, s.asked, s.at AS newestAt";
+
 /** A pull request the agent opened has merged, and it hasn't heard: the merge came to it as its author. */
 const MERGED =
   "(json_extract(s.now_facets, '$.state[0]') = 'merged' AND json_extract(s.now_facets, '$.state[2]') = 'state_change' " +
@@ -1042,8 +1083,7 @@ function waitingSlots(
   const scoped = scopeTerm(scope, "th");
   return sql
     .exec<WaitingRow>(
-      "SELECT th.actor, s.by, th.reason, s.repo_id AS repoId, s.subject, s.seen_facets AS seen, " +
-        "s.now_facets AS now, s.asked, s.at AS newestAt" +
+      WAITING +
         UNACKED +
         " AND (s.reach IS NULL OR s.reach != 'send') " +
         // Only what's ready for the agent wakes it, or a comment that asks it to look now, told with
@@ -1130,6 +1170,8 @@ export type {
 export {
   answer,
   askOutside,
+  messagesOf,
+  heldMessages,
   dropSlots as dropAll,
   pageSlots as page,
   countHeld,

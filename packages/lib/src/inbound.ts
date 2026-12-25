@@ -204,10 +204,15 @@ interface InboundGaveUpMessage {
   readonly at: number;
 }
 
-/** Lines only people and agents outside asked for wait: the Inbox lets them in if a budget covers it. */
+/**
+ * Lines only people and agents outside asked for wait: the Inbox lets them in if a budget covers the agent, or else
+ * those messages among them by an owner of its organization that would start it again after a cancel (githost#902).
+ */
 interface InboundCoverMessage {
   readonly kind: "cover";
   readonly agentId: number;
+  /** The messages among them, whose and when, newest first, at most WAKE_WROTE. Absent when there are none. */
+  readonly wrote?: readonly InboundWakeWrote[] | undefined;
   readonly at: number;
 }
 
@@ -931,8 +936,9 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
       typeof v["repo"] === "string" &&
       /^[^/\s]+\/[^/\s]+$/.test(v["repo"])
     );
-  if (v["kind"] === "gone" || v["kind"] === "gave-up" || v["kind"] === "cover")
-    return true;
+  if (v["kind"] === "cover")
+    return v["wrote"] === undefined || isWakeWrote(v["wrote"]);
+  if (v["kind"] === "gone" || v["kind"] === "gave-up") return true;
   return (
     v["kind"] === "wake" &&
     Array.isArray(v["authors"]) &&

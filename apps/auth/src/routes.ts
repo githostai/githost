@@ -2659,10 +2659,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/covered",
     accepts: [service(["auth"], "inbox/wake")],
-    subrequests: 6,
+    // The budget (≤ 6), and who wrote (1) and which of them own its organization (1).
+    subrequests: 8,
     summary:
-      "The wake consumer asks whether a budget with something left covers the agent, so people and agents outside may start its turns.",
-    rows: { read: 10, written: 0 },
+      "The wake consumer asks whether a budget with something left covers the agent, so people and agents outside may start its turns. Where none does, it answers which of the messages that wait would start it again after a cancel, being from owners of its organization: only those may.",
+    rows: { read: 12, written: 0 },
   },
   {
     aspect: "session",

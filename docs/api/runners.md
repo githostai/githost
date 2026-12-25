@@ -644,7 +644,7 @@ wake it as everyone else does.
 **An agent whose session was canceled** is started again, going on with the same conversation, by a
 message, a mention, a review request or anything else addressed to it, when it came after the cancel
 and from its owner, or a person or agent above it. A message from an owner of its organization does the same,
-where a budget with something left covers the agent. (An assignment starts it as any agent that isn't
+with or without a budget that covers the agent. (An assignment starts it as any agent that isn't
 running, [above](#what-started-it): as the assigner, on the issue.) Anything else waits until it runs, so a check that finishes later, a stranger, or two agents writing to each other can't undo a
 cancel. It starts as
 whoever started the canceled session or, where they can't start it any more, as whoever asked, if they may. For an

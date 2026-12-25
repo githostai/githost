@@ -535,7 +535,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "let-in")],
     subrequests: READABLE_CALLS,
     summary:
-      "A budget covers the agent: lines from people and agents outside wake it as the rest do (from the wake consumer in auth).",
+      "Lines from people and agents outside wake the agent as the rest do (from the wake consumer in auth): all of them, as a budget covers it, or only the `messages` named, by who wrote each and when, which an owner of its organization wrote.",
     // The wake's state, and what's ready offered to its open channels, as a take reads it.
     rows: { read: 90, written: 8 },
   },
