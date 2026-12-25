@@ -366,6 +366,9 @@ export async function run(t: Helpers): Promise<void> {
           rests,
           [
             ["idle", []],
+            // As it's told of its unmarked question, once told, and once it has asked.
+            ["waiting", ["mention"]],
+            ["waiting", ["mention"]],
             ["waiting", ["mention"]],
             ["idle", []],
             ["waiting", ["review"]],
