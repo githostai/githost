@@ -23,5 +23,27 @@ export default async function walk(w: Walk): Promise<void> {
       "on Home, Home is marked",
       (await list.first().getAttribute("aria-current")) === "page",
     );
+    // Somebody sent to their organization looks for it by name here (githost#902).
+    await page
+      .locator(".drawer .nav-orgs a", { hasText: "harbor" })
+      .first()
+      .click();
+    await page.waitForURL(`${base}/harbor`);
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    const here = page.locator('.drawer .nav-orgs a[aria-current="page"]');
+    await here.waitFor();
+    check(
+      "the organization you're in is marked, and nothing else",
+      (await here.count()) === 1 &&
+        (await page.locator(".drawer [aria-current]").count()) === 1,
+      await page.locator(".drawer .nav-list").first().innerText(),
+    );
+    await page.waitForTimeout(500);
+    await shot(`menu-in-org-390-${colorScheme}`);
+    await page
+      .getByRole("link", { name: "Organizations", exact: true })
+      .click();
+    await page.waitForURL(`${base}/orgs`);
+    check("its line leads to all of them", true, page.url());
   }
 }

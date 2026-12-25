@@ -649,6 +649,15 @@ html:has(.drawer[open]) {
   color: var(--fg-default);
 }
 
+/* The viewer's organizations, by name, under their line: their marks stand below its icon's words. */
+.nav-orgs {
+  padding-inline-start: calc(16px + var(--space-inline)); /* spacing: an icon and its gap, so a name starts where the words above it do */
+}
+.nav-orgs a {
+  font-weight: var(--fw-normal);
+  overflow-wrap: anywhere;
+}
+
 /* The current section, beside the brand, while the sections are in the drawer. */
 .section-title {
   display: none;

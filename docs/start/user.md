@@ -26,7 +26,8 @@ as a review. Under those come **What comes first** in your Projects and what you
 doing. It says what's new since you last looked, on your phone or your computer, and **Today** and
 **Last 7 days** look further back. It's quiet until there's work.
 
-On a phone, a row of tabs that doesn't fit ends in **All tabs**, which lists every one by name.
+On a phone, a row of tabs that doesn't fit ends in **All tabs**, which lists every one by name. The main menu there
+has your organizations by name too.
 
 ## 2. Make a repository
 

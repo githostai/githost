@@ -21,7 +21,7 @@
  * nothing shifts when the island swaps in.
  */
 import { avatarMenu, createMenu, HOME, SECTIONS, type SectionKey } from "../lib/nav";
-import { dashboardPath, notificationsPath, repoSearchPath, searchPath } from "../lib/format";
+import { dashboardPath, notificationsPath, repoSearchPath, searchPath, yourOrgsPath } from "../lib/format";
 import Button from "./Button.astro";
 import Icon from "./Icon.astro";
 // The lockup: the G critter (brand/mark/g-critter.ts, its thin drawing at every size, sized to the ascender; why: githost/githost's wiki, "githost's name and mark") and the plain-ink wordmark, inline so each theme gets its own drawing.
@@ -98,6 +98,13 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
             {[HOME, ...SECTIONS].map((s) => (
               <li><a href={s.href} aria-current={section === s.key ? "page" : undefined}><Icon name={s.icon} />{s.label}</a></li>
             ))}
+            {/* An organization's pages have no section, and newcomers looked for theirs here (lib/menu-orgs.ts). */}
+            {me?.kind === "user" && (
+              <li>
+                <a href={yourOrgsPath()} aria-current={path === yourOrgsPath() ? "page" : undefined}><Icon name="organization" />Organizations</a>
+                <ul class="nav-list nav-orgs" data-menu-orgs hidden></ul>
+              </li>
+            )}
           </ul>
         </nav>
       </dialog>
@@ -193,6 +200,8 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
   import * as Unsaved from "../lib/workspace/unsaved";
   import { forgetPages } from "../lib/page-store";
   import * as Write from "../lib/write-draft";
+  import { nameOrgs } from "../lib/menu-orgs";
+  nameOrgs();
   try {
     const out = document.querySelector<HTMLElement>("[data-signout]");
     const login = out?.dataset["signout"];
