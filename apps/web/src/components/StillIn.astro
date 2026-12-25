@@ -1,0 +1,75 @@
+---
+/**
+ * What a repository's Collaborators page says once somebody's own role there, or a team's, is taken away: whether it's
+ * over, and if not, what still lets them in and where that's changed (githost/githost#1071). What's left may be just
+ * what was wanted, so it's a plain note rather than a warning; only what's finished is green.
+ *
+ * @example <StillIn who={{ kind: "person", login: "ruth", left }} org="harbor" owns isPublic={false} list={here} />
+ */
+import Flash from "./Flash.astro";
+import LiftedBy from "./LiftedBy.astro";
+import { orgSettingsPath, teamPath } from "../lib/format";
+import type { PersonSource } from "../lib/people";
+import { NAMED, roleName, type StillIn, type TeamLeft } from "../lib/still-in";
+
+interface Props {
+  /** Whose role was taken away; `left` undefined where what's left couldn't be read, null where nothing is. */
+  who:
+    | { readonly kind: "person"; readonly login: string; readonly left: StillIn | null | undefined }
+    | { readonly kind: "team"; readonly name: string; readonly left: TeamLeft | undefined };
+  /** Whose repository it is. */
+  org: string;
+  /** The reader owns the organization, so its teams and base permissions are theirs to change. */
+  owns: boolean;
+  isPublic: boolean;
+  /** This page, to look somebody up on. */
+  list: string;
+}
+const { who, org, owns, isPublic, list } = Astro.props;
+const anyone = "Anyone can still read it, since it's public.";
+const ways = who.kind === "person" ? (who.left?.sources ?? []) : [];
+/** The ways that can be ended here in githost: an owner of the organization has every repository of it. */
+const ends = ways.filter((s) => s.kind === "team" || (s.kind === "org" && s.owns !== true));
+const isOwner = ways.some((s) => s.kind === "owner" || s.owns === true);
+const sep = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? (n > 2 ? ", and " : " and ") : ", ");
+/** Given one again since, by somebody else or in another tab. */
+const again = ways.some((s) => s.kind === "direct");
+const byBase = (s: PersonSource) => s.kind === "org" && s.owns !== true;
+const people = who.kind === "team" ? (who.left?.people ?? []) : [];
+const base = who.kind === "team" ? who.left?.base : undefined;
+const teamLeaves = who.kind === "team" && who.left !== undefined && (base !== undefined || people.length > 0);
+const find = (login: string) => `${list}?${new URLSearchParams({ find: login })}#direct-h`;
+---
+{who.kind === "person" ? (
+  who.left === undefined ? (
+    <Flash title={`${who.login}'s own role here is gone.`} focus>githost couldn't check just now whether something else still lets them in. <a href={find(who.login)}>Look for {who.login}</a></Flash>
+  ) : who.left === null ? (
+    <Flash variant="success" title="Done." focus>{isPublic ? `${who.login} has no role here anymore. ${anyone}` : `${who.login} can't open this repository anymore.`}</Flash>
+  ) : (
+    <Flash title={`${who.login} still has ${roleName(who.left.role)} here.`} focus>
+      {again ? "Somebody has given them a role here again since." : <>The role they were given here is gone. {isOwner ? <>As an owner of {org}, they can do everything in all of its repositories.</> : (
+        <>
+          What they have now comes from {ways.map((s, i) => <>{sep(i, ways.length)}<LiftedBy by={s} org={org} link={owns} /></>)}.{" "}
+          {owns
+            ? <>To end that too, {ends.map((s, i) => <>{sep(i, ends.length)}{byBase(s) ? "lower the base permissions, which changes it for every member" : `take them off the ${s.team ?? ""} team`}</>)}.</>
+            : `An owner of ${org} can change that.`}
+        </>
+      )}</>}
+    </Flash>
+  )
+) : who.left === undefined ? (
+  <Flash title={`The ${who.name} team's role here is gone.`} focus>githost couldn't check just now who on it can still get in some other way. <a href={`${list}#direct-h`}>Everyone who can</a> is listed below.</Flash>
+) : !teamLeaves ? (
+  who.left.more ? (
+    <Flash title={`The ${who.name} team's role here is gone.`} focus>There are too many people here or on the team to check them all, so some on it may still get in another way. {owns ? <a href={teamPath(org)}>See its people</a> : `An owner of ${org} can see its people`}, and look for one below.</Flash>
+  ) : (
+    <Flash variant="success" title="Done." focus>{isPublic ? `The ${who.name} team no longer has a role here, and nobody on it has one some other way. ${anyone}` : `Nobody on the ${who.name} team can open this repository anymore.`}</Flash>
+  )
+) : (
+  <Flash title={base !== undefined ? `Everyone in ${org} still has ${roleName(base)} here.` : people.length === 1 && !who.left.more ? `1 person on the ${who.name} team can still get in.` : `${who.left.more ? "At least " : ""}${String(people.length)} ${people.length === 1 ? "person" : "people"} on the ${who.name} team can still get in.`} focus>
+    The team's role here is gone.
+    {base !== undefined && <>{owns ? <a href={`${orgSettingsPath(org)}/member-privileges`}>{org}'s base permissions</a> : `${org}'s base permissions`} give it to every member, on every repository.</>}
+    {people.length > 0 && <>{" "}{base !== undefined && "On the team, more than that: "}{people.slice(0, NAMED).map((p, i) => <>{i > 0 && "; "}<a href={find(p.login)}>{p.login}</a>, {roleName(p.role)} through {p.sources[0]?.kind === "direct" ? "a role of their own here" : p.sources[0] !== undefined && <LiftedBy by={p.sources[0]} org={org} link={owns} />}</>)}{people.length > NAMED && `; and ${String(people.length - NAMED)} more, listed below`}.</>}
+    {who.left.more && " There may be more: not everyone was checked."}
+  </Flash>
+)}
