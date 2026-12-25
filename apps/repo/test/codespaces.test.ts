@@ -1395,35 +1395,31 @@ describe("the audit log of a level's secrets", () => {
           const v = CodespacesSql.selectSecret(sql, name);
           return [v?.valueAt, v?.valueBy];
         };
-        applyAspectMigrations(state.storage, [
-          ...AuditSql.migrations,
-          ...all.slice(0, -1),
-        ]);
+        // From before it was kept, and before the log began: never changed, changed since but not in value, and replaced.
+        applyAspectMigrations(
+          state.storage,
+          all.filter((m) => m.version <= 4),
+        );
+        for (const [name, version, updated] of [
+          ["NEW", 1, 5],
+          ["LIMITED", 1, 9],
+          ["REPLACED", 2, 9],
+        ] as const)
+          sql.exec(
+            "INSERT INTO codespaces_secrets (name, box, version, visibility, created_at, updated_at, updated_by, agents, shape) " +
+              "VALUES (?, 'b1.x', ?, 'all', 5, ?, 7, 'all', '{}')",
+            name,
+            version,
+            updated,
+          );
+        applyAspectMigrations(state.storage, [...AuditSql.migrations, ...all]);
+        expect(dated("NEW")).toEqual([5, 7]);
+        expect(dated("LIMITED")).toEqual([5, undefined]);
+        expect(dated("REPLACED")).toEqual([undefined, undefined]);
         AuditSql.act(
           state.storage,
           { actor: Audit.NOBODY, now: 1, homes: [] },
           () => {
-            // From before it was kept: never changed, changed since but not in value, and replaced.
-            for (const [name, version, updated] of [
-              ["NEW", 1, 5],
-              ["LIMITED", 1, 9],
-              ["REPLACED", 2, 9],
-            ] as const)
-              sql.exec(
-                "INSERT INTO codespaces_secrets (name, box, version, visibility, created_at, updated_at, updated_by, agents, shape) " +
-                  "VALUES (?, 'b1.x', ?, 'all', 5, ?, 7, 'all', '{}')",
-                name,
-                version,
-                updated,
-              );
-            applyAspectMigrations(state.storage, [
-              ...AuditSql.migrations,
-              ...all,
-            ]);
-            expect(dated("NEW")).toEqual([5, 7]);
-            expect(dated("LIMITED")).toEqual([5, undefined]);
-            expect(dated("REPLACED")).toEqual([undefined, undefined]);
-
             const put = (now: number, by: number, box?: string) =>
               CodespacesSql.putSecret(sql, {
                 name: "REPLACED",
@@ -1449,6 +1445,159 @@ describe("the audit log of a level's secrets", () => {
             expect(dated("REPLACED")).toEqual([undefined, undefined]);
           },
         );
+      },
+    );
+  });
+
+  it("finds in its own log when a value from before that was saved, only where the log says", async () => {
+    const id = fresh();
+    const scope: Codespaces.Scope = { kind: "account", accountId: id };
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(id)),
+      (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const all = CodespacesSql.migrations(() => scope);
+        const migrateTo = (version: number) =>
+          applyAspectMigrations(state.storage, [
+            ...AuditSql.migrations,
+            ...all.filter((m) => m.version <= version),
+          ]);
+        const at = (now: number, by: number, change: () => void) =>
+          AuditSql.act(
+            state.storage,
+            {
+              actor: {
+                by: { kind: "user", id: by, owner: null, chain: [] },
+                through: null,
+                login: null,
+              },
+              now,
+              homes: [],
+            },
+            change,
+          );
+        const make = (
+          name: string,
+          version = 1,
+          sealedAs: string | null = null,
+        ) =>
+          sql.exec(
+            "INSERT INTO codespaces_secrets (name, box, version, visibility, created_at, updated_at, updated_by, agents, shape, sealed_as) " +
+              "VALUES (?, 'b1.x', ?, 'all', 5, 99, 7, 'all', '{}', ?)",
+            name,
+            version,
+            sealedAs,
+          );
+        const replace = (name: string) =>
+          sql.exec(
+            "UPDATE codespaces_secrets SET version = version + 1 WHERE name = ?",
+            name,
+          );
+        const limit = (name: string) =>
+          sql.exec(
+            "UPDATE codespaces_secrets SET visibility = 'private' WHERE name = ?",
+            name,
+          );
+        const drop = (name: string) =>
+          sql.exec("DELETE FROM codespaces_secrets WHERE name = ?", name);
+
+        // Before it recorded anything.
+        migrateTo(4);
+        make("STOOD", 2);
+        make("STOOD_LIMITED", 2);
+        make("STOOD_REPLACED", 2);
+        migrateTo(6);
+        at(10, 8, () => {
+          for (const name of ["LIMITED", "REPLACED", "REMADE"]) make(name);
+          replace("STOOD_REPLACED");
+        });
+        at(20, 9, () => {
+          for (const name of ["REPLACED", "REMADE"]) replace(name);
+          make("RESTORED", 2);
+        });
+        at(30, 10, () => {
+          for (const name of ["STOOD_LIMITED", "LIMITED", "REPLACED"])
+            limit(name);
+          for (const name of ["REMADE", "RESTORED"]) drop(name);
+          make("REMADE");
+        });
+        at(40, 11, () => {
+          replace("REMADE");
+          make("RESTORED", 2, "OLD_NAME");
+        });
+        migrateTo(7);
+
+        const dated = Object.fromEntries(
+          CodespacesSql.selectSecrets(sql, 100, 0).map((v) => [
+            v.name,
+            [v.valueAt, v.valueBy],
+          ]),
+        );
+        expect(dated).toEqual({
+          STOOD: [undefined, undefined],
+          STOOD_LIMITED: [undefined, undefined],
+          STOOD_REPLACED: [10, 8],
+          // Never replaced, so as old as its secret; the log adds who.
+          LIMITED: [5, 8],
+          REPLACED: [20, 9],
+          REMADE: [40, 11],
+          RESTORED: [undefined, undefined],
+        });
+      },
+    );
+  });
+
+  it("reads its log once to date them, however many secrets there are, and none of its saved keys' entries", async () => {
+    const id = fresh();
+    const scope: Codespaces.Scope = { kind: "account", accountId: id };
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(id)),
+      (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const all = CodespacesSql.migrations(() => scope);
+        applyAspectMigrations(state.storage, [
+          ...AuditSql.migrations,
+          ...all.slice(0, -1),
+        ]);
+        const SECRETS = 100;
+        const REPLACED = 20;
+        const KEYS_ENTRIES = 5000;
+        AuditSql.act(
+          state.storage,
+          { actor: Audit.NOBODY, now: 1, homes: [] },
+          () => {
+            sql.exec(
+              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
+                "INSERT INTO codespaces_secrets (name, box, version, visibility, created_at, updated_at, updated_by, agents, shape) " +
+                "SELECT 'S' || i, 'b1.x', 1, 'all', 1, 1, 7, 'all', '{}' FROM n",
+              SECRETS,
+            );
+            for (let i = 0; i < REPLACED; i += 1)
+              sql.exec("UPDATE codespaces_secrets SET version = version + 1");
+            sql.exec(
+              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
+                "INSERT INTO audit_entry SELECT 'key', NULL, NULL, 'key', i, NULL, '{}' FROM n",
+              KEYS_ENTRIES,
+            );
+          },
+        );
+        const kept = all.at(-1);
+        if (kept === undefined || !("sql" in kept))
+          throw new Error("the last migration is no longer SQL");
+        const update = kept.sql.slice(
+          kept.sql.lastIndexOf("UPDATE codespaces_secrets"),
+        );
+        sql.exec(
+          ["value_at", "value_by", "value_version"]
+            .map(
+              (c) => `ALTER TABLE codespaces_secrets ADD COLUMN ${c} INTEGER`,
+            )
+            .join(";"),
+        );
+        const cursor = sql.exec(update);
+        cursor.toArray();
+        const entries = SECRETS * (REPLACED + 1);
+        expect(cursor.rowsRead).toBeLessThan(entries * 5);
       },
     );
   });
