@@ -1117,14 +1117,18 @@ function whichMembers(sql: SqlStorage, ids: readonly number[]): MemberRow[] {
 
 /**
  * Of the first `bound` members by id, those who have nothing but the base role: no collaborator row of theirs stands,
- * and no team they're in gives any repository. One on a deleted repository, kept for its restore, is nothing now. Owners reach everything and agents get nothing from the base role, so
- * neither is asked about. `more`: there are members past `bound`. A few index lookups a member, however many
- * repositories there are; which repositories each would lose is every member against every one of them, so it isn't asked.
+ * and no team they're in gives any repository. One on a deleted repository, kept for its restore, is nothing now.
+ * Owners reach everything and agents get nothing from the base role, so neither is asked about. `keep`: the others
+ * looked at. `more`: there are members past `bound`. A few index lookups a member, however many repositories there are.
  */
 function selectBaseOnly(
   sql: SqlStorage,
   bound: number,
-): { readonly accountIds: readonly number[]; readonly more: boolean } {
+): {
+  readonly accountIds: readonly number[];
+  readonly keep: readonly number[];
+  readonly more: boolean;
+} {
   const rows = sql
     .exec<{ readonly accountId: number; readonly kept: number }>(
       // Which teams give anything is worked out once, not once a member: a team whose repositories were all deleted has
@@ -1146,7 +1150,91 @@ function selectBaseOnly(
       .slice(0, bound)
       .filter((r) => r.kept === 0)
       .map((r) => r.accountId),
+    keep: rows
+      .slice(0, bound)
+      .filter((r) => r.kept !== 0)
+      .map((r) => r.accountId),
     more: rows.length > bound,
+  };
+}
+
+/**
+ * The repositories of `ownerId`'s that aren't public which each of `accountIds` reaches only by the base role, by name:
+ * all but those a collaborator row of theirs or a team gives. Undefined where there are more than `bound` repositories,
+ * since it's each person against each of them.
+ */
+function selectBaseLosses(
+  sql: SqlStorage,
+  ownerId: number,
+  accountIds: readonly number[],
+  bound: number,
+):
+  | {
+      readonly repositories: number;
+      readonly lost: ReadonlyMap<number, readonly string[]>;
+    }
+  | undefined {
+  const repos = sql
+    .exec<{
+      readonly repoId: number;
+      readonly name: string;
+      readonly visibility: string;
+    }>(
+      "SELECT repo_id AS repoId, name, visibility FROM repos WHERE owner_id = ? ORDER BY name_lc, repo_id LIMIT ?",
+      ownerId,
+      bound + 1,
+    )
+    .toArray();
+  if (repos.length > bound) return undefined;
+  const closed = repos.filter((r) => r.visibility !== "public");
+  const kept = new Map(accountIds.map((id) => [id, new Set<number>()]));
+  if (closed.length > 0) {
+    const people = JSON.stringify(accountIds);
+    for (const { accountId, repoId } of sql.exec<{
+      readonly accountId: number;
+      readonly repoId: number;
+    }>(
+      "SELECT a.account_id AS accountId, a.repo_id AS repoId FROM json_each(?) p CROSS JOIN access a INDEXED BY access_account " +
+        "ON a.account_id = p.value WHERE " +
+        stands("a"),
+      people,
+    ))
+      kept.get(accountId)?.add(repoId);
+    const places = sql
+      .exec<{ readonly accountId: number; readonly teamId: number }>(
+        "SELECT tm.account_id AS accountId, tm.team_id AS teamId FROM json_each(?) p " +
+          "CROSS JOIN team_members tm INDEXED BY team_members_account ON tm.account_id = p.value WHERE " +
+          placeStands("tm"),
+        people,
+      )
+      .toArray();
+    // Each team's grants once, however many of these people are in it.
+    const given = new Map<number, number[]>();
+    for (const { teamId, repoId } of sql.exec<{
+      readonly teamId: number;
+      readonly repoId: number;
+    }>(
+      "SELECT g.team_id AS teamId, g.repo_id AS repoId FROM json_each(?) t CROSS JOIN team_grants g ON g.team_id = t.value",
+      JSON.stringify([...new Set(places.map((x) => x.teamId))]),
+    )) {
+      const theirs = given.get(teamId);
+      if (theirs === undefined) given.set(teamId, [repoId]);
+      else theirs.push(repoId);
+    }
+    for (const { accountId, teamId } of places)
+      for (const repoId of given.get(teamId) ?? [])
+        kept.get(accountId)?.add(repoId);
+  }
+  return {
+    repositories: closed.length,
+    lost: new Map(
+      accountIds.map((id) => [
+        id,
+        closed
+          .filter((r) => kept.get(id)?.has(r.repoId) !== true)
+          .map((r) => r.name),
+      ]),
+    ),
   };
 }
 
@@ -3723,6 +3811,7 @@ export {
   whichMembers,
   putBase,
   selectBaseOnly,
+  selectBaseLosses,
   insertTeam,
   invitationsMadeToday,
   noteInvitationMade,

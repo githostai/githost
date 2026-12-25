@@ -14,6 +14,7 @@ import type { Principal } from "@githost/lib/claims";
 import { segment } from "@githost/lib/creator-path";
 import { expect, it } from "vitest";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
+import type * as Reach from "../src/tenant/reach/reach.ts";
 import * as Messages from "../src/tenant/tenant-messages.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
@@ -1037,6 +1038,25 @@ it("each use that reads up to a cap, at it", async () => {
   );
   const only = use("GET", "/reach/base/only", get("/reach/base/only"));
   capped.set("GET /reach/base/only", {
+    use: only,
+    rows: await ownRowsOf(stub(), only.act),
+  });
+  // Who loses which, at the most it works out: 100 members with something else, each with 20 roles of their own and on two
+  // teams, one that gives 90 of the 100 repositories and the one whose 500 were all deleted.
+  await put(
+    "DELETE FROM members WHERE account_id <> " + String(PERSON),
+    `DELETE FROM repos WHERE repo_id NOT IN (SELECT repo_id FROM repos WHERE owner_id = ${String(ORG)} ORDER BY repo_id LIMIT 100)`,
+    `INSERT INTO members (account_id, role) SELECT account_id, 'member' FROM accounts WHERE account_id BETWEEN 85000 AND 85099`,
+    "INSERT INTO teams (team_id, slug, name) VALUES (901, 'most', 'most')",
+    "INSERT INTO team_members (team_id, account_id) SELECT 901, account_id FROM members WHERE role = 'member'",
+    "INSERT INTO team_grants (repo_id, team_id, role) SELECT repo_id, 901, 'read' FROM repos ORDER BY repo_id LIMIT 90",
+    "INSERT INTO access (repo_id, account_id, role, creator_path, given_at) SELECT r.repo_id, m.account_id, 'read', NULL, 1 " +
+      "FROM members m CROSS JOIN (SELECT repo_id FROM repos ORDER BY repo_id LIMIT 20) r WHERE m.role = 'member' " +
+      "ON CONFLICT DO NOTHING",
+  );
+  const said = (await get("/reach/base/only")()) as Reach.BaseOnlyAnswer;
+  expect(said).toMatchObject({ count: 0, keep: 100, losses: { count: 100 } });
+  capped.set("GET /reach/base/only, who loses which", {
     use: only,
     rows: await ownRowsOf(stub(), only.act),
   });

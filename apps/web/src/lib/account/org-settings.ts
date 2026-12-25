@@ -330,33 +330,61 @@ export async function writersBringOf(
   };
 }
 
-/** Who has nothing in the org but what every member gets, so loses all of it when that goes: 1 subrequest, 2 with any. */
-export async function baseOnlyOf(
-  s: Services,
-  org: OrgRef,
-): Promise<{
+/** Who loses what in the org when what every member gets goes, by login. */
+export interface BaseOnly {
+  /** Those who have nothing else, and the first few. */
   readonly count: number;
+  readonly logins: readonly string[];
   /** There are more members than were looked at. */
   readonly more: boolean;
-  /** The first few, by login. */
-  readonly logins: readonly string[];
-}> {
+  /** How many have something else; undefined where it isn't known (an organization still on the release before, githost#931). */
+  readonly keep: number | undefined;
+  /** Which of those lose which repositories; undefined where there are too many to say. */
+  readonly losses:
+    | {
+        readonly repositories: number;
+        readonly count: number;
+        readonly people: readonly {
+          readonly login: string;
+          readonly count: number;
+          readonly names: readonly string[];
+        }[];
+      }
+    | undefined;
+}
+
+/** The above, for the question before it goes: 1 subrequest, 2 with anybody to name. */
+export async function baseOnlyOf(s: Services, org: OrgRef): Promise<BaseOnly> {
   const only = await onTenant(s, "tenant base only", (t) =>
     Tenant.baseOnly(t, { tenantId: org.id }),
   );
-  if (only.count === 0) return { count: 0, more: only.more, logins: [] };
-  s.budget.spend("directory names by id");
-  const logins = loginsOf(
-    await namedByIds(await s.directory(), [...only.accountIds]),
-    [...only.accountIds],
-  );
+  const ids = [
+    ...only.accountIds,
+    ...(only.losses?.people ?? []).map((p) => p.accountId),
+  ];
+  let logins = new Map<number, { login: string; type: "User" | "Bot" }>();
+  if (ids.length > 0) {
+    s.budget.spend("directory names by id");
+    logins = loginsOf(await namedByIds(await s.directory(), ids), ids);
+  }
+  const named = (id: number): string =>
+    logins.get(id)?.login ?? `account ${String(id)}`;
   return {
     count: only.count,
+    logins: only.accountIds.map(named),
     more: only.more,
-    logins: only.accountIds.flatMap((id) => {
-      const login = logins.get(id)?.login;
-      return login === undefined ? [] : [login];
-    }),
+    keep: only.keep,
+    losses:
+      only.losses === null || only.losses === undefined
+        ? undefined
+        : {
+            ...only.losses,
+            people: only.losses.people.map((p) => ({
+              login: named(p.accountId),
+              count: p.count,
+              names: p.names,
+            })),
+          },
   };
 }
 

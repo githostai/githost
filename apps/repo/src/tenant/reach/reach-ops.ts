@@ -62,6 +62,7 @@ import {
   type NamedBody,
   type WritersBringAnswer,
   type BaseOnlyAnswer,
+  type BaseLosses,
   MAX_CHAIN,
   MAX_ROLES_ACCOUNTS,
   MAX_ROLES_REPOS,
@@ -1438,13 +1439,46 @@ function publicMember(
 /** Members the question before the base role goes looks at, and those it names. */
 const MAX_BASE_ONLY = 1000;
 const MAX_BASE_ONLY_NAMED = 10;
+/** The most members and repositories it says exactly who loses what for, and the repositories it names for each. */
+const MAX_BASE_LOSS_MEMBERS = 100;
+const MAX_BASE_LOSS_REPOS = 100;
+const MAX_BASE_LOSS_NAMED = 10;
+
+/** Who of `keep` loses which repositories, the most first; null past what it works out. */
+function baseLosses(
+  context: Tenant.Context,
+  keep: readonly number[],
+): BaseLosses | null {
+  if (keep.length > MAX_BASE_LOSS_MEMBERS) return null;
+  const found = ReachSql.selectBaseLosses(
+    context.sql,
+    context.entity.tenantId,
+    keep,
+    MAX_BASE_LOSS_REPOS,
+  );
+  if (found === undefined) return null;
+  const people = [...found.lost]
+    .filter(([, names]) => names.length > 0)
+    .toSorted(([a, x], [b, y]) =>
+      y.length !== x.length ? y.length - x.length : a - b,
+    );
+  return {
+    repositories: found.repositories,
+    count: people.length,
+    people: people.slice(0, MAX_BASE_ONLY_NAMED).map(([accountId, names]) => ({
+      accountId,
+      count: names.length,
+      names: names.slice(0, MAX_BASE_LOSS_NAMED),
+    })),
+  };
+}
 
 /** `GET /reach/base/only`: who has nothing here but the base role, for the owners asked before it goes (githost#1063). */
 function baseOnly(access: Tenant.ContextAccess): BaseOnlyAnswer {
   const { context } = access;
   requireOrg(context);
   TenantAuth.requireOwner(access, "read");
-  const { accountIds, more } = ReachSql.selectBaseOnly(
+  const { accountIds, keep, more } = ReachSql.selectBaseOnly(
     context.sql,
     MAX_BASE_ONLY,
   );
@@ -1452,6 +1486,8 @@ function baseOnly(access: Tenant.ContextAccess): BaseOnlyAnswer {
     count: accountIds.length,
     more,
     accountIds: accountIds.slice(0, MAX_BASE_ONLY_NAMED),
+    keep: keep.length,
+    losses: more ? null : baseLosses(context, keep),
   };
 }
 
