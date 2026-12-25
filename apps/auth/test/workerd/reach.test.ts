@@ -93,6 +93,7 @@ describe("GET /session/reach", () => {
         halted: false,
         held: null,
         limitedUntil: null,
+        startsAgain: false,
         unheardAt: null,
         asks: false,
         exhausted: false,
@@ -177,6 +178,32 @@ describe("GET /session/reach", () => {
       sees: false,
       limitedUntil: null,
     });
+
+    // Ended by its person: what they write starts it again, and a stranger's words don't.
+    const ended = Date.now() - 60_000;
+    await inAgent((sql) => {
+      sql.exec(
+        "UPDATE Session SET state = 'ended', runner = 'githost', startedAt = ?, since = ?, endedAt = ?, endedBy = ?, " +
+          "stopCause = 'stopped', nativeId = 'n1', waitsUntil = NULL",
+        ended - 60_000,
+        ended,
+        ended,
+        ACCOUNTS.person,
+      );
+    });
+    expect((await reach("person")).body).toMatchObject({
+      session: null,
+      halted: false,
+      startsAgain: true,
+    });
+    expect((await reach("stranger")).body).toMatchObject({
+      startsAgain: false,
+    });
+    // Ended by itself: it waits to be started.
+    await inAgent((sql) => {
+      sql.exec("UPDATE Session SET endedBy = NULL");
+    });
+    expect((await reach("person")).body).toMatchObject({ startsAgain: false });
 
     // Made by an agent the stranger is in the chain of: the stranger manages it. Its budget spent,
     // it's exhausted.

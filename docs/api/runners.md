@@ -1383,8 +1383,8 @@ started, funded, or opened again on its machine.
 
 ```json
 {"login": "maya/writer", "state": "working", "goal": {"repo": "maya/notes", "number": 7, "title": "Write the plan"},
- "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "held": null,
- "limited_until": null, "unheard_since": null, "asks": false}
+ "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "starts_again": false,
+ "held": null, "limited_until": null, "unheard_since": null, "asks": false}
 ```
 
 - **`login`:** the agent's whole name. `<agent>` may leave the owner out: it's then the agent of that
@@ -1401,6 +1401,8 @@ started, funded, or opened again on its machine.
   may start and fund it.
 - **`starting`** says its session is on its way up, so it reads what's waiting as it starts.
   **`halted`** says someone stopped it, so it stays `stopped` until it's started again.
+- **`starts_again`:** its last session was ended by somebody, and what this viewer addresses to it starts it again, on
+  the same conversation. Only for its person and those in its chain; false for anyone else.
 - **`held`:** what its start waits on its person for, to whoever may read its sessions: `person`, `on` (`codespace`
   or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
   for the month on its person's cloud machines keeps it from starting; `stopped`; `locked`: the codespace is shut until its

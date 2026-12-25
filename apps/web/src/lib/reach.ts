@@ -60,6 +60,8 @@ export interface ReachRead {
   starting: boolean;
   /** `stopped` because someone stopped it: it stays so until it's started again. */
   halted: boolean;
+  /** `stopped` because its last session was ended, and what the viewer writes to it starts it again. */
+  starts_again: boolean;
   /** What its start waits on its person for; null: nothing, or not the viewer's to know. */
   held: {
     person: string;
@@ -274,6 +276,12 @@ export function statePieces(
       });
       break;
     case "stopped":
+      if (r.starts_again)
+        return [
+          {
+            text: " isn't running. Posting this starts it again, and it reads this then.",
+          },
+        ];
       p.push({
         // Stopped by somebody, or with no session: never started, or its last one ended.
         text: ` ${r.halted ? "is stopped" : "isn't running"}. It reads this when ${r.owner === viewer ? "you start" : `${r.owner} starts`} it${r.halted ? " again" : ""}.`,

@@ -8031,6 +8031,7 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
   const chain = tree?.chain ?? [];
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   const sees = await isReader(access);
+  const manage = AccountOps.isPersonOwner(access) || chain.includes(viewer.id);
   return {
     ownerId: agent.ownerId,
     creatorId: tree?.creatorId ?? null,
@@ -8044,6 +8045,11 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
             machine: Machine.onMachine(live.runner),
           },
     halted: StopOps.markOf(context) !== undefined,
+    startsAgain:
+      live === undefined &&
+      manage &&
+      typeof goesOnAfter(context, { by: viewer.id, at: Date.now() }) !==
+        "string",
     held: sees ? heldOf(context, live, personAsking(access)) : null,
     limitedUntil: sees ? (live?.waitsUntil ?? null) : null,
     // With a question open it takes nothing until that's answered: a restart isn't what it needs.
@@ -8054,7 +8060,7 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
     asks: sees && live?.state === "running" && live.asking !== null,
     exhausted:
       (await BudgetSpendOps.standing(context, access.rid)).spentAt !== null,
-    manage: AccountOps.isPersonOwner(access) || chain.includes(viewer.id),
+    manage,
     sees,
   };
 }
