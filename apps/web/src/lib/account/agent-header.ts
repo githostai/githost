@@ -65,6 +65,7 @@ export interface HeaderFacts extends Pick<
   | "personRevoked"
   | "may"
   | "uses"
+  | "written"
 > {
   readonly goal: Pick<
     NonNullable<AgentProfile["goal"]>,
@@ -132,6 +133,11 @@ export interface AgentHead {
     readonly at: number;
     readonly unread: boolean;
   } | null;
+  /**
+   * The word that has it rest, or wait, with its goal open and nobody needed: when, and whether it was the viewer's
+   * (githost#1067). Whoever set the goal is whose word counts; another reader is told only that it was written to.
+   */
+  readonly word: { readonly at: number; readonly yours: boolean } | null;
   /** A review it waited for is in, and it hasn't gone on: what the review said, and on what. Said whatever holds it now. */
   readonly reviewed: Extract<RestShown, { kind: "waiting" }>["reviewed"];
   readonly login: string;
@@ -426,7 +432,7 @@ export function headerOf(
               ? at.fundedAt
               : null),
           // As its row has it: only from whoever set the goal, or heads its chain.
-          writtenSince: written ? true : undefined,
+          writtenSince: written || a.written !== null ? true : undefined,
           person,
           viewer: viewer.login,
         },
@@ -533,12 +539,23 @@ export function headerOf(
           ...back,
           unread: at.unread?.some((m) => m.from === back.login) === true,
         };
+  // Beside what it waits for of the viewer, or that they wrote back, it would say the same twice.
+  const word =
+    a.written !== null &&
+    a.written.at !== null &&
+    wroteBack === null &&
+    stands !== null &&
+    (stands.is === "resting" || stands.is === "waiting") &&
+    stands.who !== viewer.login
+      ? { at: a.written.at, yours: a.goal?.setBy === viewer.login }
+      : null;
   if (!between)
     return {
       ...head,
       resting: null,
       asksNow: asksNowOf(a.resting, head.state, live),
       wroteBack,
+      word,
       reviewed,
       until,
     };
@@ -549,6 +566,7 @@ export function headerOf(
     resting: a.resting,
     asksNow: null,
     wroteBack,
+    word,
     reviewed,
     until,
     state:
