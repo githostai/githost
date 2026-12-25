@@ -169,7 +169,13 @@ const untilOf = (value: unknown): number | null =>
       ? value
       : invalid("until: a time in ms, or null");
 
-/** A save above one repository: who gets it, `agents: [{agentId, ownerId, until?}]` and `repoIds`, once each. */
+/** `mayPassOn` as a person or an agent sends it: yes, unless they said no. */
+const mayPassOnOf = (value: unknown): boolean =>
+  value === undefined || typeof value === "boolean"
+    ? (value ?? true)
+    : invalid("mayPassOn: true or false");
+
+/** A save above one repository: who gets it, `agents: [{agentId, ownerId, until?, mayPassOn?}]` and `repoIds`, once each. */
 function readAccountSave(body: Body): Saved {
   const agents = body.agents ?? [];
   const repoIds = body.repoIds ?? [];
@@ -192,6 +198,7 @@ function readAccountSave(body: Body): Saved {
           agentId,
           ownerId: idOf(Reflect.get(Object(a), "ownerId"), "ownerId"),
           until: untilOf(Reflect.get(Object(a), "until")),
+          mayPassOn: mayPassOnOf(Reflect.get(Object(a), "mayPassOn")),
         },
       ];
     }),
@@ -285,10 +292,7 @@ function readGive(body: Body): Given {
       until === null || isInt(until)
         ? until
         : invalid("until: a time in ms, or null"),
-    mayPassOn:
-      body.mayPassOn === undefined || typeof body.mayPassOn === "boolean"
-        ? (body.mayPassOn ?? true)
-        : invalid("mayPassOn: true or false"),
+    mayPassOn: mayPassOnOf(body.mayPassOn),
   };
 }
 
@@ -404,7 +408,7 @@ const parseAsk = (body: Body): Keys.AskBody & Keys.Owner => ({
   ...parseOwner(body),
 });
 
-/** What a person sends to answer an ask: {value?, where?, until?}. */
+/** What a person sends to answer an ask: {value?, where?, until?, mayPassOn?}. */
 function readAnswer(
   body: Body,
 ): Omit<Keys.AnswerBody, keyof Keys.Write | "admin"> {
@@ -419,6 +423,7 @@ function readAnswer(
       until === null || isInt(until)
         ? until
         : invalid("until: a time in ms, or null"),
+    mayPassOn: mayPassOnOf(body.mayPassOn),
   };
 }
 

@@ -1794,7 +1794,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 6,
     summary:
-      "Give the agent the key it asked for: {value?, where?, until?, sure?}, saved first at `where` when there's none of the name. AccountKeys.View.",
+      "Give the agent the key it asked for: {value?, where?, until?, mayPassOn?, sure?}, saved first at `where` when there's none of the name. AccountKeys.View.",
     rows: { read: 16_000, written: 0 },
   },
   {

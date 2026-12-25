@@ -785,6 +785,20 @@ describe("passing a key on", () => {
     await tell(helper.id, OWNER, { type: "account/chain", chain: lead.chain });
     const after = await use(OWNER, key, helper);
     const child = await makeAgent(await makeRepo(), { maker: beside });
+    // Said as the key is saved (githost#388), or as it's given later.
+    const theirs = await at<AccountKeys.View>(OWNER, "POST", "", {
+      name: "THEIRS_" + String(saved++),
+      value: VALUE,
+      where: WHERE,
+      agents: [{ agentId: beside.id, ownerId: OWNER, mayPassOn: false }],
+      repoIds: [],
+    });
+    expect(theirs.body.users).toMatchObject([{ mayPassOn: false }]);
+    await sendAll(OWNER);
+    expect(await pass(beside, theirs.body.name, child)).toMatchObject({
+      status: 403,
+      body: { type: "not-yours-to-pass" },
+    });
     await ok(
       at(OWNER, "PUT", usersPath(key, beside), {
         ownerId: OWNER,
@@ -1047,6 +1061,27 @@ describe("an agent asks whoever it belongs to for a key", () => {
       status: 409,
       body: { type: "has-it" },
     });
+  });
+
+  it("may be answered with a key its agent may not pass on, saved for it or saved already", async () => {
+    await openInbox(OWNER);
+    const agent = await makeAgent(await makeRepo());
+    await ok(save(OWNER, { name: "SHIP_ALONE_TWO" }));
+    for (const [name, saves] of [
+      ["SHIP_ALONE_ONE", { value: VALUE, where: WHERE }],
+      ["SHIP_ALONE_TWO", {}],
+    ] as const) {
+      const { body: asked } = await askFor(agent, name);
+      const key = await ok(
+        at<AccountKeys.View>(OWNER, "PUT", "/asks/" + String(asked.id), {
+          ...saves,
+          mayPassOn: false,
+        }),
+      );
+      expect(key.users).toMatchObject([
+        { agentId: agent.id, mayPassOn: false },
+      ]);
+    }
   });
 
   it("ends however the key comes: saved for it on the keys page, or given there", async () => {

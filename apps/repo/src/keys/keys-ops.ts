@@ -673,7 +673,7 @@ async function save(
         givenAt: now,
         until: null,
       });
-    for (const { agentId, ownerId, until } of body.agents) {
+    for (const { agentId, ownerId, until, mayPassOn } of body.agents) {
       KeysSql.upsertUser(sql, {
         number,
         agentId,
@@ -682,7 +682,7 @@ async function save(
         givenBy: by,
         givenAt: now,
         until,
-        mayPassOn: true,
+        mayPassOn,
       });
       givenAsk(sql, { number, agentId }, body.name, by, now);
     }
@@ -2245,7 +2245,7 @@ async function answer(
       access,
       { number: held.number },
       asked.agentId,
-      { ...body, ownerId: asked.ownerId, mayPassOn: true },
+      { ...body, ownerId: asked.ownerId },
       now,
     );
   }
@@ -2302,7 +2302,7 @@ async function answer(
       givenBy: by,
       givenAt: now,
       until: body.until,
-      mayPassOn: true,
+      mayPassOn: body.mayPassOn,
     });
     givenAsk(sql, { number, agentId: asked.agentId }, asked.name, by, now);
     return viewOf(context, key, KeysSql.selectUsers(sql, { number }));
