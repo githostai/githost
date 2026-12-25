@@ -56,7 +56,8 @@ interface QuestionReply {
  * nothing holds (permission.ts), a yes nobody used in a day is `expired`, one that was taken back is `taken_back`. One
  * may also end with the sign-in or token it was given on (`signed_out`), with its giver's way into the agent's machine
  * (`no_access`), or as the agent was suspended (`suspended`). `left` is what went with its conversation, with the
- * agent's retirement, or as somebody else took the agent over. `told`: answered after its session fell asleep, so the
+ * agent's retirement, or as somebody else took the agent over. `goal_done`: nobody had answered when somebody who could
+ * have called the agent's goal done, with the question named beside it (githost/githost#1075). `told`: answered after its session fell asleep, so the
  * agent hears of it as a message (late-ops.ts).
  */
 const SAID = [
@@ -80,6 +81,7 @@ type QuestionEnded =
   | "signed_out"
   | "no_access"
   | "suspended"
+  | "goal_done"
   | "told";
 
 /** What a person answered through: their browser, a token by its id and name, or an app they connected. */

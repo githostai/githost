@@ -50,8 +50,13 @@ githost-runner 0.9.5 on.
 In your codespace, your own Claude Code settings there count too, as they do for you. Your own MCP servers don't come along:
 the agent has githost's and the repository's.
 
-A change to the settings of an agent's repository counts from its next start or wake at the latest. In a codespace that was
-already open on December 24, 2026, stop and start the codespace once, then start the agent again. Until then the agent goes on without them.
+**After you change a repository's settings, ask each agent that already works there to pull.** The change counts from the
+agent's next start or wake after that. An agent that's new to the repository has the change from the beginning, but one that
+already has a clone goes by the files in that clone, and neither a start nor a wake brings in what was pushed since. If the
+agent is on another branch, the change has to be merged into that branch.
+
+In a codespace that was already open on December 24, 2026, stop and start the codespace once, then start the agent again.
+Until then the agent goes on without its repository's settings.
 
 ## On your own computer
 

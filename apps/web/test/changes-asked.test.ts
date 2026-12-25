@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pushedSinceAsked } from "../src/lib/changes-asked.ts";
+import { pushedSinceAsked, yoursAgain } from "../src/lib/changes-asked.ts";
 
 const asked = (by: string, commit: string | null) => ({ by, commit });
 
@@ -36,4 +36,23 @@ void test("once somebody has pushed, it says so, and whose review it waits for",
       waits: "Merging waits for the 3 who asked to review it again.",
     },
   );
+});
+
+void test("it's the reader's turn only where they alone asked, and something has come since", () => {
+  const mine = [asked("you", "old")];
+  assert.equal(
+    yoursAgain(mine, "new", "tide-tables"),
+    "tide-tables has pushed since you asked for changes",
+  );
+  assert.equal(
+    yoursAgain(mine, "new", undefined),
+    "New commits since you asked for changes",
+  );
+  for (const not of [
+    [],
+    [asked("you", "new")],
+    [asked("ada", "old")],
+    [asked("you", "old"), asked("ada", "old")],
+  ])
+    assert.equal(yoursAgain(not, "new", "tide-tables"), undefined);
 });

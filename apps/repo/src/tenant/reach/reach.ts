@@ -883,6 +883,16 @@ interface PeopleAnswer {
    * whoever isn't added directly. Absent on this read's other lists, which have the reader's own row.
    */
   readonly you?: readonly Source[];
+  /** With `affiliation=direct`, for the repository's administrators: who gets in, or may soon, without being on that list. */
+  readonly beside?: Beside;
+}
+
+/** Who a repository's list of those added directly leaves out, that its administrators should know of. */
+interface Beside {
+  /** Its live invitations, not accepted yet: of its newest BESIDE_LOOKED. */
+  readonly invited: number;
+  /** An agent has a role on every repository of the owner's, this one included. */
+  readonly everywhere: boolean;
 }
 
 /** An agent that loses what it has as "all of" is taken from one above it. */
@@ -1381,6 +1391,7 @@ export type {
   LimitedBy,
   ShutOut,
   Person,
+  Beside,
   PeopleAnswer,
   PeopleByRoleAnswer,
   ApproversAnswer,
