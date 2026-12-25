@@ -227,7 +227,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       console.log(`    goodbye ${n}: heard ${seconds(sent)} s after Send`);
       const said = page
         .getByText(
-          /Goodbye \d+, from the computer|What it says stays on studio/,
+          /Goodbye \d+, from the computer|If it answered, that stays on studio/,
         )
         .first();
       await said.waitFor({ timeout: 150_000 }).catch(() => undefined);
