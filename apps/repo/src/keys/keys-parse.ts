@@ -408,7 +408,7 @@ const parseAsk = (body: Body): Keys.AskBody & Keys.Owner => ({
   ...parseOwner(body),
 });
 
-/** What a person sends to answer an ask: {value?, where?, until?}. */
+/** What a person sends to answer an ask: {value?, where?, until?, mayPassOn?}. */
 function readAnswer(
   body: Body,
 ): Omit<Keys.AnswerBody, keyof Keys.Write | "admin"> {
@@ -423,6 +423,7 @@ function readAnswer(
       until === null || isInt(until)
         ? until
         : invalid("until: a time in ms, or null"),
+    mayPassOn: mayPassOnOf(body.mayPassOn),
   };
 }
 

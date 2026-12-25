@@ -596,6 +596,8 @@ interface AnswerBody extends KeysWrite {
   readonly value: string | null;
   readonly where: KeyPlace.Place | null;
   readonly until: number | null;
+  /** As a give's. */
+  readonly mayPassOn: boolean;
   /** The person has seen that the value looks like another service's key than `where` reaches, and means it. */
   readonly sure: boolean;
   /** As a give's: the key saved under the ask's name may be one whose agent has retired. */

@@ -1063,6 +1063,27 @@ describe("an agent asks whoever it belongs to for a key", () => {
     });
   });
 
+  it("may be answered with a key its agent may not pass on, saved for it or saved already", async () => {
+    await openInbox(OWNER);
+    const agent = await makeAgent(await makeRepo());
+    await ok(save(OWNER, { name: "SHIP_ALONE_TWO" }));
+    for (const [name, saves] of [
+      ["SHIP_ALONE_ONE", { value: VALUE, where: WHERE }],
+      ["SHIP_ALONE_TWO", {}],
+    ] as const) {
+      const { body: asked } = await askFor(agent, name);
+      const key = await ok(
+        at<AccountKeys.View>(OWNER, "PUT", "/asks/" + String(asked.id), {
+          ...saves,
+          mayPassOn: false,
+        }),
+      );
+      expect(key.users).toMatchObject([
+        { agentId: agent.id, mayPassOn: false },
+      ]);
+    }
+  });
+
   it("ends however the key comes: saved for it on the keys page, or given there", async () => {
     await openInbox(OWNER);
     const agent = await makeAgent(await makeRepo());

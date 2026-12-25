@@ -4703,7 +4703,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Give an agent the key it asked for: {value, where, until?, sure?} saves it at the where you send and gives it in one write; with no value, the key of that name saved already is given. The key: the account (1), its Tenant (1), the names in the answer (1).",
+      "Give an agent the key it asked for: {value, where, until?, mayPassOn?, sure?} saves it at the where you send and gives it in one write; with no value, the key of that name saved already is given. The key: the account (1), its Tenant (1), the names in the answer (1).",
   },
   {
     aspect: "rest",
@@ -4874,7 +4874,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Give an agent the key it asked for (secrets:write, a person who chose to): {value (or encrypted_value and key_id), where, until?} saves it at the where you send (never the ask's alone) and gives it in one write; with none, the key of that name saved already is given. Keys.View: directory repoByName (1), the Repo (1).",
+      "Give an agent the key it asked for (secrets:write, a person who chose to): {value (or encrypted_value and key_id), where, until?, mayPassOn?} saves it at the where you send (never the ask's alone) and gives it in one write; with none, the key of that name saved already is given. Keys.View: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
