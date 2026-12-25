@@ -425,6 +425,28 @@ describe("a stopped agent's reads", () => {
 });
 
 describe("issues over HTTP", () => {
+  it("lists what the caller follows newest first, and reads on below `next` (githost#1076)", async () => {
+    const { stub } = await repo("public", fakes(new Map([[MEMBER, "write"]])));
+    for (const n of [1, 2, 3, 4]) {
+      const by = n === 3 ? MEMBER : OWNER;
+      const opened = await call(stub, by, "POST", "/issues", {
+        title: `Issue ${String(n)}`,
+      });
+      expect(opened.status).toBe(201);
+    }
+    const page = async (query: string) => {
+      const { body } = await call(stub, OWNER, "GET", "/subscriptions" + query);
+      const read = body as {
+        subscriptions: readonly Issues.Subscription[];
+        next: number | null;
+      };
+      return [read.subscriptions.map((x) => x.number), read.next];
+    };
+    expect(await page("?limit=2")).toEqual([[4, 2], 2]);
+    expect(await page("?limit=2&before=2")).toEqual([[1], null]);
+    expect(await page("")).toEqual([[4, 2, 1], null]);
+  });
+
   it("opens, reads a page anonymously, keeps literals out of :number, and refuses a stranger's edit", async () => {
     const f = fakes(new Map([[MEMBER, "write"]]));
     const { stub } = await repo("public", f);
