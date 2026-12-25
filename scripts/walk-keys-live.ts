@@ -96,7 +96,10 @@ export default async function walk(w: LiveWalk): Promise<void> {
     keyPage = new URL(page.url()).pathname;
     await says("saved", /Saved\./);
     await open("/settings/keys");
-    await says("the list says where other copies may be", /If a key leaked/);
+    await says(
+      "the list leads to every copy",
+      /Find it among all keys and secrets/,
+    );
     await both("keys");
 
     step("takes it from everyone");
