@@ -51,8 +51,8 @@ const OLD_SCRIBE = 2 ** 40 + 40;
 let leftRows: readonly object[] = [];
 /** builder-1 read "tomorrow", said so in its session, and stopped with its goal open three minutes ago (githost#1067). */
 let told = false;
-/** builder-1's session was told to end: its computer hasn't yet, or had half an hour ago. Or it hasn't, and builder-1 is hopper's (githost#902). */
-let ending: "yet" | "theirs" | "over" | null = null;
+/** builder-1's session was told to end: its computer hasn't yet, or had half an hour ago. Or it hasn't, and builder-1 is hopper's. Or it had, and what ada wrote since couldn't start it (githost#902). */
+let ending: "yet" | "theirs" | "over" | "refused" | null = null;
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
 const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
@@ -2689,7 +2689,12 @@ async function sessionRoutes(
   if (method === "PUT" && path === "/__ending") {
     const said: unknown = await request.json();
     ending =
-      said === "yet" || said === "theirs" || said === "over" ? said : null;
+      said === "yet" ||
+      said === "theirs" ||
+      said === "over" ||
+      said === "refused"
+        ? said
+        : null;
     return new Response(null, { status: 204 });
   }
   if (method === "PUT" && path === "/__left") {
@@ -2861,7 +2866,7 @@ async function sessionRoutes(
             at.name !== `a${String(2 ** 40 + 1)}` ||
             record(x).endedAt !== null
               ? x
-              : ending !== "over"
+              : ending !== "over" && ending !== "refused"
                 ? { ...record(x), state: "stopping", since: Date.now() }
                 : {
                     ...record(x),
@@ -2906,6 +2911,14 @@ async function sessionRoutes(
         offline: null,
         lost: null,
         afresh: at.name === `a${String(TIDY)}`,
+        ...(ending === "refused" && at.name === `a${String(2 ** 40 + 1)}`
+          ? {
+              unstarted: {
+                at: Date.now() - 60_000,
+                said: "ada/builder-1 didn't start again: ada has no computer connected to run it on",
+              },
+            }
+          : {}),
         // builder-1 has six subagents at work.
         tasks:
           at.name === `a${String(2 ** 40 + 1)}`

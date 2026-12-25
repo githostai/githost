@@ -2693,7 +2693,7 @@ void describe("server rendering", () => {
       "AccountDomain",
       "githost-web",
     );
-    const ending = async (is: "yet" | "theirs" | "over" | null) => {
+    const ending = async (is: "yet" | "theirs" | "over" | "refused" | null) => {
       const r = await ns
         .get(ns.idFromName(`a${String(2 ** 40 + 1)}`))
         .fetch("https://domain/__ending", {
@@ -2746,6 +2746,17 @@ void describe("server rendering", () => {
     );
     assert.match(over, /Start it again…/);
     assert.doesNotMatch(over, /Write to it and it starts again/);
+    // Auth said why it couldn't: that, and what to do about it, instead of that there may be something in the way.
+    await ending("refused");
+    const refused = await page();
+    assert.match(
+      refused,
+      /You wrote to it <time[^>]*>[^<]+<\/time>, and ada\/builder-1 didn(?:'|&#39;)t start again: ada has no computer connected to run it on\. What you sent is kept: once that(?:'|&#39;)s put right, start builder-1 again, and builder-1 reads it first\./,
+    );
+    assert.doesNotMatch(
+      refused,
+      /hasn(?:'|&#39;)t started it|is starting again/,
+    );
   });
 
   void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
