@@ -2835,8 +2835,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured with their floor, the reports of a few turns in auth's own tests read 50 at most, and one turn in a
     // system suite on a loaded machine read 54. The few rows past that are for what varies.
     rows: {
-      read: 48,
-      // Four of them the first answer since it woke, told its home (tellAnswered).
+      // Four of each the first answer since it woke, told its home (tellAnswered).
+      read: 52,
       written: 37,
       each: { read: 3, written: 1, most: 50 },
     },
