@@ -72,6 +72,8 @@ Whoever runs the deploy says which commit they've picked, and when it's live. Wh
    `git diff <your last commit>..<the pick> -- docs/using docs/start docs/api apps/web/src/content` for guide words that others
    changed. Look for what landed late, and for words on `main` about something that isn't in the pick. Set each entry's `date`,
    and check that no two of the day have the same `order`, since no test does.
+   Where an entry tells people to update something, such as `githost-runner`, ask whoever publishes it whether the version it
+   needs can be installed that day. If not, say what works with the one they have.
 3. **Send at most one commit of words on top of the pick,** or say that there's nothing to add. What misses it can go up with the
    next website upload.
 4. **When it's live, read it on githost.ai signed out:** the entries on the page and in its feed, the changed guide pages at 390
