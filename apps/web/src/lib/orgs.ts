@@ -49,6 +49,6 @@ export const BASE_ROLES: readonly {
   {
     value: "none",
     label: "No access",
-    description: "Only what teams and grants give.",
+    description: "Only what teams and direct access give.",
   },
 ];

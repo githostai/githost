@@ -8316,6 +8316,66 @@ describe("a writer bringing their own agent (githost#648)", () => {
       expect(await roleOf(BROUGHT + 1)).toBe("write");
     });
 
+    it("names who has nothing here but the base role, to an owner alone", async () => {
+      const only = async () =>
+        await ok(org(), "GET", "/reach/base/only", as("person"));
+      const before = (await only()) as Reach.BaseOnlyAnswer;
+      const LONE = 7_001;
+      const TEAMED = 7_002;
+      const GIVEN = 7_003;
+      const EMPTY = 7_004;
+      await runInDurableObject(
+        env.TenantDomain.getByName(org()),
+        (_i: unknown, state: DurableObjectState) =>
+          seeded(state, () => {
+            const { sql } = state.storage;
+            for (const id of [LONE, TEAMED, GIVEN, EMPTY])
+              sql.exec(
+                "INSERT INTO members (account_id, role) VALUES (?, 'member')",
+                id,
+              );
+            for (const [team, person] of [
+              [901, TEAMED],
+              // A team that gives nothing keeps nobody in.
+              [902, EMPTY],
+            ] as const) {
+              sql.exec(
+                "INSERT INTO teams (team_id, slug, name) VALUES (?, ?, ?)",
+                team,
+                `t${String(team)}`,
+                `t${String(team)}`,
+              );
+              sql.exec(
+                "INSERT INTO team_members (team_id, account_id) VALUES (?, ?)",
+                team,
+                person,
+              );
+            }
+            sql.exec(
+              "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, 901, 'read')",
+              REPOS.orgRepo,
+            );
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'read')",
+              REPOS.orgRepo,
+              GIVEN,
+            );
+          }),
+      );
+      expect(await only()).toEqual({
+        count: before.count + 2,
+        more: false,
+        accountIds: [...before.accountIds, LONE, EMPTY],
+      });
+      for (const [who, status] of [
+        ["member", 403],
+        ["stranger", 404],
+      ] as const)
+        expect(
+          (await call(org(), "GET", "/reach/base/only", as(who))).status,
+        ).toBe(status);
+    });
+
     it("is the owners' to read and to set", async () => {
       // A member is refused; anyone outside doesn't see it's there.
       for (const [who, status] of [

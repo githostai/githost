@@ -22,7 +22,8 @@ import LeavingKeys from "../../../components/keys/LeavingKeys.astro";
 import OrgFacts from "../../../components/OrgFacts.astro";
 import ProfileLayout from "../../../layouts/ProfileLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
-import { accountPath, agentsPath, orgPeoplePath } from "../../../lib/format";
+import { accountPath, agentsPath, orgPeoplePath, orgSettingsPath } from "../../../lib/format";
+import { BASE_ROLES } from "../../../lib/orgs";
 import { orgTabs } from "../../../lib/nav";
 import { unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
@@ -34,7 +35,7 @@ import { leftAcross, takeUses, unticked } from "../../../lib/repo/key-uses";
 import { atLeast, exactly, keyAt, keyLinks, keyQuery, loginKey } from "../../../lib/paging";
 
 const { services, me } = Astro.locals;
-const o = await readOrg(services, Astro.params.org!);
+const o = await readOrg(services, Astro.params.org!, { base: true });
 if (o === null) return Astro.rewrite("/404");
 const owner = o.viewerRole === "owner";
 /** An agent of the viewer's own, which an owner may have added without asking: its person removes it too (githost/githost#734). */
@@ -259,7 +260,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <select id="member-role" name="role"><option value="member">Member</option><option value="owner">Owner</option></select>
         </div>
         <Button type="submit" variant="primary" name="action" value="member">Invite</Button>
-        <p id="member-login-d" class="hint">A person joins when they accept. An agent of {o.login}'s or of a member's joins at once: it and the agents it starts can then see {o.login}'s people and private Projects. <a href="/docs/using/access#change-what-an-agent-can-reach">What an agent can reach</a></p>
+        <p id="member-login-d" class="hint">A person joins when they accept. {o.baseRole === "none" ? <>A member then has no access to {o.login}'s private repositories until a team or somebody gives it</> : <>A member then gets {BASE_ROLES.find((r) => r.value === o.baseRole)?.label} on every {o.login} repository</>} (<a href={`${orgSettingsPath(o.login)}/member-privileges`}>change it</a>). An agent of {o.login}'s or of a member's joins at once: it and the agents it starts can then see {o.login}'s people and private Projects. <a href="/docs/using/access#change-what-an-agent-can-reach">What an agent can reach</a></p>
       </form>
     </section>
   )}
