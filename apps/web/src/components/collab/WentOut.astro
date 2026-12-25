@@ -9,6 +9,7 @@
 import { deploymentsPath, environmentPath, plural } from "../../lib/format";
 import { PLACES_SHOWN, type WentOut } from "../../lib/went-out";
 import Icon from "../Icon.astro";
+import Time from "../Time.astro";
 
 interface Props {
   repo: string;
@@ -19,7 +20,7 @@ const shown = places.slice(0, PLACES_SHOWN);
 /** It's live somewhere, so a place it didn't get to doesn't say that it isn't. */
 const live = places.some((p) => p.now === "live");
 const more = places.length - shown.length;
-const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over: "history" } as const;
+const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over: "history", replaced: "history" } as const;
 ---
 <ul class="mb-out" data-live-key="went-out">
   {shown.map((p) => (
@@ -30,6 +31,7 @@ const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over:
           : p.now === "going" ? <><strong>It's going out</strong> to {p.environment} now.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See how it's going</a></>}</>
           : p.now === "waits" ? <><strong>It's waiting to go out</strong> to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See what for</a></>}</>
           : p.now === "failed" ? <>{live ? <><strong>It didn't get</strong> to {p.environment}: putting it there failed.</> : <><strong>It's merged, but it isn't live:</strong> putting it on {p.environment} failed.</>} <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener">See what went wrong</a></>
+          : p.now === "replaced" ? <>It went out to {p.environment} <Time at={p.at} />. <a href={environmentPath(repo, p.environment)}>See what's there now</a></>
           : <>It went out to {p.environment}, and isn't what's there now. <a href={environmentPath(repo, p.environment)}>See what is</a></>}
       </p>
     </li>
@@ -43,5 +45,5 @@ const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over:
   .mb-out-live .mb-out-m { color: var(--fg-success); }
   .mb-out-failed .mb-out-m { color: var(--fg-danger); }
   .mb-out-t { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-  .mb-out-over { color: var(--fg-muted); }
+  .mb-out-over, .mb-out-replaced { color: var(--fg-muted); }
 </style>

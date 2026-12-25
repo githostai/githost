@@ -150,8 +150,8 @@ const since = await leftOff(s, found.repoId, num);
 // all of it names (1), its bodies as HTML (at most 3: link facts, account kinds and the render),
 // and which other repositories its cross-references come from the viewer reads (1, only when
 // there are any). And where the viewer left off, first (1),
-// and its agent's goal, for whoever merges it (1), and once it's merged, the deployments of what the merge made (1).
-// At most 22 here, the shell's 2 included; 24 with both menus narrowed.
+// and its agent's goal, for whoever merges it (1), and once it's merged, whether it's live (lib/repo/went-out.ts: 2, and at most 3 more once something else is there).
+// At most 26 here, the shell's 2 included; 28 with both menus narrowed.
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since })).catch(async (e: unknown) => {
     // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.
@@ -186,7 +186,7 @@ const data = await load(Astro, async () => {
       // Pushed to its base at another commit: what ran there, beside what ran on its head.
       pushedAt === null ? null : checksAt(pushedAt),
       // Whether it's on its website yet, by the commit its merge made.
-      landed === null ? [] : readWentOut(s, found.repoId, landed.oid),
+      landed === null ? [] : readWentOut(s, { repoId: found.repoId, full: name }, landed),
     ]);
     const sessions = whole.sessions ?? [];
     const lineComments = page.threads.items.flatMap((t) => t.comments);
