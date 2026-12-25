@@ -76,12 +76,12 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
                   <div class="set-row-main sv-row">
                     <p class="sv-name">{n.name}</p>
                     <ul class="sv-places" aria-label={`Where ${n.name} is saved`}>
-                      {n.places.slice(0, FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where}</a> · {x.what}</li>)}
+                      {n.places.slice(0, FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where} · {x.what}</a></li>)}
                     </ul>
                     {n.places.length > FEW && (
                       <details class="sv-more">
                         <summary>{plural(n.places.length - FEW, "more place", "more places")}</summary>
-                        <ul class="sv-places">{n.places.slice(FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where}</a> · {x.what}</li>)}</ul>
+                        <ul class="sv-places">{n.places.slice(FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where} · {x.what}</a></li>)}</ul>
                       </details>
                     )}
                     {saved.goesOn && i === saved.names.length - 1 && <p class="sv-note">The next page has more places for this name.</p>}

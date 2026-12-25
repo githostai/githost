@@ -30,13 +30,13 @@ const whose = of === undefined ? "your" : `${of}'s`;
       <>
         <p class="as-h">This name is also saved in:</p>
         <ul class="as-list">
-          {saved.places.slice(0, FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where}</a> · {x.what}</li>)}
+          {saved.places.slice(0, FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where} · {x.what}</a></li>)}
         </ul>
         {saved.places.length > FEW && (
           <details class="as-more">
             <summary>{saved.places.length - FEW} more</summary>
             <ul class="as-list">
-              {saved.places.slice(FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where}</a> · {x.what}</li>)}
+              {saved.places.slice(FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where} · {x.what}</a></li>)}
             </ul>
           </details>
         )}
