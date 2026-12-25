@@ -7429,7 +7429,13 @@ export class TenantDomain {
       request.headers.get("authorization") !== null &&
       this.name === "t101"
     )
-      return json({ people: [], shutOut: [], next: null, trimmed: false });
+      return json({
+        people: [],
+        shutOut: [],
+        next: null,
+        trimmed: false,
+        beside: { invited: 1, everywhere: false },
+      });
     // A stranger lists an owner's public repositories and the acceptance org's public members (ada's), and nothing else.
     if (request.headers.get("authorization") === null) {
       if (this.name === "t1" && url.pathname === "/reach/public-members")

@@ -45,6 +45,8 @@ export interface Added {
   more: boolean;
   /** What lets the viewer in, when it isn't being added directly or owning it: a team, or being a member. */
   through: PersonSource | undefined;
+  /** For whoever administers it: who gets in, or may soon, without being on this list. */
+  beside: Tenant.Reach.Beside | undefined;
 }
 
 /** The side column's reads, as repo answers them, before the directory names their people. */
@@ -168,6 +170,7 @@ function addedOf(a: Tenant.Reach.PeopleAnswer, who: People): Added {
     grants,
     more: a.next !== null,
     through: throughOther(a.you ?? []),
+    beside: a.beside,
   };
 }
 

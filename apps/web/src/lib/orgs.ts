@@ -38,9 +38,13 @@ export const BASE_ROLES: readonly {
   {
     value: "read",
     label: "Read",
-    description: "Every member can clone and comment.",
+    description: "Every member can read every repository and comment (clone).",
   },
-  { value: "write", label: "Write", description: "Every member can push." },
+  {
+    value: "write",
+    label: "Write",
+    description: "Every member can change what's in every repository (push).",
+  },
   {
     value: "admin",
     label: "Admin",
