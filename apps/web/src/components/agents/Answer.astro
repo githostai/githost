@@ -52,7 +52,8 @@ const at = (w: { readonly at: number | null }): string =>
 ) : under.kind === "arriving" ? (
   <p class="an-none" data-answer>{short} has finished. What it said may still be on its way. <a href={sessionPath(login, under.session)}>See its session</a></p>
 ) : under.kind === "stays" ? (
-  <p class="an-none" data-answer>{under.done ? `${short} has finished. What it says` : `What ${short} says`} stays on {computer}. <a href={sessionPath(login, under.session)}>Why it stays there</a></p>
+  /* Whether it answered isn't known here: Claude may have refused that turn (githost#1049). */
+  <p class="an-none" data-answer>{under.done ? `${short}'s turn is over. If it answered, that` : `What ${short} says`} stays on {computer}. <a href={sessionPath(login, under.session)}>Why it stays there</a></p>
 ) : under.kind === "yet" ? (
   <p class="an-none" data-answer>{short} hasn't said anything here yet. <a href={sessionPath(login, under.session)}>See its session</a></p>
 ) : (
