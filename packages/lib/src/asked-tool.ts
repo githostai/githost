@@ -345,13 +345,20 @@ function sorted(v: unknown): string {
 /**
  * What a step does, as one string: two that do the same give the same, however the agent describes them. A yes that's
  * kept until the agent asks again is for this (githost/githost#918). A field nobody here knows counts, so it's told
- * apart rather than let through. Undefined for what can't be read, which is the same as nothing.
+ * apart rather than let through. A setting given as off is one left out, as the page shows it: a small model asking again
+ * wrote `dangerouslyDisableSandbox: false` where it had written nothing (githost/githost#1004). Undefined for what can't
+ * be read, which is the same as nothing.
  */
 function sameStep(tool: string, input: string): string | undefined {
   const fields = fieldsOf(input);
   if (fields === undefined) return undefined;
   const said = Object.hasOwn(SAYS_ONLY, tool) ? SAYS_ONLY[tool] : undefined;
-  const does = [...fields].filter(([name]) => said?.includes(name) !== true);
+  const settings = isKnown(tool) ? SAYS[tool] : {};
+  const does = [...fields].filter(
+    ([name, v]) =>
+      said?.includes(name) !== true &&
+      !(v === false && Object.hasOwn(settings, name)),
+  );
   return sorted([tool, Object.fromEntries(does)]);
 }
 
@@ -478,6 +485,7 @@ function fromElsewhere(
 }
 export {
   askedTool,
+  commandOf,
   fromElsewhere,
   MAX_ASKS,
   mayAllow,

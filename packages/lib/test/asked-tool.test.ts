@@ -208,8 +208,16 @@ void test("two steps are the same by what they do, not by how the agent describe
   const run = { command: "make deploy", description: "Deploy", timeout: 5 };
   assert.ok(same(run, { ...run, description: "Ship it" }));
   assert.ok(same(run, { timeout: 5, command: "make deploy" }));
+  assert.ok(
+    same(run, {
+      ...run,
+      dangerouslyDisableSandbox: false,
+      run_in_background: false,
+    }),
+  );
   for (const other of [
     { ...run, command: "make deploy " },
+    { ...run, unheard_of: false },
     { ...run, timeout: 6 },
     { ...run, run_in_background: true },
     { ...run, dangerouslyDisableSandbox: true },

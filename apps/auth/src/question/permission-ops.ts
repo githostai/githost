@@ -16,6 +16,7 @@
 // retired, or somebody else takes it over (settle). Lifting a suspension doesn't bring one back.
 import { failureLine } from "@githost/lib/failure-line";
 import {
+  commandOf,
   fromElsewhere,
   mayAllow,
   partOf,
@@ -299,28 +300,42 @@ function settle(
 }
 
 /**
- * The very same command, allowed in another folder and not run yet: the agent woke somewhere else than it asked, and is
- * told how to run what it was allowed, in place of its person being asked again (githost/githost#1004). Nothing is
- * allowed here, or used. Asked for again from where it stands (without `points`), or with a `cd` that says so, it's meant for that
- * folder, and its person is asked.
+ * What the agent was allowed and hasn't run yet, where it asks for nearly that: the very same command in another folder,
+ * since it woke somewhere else than it asked, or a line that runs that command among others (`part`), since it added
+ * something of its own. It's told how to run what it was allowed, in place of its person being asked again
+ * (githost/githost#1004). Nothing is allowed here, or used. Asked for again as it stands (without `points`), or with a
+ * `cd` that says so, it's meant, and its person is asked.
  */
-function allowedElsewhere(
+function nearlyAllowed(
   sql: Account.Context["sql"],
   live: Session.Val,
   { tool, input }: Question.OpenBody,
   folder: string,
-): { readonly id: string; readonly run: string } | undefined {
+):
+  | { readonly id: string; readonly run: string; readonly part?: true }
+  | undefined {
   const step = sameStep(tool, input);
-  if (step === undefined || stepIn(tool, input, folder).input !== input)
-    return undefined;
+  if (step === undefined) return undefined;
+  const asked = stepIn(tool, input, folder);
+  const saysWhere = asked.input !== input;
   for (const q of PermissionSql.selectOpen(sql)) {
     if (q.answer !== "yes" || q.usedAt !== null || !runsOn(q, live)) continue;
     if (q.input === null || q.folder === null) continue;
     const there = stepIn(q.tool, q.input, q.folder);
-    if (there.folder === null || sameStep(q.tool, there.input) !== step)
+    if (there.folder === null || (saysWhere && asked.folder !== there.folder))
       continue;
-    const run = fromElsewhere(q.tool, there.input, there.folder);
-    if (run !== undefined) return { id: q.id, run };
+    const part = partOf(
+      { tool: q.tool, input: there.input },
+      { tool, input: asked.input },
+    );
+    if (!part && (saysWhere || sameStep(q.tool, there.input) !== step))
+      continue;
+    const run =
+      there.folder === folder
+        ? commandOf(there.input)
+        : fromElsewhere(q.tool, there.input, there.folder);
+    if (run !== undefined)
+      return { id: q.id, run, ...(part ? { part: true } : {}) };
   }
   return undefined;
 }
@@ -371,7 +386,7 @@ function open(
         allowed: before.answer === "yes",
       };
     const run = body.points
-      ? allowedElsewhere(sql, live, body, folder)
+      ? nearlyAllowed(sql, live, body, folder)
       : undefined;
     if (run !== undefined)
       return { moved: false, ...run, held: false, allowed: false };

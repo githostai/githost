@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import {
   answersLine,
-  elsewhereHint,
+  allowedHint,
   type Goes,
   hidOnlyNames,
   type QuestionDock,
@@ -58,6 +58,7 @@ function githost(
     ...{ on, older: false, offAfter: Infinity },
     /** The same command is allowed in another folder: what runs it there. */
     run: undefined as string | undefined,
+    part: false,
   };
   /** The yeses that wait, by their questions, and each step that came for one. */
   const yeses: string[] = [];
@@ -92,7 +93,13 @@ function githost(
       if (args["held"] === false && !choice.older) {
         opened.push(args);
         if (choice.run !== undefined)
-          return { id: "y1", held: false, allowed: false, run: choice.run };
+          return {
+            id: "y1",
+            held: false,
+            allowed: false,
+            run: choice.run,
+            part: choice.part,
+          };
         return { id: "n1", held: false, allowed: yeses.length > 0 };
       }
       if (args["uses"] === true && yeses[0] !== undefined)
@@ -1258,7 +1265,7 @@ void test("a command allowed in another folder is refused with the one that runs
     async () => "/srv",
   );
   assert.equal(said, "asked");
-  const at = { run: "cd /srv/harbor && make", here: "/srv" };
+  const at = { run: "cd /srv/harbor && make", here: "/srv", part: false };
   assert.deepEqual(g.questions.runsAs("t1"), at);
   assert.deepEqual(g.used, []);
   // Told once: the same again from the same folder is meant for it, and from another it's told again.
@@ -1272,7 +1279,19 @@ void test("a command allowed in another folder is refused with the one that runs
   assert.equal(await from("t2", "/srv"), undefined);
   assert.equal(await from("t3", "/opt"), true);
   assert.match(
-    elsewhereHint(at),
+    allowedHint(at),
     /You're in \/srv,.*haven't been asked again.*\ncd \/srv\/harbor && make\nIf you meant \/srv,/s,
+  );
+  // A line with more in it than was allowed hears which part of it was.
+  g.choice.part = true;
+  assert.equal(await from("t4", "/var"), true);
+  assert.deepEqual(g.questions.runsAs("t4"), {
+    ...at,
+    here: "/var",
+    part: true,
+  });
+  assert.match(
+    allowedHint({ ...at, part: true }),
+    /allowed one command of this line.*with nothing added:\ncd \/srv\/harbor && make\nDo the rest/s,
   );
 });

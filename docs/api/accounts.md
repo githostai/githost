@@ -544,7 +544,8 @@ when.
 
 `there` is whether the agent's computer is there to take an answer; `null` when githost can't tell. An answer nobody
 takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can be answered again. `ended` says how it
-came out, `allowed` only once the step has started, and `through` how the answer was given: a browser, a token or a
+came out, `allowed` only once the step has started, `result` how that step went where githost was told (`finished` or
+`failed`, otherwise `null`), and `through` how the answer was given: a browser, a token or a
 connected app. Once a question has ended, its `input` is gone, except while it's `late`.
 
 A chat you connected can read them with [`questions`](mcp.md#the-connectors-tools), and links to the page to answer on.

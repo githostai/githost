@@ -759,6 +759,20 @@ describe("a yes that waits", () => {
         allowed: false,
         id: expect.not.stringMatching(id) as unknown,
       });
+    // More than was allowed: it's told which part was, wherever the line runs, unless that's another folder.
+    for (const [step, folder, command, run] of [
+      ["toolu_p1", "/srv", `${pointed.run} && head -1 out`, pointed.run],
+      ["toolu_p2", "/srv", "make deploy && head -1 out", pointed.run],
+      ["toolu_p3", "/srv/harbor", "ls && make deploy", "make deploy"],
+    ] as const)
+      expect(
+        await opens(step, { folder, input: inputOf({ command }) }),
+      ).toEqual({ ...pointed, run, part: true });
+    expect(
+      await opens("toolu_p4", {
+        input: inputOf({ command: "cd /opt && make deploy && ls" }),
+      }),
+    ).not.toHaveProperty("run");
     // What it was told to run is the step allowed.
     expect(
       await use({
