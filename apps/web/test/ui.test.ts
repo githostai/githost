@@ -1924,7 +1924,7 @@ void describe("server rendering", () => {
     const hopperRepos = await (await get("/hopper?tab=repositories")).text();
     assert.match(
       hopperRepos,
-      /No repositories to list[\s\S]*?or what a team or an organization gives hopper\.[\s\S]*?Everyone with access/,
+      /No repositories to list[\s\S]*?private repositories you can(?:'|&#39;)t open, those others have shared with hopper, or what a team or an organization gives hopper\.[\s\S]*?Everyone with access/,
     );
     assert.doesNotMatch(hopperRepos, /has no access to a repository/);
     // An administrator on another person's profile reads their tokens, and their repositories'

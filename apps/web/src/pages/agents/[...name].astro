@@ -874,7 +874,7 @@ const answersFor = a !== null && me.name !== null && (a.chain.includes(me.name) 
 const who = short;
 // What a person's Repositories tab leaves out (personRepoRows), said to everybody alike (githost#1063).
 const OWN_UNLISTED = "What a team or an organization gives you isn't listed here.";
-const notListed = `This page doesn't list private repositories others have shared with ${who}, or what a team or an organization gives ${who}.`;
+const notListed = `This page doesn't list private repositories you can't open, those others have shared with ${who}, or what a team or an organization gives ${who}.`;
 // Asked whether to stop it: how many agents are under it, whoever owns them, so it can be stopped with them (1).
 const underIt = confirm === "stop" && canAct && a !== null && retired === null && a.halt === null ? await countUnder(s, a.agent.id) : 0;
 // Its person left the organization: the question whether to take it over says how many agents come with it (1).
