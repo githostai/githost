@@ -69,6 +69,33 @@ export default async function walk(w: Walk): Promise<void> {
     body: JSON.stringify({ sentence: "Neighbors can reserve a seat" }),
   });
   check("jo sets its goal", set.ok, await set.text());
+  // Told, and with no Claude to run on: Home doesn't ask for what was said, and the agent's page has what's missing (githost#388).
+  await page.goto(`${base}/`);
+  const told = flat(await row.innerText());
+  check(
+    "told what to do, it isn't asked for again",
+    told.includes("See what it needs") &&
+      !told.includes("Say what it should do"),
+    told,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(400);
+      await shot(`told-${String(width)}-${colorScheme}`);
+    }
+  await row.getByRole("link", { name: "See what it needs" }).click();
+  await page.locator(".profile-flash").first().waitFor();
+  const missing = flat(
+    await page.locator(".profile-flash").first().innerText(),
+  );
+  check(
+    "its page says that it needs a way to use Claude",
+    missing.includes("Claude") && !missing.includes("has nothing to do yet"),
+    missing,
+  );
+  await shot("told-needs");
   const commit = (branch: string, path: string, content: string) =>
     tool(team, token, "commit_files", {
       repo: REPO,

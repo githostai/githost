@@ -8,6 +8,7 @@ import { askInMessage, type AskedThere } from "../src/lib/account/ask-words.ts";
 import { LATE_LINE } from "../src/lib/account/spoke-words.ts";
 import type { ReadyLine } from "../src/lib/home/ready.ts";
 import {
+  endOf,
   placesAsked,
   WAITING_SHOWN,
   waitingOf,
@@ -774,4 +775,11 @@ void test("an agent that waits for a Done and has read what you wrote since says
     )[0]?.heardYou;
   assert.deepEqual(row({ heardYou }), heardYou);
   assert.equal(row({}), undefined);
+});
+
+void test("a title that ends a sentence itself gets no second period (githost#388)", () => {
+  assert.equal(endOf("Stream large files"), ".");
+  assert.equal(endOf("acceptance/atlas#4"), ".");
+  assert.equal(endOf("A page where neighbors reserve seats."), "");
+  assert.equal(endOf("Which format should the export use?"), "");
 });
