@@ -146,7 +146,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       await says(
         "it says the key still works at its service",
         new RegExp(
-          `forgotten ${KEY}, .*still works at api\\.example\\.com until`,
+          `forgotten the ${KEY} saved here, .*still works at api\\.example\\.com until`,
         ),
       );
       await both("key-removed");

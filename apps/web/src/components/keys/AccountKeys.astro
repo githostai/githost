@@ -33,6 +33,8 @@ interface Props {
   elsewhere: KeysElsewhere;
   /** Where who had a key is kept once it's removed. */
   log: string;
+  /** How many other places save the name of the key just removed, in words; undefined where none is known. */
+  others?: string | undefined;
   /** False on an instance that can't keep keys. */
   canSave: boolean;
   /** Whose agents: "your", or "harbor's". */
@@ -42,7 +44,7 @@ interface Props {
   /** What just happened to a key, and its name. */
   did?: { readonly what: "removed" | "gone" | "ask-gone"; readonly key: string | undefined } | undefined;
 }
-const { here, log, keys, elsewhere, canSave, whose, owns = [], did } = Astro.props;
+const { here, log, others, keys, elsewhere, canSave, whose, owns = [], did } = Astro.props;
 const also = await filled(Astro.slots, "also");
 const now = Date.now();
 /** How many agents a row names; its own page has them all. */
@@ -54,7 +56,7 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
 </PageHeader>
 <div class="stack-lg">
   {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
-  {did?.what === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url)}{" "}<a href={log}>See who had it</a></Flash>}
+  {did?.what === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url, others)}{" "}<a href={log}>See who had it</a></Flash>}
   {also !== "" && <section class="set-sheet set-body" aria-label="Other places that save it"><Fragment set:html={also} /></section>}
   {did?.what === "ask-gone" && <Flash title="That ask isn't here anymore." focus>It was answered a while ago, or a newer ask took its place. To let the agent use a key now, save it here.</Flash>}
   {did?.what === "gone" && <Flash title={did.key === undefined ? "That key isn't here anymore." : `Someone removed ${did.key}.`} focus />}
