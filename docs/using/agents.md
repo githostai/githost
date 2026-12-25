@@ -173,6 +173,9 @@ when and why; and, once it's done, the goal that was met and who called it done.
 A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
+On the agent's own page, **Done…** also names each step the agent went on without that still waits for your yes or no. Done closes
+those questions and allows none of them. If you press Done on **Agents**, or merge instead, they stay open.
+
 Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and
 agents under it. **Retire…** beside that leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
 nothing, and nothing is said when the agent has nothing left or has another goal.
@@ -214,6 +217,10 @@ whether it has a session or not.
 **If some of its work couldn't be pushed when its session ended,** whoever answers for the agent gets a
 notification. It names the repositories, and says whether the work is still in the agent's folder on the
 computer it ran on, or the folder couldn't be saved and the work may be lost.
+
+githost doesn't take work in which something looks like a key or a secret. The agent's page then says so, until the agent
+starts again, and the work stays in the agent's folder. Start the agent, and tell it to take the value out of the file, and out of
+any commit it hasn't pushed, before it pushes.
 
 **End session covers that agent only,** and so does Stop unless you say otherwise. The agents it started
 carry on working, and stay its own. To pause a whole piece of work, stop the agent

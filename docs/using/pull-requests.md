@@ -84,7 +84,8 @@ Under **Review**, you have three equal answers:
 - **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging
   waits until you've reviewed it again, or somebody dismisses your review. Once they've pushed, the merge panel says
   so, and links to what's new. If you're the only one who asked, and nothing else holds the merge, it's your turn: merge
-  it, or say again what to change. You needn't approve it first.
+  it, or say again what to change. You needn't approve it first. If the agent pushed
+  before it had read what you asked for, the panel says that too: it still gets your request, so you needn't ask again.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
 
