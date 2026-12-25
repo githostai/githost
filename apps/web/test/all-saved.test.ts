@@ -14,7 +14,13 @@ import {
 } from "../../repo/src/tenant/names-kept/names-kept.ts";
 
 const org = { kind: "organization", id: 5, login: "geo" } as const;
-const none = { repository: null, number: null, environment: null };
+const none = {
+  repository: null,
+  number: null,
+  environment: null,
+  at: null,
+  byId: null,
+};
 const orbit = { repoId: 1, name: "orbit" };
 const entries: SavedAnswer["entries"] = [
   { ...none, name: "NPM_TOKEN", kind: "key", number: 4 },
