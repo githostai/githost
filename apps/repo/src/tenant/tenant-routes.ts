@@ -268,7 +268,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // tenant-domain.test.ts).
     rows: { read: 2_550, written: 0 },
     summary:
-      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&by=&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. `by` is the id of whoever did it, or began what it followed from, and is read by an index. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&by=&what=&why=&key=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. `by` is the id of whoever did it, or began what it followed from, and is read by an index. `key` is a saved key's id, as r12.3: only what happened to it, removed or not, by an index too. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",

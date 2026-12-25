@@ -348,6 +348,8 @@ interface AuditPageQuery {
   readonly what: string | undefined;
   /** Only what followed from this (`from.why`), as `repository-made`. */
   readonly why: string | undefined;
+  /** Only what happened to this saved key, by the id it has everywhere (`r12.3`), removed or not. */
+  readonly key: string | undefined;
 }
 
 type AuditPageRow = {
@@ -394,6 +396,24 @@ function* latestFirst(
 }
 
 /**
+ * One saved key's entries, latest first, by the log's index on what each is on: however far back they are, nothing else
+ * is read. By seq alone, as one object writes all of a key's entries and sends its copies in order.
+ */
+function keyLatestFirst(
+  sql: SqlStorage,
+  before: number | undefined,
+  key: string,
+): Iterable<AuditPageRow> {
+  return sql.exec<AuditPageRow>(
+    "SELECT seq, origin, entry FROM audit_log INDEXED BY audit_log_on WHERE json_extract(entry, '$.on.kind') = 'key' " +
+      "AND json_extract(entry, '$.on.id') = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
+    key,
+    before ?? Number.MAX_SAFE_INTEGER,
+    PAGE_SCAN + 1,
+  );
+}
+
+/**
  * A page of a Tenant's entries, the latest to happen first, with the names each needs; null when `before`
  * is no entry of its. It reads at most PAGE_SCAN rows and one more, so a filter that matches few answers
  * a short page, and `next` says where to read on.
@@ -416,7 +436,11 @@ function selectAuditPage(
   const entries: Audit.Listed[] = [];
   let last: number | undefined;
   let read = 0;
-  for (const r of latestFirst(sql, after, q.by)) {
+  const rows =
+    q.key === undefined
+      ? latestFirst(sql, after, q.by)
+      : keyLatestFirst(sql, after?.seq, q.key);
+  for (const r of rows) {
     // One more than the page: there's more to read.
     if (last !== undefined && (entries.length === limit || read === PAGE_SCAN))
       return { entries, next: last };
@@ -425,6 +449,8 @@ function selectAuditPage(
     // Written by the audit_entry trigger, or kept as sent by insertCopies.
     const entry = JSON.parse(r.entry) as Audit.Entry;
     if (
+      // latestFirst has read only theirs; keyLatestFirst reads everybody's.
+      (q.by === undefined || entry.by?.id === q.by) &&
       (q.what === undefined || entry.what === q.what) &&
       (q.why === undefined || entry.from?.why === q.why)
     ) {

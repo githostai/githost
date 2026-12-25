@@ -417,6 +417,7 @@ const listedAt = (
           by: undefined,
           what: undefined,
           why: undefined,
+          key: undefined,
           limit: AuditSql.MAX_PAGE,
         })?.entries ?? []
       ).filter((l) => l.origin === "k" + String(repoId)),

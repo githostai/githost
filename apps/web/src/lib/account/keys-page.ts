@@ -98,6 +98,10 @@ export interface ListView {
   readonly owns: readonly string[];
   /** Where else the name of a key just removed is saved. */
   readonly also: AlsoSaved | "unread" | undefined;
+  /** The key just removed, where githost's own redirect says which it was. */
+  readonly gone:
+    | { readonly scope: string; readonly number: number }
+    | undefined;
   readonly did:
     | {
         readonly what: "removed" | "gone" | "ask-gone";
@@ -195,6 +199,10 @@ export async function keysPage(
 async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
   const { services, me } = Astro.locals;
   const gone = removedKey(Astro.url);
+  const goneId =
+    gone?.number === undefined
+      ? undefined
+      : { scope: `a${String(p.id)}`, number: gone.number };
   const [{ keys, canSave, elsewhere }, asks, claude, orgs, also] =
     await Promise.all([
       accountKeys(services, p),
@@ -203,14 +211,7 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
       p.kind === "user" ? myOrgs(services) : [],
       gone === undefined
         ? undefined
-        : alsoSaved(
-            services,
-            p,
-            gone.name,
-            gone.number === undefined
-              ? undefined
-              : { scope: `a${String(p.id)}`, number: gone.number },
-          ),
+        : alsoSaved(services, p, gone.name, goneId),
     ]);
   const q = Astro.url.searchParams;
   const what = q.get("did");
@@ -223,6 +224,7 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
     claude,
     owns: orgs.filter((o) => o.role === "owner").map((o) => o.org),
     also,
+    gone: goneId,
     did:
       what === "ask-gone" ||
       ((what === "removed" || what === "gone") && !stillListed(Astro.url, keys))

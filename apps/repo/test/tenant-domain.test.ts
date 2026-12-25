@@ -10055,6 +10055,56 @@ describe("a site administrator's step into somebody's own, told to them (githost
     ]);
   });
 
+  it("reads one saved key's entries alone, latest first, a page at a time", async () => {
+    const copy = (seq: number, id: string, what: string, by: Account) => ({
+      seq,
+      entry: JSON.stringify({
+        v: 1,
+        act: `act-${String(seq)}`,
+        at: seq,
+        by: { kind: "user", id: A[by], owner: null, chain: [] },
+        admin: false,
+        through: null,
+        from: null,
+        what,
+        who: { kind: "account", id: A.member },
+        on: { kind: "key", id },
+        before: null,
+        after: {},
+      }),
+      names: [],
+    });
+    await ok(tenantName("org"), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r9",
+      copies: [
+        copy(1, "r9.1", "key", "person"),
+        copy(2, "r9.1", "key-use", "person"),
+        copy(3, "r9.12", "key-use", "person"),
+        copy(4, "r9.1", "key-use", "member"),
+      ],
+    });
+    const read = async (query: string): Promise<Audit.Page> =>
+      (await ok(
+        tenantName("org"),
+        "GET",
+        `/audit?${query}`,
+        as("person"),
+      )) as Audit.Page;
+    const times = (page: Audit.Page): number[] =>
+      page.entries.map((l) => l.entry.at);
+    expect(times(await read("key=r9.1"))).toEqual([4, 2, 1]);
+    expect(times(await read("key=r9.1&what=key-use"))).toEqual([4, 2]);
+    expect(times(await read(`key=r9.1&by=${String(A.person)}`))).toEqual([
+      2, 1,
+    ]);
+    const first = await read("key=r9.1&limit=2");
+    expect(times(first)).toEqual([4, 2]);
+    const rest = await read(`key=r9.1&limit=2&before=${String(first.next)}`);
+    expect(times(rest)).toEqual([1]);
+    expect(rest.next).toBeNull();
+    expect((await read("key=r9.7")).entries).toEqual([]);
+  });
+
   it("tells an act that names one this log never had as its own, and once where it has it", async () => {
     const send = async (seq: number, act: string, from: string | null) =>
       await ok(tenantName("org"), "POST", "/audit/copies", repoSvc("audit"), {
@@ -11405,6 +11455,7 @@ describe("the audit log, read (GET /audit)", () => {
             by: more.by,
             what: more.what,
             why: undefined,
+            key: undefined,
           });
           Reflect.deleteProperty(sql, "exec");
           return cursors.reduce((n, c) => n + c.rowsRead, 0);
@@ -11541,6 +11592,7 @@ describe("the audit log, read (GET /audit)", () => {
           by: undefined,
           what: "key-use",
           why: undefined,
+          key: undefined,
         });
         Reflect.deleteProperty(sql, "exec");
         return { page, read: cursors.reduce((sum, c) => sum + c.rowsRead, 0) };
