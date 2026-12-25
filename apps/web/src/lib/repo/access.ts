@@ -1,8 +1,8 @@
 // A repository's Access settings on its owner's Tenant with the viewer's seal: everyone who can reach it, by role,
 // whatever way they came by it (each with the refs and paths a writer's pushes are limited to), the
 // invitations not yet accepted, and the teams granted it. The Tenant decides who may: a
-// repository admin reads and changes all of it. As platform's REST does, a person is invited (and
-// holds the role once they accept) and an agent is granted at once, since agents accept nothing.
+// repository admin reads and changes all of it. As platform's REST does, somebody from outside is invited (and
+// holds the role once they accept), and a member of its organization or an agent of its owner's is granted at once.
 // Names come from the directory, in one call.
 //
 // Bounds, in subrequests: accessView 5 at most (the Tenant's people by role, invitations, the
@@ -386,8 +386,9 @@ export interface GrantSeen {
 
 /**
  * Gives `login` the role `permission` (writes limited to `limits`' refs and paths, null: every
- * one). The grant is replaced whole, so a limit left out is lifted. An agent, or anyone already
- * holding a direct grant (`change`), is granted at once; a person is invited, with the limits. `was`
+ * one). The grant is replaced whole, so a limit left out is lifted. A member of the
+ * organization that owns it, an agent of its owner's or the viewer's, and anyone already holding a direct grant are
+ * granted at once; anybody else is invited, with the limits. `was`
  * is the grant the form showed, null for none: what it left alone stays as stored, and the Tenant
  * refuses (409) what someone else changed meanwhile. Invited, the answer is whose access holds it, as an
  * AccessInvite's `heldTo`.
@@ -401,7 +402,6 @@ export async function grantAccess(
     readonly refs: readonly string[] | null;
     readonly paths: readonly string[] | null;
   },
-  change: boolean,
   was: GrantSeen | null,
 ): Promise<"granted" | { readonly heldTo: string | null }> {
   const { id, heldTo } = login.includes("/")
@@ -409,20 +409,18 @@ export async function grantAccess(
     : { id: await accountIdOf(s, login), heldTo: null };
   const role = ROLE[permission];
   return onTenant(s, async (t) => {
-    if (change || isAgentId(id)) {
-      s.budget.spend("tenant put access");
-      try {
-        await Tenant.putAccess(t, tenantOf(r), r.repoId, id, {
-          role,
-          ...limits,
-          was: was === null ? null : { ...was, role: ROLE[was.role] },
-        });
-        return "granted";
-      } catch (e) {
-        // Another owner's agent with nothing here yet comes in when its person accepts (githost#648):
-        // invited, as a person would be. Two calls, then, in place of one.
-        if (!(e instanceof HttpError) || e.type !== "invite-them") throw e;
-      }
+    s.budget.spend("tenant put access");
+    try {
+      await Tenant.putAccess(t, tenantOf(r), r.repoId, id, {
+        role,
+        ...limits,
+        was: was === null ? null : { ...was, role: ROLE[was.role] },
+      });
+      return "granted";
+    } catch (e) {
+      // Somebody from outside the organization, or another owner's agent, with nothing here yet comes in when they
+      // accept (githost#648, githost#1064). The Tenant decides who that is, for the API too. Two calls, then, not one.
+      if (!(e instanceof HttpError) || e.type !== "invite-them") throw e;
     }
     s.budget.spend("tenant create invitation");
     // The invitation carries the limits, which the grant takes on accepting.
