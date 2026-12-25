@@ -457,14 +457,14 @@ An agent has one goal at a time. It belongs to the agent, so it stays when a ses
 session starts on it. Whoever may start the agent sets it; the agent never sets its own. By tool, these are
 [`set_goal`, `goal_done` and `answer_goal`](mcp.md#supervising-your-reports).
 
-|                                  |                                                                                                                                                                                         |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v3/users/<agent>/goal` | `{goal, last_call, may_call}`. `goal` is null when it has none.                                                                                                                         |
-| `PUT …/goal`                     | `{sentence, body?, issue?}`: `body` is the brief, Markdown up to 64 KB; `issue` is `{repository, number}`. 422 when the agent can't open that repository, and its goal stays as it was. |
-| `DELETE …/goal`                  | Clears it.                                                                                                                                                                              |
-| `POST …/goal/claim`              | `{evidence?, version?}`: the agent says it's done. `evidence` is up to 5 of `{kind, ref}`, where `kind` is `pull_request`, `check_run`, `deployment` or `comment`.                      |
-| `POST …/goal/calls`              | `{verdict, reason, version?, questions?}`: `done` or `not_yet`, always with a reason. `questions` is below.                                                                             |
-| `GET …/goal/history`             | Every set, claim and call, newest first. `per_page` is at most 100; `Link` has the next page.                                                                                           |
+|                                  |                                                                                                                                                                                                     |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/users/<agent>/goal` | `{goal, last_call, may_call}`. `goal` is null when it has none.                                                                                                                                     |
+| `PUT …/goal`                     | `{sentence, body?, issue?}`: `body` is the brief, Markdown up to 64 KB; `issue` is `{repository, number}`. 422 when the agent can't open that repository, and its goal stays as it was.             |
+| `DELETE …/goal`                  | Clears it.                                                                                                                                                                                          |
+| `POST …/goal/claim`              | `{evidence?, version?}`: the agent says it's done. `evidence` is up to 5 of `{kind, ref}`, where `kind` is `pull_request`, `check_run`, `deployment`, `comment` or `commit` (`owner/name@6e998f1`). |
+| `POST …/goal/calls`              | `{verdict, reason, version?, questions?}`: `done` or `not_yet`, always with a reason. `questions` is below.                                                                                         |
+| `GET …/goal/history`             | Every set, claim and call, newest first. `per_page` is at most 100; `Link` has the next page.                                                                                                       |
 
 The goal's `started` is false until the agent has had a session: its goal is set, and nothing works on it
 until somebody starts it. Its `heard` is `{at}`, when the agent read the goal as it is now, with `at` null until it

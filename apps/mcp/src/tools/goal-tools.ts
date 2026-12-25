@@ -2,7 +2,9 @@
 // it's done with what shows it, and whoever set it, or someone above them, answers. Each is one call
 // to auth's goal aspect at the agent's own Account, which decides who may: the goal is the agent's, so
 // none of them needs it to have a session.
-import { agentWords } from "./collab-kit.ts";
+import { repoAndLogins } from "@githost/directory/read";
+import * as PullsClient from "@githost/repo/pulls-client";
+import { COLLAB_PURPOSE, agentWords, collab } from "./collab-kit.ts";
 import * as Goal from "@githost/auth/goal";
 import { updateProfile } from "@githost/auth/account-client";
 import * as GoalClient from "@githost/auth/goal-client";
@@ -17,7 +19,15 @@ import {
   messageOf,
   reportOf,
 } from "./supervisor-tools.ts";
-import { badArguments, object, str, toolResult, type Tool } from "./tool.ts";
+import {
+  badArguments,
+  isObject,
+  object,
+  str,
+  toolResult,
+  type Tool,
+  type ToolContext,
+} from "./tool.ts";
 
 /** What a goal set just now does, for an agent as it stands. */
 const HEARS: Readonly<Record<Goal.Hears, string>> = {
@@ -157,6 +167,72 @@ const setBio: Tool = {
   },
 };
 
+const COMMIT_REF = /^([\w.-]+\/[\w.-]+)@([0-9a-f]{7,40})$/i;
+const COMMIT_PATH = /^\/([\w.-]+\/[\w.-]+)\/commit\/([0-9a-f]{7,40})\/?$/i;
+
+/** The commit an item of evidence gives in `repo`, in lower case: `owner/name@6e998f1`, or its address on `origin`. */
+function commitIn(
+  item: unknown,
+  repo: string,
+  origin: string,
+): string | undefined {
+  if (!isObject(item) || item["kind"] !== "commit") return undefined;
+  const ref = str(item, "ref")?.trim() ?? "";
+  const url = URL.canParse(ref) ? new URL(ref) : undefined;
+  const at =
+    COMMIT_REF.exec(ref) ??
+    // A comment on its page isn't the commit.
+    (url?.origin === origin && url.hash === ""
+      ? COMMIT_PATH.exec(url.pathname)
+      : null);
+  return at?.[1]?.toLowerCase() === repo.toLowerCase()
+    ? at[2]?.toLowerCase()
+    : undefined;
+}
+
+/**
+ * The evidence without the last commit of the one pull request it gives, which that pull request's link already shows
+ * (githost#1090). Merging counts as Done only where the pull request is all that was given, so an agent that names both
+ * would otherwise leave a person who merged it to press Done as well. Any other commit may be work of its own, so it
+ * stays, and so does every commit when the pull request can't be read: Done is then theirs to press.
+ *
+ * At most two subrequests, however much is given: the repository's name, the pull request.
+ */
+async function withoutItsHead(
+  ctx: ToolContext,
+  evidence: unknown,
+): Promise<unknown> {
+  if (!Array.isArray(evidence)) return evidence;
+  const given: readonly unknown[] = evidence;
+  const [pull, ...others] = given.flatMap((e) =>
+    isObject(e) && e["kind"] === "pull_request" ? [str(e, "ref") ?? ""] : [],
+  );
+  if (pull === undefined || others.length > 0) return given;
+  const named = Goal.pullNamed(pull.trim(), ctx.links);
+  if (
+    named === undefined ||
+    !given.some((e) => commitIn(e, named.repo, ctx.links) !== undefined)
+  )
+    return given;
+  const [owner = "", name = ""] = named.repo.split("/");
+  try {
+    const { repo } = await repoAndLogins(ctx.directory, owner, name, []);
+    if (repo === undefined) return given;
+    const { head } = await ctx.call(
+      "repo",
+      (token) => PullsClient.get(collab(ctx, token), repo.id, named.number),
+      COLLAB_PURPOSE,
+    );
+    return given.filter((e) => {
+      const oid = commitIn(e, named.repo, ctx.links);
+      return oid === undefined || !head.oid.startsWith(oid);
+    });
+  } catch {
+    // What shows it is the agent's to say: a pull request that can't be read now doesn't stop it.
+    return given;
+  }
+}
+
 const goalDone: Tool = {
   name: "goal_done",
   title: "Say your goal is done",
@@ -168,16 +244,16 @@ const goalDone: Tool = {
         type: "array",
         maxItems: Goal.MAX_EVIDENCE,
         description:
-          'What shows it, up to 5: `{"kind": "pull_request", "ref": "owner/name#12"}`. For a page or numbers, a `comment` that has them, by its address. Empty if nothing of these kinds shows it.',
+          'What shows it, up to 5: `{"kind": "pull_request", "ref": "owner/name#12"}`. For work you pushed without one, its last commit: `{"kind": "commit", "ref": "owner/name@6e998f1"}`. Leave out commits that are in a pull request you name. For a page or numbers, a `comment` that has them, by its address. Empty if nothing of these kinds shows it.',
         items: {
           type: "object",
           properties: {
-            kind: { enum: Goal.GIVEN_KINDS },
+            kind: { enum: Goal.EVIDENCE_KINDS },
             ref: {
               type: "string",
               maxLength: Goal.MAX_EVIDENCE_REF,
               description:
-                "What it is, as its reader would name it: `owner/name#12`, or its address.",
+                "What it is, as its reader would name it: `owner/name#12`, `owner/name@6e998f1`, or its address.",
             },
           },
           required: ["kind", "ref"],
@@ -190,17 +266,19 @@ const goalDone: Tool = {
   ),
   annotations: { title: "Say your goal is done", ...WRITE_ONCE },
   purpose: "session",
-  // The claim, at your own Account.
-  bound: 1,
+  otherPurposes: [COLLAB_PURPOSE],
+  // The directory read and the pull request (withoutItsHead), then the claim, at your own Account.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
     if (ctx.principal.kind !== "agent")
       return badArguments("only an agent has a goal to say is done");
+    const evidence = await withoutItsHead(ctx, a["evidence"]);
     const view = await ctx.call("auth", (token) =>
       GoalClient.claimGoal(
         at(ctx, token),
         { accountId: ctx.principal.id },
-        { evidence: a.evidence, version: a.version },
+        { evidence, version: a.version },
       ),
     );
     return toolResult(
