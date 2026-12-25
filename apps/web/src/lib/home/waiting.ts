@@ -28,6 +28,7 @@ import {
   questionLine,
   type HeldAsk,
 } from "../account/spoke-words.ts";
+import { toAnswer } from "../answering.ts";
 import { accountPath, issuePath, pullPath } from "../format.ts";
 import { visibleTextParts } from "../visible-name.ts";
 import { messageAsked } from "../account/closed-question.ts";
@@ -205,7 +206,7 @@ function askedIn(
     quote: said?.words ?? null,
     words: said === null ? "Asked you on" : "On",
     on: { title: line?.title ?? `${repo}#${String(on.number)}`, href },
-    act: { label: "Answer there", href },
+    act: { label: "Answer there", href: toAnswer(href) },
     closes: page,
   };
 }
@@ -462,7 +463,7 @@ function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
         ? lookAct(look)
         : {
             label: l.kind === "mention" ? "Answer there" : l.act,
-            href: l.href,
+            href: l.kind === "mention" ? toAnswer(l.href) : l.href,
           },
     closes:
       l.kind === "mention" && l.who?.includes("/") === true
