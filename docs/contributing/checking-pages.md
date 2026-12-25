@@ -33,7 +33,7 @@ out of budget and failed, a long transcript, a failing main with someone on it a
 only mara can read. The script's header lists them. All of it is made up, so its logs and pictures can be public.
 
 **With `SEED_ACCESS=1`** it also has people and agents in every role, limited and not, keys given to many, to one and to
-nobody, and names and statuses as long as they get, for a page about who can do what. It's behind a variable because
+nobody, and names and statuses as long as they get, for a page about who can do what. One of harbor/program's secrets has leaked, and `scripts/seed-machines.ts` gives some agents machines of githost's, made up, that go off when the agent is stopped. It's behind a variable because
 some walks expect an organization with no keys.
 
 Pages quote what agents write, so seeded agents write as good ones should. A seed that writes badly makes every page look
