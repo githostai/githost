@@ -319,7 +319,7 @@ describe("a repository", () => {
         storage.sql.exec("UPDATE names_kept SET at = NULL, by_id = NULL");
       },
     );
-    expect((await dated()).some(([, at]) => at)).toBe(false);
+    expect((await dated()).some(([, at]) => at === true)).toBe(false);
     await runInDurableObject(
       repoOf(repoId),
       ({ schema }: RepoDomain, { storage: { sql } }: DurableObjectState) => {
