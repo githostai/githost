@@ -12074,7 +12074,7 @@ describe("an agent whose session was canceled", () => {
     const said =
       "mona/scout didn't start again: mona/scout has nothing left of its $1.00 budget: fund it first";
     expect(await lines()).toMatchObject([{ subject: { title: said } }]);
-    expect(await page("person")).toMatchObject({ said });
+    expect(await page("person")).toMatchObject({ said, waits: "budget" });
     // Only whoever wrote reads it.
     expect(await page("admin")).toBeUndefined();
 
@@ -12099,6 +12099,8 @@ describe("an agent whose session was canceled", () => {
       /^mona\/scout didn't start again: mona\/scout needs an Anthropic API key /,
     );
 
+    expect(await page("person")).not.toHaveProperty("waits");
+
     // Started, there's nothing left to put right.
     await storeRunner("person", false);
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -12106,6 +12108,45 @@ describe("an agent whose session was canceled", () => {
     expect(await wrote(Date.now())).toEqual({ wake: false, why: "started" });
     expect(await page("person")).toBeUndefined();
     expect(await over()).toBe(before + 1);
+  });
+
+  it("tells whoever wrote what else is in the way once it's funded, for the same words (#902)", async () => {
+    await world();
+    await canceled();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const at = Date.now();
+    const said = async (): Promise<unknown> => {
+      await asking(ACCOUNTS.person, at);
+      await runDurableObjectAlarm(stubOf("agent"));
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        "GET",
+        "/session/list",
+        null,
+      );
+      return field(field(answer.body, "unstarted"), "said");
+    };
+    await inAccount(AGENT, (c) => {
+      Money.given(c, 1_000_000);
+      Money.spent(c, 1_000_000);
+    });
+    expect(await said()).toMatch(/fund it first$/);
+    await inAccount(AGENT, (c) => {
+      Money.given(c, 5_000_000);
+    });
+    await inAccount(ACCOUNTS.person, (c) =>
+      c.sql.exec("DELETE FROM Runner").toArray(),
+    );
+    expect(await said()).toMatch(/needs an Anthropic API key /);
+    const lines = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter(
+      (s) =>
+        s.path === "/deliver" &&
+        String(field(s.body, "event")).startsWith("not-started:"),
+    );
+    expect(lines).toHaveLength(2);
   });
 
   it("is one event to whoever wrote, however often it's judged, where their line says its stop wasn't confirmed (#902)", async () => {

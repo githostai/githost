@@ -180,7 +180,7 @@ more than one, so go in this order:
      work it hadn't pushed to an `ended/…` branch of that repository, new files included, though not files that git ignores.
      An agent on githost that was resting when you stopped it has such a branch only once it's retired.
      Whoever can read the repository can read that branch. Tell the agent to delete the file, then look for the secret on the
-     repository's `ended/…` branches.
+     repository's `ended/…` branches. If the secret looks like a key githost recognizes, githost doesn't put it on a branch: it keeps that work in the agent's own folder. Tell the agent to delete the kept copy as well as the file.
    - **In a commit, on any branch:** deleting the file or the branch isn't enough. An administrator of the repository
      [removes the commit](../api/archived-refs.md#removing-a-commit).
 
