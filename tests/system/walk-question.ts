@@ -149,7 +149,9 @@ const LATER = {
 const LATE_WORDS = "Tie up on the lee side.";
 const LATE_NO = "Once was enough.";
 /** What it's allowed to run after it has gone to sleep: a line each time, to count them by. */
-const LATE_STEP = "echo again >> ~/late-steps";
+const LATE_STEP = "echo again >> late-steps";
+/** The folder it asks that from. Its computer back, the agent is at the top of its own again. */
+const PIER = "pier";
 const WHILE_ASLEEP = "Written while its computer slept.";
 /** From when a sleep is long enough to see what becomes of an agent that rests there. */
 const RESTS_FROM_S = 25 * 60;
@@ -825,10 +827,14 @@ exit $s`;
       const call = (description: string): string =>
         `CALL Bash ${JSON.stringify({ command: LATE_STEP, description })}`;
       const ran = (): number =>
-        inside("cat ~/late-steps 2>/dev/null || true")
+        inside(`cat ${home}/${PIER}/late-steps 2>/dev/null || true`)
           .split("\n")
           .filter((l) => l !== "").length;
-      await write(`One command.\n${call("Add a line")}`);
+      const home = `~/.githost-runner/agents/${login}`;
+      inside(`mkdir -p ${home}/${PIER}`);
+      await write(
+        `Two commands.\nCALL Bash ${JSON.stringify({ command: `cd ${PIER}`, description: "Go to the pier" })}\n${call("Add a line")}`,
+      );
       await told(LATE_STEP);
       await goes("5d-late-step");
       const id = String((await open())[0]?.["id"]);
@@ -838,9 +844,27 @@ exit $s`;
         /runs it when it gets/,
       );
       await looks("5e-late-allowed");
-      await write(`Carry on with it.\n${call("Add the line")}`);
       await comesBack();
+      // What an agent runs is what the message has in its block: here that goes to the folder first (githost#1004).
+      let line = "";
+      await until("the yes reaches the agent", 600, () => {
+        line =
+          model.asked
+            .flatMap((a) => [
+              ...a.matchAll(/cd [^\s"\\]+\/pier && echo again >> late-steps/g),
+            ])
+            .at(-1)?.[0] ?? "";
+        return line !== "";
+      });
+      check("the yes says where to run it, in one line", true, line);
+      await write(
+        `Carry on with it.\nCALL Bash ${JSON.stringify({ command: line, description: "Add the line" })}`,
+      );
       await until("the step runs", 600, () => ran() > 0);
+      check(
+        "it ran in that folder, and not where the agent woke",
+        inside(`ls ${home}/late-steps 2>/dev/null || true`) === "",
+      );
       await sleep(10_000);
       check("it ran once, and nobody was asked", ran() === 1, ran());
       const stand = (await open()).map((q) => q["state"]);
