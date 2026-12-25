@@ -64,7 +64,14 @@ while (Test-Path $Folder) {
         Get-ChildItem -Path $Folder -Filter "$Program.exe*" | Remove-Item -Force
         Remove-Item -Recurse -Force $Folder
     } catch {
-        if ((Get-Date) -ge $until) { Stop-Uninstall "Couldn't delete ${Folder}: $_" }
+        $why = $_
+        # A program Windows still has in memory, though it has ended, can't be deleted, and can be renamed: out of the
+        # folder, into the one for temporary files.
+        Get-ChildItem -Path $Folder -Filter "$Program.exe*" -ErrorAction SilentlyContinue | ForEach-Object {
+            $aside = Join-Path $env:TEMP "$Program-uninstalled-$([guid]::NewGuid().ToString('N')).exe"
+            Move-Item -LiteralPath $_.FullName -Destination $aside -ErrorAction SilentlyContinue
+        }
+        if ((Get-Date) -ge $until) { Stop-Uninstall "Couldn't delete ${Folder}: $why" }
         Start-Sleep -Milliseconds 500
     }
 }

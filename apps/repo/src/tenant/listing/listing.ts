@@ -118,6 +118,19 @@ const QUIET_MS = 24 * 3_600_000;
 /** How long one that rests on its person's word keeps its place there: "next week" is as far as most put a thing off. */
 const RESTS_ON_WORD_MS = 7 * QUIET_MS;
 
+/** How long one whose goal a merge made done may still have something of it for its person to do. */
+const KEEPS_FINISHED_MS = 7 * QUIET_MS;
+
+/**
+ * Past LED_SCAN, how many of those last written to about their goal Home's read looks at for the few that rest on that
+ * word. One already at work when it was written to keeps the time of it while it works on, and the index can't leave
+ * those out, since one that only answered rests with its goal still "working" (restsOnWord).
+ */
+const ANSWERED_SCAN = 40;
+
+/** How many of the newest calls on the owner's goals Home's read looks at for those: one row each. */
+const FINISHED_SCAN = 40;
+
 /** Whether a stored value is a run's state. */
 const isRunState = (v: unknown): v is ListingRunState =>
   v === "starting" ||
@@ -223,6 +236,11 @@ interface ListingLed {
    * caller's waiting there: a goal still open, or a message they haven't read (githost#944).
    */
   readonly away: readonly ListingAway[];
+  /**
+   * Whichever agent leads them, and however long ago each last spoke, the newest MAX_LED not in `agents` whose goal the
+   * caller set or called done, and a merge made done within KEEPS_FINISHED_MS: what that merge still leaves to do is the repository's to say (githost#1084).
+   */
+  readonly finished: readonly ListingListed[];
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
   readonly opened: readonly ListingOpened[];
 }
@@ -829,7 +847,15 @@ export {
   runTo,
   tryingOf,
 };
-export { LED_SCAN, QUIET_MS, RESTS_ON_WORD_MS, TEAM_LOOK };
+export {
+  ANSWERED_SCAN,
+  FINISHED_SCAN,
+  KEEPS_FINISHED_MS,
+  LED_SCAN,
+  QUIET_MS,
+  RESTS_ON_WORD_MS,
+  TEAM_LOOK,
+};
 export {
   ENDED_WITHIN_MS,
   MAX_INCIDENTS,

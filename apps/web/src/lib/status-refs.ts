@@ -35,6 +35,10 @@ export interface RefNow {
   readonly closedAt?: number | undefined;
   /** What landed for an issue, where the page asked. */
   readonly landed?: Said.Landed | undefined;
+  /** Whether the reader merged this pull request, where the page asked. */
+  readonly mergedByYou?: boolean | undefined;
+  /** What a merged pull request still leaves the reader to do, where the page asked. */
+  readonly left?: Said.IssueNow["left"];
 }
 
 /**

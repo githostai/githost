@@ -568,10 +568,29 @@ async function said(
     null,
     Listing.LED_SCAN + 1,
   );
-  const scanned = places.slice(0, Listing.LED_SCAN).flatMap(({ id }) => {
+  const newest = places.slice(0, Listing.LED_SCAN).flatMap(({ id }) => {
     const row = ListingSql.select(sql, id);
     return row === undefined ? [] : [row];
   });
+  const isNewest = new Set(newest.map((r) => r.accountId));
+  // Nor does one that rests on their word with its goal not done lose its place for a week: a word is all it needs, and
+  // for longer a few forgotten ones would take every place there is (githost#1067).
+  const onWord = (r: Listing.Row): boolean =>
+    (r.held?.answeredAt ?? 0) >= now - Listing.RESTS_ON_WORD_MS;
+  // And past those, the ones that rest on the caller's word, since nothing else reminds them of it (githost#1088).
+  const scanned = [
+    ...newest,
+    ...(places.length > Listing.LED_SCAN
+      ? ListingSql.selectAnswered(
+          sql,
+          caller,
+          now - Listing.RESTS_ON_WORD_MS,
+          Listing.ANSWERED_SCAN,
+        )
+          .filter((r) => onWord(r) && !isNewest.has(r.accountId))
+          .slice(0, led)
+      : []),
+  ];
   // For what it asked, or for whether the goal it says is done is: either way it goes on once they answer.
   const waitsOnCaller = (r: Listing.Row): boolean =>
     Listing.asksOf(r.asks, caller) ||
@@ -584,10 +603,6 @@ async function said(
   const lasts = new Map(
     scanned.map((r) => [r.accountId, lastFrom(access, r.accountId)]),
   );
-  // Nor does one that rests on their word with its goal not done lose its place for a week: a word is all it needs, and
-  // for longer a few forgotten ones would take every place there is (githost#1067).
-  const onWord = (r: Listing.Row): boolean =>
-    (r.held?.answeredAt ?? 0) >= now - Listing.RESTS_ON_WORD_MS;
   const writtenTo = (r: Listing.Row): boolean =>
     (lasts.get(r.accountId)?.at ?? 0) >= now - Listing.QUIET_MS || onWord(r);
   const quiet = (r: Listing.Row): boolean =>
@@ -627,13 +642,33 @@ async function said(
     // Stable: within a rank, the order they last said something in.
     .toSorted((a, b) => rank(a) - rank(b))
     .slice(0, led);
+  const isShown = new Set(shown.map((r) => r.accountId));
+  // By when each was called done, not by when it last spoke: a finished agent says no more, and is soon past the rest.
+  // What its merge left is for whoever set the goal or merged it, whichever agent leads it (githost#1084).
+  const finished = ListingSql.selectCalled(
+    sql,
+    now - Listing.KEEPS_FINISHED_MS,
+    Listing.FINISHED_SCAN,
+  )
+    .filter(
+      (r) =>
+        !isShown.has(r.accountId) &&
+        r.held?.state === "done" &&
+        r.held.lastCall?.pull !== undefined &&
+        (r.held.setBy === caller || r.held.lastCall.by === caller),
+    )
+    .slice(0, led);
+  const listed = await listedOf(access, [...shown, ...finished], false);
   return {
     said: page,
     led: {
-      agents: (await listedOf(access, shown, false)).map((a) => ({
-        ...a,
-        heardYou: heardFrom(access, a.accountId, lasts.get(a.accountId)),
-      })),
+      agents: listed
+        .filter((a) => isShown.has(a.accountId))
+        .map((a) => ({
+          ...a,
+          heardYou: heardFrom(access, a.accountId, lasts.get(a.accountId)),
+        })),
+      finished: listed.filter((a) => !isShown.has(a.accountId)),
       more: places.length > led,
       quiet: still.length,
       quietIds: still.map((r) => r.accountId),

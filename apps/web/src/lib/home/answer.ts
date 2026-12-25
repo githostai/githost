@@ -828,8 +828,12 @@ export interface Answer {
   readonly rest: string;
   /** The sentence in either that says who waits for the reader, which the page makes a link to them; "" for none. */
   readonly waits: string;
-  /** The words in either that say how much is ready to try, which the page makes a link to those; "" for none. */
+  /** The words in either that say how much is ready to use, which the page makes a link to those; "" for none. */
   readonly tries: string;
+  /** The sentence in either that says who hasn't finished since the reader last wrote to it, which the page makes a link to those; "" for none. */
+  readonly written: string;
+  /** The sentence in either that says finished work left the reader something to do, which the page makes a link to it; "" for none. */
+  readonly left: string;
   /** The sentence in either that says spend is far past usual, which the page makes a link to who spent it; "" for none. */
   readonly spends: string;
   /** It's about something gone wrong. */
@@ -867,11 +871,18 @@ export interface Moving {
  * That none waits for the reader, then whether anything is moving. githost can't tell one that's done from one that
  * stopped halfway without a goal, so it never says that none is stuck, nor that one rests (githost#157).
  */
-function movingWords(m: Moving | undefined): readonly string[] {
-  const none = "None of your agents is waiting for you";
+function movingWords(
+  m: Moving | undefined,
+  /** Those said to have been written to last, right before this: the rest are "the others". */
+  written: readonly string[],
+): readonly string[] {
+  const none = `None of your ${written.length > 0 ? "other " : ""}agents is waiting for you`;
   if (m === undefined) return [`${none}.`];
   const { working, name, last } = m;
   const n = working + m.not;
+  // It's the only one the count has, and it has been spoken of.
+  if (n === 1 && name !== null && written.includes(name))
+    return m.all && !m.quiet ? [] : [`${none}.`];
   if (!m.all)
     return [
       `${none}.`,
@@ -968,6 +979,25 @@ function othersMoving(m: Moving | undefined): string {
     : `Of the others, ${countsWords(m)}`;
 }
 
+/**
+ * Of those that rest on the reader's word with their goals not done (githost#1067): the first line is often all that's
+ * read, so it can't leave out a job that's still open between the two of them. It says only what githost knows.
+ */
+const writtenWords = (names: readonly string[]): string =>
+  names.length === 0
+    ? ""
+    : names.length === 1
+      ? `${names[0] ?? "An agent"} hasn't finished, and you wrote to it last.`
+      : `${String(names.length)} of your agents haven't finished, and you wrote to them last.`;
+
+/** That a merge left the reader something to do (githost#1084): no agent waits for it, so it's neither a wait nor counted. */
+const leftWords = (names: readonly string[]): string =>
+  names.length === 0
+    ? ""
+    : names.length === 1
+      ? `${names[0] ?? "An agent"} finished, and left you something to do.`
+      : "Some finished work left you something to do.";
+
 /** Who waits for the reader, or how much: the page's list under it holds as many. */
 function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
   const n = w?.names.length ?? 0;
@@ -981,7 +1011,8 @@ function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
 
 /**
  * The opening line. What's the reader's to put right is the answer, its cause first; then who waits for the reader;
- * then what goes on by itself, with when, or else whether anything is moving. Spend joins it when it's far past usual.
+ * then who they wrote to last and hasn't finished; then what goes on by itself, with when, or else whether anything is
+ * moving; then what a merge left them to do. Spend joins it when it's far past usual.
  * It says how many work only where every agent of theirs was read, and each says whether it does (githost#157).
  */
 export function answerOf(i: {
@@ -1009,8 +1040,12 @@ export function answerOf(i: {
     | undefined;
   /** Those that don't wait for them; undefined where not every agent was read. */
   readonly moving?: Moving | undefined;
-  /** How many things their agents finished stand under Ready to try. */
+  /** How many things their agents finished stand under Ready to use, but for what they merged themselves (githost#1085). */
   readonly tries?: number | undefined;
+  /** Who rests on the reader's word with its goal not done, by name (led.ts `word`). */
+  readonly written?: readonly string[] | undefined;
+  /** Whose merged work left them something to do lately, by name (led.ts LEFT_SAID_MS). */
+  readonly left?: readonly string[] | undefined;
 }): Answer {
   const { needs, spend, troubles, anyAgents } = i;
   const usual = spend === null ? null : usualOf(spend);
@@ -1022,17 +1057,19 @@ export function answerOf(i: {
       rest: spends,
       waits: "",
       tries: "",
+      written: "",
+      left: "",
       spends,
       bad: true,
     };
   const waits = waitsWords(i.waiting);
-  // On a phone, what waits can take the whole first screen: that something is ready to try is said up here too (githost#157).
+  // On a phone, what waits can take the whole first screen: that something is ready to use is said up here too (githost#157).
   const n = i.tries ?? 0;
   const things = i.waiting?.agents === false && i.waiting.names.length > 1;
   const tries =
     n === 0
       ? ""
-      : `${String(n)} ${waits !== "" && things ? "" : n === 1 ? "thing " : "things "}${n === 1 ? "is" : "are"} ready to try`;
+      : `${String(n)} ${waits !== "" && things ? "" : n === 1 ? "thing " : "things "}${n === 1 ? "is" : "are"} ready to use`;
   /** What's the reader's: who waits for them, then what they can try. */
   const theirs =
     waits === "" && tries === ""
@@ -1049,11 +1086,21 @@ export function answerOf(i: {
     .filter((t) => t.kind === "unheard")
     .map((t) => `${t.title}.`)
     .join(" ");
-  const news = [waits === "" ? "" : theirs, unheard, goesOn].filter(
-    (x) => x !== "",
-  );
   const failing = i.failing ?? [];
   const stuck = troubles.filter(isWrong);
+  // These are here so that nobody leaves believing there's nothing to do. Where something waits for them or has gone
+  // wrong, nobody does, and with these the line fills a phone: their rows say it (githost#1084).
+  const calm =
+    waits === "" &&
+    unheard === "" &&
+    failing.length === 0 &&
+    stuck.length === 0;
+  const wrote = calm ? (i.written ?? []) : [];
+  const written = writtenWords(wrote);
+  const left = leftWords(calm ? (i.left ?? []) : []);
+  const news = [waits === "" ? "" : theirs, written, unheard, goesOn].filter(
+    (x) => x !== "",
+  );
   if (stuck.length > 0 || failing.length > 0) {
     // One thing is said whole. Several are counted, and each has its entry right under the line, a failing branch's
     // first: named up here too, they'd be the same words twice, and most of a phone's screen (githost#157).
@@ -1070,6 +1117,8 @@ export function answerOf(i: {
       rest: theirs,
       waits,
       tries,
+      written,
+      left,
       spends,
       bad: true,
     };
@@ -1077,14 +1126,14 @@ export function answerOf(i: {
   // More than are counted, or not everything asked of the viewer was read: nobody can say it of the rest.
   const past = needs.more || i.waiting?.whole === false;
   const others =
-    // Beside agents that wait for a limit, it would seem to say they aren't waiting. And beside what's ready to try, the
+    // Beside agents that wait for a limit, it would seem to say they aren't waiting. And beside what's ready to use, the
     // line is long enough for a phone.
     waits === "" || goesOn !== "" || past || tries !== ""
       ? ""
       : othersMoving(i.moving);
   const begun = notBegun(i.unstarted ?? []);
   const fine =
-    news.length > 0
+    waits !== "" || unheard !== "" || goesOn !== ""
       ? [others]
       : past
         ? ["None of the agents counted here is waiting for you."]
@@ -1092,13 +1141,19 @@ export function answerOf(i: {
           ? ["No agents at work yet."]
           : begun !== undefined
             ? [begun]
-            : movingWords(i.moving);
+            : movingWords(i.moving, wrote);
   const said = [
     spends,
     ...news,
     ...fine,
     ...(waits === "" ? [theirs] : []),
-    ...(spends === "" && tries === "" && anyAgents && usual !== null
+    left,
+    ...(spends === "" &&
+    tries === "" &&
+    written === "" &&
+    left === "" &&
+    anyAgents &&
+    usual !== null
       ? ["Spend is within the usual."]
       : []),
   ].filter((x) => x !== "");
@@ -1107,6 +1162,8 @@ export function answerOf(i: {
     rest: said.slice(1).join(" "),
     waits,
     tries,
+    written,
+    left,
     spends,
     bad: spends !== "" || unheard !== "",
   };

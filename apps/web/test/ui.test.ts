@@ -570,10 +570,10 @@ void describe("server rendering", () => {
       html,
       /href="#waiting-h"[^>]*>2\u00a0things are waiting for you</,
     );
-    // What's ready to try is said beside them, with a link to wherever it stands at this width (githost#157).
+    // What's ready to use is said beside them, with a link to wherever it stands at this width (githost#157).
     assert.match(
       html,
-      /, and <\/span><a[^>]*href="#try-h"[^>]*>1\u00a0is ready to try<\/a><a[^>]*href="#try-beside-h"/,
+      /, and <\/span><a[^>]*href="#try-h"[^>]*>1\u00a0is ready to use<\/a><a[^>]*href="#try-beside-h"/,
     );
     const week = await (
       await fetch(`${base}/?since=week`, {
@@ -632,17 +632,33 @@ void describe("server rendering", () => {
       text(done),
       /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request/s,
     );
-    // What an agent offers to try is its own sentence, with a button that says which site it opens (githost#716). That
-    // issue isn't listed again as done, and one in a repository she can't read isn't named.
+    // What an agent offers to try is its own sentence, with a button that says which site it opens (githost#716). One in a repository she can't read isn't named.
     assert.match(
       text(section("try-h")),
-      /Ready to try ?You can read a file by its columns(?:'|&#39;) names\. ?Open on atlas\.example.*builder-1.*acceptance\/atlas#6/,
+      /Ready to use ?You can read a file by its columns(?:'|&#39;) names\. ?Open on atlas\.example.*builder-1.*acceptance\/atlas#6/,
     );
     assert.match(
       section("try-h"),
       /class="btn btn-sm" href="https:\/\/www\.atlas\.example\/try"[\s\S]*?<img src="\/acceptance\/atlas\/images\/header"/,
     );
-    assert.doesNotMatch(done, /Read a header row/);
+    // Listed too, so the list holds as many as the page says (githost#1086).
+    assert.match(done, /Read a header row/);
+    // old-bot's merge finished its goal and left her something: its words from before are gone, and the box is here to
+    // tick (githost#1084). Nobody waits for it, so it isn't in that list, nor counted.
+    assert.match(
+      text(section("still-h")),
+      /Left with you.*old-bot.*The map loads at once.*You merged Cache the tiles.*so this is done\..*Still yours to do, says old-bot: ?Tell the readers ?and 1 more/,
+    );
+    assert.doesNotMatch(html, /when you(?:'|&#39;)re ready/);
+    assert.match(
+      section("still-h"),
+      /<form[^>]*action="\/acceptance\/atlas\/pull\/12"[\s\S]*?name="return" value="\/"[\s\S]*?<button[^>]*value="on:3:Tell the readers"/,
+    );
+    // Nor is it in the first line, beside what's gone wrong: nobody leaves that thinking there's nothing to do.
+    assert.doesNotMatch(
+      text(html.split("<h1")[1]?.split("</h1>")[0] ?? ""),
+      /left you something to do/,
+    );
     assert.doesNotMatch(html, /open the vault/);
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
     // The title goes to the issue, "#9" to the pull request, and its name says so, after the words it shows.

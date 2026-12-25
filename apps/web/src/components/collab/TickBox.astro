@@ -1,0 +1,35 @@
+---
+/**
+ * One box of what a merge asks of whoever merges, drawn as every checkbox here is, in a button a finger can hit. The
+ * words beside it, `.asks-t`, tick it too (lib/tick-in-place.ts). `form`: the form it sends, where it isn't inside it.
+ *
+ * @example <TickBox item={item} form={TICK_FORM.merge} words="ask-5" can={can} />
+ */
+import type { TaskBox } from "@githost/lib/task-boxes";
+import { tickValue } from "../../lib/merge-asks";
+interface Props {
+  item: TaskBox;
+  form?: string | undefined;
+  /** The id of the words it's for. */
+  words: string;
+  /** The reader may edit the description. */
+  can: boolean;
+}
+const { item, form, words, can } = Astro.props;
+const checked = item.done ? "true" : "false";
+---
+{can
+  ? <button type="submit" form={form} name="tick" value={tickValue(item)} class="asks-b" role="checkbox" aria-checked={checked} aria-labelledby={words}></button>
+  : <span class="asks-b" role="checkbox" aria-checked={checked} aria-disabled="true" aria-labelledby={words}></span>}
+<style>
+  /* The box as every checkbox here is drawn (styles/components.css), in a button a finger can hit. */
+  .asks-b { flex: none; display: grid; place-content: center; width: 2rem; height: 2rem; margin: 0; margin-inline-start: -0.5rem; padding: 0; border: 0; background: none; cursor: pointer; } /* spacing: the box, not its target, lines up with the words above */
+  .asks-b[aria-disabled] { cursor: default; }
+  .asks-b::before { content: ""; box-sizing: border-box; width: 1rem; height: 1rem; border: 1px solid var(--border-control); border-radius: 4px; background: var(--bg-canvas); } /* spacing: a checkbox's own corner */
+  .asks-b[aria-checked="true"]::before { background: var(--bg-accent-emphasis); border-color: var(--bg-accent-emphasis); }
+  .asks-b[aria-checked="true"]::after { content: ""; grid-area: 1 / 1; place-self: center; width: 0.625rem; height: 0.625rem; background: var(--fg-on-emphasis); clip-path: polygon(14% 44%, 0 59%, 40% 100%, 100% 18%, 86% 4%, 39% 70%); }
+  .asks-b::before { grid-area: 1 / 1; }
+  @media (forced-colors: active) {
+    .asks-b[aria-checked="true"]::after { background: CanvasText; }
+  }
+</style>

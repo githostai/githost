@@ -3412,13 +3412,19 @@ describe("what a merge got done, for Home (githost#218)", () => {
       { type: "repo/deleted", seq: 20, at: now, repoId: open },
     ]);
     expect(issues(await doneFor("person"))).toEqual([2, 1]);
-    // More closed than are shown: three, and "more".
-    await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
-      closed(3, REPOS.orgRepo, 3, 7),
-      closed(4, REPOS.orgRepo, 4, 8),
-    ]);
+    // More closed than are answered: the newest, and "more".
+    const last = OutcomesOps.DONE + 1;
+    await deliver(
+      A.org,
+      { kind: "repo", id: REPOS.orgRepo },
+      Array.from({ length: last - 2 }, (_, i) =>
+        closed(i + 3, REPOS.orgRepo, i + 3, i + 7),
+      ),
+    );
     const owner = await doneFor("person");
-    expect(issues(owner)).toEqual([4, 3, 2]);
+    expect(issues(owner)).toEqual(
+      Array.from({ length: OutcomesOps.DONE }, (_, i) => last - i),
+    );
     expect(owner.more).toBe(true);
     // GET /agents/home is the Tenant's owners' (githost#209): a member reads none of it.
     await expect(doneFor("member")).rejects.toThrow(/404/);
@@ -3439,8 +3445,8 @@ describe("what a merge got done, for Home (githost#218)", () => {
           closed(b + i + 1, REPOS.orgRepo, b + i + 1, 1000 + b + i),
         ),
       );
-    // And the newest six each in a private repository of its own, so the reader is ranked on six.
-    for (let r = 0; r < 6; r++) {
+    // And the newest, as many as are looked at, each in a private repository of its own, so the reader is ranked on them all.
+    for (let r = 0; r < OutcomesOps.DONE_SCAN; r++) {
       const repoId = 2_000_100 + r;
       await addRepo(A.org, repoId, "ledger-" + String(r), "private");
       await deliver(A.org, { kind: "repo", id: repoId }, [
@@ -3450,7 +3456,7 @@ describe("what a merge got done, for Home (githost#218)", () => {
     const after = { person: await home("person") };
     console.log("OUTCOMES ROWS", JSON.stringify({ before, after }));
     for (const who of ["person"] as const) {
-      // At most SCAN closings and a ranked repository for each, past what the route read before.
+      // At most DONE_SCAN closings and a ranked repository for each, past what the route read before.
       expect(after[who].read - before[who].read).toBeLessThanOrEqual(
         OutcomesOps.READ_ROWS,
       );

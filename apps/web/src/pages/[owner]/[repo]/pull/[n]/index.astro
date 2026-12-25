@@ -38,7 +38,8 @@ import Assigned from "../../../../../components/collab/Assigned.astro";
 import { assignedAgents } from "../../../../../lib/repo/assigned";
 import GoalTold from "../../../../../components/collab/GoalTold.astro";
 import MergeAsks from "../../../../../components/collab/MergeAsks.astro";
-import { TICK_FORM, asksFirst, mergeAsks } from "../../../../../lib/merge-asks";
+import { mergeAsks } from "@githost/lib/merge-list";
+import { TICK_FORM, asksFirst } from "../../../../../lib/merge-asks";
 import WentOut from "../../../../../components/collab/WentOut.astro";
 import { isGone } from "../../../../../lib/cant-act";
 import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
@@ -110,7 +111,7 @@ if (Astro.request.method === "POST") {
   const ret = String(form.get("return") ?? "");
   const back = ret.startsWith("/") && !ret.startsWith("//") ? ret : here;
   const label = `“${String(form.get("title") ?? `pull request #${n}`)}”`;
-  const named = (x: string) => (back === here ? x : x.startsWith("Merged ") ? x.replace(/^Merged /, `Merged ${label} `) : `${label}: ${x}`);
+  const named = (x: string) => (back === here || x === "" ? x : x.startsWith("Merged ") ? x.replace(/^Merged /, `Merged ${label} `) : `${label}: ${x}`);
   const action = String(form.get("action") ?? "");
   // An image a comment shows, deleted for good from the comment's ⋯ menu (components/collab/Comment):
   // the repository decides who may, and says why not.

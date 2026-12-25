@@ -770,7 +770,7 @@ void test("one that waits for the reader leads, and none is said to be free of i
   assert.equal(says([null], mixed), "One thing is waiting for you.|");
 });
 
-void test("what's ready to try is said beside who waits, and then nothing of the rest (githost#157)", () => {
+void test("what's ready to use is said beside who waits, and then nothing of the rest (githost#157)", () => {
   const says = (names: (string | null)[], tries: number, over = {}) => {
     const a = answerOf({
       needs: needs([]),
@@ -786,19 +786,19 @@ void test("what's ready to try is said beside who waits, and then nothing of the
   const mixed = { agents: false, yours: false, whole: false };
   assert.equal(
     says(["scout", "nora", null], 1, mixed),
-    "At least 3 things are waiting for you, and 1 is ready to try.|",
+    "At least 3 things are waiting for you, and 1 is ready to use.|",
   );
   assert.equal(
     says(["scout"], 2),
-    "scout is waiting for you, and 2 things are ready to try.|",
+    "scout is waiting for you, and 2 things are ready to use.|",
   );
   assert.equal(
     says([], 1),
-    "None of your agents is waiting for you.|1 thing is ready to try.",
+    "None of your agents is waiting for you.|1 thing is ready to use.",
   );
   assert.equal(
     say(needs([group("budget", 2)]), null, { ...waiting([]), tries: 3 }),
-    "2 agents are out of budget.|3 things are ready to try.",
+    "2 agents are out of budget.|3 things are ready to use.",
   );
 });
 
@@ -1123,5 +1123,62 @@ void test("whether anything is moving is said after who waits, and never that no
   assert.equal(
     beside(2, 1, { all }),
     `${waits}Of the 3 you lead yourself, 2 are working now.`,
+  );
+});
+
+void test("whoever reads only the first line hears who they wrote to last, and what a merge left them (githost#1067, githost#1084)", () => {
+  const says = (over: Partial<Parameters<typeof answerOf>[0]>) => {
+    const a = answerOf({
+      needs: needs([]),
+      spend: spend(WEEK, 2),
+      troubles: [],
+      anyAgents: true,
+      ...over,
+    });
+    assert.ok(`${a.lead} ${a.rest}`.includes(a.written));
+    assert.ok(`${a.lead} ${a.rest}`.includes(a.left));
+    return `${a.lead}|${a.rest}`;
+  };
+  assert.equal(
+    says({ written: ["keeper"] }),
+    "keeper hasn't finished, and you wrote to it last.|None of your other agents is waiting for you.",
+  );
+  assert.equal(
+    says({ written: ["keeper", "scout"] }),
+    "2 of your agents haven't finished, and you wrote to them last.|None of your other agents is waiting for you.",
+  );
+  // The only one there is: there are no others to speak of.
+  const only = {
+    working: 0,
+    not: 1,
+    name: "keeper",
+    last: null,
+    all: true,
+    quiet: false,
+    team: null,
+    others: true,
+  };
+  assert.equal(
+    says({ written: ["keeper"], moving: only }),
+    "keeper hasn't finished, and you wrote to it last.|",
+  );
+  // Beside what waits for them, or has gone wrong, nobody thinks there's nothing to do: the rows say it.
+  const both = { written: ["keeper"], left: ["cleaner"] };
+  assert.equal(
+    says({ ...both, ...waiting(["scout"]) }),
+    says(waiting(["scout"])),
+  );
+  assert.equal(
+    say(needs([group("budget", 2)]), null, both),
+    "2 agents are out of budget.|",
+  );
+  // What's left comes after the rest, with no number.
+  assert.equal(
+    says({ left: ["cleaner"] }),
+    "None of your agents is waiting for you.|cleaner finished, and left you something to do.",
+  );
+  assert.equal(
+    says({ left: ["cleaner", "scout"] }),
+    "None of your agents is waiting for you.|Some finished work left you something to do.",
   );
 });

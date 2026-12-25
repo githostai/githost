@@ -26,6 +26,8 @@ import {
   goalRefs,
   saidRefs,
   ledAsLeft,
+  LEFT_SHOWN_MS,
+  leftOf,
   openedReadable,
   type Led,
 } from "./led";
@@ -41,6 +43,7 @@ import { askedWords, NOTHING_ASKED } from "../account/asked-there.ts";
 import { currentZone } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readStatusLinks } from "../status-links.ts";
+import { refKey } from "../status-refs.ts";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
 import { toTryOf, type ToTry } from "./to-try.ts";
@@ -115,7 +118,7 @@ export interface Home {
   readonly done: readonly Done[];
   /** More got done than these, or than each owner's Tenant shows. */
   readonly doneMore: boolean;
-  /** How much got done since, what's ready to try included, and whether there's more than was read. */
+  /** How much got done since, what's ready to use included, and whether there's more than was read. */
   readonly finished: { readonly count: number; readonly more: boolean };
   /** The newest release fixing a security fault this githost has, for a site administrator; null for anyone else, or none, or unread. */
   readonly fix: string | null;
@@ -135,8 +138,8 @@ export interface Done {
   readonly at: number;
 }
 
-/** How many of what got done Home shows; past them, "more" (each owner's Tenant shows as many). */
-export const DONE_SHOWN = 3;
+/** How many of what got done Home lists; past them, a link to the rest (each owner's Tenant answers a few more). */
+export const DONE_SHOWN = 5;
 
 /** Of what the owners' Tenants say got done, those in repositories the viewer reads now, by name. */
 function doneOf(
@@ -254,6 +257,17 @@ export async function readHome(
           x.number === on.number,
       ) === k,
   );
+  /** The pull requests whose merge finished what's offered: whoever merged one themselves needn't be told of it first (githost#1085). */
+  const closings =
+    totals === null || totals === UNREAD ? [] : totals.done.closed;
+  const mergeOf = (o: (typeof offers)[number]): number | null =>
+    o.pull_number ??
+    closings.find(
+      (c) =>
+        c.repository_id === o.repository_id &&
+        c.issue.number === o.issue.number,
+    )?.pull_number ??
+    null;
   const sent =
     needs === null || needs === UNREAD
       ? []
@@ -265,6 +279,7 @@ export async function readHome(
         ...owners,
         ...told.map((a) => a.agentId),
         ...offers.map((o) => o.author_id),
+        ...saying.led.finished.map((a) => a.agentId),
         ...saying.led.away.flatMap((c) => [
           ...c.agents,
           ...(c.name === null && c.of !== null ? [c.of] : []),
@@ -297,13 +312,21 @@ export async function readHome(
       // What those agents asked them, in their words, and what they've answered since: 1, and none where none did.
       // Without it, a row still says where it asked.
       askedWords(s, places, sent).catch(() => NOTHING_ASKED),
-      // The titles of the issues their goals are, and of what they gave as showing one is done, and whether what their
-      // words name is done since: 1, and none for none.
+      // The titles of the issues their goals are, and of what they gave as showing one is done, whether what their
+      // words name is done since, and what a merge left the viewer to do (githost#1084): 1, and none for none.
       readStatusLinks(
         s,
-        [...goalRefs(saying.led.agents), ...saidRefs(saying.led.agents)].map(
-          (issue) => ({ text: "", issue }),
-        ),
+        [
+          ...goalRefs([...saying.led.agents, ...saying.led.finished]),
+          ...saidRefs(saying.led.agents),
+        ].map((issue) => ({ text: "", issue })),
+        {
+          leftSince: Date.now() - LEFT_SHOWN_MS,
+          ids: offers.flatMap((o) => {
+            const number = mergeOf(o);
+            return number === null ? [] : [{ repoId: o.repository_id, number }];
+          }),
+        },
       ),
     ]);
   // Unread, no issue is named: the words still show.
@@ -314,10 +337,21 @@ export async function readHome(
     totals === null || totals === UNREAD
       ? []
       : doneOf(totals.done.closed, names);
-  const toTry = toTryOf(offers, names, (id) => who(id).login);
-  // What's there to try is said there, and not again as an issue that got done.
-  const doneToo = done.filter(
-    (d) => !toTry.some((t) => t.repo === d.repo && t.number === d.number),
+  const toTry = toTryOf(
+    offers,
+    names,
+    (id) => who(id).login,
+    (o, repo) => {
+      const number = mergeOf(o);
+      return (
+        number !== null &&
+        links.get(refKey({ repo, number }))?.mergedByYou === true
+      );
+    },
+  );
+  // Listed too where a merge finished it, so whoever counts the list has the number the page says (githost#1086).
+  const offeredAlone = toTry.filter(
+    (t) => !done.some((d) => t.repo === d.repo && t.number === d.number),
   );
   const inMessage = new Map(
     needs === null || needs === UNREAD
@@ -334,8 +368,13 @@ export async function readHome(
     .map((a) => ({
       ...goalNamed(a, links),
       since: doneSince(a.said, links),
+      left: leftOf(a, links),
       opened: openedReadable(a.opened, names),
     }));
+  const finished = issuesReadable(saying.led.finished, names).map((a) => ({
+    ...goalNamed(a, links),
+    left: leftOf(a, links),
+  }));
   return {
     totals,
     needs,
@@ -363,6 +402,7 @@ export async function readHome(
     led: {
       ...saying.led,
       agents: led,
+      finished,
       askedIn: names,
     },
     agentsUnread: saying.unread,
@@ -370,16 +410,16 @@ export async function readHome(
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
     toTry,
-    done: doneToo.slice(0, DONE_SHOWN),
+    done: done.slice(0, DONE_SHOWN),
     finished: {
-      count: toTry.length + doneToo.length,
+      count: offeredAlone.length + done.length,
       more:
         totals !== null &&
         totals !== UNREAD &&
         (totals.done.more || totals.to_try.more),
     },
     doneMore:
-      doneToo.length > DONE_SHOWN ||
+      done.length > DONE_SHOWN ||
       (totals !== null && totals !== UNREAD && totals.done.more),
     fix:
       version === null || version === UNREAD

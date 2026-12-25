@@ -7,8 +7,10 @@
  *
  * @example <MergeAsks asks={asks} html={html} merged={false} who="tide-tables" can={true} />
  */
-import { asksHeading, TICK_FORM, tickValue, type MergeAsks } from "../../lib/merge-asks";
+import type { MergeAsks } from "@githost/lib/merge-list";
+import { asksHeading, TICK_FORM } from "../../lib/merge-asks";
 import { plural } from "../../lib/format";
+import TickBox from "./TickBox.astro";
 
 interface Props {
   asks: MergeAsks;
@@ -30,9 +32,7 @@ const { asks, html, merged, who, can } = Astro.props;
       const h = html[i];
       return (
         <li class="asks-i" data-live-key={`ask:${String(item.line)}`}>
-          {can
-            ? <button type="submit" form={TICK_FORM.merge} name="tick" value={tickValue(item)} class="asks-b" role="checkbox" aria-checked={item.done ? "true" : "false"} aria-labelledby={id}></button>
-            : <span class="asks-b" role="checkbox" aria-checked={item.done ? "true" : "false"} aria-disabled="true" aria-labelledby={id}></span>}
+          <TickBox item={item} form={TICK_FORM.merge} words={id} can={can} />
           {h === undefined ? <div class="asks-t" id={id}>{item.text}</div> : <div class="asks-t markdown" id={id} set:html={h} />}
         </li>
       );
@@ -48,16 +48,6 @@ const { asks, html, merged, who, can } = Astro.props;
   .asks-i { display: flex; align-items: flex-start; }
   .asks-t { flex: 1; min-width: 0; padding-block: var(--space-pair); overflow-wrap: anywhere; font-size: inherit; color: var(--fg-default); }
   .asks-t :global(:is(p, ul, ol, h1, h2, h3, h4, h5, h6)) { margin: 0; font-size: inherit; } /* global: the line's own Markdown */
-  /* The box as every checkbox here is drawn (styles/components.css), in a button a finger can hit. */
-  .asks-b { flex: none; display: grid; place-content: center; width: 2rem; height: 2rem; margin: 0; margin-inline-start: -0.5rem; padding: 0; border: 0; background: none; cursor: pointer; } /* spacing: the box, not its target, lines up with the words above */
-  .asks-b[aria-disabled] { cursor: default; }
-  .asks-b::before { content: ""; box-sizing: border-box; width: 1rem; height: 1rem; border: 1px solid var(--border-control); border-radius: 4px; background: var(--bg-canvas); } /* spacing: a checkbox's own corner */
-  .asks-b[aria-checked="true"]::before { background: var(--bg-accent-emphasis); border-color: var(--bg-accent-emphasis); }
-  .asks-b[aria-checked="true"]::after { content: ""; grid-area: 1 / 1; place-self: center; width: 0.625rem; height: 0.625rem; background: var(--fg-on-emphasis); clip-path: polygon(14% 44%, 0 59%, 40% 100%, 100% 18%, 86% 4%, 39% 70%); }
-  .asks-b::before { grid-area: 1 / 1; }
   .asks-i:has([aria-checked="true"]) .asks-t { color: var(--fg-muted); }
   .asks-more { font-size: var(--text-meta); }
-  @media (forced-colors: active) {
-    .asks-b[aria-checked="true"]::after { background: CanvasText; }
-  }
 </style>

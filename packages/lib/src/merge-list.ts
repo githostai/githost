@@ -83,6 +83,62 @@ export function mergeListsOf(body: string): {
   return { before: before?.boxes ?? [], after: after?.boxes ?? [] };
 }
 
+export interface MergeAsks {
+  /** The boxes shown, as many as an agent may write in one list. */
+  readonly items: readonly TaskBox[];
+  /** How many more the description holds. */
+  readonly more: number;
+  /** How many aren't ticked, shown or not. */
+  readonly open: number;
+}
+
+/** Whose lists are shown on a repository anybody can open a pull request in: people it already trusts with something. */
+const KNOWN: ReadonlySet<string> = new Set(["owner", "member", "collaborator"]);
+
+/**
+ * What whoever merges has to do themselves: before it, that list; after it, what was left of that one, then the other.
+ * Undefined where nothing's asked, or it isn't for this reader: only whoever may write here merges.
+ */
+export function mergeAsks(
+  body: string,
+  at: {
+    readonly merged: boolean;
+    readonly writes: boolean;
+    readonly isPublic: boolean;
+    /** What its author is to the repository. */
+    readonly relation: string;
+  },
+): MergeAsks | undefined {
+  if (!at.writes || (at.isPublic && !KNOWN.has(at.relation))) return undefined;
+  const { before, after } = mergeListsOf(body);
+  const all = at.merged ? [...before.filter((i) => !i.done), ...after] : before;
+  if (all.length === 0) return undefined;
+  const items = all.slice(0, MAX_MERGE_LINES);
+  return {
+    items,
+    more: all.length - items.length,
+    open: all.filter((i) => !i.done).length,
+  };
+}
+
+/** What's still to be done after a merge: the first line that isn't ticked, and how many more there are. */
+export interface MergeLeft {
+  readonly first: TaskBox;
+  readonly more: number;
+}
+
+/** That, by the same rule as the merged card's; undefined where nothing is, or it isn't for this reader. */
+export function mergeLeft(
+  body: string,
+  at: Omit<Parameters<typeof mergeAsks>[1], "merged">,
+): MergeLeft | undefined {
+  const asks = mergeAsks(body, { ...at, merged: true });
+  if (asks === undefined || asks.open === 0) return undefined;
+  const { before, after } = mergeListsOf(body);
+  const first = [...before, ...after].find((i) => !i.done);
+  return first === undefined ? undefined : { first, more: asks.open - 1 };
+}
+
 /** One thing to do on one line: a line break would end the box, and a box of its own would be two. */
 const plain = (line: string): string =>
   line

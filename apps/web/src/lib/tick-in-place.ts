@@ -1,10 +1,20 @@
-// In the browser: ticking a box in a description or beside the merge button (components/collab/TickForm.astro) without a load, so whoever is
+// In the browser: ticking a box in a description, beside the merge button (components/collab/TickForm.astro) or on Home (components/home/LedAgents.astro) without a load, so whoever is
 // working through the list stays where they are. Without this each tick is a form and a load, and does the same.
 import { become } from "./live-page";
 
 /** The parts of the page a tick changes: the list by the merge button and the line over it, and the description. */
 const LIST = "#merge .asks";
 const PARTS = [LIST, "#merge .mb-sub", "#issue-body .body-text"];
+
+/** Home's first line, which says that finished work left something to do. */
+const ANSWER = '[data-live-part="answer"]';
+
+/** `now` as the page just read has it, where both have it. */
+function renew(part: string, read: Document): void {
+  const now = document.querySelector(part);
+  const next = read.querySelector(part);
+  if (now !== null && next !== null) become(now, next);
+}
 
 async function send(form: HTMLFormElement, box: HTMLElement): Promise<void> {
   const fields = new FormData(form);
@@ -22,6 +32,20 @@ async function send(form: HTMLFormElement, box: HTMLElement): Promise<void> {
     return;
   }
   const read = new DOMParser().parseFromString(await res.text(), "text/html");
+  // Home drops a row once its box is ticked. Here it stays, ticked, until the next load, so a slip can be taken back.
+  if (form.dataset["tick"] === "home") {
+    const said = box.getAttribute("value") ?? "";
+    box.setAttribute(
+      "value",
+      said.startsWith("on:")
+        ? said.replace(/^on:/, "off:")
+        : said.replace(/^off:/, "on:"),
+    );
+    // Nor does the open page's own refresh, which leaves out what isn't a part of it.
+    form.closest("[data-live-part]")?.removeAttribute("data-live-part");
+    renew(ANSWER, read);
+    return;
+  }
   for (const part of PARTS) {
     const now = document.querySelector(part);
     const next = read.querySelector(part);

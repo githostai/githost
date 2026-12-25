@@ -1147,7 +1147,7 @@ async function named(
   directory: DirectoryRead.Reads,
   ports: ReadsPorts,
   reader: Reader | null,
-  { refs, landedSince }: Reads.NamedBody,
+  { refs, landedSince, leftSince }: Reads.NamedBody,
 ): Promise<Reads.NamedAnswer> {
   const keyOf = (r: { readonly owner: string; readonly name: string }) =>
     (r.owner + "/" + r.name).toLowerCase();
@@ -1195,6 +1195,7 @@ async function named(
               repoId,
               ask.refs.flatMap(issueOf),
               landedSince,
+              leftSince,
             )
           ).map((x) => [x.issue.number, x]),
         );
@@ -1213,6 +1214,10 @@ async function named(
                       state: x.state,
                       closedAt: x.closedAt,
                       ...(x.landed === undefined ? {} : { landed: x.landed }),
+                      ...(x.mergedByYou === undefined
+                        ? {}
+                        : { mergedByYou: x.mergedByYou }),
+                      ...(x.left === undefined ? {} : { left: x.left }),
                     },
                   ];
             }),
@@ -1248,8 +1253,10 @@ function namedBodyOf(v: unknown): Reads.NamedBody {
   if (!Array.isArray(refs) || refs.length < 1 || refs.length > MAX_NAMED)
     return contract("refs must be a list of 1 to " + String(MAX_NAMED));
   const landedSince = idOf(Reflect.get(Object(v), "landedSince"));
+  const leftSince = idOf(Reflect.get(Object(v), "leftSince"));
   return {
     ...(landedSince === undefined ? {} : { landedSince }),
+    ...(leftSince === undefined ? {} : { leftSince }),
     refs: refs.map((r: unknown): Reads.NamedRef => {
       const get = (k: string): unknown =>
         typeof r === "object" && r !== null ? Reflect.get(r, k) : undefined;

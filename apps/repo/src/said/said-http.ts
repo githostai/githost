@@ -103,12 +103,22 @@ async function routeSaid(
       if (route.path === "/statuses/issues") {
         const numbers = parseNumbers(url);
         const since = url.searchParams.get("since");
-        await allows(access, "issues:read");
+        const leftSince = url.searchParams.get("leftSince");
+        // What's left after a merge is for whoever may write here, which only can() says.
+        const left =
+          leftSince === null
+            ? undefined
+            : {
+                since: Parse.id(Number(leftSince), "leftSince"),
+                caller: await can(access, "issues:read"),
+              };
+        if (left === undefined) await allows(access, "issues:read");
         return json({
           issues: SaidOps.issues(
             access,
             numbers,
             since === null ? undefined : Parse.id(Number(since), "since"),
+            left,
           ),
         });
       }

@@ -1,4 +1,4 @@
-// Home's Ready to try (githost/githost#716), walked on a served githost signed in as mara (scripts/look.ts --walk): agents
+// Home's Ready to use (githost/githost#716), walked on a served githost signed in as mara (scripts/look.ts --walk): agents
 // finish her issues as agents do, with a comment that says what she can do now; whether Home shows each in the agent's own
 // sentence with its picture and a button that opens it, leaves out what offers nothing or comes from somebody who can't
 // write there, and takes one away when its issue opens again. Only made-up people and work.

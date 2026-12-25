@@ -43,6 +43,7 @@ import listingGoalWorking0001 from "../../../migrations/listing-goal-working/000
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
 import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sql";
+import listingAnswered0001 from "../../../migrations/listing-answered/0001-index.sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Needs from "../needs/needs.ts";
@@ -219,6 +220,13 @@ const listingMigrations: readonly Migration[] = [
     version: 5,
     name: "answered",
     sql: listingNeeds0005,
+  },
+  // Those that rest on somebody's word, by when it was written: an index over the column above, an aspect of its own.
+  {
+    aspect: "listing-answered",
+    version: 1,
+    name: "index",
+    sql: listingAnswered0001,
   },
   // Those at work on a goal an agent set: an index of agent_listing, an aspect of its own.
   {
@@ -1507,6 +1515,46 @@ function selectAskedOf(
       );
 }
 
+/** The agents whose goals were called since `since`, the latest first: at most `limit`, by the index on when. */
+function selectCalled(
+  sql: SqlStorage,
+  since: number,
+  limit: number,
+): Listing.Row[] {
+  return sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM agent_listing INDEXED BY agent_listing_called WHERE called_at IS NOT NULL AND revoked_at IS NULL AND called_at > ? " +
+        "ORDER BY called_at DESC, account_id DESC LIMIT ?",
+      since,
+      limit,
+    )
+    .toArray()
+    .map(fromRow);
+}
+
+/** The agents that answer to `creatorId` and were last written to about their goal since `since`, the latest first: at most `limit`, by the index on that. */
+function selectAnswered(
+  sql: SqlStorage,
+  creatorId: number,
+  since: number,
+  limit: number,
+): Listing.Row[] {
+  return sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM agent_listing INDEXED BY agent_listing_answered WHERE goal_answered_at IS NOT NULL AND revoked_at IS NULL " +
+        "AND creator_id = ? AND goal_answered_at >= ? ORDER BY goal_answered_at DESC LIMIT ?",
+      creatorId,
+      since,
+      limit,
+    )
+    .toArray()
+    .map(fromRow);
+}
+
 /** The question in a message that its row says it asks, for its own page: undefined for none, or where it has a session. */
 function selectOpenAsk(
   sql: SqlStorage,
@@ -2342,6 +2390,8 @@ export {
   select,
   selectActed,
   selectBudgetsAbove,
+  selectAnswered,
+  selectCalled,
   selectWorkingFor,
   selectAsk,
   selectOpenAsk,

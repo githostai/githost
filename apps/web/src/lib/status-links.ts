@@ -17,18 +17,26 @@ import {
 
 /**
  * What `said` point to, looked up in their order: the first MAX_NAMED, so put the newest first. `as`
- * is who it's read for: the viewer, or anyone, for a page that says the same to everyone.
+ * is who it's read for: the viewer, or anyone, for a page that says the same to everyone. `ids`: more of them, known by
+ * their repository's id, answered by its name now.
  */
 export async function readStatusLinks(
   s: Services,
   said: readonly SaidStatus[],
   {
     as = "viewer",
+    ids = [],
     landedSince,
+    leftSince,
   }: {
     readonly as?: "viewer" | "anyone";
+    readonly ids?:
+      | readonly { readonly repoId: number; readonly number: number }[]
+      | undefined;
     /** Ask what landed for each issue since then too. */
     readonly landedSince?: number | undefined;
+    /** Ask what each pull request merged since then still leaves the reader to do too. */
+    readonly leftSince?: number | undefined;
   } = {},
 ): Promise<RefsNow> {
   const refs = [
@@ -36,12 +44,17 @@ export async function readStatusLinks(
       said.flatMap((s) => statusRefs(s)).map((r) => [refKey(r), r]),
     ).values(),
   ].slice(0, ReadsClient.MAX_NAMED);
-  if (refs.length === 0) return new Map();
+  const byId = ids.slice(0, ReadsClient.MAX_NAMED - refs.length);
+  if (refs.length + byId.length === 0) return new Map();
   const answer = await s
     .withSeal(async (on) => {
       s.budget.spend("repo reads named");
       const { reads } = await s.rest(as === "anyone" ? null : on);
-      return ReadsClient.named(reads, { refs: refs.map(asked), landedSince });
+      return ReadsClient.named(reads, {
+        refs: [...refs.map(asked), ...byId],
+        landedSince,
+        leftSince,
+      });
     })
     .catch((e: unknown) => {
       // The words stand without it, every reference linked by name alone.
@@ -53,7 +66,10 @@ export async function readStatusLinks(
     refs.map((r) => [refKey(r), null]),
   );
   for (const { ref, closedAt, ...to } of answer.found) {
-    const r = refs[ref];
+    const n = byId[ref - refs.length];
+    const r =
+      refs[ref] ??
+      (n === undefined ? undefined : { repo: to.repo, number: n.number });
     if (r !== undefined)
       now.set(refKey(r), closedAt === null ? to : { ...to, closedAt });
   }

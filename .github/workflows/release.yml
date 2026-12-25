@@ -293,8 +293,12 @@ jobs:
           if ($entry.DisplayVersion -ne $env:VERSION) { throw "Installed apps lists $($entry.DisplayVersion)" }
           # The program's file held for the first seconds, as Windows can after a program ends.
           $exe = (Join-Path $folder 'githost-runner.exe').Replace("'", "''")
-          Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile', '-Command', "`$f = [IO.File]::Open('$exe', 'Open', 'Read', 'Read'); 'held'; Start-Sleep 15; `$f.Close(); 'let go'"
-          Start-Sleep 3
+          Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile', '-Command', "`$f = [IO.File]::Open('$exe', 'Open', 'Read', 'Read'); 'held'; Start-Sleep 22; `$f.Close(); 'let go'"
+          # And in some process's memory as a program for longer than the uninstaller tries, which nothing can delete.
+          $map = "`$k = Add-Type -PassThru -Name K -Namespace W -MemberDefinition '[DllImport(`"kernel32`", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr LoadLibraryEx(string f, IntPtr h, uint how);'; if (`$k::LoadLibraryEx('$exe', 0, 0x20) -eq 0) { 'not mapped' } else { 'mapped' }; Start-Sleep 60"
+          $map = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($map))
+          Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile', '-EncodedCommand', $map
+          Start-Sleep 8
           $from = Get-Date
           # What it would say in a box nobody can close here, it writes too.
           Start-Process cmd.exe -ArgumentList '/c', $entry.UninstallString -Wait -NoNewWindow

@@ -11,11 +11,16 @@ import {
   LED_SHOWN,
   leadWords,
   ledOf,
+  leftOf,
   movingOf,
   onceDone,
   saidAbove,
+  saidBeforeDone,
+  stillWithYou,
+  openedIsDone,
   openedReadable,
   waitsSince,
+  withLeft,
 } from "../src/lib/home/led.ts";
 import { conditionOf } from "../src/lib/account/condition.ts";
 import type { RefNow } from "../src/lib/status-refs.ts";
@@ -78,6 +83,7 @@ const one = (more: Partial<Listing.Listed>) =>
         whole: true,
         teams: [],
         away: [],
+        finished: [],
         opened: [],
       },
     ],
@@ -109,6 +115,7 @@ void test("every owner's are one list, whoever spoke last first, and say when th
         whole: true,
         teams: [],
         away: [],
+        finished: [],
         opened: [],
       },
       {
@@ -119,6 +126,7 @@ void test("every owner's are one list, whoever spoke last first, and say when th
         whole: true,
         teams: [],
         away: [],
+        finished: [],
         opened: [],
       },
     ],
@@ -144,6 +152,7 @@ void test("every owner's are one list, whoever spoke last first, and say when th
           whole: true,
           teams: [],
           away: [],
+          finished: [],
           opened: [],
         },
       ],
@@ -162,6 +171,7 @@ void test("every owner's are one list, whoever spoke last first, and say when th
         whole: true,
         teams: [],
         away: [],
+        finished: [],
         opened: [],
       },
     ],
@@ -176,6 +186,7 @@ void test("its goal is the sentence it was set, and whether it's done; a cleared
     sentence: "Orders never fail",
     state: "open",
     shows: [],
+    doneBy: null,
   });
   assert.equal(one(held("says_done"))?.goal?.state, "says_done");
   assert.equal(one(held("done"))?.goal?.state, "done");
@@ -187,7 +198,10 @@ void test("a goal that's only an issue is said by the issue's title, where the r
   const goal = (sentence: string) => {
     const a = one(held("working"));
     assert.ok(a !== undefined);
-    return { ...a, goal: { sentence, state: "open" as const, shows: [] } };
+    return {
+      ...a,
+      goal: { sentence, state: "open" as const, shows: [], doneBy: null },
+    };
   };
   const a = goal("mona/bakery#1");
   assert.deepEqual(goalRefs([a, goal("Mend #2")]), [
@@ -239,6 +253,7 @@ void test("a merge that made its goal done is said, to whoever merged it alone (
           whole: true,
           teams: [],
           away: [],
+          finished: [],
           opened: [],
         },
       ],
@@ -259,6 +274,14 @@ void test("a merge that made its goal done is said, to whoever merged it alone (
   assert.equal(title(null), null);
   assert.equal(agent(2).goal?.merged, undefined);
   assert.equal(agent(1, false).goal?.merged, undefined);
+  // Whoever merged it, that it's done is known, and what it leaves is for whoever set the goal too (githost#1084).
+  assert.deepEqual(agent(2).goal?.doneBy, {
+    repo: "geo/orbit",
+    number: 12,
+    at: 9,
+    yours: true,
+  });
+  assert.equal(agent(1, false).goal?.doneBy, null);
 });
 
 /** Its budget, spent since 4. */
@@ -467,6 +490,7 @@ void test("those waiting for the viewer's answer come first, the longest waiting
         whole: true,
         teams: [],
         away: [],
+        finished: [],
         opened: [],
       },
     ],
@@ -525,6 +549,7 @@ void test("one waiting for the viewer carries what it waits for, its machine's n
         whole: true,
         teams: [],
         away: [],
+        finished: [],
         opened: [],
       },
     ],
@@ -602,6 +627,7 @@ void test("one that says its goal is done waits for whoever may say so, as one t
         whole: true,
         teams: [],
         away: [],
+        finished: [],
         opened: [],
       },
     ],
@@ -680,6 +706,7 @@ void test("one that asked and goes on comes after those that have stopped for th
         whole: true,
         teams: [],
         away: [],
+        finished: [],
         opened: [],
       },
     ],
@@ -730,6 +757,7 @@ void test("the agents of one computer that's been gone a day are one line, the l
     whole: true,
     teams: [],
     away: of,
+    finished: [],
     opened: [],
   });
   assert.deepEqual(
@@ -795,6 +823,7 @@ void test("one that has said nothing says what it opened, where the viewer reads
         whole: true,
         teams: [],
         away: [],
+        finished: [],
         opened: [opened],
       },
     ],
@@ -823,6 +852,7 @@ void test("one that isn't at work says so, and since when: its status is from be
       whole: true,
       teams: [],
       away: [],
+      finished: [],
       opened: [],
     };
     return ledOf([page], "ada", 1, LED_SHOWN, now).agents[0]?.rests;
@@ -888,6 +918,7 @@ void test("one that waited for the reader's review only rests once nothing of it
           whole: true,
           teams: [],
           away: [],
+          finished: [],
           opened: [],
         },
       ],
@@ -920,6 +951,7 @@ void test("one that wrote to the reader and ended its turn with its goal open sa
           whole: true,
           teams: [],
           away: [],
+          finished: [],
           opened: [],
         },
       ],
@@ -960,6 +992,7 @@ void test("one that wrote to the reader and stopped comes before those at work, 
     whole: true,
     teams: [],
     away: [],
+    finished: [],
     opened: [],
   };
   assert.deepEqual(
@@ -982,6 +1015,7 @@ void test("how many work is counted of those that don't wait for the viewer, and
       whole: true,
       teams: [],
       away: [],
+      finished: [],
       opened: [],
     };
     return movingOf(ledOf([page], "ada", 1, LED_SHOWN, 10 * 60_000).agents);
@@ -1056,6 +1090,7 @@ void test("the teams of leads left out for being still are looked at too, and on
           whole: true,
           teams: teams.map((working, i) => ({ accountId: i + 2, working })),
           away: [],
+          finished: [],
           opened: [],
         },
       ],
@@ -1096,6 +1131,7 @@ void test("an agent that has read what you wrote says so once it may have answer
       whole: true,
       teams: [],
       away: [],
+      finished: [],
       opened: [],
     };
     return ledOf([page], "ada", 1, LED_SHOWN, now).agents[0]?.heardYou ?? null;
@@ -1133,6 +1169,7 @@ void test("an agent that has read what you wrote says so once it may have answer
     whole: true,
     teams: [],
     away: [],
+    finished: [],
     opened: [],
   };
   assert.deepEqual(
@@ -1189,6 +1226,7 @@ void test("one that rests on its person's word with its goal not done says so an
           whole: true,
           teams: [],
           away: [],
+          finished: [],
           opened: [],
         },
       ],
@@ -1203,6 +1241,11 @@ void test("one that rests on its person's word with its goal not done says so an
   assert.deepEqual(first.rests.word, { at: word, yours: true });
   // Whoever set the goal may have written instead.
   assert.equal(led(rested(word, 7))[0]?.rests?.word?.yours, false);
+  // A lead whose team is at work, or may be, is nobody's to go on with: "go ahead" was all it needed (githost#1084).
+  assert.equal(stillWithYou(first), true);
+  assert.equal(stillWithYou({ ...first, team: "still" }), true);
+  assert.equal(stillWithYou({ ...first, team: "working" }), false);
+  assert.equal(stillWithYou({ ...first, team: "unknown" }), false);
   // Nor is it at work where it watches the issue for more, unless that's for the viewer's own word there.
   const watches = (who?: number) => {
     const a = rested(word);
@@ -1221,4 +1264,83 @@ void test("one that rests on its person's word with its goal not done says so an
   const before = led(rested(undefined));
   assert.equal(before[0]?.agentId, 2);
   assert.equal(before[1]?.rests?.word, null);
+});
+
+void test("what a merge left to do is said by the pull request as it reads now, to whoever set the goal or merged it (githost#1084)", () => {
+  const a = one({});
+  assert.ok(a !== undefined);
+  const doneBy = { repo: "geo/orbit", number: 12, at: 9, yours: true };
+  const goal = {
+    sentence: "Orders never fail",
+    state: "done" as const,
+    shows: [],
+    doneBy,
+  };
+  const pull: RefNow = {
+    repo: "geo/orbit",
+    title: "Retry a lost order",
+    isPull: true,
+    state: "closed",
+    closedAt: 9,
+    left: { first: { line: 4, text: "Print the list", done: false }, more: 1 },
+  };
+  const links = (now: RefNow | null) => new Map([["geo/orbit#12", now]]);
+  assert.deepEqual(leftOf({ goal, said: null }, links(pull)), {
+    ...pull.left,
+    repo: "geo/orbit",
+    number: 12,
+    title: "Retry a lost order",
+    at: 9,
+  });
+  // All ticked, or unread: nothing is said, and never that nothing's left.
+  assert.equal(
+    leftOf({ goal, said: null }, links({ ...pull, left: undefined })),
+    null,
+  );
+  assert.equal(leftOf({ goal, said: null }, links(null)), null);
+  // Somebody else's goal, merged by somebody else, is theirs to hear.
+  const theirs = { ...goal, doneBy: { ...doneBy, yours: false } };
+  assert.equal(leftOf({ goal: theirs, said: null }, links(pull)), null);
+  // One its words name is the reader's only where they merged it.
+  const said = { text: "Merge geo/orbit#12", at: 5, issue: null };
+  assert.equal(leftOf({ goal: null, said }, links(pull)), null);
+  assert.equal(
+    leftOf({ goal: null, said }, links({ ...pull, mergedByYou: true }))?.number,
+    12,
+  );
+  // Words from before the merge waited for it; from after, they stand.
+  assert.equal(saidBeforeDone({ goal, said }), true);
+  assert.equal(saidBeforeDone({ goal, said: { ...said, at: 10 } }), false);
+  assert.equal(
+    saidBeforeDone({ goal: { ...goal, doneBy: null }, said }),
+    false,
+  );
+  // With nothing said, what it opened isn't said again where that's what was merged.
+  const opened = {
+    repoId: 1,
+    repo: "geo/orbit",
+    number: 12,
+    kind: "pull" as const,
+    title: "Retry a lost order",
+    at: 8,
+  };
+  assert.equal(openedIsDone({ goal, said: null, opened }), true);
+  assert.equal(
+    openedIsDone({ goal, said: null, opened: { ...opened, number: 13 } }),
+    false,
+  );
+  // It's still with the reader, before those at work, and a finished one with nothing left is nowhere.
+  const left = leftOf({ goal, said: null }, links(pull));
+  assert.equal(stillWithYou({ ...a, left }), true);
+  assert.equal(stillWithYou(a), false);
+  assert.deepEqual(
+    withLeft(
+      [a],
+      [
+        { ...a, agentId: 7, left },
+        { ...a, agentId: 8 },
+      ],
+    ).map((x) => x.agentId),
+    [7, 1],
+  );
 });

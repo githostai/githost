@@ -66,7 +66,8 @@ export default async function walk(w: Walk): Promise<void> {
     `/repos/${REPO}/pulls`,
     {
       title: "New rope for the south slip",
-      body: "The old one has frayed.",
+      // Something to do first, which the box mustn't ask for while it isn't their turn.
+      body: "The old one has frayed.\n\n## Before you merge\n\n- [ ] Pull on it\n",
       head: "rope",
       base: "main",
     },
