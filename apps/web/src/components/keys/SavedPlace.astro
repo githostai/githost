@@ -2,7 +2,8 @@
 /**
  * One place that saves a name, in the list of every key and secret (githost#1072): its link, then when its value was last
  * saved there and by whom. The day and the time, not "5 days ago": somebody holds it against the day a key leaked, and
- * two copies against each other. Where it isn't known it says so, and the place's own page says what is.
+ * two copies against each other. "Here", where it isn't known:
+ * a repository that nothing has woken since dates were first told knows one this list doesn't, and the place's own page says it.
  *
  * @example <SavedPlace place={x} />
  */
@@ -12,7 +13,7 @@ import Time from "../Time.astro";
 interface Props { place: SavedPlace }
 const { where, what, href, at, by } = Astro.props.place;
 ---
-<a href={href}>{where === "you" ? "Your own" : where} · {what}</a> <span class="sv-when">{at === undefined ? "Date not known" : <>Saved <Time at={at} format="day-time" />{by !== undefined && ` by ${by.byViewer ? "you" : (by.login ?? "someone who's gone")}`}</>}</span>
+<a href={href}>{where === "you" ? "Your own" : where} · {what}</a> <span class="sv-when">{at === undefined ? "Date not known here" : <>Saved <Time at={at} format="day-time" />{by !== undefined && ` by ${by.byViewer ? "you" : (by.login ?? "someone who's gone")}`}</>}</span>
 <style>
   .sv-when { color: var(--fg-muted); }
   /* Under its link on a phone, where the two seldom share a line. */
