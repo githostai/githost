@@ -3,11 +3,11 @@
  * What the pull request's author asks of whoever merges it, as boxes to tick (githost#1057): over the merge button, and on
  * the merged card for what's left. A tick edits the description, whose line it is. An open box never holds up a merge.
  *
- * Its buttons send the form TICK_FORM names, which stands outside, since a form can't be in the merge's own.
+ * Its buttons send TickForm.astro, which stands outside, since a form can't be in the merge's own.
  *
  * @example <MergeAsks asks={asks} html={html} merged={false} who="tide-tables" can={true} />
  */
-import { asksHeading, tickValue, type MergeAsks } from "../../lib/merge-asks";
+import { asksHeading, TICK_FORM, tickValue, type MergeAsks } from "../../lib/merge-asks";
 import { plural } from "../../lib/format";
 
 interface Props {
@@ -31,7 +31,7 @@ const { asks, html, merged, who, can } = Astro.props;
       return (
         <li class="asks-i" data-live-key={`ask:${String(item.line)}`}>
           {can
-            ? <button type="submit" form="tick" name="tick" value={tickValue(item)} class="asks-b" role="checkbox" aria-checked={item.done ? "true" : "false"} aria-labelledby={id}></button>
+            ? <button type="submit" form={TICK_FORM.merge} name="tick" value={tickValue(item)} class="asks-b" role="checkbox" aria-checked={item.done ? "true" : "false"} aria-labelledby={id}></button>
             : <span class="asks-b" role="checkbox" aria-checked={item.done ? "true" : "false"} aria-disabled="true" aria-labelledby={id}></span>}
           {h === undefined ? <div class="asks-t" id={id}>{item.text}</div> : <div class="asks-t markdown" id={id} set:html={h} />}
         </li>
@@ -40,10 +40,6 @@ const { asks, html, merged, who, can } = Astro.props;
   </ul>
   {asks.more > 0 && <p class="asks-more ink-links"><a href="#issue-body">{plural(asks.more, "more", "more")} in the description</a></p>}
 </div>
-<script>
-  import { tickInPlace } from "../../lib/tick-in-place";
-  tickInPlace();
-</script>
 <style>
   .asks { display: flex; flex-direction: column; gap: var(--space-pair); }
   .asks p { margin: 0; }

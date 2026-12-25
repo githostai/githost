@@ -171,7 +171,7 @@ stopped or out of budget can't go on, so both places say that, and what gets it 
 
 What the description lists under a **Before you merge** heading stands over the merge button, as boxes to tick. Once it's
 merged, the panel shows what's still yours to do: whatever wasn't ticked, then what's listed under **After you merge**.
-Ticking one edits the description, so everybody sees it's done, and it sends nothing back to review. An open box doesn't hold
+You can tick one there or in the description itself. Either edits the description, so everybody sees it's done, and it sends nothing back to review. An open box doesn't hold
 up the merge. The lists are shown to those who can write to the repository. On a public one, that's only when the pull
 request is from its owner, a member or a collaborator, so a stranger's list stays in their description.
 

@@ -23,6 +23,8 @@ export interface StampRow {
   readonly revokedAt: number | null;
   readonly run: Listed["run"];
   readonly stop: At;
+  /** Its machine at githost: its page says while one is still on after its session ended (githost#1081). */
+  readonly machine: Pick<NonNullable<Listed["machine"]>, "state"> | null;
   readonly wroteBack: At;
   readonly asks: At;
   readonly incident: Pick<NonNullable<Listed["incident"]>, "cause"> | null;
@@ -96,6 +98,7 @@ export function nowOf(
       held?.version,
       session?.state,
       session?.usage?.activity,
+      row.machine?.state,
     ]
       .map((x) => x ?? "")
       .join(","),

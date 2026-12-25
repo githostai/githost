@@ -130,8 +130,9 @@ export const everyMembers = (
     .find((s) => s.kind === "org" && s.owns !== true);
 
 /**
- * What a repository's front page says while nobody is added to it directly. A person's own private repository has nobody
- * else in it, and somebody who has just chosen Private is told so; an organization's says who gets in some other way.
+ * What a repository's front page says while nobody is added to it directly. Somebody who has just chosen Private is told
+ * that they've let nobody else in: what they did, and not that nobody else can open it, since a site administrator can.
+ * An organization's says who gets in some other way.
  */
 export function nobodyAdded(r: {
   readonly visibility: "private" | "public";
@@ -148,8 +149,8 @@ export function nobodyAdded(r: {
     return "Anyone can read it. No one else is added to it.";
   if (!r.yours || r.beside === undefined) return "No one is added directly.";
   return r.beside.everywhere
-    ? "Only you can open it, and your agents that have a role on every repository of yours."
-    : "Only you can open it.";
+    ? "Your agents that have a role on every repository of yours can open it. You haven't given anybody else access."
+    : "You haven't given anybody else access.";
 }
 
 /** The API's `owner/name` for a page's repository handle (acceptance's are bare names). */

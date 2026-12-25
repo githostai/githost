@@ -51,7 +51,7 @@ import { usedTokens } from "../../../../lib/session-words";
 import { sessionActs } from "../../../../lib/acts";
 import AgentHeader from "../../../../components/agents/AgentHeader.astro";
 import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
-import { headerOf, tabsUnder } from "../../../../lib/account/agent-header";
+import { headerOf, tabsUnder, waitsFor } from "../../../../lib/account/agent-header";
 import WriteBox from "../../../../components/agents/WriteBox.astro";
 import { writeToAgent, type WriteTo } from "../../../../lib/account/write-to";
 import * as Ending from "@githost/auth/ending";
@@ -104,7 +104,9 @@ if (Astro.request.method === "POST") {
     return Astro.redirect(`${Astro.url.pathname}?${back}#wiki-left`, 303);
   }
   if (written !== null && String(form.get("action")) !== "message") back.set("write", "comment");
-  return Astro.redirect(written === null ? Astro.url.pathname : `${Astro.url.pathname}?${back}#write`, 303);
+  // What came of it is said at the box, which is under the whole conversation (githost#1081).
+  if (written !== null) back.set("wrote", "1");
+  return Astro.redirect(written === null ? Astro.url.pathname : `${Astro.url.pathname}?${back}#written`, 303);
 }
 const readAt = Date.now();
 let read: SessionPage;
@@ -225,6 +227,7 @@ const wentHere = head.state.went !== undefined && head.state.session === s.id ? 
 const detail = endedDetail(s);
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
+const noteAtBox = asked.get("wrote") === "1";
 // Deleting for good is a person's: auth decides which, and says no to anyone else.
 // On a person's own computer, through githost's plugin, nothing of it is sent until that person says
 // yes on the computer's page (settings/runners/computers/[id].astro). Only they can use that page, so
@@ -254,7 +257,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   {inHeader && isLive && <KeepsUp slot="header" agent={name} at={readAt} asking={s.asking?.since ?? null} until={head.until} answers={undefined} />}
   {toBegin && <p class="sr-only" role="status" data-live-say={short}></p>}
   <div class="ss">
-    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {note && !noteAtBox && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {held !== null && <Flash title={`Asked ${runner ?? "its computer"} to start it.`} focus>{held.line}</Flash>}
     <header class="ss-head">
       <BackLink href={sessionsPath(name)} to="Sessions" />
@@ -406,7 +409,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 
     {canWrite && (
       <div class="stack ss-note">
-        <WriteBox to={writeTo} title={issueTitle} login={name} short={short} action={here} tab={Astro.url.searchParams.get("write") === "comment" ? "comment" : "message"} chain={read.about.chain} viewer={me.name} writerAgent={me.kind === "agent"} />
+        {note && noteAtBox && <div id="written"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash></div>}
+        <WriteBox all={messagesPath(name)} waits={waitsFor(head)} to={writeTo} title={issueTitle} login={name} short={short} action={here} tab={Astro.url.searchParams.get("write") === "comment" ? "comment" : "message"} chain={read.about.chain} viewer={me.name} writerAgent={me.kind === "agent"} />
       </div>
     )}
   </div>

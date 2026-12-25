@@ -3,14 +3,17 @@
 // says them after the HTML (crates/engine/src/markdown.rs left_out), as JSON whose `<`, `>`, `&` and `-` are escaped,
 // so nothing that searches the HTML finds a tag in it. The sanitizer drops every comment a writer makes: it's ours.
 
+import { withoutBoxLines } from "./task-boxes.ts";
+
 const LEFT_OUT = "<!--githost:left-out ";
 const MARK = /<!--githost:left-out ([^>]*)-->/g;
 
-/** `html` without what it says it leaves out, and that: each part as it was written, in order. */
-function leftOutOf(html: string): {
+/** `html` without what the engine says after it, and what it says it leaves out: each part as it was written, in order. */
+function leftOutOf(rendered: string): {
   readonly html: string;
   readonly words: readonly string[];
 } {
+  const html = withoutBoxLines(rendered);
   if (!html.includes(LEFT_OUT)) return { html, words: [] };
   const words: string[] = [];
   const rest = html.replace(MARK, (_whole, json: string) => {

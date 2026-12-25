@@ -74,17 +74,17 @@ void test("what every member has at least comes from any member's row, never an 
   assert.equal(everyMembers([{ sources: [owner] }]), undefined);
 });
 
-void test("a person's own private repository says that only they can open it, and never hints at others (githost#388)", () => {
+void test("a person's own private repository says they have let nobody else in, and never hints at others (githost#388)", () => {
   const own = {
     visibility: "private",
     org: undefined,
     yours: true,
     beside: { everywhere: false },
   } as const;
-  assert.equal(nobodyAdded(own), "Only you can open it.");
+  assert.equal(nobodyAdded(own), "You haven't given anybody else access.");
   assert.match(
     nobodyAdded({ ...own, beside: { everywhere: true } }),
-    /^Only you can open it, and your agents that have a role on every/,
+    /^Your agents that have a role on every .* You haven't given anybody else/,
   );
   // Somebody who isn't told, or isn't its owner, reads nothing that may be untrue.
   for (const other of [

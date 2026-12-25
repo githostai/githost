@@ -67,6 +67,8 @@ pub struct State {
     pub change_pieces: usize,
     /// githost can't take what a session said, spent or pushes: a 503 for each, as while it's deployed.
     pub cant_take: bool,
+    /// githost can't say what's in a repository's file (`/api/v3/repos/<name>/contents/`): a 503.
+    pub files_away: bool,
     pub finals: Vec<String>,
     pub minted: usize,
     /// Jobs handed out, by id.
@@ -1157,6 +1159,34 @@ fn handle(
         drop(g);
         cv.notify_all();
         return json(rq, 200, serde_json::json!({"recorded": 1}));
+    }
+
+    // A file on a repository's default branch, on a session's own token.
+    if let Some((repo, file)) = path
+        .strip_prefix("/api/v3/repos/")
+        .and_then(|at| at.split_once("/contents/"))
+    {
+        let g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let own = bearer(&rq)
+            .is_some_and(|t| t.starts_with("tok-") || g.tokens.values().any(|x| *x == t));
+        let away = g.files_away;
+        drop(g);
+        if away || !own {
+            return respond(rq, if own { 503 } else { 401 }, "text/plain", vec![]);
+        }
+        let held = std::process::Command::new("git")
+            .arg("--git-dir")
+            .arg(repos.join(format!("{repo}.git")))
+            .args(["cat-file", "blob", &format!("HEAD:{file}")])
+            .output()
+            .unwrap();
+        let status = if held.status.success() { 200 } else { 404 };
+        return respond(rq, status, "text/plain", held.stdout);
+    }
+    // Whether an agent reads a repository.
+    if let Some(repo) = path.strip_prefix("/api/v3/repos/") {
+        let there = repos.join(format!("{repo}.git")).is_dir();
+        return json(rq, if there { 200 } else { 404 }, serde_json::json!({}));
     }
 
     // githost's storage, at an address of its own that needs no credential, and is given none.
