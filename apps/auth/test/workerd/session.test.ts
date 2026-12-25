@@ -11826,6 +11826,121 @@ describe("an agent whose session was canceled", () => {
     expect(await newest()).toMatchObject({ startedBy: ACCOUNTS.person });
   });
 
+  describe("of an organization, written to by somebody who isn't above it (#902)", () => {
+    /** The person's account stands for the organization: `stranger` made the agent, and `admin` is an owner. */
+    const inOrganization = async (): Promise<string> => {
+      await world();
+      expect((await construct("stranger")).status).toBe(201);
+      const id = await canceled();
+      await startedBy(id, ACCOUNTS.stranger);
+      await setChain("agent", ["stranger"]);
+      await setMembers("person", ["admin"], ["admin", "stranger"]);
+      for (const who of [ACCOUNTS.stranger, ACCOUNTS.admin])
+        await allowOnLaptop(who);
+      return id;
+    };
+    const message = (
+      by: number,
+      at = Date.now() + 1000,
+    ): Inbound.WakeWrote => ({ by, at, on: null });
+    const wrote = async (
+      ...said: readonly Inbound.WakeWrote[]
+    ): Promise<unknown> => {
+      const answer = await wakeCheck({ wrote: said });
+      await runDurableObjectAlarm(stubOf("agent"));
+      return answer;
+    };
+
+    it("starts again for an owner's message, as whoever started it before", async () => {
+      const id = await inOrganization();
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual({
+        wake: false,
+        why: "started",
+      });
+      expect(await newest()).toMatchObject({
+        state: "starting",
+        resumes: id,
+        startedBy: ACCOUNTS.stranger,
+        wokenBy: ACCOUNTS.admin,
+      });
+    });
+
+    it("starts for an owner among others who wrote, and as the owner where its starter has left", async () => {
+      await inOrganization();
+      await setMembers("person", ["admin"], ["admin"]);
+      const at = Date.now() + 1000;
+      expect(
+        await wrote(
+          message(AGENT + 7, at + 2),
+          message(ACCOUNTS.stranger, at + 1),
+          message(ACCOUNTS.admin, at),
+        ),
+      ).toEqual({ wake: false, why: "started" });
+      expect(await newest()).toMatchObject({
+        startedBy: ACCOUNTS.admin,
+        wokenBy: ACCOUNTS.admin,
+      });
+    });
+
+    it("tells the owner who wrote why it couldn't start", async () => {
+      await inOrganization();
+      await inAccount(AGENT, (c) => {
+        Money.given(c, 1_000_000);
+        Money.spent(c, 1_000_000);
+      });
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual({
+        wake: false,
+        why: "budget",
+      });
+      const list = await call(
+        AGENT,
+        await seal("admin"),
+        "GET",
+        "/session/list",
+        null,
+      );
+      expect(field(list.body, "unstarted", "said")).toMatch(
+        /^mona\/scout didn't start again: /,
+      );
+    });
+
+    it("stays ended for an agent, a member, an owner's comment, and an owner's message from before it was ended", async () => {
+      await inOrganization();
+      const at = Date.now() + 1000;
+      expect(await wrote(message(AGENT + 7))).toEqual(none);
+      expect(
+        await wrote({
+          by: ACCOUNTS.admin,
+          at,
+          on: { repoId: PROGRAM, number: 1 },
+        }),
+      ).toEqual(none);
+      expect(await wrote(message(ACCOUNTS.admin, Date.now() - 60_000))).toEqual(
+        none,
+      );
+      // A member, and somebody who was an owner as they wrote and isn't now.
+      await setMembers("person", [], ["admin", "stranger"]);
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual(none);
+      expect(await newest()).toMatchObject({ state: "ended" });
+    });
+
+    it("stays ended where the agent is a person's own, whoever owns an organization with it", async () => {
+      await inOrganization();
+      await setChain("agent", ["person"]);
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual(none);
+      expect(await newest()).toMatchObject({ state: "ended" });
+    });
+
+    it("stays suspended for an owner's message", async () => {
+      await inOrganization();
+      expect(
+        (await call(AGENT, await seal("admin"), "PUT", "/stop", null)).status,
+      ).toBe(200);
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual(none);
+      expect(await newest()).toMatchObject({ state: "ended" });
+    });
+  });
+
   it("is held back by a suspension and a spent budget, and started once they're gone", async () => {
     await world();
     await canceled();

@@ -10700,8 +10700,8 @@ function afreshRefused(
 
 /**
  * Its last session was canceled, or stopped by a suspension since lifted, which leaves the agent
- * reachable: something addressed to it after that, by its owner or someone in its chain, starts it
- * again, going on with the same conversation. Checks, what it follows and what anyone else writes
+ * reachable: something addressed to it after that, by its owner or someone in its chain, or a message from an
+ * owner of its organization (ownerAsked), starts it again, going on with the same conversation. Checks, what it follows and what anyone else writes
  * to it wait until it runs, or a cancel wouldn't hold.
  *
  * It starts on the standing of whoever started the canceled session, as they stand now, since the
@@ -10734,8 +10734,9 @@ async function wakeCanceled(
     return answer;
   };
   const { context } = access;
-  const asked = askedOf(context, body);
-  if (asked === undefined) return not("nobody it answers to asked");
+  const who = await whoAsked(access, bot, body);
+  if (typeof who === "string") return not(who);
+  const { asked, canceled, owner } = who;
   const tell = async (error: HttpError): Promise<void> => {
     // What waits is judged again with each thing that comes: they've heard of this one.
     if ((OwedOps.unstartedFor(context, asked.by)?.at ?? 0) >= asked.at) return;
@@ -10753,8 +10754,6 @@ async function wakeCanceled(
       asked.at,
     );
   };
-  const canceled = goesOnAfter(context, asked);
-  if (typeof canceled === "string") return not(canceled);
   // Its person's word since it was stopped has it try.
   if (
     canceled.waitsUntil !== null &&
@@ -10775,7 +10774,9 @@ async function wakeCanceled(
   const starter = startsFor(context, canceled);
   const by =
     (await standingNow(access, starter)) ??
-    (asked.by === starter ? null : await standingNow(access, asked.by));
+    (asked.by === starter
+      ? null
+      : (owner ?? (await standingNow(access, asked.by))));
   if (by === null)
     return not("neither its starter nor whoever asked can start it now");
   const agent = by.rank === "agent";
@@ -10785,7 +10786,7 @@ async function wakeCanceled(
         ? limitOf(await AgentsOps.requireStartsAgents(access, by))
         : undefined;
     // After the awaits: started, suspended or retired meanwhile, it's left as it is.
-    const still = goesOnAfter(context, asked);
+    const still = goesOnAfter(context, asked, owner !== undefined);
     if (typeof still === "string" || still.id !== canceled.id)
       return not("started, stopped or retired meanwhile");
     const started = await startAs(
@@ -10831,6 +10832,88 @@ async function wakeCanceled(
     if (error.type !== "busy") await tell(error);
     return not(error.type ?? "refused");
   }
+}
+
+/** Whose word starts a canceled agent again, and the session it goes on from; or why nobody's does, for the logs. */
+async function whoAsked(
+  access: Account.ContextAccess,
+  bot: Account.BotDef,
+  body: Session.WakeCheckBody,
+): Promise<
+  | {
+      readonly asked: Inbound.WakeAsked;
+      readonly canceled: Session.Val;
+      /** What they are to it, where they asked as an owner of its organization. */
+      readonly owner: Stop.Standing | undefined;
+    }
+  | string
+> {
+  const { context } = access;
+  const asked = askedOf(context, body);
+  let why = "nobody it answers to asked";
+  if (asked !== undefined) {
+    const canceled = goesOnAfter(context, asked);
+    if (typeof canceled !== "string")
+      return { asked, canceled, owner: undefined };
+    why = canceled;
+  }
+  const written = await ownerAsked(access, bot, body);
+  if (written === undefined) return why;
+  // Judged again after the awaits, and by when the owner wrote, which may be before the newest message.
+  const canceled = goesOnAfter(context, written.asked, true);
+  return typeof canceled === "string" ? canceled : { ...written, canceled };
+}
+
+/**
+ * The newest message to an organization's agent from an owner of the organization who isn't above the agent, and what
+ * they are to it as it's about to start: they may start it by hand, so their message does too (githost#902).
+ * Only a person's own message counts. An agent's never does, or two agents writing to each other would undo
+ * somebody's End session. A person's own agent has no such owners. Calls: the writers' logins (1) and the
+ * organization's people (1), and none where no message could start it.
+ */
+async function ownerAsked(
+  access: Account.ContextAccess,
+  bot: Account.BotDef,
+  body: Session.WakeCheckBody,
+): Promise<
+  | { readonly asked: Inbound.WakeAsked; readonly owner: Stop.Standing }
+  | undefined
+> {
+  const { context } = access;
+  // Most checks carry no message from anybody else, so they read nothing here.
+  const messages = (body.wrote ?? []).filter(
+    (w) => w.on === null && !isAgentId(w.by) && w.by !== bot.ownerId,
+  );
+  if (messages.length === 0) return undefined;
+  const chain = chainOf(context);
+  if (chain.length === 0 || chain.at(-1) === bot.ownerId) return undefined;
+  const written = messages
+    .filter((w) => !chain.includes(w.by))
+    .toSorted((a, b) => b.at - a.at);
+  const newest = written[0];
+  if (
+    newest === undefined ||
+    typeof goesOnAfter(context, newest, true) === "string"
+  )
+    return undefined;
+  const { accounts } = await namedByIds(
+    context.directory,
+    written.map((w) => w.by),
+  );
+  const people = [...accounts.values()].map(({ id, login }) => ({
+    id,
+    kind: "user" as const,
+    login,
+  }));
+  const owners = (await StopOps.standingsOf(access, people)).filter(
+    (s) => s?.rank === "owner",
+  );
+  for (const { by, at } of written) {
+    const owner = owners.find((s) => s?.id === by);
+    if (owner !== undefined && owner !== null)
+      return { asked: { by, at }, owner };
+  }
+  return undefined;
 }
 
 /** What `id` is to this agent now; null where they're gone or couldn't start it. 2 calls at most. */
@@ -11087,10 +11170,14 @@ function askedOf(
   return newest ?? asked;
 }
 
-/** The canceled session that `asked` starts the agent again from; or why it doesn't, for the logs. */
+/**
+ * The canceled session that `asked` starts the agent again from; or why it doesn't, for the logs. `owner`: they're to
+ * be an owner of its organization, which the caller asks (ownerAsked), so they needn't be above the agent.
+ */
 function goesOnAfter(
   context: Account.Context,
   asked: Inbound.WakeAsked,
+  owner = false,
 ): Session.Val | string {
   const { sql, entity } = context;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return "retired";
@@ -11098,9 +11185,12 @@ function goesOnAfter(
   if (StopOps.markOf(context) !== undefined) return "stopped";
   if (SessionSql.selectOpen(sql, entity.accountId) !== undefined)
     return "a session is open";
-  // Only who it answers to, as its chain is now: anyone else may write to it, and mustn't undo a cancel.
-  const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
-  if (asked.by !== entity.ownerId && !chain.includes(asked.by))
+  // Else only who it answers to, as its chain is now: anyone else may write to it, and mustn't undo a cancel.
+  if (
+    !owner &&
+    asked.by !== entity.ownerId &&
+    !chainOf(context).includes(asked.by)
+  )
     return "asked by someone it doesn't answer to";
   const ran = SessionSql.selectLastRan(sql, entity.accountId);
   // Somebody took it over since: it begins afresh, so how its last session ended keeps nothing from starting. That
@@ -11131,7 +11221,12 @@ function goesOnAfter(
     SessionSql.selectStoppedAt(sql, last) ?? Infinity,
     newest.startedAt,
     // What they wrote before it answered to them doesn't start it as they take it over.
-    ChainSince.sinceOf(AgentsSql.selectSince(sql, entity.accountId), asked.by),
+    owner
+      ? 0
+      : ChainSince.sinceOf(
+          AgentsSql.selectSince(sql, entity.accountId),
+          asked.by,
+        ),
   );
   return asked.at > since
     ? last
