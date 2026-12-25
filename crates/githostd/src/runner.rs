@@ -853,11 +853,26 @@ fn kept_note(folder: &Path) -> String {
         .iter()
         .map(|(n, len)| format!("\n- {n} ({})", disk::human(*len)))
         .collect();
+    let keyed: Vec<&str> = found
+        .iter()
+        .filter(|(n, _)| ended::keyed(folder, n))
+        .map(|(n, _)| n.as_str())
+        .collect();
+    let why = if keyed.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " githost refused {} because something in it looks like a key or a secret. Before you push that work, \
+             take the value out of the file, and out of any commit of yours that has it: githost refuses it for as \
+             long as either does. If it's a real key, tell the person you work for, without the value itself.",
+            keyed.join(" and ")
+        )
+    };
     format!(
         "\n\nAn earlier session ended with work githost wouldn't take as a push, so githost-runner kept it \
          in your folder as git bundles:{}\n`git bundle list-heads <file>` names the branch in each; \
          `git fetch <file> <branch>` in the clone takes it back. Push what you want to keep, then \
-         delete the bundle: it's saved with your folder until you do.",
+         delete the bundle: it's saved with your folder until you do.{why}",
         list.concat()
     )
 }
@@ -15521,7 +15536,22 @@ mod tests {
         assert!(
             n.contains("\n- .githost-kept/20261216T232453Z-program.bundle (2.9 KiB)")
                 && !n.contains(".part")
-                && n.contains("git fetch <file> <branch>"),
+                && n.contains("git fetch <file> <branch>")
+                && !n.contains("a secret"),
+            "{n}"
+        );
+        // Refused for a key in it, it says so, and what lets the work be pushed (githost#902).
+        std::fs::write(
+            k.join("20261216T232453Z-program.json"),
+            r#"{"changed":["loose.txt"],"ignored":[],"keyed":true}"#,
+        )
+        .unwrap();
+        let n = kept_note(&d);
+        assert!(
+            n.contains(
+                "githost refused .githost-kept/20261216T232453Z-program.bundle because something in it looks \
+                 like a key or a secret"
+            ) && n.contains("take the value out of the file"),
             "{n}"
         );
         let _ = std::fs::remove_dir_all(&d);
