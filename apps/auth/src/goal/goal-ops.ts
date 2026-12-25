@@ -19,6 +19,7 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as BudgetLowOps from "../budget/budget-low-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
+import * as PermissionSql from "../question/permission-sql.ts";
 import * as GoalRepoOps from "../session/goal-repo-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -924,14 +925,26 @@ function turn(
       (live === undefined ||
         MachineSql.selectLive(sql, accountId, live.id) !== body.live)
     )
-      return { goal: null, moved: true, remoteControlLive: false, asked: [] };
+      return {
+        goal: null,
+        moved: true,
+        remoteControlLive: false,
+        stepAsked: false,
+        asked: [],
+      };
     if (body.nudged !== null && live !== undefined)
       GoalSql.countNudge(sql, live, body.nudged.usedTool);
     const remoteControlLive = live?.remoteControlLink?.live === true;
     const asked = live === undefined ? [] : justAsked(sql, live, now);
     const goal = GoalSql.select(sql, accountId);
     if (goal === undefined || goal.state === "done" || goal.state === "cleared")
-      return { goal: null, moved: false, remoteControlLive, asked };
+      return {
+        goal: null,
+        moved: false,
+        remoteControlLive,
+        stepAsked: false,
+        asked,
+      };
     if (goal.heardAt === 0) {
       const began = beganOn(live, goal);
       if (began !== undefined) GoalSql.noteHeard(sql, accountId, began);
@@ -954,6 +967,7 @@ function turn(
       },
       moved: false,
       remoteControlLive,
+      stepAsked: PermissionSql.someUnanswered(sql),
       asked,
     };
   });

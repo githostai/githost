@@ -563,6 +563,37 @@ void describe("the message", () => {
     ]);
   });
 
+  void test("a comment on a line says so, and how to answer it there (githost#1066)", () => {
+    const d = parseDelivery({
+      delivery: {
+        id: "x",
+        lines: [
+          {
+            ...issue(12),
+            said: [
+              {
+                kind: "comment",
+                author: "maya",
+                quote: "What if a name has a comma?",
+                more: false,
+                mentions_you: false,
+                from: "your_person",
+                line_comment: 77,
+                url: "https://git.example.com/acme/web/pull/12#discussion_r77",
+              },
+            ],
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.equal(
+      render(d).split("\n").at(-1),
+      "  > maya (your person) (on a line; to answer there: comment with in_reply_to 77): What if a name has a comma?",
+    );
+  });
+
   void test("a quote says when its author is your person, or can't write there, and nothing it doesn't know (githost#415)", () => {
     const quote = (author: string, from?: string, mentions_you = false) => ({
       kind: "comment",
@@ -1346,6 +1377,68 @@ void describe("delivery, against githost's wire", () => {
     assert.deepEqual(acked.toSorted(), ["d1", "d2"]);
     assert.equal(c.counts.ownTurn, 1);
     offers = [];
+  });
+
+  void test("a goal called done with no words starts no turn, and goes with the next (githost#1070)", async () => {
+    const s = await stub();
+    const session = new Session();
+    let t = 0;
+    const acked: string[] = [];
+    const over = {
+      id: "d1",
+      lines: [
+        {
+          thread: "90",
+          reason: "state_change",
+          tier: "in_it",
+          subject: {
+            type: "session",
+            repo: "",
+            title: "Goal called done: Merged acme/web#2.",
+            url: "https://git.example.com/agents/acme/helper",
+          },
+          change: "goal: called done: Merged acme/web#2. by acme",
+        },
+      ],
+      more: 0,
+    };
+    // Offered again each time its lease ends, as githost does while nothing acknowledges it.
+    const offers: unknown[] = [over, over];
+    const c = new Courier(
+      {
+        ...port(host(s, session)),
+        take: () => Promise.resolve({ delivery: offers.shift() ?? null }),
+        ack: (a) => (acked.push(a), Promise.resolve()),
+      },
+      () => t,
+    );
+    c.justUp = true;
+    await c.tick();
+    c.justUp = false;
+    for (t = 0; t <= 10 * PILE_MS; t += PILE_MS) {
+      await c.tick();
+      await c.due();
+    }
+    assert.equal(session.submitted, 0);
+    assert.equal(acked.length, 0);
+    // Something else said meanwhile starts a turn a minute later, and it goes along, once.
+    offers.push({
+      id: "d2",
+      lines: [inIt(1, [comment(1, "acme/ana", "first")])],
+      more: 0,
+    });
+    await c.tick();
+    await c.due();
+    assert.equal(session.submitted, 0, "a minute from the comment");
+    t += PILE_MS;
+    await c.due();
+    assert.equal(session.submitted, 1);
+    assert.match(
+      session.transcript[0] ?? "",
+      /called done: Merged acme\/web#2/,
+    );
+    assert.match(session.transcript[0] ?? "", /acme\/ana: first/);
+    assert.deepEqual(acked.toSorted(), ["d1", "d2"]);
   });
 
   void test("a session githost just woke hears at once what it was woken for, and waits as ever after its first turn (githost#1039)", async () => {

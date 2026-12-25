@@ -2693,6 +2693,13 @@ function readSubjects(
       put,
       t,
     );
+    // An agent that reads the subject itself, over the API or MCP, has read what named it there, as one whose
+    // session acknowledges the delivery has (githost#1065). A retired agent's are handed on, and nobody read them.
+    if (
+      isAgentId(context.entity.accountId) &&
+      context.entity.retiredAt === null
+    )
+      MentionsOps.hear(context, key, t, null, newestOf(now));
   }
 }
 
