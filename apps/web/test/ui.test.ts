@@ -11321,6 +11321,19 @@ void describe("server rendering", () => {
       assert.doesNotMatch(said, /night-watch|in-line|resting|elsewhere/);
     }
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
+    // Opened afresh, the page still says what was deleted in the last day, and who may have it.
+    const later = await page("/acceptance/atlas/settings/secrets/codespaces");
+    assert.match(later, /Deleted in the last day:(?:\s|<[^>]+>)*LEAKED_TOKEN</);
+    assert.doesNotMatch(later, /OLD_TOKEN|HELD_TOKEN/);
+    assert.match(
+      named(later).join("\n"),
+      /probably have it: acceptance\/keeper, acceptance\/going-down\.\n/,
+    );
+    // Another repository had none.
+    assert.doesNotMatch(
+      await page("/acceptance/empty-repo/settings/secrets/codespaces"),
+      /Deleted in the last day/,
+    );
     // At the organization, which repository each works in is the reader's to weigh.
     assert.match(
       named(

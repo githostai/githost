@@ -181,8 +181,14 @@ secret of the same name, its own is used. The repository's page lists the organi
 and says where one isn't used.
 
 **Deleting a secret doesn't take it from what's already running.** A job keeps it until it ends, and an agent or a
-codespace until it stops. The page leads to where you can stop them. If the secret's value leaked, end it at its service
-too: that stops every copy.
+codespace until it stops. The page leads to where you can stop them.
+
+For a Codespaces secret of an organization or its repositories, the question before you delete it, and the page after,
+name the organization's agents on githost's own machines that may still have it. Its owners find those names on the
+secrets page for a day. Two kinds of agent may have it and aren't named: one working in somebody's codespace, and somebody
+else's agent that can write in the repository. No agents are named for Claude's own credentials.
+
+**If the secret's value leaked, end it at its service too.** That stops every copy.
 
 A pull request from a fork runs code its author controls, so its runs get no secrets and a
 read-only token, and when its author can't write to the repository, the runs wait until someone

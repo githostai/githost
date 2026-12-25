@@ -77,4 +77,16 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByText(`Secret ${NAME} deleted.`).waitFor();
   await asThey("deleted", HERE.slice(1));
   await shot("deleted");
+
+  // The page opened afresh still names them: the organization's log hears of the delete within seconds.
+  const lately = page.getByText("Deleted in the last day:");
+  for (let i = 0; i < 30 && (await lately.count()) === 0; i++) {
+    await page.waitForTimeout(1000);
+    await page.goto(base + SECRETS);
+  }
+  await asThey("opened afresh", HERE.slice(1));
+  await shot("lately-1440-light");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot("lately-390-dark");
 }
