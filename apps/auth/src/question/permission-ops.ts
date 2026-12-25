@@ -23,6 +23,7 @@ import {
   sameStep,
   settingsOf,
   stepIn,
+  takesPlaceOf,
 } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -407,12 +408,7 @@ function open(
     // Told to ask for one command by itself, the agent does: a person is asked once, not for the longer one as well.
     // One they've already allowed stands.
     for (const q of PermissionSql.selectOpen(sql))
-      if (
-        q.answer === null &&
-        q.folder === body.folder &&
-        runsOn(q, live) &&
-        partOf(body, q)
-      )
+      if (q.answer === null && runsOn(q, live) && takesPlaceOf(body, q))
         PermissionSql.end(sql, q.id, "left", now);
     if (PermissionSql.selectOpen(sql).length >= Permission.MAX_OPEN)
       throw tooMany();
