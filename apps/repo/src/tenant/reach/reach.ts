@@ -525,7 +525,7 @@ interface BaseLosses {
       readonly names: readonly string[];
     };
   }[];
-  /** The agents who lose one with their person, the first few by id; null where there are too many roles to work out. */
+  /** The agents who lose one with their person, the first few by id; null where it can't be said of every one. */
   readonly agents: {
     readonly count: number;
     readonly accountIds: readonly number[];

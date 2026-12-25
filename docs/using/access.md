@@ -116,8 +116,8 @@ its owners see:
   repositories each of the others loses, and which they keep. It also names the agents who lose a repository with their
   person, or says that none does, since an agent can do no more than the person it acts for. Once it's done, the page
   shows the same list again, so that you can write to them; it isn't kept. Past 100 of those others, 100 repositories, or
-  about 3,000 roles between them, it says only how many people that is, and reminds
-  you that agents can do no more than the person they act for, so theirs may stop too.
+  about 3,000 roles between them, it says only how many people that is. There, and where githost can't tell which person one of
+  the agents acts for, it names no agents, and reminds you that they can do no more than the person they act for, so theirs may stop too.
 - **Settings › Codespaces › Who may use them:** who may open its private and internal repositories in a
   codespace. It's everyone who can open the repository until an owner says otherwise. An owner can keep it to
   members, to people they choose by name, or to nobody, and it covers private forks too. Owners count like

@@ -32,7 +32,7 @@ const claim = randomBytes(16).toString("hex");
 // (scripts/walk-signin.ts, scripts/walk-leaked-signin.ts).
 const idp = await claimIdp(
   base,
-  ["mara", "ines", "mara-work", "tomas", "noor", "ruth"],
+  ["mara", "ines", "mara-work", "tomas", "noor", "ruth", "jo"],
   "Harbor SSO",
 );
 const state = resolve(env("GITHOST_STATE_DIR") ?? join(work, "state"));

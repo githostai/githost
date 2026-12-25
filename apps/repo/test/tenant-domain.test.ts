@@ -8452,6 +8452,9 @@ describe("a writer bringing their own agent (githost#648)", () => {
       const KEPT_OUT = AGENT + 4;
       const RETIRED = AGENT + 5;
       const NO_PERSON = AGENT + 6;
+      // A member's own, whose chain its home keeps and this one doesn't: held as its owner's, or with no row at all.
+      const MEMBERS_OWN = AGENT + 7;
+      const NO_ROW = AGENT + 8;
       await runInDurableObject(
         env.TenantDomain.getByName(org()),
         (_i: unknown, state: DurableObjectState) =>
@@ -8476,7 +8479,17 @@ describe("a writer bringing their own agent (githost#648)", () => {
                 ]),
                 id === RETIRED ? 1 : null,
               );
+            sql.exec(
+              "INSERT INTO accounts (account_id, login, kind, name) VALUES (?, 'lone-7001', 'User', '')",
+              LONE,
+            );
+            sql.exec(
+              "INSERT INTO accounts (account_id, login, kind, name, owner_id) VALUES (?, 'lone-bot', 'Bot', '', ?)",
+              MEMBERS_OWN,
+              LONE,
+            );
             for (const [repo, agent] of [
+              [9_000_001, MEMBERS_OWN],
               [9_000_001, WITH_LONE],
               [REPOS.orgRepo, ON_KEPT],
               // On a public one, which nobody loses.
@@ -8505,13 +8518,44 @@ describe("a writer bringing their own agent (githost#648)", () => {
       const were = after.losses?.agents;
       expect(were).toBeDefined();
       expect(agents).toEqual({
-        count: (were?.count ?? 0) + 2,
+        count: (were?.count ?? 0) + 3,
         accountIds: [
           ...(were?.accountIds ?? []),
           WITH_LONE,
           EVERYWHERE,
+          MEMBERS_OWN,
         ].toSorted((a, b) => a - b),
       });
+      // One nobody can name the person of: it isn't said that no other loses anything.
+      await runInDurableObject(
+        env.TenantDomain.getByName(org()),
+        (_i: unknown, state: DurableObjectState) =>
+          seeded(state, () => {
+            state.storage.sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (9000001, ?, 'read')",
+              NO_ROW,
+            );
+          }),
+      );
+      expect(
+        ((await only()) as Reach.BaseOnlyAnswer).losses?.agents,
+      ).toBeNull();
+      // Once the directory has it, as its owner's.
+      await env.directory.batch([
+        env.directory
+          .prepare(
+            "INSERT INTO accounts (id, login, login_lc, type, created_at) VALUES (?, 'lone-7001', 'lone-7001', 'User', 0) ON CONFLICT DO NOTHING",
+          )
+          .bind(LONE),
+        env.directory
+          .prepare(
+            "INSERT INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'far', 'far')",
+          )
+          .bind(NO_ROW, LONE),
+      ]);
+      expect(
+        ((await only()) as Reach.BaseOnlyAnswer).losses?.agents?.accountIds,
+      ).toContain(NO_ROW);
       for (const [who, status] of [
         ["member", 403],
         ["stranger", 404],

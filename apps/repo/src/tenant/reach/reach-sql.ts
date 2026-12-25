@@ -1249,74 +1249,65 @@ function selectBaseLosses(
 }
 
 /**
- * The agents who lose one of `closed` because their person does: `lostBy` says which each person loses. An agent never
- * does more than the person at the root of its chain (lowestRank), so it's those with a role there of their own, a
- * collaborator row or "all of" (agentRank says which decides). Lowest ids first, the retired and the revoked left out.
- * Undefined where there are more than `bound` rows to read.
+ * The agents with a role of their own on any of `repoIds`, and on which: a collaborator row or "all of" (agentRank says
+ * which decides). Not who each acts for, which isn't always kept here. The retired and the revoked are left out, as far
+ * as this Tenant has heard. Undefined where there are more than `bound` rows to read.
  */
-function selectAgentsLosing(
+function selectAgentsOn(
   sql: SqlStorage,
-  closed: readonly number[],
-  lostBy: ReadonlyMap<number, ReadonlySet<number>>,
+  repoIds: readonly number[],
   bound: number,
-): readonly number[] | undefined {
-  const person =
-    "(SELECT j.value FROM json_each(c.chain) j WHERE j.value < ? LIMIT 1) AS personId, " +
-    "(c.retired_at IS NULL AND c.revoked_at IS NULL) AS live";
+): ReadonlyMap<number, ReadonlySet<number>> | undefined {
+  // A person's own agent may have no account row here, and is then taken to be at work.
+  const live = "(c.retired_at IS NULL AND c.revoked_at IS NULL) AS live";
   const direct = sql
     .exec<{
       readonly agentId: number;
       readonly repoId: number;
       readonly rank: number;
-      readonly personId: number | null;
       readonly live: number;
     }>(
       "SELECT a.account_id AS agentId, a.repo_id AS repoId, " +
         accessRank("a") +
         " AS rank, " +
-        person +
+        live +
         " FROM json_each(?) l CROSS JOIN repos r ON r.repo_id = l.value CROSS JOIN access a ON a.repo_id = r.repo_id " +
-        "AND a.account_id >= ? CROSS JOIN accounts c ON c.account_id = a.account_id LIMIT ?",
-      AGENT_IDS,
-      JSON.stringify(closed),
+        "AND a.account_id >= ? LEFT JOIN accounts c ON c.account_id = a.account_id LIMIT ?",
+      JSON.stringify(repoIds),
       AGENT_IDS,
       bound + 1,
     )
     .toArray();
   let left = bound - direct.length;
   if (left < 0) return undefined;
-  const losing = new Set<number>();
+  const on = new Map<number, Set<number>>();
   // Where a row of its own, or being kept out, decides in place of "all of".
   const decided = new Map<number, Set<number>>();
-  const decide = (agentId: number, repoId: number): void => {
-    const theirs = decided.get(agentId);
-    if (theirs === undefined) decided.set(agentId, new Set([repoId]));
+  const add = (
+    to: Map<number, Set<number>>,
+    agentId: number,
+    repoId: number,
+  ): void => {
+    const theirs = to.get(agentId);
+    if (theirs === undefined) to.set(agentId, new Set([repoId]));
     else theirs.add(repoId);
   };
-  for (const { agentId, repoId, rank, personId, live } of direct) {
-    decide(agentId, repoId);
-    if (
-      live !== 0 &&
-      rank > 0 &&
-      personId !== null &&
-      lostBy.get(personId)?.has(repoId) === true
-    )
-      losing.add(agentId);
+  for (const { agentId, repoId, rank, live: works } of direct) {
+    add(decided, agentId, repoId);
+    if (works !== 0 && rank > 0) add(on, agentId, repoId);
   }
   // `r` as no repository: only the marks on every one count (allRank).
   const everywhere = sql
     .exec<{
       readonly agentId: number;
       readonly rank: number;
-      readonly personId: number | null;
       readonly live: number;
     }>(
       "SELECT al.account_id AS agentId, " +
         allRank("al") +
         " AS rank, " +
-        person +
-        " FROM (SELECT 0 AS repo_id) r CROSS JOIN agent_all al CROSS JOIN accounts c ON c.account_id = al.account_id LIMIT ?",
-      AGENT_IDS,
+        live +
+        " FROM (SELECT 0 AS repo_id) r CROSS JOIN agent_all al LEFT JOIN accounts c ON c.account_id = al.account_id LIMIT ?",
       left + 1,
     )
     .toArray();
@@ -1325,21 +1316,18 @@ function selectAgentsLosing(
   const out = sql
     .exec<{ readonly agentId: number; readonly repoId: number }>(
       "SELECT so.account_id AS agentId, so.repo_id AS repoId FROM json_each(?) l CROSS JOIN shut_out so ON so.repo_id = l.value LIMIT ?",
-      JSON.stringify(closed),
+      JSON.stringify(repoIds),
       left + 1,
     )
     .toArray();
   if (out.length > left) return undefined;
-  for (const { agentId, repoId } of out) decide(agentId, repoId);
-  for (const { agentId, rank, personId, live } of everywhere) {
-    if (live === 0 || rank === 0 || personId === null) continue;
-    for (const repoId of lostBy.get(personId) ?? [])
-      if (decided.get(agentId)?.has(repoId) !== true) {
-        losing.add(agentId);
-        break;
-      }
+  for (const { agentId, repoId } of out) add(decided, agentId, repoId);
+  for (const { agentId, rank, live: works } of everywhere) {
+    if (works === 0 || rank === 0) continue;
+    for (const repoId of repoIds)
+      if (decided.get(agentId)?.has(repoId) !== true) add(on, agentId, repoId);
   }
-  return [...losing].toSorted((a, b) => a - b);
+  return on;
 }
 
 function putBase(sql: SqlStorage, role: Reach.Role | null): Reach.Role | null {
@@ -3915,7 +3903,7 @@ export {
   whichMembers,
   putBase,
   selectBaseOnly,
-  selectAgentsLosing,
+  selectAgentsOn,
   selectBaseLosses,
   insertTeam,
   invitationsMadeToday,

@@ -1814,7 +1814,7 @@ class TenantDomain extends DurableObject<Env> {
         return noContent();
       }
       case "GET /reach/base/only":
-        return json(ReachOps.baseOnly(access));
+        return json(await ReachOps.baseOnly(access));
       case "PUT /reach/base": {
         const body = await readObject(request);
         if (body.base !== null && !isRole(body.base))

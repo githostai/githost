@@ -2827,7 +2827,8 @@ if (MORNING) held();
 // pages that show it and take it away (githost/githost#388):
 //
 //   people      tomas administers harbor/host, ines writes there and has an agent of her own, noor and ruth read it.
-//               jo is in no organization, for trying what somebody from outside is asked
+//               jo is in no organization, for trying what somebody from outside is asked. tomas has an agent that reads
+//               harbor/charts, which it loses with tomas if members get no access by default (githost/githost#1063)
 //   roles       of the crews in harbor/host, some only read or triage, the docs agents write under docs/ on their own
 //               branches, and box-trial-9 has Admin, which nobody meant it to keep; release-notes-old has Admin on
 //               every repository of harbor's, new ones included, and no-budget Write on them all
@@ -2902,6 +2903,26 @@ function access(): void {
         role: "member",
       });
       if (role !== null) await collaborator(HOST, name, { permission: role });
+      if (name === "tomas") {
+        const mine = await call("POST", "/api/v3/user/agents", token, {
+          name: "tide-tables",
+          display_name: "Tomas's tide tables",
+        });
+        agentIds.set("tomas/tide-tables", idOf(mine));
+        who.set("tomas/tide-tables", {
+          login: "tomas/tide-tables",
+          token: String(mine.token),
+        });
+        // harbor invites an agent that isn't its own, and its person accepts for it.
+        const invited = await collaborator(CHARTS, "tomas/tide-tables", {
+          permission: "pull",
+        });
+        await call(
+          "PATCH",
+          `/api/v3/user/repository_invitations/${String(invited.id)}`,
+          token,
+        );
+      }
       if (name !== "ines") return;
       const made = await call("POST", "/api/v3/user/agents", token, {
         name: "reviewer",

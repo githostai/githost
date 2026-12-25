@@ -142,8 +142,8 @@ export function lossLines(
   else if (agents.count > 0)
     lines.push({
       lead: done
-        ? "Agents that lost what their person lost:"
-        : "Agents that lose what their person loses:",
+        ? "Agents that lost a repository with their person:"
+        : "Agents that lose a repository with their person:",
       text: `${few(agents)}. An agent can do no more than the person it acts for, so work under way there may stop.`,
     });
   else if (unhurt === undefined)

@@ -100,7 +100,7 @@ void test("the question says who loses what, what they keep, and which agents lo
       "noor loses 2: books and charts. noor keeps a, b, c and 2 more.",
     ],
     [
-      "Agents that lose what their person loses:",
+      "Agents that lose a repository with their person:",
       "ruth/scribe, harbor/charter and 2 more. An agent can do no more than the person it acts for, so work under way there may stop.",
     ],
   ]);
@@ -119,7 +119,7 @@ void test("once it's done the same list says what happened", () => {
       "noor lost 2: books and charts. noor keeps a, b, c and 2 more.",
     ],
     [
-      "Agents that lost what their person lost:",
+      "Agents that lost a repository with their person:",
       "ruth/scribe, harbor/charter and 2 more. An agent can do no more than the person it acts for, so work under way there may stop.",
     ],
   ]);
