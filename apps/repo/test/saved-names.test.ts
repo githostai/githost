@@ -301,6 +301,40 @@ describe("a repository", () => {
     expect(await placesIn(repoId, "FROM_BEFORE")).toEqual(ALL);
   });
 
+  it("from before its dates were told tells them once it's woken", async () => {
+    const { repoId } = await everywhere("NO_DATES");
+    const dated = async () =>
+      (await answer("NO_DATES")).places
+        .filter((p) => p.repository?.repoId === repoId)
+        .map((p) => [p.kind, p.at !== null, p.byId]);
+    const told = await dated();
+    expect(told).toHaveLength(4);
+    expect(told.every(([, at, byId]) => at === true && byId === OWNER)).toBe(
+      true,
+    );
+    // Its home as a telling without dates left it, and the repository as this release finds it at its next start.
+    await runInDurableObject(
+      tenantOf(OWNER),
+      (_: unknown, { storage }: DurableObjectState) => {
+        storage.sql.exec("UPDATE names_kept SET at = NULL, by_id = NULL");
+      },
+    );
+    expect((await dated()).some(([, at]) => at)).toBe(false);
+    await runInDurableObject(
+      repoOf(repoId),
+      ({ schema }: RepoDomain, { storage: { sql } }: DurableObjectState) => {
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'ci' AND version = 49",
+        );
+        sql.exec("DELETE FROM _schema");
+        schema.forget();
+      },
+    );
+    await ok(asPerson(repoId, "GET", "/"));
+    await settleRepo(repoId);
+    expect(await dated()).toEqual(told);
+  });
+
   it("that can't read its keys object says so, and tells all once it can", async () => {
     const { repoId } = await everywhere("HALF_READ");
     const real = KeysClient.names;

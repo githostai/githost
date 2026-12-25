@@ -68,6 +68,13 @@ const ciMigrations: readonly Migration[] = [
     run: SavedNamesMark.start,
   },
   { aspect: "ci", version: 48, name: "secrets-by", sql: migration0048 },
+  {
+    // Its owner's home has heard the names, and not when each value was saved or by whom (githost#1072).
+    aspect: "ci",
+    version: 49,
+    name: "names-told-dates",
+    run: SavedNamesMark.start,
+  },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
