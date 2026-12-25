@@ -285,6 +285,8 @@ async function listTenantAudit(
     readonly by: number | null;
     readonly what: string | null;
     readonly why: string | null;
+    /** Only what happened to this saved key, by its id (`r12.3`). */
+    readonly key: string | null;
   },
 ): Promise<Audit.Page> {
   return (
@@ -299,6 +301,7 @@ async function listTenantAudit(
           by: q.by,
           what: q.what,
           why: q.why,
+          key: q.key,
         }),
     )
   ).json<Audit.Page>();

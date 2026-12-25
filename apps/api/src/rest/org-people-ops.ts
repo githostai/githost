@@ -211,8 +211,8 @@ function afterOf(url: URL): number | null {
 /**
  * @route GET /api/v3/orgs/:org/audit-log
  * GitHub's route: the org's audit log, the latest to happen first, for its owners and site administrators (403
- * for anyone else, 401 signed out). `?per_page=≤100&after=<_document_id>&by=&what=&why=`, Link-paged with
- * `after`; `by` is a person's login or an agent's `owner/name`: only what they did, and what followed from it. Each entry in GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
+ * for anyone else, 401 signed out). `?per_page=≤100&after=<_document_id>&by=&what=&why=&key=`, Link-paged with
+ * `after`; `by` is a person's login or an agent's `owner/name`: only what they did, and what followed from it. `key` is a saved key's id (`r12.3`): only what happened to it. Each entry in GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
  * `actor`, `org`, `repo`, `user`) and githost's whole entry as `entry`: `action` is its `what`,
  * `why` what it followed from (`repository-made`).
  */
@@ -254,6 +254,8 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
       by: whose?.id ?? null,
       what: wordOf(call.url, "what"),
       why: wordOf(call.url, "why"),
+      // The Tenant refuses one that's no key's id.
+      key: call.url.searchParams.get("key"),
     },
   );
   const rows = page.entries.map(

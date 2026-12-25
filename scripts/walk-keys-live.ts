@@ -150,6 +150,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
         ),
       );
       await both("key-removed");
+      await press(/^See who had it/);
+      await says(
+        "the log is that key's alone",
+        new RegExp(`Only what happened to key ${KEY}.*${NAME}-a`),
+      );
+      await both("log-one-key");
       await open("/settings/keys");
       await says("the key is removed", new RegExp(`^(?!.*${KEY})`));
       await open("/settings/security-log?what=key");

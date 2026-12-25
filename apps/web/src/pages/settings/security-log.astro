@@ -1,13 +1,13 @@
 ---
 // Settings → Security log: what changed in who can sign in as you, what acts for you and what it reaches,
 // newest first, by whoever did it (lib/account/audit.ts). Only you read it, not your agents. `?by=`, a
-// person's or an agent's login (`&id=` for one of several that had the name), `?what=` and `?why=` narrow it.
+// person's or an agent's login (`&id=` for one of several that had the name), `?key=`, a saved key's id, `?what=` and `?why=` narrow it.
 import AuditList from "../../components/AuditList.astro";
 import AuditNarrow from "../../components/AuditNarrow.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
-import { askedFor, auditOf, auditWord, emptyWords, whoseActs } from "../../lib/account/audit";
+import { askedFor, askedKey, auditOf, auditWord, emptyWords, whoseActs } from "../../lib/account/audit";
 import { viewerRef } from "../../lib/account/read";
 import { idKey, keyAt, keyLinks } from "../../lib/paging";
 
@@ -19,10 +19,13 @@ const word = (name: string): string | null => {
 };
 const what = word("what");
 const why = word("why");
+const key = askedKey(Astro.url);
 const { login: typed, id } = askedFor(Astro.url);
 const whose = typed === "" ? null : await whoseActs(services, typed, id);
 const at = keyAt(Astro.url, idKey);
-const page = typed !== "" && whose === null ? null : await auditOf(services, me.name, viewerRef(services).accountId, { before: at.after === null ? null : Number(at.after), by: whose?.id ?? null, what, why }, me.name);
+const page = typed !== "" && whose === null ? null : await auditOf(services, me.name, viewerRef(services).accountId, { before: at.after === null ? null : Number(at.after), by: whose?.id ?? null, what, why, key }, me.name);
+// The key as the entries call it; one with none here goes unnamed.
+const saved = key === null ? null : { id: key, name: page?.items[0]?.on ?? "that key" };
 const links = keyLinks(Astro.url, at, page?.next ?? null);
 ---
 <SettingsLayout title="Security log" current="security-log">
@@ -30,11 +33,11 @@ const links = keyLinks(Astro.url, at, page?.next ?? null);
     <Fragment slot="description">Changes to how you sign in, your tokens and connected apps, your agents and what they may do, your computers and who may start agents on them, who can reach your repositories, and their webhooks. Only you see it. What you change in an organization, its agents included, is in that organization's Audit log.</Fragment>
   </PageHeader>
   <div class="stack-lg">
-    <AuditNarrow typed={typed} whose={whose} what={what} why={why} where="your account and repositories" />
+    <AuditNarrow typed={typed} whose={whose} what={what} why={why} saved={saved} where="your account and repositories" />
     {page !== null && (
     <Pagination label="Pages of your security log" previous={links.previous} following={links.next}>
       {page.items.length === 0 ? (
-        <div class="set-sheet"><p class="set-empty">{emptyWords({ first: at.after === null, narrowed: what !== null || why !== null, more: page.next !== null, by: whose?.login ?? null })}</p></div>
+        <div class="set-sheet"><p class="set-empty">{emptyWords({ first: at.after === null, narrowed: what !== null || why !== null, more: page.next !== null, by: whose?.login ?? null, ofKey: key !== null })}</p></div>
       ) : (
         <AuditList rows={page.items} />
       )}

@@ -10,6 +10,7 @@ import { test } from "node:test";
 import type * as Audit from "@githost/lib/audit";
 import {
   acceptedActs,
+  askedKey,
   emptyWords,
   narrowedTo,
   rowOf,
@@ -1073,7 +1074,7 @@ void test("a skipped branch rule says which branch, what was skipped and the com
 });
 
 void test("one agent's log says when it did nothing, and narrowing it further keeps whose it is", () => {
-  const none = { first: true, narrowed: false, more: false };
+  const none = { first: true, narrowed: false, more: false, ofKey: false };
   strictEqual(
     emptyWords({ ...none, by: "harbor/scribe" }),
     "harbor/scribe changed nothing that this log keeps.",
@@ -1083,6 +1084,10 @@ void test("one agent's log says when it did nothing, and narrowing it further ke
     "harbor/scribe changed nothing of this kind.",
   );
   strictEqual(emptyWords({ ...none, by: null }), "Nothing recorded yet.");
+  strictEqual(
+    emptyWords({ ...none, by: null, ofKey: true }),
+    "This log has nothing about that key.",
+  );
   const at = "https://githost.test/settings/security-log";
   strictEqual(
     narrowedTo(
@@ -1096,6 +1101,12 @@ void test("one agent's log says when it did nothing, and narrowing it further ke
     narrowedTo(new URL(at), "why", "repository-made"),
     "/settings/security-log?why=repository-made",
   );
+  // One key's log stays that key's, and only an id githost writes asks for one.
+  strictEqual(
+    narrowedTo(new URL(`${at}?key=r12.3`), "what", "key-use"),
+    "/settings/security-log?key=r12.3&what=key-use",
+  );
+  strictEqual(askedKey(new URL(`${at}?key=NPM_TOKEN`)), null);
   // One of two agents that had the name stays that one.
   strictEqual(
     narrowedTo(new URL(`${at}?by=harbor%2Fscribe&id=12`), "what", "role"),
