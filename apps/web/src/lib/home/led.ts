@@ -314,6 +314,10 @@ export const waitsSince = (
 const wroteFirst = (a: Pick<LedAgent, "rests" | "stopped">): boolean =>
   a.stopped === null && a.rests !== null && a.rests.wrote !== null;
 
+/** The viewer wrote to it and may have an answer: what they're waiting to hear, before others at work (githost#981). */
+const answered = (a: Pick<LedAgent, "heardYou" | "stopped">): boolean =>
+  a.stopped === null && a.heardYou !== null;
+
 /** Whether it asked the viewer something and goes on working, so no time is lost until they answer. */
 export const goesOn = (
   a: Pick<LedAgent, "asksYou" | "inTurn" | "stopped">,
@@ -722,7 +726,8 @@ export function ledOf(
       };
     })
     // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. After those that
-    // have stopped for it, those that asked and go on. Then those that wrote to the viewer and stopped (githost#1041), then
+    // have stopped for it, those that asked and go on. Then those that wrote to the viewer and stopped (githost#1041), those that
+    // may have answered what the viewer wrote (githost#981), then
     // those at work, then the rest: agents here seldom say what they're on, so when they last spoke alone
     // would put one stopped days ago before those working now (githost#157).
     .sort((a, b) =>
@@ -734,11 +739,13 @@ export function ledOf(
           : (waitsSince(a) ?? Infinity) - (waitsSince(b) ?? Infinity)
         : wroteFirst(a) !== wroteFirst(b)
           ? Number(wroteFirst(b)) - Number(wroteFirst(a))
-          : a.working !== b.working
-            ? Number(b.working) - Number(a.working)
-            : a.saidAt === b.saidAt
-              ? b.agentId - a.agentId
-              : b.saidAt - a.saidAt,
+          : answered(a) !== answered(b)
+            ? Number(answered(b)) - Number(answered(a))
+            : a.working !== b.working
+              ? Number(b.working) - Number(a.working)
+              : a.saidAt === b.saidAt
+                ? b.agentId - a.agentId
+                : b.saidAt - a.saidAt,
     );
   return {
     agents: all.slice(0, shown),

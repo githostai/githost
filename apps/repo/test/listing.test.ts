@@ -2231,6 +2231,32 @@ describe("the owner's listing row", () => {
     await rests(["message"]);
     expect(await firstLed()).toBe(id(6));
     await rests(null);
+    // One the person wrote to today comes before those at work, read or not: they're waiting to hear from it.
+    expect(await firstLed()).toBe(id(7));
+    const writeTo6 = (at: number) =>
+      within((sql) => {
+        TimelineSql.insertMessage(sql, {
+          id: `later-${String(at)}`,
+          at,
+          accountId: id(6),
+          direction: "received",
+          fromId: A.person,
+          fromKind: "user",
+          toId: id(6),
+          toKind: "agent",
+          text: "And now?",
+          session: null,
+          via: null,
+          steering: true,
+        });
+      });
+    await writeTo6(Date.now() - 25 * 3_600_000);
+    expect(await firstLed()).toBe(id(7));
+    await writeTo6(Date.now());
+    expect(await firstLed()).toBe(id(6));
+    await within((sql) => {
+      sql.exec("DELETE FROM timeline_message WHERE text = 'And now?'");
+    });
     await team("none", null, null);
     // Somebody else's own: whose it is, and not its name (githost#994).
     await offline(5, A.stranger);

@@ -1112,4 +1112,22 @@ void test("an agent that has read what you wrote says so once it may have answer
   assert.deepEqual(heard(asleep, { status: { ...status, at: 2 } }), read);
   assert.equal(heard(asleep, {}, HEARD + 24 * 3_600_000), null);
   assert.equal(heard(asleep, { heardYou: undefined }), null);
+  // It comes before those at work, who have said something since: it's whom the reader is waiting to hear from.
+  const page = {
+    agents: [
+      row(1, 90, { run: { ...run, state: "running", resting: null } }),
+      row(2, 5, { heardYou: read, run: { ...run, ...asleep } }),
+    ],
+    more: false,
+    quiet: 0,
+    quietIds: [],
+    whole: true,
+    teams: [],
+    away: [],
+    opened: [],
+  };
+  assert.deepEqual(
+    ledOf([page], "ada", 1, LED_SHOWN, HEARD + 5).agents.map((a) => a.agentId),
+    [2, 1],
+  );
 });
