@@ -11507,7 +11507,7 @@ void describe("server rendering", () => {
       const said = lines.join("\n");
       assert.match(
         said,
-        /started for this repository, so they probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/made-since, acceptance\/just-ended\.\n/,
+        /started for this repository, so they probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/made-since, acceptance\/just-ended \(session over\)\.\n/,
       );
       assert.match(
         said,
@@ -11536,6 +11536,65 @@ void describe("server rendering", () => {
       );
     }
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
+    // Their sessions are ended in one press, asked first, each with a box: not the one whose session is over.
+    const gonePath =
+      "/acceptance/atlas/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN";
+    assert.match(
+      gone,
+      /confirm=end-sessions#end-sessions"[^>]*>(?:\s|<[^>]+>)*End all 4 sessions…/,
+    );
+    const ask = await page(`${gonePath}&confirm=end-sessions`);
+    assert.match(ask, /End the sessions of 4 agents\?/);
+    assert.match(ask, /Untick any you've renewed/);
+    assert.deepEqual(
+      [...ask.matchAll(/>([^<>]+)<\/span> \(could have it\)/g)].map(
+        (m) => m[1],
+      ),
+      ["acceptance/wanderer"],
+    );
+    assert.deepEqual(
+      [...ask.matchAll(/name="agent" value="([^"]+)" checked/g)].map(
+        (m) => m[1],
+      ),
+      ["keeper", "going-down", "made-since", "wanderer"].map(
+        (x) => `acceptance/${x}`,
+      ),
+    );
+    const end = await fetch(base + gonePath, {
+      method: "POST",
+      body: new URLSearchParams([
+        ["action", "end-sessions"],
+        ["agent", "ada/builder-1"],
+        ["agent", "acceptance/no-such-agent"],
+        // The call to this one breaks off, and the others are said all the same.
+        ["agent", "ada/tern"],
+      ]),
+      headers: {
+        cookie: `githost_session=${SESSION}`,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(end.status, 303);
+    const to = end.headers.get("location") ?? "";
+    assert.equal(
+      to,
+      `${gonePath}&ended=1&not=acceptance%2Fno-such-agent&not=ada%2Ftern`,
+    );
+    const after = await page(to);
+    assert.match(after, /1 session is ending, or already over\./);
+    assert.match(
+      after,
+      /2 sessions weren't ended:(?:\s|<[^>]+>)*acceptance\/no-such-agent</,
+    );
+    // At an organization, most of those named may never have had it, so no one press ends them all.
+    assert.doesNotMatch(
+      await page(
+        "/orgs/acceptance/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
+      ),
+      /End all \d+ sessions/,
+    );
     // Not a green message that sounds finished, while a copy may be left (#1071).
     assert.match(
       gone,
@@ -11547,7 +11606,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(later, /OLD_TOKEN|HELD_TOKEN/);
     assert.match(
       named(later).join("\n"),
-      /probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/just-ended\.\n/,
+      /probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/just-ended \(session over\)\.\n/,
     );
     // Another repository had none.
     assert.doesNotMatch(
@@ -11561,7 +11620,7 @@ void describe("server rendering", () => {
           "/orgs/acceptance/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
         ),
       ).join("\n"),
-      /could have it: acceptance\/keeper, acceptance\/going-down, acceptance\/wanderer, acceptance\/elsewhere, acceptance\/made-since, acceptance\/just-ended\./,
+      /could have it: acceptance\/keeper, acceptance\/going-down, acceptance\/wanderer, acceptance\/elsewhere, acceptance\/made-since, acceptance\/just-ended \(session over\)\./,
     );
     assert.match(
       gone,

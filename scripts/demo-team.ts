@@ -185,31 +185,37 @@ const finishStop = async (session: string): Promise<void> => {
 };
 let live = seeded.live ?? [];
 const withMachine = new Set(seeded.machines?.map((m) => m.agent));
+const asMara = async (path: string): Promise<unknown> => {
+  const r = await fetch(`${base}/api/v3${path}`, {
+    headers: { authorization: `Bearer ${seeded.token}` },
+  });
+  if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
+  return r.json();
+};
 /**
- * The live sessions of the agents with a made-up machine that are stopped: of those that changed last, as mara's list
- * of them says. No other's stop is finished here: the walks that look at one do that themselves.
+ * The live sessions of the agents with a made-up machine that were told to end, by Stop or End session: of those that
+ * changed last, as each session's own row says. No other's is finished here: the walks that look at one do that
+ * themselves.
  */
 const ofStopped = async (): Promise<ReadonlySet<string>> => {
-  const r = await fetch(
-    `${base}/api/v3/orgs/harbor/agents?sort=changed&per_page=100`,
-    { headers: { authorization: `Bearer ${seeded.token}` } },
-  );
-  if (!r.ok) throw new Error(`the team's agents: ${String(r.status)}`);
-  const rows = (await r.json()) as {
+  const rows = (await asMara(
+    "/orgs/harbor/agents?sort=changed&per_page=100",
+  )) as {
     id: number;
+    login: string;
     run: { id: string; status: string } | null;
-    suspended: { cause: string } | null;
   }[];
-  return new Set(
-    rows.flatMap(({ id, run, suspended }) =>
-      !withMachine.has(id) ||
-      suspended?.cause !== "suspended" ||
-      run === null ||
-      run.status === "completed"
-        ? []
-        : [run.id],
-    ),
+  const told = await Promise.all(
+    rows.map(async ({ id, login, run }) => {
+      if (!withMachine.has(id) || run === null || run.status === "completed")
+        return [];
+      const { state } = (await asMara(
+        `/users/${encodeURIComponent(login)}/sessions/${run.id}`,
+      )) as { state: string };
+      return state === "stopping" ? [run.id] : [];
+    }),
   );
+  return new Set(told.flat());
 };
 /** Those of them that ran here at the last beat. They end at the next, so a stop takes a minute or two. */
 let ending: readonly string[] = [];
