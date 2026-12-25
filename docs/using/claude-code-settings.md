@@ -44,8 +44,8 @@ When they aren't used, the repository's `ask` and `deny` rules hold all the same
 The agent is told that the rest isn't used, and its page says why under **Settings**. Rules about githost's own tools
 (`mcp__githost…`) are left out, so that the agent can always reach you. With several repositories, though, none of
 their settings are used, those rules included, because one repository's rules aren't for the others. The agent is told, and
-if any of the repositories keeps settings, its page names them. On a computer of yours, you're told only with a
-githost-runner later than 0.9.4.
+if any of the repositories keeps settings, its page names them. On a computer of yours, you're told from
+githost-runner 0.9.5 on.
 
 In your codespace, your own Claude Code settings there count too, as they do for you. Your own MCP servers don't come along:
 the agent has githost's and the repository's.
