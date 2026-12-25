@@ -4,8 +4,11 @@
 //
 //   node scripts/release/cut.ts draft <version> <commit>      builds it on GitHub and drafts the release
 //   node scripts/release/cut.ts watch <run>                   waits for a run, and starts again what GitHub cancelled
-//   node scripts/release/cut.ts check <version> <notes.md>    everything publish asks of a draft, and nothing changed
-//   node scripts/release/cut.ts publish <version> <notes.md>  publishes it, and tries what's published
+//   node scripts/release/cut.ts check <version> <notes.md> [<run>]    everything publish asks of a draft, and nothing changed
+//   node scripts/release/cut.ts publish <version> <notes.md> [<run>]  publishes it, and tries what's published
+//
+// The last <run> is for a trial that was wrong when the archives aren't: one of release.yml's that tried the same
+// archives again (`-f tries=`), with the trial mended, and passed.
 //
 // It works through `gh`, signed in as somebody who can write to githostai/githost and githostai/homebrew-tap.
 import { spawnSync } from "node:child_process";
@@ -175,19 +178,42 @@ async function watch(id: string): Promise<boolean> {
   }
 }
 
+/** Whether the trials of a draft's archives passed: in the run that built them, or, where a trial failed that was
+ *  itself wrong, in `again`, a run that tried the same archives with the trial mended. That run's log, whose sums say
+ *  which archives it had. */
+function tried(
+  release: Release,
+  version: string,
+  again: string,
+): string | undefined {
+  const last = runsOf(release.target_commitish)[0];
+  if (last?.conclusion === "success") return undefined;
+  if (last?.status !== "completed" || again === "")
+    throw new Error(
+      `the trials of ${release.target_commitish} haven't passed: ${last?.conclusion ?? "no run"}`,
+    );
+  const run = JSON.parse(
+    gh("run", "view", again, "-R", REPO, "--json", "conclusion,displayTitle"),
+  ) as { conclusion: string; displayTitle: string };
+  // release.yml's `run-name`.
+  const title = `release ${version}, run ${String(last.databaseId)} tried again`;
+  if (run.displayTitle !== title)
+    throw new Error(`run ${again} is "${run.displayTitle}", not "${title}"`);
+  if (run.conclusion !== "success")
+    throw new Error(`run ${again} hasn't passed: ${run.conclusion}`);
+  return gh("run", "view", again, "-R", REPO, "--log");
+}
+
 /** The draft, its notes and its formula, once everything publishing rests on has held. */
 function check(
   version: string,
   notes: string,
+  again: string,
 ): { release: Release; body: string; formula: Buffer } {
   const release = releaseOf(version);
   if (release === undefined) throw new Error(`${version} has no draft`);
   if (!release.draft) throw new Error(`${version} is out already`);
-  const last = runsOf(release.target_commitish)[0];
-  if (last?.conclusion !== "success")
-    throw new Error(
-      `the trials of ${release.target_commitish} haven't passed: ${last?.conclusion ?? "no run"}`,
-    );
+  const log = tried(release, version, again);
   const body = readFileSync(notes, "utf8");
   if (!body.includes(`**New in ${version}:**`) || body.includes("TO WRITE"))
     throw new Error(`${notes} isn't finished, or is another version's`);
@@ -210,6 +236,8 @@ function check(
       if (have !== want) throw new Error(`${name} isn't what its sum says`);
       if (name.endsWith(".tar.gz") && !formula.includes(want))
         throw new Error(`the formula hasn't ${name}'s sum`);
+      if (log !== undefined && !log.includes(want))
+        throw new Error(`run ${again} doesn't say it had this ${name}`);
     }
     return { release, body, formula };
   } finally {
@@ -217,8 +245,12 @@ function check(
   }
 }
 
-async function publish(version: string, notes: string): Promise<boolean> {
-  const { release, body, formula } = check(version, notes);
+async function publish(
+  version: string,
+  notes: string,
+  again: string,
+): Promise<boolean> {
+  const { release, body, formula } = check(version, notes, again);
   const api = (method: string, path: string, body: object): string =>
     run("gh", ["api", "-X", method, path, "--input", "-"], {
       input: JSON.stringify(body),
@@ -259,20 +291,20 @@ async function publish(version: string, notes: string): Promise<boolean> {
   }
 }
 
-const [step, a = "", b = ""] = process.argv.slice(2);
+const [step, a = "", b = "", c = ""] = process.argv.slice(2);
 try {
   if (step === "draft" && /^\d+\.\d+\.\d+$/.test(a) && b !== "")
     await draft(a, b);
   else if (step === "watch" && a !== "")
     process.exitCode = (await watch(a)) ? 0 : 1;
   else if (step === "check" && b !== "") {
-    const { release } = check(a, b);
+    const { release } = check(a, b, c);
     console.log(`${a} can be published: ${release.target_commitish}`);
   } else if (step === "publish" && b !== "")
-    process.exitCode = (await publish(a, b)) ? 0 : 1;
+    process.exitCode = (await publish(a, b, c)) ? 0 : 1;
   else {
     console.error(
-      "cut.ts draft <version> <commit> | watch <run> | check <version> <notes.md> | publish <version> <notes.md>",
+      "cut.ts draft <version> <commit> | watch <run> | check <version> <notes.md> [<run>] | publish <version> <notes.md> [<run>]",
     );
     process.exitCode = 2;
   }
