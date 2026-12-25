@@ -16,6 +16,10 @@
 // With SEVERAL=1 the agent has a second repository, so none of the first one's rules are used: the agent is told, its page
 // names the repository that keeps some, and the step it denies runs, as the person's own settings allow it.
 //
+// With CHANGED=1 the repository has no rules as the agent begins, and has a clone. They're pushed while it sleeps, its clone
+// on a branch of its own with a file changed. A message wakes it, and they hold though its clone never gets them
+// (githost#1080). It takes a githost-runner of 0.9.8 or later.
+//
 // PLUGIN=<folder> gives the computer another plugin than this checkout's, such as the release's own.
 //
 // Needs Docker. The model and the sign-in to Claude are made up, as in walk-question.ts, and so the runner is given a
@@ -95,6 +99,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const claude = must(process.env["CLAUDE"], "CLAUDE");
   const before = process.env["BEFORE"];
   const several = process.env["SEVERAL"] === "1";
+  const changed = process.env["CHANGED"] === "1";
   const name = `walk-rules-${Date.now().toString(36)}`;
   const plugin = withoutRules(
     process.env["PLUGIN"] ?? join(import.meta.dirname, "../../plugins/githost"),
@@ -115,14 +120,18 @@ export default async function walk(w: LiveWalk): Promise<void> {
     });
     check("the repository is made", made.status === 201, made.status);
     repo = `${me}/${name}`;
-    const kept = await api(
-      "PUT",
-      `/repos/${repo}/contents/.claude/settings.json`,
-      {
-        message: "Rules for Claude Code",
-        content: base64(JSON.stringify(SETTINGS, null, 2)),
-      },
-    );
+    const file = `/repos/${repo}/contents/.claude/settings.json`;
+    const { permissions, ...noRules } = SETTINGS;
+    const kept = await api("PUT", file, {
+      message: "Settings for Claude Code",
+      content: base64(
+        JSON.stringify(
+          changed ? noRules : { permissions, ...noRules },
+          null,
+          2,
+        ),
+      ),
+    });
     check("it keeps its settings", kept.status === 201, kept.status);
     if (several) {
       const other = { name: `${name}-b`, private: true, auto_init: true };
@@ -254,21 +263,39 @@ export default async function walk(w: LiveWalk): Promise<void> {
       runner: computer,
       // With several, a start clones those it names.
       ...(second === undefined ? {} : { repos: [repo, second] }),
-      message: before === undefined ? steps : HELLO,
+      message: before === undefined && !changed ? steps : HELLO,
     });
     check("it's started", started.status === 202, started.status);
 
-    if (before !== undefined) {
-      step("updates the computer while the agent sleeps");
+    const clone = `"$(dirname "$(find ~ -path '*/${name}/.git' -prune | head -1)")"`;
+    let head: string | undefined;
+    if (before !== undefined || changed)
       await until("it slept", 240, async () => {
         const { state } = obj((await api("GET", `${at}/sessions`)).body);
         return state === "asleep";
       });
+    if (changed) {
+      step("pushes rules its clone doesn't have, while it sleeps");
+      head = inside(
+        `cd ${clone} && git switch -qc its-own && echo mine >> README.md && git rev-parse HEAD`,
+      );
+      const { sha } = obj((await api("GET", file)).body);
+      const stricter = await api("PUT", file, {
+        message: "Rules for Claude Code",
+        content: base64(JSON.stringify(SETTINGS, null, 2)),
+        sha,
+      });
+      check("the rules are pushed", stricter.status === 200, stricter.status);
+    }
+    if (before !== undefined) {
+      step("updates the computer while the agent sleeps");
       inside("pkill -INT -x githost-runner || true");
       await until("it stops", 60, () => first.exitCode !== null);
       installs(runner);
       console.log(`  ${inside("githost-runner --version")}`);
       await standsBy();
+    }
+    if (before !== undefined || changed) {
       const sent = await api("POST", `${at}/messages`, { text: steps });
       check("a message is taken", sent.status === 201, sent.status);
     }
@@ -332,8 +359,19 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const asks = JSON.stringify(await open());
     check("it asks about the push", asks.includes(ASKED), asks.slice(0, 400));
     console.log(`  ${results().join("\n  ")}`);
-    if (before !== undefined)
+    if (before !== undefined || changed)
       check("it's the conversation it began", conversation().includes(HELLO));
+    if (head !== undefined) {
+      const is = inside(
+        `cd ${clone} && git rev-parse HEAD && git branch --show-current && git status --short && grep -c 'git push' .claude/settings.json || true`,
+      );
+      check(
+        "its clone, its branch and its changed file are as it left them, without the rules",
+        is === `${head}\nits-own\nM README.md\n0` ||
+          is === `${head}\nits-own\n M README.md\n0`,
+        is,
+      );
+    }
     check(
       "a step no rule names ran, and nobody was asked",
       results().some((r) => r.includes("plain-ran")),
@@ -341,9 +379,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     check(
       "the step the repository denies was refused",
       results().some((r) => /denied|permission/i.test(r)) &&
-        !inside(
-          `git -C "$(dirname "$(find ~ -path '*/${name}/.git' -prune | head -1)")" tag`,
-        ).includes("never-made"),
+        !inside(`git -C ${clone} tag`).includes("never-made"),
     );
     await sleep(20_000);
     check("the push waits", !(await branches()).includes("asked-first"));

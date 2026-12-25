@@ -5205,6 +5205,36 @@ fn on_a_computer_a_repositorys_ask_and_deny_rules_hold() {
     );
 }
 
+/// A hook somebody adds isn't used on a person's own computer, and that's said though the agent's clone hasn't got it
+/// (githost#1080).
+#[test]
+fn on_a_computer_a_hook_added_later_is_said_not_to_be_used() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let code = fake.repo("work");
+    let r = start_runner(&fake, json!({}), json!({ "idleMs": 1500 }));
+    fake.push_job(
+        json!({ "id": "h1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "repos": [{ "url": code }] }),
+    );
+    let a = ack_of(&fake, "h1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let words = "Of this repository's Claude Code settings, none are used";
+    assert!(!roster(&r).contains(words));
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren-1/state" && c.2["state"] == "asleep"
+    });
+    let hook = json!({ "hooks": { "Stop": [] } });
+    keeps_for_claude(&fake, "work", &[(".claude/settings.json", hook)]);
+    fake.push_job(
+        json!({ "id": "h2", "kind": "wake", "agent": { "login": "wren" }, "session": "s-wren-1" }),
+    );
+    let a = ack_of(&fake, "h2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(newest(&roster(&r))["next"].to_string().contains(words));
+    fake.wait_call(30, |c| c.2["sessions"].to_string().contains(words));
+}
+
 /// githost#1080: a change to a repository's settings reaches an agent that has a clone already. Its rules hold from the
 /// next start or wake whatever the clone has, the rest comes with the clone going forward where nothing of the agent's
 /// is in the way, and where something is, that stays as it was, and the agent and its page say so.
