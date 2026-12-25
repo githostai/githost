@@ -5122,6 +5122,11 @@ export class Questions {
     return this.steps.get(id)?.put === true;
   }
 
+  /** Whether it has started: whatever it then says, it wasn't refused. */
+  hasRun(id: string): boolean {
+    return this.steps.get(id)?.ran === true;
+  }
+
   /** The command that runs what its person allowed, where that's nearly this step. */
   runsAs(id: string): Allowed | undefined {
     return this.steps.get(id)?.run;
@@ -5917,7 +5922,10 @@ export interface Host {
       path: string,
       options: { as: "bytes"; offset?: number; length?: number },
     ): Promise<string | { base64: string }>;
-    stat(path: string): Promise<{ size: number }>;
+    stat(
+      path: string,
+      options?: { resolve: boolean },
+    ): Promise<{ size: number; realPath?: string | undefined }>;
     list(path: string): Promise<
       readonly {
         name: string;
@@ -10301,6 +10309,13 @@ const partHint = ({ run, here, there, settings }: Allowed): string =>
 export const allowedHint = (allowed: Allowed): string =>
   allowed.part ? partHint(allowed) : elsewhereHint(allowed);
 
+/**
+ * Said beside the result where the plugin went to the folder it was allowed in for an agent that hadn't (githost#1004).
+ * What ran isn't the line the agent wrote, so it reads the one that did. Claude Code says itself which folder it's in now.
+ */
+export const ranThereNote = ({ run, here }: Allowed): string =>
+  `githost: your person allowed this in another folder than ${here}, so it was run there. This is what ran:\n${run}`;
+
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 
 /** The rules that asked for a person where none can be asked, by the step's id: the latest few. */
@@ -10618,9 +10633,15 @@ export function register(on: On): void {
   /** What tells a runner on a person's machine which of the conversation it may send. */
   let rulesSaid: RulesSaid | undefined;
   let questions: Questions | undefined;
+  /** The folder this session began in, as an agent that wakes does whatever folder it was in before. */
+  let wokeIn: string | undefined;
+  /** The agent has gone somewhere since, and come back or not: from then on, the folder it's in is one it chose. */
+  let hasMoved = false;
   /** What waits for the person, said above their prompt. */
   let waitingLine: string | undefined;
   on("session.start", async ($, e, next) => {
+    // Once: a cleared or compacted conversation goes on wherever it is.
+    wokeIn ??= await $.session.cwd().catch(() => undefined);
     // A reload runs register and session.start again with fresh module state;
     // `every` stops at the reload, so the new copy's loop is the only one.
     if (courier === undefined) {
@@ -11161,23 +11182,86 @@ export function register(on: On): void {
       : askRuleHint(rule);
   };
   // A step whose question its person may answer from githost, followed from its start to its end (Questions).
-  on("tool.call", { tool: ASKED_TOOLS }, async (_$, e, next) => {
+  on("tool.call", { tool: ASKED_TOOLS }, async ($, e, next) => {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
     if (!isObj(e) || id === undefined) return await next(e);
-    questions?.began(id, str(e, "tool") ?? "", str(e, "agentId"), e);
-    let done: unknown;
-    try {
-      done = await next(e);
-      const rule = runs === true ? askRuleOf(e) : undefined;
-      const refused = rule === undefined ? undefined : refusalOf(done);
-      return rule === undefined || refused === undefined
-        ? done
-        : {
-            deny: `${refused}\n${hintFor(id, rule, str(e, "command"))}`,
-          };
-    } finally {
-      questions?.ended(id, done);
-    }
+    const once = async (
+      given: typeof e,
+    ): Promise<{
+      answer: unknown;
+      ran: boolean;
+      allowed?: Allowed | undefined;
+    }> => {
+      questions?.began(
+        id,
+        str(given, "tool") ?? "",
+        str(given, "agentId"),
+        given,
+      );
+      // Of this try alone: a rule that asked about the one before says nothing of it.
+      askRules.delete(id);
+      let done: unknown;
+      try {
+        done = await next(given);
+        const ran = questions?.hasRun(id) === true;
+        // What a step that ran says of permissions is its own: `make: Permission denied`.
+        const rule = runs === true && !ran ? askRuleOf(given) : undefined;
+        const refused = rule === undefined ? undefined : refusalOf(done);
+        return rule === undefined || refused === undefined
+          ? { answer: done, ran }
+          : {
+              answer: {
+                deny: `${refused}\n${hintFor(id, rule, str(given, "command"))}`,
+              },
+              ran,
+              allowed: questions?.runsAs(id),
+            };
+      } finally {
+        questions?.ended(id, done);
+      }
+    };
+    const isHelper = str(e, "agentId") !== undefined;
+    // A hook hears one folder from its start to its end, so where a step left the agent shows as the next begins.
+    if (!isHelper && (await $.session.cwd().catch(() => undefined)) !== wokeIn)
+      hasMoved = true;
+    const { answer, allowed, ran } = await once(e);
+    // There and back in one command.
+    if (
+      ran &&
+      !isHelper &&
+      /\b(?:cd|pushd|popd)\b/.test(str(e, "command") ?? "")
+    )
+      hasMoved = true;
+    // Exactly what its person allowed, asked for from the folder it woke in: it hasn't chosen that folder, so the plugin
+    // goes to the one they were shown, and Claude Code and githost judge that line like any other (githost#1004). One
+    // that has gone somewhere since may mean where it is, and is told instead; so is one whose folder has become a link
+    // to another place, or is gone.
+    if (
+      allowed?.there === undefined ||
+      allowed.part ||
+      allowed.here !== wokeIn ||
+      hasMoved ||
+      isHelper ||
+      (await $.fs.stat(allowed.there, { resolve: true }).then(
+        (s) => s.realPath,
+        () => undefined,
+      )) !== allowed.there
+    )
+      return answer;
+    const there = await once({ ...e, command: allowed.run });
+    if (!isObj(there.answer) || typeof there.answer.deny === "string")
+      return there.answer;
+    hasMoved = true;
+    const { context } = there.answer;
+    return {
+      ...there.answer,
+      context: [
+        ...(Array.isArray(context)
+          ? context.filter((c) => typeof c === "string")
+          : []),
+        ranThereNote(allowed),
+      ],
+    };
   });
   on(
     "tool.check",

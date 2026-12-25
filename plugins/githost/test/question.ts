@@ -15,6 +15,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,6 +68,10 @@ interface Case {
   early?: number;
   /** A yes waits on githost for this command (githost#1004). */
   waits?: string;
+  /** That yes is for the folder this case makes, `harbor/tides`, and this is the command without the `cd` to it. */
+  pointsFrom?: string;
+  /** The folder it's for is a link to another by then. */
+  isLink?: boolean;
   /** Its folder's own `.claude/settings.json`. */
   project?: Record<string, unknown>;
   seconds: number;
@@ -513,6 +518,121 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "allowed in another folder than the one the agent woke in: it's run there, and the agent reads what ran",
+    call: 'CALL Bash {"command":"touch ran && echo permission-$((40+2))","description":"Try it"}',
+    mode: "dontAsk",
+    project: ASKS_TOUCH,
+    pointsFrom: "touch ran && echo permission-$((40+2))",
+    // The same again: the yes is used up, so its person is asked, about where the agent now is.
+    keys: [
+      [
+        18,
+        'CALL Bash {"command":"touch ran && echo permission-$((40+2))","description":"Again"}',
+      ],
+      [20, "\r"],
+    ],
+    seconds: 32,
+    holds: ({ made, ran, read, stub }) => {
+      assert.equal(ran, false, "nothing ran where it woke");
+      assert.equal(made("harbor/tides/ran"), true);
+      assert.match(read, /permission-42/);
+      assert.match(
+        read,
+        /so it was run there\. This is what ran:.{1,4}cd \/\S+\/harbor\/tides && touch ran/,
+      );
+      // Claude Code's own words on where that left it.
+      assert.match(read, /directory: \/\S+\/harbor\/tides \(was /);
+      const [first, second] = stub.questions;
+      assert.deepEqual([first?.id, first?.over], ["y1", "allowed"]);
+      assert.equal(stub.questions.length, 2, "one yes is for one step");
+      assert.match(String(second?.args.folder), /\/harbor\/tides$/);
+    },
+  },
+  {
+    name: "allowed in another folder, and it fails there: that's no refusal, and the agent hears what it said",
+    call: 'CALL Bash {"command":"touch ran && echo permission denied-$((40+2)) && false","description":"Try it"}',
+    mode: "dontAsk",
+    project: ASKS_TOUCH,
+    pointsFrom: "touch ran && echo permission denied-$((40+2)) && false",
+    seconds: 24,
+    holds: ({ made, read, stub }) => {
+      assert.equal(made("harbor/tides/ran"), true);
+      assert.match(read, /denied-42/);
+      assert.match(read, /so it was run there/);
+      assert.doesNotMatch(read, /nobody can be asked here/);
+      assert.equal(stub.questions[0]?.over, "allowed");
+    },
+  },
+  {
+    name: "allowed in another folder, where a rule refuses going there: it's refused, and nothing is used",
+    call: 'CALL Bash {"command":"touch ran"}',
+    mode: "dontAsk",
+    project: {
+      permissions: {
+        allow: ["Bash"],
+        ask: ["Bash(touch:*)"],
+        deny: ["Bash(cd:*)"],
+      },
+    },
+    pointsFrom: "touch ran",
+    seconds: 24,
+    holds: ({ made, ran, read, stub }) => {
+      assert.equal(ran || made("harbor/tides/ran"), false);
+      assert.match(read, /denied/);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+  {
+    name: "allowed in another folder that's a link by now: it's told, and nothing runs",
+    call: 'CALL Bash {"command":"touch ran"}',
+    mode: "dontAsk",
+    project: ASKS_TOUCH,
+    pointsFrom: "touch ran",
+    isLink: true,
+    seconds: 24,
+    holds: ({ made, ran, read, stub }) => {
+      assert.equal(ran || made("harbor/tides/ran"), false);
+      assert.match(read, /they haven't been asked again/);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+  {
+    name: "allowed in another folder, by an agent that went somewhere and came back: it's told, and nothing runs",
+    call: 'CALL Bash {"command":"mkdir sub && cd sub"}',
+    mode: "dontAsk",
+    project: ASKS_TOUCH,
+    pointsFrom: "touch ran",
+    keys: [
+      [16, 'CALL Bash {"command":"cd .."}'],
+      [18, "\r"],
+      [24, 'CALL Bash {"command":"touch ran"}'],
+      [26, "\r"],
+    ],
+    seconds: 36,
+    holds: ({ made, ran, read, stub }) => {
+      assert.equal(ran || made("harbor/tides/ran"), false);
+      assert.match(read, /they haven't been asked again/);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+  {
+    name: "allowed in another folder, by an agent that has gone somewhere since: it's told, and nothing runs",
+    call: 'CALL Bash {"command":"mkdir sub && cd sub"}',
+    mode: "dontAsk",
+    project: ASKS_TOUCH,
+    pointsFrom: "touch ran",
+    keys: [
+      [16, 'CALL Bash {"command":"touch ran"}'],
+      [18, "\r"],
+    ],
+    seconds: 28,
+    holds: ({ made, read, stub }) => {
+      assert.equal(made("sub/ran") || made("harbor/tides/ran"), false);
+      assert.match(read, /they haven't been asked again/);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+  {
     name: "a rule that asks a person first, about a command with a key in it: nothing of it leaves",
     call: `CALL Bash {"command":"touch ran && echo ${KEY}","description":"Try it"}`,
     mode: "dontAsk",
@@ -706,7 +826,20 @@ async function run(c: Case): Promise<string | undefined> {
       JSON.stringify(c.project),
     );
   }
+  const there = join(realpathSync(work), "harbor", "tides");
+  if (c.pointsFrom !== undefined) {
+    mkdirSync(dirname(there), { recursive: true });
+    if (c.isLink === true) symlinkSync(mkdtempSync(join(base, "o-")), there);
+    else mkdirSync(there);
+  }
   const stub = await startStub({
+    ...(c.pointsFrom === undefined
+      ? {}
+      : {
+          pointsFrom: c.pointsFrom,
+          pointsTo: there,
+          waits: `cd ${there} && ${c.pointsFrom}`,
+        }),
     shared: c.window === true && c.unshared !== true,
     runner: c.window !== true,
     computer: c.window === true,
