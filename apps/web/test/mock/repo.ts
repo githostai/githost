@@ -5434,6 +5434,9 @@ const TENANTS: Record<
       });
     const codespaces = codespacesAccess(method, url, body);
     if (codespaces !== undefined) return codespaces;
+    // Who has nothing here but what every member gets (githost#1063): grace, and two its question only counts.
+    if (method === "GET" && url.pathname === "/reach/base/only")
+      return json({ count: 3, more: false, accountIds: [102] });
     // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
     // builder-1, x-sync and ledger-bot. A PUT answers what it was set to, with the same three still counted.
     if (

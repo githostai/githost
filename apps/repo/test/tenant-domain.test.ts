@@ -8316,6 +8316,87 @@ describe("a writer bringing their own agent (githost#648)", () => {
       expect(await roleOf(BROUGHT + 1)).toBe("write");
     });
 
+    it("names who has nothing here but the base role, to an owner alone", async () => {
+      const only = async () =>
+        await ok(org(), "GET", "/reach/base/only", as("person"));
+      const before = (await only()) as Reach.BaseOnlyAnswer;
+      const LONE = 7_001;
+      const TEAMED = 7_002;
+      const GIVEN = 7_003;
+      const EMPTY = 7_004;
+      // Their only role, and their team's, is on a repository that was deleted: kept for its restore.
+      const DELETED = 7_005;
+      const TEAM_DELETED = 7_006;
+      const GONE = 9_999_999;
+      await runInDurableObject(
+        env.TenantDomain.getByName(org()),
+        (_i: unknown, state: DurableObjectState) =>
+          seeded(state, () => {
+            const { sql } = state.storage;
+            for (const id of [
+              LONE,
+              TEAMED,
+              GIVEN,
+              EMPTY,
+              DELETED,
+              TEAM_DELETED,
+            ])
+              sql.exec(
+                "INSERT INTO members (account_id, role) VALUES (?, 'member')",
+                id,
+              );
+            for (const [team, person] of [
+              [901, TEAMED],
+              // A team that gives nothing keeps nobody in.
+              [902, EMPTY],
+              [903, TEAM_DELETED],
+            ] as const) {
+              sql.exec(
+                "INSERT INTO teams (team_id, slug, name) VALUES (?, ?, ?)",
+                team,
+                `t${String(team)}`,
+                `t${String(team)}`,
+              );
+              sql.exec(
+                "INSERT INTO team_members (team_id, account_id) VALUES (?, ?)",
+                team,
+                person,
+              );
+            }
+            sql.exec(
+              "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, 901, 'read')",
+              REPOS.orgRepo,
+            );
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'read')",
+              REPOS.orgRepo,
+              GIVEN,
+            );
+            sql.exec(
+              "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, 903, 'write')",
+              GONE,
+            );
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
+              GONE,
+              DELETED,
+            );
+          }),
+      );
+      expect(await only()).toEqual({
+        count: before.count + 4,
+        more: false,
+        accountIds: [...before.accountIds, LONE, EMPTY, DELETED, TEAM_DELETED],
+      });
+      for (const [who, status] of [
+        ["member", 403],
+        ["stranger", 404],
+      ] as const)
+        expect(
+          (await call(org(), "GET", "/reach/base/only", as(who))).status,
+        ).toBe(status);
+    });
+
     it("is the owners' to read and to set", async () => {
       // A member is refused; anyone outside doesn't see it's there.
       for (const [who, status] of [
@@ -10055,6 +10136,56 @@ describe("a site administrator's step into somebody's own, told to them (githost
     ]);
   });
 
+  it("reads one saved key's entries alone, latest first, a page at a time", async () => {
+    const copy = (seq: number, id: string, what: string, by: Account) => ({
+      seq,
+      entry: JSON.stringify({
+        v: 1,
+        act: `act-${String(seq)}`,
+        at: seq,
+        by: { kind: "user", id: A[by], owner: null, chain: [] },
+        admin: false,
+        through: null,
+        from: null,
+        what,
+        who: { kind: "account", id: A.member },
+        on: { kind: "key", id },
+        before: null,
+        after: {},
+      }),
+      names: [],
+    });
+    await ok(tenantName("org"), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r9",
+      copies: [
+        copy(1, "r9.1", "key", "person"),
+        copy(2, "r9.1", "key-use", "person"),
+        copy(3, "r9.12", "key-use", "person"),
+        copy(4, "r9.1", "key-use", "member"),
+      ],
+    });
+    const read = async (query: string): Promise<Audit.Page> =>
+      (await ok(
+        tenantName("org"),
+        "GET",
+        `/audit?${query}`,
+        as("person"),
+      )) as Audit.Page;
+    const times = (page: Audit.Page): number[] =>
+      page.entries.map((l) => l.entry.at);
+    expect(times(await read("key=r9.1"))).toEqual([4, 2, 1]);
+    expect(times(await read("key=r9.1&what=key-use"))).toEqual([4, 2]);
+    expect(times(await read(`key=r9.1&by=${String(A.person)}`))).toEqual([
+      2, 1,
+    ]);
+    const first = await read("key=r9.1&limit=2");
+    expect(times(first)).toEqual([4, 2]);
+    const rest = await read(`key=r9.1&limit=2&before=${String(first.next)}`);
+    expect(times(rest)).toEqual([1]);
+    expect(rest.next).toBeNull();
+    expect((await read("key=r9.7")).entries).toEqual([]);
+  });
+
   it("tells an act that names one this log never had as its own, and once where it has it", async () => {
     const send = async (seq: number, act: string, from: string | null) =>
       await ok(tenantName("org"), "POST", "/audit/copies", repoSvc("audit"), {
@@ -11405,6 +11536,7 @@ describe("the audit log, read (GET /audit)", () => {
             by: more.by,
             what: more.what,
             why: undefined,
+            key: undefined,
           });
           Reflect.deleteProperty(sql, "exec");
           return cursors.reduce((n, c) => n + c.rowsRead, 0);
@@ -11541,6 +11673,7 @@ describe("the audit log, read (GET /audit)", () => {
           by: undefined,
           what: "key-use",
           why: undefined,
+          key: undefined,
         });
         Reflect.deleteProperty(sql, "exec");
         return { page, read: cursors.reduce((sum, c) => sum + c.rowsRead, 0) };

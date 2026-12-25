@@ -285,6 +285,8 @@ async function listTenantAudit(
     readonly by: number | null;
     readonly what: string | null;
     readonly why: string | null;
+    /** Only what happened to this saved key, by its id (`r12.3`). */
+    readonly key: string | null;
   },
 ): Promise<Audit.Page> {
   return (
@@ -299,6 +301,7 @@ async function listTenantAudit(
           by: q.by,
           what: q.what,
           why: q.why,
+          key: q.key,
         }),
     )
   ).json<Audit.Page>();
@@ -1344,6 +1347,16 @@ async function writersBring(
   return (
     await callTenant(access, ref, "GET", "/reach/writers-bring")
   ).json<Reach.WritersBringAnswer>();
+}
+
+/** `GET /reach/base/only` (an org owner): who has nothing there but the base role. */
+async function baseOnly(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Reach.BaseOnlyAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/reach/base/only")
+  ).json<Reach.BaseOnlyAnswer>();
 }
 
 /** `PUT /reach/writers-bring` (an org owner): yes or no, and the setting as it then stands. */
@@ -3279,6 +3292,7 @@ export {
   giveTenantNamed as giveNamed,
   setWritersBring,
   writersBring,
+  baseOnly,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
   tenantViewNeeds as viewNeeds,

@@ -13,5 +13,5 @@ lists the other places in your account that save a key or a secret under the sam
 one of its owners, and says which repositories it hasn't checked yet.
 
 Removing a key from githost doesn't end it at its service, and the page reminds you to do that. Once it's removed, **See
-who had it** opens the log. When you delete a secret instead, the page leads to the agents, codespaces and runs that may
-still be running with it.
+who had it** opens that key's own history. When you delete a secret instead, the page leads to the agents, codespaces and
+runs that may still be running with it.

@@ -20196,6 +20196,8 @@ export function register(on) {
       await asked(`/-/read/subagent?${sid}&call=1`, 404, [adaRuns]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
+      // The main menu's organizations, as somebody opens it.
+      await asked("/-/read/orgs", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
       // A login box, on an organization's page: its members and everybody, then who one login is.

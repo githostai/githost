@@ -40,6 +40,9 @@
   "-/read/opened.ts": [
     "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back"
   ],
+  "-/read/orgs.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/people.ts": [
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
@@ -223,8 +226,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/99df069f7fce9d6328f0b88eb838c489e7f69560 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/99df069f7fce9d6328f0b88eb838c489e7f69560 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/23fbea50f70b6b1698058fada3c6ffa9e4bbc78a renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/23fbea50f70b6b1698058fada3c6ffa9e4bbc78a renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],

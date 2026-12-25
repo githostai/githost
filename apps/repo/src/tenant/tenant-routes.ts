@@ -268,7 +268,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // tenant-domain.test.ts).
     rows: { read: 2_550, written: 0 },
     summary:
-      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&by=&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. `by` is the id of whoever did it, or began what it followed from, and is read by an index. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&by=&what=&why=&key=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. `by` is the id of whoever did it, or began what it followed from, and is read by an index. `key` is a saved key's id, as r12.3: only what happened to it, removed or not, by an index too. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",
@@ -635,6 +635,19 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary: "The org's base role (an org owner). Bumps the epoch.",
     rows: { read: 33, written: 17 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/base/only",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The members who have nothing here but the base role, so lose all of it when it goes (githost#1063): {count, more, accountIds}, among the first 1,000 members, the first 10 by id. An owner's.",
+    // Up to 1,001 members by their index, for each the first of their own rows and their teams, and each team's grants
+    // once: 5,026 with 1,100 members on a team whose 500 repositories were all deleted (reach-rows.test.ts), and a
+    // quarter more.
+    rows: { read: 6_300, written: 0 },
   },
   {
     aspect: "reach",

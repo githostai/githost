@@ -7093,8 +7093,11 @@ void describe("server rendering", () => {
     const people = await get("/orgs/acceptance/people");
     assert.match(people, /href="\/ada"[^>]*>ada<\/a>/);
     assert.match(people, /grace/);
-    // This page doesn't read the base role, so it says nothing of it: never "No access".
-    assert.doesNotMatch(people, /Base permissions/);
+    // Where an owner invites somebody, what they'll be able to open once they join (githost#1063).
+    assert.match(
+      people,
+      /A member then gets Read on every acceptance repository/,
+    );
     // An agent is named owner/name and marked as one; a pending invitation isn't a member yet.
     assert.match(
       people,
@@ -7140,7 +7143,10 @@ void describe("server rendering", () => {
     assert.match(page, /empty-repo/);
     assert.match(page, />Owner</);
     // A member reads the base role, and the Tenant's count of every repository.
-    assert.match(page, /Base permissions<\/dt>\s*<dd[^>]*>Read</);
+    assert.match(
+      page,
+      /Base permissions<\/dt>\s*<dd[^>]*>(?:<a href="\/orgs\/acceptance\/settings\/member-privileges"[^>]*>)?Read</,
+    );
     assert.match(page, /Repositories[\s\S]{0,200}?>2</);
     // identify, the unread count, the org (3, and a member's base role), its repositories, and to a
     // member its team: members and their names (2), agents (1).
@@ -8526,7 +8532,35 @@ void describe("server rendering", () => {
       await post("/orgs/acceptance/settings/member-privileges", {
         role: "write",
       }),
-      /Members now get write/,
+      /Members now get Write/,
+    );
+    // Lowering it asks first, and changes nothing until it's confirmed (githost#1063): to nothing at all, the question
+    // names who has nothing else; to less, it says who keeps more.
+    const MP = "/orgs/acceptance/settings/member-privileges";
+    await done(await post(MP, { role: "none" }), /confirm=base&role=none#base/);
+    const lower = await get(`${MP}?confirm=base&role=none`);
+    assert.match(
+      lower,
+      /Lower what every member gets from Read to No access\?/,
+    );
+    assert.match(
+      lower,
+      /Lose every repository that isn(?:'|&#39;)t public:<\/strong> grace and 2 more\./,
+    );
+    assert.match(lower, /name="action" value="base-none"/);
+    // The mock's base stays Read, and what isn't lower than it isn't asked about.
+    assert.doesNotMatch(
+      await get(`${MP}?confirm=base&role=write`),
+      /Lower what every member gets/,
+    );
+    // An old question's button never gives more than what's there now.
+    await done(
+      await post(MP, { action: "base-write" }),
+      /failed=Somebody has changed it since you were asked: it's Read now/,
+    );
+    await done(
+      await post(MP, { action: "base-none" }),
+      /Members now have no access by default/,
     );
     // Agents people bring (githost#648): on, with how many are there; turning it off asks first, saying how many
     // agents it ends, whose, and what stays; turning it back on doesn't ask.

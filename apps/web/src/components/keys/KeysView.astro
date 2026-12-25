@@ -7,7 +7,7 @@
  */
 import { keysPath, type KeysPlace } from "../../lib/account/keys";
 import { otherPlaces } from "../../lib/account/also-saved";
-import { keyUsesLogPath } from "../../lib/account/keys-place";
+import { keyLogPath } from "../../lib/account/keys-place";
 import type { KeysView } from "../../lib/account/keys-page";
 import PageHeader from "../PageHeader.astro";
 import AccountKeys from "./AccountKeys.astro";
@@ -28,7 +28,7 @@ const of = place.kind === "user" ? undefined : place.login;
 const whose = place.kind === "user" ? "your" : `${place.login}'s`;
 ---
 {view.mode === "list" ? (
-  <AccountKeys here={list} log={keyUsesLogPath(place)} others={otherPlaces(view.also)} keys={view.keys} elsewhere={view.elsewhere} canSave={view.canSave} whose={whose} owns={view.owns} did={view.did}>
+  <AccountKeys here={list} log={keyLogPath(place, view.gone)} others={otherPlaces(view.also)} keys={view.keys} elsewhere={view.elsewhere} canSave={view.canSave} whose={whose} owns={view.owns} did={view.did}>
     {view.also !== undefined && view.did?.key !== undefined && <AlsoSavedIn slot="also" name={view.did.key} of={of} saved={view.also} />}
     <KeyAsks slot="asks" list={list} asks={view.asks} />
     <ClaudeKept slot="claude" whose={whose} kept={view.claude.kept} add={view.claude.add} />

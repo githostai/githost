@@ -1,7 +1,8 @@
 ---
 // An organization's Member privileges (GitHub's /organizations/<org>/settings/member_privileges),
 // for its owners: the base permissions every member gets on every org repository, which teams and direct
-// access add to; and whether people who can write to its private repositories may bring their own agents there
+// access add to. Lowering them asks first (`?confirm=base&role=none`), saying who has nothing else (githost#1063);
+// raising them doesn't. And whether people who can write to its private repositories may bring their own agents there
 // (githost#648). Turning that off asks first (`?confirm=writers-no`), saying how many agents it ends and whose;
 // turning it back on doesn't. Subrequests: the org (with its base role), the setting (with the directory's one
 // batch naming whose agents, on the confirm), and saving either (a no reads the setting first, to say whether it
@@ -15,20 +16,19 @@ import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { orgSettingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
-import type { BaseRole } from "../../../../lib/orgs";
+import { BASE_ROLES, type BaseRole } from "../../../../lib/orgs";
 import { readOrg } from "../../../../lib/account/orgs";
-import { setBase, setWritersBring, writersBringOf } from "../../../../lib/account/org-settings";
+import { baseOnlyOf, setBase, setWritersBring, writersBringOf } from "../../../../lib/account/org-settings";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!, { base: true });
 if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
 const here = `${orgSettingsPath(o.login)}/member-privileges`;
-const BASES: { key: BaseRole; label: string }[] = [
-  { key: "none", label: "No permission: only what teams and direct access give" },
-  { key: "read", label: "Read: every member can clone and comment" },
-  { key: "write", label: "Write: every member can push" },
-  { key: "admin", label: "Admin: every member administers every repository" },
-];
+const ORDER: readonly BaseRole[] = ["none", "read", "write", "admin"];
+const base = o.baseRole ?? "none";
+const lowers = (to: BaseRole) => ORDER.indexOf(to) < ORDER.indexOf(base);
+const label = (role: BaseRole) => BASE_ROLES.find((r) => r.value === role)?.label ?? role;
+const roleAsked = (v: unknown): BaseRole | undefined => ORDER.find((r) => r === v);
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -44,16 +44,24 @@ if (Astro.request.method === "POST") {
         : `People can't bring their own agents to ${o.login}'s private or internal repositories now.${ended > 0 ? " Those already brought have lost their roles there." : ""}`;
       return Astro.redirect(`${here}?${new URLSearchParams({ done })}#writers-h`, 303);
     }
-    const asked = String(form.get("role") ?? "none");
-    const role = BASES.find((b) => b.key === asked)?.key ?? "none";
+    // `base-none` is the question's own button.
+    const sure = roleAsked(String(action ?? "").replace(/^base-/, ""));
+    const role = sure ?? roleAsked(form.get("role"));
+    if (role === undefined) return Astro.redirect(`${here}?${new URLSearchParams({ failed: "Choose what every member gets." })}`, 303);
+    if (sure === undefined && lowers(role)) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "base", role })}#base`, 303);
+    // Somebody lowered it further while the question was open: its button lowers, and never gives more.
+    if (sure !== undefined && ORDER.indexOf(role) > ORDER.indexOf(base)) return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Somebody has changed it since you were asked: it's ${label(base)} now, which is less than ${label(role)}.` })}`, 303);
     await setBase(services, o, role);
-    return Astro.redirect(`${here}?${new URLSearchParams({ done: role === "none" ? "Members now get no permission by default." : `Members now get ${role} on every repository.` })}`, 303);
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: role === "none" ? "Members now have no access by default: only what teams and direct access give." : `Members now get ${label(role)} on every repository.` })}`, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
   }
 }
 const note = flash(Astro.url);
+const lowering = ((to) => (Astro.url.searchParams.get("confirm") === "base" && to !== undefined && lowers(to) ? to : undefined))(roleAsked(Astro.url.searchParams.get("role")));
+/** Who loses everything: asked only where nothing is left, since a lower role leaves each member that much. */
+const only = lowering === "none" ? await baseOnlyOf(services, o) : undefined;
 const confirming = Astro.url.searchParams.get("confirm") === "writers-no";
 const w = await writersBringOf(services, o, confirming);
 const agentsN = (n: number) => (n === 1 ? "1 agent" : `${String(n)} agents`);
@@ -63,6 +71,7 @@ const brought = w.more
   ? `More than ${w.count.toLocaleString("en-US")} agents have been brought`
   : `${peopleN(w.people.length > 0 ? w.people.length : 1)} brought ${agentsN(w.count)}`;
 const and = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
+const onlyThis = only === undefined || only.count === 0 ? "" : and([...only.logins, ...(only.count > only.logins.length ? [`${(only.count - only.logins.length).toLocaleString("en-US")} more`] : [])]);
 const whose = w.people.map((p) => `${p.login} (${String(p.agents)})`);
 const list = and(whose);
 // Where they're few, each agent by name: "ines/scribe's role (brought by ines)"; past that, counts by person.
@@ -76,18 +85,35 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <section class="set-sec" aria-labelledby="base-h">
       <h2 id="base-h">Base permissions</h2>
+      {lowering !== undefined ? (
+        <Confirm id="base" title={`Lower what every member gets from ${label(base)} to ${label(lowering)}?`} action={here} value={`base-${lowering}`} confirm={`Lower it to ${label(lowering)}`} cancel={here}>
+          It happens at once, on every {o.login} repository.
+          <Fragment slot="facts">
+            {only !== undefined && (only.count === 0
+              ? <li><strong>Lose every repository that isn't public:</strong> nobody{only.more && " among the first 1,000 members"}. Each member has something from a team, or was given it directly.</li>
+              : <li><strong>Lose every repository that isn't public:</strong> {onlyThis}{only.more && ", among the first 1,000 members"}. This is all that lets {only.count === 1 ? "them" : "each of them"} in.</li>)}
+            {lowering === "none"
+              ? <li><strong>Everybody else:</strong> each keeps what a team gives or somebody gave them directly, and loses the rest. A repository's Collaborators and teams page says how each person came by their access.</li>
+              : <li><strong>Lose {label(base)}:</strong> every member, except where a team gives it or somebody gave it to them directly. Everyone keeps at least {label(lowering)}.</li>}
+            <li><strong>Agents:</strong> an agent can do no more than the person it acts for, so theirs may stop too, in work that's under way.</li>
+            <li><strong>Not changed:</strong> owners{lowering === "none" && ", and public repositories, which anyone can read"}.</li>
+          </Fragment>
+        </Confirm>
+      ) : (
       <form method="post" action={here} class="set-sheet">
         <div class="set-row">
           <div class="set-row-main">
             <label for="base-role" class="set-row-h">What every member gets on every {o.login} repository</label>
             <p class="set-row-d">Teams and direct access add to it; they never take it away. Agents get nothing from it, even as members. <AgentAccessNote /></p>
+            <ul class="mp-roles" id="base-roles">{ORDER.map((r) => <li><strong>{label(r)}:</strong> {BASE_ROLES.find((b) => b.value === r)?.description}</li>)}</ul>
           </div>
           <div class="set-row-side">
-            <select id="base-role" name="role">{BASES.map((b) => <option value={b.key} selected={b.key === (o.baseRole ?? "none")}>{b.label}</option>)}</select>
+            <select id="base-role" name="role" aria-describedby="base-roles">{ORDER.map((r) => <option value={r} selected={r === base}>{label(r)}</option>)}</select>
             <Button type="submit">Save</Button>
           </div>
         </div>
       </form>
+      )}
     </section>
     <section class="set-sec" aria-labelledby="writers-h">
       <h2 id="writers-h">Agents people bring</h2>
@@ -120,3 +146,6 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
     </section>
   </div>
 </SettingsLayout>
+<style>
+  .mp-roles { margin: var(--space-pair) 0 0; padding: 0; list-style: none; color: var(--fg-muted); font-size: var(--text-sm); }
+</style>
