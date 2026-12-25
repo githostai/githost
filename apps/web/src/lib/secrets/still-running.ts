@@ -16,7 +16,7 @@ import type { Place } from "./secrets";
 
 export type MachineRow = Pick<
   Tenant.Listing.Listed,
-  "accountId" | "login" | "machine" | "createdAt"
+  "accountId" | "login" | "machine" | "createdAt" | "run"
 >;
 
 export interface Running {
@@ -31,10 +31,13 @@ export interface Running {
 /** An agent made after a secret was deleted never had it. Two objects' clocks say when, and they may differ a little. */
 const CLOCKS_MS = 60_000;
 /**
- * How long after its session an agent's machine may still be on. The engine ends one within 20 minutes of that
- * (container-life.ts), so one whose "off" never arrived isn't named for good.
+ * How long after its session an agent's machine may still be on. With nobody in it, the engine ends it within 20 minutes;
+ * somebody in it keeps it on for up to its longest run, a day (container-life.ts). So one whose "off" never arrived
+ * isn't named for good.
  */
-const OUTLIVES_MS = 60 * 60_000;
+const OUTLIVES_MS = 24 * 60 * 60_000;
+/** One that failed says so until its agent's next start, on or not, and nobody can be in it. */
+const FAILED_MS = 60 * 60_000;
 /** The most machines one read answers. */
 const MOST = 100;
 /**
@@ -46,6 +49,9 @@ const mayBeUp = ({ machine }: MachineRow): boolean =>
   machine !== null &&
   machine.state !== "Shutdown" &&
   machine.state !== "Queued";
+/** The same of one whose session has ended. */
+const outlives = (r: MachineRow, now: number): boolean =>
+  r.machine?.state !== "Failed" || (r.run.since ?? 0) > now - FAILED_MS;
 
 /**
  * What the page says of the machines of `org`'s agents: `here` those started for the repository, `all` every one, and
@@ -125,20 +131,25 @@ export async function stillRunning(
         },
       ),
     );
+  const now = Date.now();
   try {
     const [here, all, ended] = await Promise.all([
       level.kind === "repository"
         ? machines(level.id)
         : { agents: [], next: null },
       machines(null),
-      machines(null, Date.now() - OUTLIVES_MS),
+      machines(null, now - OUTLIVES_MS),
     ]);
     if (here === null || all === null || ended === null) return undefined;
     return {
       ...runningOf(
         org.login,
         level.kind === "repository" ? level.id : undefined,
-        { here: here.agents, all: all.agents, ended: ended.agents },
+        {
+          here: here.agents,
+          all: all.agents,
+          ended: ended.agents.filter((r) => outlives(r, now)),
+        },
         goneAt,
       ),
       more: here.next !== null || all.next !== null || ended.next !== null,

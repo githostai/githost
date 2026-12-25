@@ -87,7 +87,7 @@ function queryOf(params: URLSearchParams): Listing.Query {
       endedSince >= Date.now() - Listing.ENDED_WITHIN_MS
     )
   )
-    throw invalid("ended_since: an instant within the last two hours, ms");
+    throw invalid("ended_since: an instant within the last 25 hours, ms");
   if (sort === "machine-ended" && params.get("after") !== null)
     throw invalid("after: not in machine-ended order, which is one page");
   const limitText = params.get("limit");

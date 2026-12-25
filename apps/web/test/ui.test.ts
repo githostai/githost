@@ -11484,7 +11484,10 @@ void describe("server rendering", () => {
         /any agent working on acceptance\/atlas in a codespace on one of acceptance's repositories\. Stop the codespaces in acceptance's settings\./,
       );
       // Not up, or started for another repository.
-      assert.doesNotMatch(said, /night-watch|in-line|resting|elsewhere/);
+      assert.doesNotMatch(
+        said,
+        /night-watch|in-line|resting|elsewhere|long-failed/,
+      );
     }
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
     // Not a green message that sounds finished, while a copy may be left (#1071).

@@ -13,8 +13,11 @@ import type * as Status from "../status/status.ts";
 
 /** Most rows one page answers. */
 const MAX_PAGE = 100;
-/** How long ago a session may have ended for its agent's machine to be asked after: many times what one stays on. */
-const ENDED_WITHIN_MS = 2 * 60 * 60_000;
+/**
+ * How long ago a session may have ended for its agent's machine to be asked after: somebody in it keeps one on for up to
+ * its longest run (the engine's container-life.ts), a day, and an hour more for the asking.
+ */
+const ENDED_WITHIN_MS = 25 * 60 * 60_000;
 
 /** An agent's run as its compact state says (auth's Session.Compact), until step 5's transitions. */
 type ListingRunState =

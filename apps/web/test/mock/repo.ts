@@ -4887,6 +4887,8 @@ const withMachines = (): readonly Listing.Listed[] =>
       ["elsewhere", "Available", 8],
       // Its session has ended, and its machine is still on.
       ["just-ended", "Available", 7],
+      // The same, and it failed: long ago, so it's off.
+      ["long-failed", "Failed", 7],
       // Made since LEAKED_TOKEN was deleted (DELETED_SECRETS, by the real clock too), so it never had it.
       ["made-since", "Available", 7, Date.now() - 2 * 60_000],
     ] as const
@@ -4895,7 +4897,7 @@ const withMachines = (): readonly Listing.Listed[] =>
       createdAt: made ?? now - 90 * H,
       name: `The ${login}`,
       run:
-        login === "just-ended"
+        login === "just-ended" || login === "long-failed"
           ? {
               state: "none",
               since: now,

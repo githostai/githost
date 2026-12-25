@@ -4349,7 +4349,7 @@ describe("the owner's listing row", () => {
     for (const query of [
       "sort=machine-ended",
       "sort=machine&ended_since=" + String(now),
-      "sort=machine-ended&ended_since=" + String(now - 3 * HOUR),
+      "sort=machine-ended&ended_since=" + String(now - 26 * HOUR),
     ])
       expect(
         (await call("GET", "/agents/listing?" + query, await personSeal()))
