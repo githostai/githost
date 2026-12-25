@@ -1,28 +1,86 @@
-// The deployments of the commit a merge made, for the merged pull request's own page (lib/went-out.ts).
+// Where a merged pull request's change is now, for its own page (lib/went-out.ts): the deployments of the commit its merge
+// made, and, where another has taken their place, whether that one has the change.
 //
-// Bounds, in subrequests: 1.
+// Bounds, in subrequests: 2, and 1 for each different commit that may have it, at most PLACES_SHOWN.
 import { HttpError } from "@githost/lib/http-error";
 import * as DeploymentsClient from "@githost/repo/deployments-client";
 import type { Services } from "../services/request";
-import { wentOut, type WentOut } from "../went-out";
+import { ApiError } from "../api";
+import {
+  mayHaveIt,
+  stillThere,
+  wentOut,
+  type Standing,
+  type WentOut,
+} from "../went-out";
 import { onRepo } from "./collab";
+import { ENVIRONMENTS_LISTED } from "./deployments";
 
 /** As many as are read: a commit put in one place again and again still shows where it stands in each other. */
 const READ = 30;
 
-/** Where the commit `sha` stands, place by place. None where the reader may not see deployments, or they can't be read now. */
+/** Where the change is, place by place. None where the reader may not see deployments, or they can't be read now. */
 export async function readWentOut(
   s: Services,
-  repoId: number,
-  sha: string,
+  repo: { readonly repoId: number; readonly full: string },
+  merged: { readonly oid: string; readonly at: number },
 ): Promise<readonly WentOut[]> {
   try {
-    const { items } = await onRepo(s, "repo deployments", (a) =>
-      DeploymentsClient.listDeployments(a, repoId, { sha, limit: READ }),
+    const [{ items }, places] = await Promise.all([
+      onRepo(s, "repo deployments", (a) =>
+        DeploymentsClient.listDeployments(a, repo.repoId, {
+          sha: merged.oid,
+          limit: READ,
+        }),
+      ),
+      onRepo(s, "repo environments", (a) =>
+        DeploymentsClient.listEnvironments(a, repo.repoId, {
+          limit: ENVIRONMENTS_LISTED,
+        }),
+      ),
+    ]);
+    // The newest, where it's what stands there; else what still does.
+    const standing = places.newest.flatMap((d, i): Standing[] => {
+      const there = d?.state === "success" ? d : (places.standing[i] ?? null);
+      return there === null ? [] : [there];
+    });
+    const own = wentOut(items);
+    const maybe = mayHaveIt(own, standing, merged.at);
+    const has = await whichHave(
+      s,
+      repo.full,
+      merged.oid,
+      maybe.map((d) => d.sha),
     );
-    return wentOut(items);
+    return stillThere(own, maybe, (sha) => has.get(sha));
   } catch (e) {
     if (e instanceof HttpError) return [];
     throw e;
   }
+}
+
+/** Which of `commits` have `oid` in their history; one that can't be told is left out. */
+async function whichHave(
+  s: Services,
+  full: string,
+  oid: string,
+  commits: readonly string[],
+): Promise<ReadonlyMap<string, boolean>> {
+  const asked = [...new Set(commits)];
+  if (asked.length === 0) return new Map();
+  const code = await s.code();
+  const told = await Promise.all(
+    asked.map(async (head): Promise<readonly [string, boolean][]> => {
+      if (head === oid) return [[head, true]];
+      try {
+        const c = await code.compare(full, { base: oid, head, files: false });
+        return [[head, c.mergeBase === oid]];
+      } catch (e) {
+        // Too far apart to walk here, a commit that's gone, or githost can't read them now: the page doesn't wait on it.
+        if (e instanceof ApiError || e instanceof HttpError) return [];
+        throw e;
+      }
+    }),
+  );
+  return new Map(told.flat());
 }

@@ -164,6 +164,45 @@ export default async function walk(w: Walk): Promise<void> {
     "It didn't get to staging: putting it there failed.",
   );
 
+  // The next merge goes out in its place, and brings it along. Then somebody goes back to how it was before both.
+  const main = await fetch(
+    `${base}/api/v3/repos/harbor/host/contents/next.md`,
+    {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        message: "The next change",
+        branch: "main",
+        content: Buffer.from("Next.\n").toString("base64"),
+      }),
+    },
+  );
+  const next = (await main.json()) as { commit: { sha: string } };
+  check("something newer is on main", main.ok, main.status);
+  const { parents } = await api<{ parents: { sha: string }[] }>(
+    `commits/${merge_commit_sha}`,
+  );
+  const deployAt = async (ref: string): Promise<number> =>
+    (
+      await api<{ id: number }>("deployments", {
+        ref,
+        environment: "production",
+        required_contexts: [],
+        auto_merge: false,
+      })
+    ).id;
+  await stands(await deployAt(next.commit.sha), "success");
+  await page.goto(at);
+  await hears("still-live", "It's live on production. Open tides.example");
+  await stands(await deployAt(parents[0]?.sha ?? ""), "success");
+  await hears(
+    "gone-back",
+    "It went out to production, and isn't what's there now.",
+  );
+
   const notYet = told.locator("summary", { hasText: "Not yet…" });
   await notYet.click();
   await told.locator("textarea").fill("The table for the north pier is empty.");

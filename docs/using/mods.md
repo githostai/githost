@@ -114,6 +114,9 @@ The file exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
     mods, so say every place that's wrong at once, and what to do instead. Put what's wrong and where on the message's first
     line: git's own last lines repeat only about 100 characters of it. The same words show on githost's pages to somebody who
     committed there, so keep what only git needs for the end.
+  - On the website, each line of the message stands by itself, lines that start with `- ` make a list, and what's in
+    `` `backticks` `` is shown as code. Everything else is plain text, links and other Markdown included, since a
+    message may quote what somebody pushed.
   - `next(e)` runs the hooks beneath this one and resolves to their answer: `null` for a pass, or
     `{refuse, by}`. Return it to pass it on, or return your own refusal to reword it.
   - `$.log(...)` writes a line on the pusher's `remote:` output (at most 20 lines a push).

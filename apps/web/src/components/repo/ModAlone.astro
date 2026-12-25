@@ -15,6 +15,7 @@ import Who from "../Who.astro";
 import { blobPath, modsPath, pullPath } from "../../lib/format";
 import type { Mod, Refused } from "../../lib/repo/mods-words";
 import ModHookRow from "./ModHookRow.astro";
+import ModWords from "./ModWords.astro";
 
 interface Props {
   mod: Mod;
@@ -27,10 +28,8 @@ interface Props {
   /** Every run the repository keeps was read: a hook without a run hasn't run yet. */
   allRuns: boolean;
   mayWrite: boolean;
-  /** The editor it was opened from, whose change it refused: its text is kept there. */
-  back?: string | undefined;
 }
-const { mod: m, refused: r, repo, ref, allRuns, mayWrite, back } = Astro.props;
+const { mod: m, refused: r, repo, ref, allRuns, mayWrite } = Astro.props;
 const list = modsPath(repo);
 const file = blobPath(repo, ref, m.path);
 const row = `mod-${m.file}`;
@@ -45,12 +44,11 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
 <div class="stack-lg alone">
   {r?.yours != null && (
     <section class="panel panel-pad alone-yours" aria-labelledby="yours">
-      <h2 id="yours">It refused your {back === undefined ? "push" : "commit"}{r.yours.to !== null && <> to <code>{r.yours.to}</code></>} <Time at={r.yours.at} /></h2>
-      <p class="alone-words">{r.yours.words}</p>
-      {back !== undefined ? <div class="alone-acts"><Button size="sm" href={back}>Back to the file you were writing</Button></div> : <p class="muted">Change that, then commit or push again.</p>}
+      <h2 id="yours">It refused your change{r.yours.to !== null && <> to <code>{r.yours.to}</code></>} <Time at={r.yours.at} /></h2>
+      {r.yours.words !== null && <ModWords words={r.yours.words} />}
+      <p class="muted">Put that right, then commit or push again.</p>
     </section>
   )}
-  {r?.yours == null && back !== undefined && <div class="alone-acts"><Button size="sm" href={back}>Back to the file you were writing</Button></div>}
   <section class="alone-sec" aria-labelledby="about">
     <h2 id="about">About this mod</h2>
     <p class="ink-links">
@@ -82,7 +80,7 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
               {r.others.map((x) => (
                 <li>
                   <p class="facts-line ink-links">{x.by === null ? <span>A push</span> : <span><Who name={x.by} kind={kindOf(x.by)} />{x.to !== null && <> to <code>{x.to}</code></>}</span>}<Time at={x.at} /></p>
-                  {x.words !== null && <p class="alone-words small">{x.words}</p>}
+                  {x.words !== null && <ModWords words={x.words} class="small" />}
                 </li>
               ))}
             </ul>
@@ -98,7 +96,6 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
   .alone p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
   .alone-sec, .alone-yours { display: flex; flex-direction: column; gap: var(--space-inline); }
   .alone .sec-sub { max-width: none; }
-  .alone-words { white-space: pre-line; }
   .alone-acts { display: flex; gap: var(--space-inline); }
   .alone-hooks { list-style: none; display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; padding: 0; }
   .alone-list li { display: flex; flex-direction: column; gap: var(--space-line); padding: var(--gap-rows) var(--pad-inline); }

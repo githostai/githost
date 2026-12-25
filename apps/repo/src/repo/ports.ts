@@ -26,6 +26,7 @@ import {
 } from "@githost/directory/repos";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type * as Engine from "./engine-port.ts";
+import { onceMore } from "./engine-cut.ts";
 import { within } from "./engine-deadline.ts";
 import * as InboxClient from "../inbox/inbox-client.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
@@ -661,7 +662,9 @@ function enginePort(env: Env): Engine.Port {
     async searchCode(req) {
       return within(
         "search",
-        engineDomain.searchCode({ EngineDomain: env.EngineDomain }, req),
+        onceMore("search", () =>
+          engineDomain.searchCode({ EngineDomain: env.EngineDomain }, req),
+        ),
       );
     },
     async logRange(granted, key, from, length) {
@@ -691,9 +694,11 @@ function enginePort(env: Env): Engine.Port {
     ): Promise<Engine.Answer<T>> {
       const res = await within(
         action,
-        engineDomain.code(
-          { EngineDomain: env.EngineDomain },
-          { ...granted, action, params: { ...params } },
+        onceMore(action, () =>
+          engineDomain.code(
+            { EngineDomain: env.EngineDomain },
+            { ...granted, action, params: { ...params } },
+          ),
         ),
       );
       if (res.kind !== "json")

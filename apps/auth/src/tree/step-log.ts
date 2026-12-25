@@ -22,7 +22,9 @@ function logRefused(
 ): void {
   const line = `tree/step: ${what}`;
   if (error instanceof HttpError && ordinary.includes(error.status))
-    console.log(`${line}: ${errorText(error)}`);
+    console.log(
+      `${line}: nothing left to do, since what it's for is gone or has moved on (${errorText(error)})`,
+    );
   else console.error(failureLine(line, error));
 }
 
