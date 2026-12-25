@@ -21,6 +21,8 @@ export interface LeftWork {
   readonly work: Inbound.RetiredWork | null;
   /** Something couldn't be saved. */
   readonly failed: boolean;
+  /** githost refused one of those for something in it that looks like a key or a secret (`refusedForKey`). */
+  readonly keyed: boolean;
   /** Neither could the folder it was in, so that work may be gone. */
   readonly lost: boolean;
   /** Something was saved, on a branch. */
@@ -54,6 +56,19 @@ export const savedOn = (
     k.repository !== null
       ? [{ repo: k.repository, ref: k.ref }]
       : [],
+  );
+
+/**
+ * Whether githost refused to save this for something in it that looks like a key or a secret: push protection's own
+ * words for a ref (apps/repo git-receive.ts PUSH_DECLINED), which the runner passes on as git has them.
+ */
+export const refusedForKey = (k: {
+  readonly result: Inbound.KeptWork["result"];
+  readonly notes: readonly string[];
+}): boolean =>
+  k.result === "failed" &&
+  k.notes.some((n) =>
+    n.includes("push declined due to repository rule violations"),
   );
 
 /** How many files a runner's note says couldn't be read (`unread_in` in githostd's ended.rs). */
@@ -91,6 +106,7 @@ export function leftWorkOf(d: {
     ending: d.state !== "ended",
     work: d.retiredWork,
     failed: failed.length > 0,
+    keyed: failed.some(refusedForKey),
     lost: failed.some((k) => k.repo === Inbound.WHOLE_FOLDER),
     saved: saved.length > 0,
     leftOut: Inbound.leftOutOf(kept),
@@ -166,7 +182,8 @@ export function wentUnbegunWords(short: string, went: DeletedWith): string {
  * And its last session's, where that saved something and the agent goes on in another place: on no page but that
  * session's own would anybody learn there's a branch, and the next end takes its place (githost/githost#237).
  *
- * And its newest session's, where that ended asleep on githost's own machine: its folder is still there.
+ * And its newest session's, where that ended asleep on githost's own machine, or githost refused what it saved there:
+ * its folder is still there. Once it starts again the agent is told of it, and it's no longer said here.
  */
 export function leftElsewhere(
   sessions: readonly Parameters<typeof leftWorkOf>[0][],
@@ -181,7 +198,8 @@ export function leftElsewhere(
         (d.retiredWork === "later" ||
           d.retiredWork === "left" ||
           (d === last &&
-            leftWorkOf(d).still &&
+            (leftWorkOf(d).still ||
+              (leftWorkOf(d).githosts && leftWorkOf(d).failed)) &&
             sessions.slice(0, i).every((newer) => newer.state === "ended")) ||
           (d === last && (leftWorkOf(d).saved || leftWorkOf(d).leftOut > 0))) &&
         !sessions
@@ -368,13 +386,20 @@ export function leftWorkWords(
   // on its page for whoever may have them (LeftWork.astro). So this says only what stays true once they're gone.
   if (retired && left.githosts && (left.failed || left.work === "left"))
     return {
-      line: `What ${whose} hadn't pushed couldn't be saved to githost.`,
+      line: `What ${whose} hadn't pushed couldn't be saved to githost${left.keyed ? ", because something in it looks like a key or a secret" : ""}.`,
       more: why,
       warn: false,
     };
+  // The folder is kept for its next start there, whose first words name what's in it (githostd's kept bundles).
+  if (left.failed && left.githosts && left.work === null)
+    return {
+      line: `What ${whose} hadn't pushed couldn't be saved to githost${left.keyed ? ", because something in it looks like a key or a secret" : ""}. It's still in its folder on githost's own machine, and ${short} is told so when ${short} next starts.`,
+      more: why,
+      warn: true,
+    };
   if (left.failed || left.work === "left")
     return {
-      line: `What ${whose} hadn't pushed couldn't be saved to githost. It's only in its folder ${where === "where it ran" ? where : `on ${where}`}.`,
+      line: `What ${whose} hadn't pushed couldn't be saved to githost${left.keyed ? ", because something in it looks like a key or a secret" : ""}. It's only in its folder ${where === "where it ran" ? where : `on ${where}`}.`,
       more: why,
       warn: true,
     };

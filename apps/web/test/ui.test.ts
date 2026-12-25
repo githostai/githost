@@ -2694,7 +2694,15 @@ void describe("server rendering", () => {
       "githost-web",
     );
     const ending = async (
-      is: "yet" | "theirs" | "over" | "refused" | "spent" | null,
+      is:
+        | "yet"
+        | "theirs"
+        | "over"
+        | "refused"
+        | "spent"
+        | "funded"
+        | "keyed"
+        | null,
     ) => {
       const r = await ns
         .get(ns.idFromName(`a${String(2 ** 40 + 1)}`))
@@ -2764,9 +2772,23 @@ void describe("server rendering", () => {
     const spent = await page();
     assert.match(
       spent,
-      /builder-1 isn(?:'|&#39;)t running, and its \$5\.00 budget is spent\. What you sent is kept\. <a href="[^"]*fund=1#fund"[^>]*>Fund it…<\/a> first, then write to it or start it again\./,
+      /builder-1 isn(?:'|&#39;)t running, and its \$5\.00 budget is spent\. <a href="[^"]*fund=1#fund"[^>]*>Fund it…<\/a> and it starts again by itself, and reads what you sent\./,
     );
     assert.doesNotMatch(spent, /5\.00004|Write to it and it starts/);
+    // Funded since: nothing is left to press, and it isn't told to be funded first.
+    await ending("funded");
+    const funded = await page();
+    assert.match(
+      funded,
+      /builder-1 has money again\. It starts by itself in about a minute, and reads what you sent\./,
+    );
+    assert.doesNotMatch(funded, /fund it first|budget is spent/);
+    // What it hadn't pushed was refused for a key in it: its page says so, and that the work is still there.
+    await ending("keyed");
+    assert.match(
+      await page(),
+      /What an earlier session hadn(?:'|&#39;)t pushed couldn(?:'|&#39;)t be saved to githost, because something in it looks like a key or a secret\. It(?:'|&#39;)s still in its folder on githost(?:'|&#39;)s own machine, and builder-1 is told so when builder-1 next starts\./,
+    );
   });
 
   void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
@@ -9458,7 +9480,7 @@ void describe("server rendering", () => {
       ended,
       /href="\/acceptance\/atlas\/commit\/0123456789abcdef0123456789abcdef01234567"[^>]*>0123456</,
     );
-    assert.match(ended, /couldn(&#39;|')t be kept/);
+    assert.match(ended, /couldn(&#39;|')t be saved to githost/);
     assert.match(ended, /githost refused the push/);
     // What it ran on, beside what it was set to: in sight where they differ, on its page and in the list.
     const other = await (await get("/agents/ada/builder-1/sessions/s3")).text();
