@@ -341,6 +341,11 @@ interface ListingHeldGoal extends ListingGoal {
    * written to it (needs.ts `idle`); null where that isn't what it needs.
    */
   readonly idleSince: number | null;
+  /**
+   * When whom it answers to last wrote to it, where that's why its goal is idle and it needs nobody: it read that and
+   * went to rest (githost#1067). Absent where it isn't so, and in an answer from before this was said.
+   */
+  readonly answeredAt?: number | undefined;
 }
 
 /**

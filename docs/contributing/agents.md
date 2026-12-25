@@ -246,10 +246,12 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   passing, so nothing is told: the row carries until when (`until`), and `homeNeeds` in `@githost/rest` reads the two as two whys.
 - **An agent is `idle` until somebody writes to it** (`goal_idle_since`, githost/githost#834). A message, or a mention in one of
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
-  does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
-  nothing the agent waits on (`stoppedAgain`). While it's in a turn or starting, it isn't `idle` whoever woke it, though
+  does answering or changing the goal. A word that comes while the agent is at work on its goal counts too, where the
+  agent stops within ten minutes of it (`wordFor`): told "tomorrow is fine", it stops for that, and nothing has gone wrong
+  (githost/githost#1067). So Home shows it at rest, with when it was written to, its own last words and a button to write to it. It's `idle` again
+  once it has taken its goal up and stopped. While it's in a turn or starting, it isn't `idle` whoever woke it, though
   its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so that none waits for you stays true.
-  The agent's home hears of a turn's end 45 seconds after it, so a turn the word itself starts isn't missed. The message
+  The message
   to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can

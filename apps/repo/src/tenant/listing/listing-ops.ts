@@ -565,11 +565,14 @@ async function said(
   const lasts = new Map(
     scanned.map((r) => [r.accountId, lastFrom(access, r.accountId)]),
   );
+  // Nor does one that rests on their word with its goal not done lose its place: a word is all it needs (githost#1067).
   const writtenTo = (r: Listing.Row): boolean =>
-    (lasts.get(r.accountId)?.at ?? 0) >= now - Listing.QUIET_MS;
+    (lasts.get(r.accountId)?.at ?? 0) >= now - Listing.QUIET_MS ||
+    r.held?.answeredAt !== undefined;
   const quiet = (r: Listing.Row): boolean =>
     !Listing.isLiveRun(r.run.state) &&
     !waitsOnCaller(r) &&
+    r.held?.answeredAt === undefined &&
     r.changedAt < now - Listing.QUIET_MS;
   // A computer closed overnight is nobody's concern; one gone a day, with something of the caller's on it, may be.
   const away = scanned.flatMap((r): Listing.Away[] => {
