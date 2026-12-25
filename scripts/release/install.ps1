@@ -34,17 +34,40 @@ $Program = 'githost-runner'
 $Folder = Join-Path $env:LOCALAPPDATA "Programs\$Program"
 $Key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$Program"
 function Stop-Uninstall([string]$text) {
+    # For whoever runs it where nobody sees a box, such as release.yml's trial.
+    [Console]::Error.WriteLine($text)
     Add-Type -AssemblyName PresentationFramework
     [System.Windows.MessageBox]::Show($text, "Uninstall $Program") | Out-Null
     exit 1
 }
+# Windows can hold a program's file for a moment after the program ends, as a virus scanner does with one just run.
+# So neither what's running nor what can't be deleted is final at the first look.
+Write-Host "Uninstalling $Program..."
+$until = (Get-Date).AddSeconds(5)
 # A copy renamed aside by an upgrade can still be running too.
-$running = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-    $_.Path -and $_.Path.StartsWith("$Folder\", [System.StringComparison]::OrdinalIgnoreCase)
+function Get-Running {
+    Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Path -and $_.Path.StartsWith("$Folder\", [System.StringComparison]::OrdinalIgnoreCase)
+    }
 }
-if ($running) { Stop-Uninstall "$Program is running. Stop it with Ctrl-C where it runs, then uninstall it again." }
+while (($running = @(Get-Running)) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 500 }
+if ($running) {
+    $which = ($running | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', '
+    Stop-Uninstall "$Program is running: $which. Stop it with Ctrl-C where it runs, then uninstall it again."
+}
 Set-Location $env:TEMP
-try { Remove-Item -Recurse -Force $Folder } catch { Stop-Uninstall "Couldn't delete ${Folder}: $_" }
+# The programs first, and this script with the folder at the end: while a program can't be deleted, Installed apps
+# still has something to run.
+$until = (Get-Date).AddSeconds(20)
+while (Test-Path $Folder) {
+    try {
+        Get-ChildItem -Path $Folder -Filter "$Program.exe*" | Remove-Item -Force
+        Remove-Item -Recurse -Force $Folder
+    } catch {
+        if ((Get-Date) -ge $until) { Stop-Uninstall "Couldn't delete ${Folder}: $_" }
+        Start-Sleep -Milliseconds 500
+    }
+}
 $parts = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -ne '' -and $_ -ne $Folder })
 [Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User')
 Remove-Item -Recurse -Force $Key -ErrorAction SilentlyContinue
