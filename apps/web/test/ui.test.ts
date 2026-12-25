@@ -13745,6 +13745,36 @@ void describe("in a browser", () => {
     }
   });
 
+  void test("a page in a pull request's fork is read through that pull request, and leads back to it (githost#1054)", async () => {
+    const getAs = async (path: string, session: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${session}` },
+        })
+      ).text();
+    const at = "b".repeat(40);
+    const page = await getAs(
+      `/acceptance/atlas/open?ref=${at}&path=site%2Findex.html&pull=7`,
+      SESSION,
+    );
+    for (const read of ["frame", "raw"])
+      assert.match(
+        page,
+        new RegExp(
+          `/acceptance/atlas/${read}\\?ref=${at}&(?:amp;|#38;)?path=site%2Findex\\.html&(?:amp;|#38;)?pull=7"`,
+        ),
+      );
+    assert.match(page, /Not a githost page/);
+    assert.match(page, /From commit bbbbbbb, maybe not part of atlas/);
+    assert.match(page, /href="\/acceptance\/atlas\/pull\/7\/files"/);
+    // By a branch's name it's the repository's own, whatever the address says of a pull request.
+    const own = await getAs(
+      "/acceptance/atlas/open?ref=main&path=site%2Findex.html&pull=7",
+      SESSION,
+    );
+    assert.doesNotMatch(own, /pull=7"/);
+  });
+
   void test("a web page shows the pictures and styles beside it that its source names, and nothing a script asks for (githost#1054)", async (t) => {
     if (browser === undefined) return t.skip(browserError);
     const ctx = await signedIn("light", 390);

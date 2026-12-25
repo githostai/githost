@@ -148,7 +148,8 @@ When your own agent asks you to look at its pull request and no rule asks for an
 top of the page says so: look at what changed, then merge it, or say what to change. **Request changes** is beside the
 merge button, and approving it or asking somebody else is under **Review it**, below.
 The end of **Files changed** offers the same two answers. When the pull request changes one web page, the top of **Files
-changed** has **See the page with its changes**, which opens it running, and says how many other files changed; with several web pages, each has its own link above its lines.
+changed** has **See the page with its changes**, which opens it running, and says how many other files changed; with several web pages, each has its own link above its lines. The same
+goes for a pull request from a fork: its page opens as somebody else's ("Not a githost page"), and leads back to the pull request.
 
 When the agent has said its [goal](agents.md) is done, you set that goal, and this pull request is the one thing it gave
 to show it, merging is also your **Done**. The line under the button says so ("and tells boat-names it's done"), and once
