@@ -232,7 +232,7 @@ fn held_whole(path: &str) -> bool {
 
 /// git in a clone, as githost-runner runs it there, with `env`. It knows git-lfs whether or not the person's own settings
 /// do: without them, git-lfs's own git would stage each file whole.
-fn git_in(work: &Path, env: &[(String, String)], args: &[&str]) -> Command {
+pub(crate) fn git_in(work: &Path, env: &[(String, String)], args: &[&str]) -> Command {
     let mut c = Command::new("git");
     c.args(crate::clones::UNTRUSTED)
         .args(crate::clones::no_hooks());
