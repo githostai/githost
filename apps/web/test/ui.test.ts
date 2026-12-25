@@ -11653,6 +11653,18 @@ void describe("server rendering", () => {
       "/orgs/acceptance/settings/audit-log?secret=r<id>/codespaces/NPM_TOKEN";
     assert.deepEqual(log(gone), [history]);
     assert.deepEqual(log(jobs), []);
+    // A person's own secret and their own repository's are in their own log.
+    const ownLog = (html: string): string[] =>
+      [...html.matchAll(/href="([^"]*security-log\?secret=[^"]*)"/g)].map((m) =>
+        decodeURIComponent(m[1] ?? "").replace(/=([ar])\d+/, "=$1<id>"),
+      );
+    assert.deepEqual(ownLog(await page("/settings/codespaces")), [
+      "/settings/security-log?secret=a<id>/codespaces/NPM_TOKEN",
+    ]);
+    assert.deepEqual(
+      ownLog(await page("/ada/notes/settings/secrets/codespaces")),
+      ["/settings/security-log?secret=r<id>/codespaces/NPM_TOKEN"],
+    );
     const unsure = await page(
       "/acceptance/atlas/settings/secrets/codespaces?confirm=delete&name=NPM_TOKEN",
     );
