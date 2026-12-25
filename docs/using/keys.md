@@ -168,8 +168,6 @@ more than one, so go in this order:
    day. [Some aren't named](ci.md#secrets-and-forks). On an agent's page, **Renew…** lets it go on with its work in a new
    session without the secret. **End session** and **Stop…** end its work there. A file the agent saved, or a program it left
    running, may still have a copy until its machine is off. An agent that's asleep wakes without the secret.
-   To see whether an agent is done with it, look at the secrets page again the same day: the agent is named there until its
-   machine is off. The agent's own page may say **Resting** before then. After a day nobody is named, even if a machine is still on.
 5. **Stop the codespaces that have it.** One that's running keeps a deleted secret until it stops, and an agent working
    in it may have the secret too. An organization's owners can stop them in the organization's settings, under
    **Codespaces**.
