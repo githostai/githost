@@ -11115,7 +11115,7 @@ void describe("server rendering", () => {
     };
     assert.match(
       await answerTo({ action: "remove", login: "grace" }),
-      /grace still has Write here\. The role they were given here is gone\. What they have now comes from the core team and acceptance's base permissions\./,
+      /grace still has Write here\. The role grace was given here is gone\. What's left comes from the core team and acceptance's base permissions\./,
     );
     assert.match(
       await answerTo({ action: "remove", login: "hopper" }),
