@@ -321,7 +321,7 @@ export async function run(t: Helpers): Promise<void> {
         const job = await ok<{ job: { id: string } }>(
           "POST",
           "/api/runner/jobs/take",
-          { auth: bearer(runner), body: { wait: 0 } },
+          { auth: bearer(runner), body: { wait: 30 } },
         );
         await ok("POST", `/api/runner/jobs/${job.job.id}/ack`, {
           auth: bearer(runner),
@@ -874,7 +874,7 @@ export async function run(t: Helpers): Promise<void> {
       const start = await ok<{ job: { id: string; kind: string } }>(
         "POST",
         "/api/runner/jobs/take",
-        { auth: bearer(runner), body: { wait: 0 } },
+        { auth: bearer(runner), body: { wait: 30 } },
       );
       assert.equal(start.job.kind, "start");
       await ok("POST", `/api/runner/jobs/${start.job.id}/ack`, {
@@ -1006,7 +1006,7 @@ export async function run(t: Helpers): Promise<void> {
       const start = await ok<{ job: { id: string; kind: string } }>(
         "POST",
         "/api/runner/jobs/take",
-        { auth: bearer(runner), body: { wait: 0 } },
+        { auth: bearer(runner), body: { wait: 30 } },
       );
       assert.equal(start.job.kind, "start");
       await ok("POST", `/api/runner/jobs/${start.job.id}/ack`, {

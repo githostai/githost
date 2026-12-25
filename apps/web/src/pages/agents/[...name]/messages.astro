@@ -52,9 +52,9 @@ const first = before === null && !head.revoked && !head.retired && head.state.un
   ? await firstStart(services, about.agent, me.name, read.waitsToStart)
   : null;
 const state = first?.noWay === true ? { ...head.state, noWay: true as const } : head.state;
-const waits = waitsFor({ ...head, state }, true, first?.startsOn ?? null);
+const waits = waitsFor({ ...head, state }, true, first?.startsOn ?? null, read.refused);
 // Whether that start has its saved keys, and the way to one that does (githost#1081).
-const keys = first === null || first.startsOn === null || state.noWay === true || head.budget?.exhausted === true
+const keys = first === null || read.refused || first.startsOn === null || state.noWay === true || head.budget?.exhausted === true
   ? undefined
   : keysAtStart(short, about.uses.keys ?? [], first.onComputer, about.agent.ownerType === "Organization", Date.now());
 // Why it isn't read, as its page says it. Starting, that page may know its computer is offline: this one says only that.

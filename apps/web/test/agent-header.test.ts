@@ -1151,6 +1151,21 @@ void test("writing to an agent that has never been at work starts it, and the bo
       ),
     );
   assert.equal(said({}), "scout hasn't started yet. Sending this starts it.");
+  // Refused a start before, for a reason that may still stand: it's tried, not promised (githost#902).
+  assert.equal(
+    waitsFor(
+      headerOf(
+        facts({ neverRan: true, unbegun: true, may: mine, sessions }),
+        { id: 1, login: "ada" },
+        { fundedAt: null, now: 9 },
+        [],
+      ),
+      true,
+      "on your computer tidepool",
+      true,
+    ),
+    "scout hasn't started yet. Sending this tries again.",
+  );
   // With nothing to run on, sending starts nothing, and what's sent is kept (githost#870).
   const head = headerOf(
     facts({ neverRan: true, unbegun: true, may: mine, sessions }),

@@ -109,7 +109,7 @@ may stand on githost until it finishes.
   take it back until the agent has used it. You're asked only for what
   [the repository's settings](claude-code-settings.md#a-rule-that-asks) say to ask about.
 - **A question in a comment or a message** stays with you until you answer it or close it, the issue closes, or the agent takes
-  it back.
+  it back. If you close the issue and write nothing there, the agent hears that this isn't an answer, and isn't a yes.
 
 **If the agent finishes without the step,** [**Done…**](agents.md#give-it-work) on its page closes the question, and allows nothing.
 

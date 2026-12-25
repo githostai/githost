@@ -669,6 +669,16 @@ export const REASONS = {
     settle: "comment",
     told: false,
   },
+  // Whoever this agent said it can't go on without closed the issue or pull request it asked on, and wrote nothing
+  // there since it asked. It's no answer, and never a yes (githost#1089). A plugin that doesn't know the name says it as
+  // written here, so the name is what an agent reads.
+  closed_without_answer: {
+    github: false,
+    tier: "ready_for_you",
+    addressed: true,
+    settle: "comment",
+    told: false,
+  },
   // A build of the reader's own work failed.
   ci_activity: {
     github: true,

@@ -1639,6 +1639,100 @@ describe("team mentions over HTTP", () => {
     },
   );
 
+  it("tells an agent that whoever it asked closed the issue without an answer, unless they've written there since (githost#1089)", async () => {
+    const AGENT = AGENT_IDS + 7;
+    const f = fakes(
+      new Map([
+        [AGENT, "write"],
+        [MEMBER, "write"],
+      ]),
+    );
+    const { stub } = await repo("public", f);
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        ...user(AGENT),
+        kind: "agent",
+        owner: OWNER,
+        chain: [OWNER],
+        grantVersion: 0,
+      },
+    });
+    let n = 0;
+    /** An issue the agent asks its owner on. */
+    const asked = async (): Promise<string> => {
+      const opened = await call(stub, MEMBER, "POST", "/issues", {
+        title: "Reserve seats",
+      });
+      expect(opened.status).toBe(201);
+      const path = `/issues/${String(++n)}`;
+      const ask = await stub.fetch(`https://repo${path}/comments`, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          body: "@owner Shall I go ahead?",
+          mentions: [OWNER],
+          asks: true,
+        }),
+      });
+      expect(ask.status).toBe(201);
+      await drained(stub);
+      f.told.length = 0;
+      return path;
+    };
+    /** What the agent is told by `act`. */
+    const hears = async (
+      act: () => Promise<{ readonly status: number }>,
+    ): Promise<string[]> => {
+      expect((await act()).status).toBeLessThan(300);
+      await drained(stub);
+      const mine = f.told.filter((t) => t.startsWith(`${String(AGENT)} `));
+      f.told.length = 0;
+      return mine.map((t) => t.slice(String(AGENT).length + 1));
+    };
+    const close = (who: number, path: string) => () =>
+      call(stub, who, "PATCH", path, { state: "closed" });
+    const one = await asked();
+    expect(await hears(close(OWNER, one))).toEqual(["closed_without_answer"]);
+    // They wrote first, as the page's box does with words in it: the comment is the answer.
+    const two = await asked();
+    expect(
+      await hears(() =>
+        call(stub, OWNER, "POST", `${two}/comments`, { body: "Yes" }),
+      ),
+    ).toEqual(["answered_you"]);
+    expect(await hears(close(OWNER, two))).toEqual(["answered_you"]);
+    // Asked again after that, a closing is no answer again.
+    const three = await asked();
+    await hears(() =>
+      call(stub, OWNER, "POST", `${three}/comments`, { body: "Let me check" }),
+    );
+    await stub.fetch(`https://repo${three}/comments`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + seal,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        body: "@owner So, shall I?",
+        mentions: [OWNER],
+        asks: true,
+      }),
+    });
+    await drained(stub);
+    f.told.length = 0;
+    expect(await hears(close(OWNER, three))).toEqual(["closed_without_answer"]);
+    // Whoever it didn't ask says nothing about its question by closing.
+    const four = await asked();
+    expect(await hears(close(MEMBER, four))).not.toContain(
+      "closed_without_answer",
+    );
+  });
+
   it("tells everyone on a big team, the write's own call the first page and the rest from the queue", async () => {
     const big = Array.from({ length: 250 }, (_, i) => 5000 + i);
     // Some are on both teams, and one is mentioned by name too: each is told once.

@@ -863,6 +863,7 @@ describe("notify at ingest: the rule", () => {
     assignees: [OTHER],
     mentions: [],
     answers: [],
+    unanswered: [],
     participants: [],
     unsubscribed: new Set(),
     teamMentions: [],
@@ -909,6 +910,10 @@ describe("notify at ingest: the rule", () => {
       NotifyRecipients.recipients(input).get(AGENT);
     expect(reason(answered)).toBe("answered_you");
     expect(reason({ ...answered, type: "issues.closed" })).toBe("answered_you");
+    // Closed with nothing written since it asked, that's what it hears: not that they answered (githost#1089).
+    expect(
+      reason({ ...answered, type: "issues.closed", unanswered: [AGENT] }),
+    ).toBe("closed_without_answer");
     // It unsubscribed: what it asked for reaches it all the same.
     expect(reason({ ...answered, unsubscribed: new Set([AGENT]) })).toBe(
       "answered_you",
