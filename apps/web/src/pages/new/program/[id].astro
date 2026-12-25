@@ -120,10 +120,10 @@ const spent = now?.spent == null ? null : `${usd(now.spent.itself)} of ${limit} 
 /** What it started is its helpers where the page lists them. */
 const waitsOn = (now?.waitsOn ?? []).map((w) => (w === "something it started" && now?.tasks !== null ? "its helpers" : w));
 /** Said until its lead has spoken: somebody who asked it to wait can't tell yet whether they were heard (githost#388). */
-const HEARD = "If you asked it to wait for your yes, it's been told to make nothing before then.";
+const HEARD = "If you asked your lead to wait for your yes, it's been told to make nothing before then.";
 /** How it stands, and what that means for whoever reads it. */
 const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
-  needs: ["Everything is made", now?.ways == null ? "Your lead starts by itself as soon as it can use Claude." : null],
+  needs: ["Nothing has started yet", now?.ways == null ? `Your lead starts by itself as soon as it can use Claude. ${HEARD}` : HEARD],
   starting: ["Your lead is starting", `That takes a minute or so. Then your lead tells you here what it understood. ${HEARD}`],
   waiting: ["Your lead is next", "As many of your agents are running as can at once. Your lead starts when one of them finishes."],
   reading: ["Your lead is reading what you said", `Your lead writes here what it understood, and what it plans to do first. ${HEARD}`],
@@ -326,14 +326,14 @@ const progress =
     {now === null ? (
       <div class="fm-end" data-live-part="end">
         {stopped === null
-          ? <p><strong>You can close this.</strong> {waiting && pull?.state !== "merged" ? `Your program starts by itself once ${files?.name ?? "the pull request"} is merged` : "Your lead starts by itself"}, and this page is here when you come back.</p>
+          ? <p><strong>You can close this.</strong> {waiting && pull?.state !== "merged" ? `Your program starts by itself once ${files?.name ?? "the pull request"} is merged` : "Your lead starts by itself once it can use Claude"}, and this page is here when you come back.</p>
           : <p><strong>What you asked for is kept.</strong> Nothing more happens until you go on.</p>}
-        <p class="hint">{stopped?.at === "lead" ? "Your lead" : proposal.made.agentId === undefined ? `Your lead will be ${plan.repository.owner}/${lead}, which` : `Your lead, ${plan.repository.owner}/${lead},`} can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
+        <p class="hint">{stopped?.at === "lead" ? "Your lead" : proposal.made.agentId === undefined ? `Your lead will be ${plan.repository.owner}/${lead}, which` : `Your lead, ${plan.repository.owner}/${lead},`} can change only {full}, and stops after {amountWords(plan.budget / 1_000_000)} of work.</p>
       </div>
     ) : (
       <div class="fm-end" data-live-part="end">
         <p><strong>You can close this.</strong> {retired ? "What your lead said and what you answered stay on" : "What your lead says and what you answer stay on"} <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a>.</p>
-        <p class="hint">{retired ? <>Your lead was <a href={agentPath(now.lead)}>{now.lead}</a>.</> : stands === "finished" && now.mayRetire ? <>Your lead, <a href={agentPath(now.lead)}>{now.lead}</a>, can still change {full}. If you won't need it again, <a href={`${agentPath(now.lead)}?confirm=retire#retire`}>retire it…</a></> : <>Your lead, <a href={agentPath(now.lead)}>{now.lead}</a>, can change only {full}, and stops when {limit} is spent.</>}</p>
+        <p class="hint">{retired ? <>Your lead was <a href={agentPath(now.lead)}>{now.lead}</a>.</> : stands === "finished" && now.mayRetire ? <>Your lead, <a href={agentPath(now.lead)}>{now.lead}</a>, can still change {full}. If you won't need it again, <a href={`${agentPath(now.lead)}?confirm=retire#retire`}>retire it…</a></> : <>Your lead, <a href={agentPath(now.lead)}>{now.lead}</a>, can change only {full}, and stops after {limit} of work.</>}</p>
       </div>
     )}
     </div>

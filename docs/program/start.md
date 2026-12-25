@@ -66,7 +66,7 @@ Between its messages to you, the page also shows what your lead last said it's d
 If your lead stops or waits without writing to you, the page shows the last thing it said in its session, since that may be all there is to say why.
 While your lead has helpers at work in its own session, the page lists what each was asked. How your lead stands is one of these:
 
-- **Everything is made:** your lead has nothing to run on yet, and starts by itself once you've set something up.
+- **Nothing has started yet:** everything is made, but your lead has nothing to run on. It starts by itself once you've set something up.
 - **Your lead needs your answer:** it can't go on without you. Answer there, or on the issue.
 - **Your lead has a question for you:** it asked you something on the issue, and may go on meanwhile with what doesn't need your answer.
 - **Sent to your lead:** your lead goes on once it has read what you said, and the page follows by itself. A Not yet counts too.

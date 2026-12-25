@@ -482,7 +482,7 @@ try {
   ok(started !== undefined && started !== null, "one of them started it");
   const waiting = await settled(started);
   say(`GET waiting: ${String(waiting.spent)} subrequests`);
-  ok(waiting.html.includes("Everything is made"), "says it's made");
+  ok(waiting.html.includes("Nothing has started yet"), "says it waits");
   ok(
     waiting.html.includes("as soon as it can use Claude"),
     "and what it waits for",
@@ -520,7 +520,7 @@ try {
   }
   say(`the lead began ${String(Date.now() - keyed)} ms after the key`);
   ok(
-    !(await page(started)).html.includes("Everything is made"),
+    !(await page(started)).html.includes("Nothing has started yet"),
     "and it says so",
   );
   const blank = await page("/new/program");
