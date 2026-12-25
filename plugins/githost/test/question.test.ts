@@ -195,6 +195,7 @@ void test("a yes on githost allows the step, once it's exactly what was shown", 
       input: JSON.stringify(input),
       digest: sha(JSON.stringify(input)),
       folder: "/w",
+      points: true,
       uses: true,
     },
   ]);
@@ -477,7 +478,10 @@ void test("a question githost gave up while the computer slept is asked again on
   g.kept.clear();
   g.questions.back();
   assert.equal(await waits(held), true);
-  assert.deepEqual(g.opened[1], g.opened[0]);
+  // Its person is looking at it: nothing they've allowed nearly like it closes it now.
+  const { points, ...asked } = g.opened[0] ?? {};
+  assert.equal(points, true);
+  assert.deepEqual(g.opened[1], asked);
   g.answer("q2", { allow: true });
   assert.deepEqual(await held, { behavior: "allow" });
   g.questions.ran("t1");

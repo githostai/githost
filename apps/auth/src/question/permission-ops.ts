@@ -45,6 +45,8 @@ import * as QuestionSql from "./question-sql.ts";
 
 /** Tries at an agent's Inbox that doesn't take what was said, over about three hours, before it's let go. */
 const SAY_TRIES = 40;
+/** After this long, a yes says to look first at what has changed. */
+const LOOK_FIRST_MS = 60 * 60_000;
 /** The most of a step a message names, in characters. */
 const NAMED_MOST = 120;
 
@@ -174,8 +176,16 @@ function say(
     theirs || q.folder === null
       ? ""
       : ", in " + codeOf(q.folder, Question.MAX_REASON);
+  // The yes is to the step as it stood. The agent runs it, so it can look first at what hours have changed.
+  const ago = agoOf(now - q.askedAt);
+  const since =
+    now - q.askedAt >= LOOK_FIRST_MS
+      ? ` ${theirs ? "" : `You asked ${ago}. `}Something may have changed since, so look first.`
+      : theirs
+        ? ""
+        : ` You asked ${ago}.`;
   const text = {
-    yes: `Allowed, once, until tomorrow: ${name}.${whole} If you still need it, do exactly the same again${where}.`,
+    yes: `Allowed, once, until tomorrow: ${name}.${whole}${since} If you still need it, do exactly the same again${where}.`,
     no: `No to ${name}.` + (words === null ? "" : "\n\n" + words),
     back: `The yes to ${name} was taken back. Don't do it.`,
   }[what];
@@ -310,11 +320,10 @@ function settle(
 function nearlyAllowed(
   sql: Account.Context["sql"],
   live: Session.Val,
-  { tool, input }: Question.OpenBody,
-  folder: string,
+  { tool, input, folder }: Question.OpenBody,
 ): Permission.Near | undefined {
   const step = sameStep(tool, input);
-  if (step === undefined) return undefined;
+  if (step === undefined || folder === null) return undefined;
   const asked = stepIn(tool, input, folder);
   const saysWhere = asked.input !== input;
   let near: Permission.Near | undefined;
@@ -393,9 +402,7 @@ function open(
         held: false,
         allowed: before.answer === "yes",
       };
-    const run = body.points
-      ? nearlyAllowed(sql, live, body, folder)
-      : undefined;
+    const run = body.points ? nearlyAllowed(sql, live, body) : undefined;
     if (run !== undefined)
       return { moved: false, ...run, held: false, allowed: false };
     // Told to ask for one command by itself, the agent does: a person is asked once, not for the longer one as well.
@@ -861,6 +868,7 @@ export {
   byOf,
   deletedWith,
   keepLate,
+  nearlyAllowed,
   open,
   over,
   sameOf,

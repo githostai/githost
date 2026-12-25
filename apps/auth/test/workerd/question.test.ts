@@ -1612,6 +1612,38 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         expect(await use()).toEqual({ id });
       });
 
+      it("is pointed to from another folder, or from a line with more in it, on that computer alone, with nobody asked", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        await moveTo("running");
+        const { command, ...more } = JSON.parse(INPUT) as { command: string };
+        const near = {
+          ...{ id, held: true, allowed: false, folder: "/srv/harbor" },
+          run: `cd /srv/harbor && ${command}`,
+        };
+        const from = { points: true, folder: "/srv" };
+        expect(await again(from)).toMatchObject(near);
+        const longer = JSON.stringify({
+          command: `${command} && head -1 out`,
+          ...more,
+        });
+        expect(
+          await again({ points: true, step: "toolu_10", input: longer }),
+        ).toMatchObject({ ...near, run: command, part: true });
+        // Nothing is asked, allowed or used by it.
+        expect((await listed()).open).toMatchObject([{ id, state: "allowed" }]);
+        // Another computer hears nothing of it, and one that doesn't come for a yes asks its person.
+        await runsOn("computer", ACCOUNTS.stranger);
+        expect(await again({ ...from, step: "toolu_12" })).not.toHaveProperty(
+          "run",
+        );
+        await runsOn("computer");
+        expect(
+          await again({ ...from, step: "toolu_13", uses: false }),
+        ).not.toHaveProperty("run");
+        expect(await use()).toEqual({ id });
+      });
+
       it("isn't said to be missing to a plugin that comes for it before githost has the session at work", async () => {
         const id = await sleptOn();
         await allow(id);
