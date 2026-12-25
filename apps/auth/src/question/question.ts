@@ -134,6 +134,10 @@ type QuestionOpened =
       readonly allowed: boolean;
       /** Nearly this is allowed, and hasn't run: what runs it. Nobody is asked, and `id` is that yes's. */
       readonly run?: string | undefined;
+      /** The folder it's allowed in. */
+      readonly folder?: string | undefined;
+      /** What it's allowed with besides the command, each as `name: value`: without them it's another step. */
+      readonly settings?: readonly string[] | undefined;
       /** What's allowed is one command of the line that was asked for; otherwise it's the same one, in another folder. */
       readonly part?: true | undefined;
     };

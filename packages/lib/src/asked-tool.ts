@@ -362,6 +362,19 @@ function sameStep(tool: string, input: string): string | undefined {
   return sorted([tool, Object.fromEntries(does)]);
 }
 
+/** What a step was given besides its command, each as `name: value`, where it changes what the step does. */
+function settingsOf(tool: string, input: string): readonly string[] {
+  const settings = isKnown(tool) ? SAYS[tool] : {};
+  return restOf(
+    [...(fieldsOf(input) ?? [])].filter(
+      ([name, v]) =>
+        name !== "command" &&
+        SAYS_ONLY[tool]?.includes(name) !== true &&
+        !(v === false && Object.hasOwn(settings, name)),
+    ),
+  );
+}
+
 /** A step as it was asked: Claude Code's name for the tool, and what it was given, in JSON. */
 interface Asking {
   readonly tool: string;
@@ -491,6 +504,7 @@ export {
   mayAllow,
   partOf,
   sameStep,
+  settingsOf,
   stepIn,
 };
 export type { AskedChoice, AskedQuestion, AskedText, AskedTool };

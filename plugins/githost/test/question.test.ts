@@ -98,6 +98,8 @@ function githost(
             held: false,
             allowed: false,
             run: choice.run,
+            folder: "/srv/harbor",
+            settings: [],
             part: choice.part,
           };
         return { id: "n1", held: false, allowed: yeses.length > 0 };
@@ -1265,7 +1267,13 @@ void test("a command allowed in another folder is refused with the one that runs
     async () => "/srv",
   );
   assert.equal(said, "asked");
-  const at = { run: "cd /srv/harbor && make", here: "/srv", part: false };
+  const at = {
+    run: "cd /srv/harbor && make",
+    here: "/srv",
+    there: "/srv/harbor",
+    settings: [],
+    part: false,
+  };
   assert.deepEqual(g.questions.runsAs("t1"), at);
   assert.deepEqual(g.used, []);
   // Told once: the same again from the same folder is meant for it, and from another it's told again.
@@ -1292,6 +1300,17 @@ void test("a command allowed in another folder is refused with the one that runs
   });
   assert.match(
     allowedHint({ ...at, part: true }),
-    /allowed one command of this line.*with nothing added:\ncd \/srv\/harbor && make\nDo the rest/s,
+    /allowed one command of this line.*with nothing added:\ncd \/srv\/harbor && make\nThey allowed it in \/srv\/harbor, and you're in \/srv\. Do the rest.*or you meant \/srv,/s,
+  );
+  // What it's allowed with is part of it, and where it is already isn't news.
+  assert.match(
+    allowedHint({
+      run: "make",
+      here: "/srv",
+      there: "/srv",
+      settings: ["timeout: 9"],
+      part: true,
+    }),
+    /with `timeout: 9` and nothing else added:\nmake\nDo the rest.*the one line, do/s,
   );
 });

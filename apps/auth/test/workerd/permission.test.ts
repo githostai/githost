@@ -735,6 +735,8 @@ describe("a yes that waits", () => {
       moved: false,
       id,
       run: "cd /srv/harbor && make deploy",
+      folder: "/srv/harbor",
+      settings: [],
       held: false,
       allowed: false,
     };
@@ -773,6 +775,19 @@ describe("a yes that waits", () => {
         input: inputOf({ command: "cd /opt && make deploy && ls" }),
       }),
     ).not.toHaveProperty("run");
+    // With another yes for a longer line, the very same command is found before the one that's only in it.
+    const longer = "make deploy && make check";
+    const input = inputOf({ command: longer, timeout: 9 });
+    const both = await asked({ step: "toolu_p5", input });
+    expect(
+      await press(both, "yes", { digest: await digestOf(input) }),
+    ).toMatchObject({ status: 200 });
+    expect(await opens("toolu_p6", { input })).toEqual({
+      ...pointed,
+      id: both,
+      run: `cd /srv/harbor && ${longer}`,
+      settings: ["timeout: 9"],
+    });
     // What it was told to run is the step allowed.
     expect(
       await use({

@@ -21,6 +21,7 @@ import {
   mayAllow,
   partOf,
   sameStep,
+  settingsOf,
   stepIn,
 } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
@@ -311,13 +312,12 @@ function nearlyAllowed(
   live: Session.Val,
   { tool, input }: Question.OpenBody,
   folder: string,
-):
-  | { readonly id: string; readonly run: string; readonly part?: true }
-  | undefined {
+): Permission.Near | undefined {
   const step = sameStep(tool, input);
   if (step === undefined) return undefined;
   const asked = stepIn(tool, input, folder);
   const saysWhere = asked.input !== input;
+  let near: Permission.Near | undefined;
   for (const q of PermissionSql.selectOpen(sql)) {
     if (q.answer !== "yes" || q.usedAt !== null || !runsOn(q, live)) continue;
     if (q.input === null || q.folder === null) continue;
@@ -334,10 +334,18 @@ function nearlyAllowed(
       there.folder === folder
         ? commandOf(there.input)
         : fromElsewhere(q.tool, there.input, there.folder);
-    if (run !== undefined)
-      return { id: q.id, run, ...(part ? { part: true } : {}) };
+    if (run === undefined) continue;
+    const found = {
+      id: q.id,
+      run,
+      folder: there.folder,
+      settings: settingsOf(q.tool, there.input),
+    };
+    // The very same command comes before one that's only in the line.
+    if (!part) return found;
+    near ??= { ...found, part: true };
   }
-  return undefined;
+  return near;
 }
 
 /**

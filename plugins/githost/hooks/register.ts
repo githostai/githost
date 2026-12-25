@@ -4758,6 +4758,9 @@ export const saidNo = (words: string | undefined): string =>
 interface Allowed {
   readonly run: string;
   readonly here: string;
+  /** The folder it's allowed in, and what it's allowed with besides the command, as `name: value`. */
+  readonly there: string | undefined;
+  readonly settings: readonly string[];
   /** It's one command of the line asked for; otherwise it's the same one, in another folder. */
   readonly part: boolean;
 }
@@ -5177,7 +5180,15 @@ export class Questions {
       if (r.allowed !== true) {
         const run = str(r, "run");
         if (run !== undefined) {
-          step.run = { run, here: what.folder, part: r.part === true };
+          step.run = {
+            run,
+            here: what.folder,
+            there: str(r, "folder"),
+            settings: Array.isArray(r.settings)
+              ? r.settings.filter((s) => typeof s === "string")
+              : [],
+            part: r.part === true,
+          };
           this.pointed.add(where);
         }
         return "asked";
@@ -10280,8 +10291,12 @@ const elsewhereHint = ({ run, here }: Allowed): string =>
  * Said where they've allowed one command of the line, and it hasn't run (githost#1004): a small model given the line to
  * run put a look at the result on its end.
  */
-const partHint = ({ run }: Allowed): string =>
-  `githost: your person has allowed one command of this line, once, and not the rest with it. So the line was refused, and they haven't been asked again. Run what they allowed as a step of its own, exactly like this, with nothing added:\n${run}\nDo the rest of the line in other steps, before or after it. If it has to be the one line, do the same again, and they're asked about all of it.`;
+const partHint = ({ run, here, there, settings }: Allowed): string =>
+  `githost: your person has allowed one command of this line, once, and not the rest with it. So the line was refused, and they haven't been asked again. Run what they allowed as a step of its own, exactly like this, with ${settings.length === 0 ? "nothing added" : `${settings.map((s) => `\`${s}\``).join(" and ")} and nothing else added`}:\n${run}\n` +
+  (there === undefined || there === here
+    ? ""
+    : `They allowed it in ${there}, and you're in ${here}. `) +
+  `Do the rest of the line in other steps, before or after it. If it has to be the one line${there === undefined || there === here ? "" : `, or you meant ${here}`}, do the same again, and they're asked about all of it.`;
 
 export const allowedHint = (allowed: Allowed): string =>
   allowed.part ? partHint(allowed) : elsewhereHint(allowed);
