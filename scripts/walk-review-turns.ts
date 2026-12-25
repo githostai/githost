@@ -169,8 +169,18 @@ export default async function walk(w: Walk): Promise<void> {
   await ruled(null);
   await box(
     "pushed",
-    "New commits since you asked for changes No rule here requires",
-    "mb-wait",
+    "lead has pushed since you asked for changes See what's new. If it's right, merge it. If it isn't, say what to change.",
+    "mb-ok",
+  );
+  check(
+    "beside their name, it isn't said as if it stood",
+    /asked for changes earlier/.test(
+      await page.locator("[data-live-part=reviewers]").innerText(),
+    ),
+  );
+  check(
+    "Merge is the button that stands out",
+    (await page.locator("#merge .btn-merge").count()) === 1,
   );
   const news = page.locator("#merge a", { hasText: "See what's new" });
   check(
@@ -212,4 +222,23 @@ export default async function walk(w: Walk): Promise<void> {
     "both",
     "lead replied about the changes you asked for, and has pushed since.",
   );
+
+  // Merged by whoever asked: their request is still said, and no longer reads as if it stood.
+  await page.goto(base + at);
+  await page.locator("#merge .btn-merge").click();
+  await page.locator(".merge-box.merged").waitFor();
+  const reviewers = page.locator("[data-live-part=reviewers]");
+  const theirs = (await reviewers.innerText()).replace(/\s+/g, " ");
+  check(
+    "after the merge, it says they asked and then merged it",
+    theirs.includes("asked for changes, then merged it"),
+    theirs,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await reviewers.scrollIntoViewIfNeeded();
+      await shot(`merged-${String(width)}-${colorScheme}`);
+    }
 }
