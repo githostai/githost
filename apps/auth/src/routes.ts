@@ -2190,10 +2190,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal/calls",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,
-    // Measured at 59 read and 23 written: called done, with its money running low, which that settles.
-    rows: { read: 70, written: 28 },
+    // Measured at 59 read and 23 written: called done, with its money running low, which that settles. The rest is only
+    // where done ends questions it names: 472 and 81 with Permission.MAX_OPEN of them, and as many kept as ever are.
+    rows: { read: 530, written: 100 },
     summary:
-      "{verdict: done | not_yet, reason, version?}: whoever set the goal, or someone above them, calls it (mayRun, 2; 403 for anyone under). Done, the agent has no goal; not yet, it keeps it, and an asleep session gets RunnerQueue's wake (1). Over a call that stands it overrules it. 201.",
+      "{verdict: done | not_yet, reason, version?, questions?}: whoever set the goal, or someone above them, calls it (mayRun, 2; 403 for anyone under). Done, the agent has no goal; not yet, it keeps it, and an asleep session gets RunnerQueue's wake (1). Over a call that stands it overrules it. Done ends those of its unanswered questions that `questions` names by id, for a person who could answer them, and allows nothing (githost#1075). 201.",
   },
   {
     aspect: "session",

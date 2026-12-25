@@ -13,10 +13,12 @@ import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AuditActs from "../../src/audit/audit-acts.ts";
 import * as PermissionLineOps from "../../src/question/permission-line-ops.ts";
+import * as Permission from "../../src/question/permission.ts";
 import * as PermissionSql from "../../src/question/permission-sql.ts";
 import * as Question from "../../src/question/question.ts";
 import * as QuestionOps from "../../src/question/question-ops.ts";
 import * as QuestionSql from "../../src/question/question-sql.ts";
+import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as StopOps from "../../src/stop/stop-ops.ts";
@@ -698,6 +700,159 @@ describe("a question nothing holds", () => {
     expect(JSON.stringify(await list())).not.toContain(
       (await kept(id))?.same ?? "none",
     );
+  });
+});
+
+describe("a question as the goal is called done (githost#1075)", () => {
+  type By = "person" | "admin";
+  const goal = async (): Promise<void> => {
+    const set = await send(
+      await principalSeal("person", "session"),
+      "PUT",
+      "/goal",
+      { goal: { sentence: "Count the tides", body: "", issue: null } },
+    );
+    expect(set.status, JSON.stringify(set)).toBe(200);
+  };
+  const calls = async (
+    verdict: "done" | "not_yet",
+    more: object = {},
+    by: By = "person",
+  ): Promise<void> => {
+    const r = await send(
+      await principalSeal(by, "session"),
+      "POST",
+      "/goal/calls",
+      { verdict, reason: "It counts them.", ...more },
+    );
+    expect(r.status, JSON.stringify(r)).toBe(201);
+  };
+  /** The last the agent is to hear of its goal. */
+  const told = () =>
+    inAgent((c) =>
+      c.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'session/line' ORDER BY messageId",
+        )
+        .toArray()
+        .map((r) => (JSON.parse(r.payload) as { line: { now: string } }).line)
+        .at(-1),
+    );
+
+  it("is over where Done named it: off its person's list, allowed by nobody, and told in the same line", async () => {
+    await goal();
+    const id = await asked();
+    await lines();
+    await calls("done", { questions: [id] });
+    expect(await list()).toMatchObject({
+      open: [],
+      ended: [{ id, state: "over", ended: "goal_done", answer: null }],
+    });
+    expect(await kept(id)).toMatchObject({ input: null, answeredBy: null });
+    expect((await lines()).at(-1)).toEqual(OVER);
+    expect((await told())?.now).toBe(
+      "called done: It counts them. Your question about `make deploy` is closed too, and it wasn't allowed.",
+    );
+    // No message of its own, which would wake the agent, and nothing to run on.
+    expect(await saying()).toEqual([]);
+    expect(await use()).toBeNull();
+    // Asked again, it's a new question, and nobody is said to have refused it.
+    const again = await asked();
+    expect(again).not.toBe(id);
+    expect((await list()).open).toMatchObject([{ id: again, saidNo: null }]);
+  });
+
+  it("stays where Done didn't name it, as when it was asked since the page was read", async () => {
+    await goal();
+    const named = await asked();
+    const since = await asked({ input: inputOf({ command: "make test" }) });
+    await calls("done", { questions: [named] });
+    expect((await list()).open.map((q) => q["id"])).toEqual([since]);
+    // Nor does one by the API or a lead, which names none.
+    await goal();
+    await calls("done");
+    expect((await list()).open.map((q) => q["id"])).toEqual([since]);
+    expect((await told())?.now).toBe("called done: It counts them.");
+  });
+
+  it("stays after Not yet, and a yes that waits stays after Done", async () => {
+    await goal();
+    const id = await asked();
+    await calls("not_yet", { questions: [id] });
+    expect(await kept(id)).toMatchObject({ endedAt: null });
+    expect(await press(id, "yes")).toMatchObject({ status: 200 });
+    await calls("done", { questions: [id] });
+    expect(await kept(id)).toMatchObject({ endedAt: null, answer: "yes" });
+  });
+
+  it("stays where whoever pressed Done couldn't have answered it", async () => {
+    await goal();
+    const id = await asked();
+    await calls("done", { questions: [id] }, "admin");
+    expect(await kept(id)).toMatchObject({ endedAt: null });
+    // On somebody else's Claude login, only they may answer.
+    await goal();
+    await inAgent((c) => {
+      SessionSql.setRemoteControl(c.sql, AGENT, {
+        by: ACCOUNTS.stranger,
+        at: Date.now(),
+      });
+    });
+    await calls("done", { questions: [id] });
+    expect(await kept(id)).toMatchObject({ endedAt: null });
+  });
+
+  /** The rows `run` costs the agent's object, all told. */
+  const rowsOf = async (run: () => Promise<void>) => {
+    type Cursor = ReturnType<Account.Context["sql"]["exec"]>;
+    const cursors: Cursor[] = [];
+    await inAgent(({ sql }) => {
+      const exec = sql.exec.bind(sql);
+      Object.defineProperty(sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]): Cursor => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      });
+    });
+    await run();
+    const rows = {
+      read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+      written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+    };
+    await inAgent(({ sql }) => {
+      Reflect.deleteProperty(sql, "exec");
+    });
+    return rows;
+  };
+
+  it("ends as many as may be open within the route's declared rows", async () => {
+    await goal();
+    const ids: string[] = [];
+    for (let i = 0; i < Permission.MAX_OPEN; i++)
+      ids.push(
+        await asked({ input: inputOf({ command: "make t" + String(i) }) }),
+      );
+    // As many that ended as are kept, which ending these looks through.
+    await inAgent(({ sql }) =>
+      sql.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) " +
+          "INSERT INTO Permission (id, session, tool, digest, askedAt, answeredBy, ended, endedAt) " +
+          "SELECT 'old' || i, 's', 'Bash', 'd', i, iif(i % 2 = 0, 1, NULL), 'left', i FROM n",
+      ),
+    );
+    const { read, written } = await rowsOf(() =>
+      calls("done", { questions: ids }),
+    );
+    expect((await list()).open).toEqual([]);
+    expect((await told())?.now).toContain(
+      "Your 20 questions about what you may run are closed too, and none was allowed.",
+    );
+    const declared = ACCOUNT_ROUTES.find((r) => r.path === "/goal/calls")?.rows;
+    expect(read, "read").toBeLessThanOrEqual(declared?.read ?? 0);
+    expect(written, "written").toBeLessThanOrEqual(declared?.written ?? 0);
   });
 });
 

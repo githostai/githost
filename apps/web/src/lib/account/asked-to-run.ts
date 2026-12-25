@@ -3,6 +3,7 @@ import type * as Question from "@githost/auth/question";
 import { askedTool } from "@githost/lib/asked-tool";
 import type { OpenQuestion } from "./agent-state";
 import type { AgentSession } from "../sessions";
+import { visibleName } from "../visible-name.ts";
 
 /** Who gave an answer, for a sentence: "You allowed this", and through what where it wasn't githost's own page. */
 interface AnsweredBy {
@@ -96,6 +97,8 @@ type Stands =
       readonly by: AnsweredBy;
       readonly result: Question.Result | null;
     }
+  /** Nobody had answered when the agent's goal was called done, with this named beside it (githost/githost#1075). */
+  | { readonly kind: "goal-done"; readonly at: number }
   /** The yes that waited was taken back before it was used. */
   | { readonly kind: "taken-back"; readonly at: number }
   /** The yes that waited wasn't used in its day, or something ended it first. */
@@ -167,10 +170,19 @@ interface AskedToRun {
   readonly stands: Stands;
 }
 
+/** A step the agent went on without, that nobody has answered: Done names it and closes it (githost/githost#1075). */
+interface StillAsked {
+  readonly id: string;
+  /** What it would do, on one line. */
+  readonly what: string;
+}
+
 /** The one question a page shows, and how many more wait after it. */
 interface Asked {
   readonly ask: AskedToRun;
   readonly more: number;
+  /** Every step it went on without that nobody has answered, the one shown among them. */
+  readonly unanswered: readonly StillAsked[];
   /** Other yeses that wait to be used: what each is for, by the question's id. */
   readonly kept: readonly { readonly id: string; readonly what: string }[];
   /**
@@ -236,9 +248,12 @@ function mayHaveAsked(of: {
   readonly newest: Pick<AgentSession, "state" | "place"> | undefined;
   /** The address names a question. */
   readonly named: boolean;
+  /** The reader is asked whether its goal is done, and Done says what it still asks. */
+  readonly answering: boolean;
 }): boolean {
   return (
     of.named ||
+    of.answering ||
     (of.question !== null && of.question.mine && of.question.permission) ||
     (of.canAct &&
       (of.newest?.place === "githost" || of.newest?.state === "asleep"))
@@ -330,6 +345,8 @@ function standsOf(
   switch (q.ended) {
     case "taken_back":
       return { kind: "taken-back", at };
+    case "goal_done":
+      return { kind: "goal-done", at };
     case "told": {
       const note = notes.find((n) => n.id === q.message);
       return {
@@ -385,6 +402,27 @@ function whatOf(tool: string, input: string | null): string {
   const runs = askedTool(tool, input);
   return runs.path ?? runs.shown[0]?.text ?? runs.wants;
 }
+
+/** The most of a step that's named beside Done, in characters: its own card has all of it. */
+const NAMED_MOST = 200;
+
+/**
+ * What Done names and closes. Not what Claude Code stands still for, nor what a session fell asleep on: those end where
+ * they were asked.
+ */
+const stillAsked = (list: Pick<Question.List, "open">): readonly StillAsked[] =>
+  list.open
+    .filter((q) => !q.held && q.state === "open")
+    .map((q) => {
+      const what = visibleName(whatOf(q.tool, q.input).replace(/\s+/g, " "));
+      return {
+        id: q.id,
+        what:
+          what.length > NAMED_MOST
+            ? what.slice(0, NAMED_MOST).toWellFormed().trimEnd() + "…"
+            : what,
+      };
+    });
 
 /**
  * The question to show: the one `named` in the address, for as long as it's worth reading, so that no other ever takes
@@ -446,6 +484,7 @@ function shownOf(
       stands: standsOf(q, viewer.id, tried, notes),
     },
     more: waiting.filter((o) => o !== q).length,
+    unanswered: stillAsked(list),
     kept: kept
       .filter((o) => o !== q)
       .map((o) => ({ id: o.id, what: whatOf(o.tool, o.input) })),
@@ -564,6 +603,7 @@ export {
   readBefore,
   shownOf,
   standsOf,
+  stillAsked,
   unusedWhy,
 };
-export type { Asked, AskedToRun, AnsweredBy, Stands, Written };
+export type { Asked, AskedToRun, AnsweredBy, Stands, StillAsked, Written };

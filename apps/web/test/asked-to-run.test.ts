@@ -318,6 +318,40 @@ void test("what became of a yes that waited: it ran, ran out, was taken back, or
   );
 });
 
+void test("Done names each step the agent went on without, and nothing else it asks (githost/githost#1075)", () => {
+  const long = "x".repeat(300);
+  const of = (q: readonly Question.View[]) =>
+    shownOf(list(q), null, me, false, NOW)?.unanswered;
+  assert.deepEqual(
+    of([
+      open("held"),
+      open("late", { held: false, state: "late" }),
+      waits("yes"),
+      open("a", { held: false }),
+      open("b", {
+        held: false,
+        input: JSON.stringify({ command: `npm run\n  tides\u202e ${long}` }),
+      }),
+    ])?.map((q) => [q.id, q.what.length, q.what.slice(0, 13)]),
+    [
+      ["a", 2, "ls"],
+      ["b", 201, "npm run tides"],
+    ],
+  );
+  assert.deepEqual(of([open("held")]), []);
+  // Closed so, it's said as that, and never as somebody's no.
+  assert.deepEqual(
+    shownOf(
+      list([], [over("a", "goal_done", { held: false })]),
+      "a",
+      me,
+      false,
+      NOW,
+    )?.ask.stands,
+    { kind: "goal-done", at: NOW - 1_000 },
+  );
+});
+
 void test("just answered, it isn't waiting for that: its computer's own word comes seconds later", () => {
   const until = (
     ended: Question.View,
@@ -506,6 +540,7 @@ void test("an agent asleep is looked up for a question, whatever its session say
     canAct: true,
     newest: { state: "asleep", place: "computer" },
     named: false,
+    answering: false,
   } as const;
   // Its computer went before it could say that something was asked.
   assert.equal(mayHaveAsked(asleep), true);
@@ -522,6 +557,7 @@ void test("an agent at work is looked up where its session says so, on githost's
     canAct: true,
     newest: { state: "running", place: "computer" },
     named: false,
+    answering: false,
   } as const;
   assert.equal(mayHaveAsked(working), false);
   const permission = { mine: true, permission: true };
@@ -537,6 +573,8 @@ void test("an agent at work is looked up where its session says so, on githost's
     mayHaveAsked({ ...working, newest: undefined, named: true }),
     true,
   );
+  // Asked whether its goal is done, its person reads what it still asks beside Done (githost/githost#1075).
+  assert.equal(mayHaveAsked({ ...working, answering: true }), true);
 });
 
 void test("a folder is said short only where it's the one its runner keeps for that agent", () => {

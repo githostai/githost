@@ -61,16 +61,42 @@ void test("ended: kept on a branch of their own, or only on that computer", () =
     `When it ended, 1 file wasn't pushed. githost kept it on ${ref}.`,
   );
   assert.equal(
-    say({ at: 1, where: { kind: "only-there", githosts: false } }),
+    say({
+      at: 1,
+      where: {
+        kind: "only-there",
+        githosts: false,
+        waits: false,
+        keyed: false,
+      },
+    }),
     "When it ended an hour ago, 4 files weren't pushed, and keeping them was refused: they're only on its computer.",
   );
   // githost's own machine is gone by then.
   assert.equal(
-    say({ where: { kind: "only-there", githosts: true } }),
-    "When it ended, 4 files weren't pushed, and couldn't be saved.",
+    say({
+      where: { kind: "only-there", githosts: true, waits: false, keyed: false },
+    }),
+    "When it ended, 4 files weren't pushed, and couldn't be saved to githost.",
+  );
+  // Unless it can start there again: its folder is kept for that. And why, where a key was in it (githost#902).
+  assert.equal(
+    say({
+      files: 1,
+      where: { kind: "only-there", githosts: true, waits: true, keyed: true },
+    }),
+    "When it ended, 1 file wasn't pushed, and couldn't be saved to githost, because something there looks like a key or a secret. It's still in its folder on githost's own machine, for when it starts there again.",
   );
   assert.equal(
-    say({ files: 0, where: { kind: "only-there", githosts: false } }),
+    say({
+      files: 0,
+      where: {
+        kind: "only-there",
+        githosts: false,
+        waits: false,
+        keyed: false,
+      },
+    }),
     "When it ended, everything it changed was pushed.",
   );
   // The moment and the branch come as their own parts, for a page to write as <Time> and code.
@@ -111,8 +137,18 @@ void test("every clone as one count, names from the agent's folder, and a cut li
 });
 
 void test("where they are: its computer, the one branch they were kept on, or only there", () => {
-  const kept = (ref: string, leftOut = 0) => ({ ref, result: null, leftOut });
-  const nothing = { ref: null, result: "nothing" as const, leftOut: 0 };
+  const kept = (ref: string, leftOut = 0) => ({
+    ref,
+    result: null,
+    leftOut,
+    notes: [],
+  });
+  const nothing = {
+    ref: null,
+    result: "nothing" as const,
+    leftOut: 0,
+    notes: [],
+  };
   // Live, what an earlier stop kept says nothing of what's there now.
   assert.deepEqual(notPushedWhere(true, [kept("a")]), { kind: "computer" });
   assert.deepEqual(notPushedWhere(false, null), { kind: "computer" });
@@ -124,9 +160,9 @@ void test("where they are: its computer, the one branch they were kept on, or on
   assert.deepEqual(
     notPushedWhere(false, [
       kept("a"),
-      { ref: "b", result: "failed", leftOut: 0 },
+      { ref: "b", result: "failed", leftOut: 0, notes: [] },
     ]),
-    { kind: "only-there", githosts: false },
+    { kind: "only-there", githosts: false, waits: false, keyed: false },
   );
   // All pushed by the end, or on branches the page lists one by one: the sentence would add nothing true.
   assert.equal(notPushedWhere(false, [nothing]), null);
