@@ -190,7 +190,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
   .gf-quiet { margin: 0; color: var(--fg-muted); font-size: var(--text-meta); font-weight: normal; }
   .gf-asks { min-width: 0; color: var(--fg-default); overflow-wrap: anywhere; }
   .gf-asks p, .gf-asks ul { margin: 0; }
-  .gf-asks ul { margin-top: var(--space-pair); padding-left: var(--space-5); }
+  .gf-asks ul { margin-top: var(--space-pair); padding-inline-start: 1.25rem; } /* spacing: the bullets' own room */
   .gf-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: flex-start; margin-top: var(--space-pair); }
   .gf-other { flex-basis: 100%; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .gf-open > summary { list-style: none; }
