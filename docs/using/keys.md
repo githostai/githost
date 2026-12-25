@@ -178,6 +178,7 @@ more than one, so go in this order:
      session** or **Stop…**. Tell the agent to delete the file.
    - **In a repository's folder:** when the agent's session ends, by **End session**, **Stop…** or a retire, githost saves the
      work it hadn't pushed to an `ended/…` branch of that repository, new files included, though not files that git ignores.
+     An agent on githost that was resting when you stopped it has such a branch only once it's retired.
      Whoever can read the repository can read that branch. Tell the agent to delete the file, then look for the secret on the
      repository's `ended/…` branches.
    - **In a commit, on any branch:** deleting the file or the branch isn't enough. An administrator of the repository
