@@ -10346,13 +10346,15 @@ const joinsSteps = (command: string): boolean => /&&|\|\||;|\n/.test(command);
  * Said in its place where the person has been asked on githost (githost#918). A yes is for exactly what was asked, and an
  * agent seldom writes a long line the same way twice, so it's told to ask for the one step by itself (githost#1004). The
  * person is asked about the line all the same: an agent that took the advice for a no would leave them knowing nothing.
+ * Three of four real agents asked in a comment as well, and once the step was allowed and done, each comment still said
+ * that the agent waited for them.
  */
 export const askedHint = (rule: string, command?: string): string =>
   `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. ` +
   (command !== undefined && joinsSteps(command)
     ? `They've been asked about the whole line, and a yes is good for exactly that line. If its steps can run one at a time, run the others first and then the one this rule names by itself: your person is asked about that one, and can judge it sooner. Otherwise don't`
     : "Don't") +
-  " look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.";
+  " look for another way to do it, and don't ask them again in a comment or a message: that would stay on their list after they've answered this. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.";
 
 /** Said where they've allowed the very same command in another folder, and it hasn't run (githost#1004). */
 const elsewhereHint = ({ run, here }: Allowed): string =>
