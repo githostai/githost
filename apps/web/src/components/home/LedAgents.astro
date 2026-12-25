@@ -66,7 +66,7 @@ const rows = agents.flatMap((a) => {
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
         </p>
         {r.goal !== null && (goals || r.goal.merged !== undefined) && (
-          <p class:list={["hl-goal", { "hl-asks": asksStill(r.goal) }]}>{asksStill(r.goal) && <span class="hl-goal-state">Asked for </span>}<a href={r.goal.on !== undefined ? issueHref(r.goal.on) : accountPath(r.login, "agent")}>{r.goal.sentence}</a>{r.goal.state !== "open" && r.goal.merged === undefined && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
+          <p class:list={["hl-goal", { "hl-asks": asksStill(r.goal) }]}>{asksStill(r.goal) && <span class="hl-goal-state">Asked for </span>}<a href={r.goal.on !== undefined ? issuePath(r.goal.on.repo, r.goal.on.number) : accountPath(r.login, "agent")}>{r.goal.sentence}</a>{r.goal.state !== "open" && r.goal.merged === undefined && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
         {r.goal?.merged !== undefined && <p class="hl-merged ink-links">You merged {r.goal.merged.title === null ? "the pull request that shows it" : <a href={pullPath(r.goal.merged.repo, r.goal.merged.number)}>{r.goal.merged.title}</a>} <Time at={r.goal.merged.at} format="words" />, so this is done.{r.goal.merged.mayTakeBack && <> Something still missing? <a href={`${accountPath(r.login, "agent")}?goal=not-yet#goal`}>Not yet…<span class="sr-only"> {r.shown}</span></a></>}</p>}
         {r.held !== null && <p class="hl-asked ink-links">{r.held.line}</p>}
