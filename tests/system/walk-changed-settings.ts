@@ -63,6 +63,16 @@ export default async function walk(w: LiveWalk): Promise<void> {
   let login: string | undefined;
   let repo: string | undefined;
   let codespace: string | undefined;
+  /** One of the kit's scripts, for the codespace. */
+  const inside = (script: string, ...args: string[]): string =>
+    execFileSync("sh", [join(must(kit, "KIT"), script), ...args], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      env: {
+        ...process.env,
+        TOKEN: must(process.env["KIT_TOKEN"], "KIT_TOKEN"),
+      },
+    });
   const does = async (
     what: string,
     method: string,
@@ -142,17 +152,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         );
         return obj(body)["state"] === "Available";
       });
-      const said = execFileSync(
-        "sh",
-        [join(kit, "signin.sh"), codespace, "calls.ts"],
-        {
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            TOKEN: must(process.env["KIT_TOKEN"], "KIT_TOKEN"),
-          },
-        },
-      );
+      const said = inside("signin.sh", codespace, "calls.ts");
       check("it's signed in", said.includes("signed in"));
       place = codespace;
     }
@@ -173,10 +173,21 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const answers = async (
       session: string,
     ): Promise<{ command: string; said: string }[]> => {
-      let text = "";
+      // Signed in to a made-up account, Claude Code can't say that none of its data rules apply, so in a codespace the
+      // conversation stays there (docs/contributing/runners.md).
+      let text =
+        codespace === undefined
+          ? ""
+          : inside(
+              "cs.sh",
+              codespace,
+              "grep -h tool_ $(ls -tr ~/.claude/projects/*/*.jsonl) /dev/null || true",
+            );
       for (
         let next: string | undefined =
-          `${at}/sessions/${session}/transcript?offset=0`;
+          codespace === undefined
+            ? `${at}/sessions/${session}/transcript?offset=0`
+            : undefined;
         next !== undefined;
       ) {
         const got = await api("GET", next);
@@ -185,6 +196,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         next = got.next;
       }
       const calls = new Map<string, string>();
+      const told = new Set<string>();
       const all: { command: string; said: string }[] = [];
       for (const line of text.split("\n")) {
         let content: unknown;
@@ -200,9 +212,17 @@ export default async function walk(w: LiveWalk): Promise<void> {
               String(block["id"]),
               String(obj(block["input"])["command"]),
             );
-          const command = calls.get(String(block["tool_use_id"]));
-          if (block["type"] === "tool_result" && command !== undefined)
+          const id = String(block["tool_use_id"]);
+          const command = calls.get(id);
+          // Claude Code's own file, and a conversation gone on with in a new one, say the same answer again.
+          if (
+            block["type"] === "tool_result" &&
+            command !== undefined &&
+            !told.has(id)
+          ) {
+            told.add(id);
             all.push({ command, said: JSON.stringify(block["content"]) });
+          }
         }
       }
       return all;
