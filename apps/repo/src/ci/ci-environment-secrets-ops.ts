@@ -83,7 +83,10 @@ async function put(
         type: "validation",
         message: "at most " + String(MAX_SECRETS) + " secrets per environment",
       });
-    CiReviewsSql.putSecret(sql, env, name, sealed, now);
+    CiReviewsSql.putSecret(sql, env, name, sealed, {
+      now,
+      by: CiSecretsOps.byOf(access),
+    });
     if (!had) SavedNamesMark.changed(sql);
     return { created: !had };
   });

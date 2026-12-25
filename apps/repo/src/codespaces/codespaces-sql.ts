@@ -238,12 +238,16 @@ function putSecret(sql: SqlStorage, w: Write): void {
     );
 }
 
-/** Every secret's name: at most MAX_SECRETS. */
-const selectNames = (sql: SqlStorage): string[] =>
+/** Every secret's name, and when its value was last saved and by whom, where that's known: at most MAX_SECRETS. */
+const selectNames = (
+  sql: SqlStorage,
+): { name: string; at: number | null; byId: number | null }[] =>
   sql
-    .exec<{ name: string }>("SELECT name FROM codespaces_secrets ORDER BY name")
-    .toArray()
-    .map((r) => r.name);
+    .exec<{ name: string; at: number | null; byId: number | null }>(
+      "SELECT name, iif(value_version = version, value_at, NULL) AS at, " +
+        "iif(value_version = version, value_by, NULL) AS byId FROM codespaces_secrets ORDER BY name",
+    )
+    .toArray();
 
 /**
  * A holder's write-back (a refreshed login): the box replaced, its version kept, and only while it is still

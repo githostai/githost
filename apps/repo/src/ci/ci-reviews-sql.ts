@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Acts from "../acts/acts.ts";
 import type * as Deployments from "../deployments/deployments.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as SavedNames from "../saved-names/saved-names.ts";
 import type * as Ci from "./ci.ts";
 
 type ReviewRow = {
@@ -291,10 +292,18 @@ const countSecrets = (sql: SqlStorage, environmentId: number): number =>
 const selectSecretNames = (
   sql: SqlStorage,
   limit: number,
-): { readonly environment: string; readonly name: string }[] =>
+): (SavedNames.Change & {
+  readonly environment: string;
+  readonly name: string;
+})[] =>
   sql
-    .exec<{ environment: string; name: string }>(
-      "SELECT environment, name FROM ci_environment_secrets ORDER BY environment_id, name LIMIT ?",
+    .exec<{
+      environment: string;
+      name: string;
+      at: number;
+      byId: number | null;
+    }>(
+      "SELECT environment, name, updated_at AS at, iif(updated_by_at = updated_at, updated_by, NULL) AS byId FROM ci_environment_secrets ORDER BY environment_id, name LIMIT ?",
       limit,
     )
     .toArray();
@@ -310,18 +319,18 @@ function putSecret(
   to: { readonly environmentId: number; readonly name: string },
   name: string,
   sealed: string,
-  now: number,
+  { now, by }: { readonly now: number; readonly by: number | null },
 ): void {
   sql.exec(
-    "INSERT INTO ci_environment_secrets (environment_id, environment, name, value, created_at, updated_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (environment_id, name) DO UPDATE SET " +
-      "value = excluded.value, updated_at = excluded.updated_at",
+    "INSERT INTO ci_environment_secrets (environment_id, environment, name, value, created_at, updated_at, updated_by, updated_by_at) " +
+      "VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?5) ON CONFLICT (environment_id, name) DO UPDATE SET " +
+      "value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by, updated_by_at = excluded.updated_by_at",
     to.environmentId,
     to.name,
     name,
     sealed,
     now,
-    now,
+    by,
   );
 }
 

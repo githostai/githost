@@ -22,6 +22,7 @@ import migration0043 from "../../migrations/ci/0043-environments.sql";
 import migration0044 from "../../migrations/ci/0044-environment-gate.sql";
 import migration0045 from "../../migrations/ci/0045-ran.sql";
 import migration0046 from "../../migrations/ci/0046-workflow-turned.sql";
+import migration0048 from "../../migrations/ci/0048-secrets-by.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import type * as Merge from "../merge/merge.ts";
@@ -66,6 +67,7 @@ const ciMigrations: readonly Migration[] = [
     name: "names-told-start",
     run: SavedNamesMark.start,
   },
+  { aspect: "ci", version: 48, name: "secrets-by", sql: migration0048 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
