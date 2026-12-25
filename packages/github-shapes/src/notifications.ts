@@ -816,6 +816,8 @@ export function saidShape(
         mentions_you: passage !== undefined,
         ...(w.from === undefined ? {} : { from: w.from }),
         ...(w.changed === true ? { changed_by_another: true } : {}),
+        // On a line: what the comment tool's in_reply_to takes, so the answer goes under it (githost#1066).
+        ...(w.what === "review_comment" ? { line_comment: w.id } : {}),
         url: page + anchorOf(w),
         at: iso(w.at),
       };
