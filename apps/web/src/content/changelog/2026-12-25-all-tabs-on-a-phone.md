@@ -1,7 +1,7 @@
 ---
 title: "Find every tab on your phone"
 date: "2026-12-25"
-order: 6
+order: 7
 added: "2026-12-25T18:00:00Z"
 docs:
   label: "Sign in, and look around"

@@ -1,7 +1,7 @@
 ---
 title: "See what's left for you to do around a merge"
 date: "2026-12-25"
-order: 1
+order: 2
 added: "2026-12-25T18:00:00Z"
 docs:
   label: "Merge a pull request"
