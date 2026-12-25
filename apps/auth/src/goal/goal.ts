@@ -166,6 +166,8 @@ interface GoalCallBody {
   readonly reason: string;
   /** The goal's version it judges, when the caller says: refused when the goal has changed since. */
   readonly version: number | null;
+  /** The agent's open questions the page named beside Done, by id: done ends those (githost/githost#1075). */
+  readonly questions: readonly string[];
 }
 
 /** POST /goal/turn: a turn of the agent's ended; `nudged` when it followed a nudge. */

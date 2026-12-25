@@ -19,6 +19,8 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as BudgetLowOps from "../budget/budget-low-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
+import * as Permission from "../question/permission.ts";
+import * as PermissionOps from "../question/permission-ops.ts";
 import * as PermissionSql from "../question/permission-sql.ts";
 import * as GoalRepoOps from "../session/goal-repo-ops.ts";
 import * as Session from "../session/session.ts";
@@ -129,7 +131,7 @@ function parseClaimBody(body: unknown): Goal.ClaimBody {
 
 /** POST /goal/calls's body. */
 function parseCallBody(body: unknown): Goal.CallBody {
-  const { verdict, reason, version } = isRecord(body) ? body : {};
+  const { verdict, reason, version, questions } = isRecord(body) ? body : {};
   if (verdict !== "done" && verdict !== "not_yet")
     throw invalid("verdict: done or not_yet");
   if (
@@ -140,7 +142,23 @@ function parseCallBody(body: unknown): Goal.CallBody {
     throw invalid(
       "reason: why, in at most " + String(Goal.MAX_REASON) + " characters",
     );
-  return { verdict, reason: reason.trim(), version: parseVersion(version) };
+  const named: unknown = questions ?? [];
+  const ids: readonly unknown[] = Array.isArray(named) ? named : [null];
+  if (
+    ids.length > Permission.MAX_OPEN ||
+    !ids.every((id): id is string => typeof id === "string")
+  )
+    throw invalid(
+      "questions: the ids of at most " +
+        String(Permission.MAX_OPEN) +
+        " of its open questions, which done ends",
+    );
+  return {
+    verdict,
+    reason: reason.trim(),
+    version: parseVersion(version),
+    questions: ids,
+  };
 }
 
 /** POST /goal/turn's body. */
@@ -694,6 +712,8 @@ function callAs(
   said: Pick<Goal.Called, "verdict" | "reason" | "pull">,
   by: number,
   now: number,
+  /** What else done ended, as the agent hears it in the same line. */
+  also = "",
 ): Session.Val | undefined {
   const { sql } = context;
   const { verdict, reason, pull } = said;
@@ -752,7 +772,7 @@ function callAs(
     by,
     now,
     said: done
-      ? Goal.doneWords(reason, login)
+      ? Goal.doneWords(reason, login) + also
       : before.sentence + " (called not yet: " + Goal.leadOf(reason) + ")",
   });
 }
@@ -881,7 +901,12 @@ async function call(
         message:
           "Whoever set the goal calls it, or someone above them; a call is overruled only from above it",
       });
-    return callAs(context, agent.login, before, body, by.id, now);
+    // Here and not in callAs, which a merge goes through too: whoever merges may never have seen the question.
+    const also =
+      body.verdict === "done"
+        ? PermissionOps.endedWithGoal(context, body.questions, by.id, now)
+        : "";
+    return callAs(context, agent.login, before, body, by.id, now, also);
   });
   // Called done, it has nothing to wake for.
   if (followed !== undefined && body.verdict === "not_yet")

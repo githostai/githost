@@ -404,6 +404,11 @@ async function routes(n: number): Promise<void> {
     use("GET", "/reach/people", get(`/reach/people?repoId=${R}&limit=100`)),
     use(
       "GET",
+      "/reach/people",
+      get(`/reach/people?repoId=${R}&affiliation=direct&limit=100`),
+    ),
+    use(
+      "GET",
       "/reach/people/by-role",
       get(`/reach/people/by-role?repoId=${R}`),
     ),

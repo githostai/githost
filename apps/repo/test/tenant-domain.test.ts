@@ -949,6 +949,61 @@ describe("the one rule", () => {
     );
   });
 
+  it("tells whoever administers a repository who gets in, or may soon, without being added directly (githost#388)", async () => {
+    await buildWorld();
+    const t = tenantName("person");
+    const beside = async (caller: Caller): Promise<unknown> =>
+      Reflect.get(
+        Object(
+          await ok(
+            t,
+            "GET",
+            "/reach/people?affiliation=direct&repoId=" +
+              String(REPOS.personRepo),
+            caller,
+          ),
+        ),
+        "beside",
+      );
+    const before = Number(
+      Reflect.get(Object(await beside(as("person"))), "invited"),
+    );
+    const made = await ok(t, "POST", "/reach/invitations", as("person"), {
+      kind: "repo",
+      repoId: REPOS.personRepo,
+      inviteeId: A.stranger,
+      role: "write",
+      refs: null,
+      paths: null,
+    });
+    expect(await beside(as("person"))).toEqual({
+      invited: before + 1,
+      everywhere: false,
+    });
+    // One past its end isn't waiting for anybody.
+    await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      async (_i: TenantDomain, state: DurableObjectState) => {
+        seeded(state, () => {
+          state.storage.sql.exec(
+            "UPDATE invitations SET expires_at = 1 WHERE invite_id = ?",
+            Number(Reflect.get(Object(made), "inviteId")),
+          );
+          state.storage.sql.exec(
+            "INSERT INTO agent_all (account_id, role, given_at) VALUES (?, 'write', 0)",
+            A.agent,
+          );
+        });
+      },
+    );
+    expect(await beside(as("person"))).toEqual({
+      invited: before,
+      everywhere: true,
+    });
+    // The agent has a role here and doesn't administer it: it isn't told.
+    expect(await beside(as("agent"))).toBeUndefined();
+  });
+
   it("gives an org's agent the role its own rows say, whatever the base or its membership", async () => {
     await buildWorld();
     const t = tenantName("org");

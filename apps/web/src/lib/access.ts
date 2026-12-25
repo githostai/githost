@@ -4,21 +4,32 @@
 
 import type { PersonSource } from "./people";
 
-/** GitHub's five repository roles, as the API's `permission` takes them. */
+/**
+ * GitHub's five repository roles, as the API's `permission` takes them. Each hint says it plainly first, for somebody who
+ * has never used git, with git's own word after it for somebody who looks for that.
+ */
 export const PERMISSIONS = [
-  { key: "pull", label: "Read", hint: "clone, fetch, comment" },
+  {
+    key: "pull",
+    label: "Read",
+    hint: "sees it and comments, but changes nothing in it (clone, fetch)",
+  },
   {
     key: "triage",
     label: "Triage",
-    hint: "and manage issues and pull requests",
+    hint: "also manages issues and pull requests",
   },
-  { key: "push", label: "Write", hint: "and push" },
+  { key: "push", label: "Write", hint: "also changes what's in it (push)" },
   {
     key: "maintain",
     label: "Maintain",
-    hint: "and manage settings, short of access",
+    hint: "also changes its settings, but not who has access",
   },
-  { key: "admin", label: "Admin", hint: "everything, access included" },
+  {
+    key: "admin",
+    label: "Admin",
+    hint: "does everything, and decides who has access",
+  },
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number]["key"];
 
@@ -117,6 +128,29 @@ export const everyMembers = (
   rows
     .flatMap((r) => r.sources)
     .find((s) => s.kind === "org" && s.owns !== true);
+
+/**
+ * What a repository's front page says while nobody is added to it directly. A person's own private repository has nobody
+ * else in it, and somebody who has just chosen Private is told so; an organization's says who gets in some other way.
+ */
+export function nobodyAdded(r: {
+  readonly visibility: "private" | "public";
+  /** The organization that owns it; undefined for a person's. */
+  readonly org: string | undefined;
+  /** The viewer is the person who owns it. */
+  readonly yours: boolean;
+  /** Undefined where the viewer isn't told. */
+  readonly beside: { readonly everywhere: boolean } | undefined;
+}): string {
+  if (r.org !== undefined)
+    return `No one is added directly. People may have access through ${r.org} or its teams.`;
+  if (r.visibility === "public")
+    return "Anyone can read it. No one else is added to it.";
+  if (!r.yours || r.beside === undefined) return "No one is added directly.";
+  return r.beside.everywhere
+    ? "Only you can open it, and your agents that have a role on every repository of yours."
+    : "Only you can open it.";
+}
 
 /** The API's `owner/name` for a page's repository handle (acceptance's are bare names). */
 export const fullName = (repo: string) =>

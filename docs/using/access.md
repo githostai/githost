@@ -49,6 +49,9 @@ Here you can add one, change its role or remove it.
 To let a friend or a colleague change a file, choose **Write**: with **Read** they can comment and suggest changes, and
 somebody else has to accept those.
 
+A repository's own page says who was added, under **Access**, and how many you invited who haven't accepted yet. On your own
+private repository it says that only you can open it, until somebody else can.
+
 **Ref patterns** keep a writer to its own branches: `refs/heads/agents/builder-7/**` lets it push
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
 propose a change to any branch with a pull request. `*` matches within one path segment, `**`

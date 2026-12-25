@@ -309,6 +309,10 @@ A new fact about an agent is a row, unless somebody has to act on it.
   the machine makes the ZIPs as it's retired (`crates/githostd/src/kept_zip.rs`), and nothing deletes one until somebody who
   can open it was told. Where a file couldn't be read for one, the machine says so with the download (`missing`), and the row
   says it before anybody presses Download, with names only for whoever may.
+- **Work that githost refused to save,** because something in it looks like a key or a secret, is said on the agent's page
+  with that reason, and that it's still in the agent's folder (`left-work.ts` `refusedForKey`). The line goes once the agent
+  starts again, since its first words name what was kept. The session's page keeps git's own words behind a disclosure,
+  and doesn't link the branch, which was never made.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.

@@ -3046,6 +3046,28 @@ function countRepoInvitations(
     .one().n;
 }
 
+/** Invitations the front page's card looks at, the newest first. */
+const BESIDE_LOOKED = 100;
+
+/** Who gets into a repository, or may soon, without having been added directly: at most BESIDE_LOOKED invitations read. */
+function selectBeside(
+  sql: SqlStorage,
+  repoId: number,
+  now: number,
+): Reach.Beside {
+  const row = sql
+    .exec<{ readonly invited: number; readonly everywhere: number }>(
+      "SELECT (SELECT COUNT(*) FROM (SELECT expires_at FROM invitations INDEXED BY invitations_repo " +
+        "WHERE repo_id = ? ORDER BY invite_id DESC LIMIT ?) WHERE expires_at > ?) AS invited, " +
+        "EXISTS (SELECT 1 FROM agent_all) AS everywhere",
+      repoId,
+      BESIDE_LOOKED,
+      now,
+    )
+    .one();
+  return { invited: row.invited, everywhere: row.everywhere === 1 };
+}
+
 function removeInvitation(
   sql: SqlStorage,
   inviteId: number,
@@ -3959,6 +3981,7 @@ export {
   removeOrgInvitationOf,
   removeRepoInvitationOf,
   countRepoInvitations,
+  selectBeside,
   selectRepoInvitations,
   listInvitations,
   liveInvitations,
