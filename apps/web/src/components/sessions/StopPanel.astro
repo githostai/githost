@@ -52,9 +52,12 @@ const heard = runner?.lastCall != null && runner.lastCall >= halt.at;
 const quietSince = heard ? (runner?.lastCall ?? halt.at) : halt.at;
 const silent = stopping && now - quietSince >= QUIET_MS;
 // An agent githost didn't start is stopped on githost only: the heading claims no more than that.
-// Stopped is the agent's state the moment it's said (githost#145, #146): what its machine is doing is
-// githost's, said below only where the person can do something about it.
-const heading = hadSession ? "Stopped" : "Stopped on githost";
+// Stopped is the agent's state the moment it's said (githost#145, #146), and until its session has ended the heading says
+// that too: somebody who stops it over a leaked secret needs to know it may still have it (githost#902).
+const heading = !hadSession ? "Stopped on githost" : stopping ? "Stopped, and still finishing" : "Stopped";
+/** Its computer has the stop, and still hasn't ended the session. */
+const SLOW_MS = 10 * 60_000;
+const slow = stopping && !silent && now - halt.at >= SLOW_MS;
 /** Something wasn't saved, or its codespace was deleted since with something in it (githost#860). */
 const unsaved = halt.work?.failed === true || (halt.work !== null && halt.work.went !== null && work?.warn === true);
 /** Something it saved is its wiki's, whose readers never see that branch (githost/program#477). */
@@ -80,7 +83,9 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
     {byYou ? "You" : halt.by} stopped it{led ? <> with <a href={`${here}/stopped`}>everyone under it</a></> : withOthers.length > 0 && own === undefined && <> with <a href={topHref(withOthers[0]!.top!)}>{topWords(withOthers[0]!.top!)}</a></>} <Time at={halt.at} />{halt.why !== "" ? <>: “{halt.why}”{/[.!?…]$/.test(halt.why.trim()) ? "" : "."}</> : "."}{" "}
     {silent
       ? `${short} can't change anything on githost. It may still be running on ${computer}, and spending, until that computer is back. Then it stops.`
-      : `It does nothing on githost ${stopping ? "now" : "until it's started again"}.`}
+      : stopping
+        ? `${short} can't change anything on githost now, but may still be running on ${computer}, with any key or secret it was given, until its session there has ended.`
+        : "It does nothing on githost until it's started again."}
     {stopping && !silent && " What it hadn't pushed from its repositories is kept."}
     {!stopping && !unsaved && halt.saved.length > 0 && ` What it hadn't pushed from its repositories is saved${wiki ? ", with changes to the wiki that aren't published" : ""}.`}
     {!stopping && !unsaved && wiki && <> <a href={PUBLISH_GUIDE}>How to publish them</a>.</>}
@@ -89,6 +94,7 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
     {!stopping && !hadSession && " If somebody runs it outside githost, that goes on, and it can do nothing here."}
   </p>
   {own !== undefined && withOthers.map((x) => <p class="halt-p">It was also stopped with <a href={topHref(x.top!)}>{topWords(x.top!)}</a>, by {x.by === viewer ? "you" : x.by}, <Time at={x.at} />. Starting those again leaves this one stopped.</p>)}
+  {slow && <p class="halt-p">This is taking longer than usual.{runner !== null && ` To stop it sooner, stop it on ${computer}.`}</p>}
   {silent && <p class="halt-p">{heard && runner?.lastCall != null && <>{Computer} was last heard from <Time at={runner.lastCall} />. </>}To stop it sooner, stop it on {computer}.</p>}
   {left !== null && left.merging > 0 && (
     <div class="halt-part">
