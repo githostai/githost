@@ -65,7 +65,7 @@ function landOnTab(
 /**
  * Keeps a row's current tab (`aria-current="page"`) in view: as the page opens, and again whenever a tab's width changes
  * (the typeface arrives, a count comes in) or the row's does (a phone is turned), unless the reader has scrolled the row
- * themselves. Marks which sides have more, as `data-more`, for the row's fades. Used by UnderlineNav (Layout) and SubNav.
+ * themselves. Marks which sides have more, as `data-more`, for the row's fades.
  *
  * `before` runs ahead of each placing: what takes room beside the row is settled there first.
  */

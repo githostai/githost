@@ -2,8 +2,8 @@
 /**
  * A segmented row of links between views of one thing (the Code tab's Overview / Files /
  * Commits / Activity; a list's state filters). Each segment is a page with its own URL; the
- * current one is aria-current="page". On phones it scrolls sideways: the current segment is
- * scrolled into view and the side with more fades (data-more), as the repository tabs do.
+ * current one is aria-current="page". On phones up to four share the row and more wrap onto
+ * another, so none is out of sight and nothing scrolls (sub-nav.css).
  *
  * @example <SubNav label="Code" items={[{ label: "Files", href: "…/tree", current: true }]} />
  */
@@ -24,8 +24,3 @@ const { label, items, class: cls } = Astro.props;
     ))}
   </ul>
 </nav>
-<script>
-  import { keepCurrent } from "../lib/tab-strip.ts";
-  // Segments that overflow (phones): show the current one, and fade whichever side has more.
-  for (const nav of document.querySelectorAll<HTMLElement>("nav.subnav")) keepCurrent(nav, { edge: 0, clear: 0 });
-</script>
