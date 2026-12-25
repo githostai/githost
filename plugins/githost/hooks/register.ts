@@ -3362,6 +3362,15 @@ function ackedOf(x: unknown): AckedLine[] | undefined {
   });
 }
 
+/**
+ * Whether a line leaves the agent nothing to do: its goal was called done or cleared, with no words for it (githost says
+ * one with words as `goal`). It waits for a turn something else starts, however long, in a session that rests as in one
+ * asleep (githost#819): a turn only to hear it costs its person a whole context, and what the agent says in that turn
+ * takes the place of its closing message (githost#1070).
+ */
+const asksNothing = (l: Line): boolean =>
+  l.reason === "state_change" && l.subject.type === "session";
+
 /** How long what isn't ready for the agent waits for a turn to start anyway, before the plugin starts one. */
 export const PILE_MS = 60_000;
 
@@ -3408,11 +3417,12 @@ function mergedLine(old: Line, now: Line): Line {
  * - **in it** waits for the next turn that starts anyway (the person's or an agent's message, a task
  *   returning), and goes in beside that prompt as one summary; if none starts for about a minute
  *   (PILE_MS), the plugin submits it itself. In a session githost has just started or woken, it goes in
- *   at once: that may be all it was woken for, as a merge is;
+ *   at once: that may be all it was woken for, as a merge is. Its goal called done or cleared with no words
+ *   starts no turn at all (asksNothing);
  * - **machinery** is dropped where the agent's setting says (the default), else it waits as in it.
  *
- * githost keeps each delivery leased for two minutes, longer than anything waits here, and offers it
- * again if it's never acknowledged: a plugin that dies loses nothing.
+ * githost keeps each delivery leased for two minutes, and offers it again if it isn't acknowledged by then: a plugin
+ * that dies loses nothing, and one that still holds it knows it (keep).
  */
 /** Said once in a person's own session. */
 export const PERSON_SAID =
@@ -3827,7 +3837,12 @@ export class Courier {
   async due(): Promise<void> {
     if (this.moved || this.refused || this.goalRefused || this.inbox.size === 0)
       return;
-    const oldest = Math.min(...[...this.inbox.values()].map((w) => w.at));
+    const oldest = Math.min(
+      ...[...this.inbox.values()]
+        .filter((w) => !asksNothing(w.line))
+        .map((w) => w.at),
+    );
+    // Infinity where there are none.
     if (this.now() - oldest < PILE_MS) return;
     await this.takeKept();
     if (await this.flush()) this.counts.ownTurn++;
@@ -4017,7 +4032,7 @@ export class Courier {
     this.keep(d, lines);
     if (!begun) return;
     if (
-      this.justUp ||
+      (this.justUp && !lines.every(asksNothing)) ||
       this.refused ||
       lines.some((l) => l.tier === "ready_for_you")
     ) {
