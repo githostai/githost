@@ -322,10 +322,20 @@ export async function readHome(
         ].map((issue) => ({ text: "", issue })),
         {
           leftSince: Date.now() - LEFT_SHOWN_MS,
-          ids: offers.flatMap((o) => {
-            const number = mergeOf(o);
-            return number === null ? [] : [{ repoId: o.repository_id, number }];
-          }),
+          ids: [
+            ...offers.flatMap((o) => {
+              const number = mergeOf(o);
+              return number === null
+                ? []
+                : [{ repoId: o.repository_id, number }];
+            }),
+            // What a row says its agent opened may be closed since.
+            ...saying.led.agents.flatMap((a) =>
+              a.said !== null || a.opened === null
+                ? []
+                : [{ repoId: a.opened.repoId, number: a.opened.number }],
+            ),
+          ],
         },
       ),
     ]);
@@ -369,7 +379,7 @@ export async function readHome(
       ...goalNamed(a, links),
       since: doneSince(a.said, links),
       left: leftOf(a, links),
-      opened: openedReadable(a.opened, names),
+      opened: openedReadable(a.opened, names, links),
     }));
   const finished = issuesReadable(saying.led.finished, names).map((a) => ({
     ...goalNamed(a, links),

@@ -64,6 +64,13 @@ const under = (page: Page, x: number, y: number): Promise<string> =>
 /** An address without what may be a secret in it, and an error without the request it quotes. */
 const pathOf = (page: Page): string =>
   URL.canParse(page.url()) ? new URL(page.url()).pathname : "a blank page";
+/** What an address asks for, by name alone: two pages at one path are told apart, as before and after a delete. */
+const askedOf = (page: Page): string => {
+  const names = URL.canParse(page.url())
+    ? [...new URL(page.url()).searchParams.keys()]
+    : [];
+  return names.length === 0 ? "" : `?${names.join("&")}`;
+};
 const firstLine = (e: unknown): string =>
   String(e)
     .split("\n", 1)
@@ -202,7 +209,7 @@ export default async function newcomer({
     const seconds = String(Math.round((Date.now() - began) / 1000));
     appendFileSync(
       join(trail, "steps.txt"),
-      `${String(steps).padStart(3, "0")} ${seconds}s ${[what, ...a].join(" ")} | ${pathOf(page)}${pressed}${wrong === "" ? "" : ` | ${wrong}`}\n`,
+      `${String(steps).padStart(3, "0")} ${seconds}s ${[what, ...a].join(" ")} | ${pathOf(page)}${askedOf(page)}${pressed}${wrong === "" ? "" : ` | ${wrong}`}\n`,
     );
     return wrong === "" ? `${pathOf(page)}  (picture: screen.png)` : wrong;
   };
