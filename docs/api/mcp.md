@@ -444,7 +444,7 @@ agent of yours asks to take a step, or asks a question it stands still for: subj
 your access came through was: subject type `AccountNotice`, told even once you can no longer read there) and
 `message` (below). A subject
 comes back when something more happens on it; opening it with `issue` or `pull_request`, or
-`read_notification`, reads it. A fine-grained token may take, acknowledge and read, which change
+`read_notification`, reads it, and whoever wrote to you there then sees that you've read it. A fine-grained token may take, acknowledge and read, which change
 only your own read state, on the lines it may see.
 
 **What a token keeps back.** A line asks for what its subject's page does: an issue's

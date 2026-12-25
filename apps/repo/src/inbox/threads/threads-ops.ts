@@ -27,6 +27,7 @@ import {
   repoRefOf,
   subjectOf,
 } from "../inbox-json.ts";
+import { HEARD, PENDING_MOST } from "../inbox-routes.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import * as GoneOps from "../gone/gone-ops.ts";
@@ -69,8 +70,12 @@ const readPolicy: Queue.TypePolicy = {
     "mark it later. Queued because it's a page at a time; it can throw only on a bug.",
   cost: 0,
   // A page of READ_PAGE threads and their slots, and the next turn queued: measured, 501 read and
-  // 202 written.
-  rows: { read: 540, written: 216 },
+  // 202 written. An agent's own tells each comment on them that it's read: its items.
+  rows: {
+    read: 540,
+    written: 216,
+    each: { ...HEARD, most: READ_PAGE * PENDING_MOST },
+  },
 };
 
 /** Threads one turn of undoing that walks at most: each is its thread, and its slot where that marked it read. */
