@@ -1,0 +1,185 @@
+// Somebody's first program, on a githost where nobody has to pay for it: they press Start for real, githost makes the
+// repository, its files and the lead for real, and you play the lead (githost/githost#388). It's scripts/newcomer.ts with a
+// made-up computer joined, so there's somewhere for a lead to run. For a test account whose Home is still a newcomer's:
+//
+//   NEWCOMER=<folder> GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/newcomer-program.ts
+//
+// <folder>/jobs.txt has each job the computer is given: the start's `message` is what a real lead is told. Answer in its
+// name with scripts/play-agent.ts (its header says how), in the words of a real lead given the same: githost/githost#1083 has some.
+// `turn <lead> working` is sent as it starts, so what's left is its comment, with `asks`, and then `turn <lead> over`.
+//
+// When the window closes, what was made meanwhile goes: agents retired, repositories deleted, the computer taken off.
+import { randomBytes, randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { env } from "./env.ts";
+import type { LiveWalk } from "./live.ts";
+import newcomer, { minutes as window } from "./newcomer.ts";
+import { listen, sessionToken, type Team, turn } from "./play-agent.ts";
+
+export const minutes = window + 5;
+
+interface Job {
+  readonly id: string;
+  readonly kind: string;
+  readonly session: string | null;
+  readonly agent: { readonly login: string };
+}
+
+const field = (v: unknown, name: string): unknown =>
+  typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
+
+export default async function program(w: LiveWalk): Promise<void> {
+  const { base, api, step, check } = w;
+  const folder = resolve(env("NEWCOMER") ?? "newcomer");
+  mkdirSync(folder, { recursive: true });
+  const must = async (
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<unknown> => {
+    const r = await api(method, path, body);
+    if (r.status >= 300)
+      throw new Error(`${method} ${path}: ${String(r.status)}`);
+    return r.body;
+  };
+  const computer = async (
+    path: string,
+    body: unknown,
+    token?: string,
+    method = "POST",
+  ): Promise<unknown> => {
+    const r = await fetch(`${base}/api/runner${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      },
+      ...(method === "DELETE" ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
+    return text === "" ? undefined : JSON.parse(text);
+  };
+  const named = async (path: string, name: string): Promise<string[]> => {
+    const list = await must("GET", path);
+    return (Array.isArray(list) ? (list as unknown[]) : []).map((x) =>
+      String(field(x, name)),
+    );
+  };
+  const REPOS = "/user/repos?affiliation=owner&per_page=100";
+  const AGENTS = "/user/agents?per_page=100";
+  const me = String(field(await must("GET", "/user"), "login"));
+  const before = new Set([
+    ...(await named(REPOS, "full_name")),
+    ...(await named(AGENTS, "login")),
+  ]);
+
+  step("adds a made-up computer");
+  const code = await must("POST", "/user/runners/joins", {});
+  const secret = randomBytes(32).toString("hex");
+  const offer = await computer("/join", {
+    code: field(code, "code"),
+    secret,
+    name: env("COMPUTER") ?? "desk",
+    system: "macOS 26",
+    capacity: 4,
+  });
+  const joining = { join: field(offer, "join"), secret };
+  await computer("/join/answer", { ...joining, yes: true });
+  await must("POST", `/user/runners/joins/${String(field(code, "id"))}/add`, {
+    words: field(offer, "words"),
+  });
+  const runner = String(
+    field(await computer("/join/collect", joining), "token"),
+  );
+  const sessions: Record<string, string> = {};
+  const team: Team = { base, runner, sessions };
+  const report = (): Promise<unknown> =>
+    computer(
+      "/report",
+      {
+        sessions: Object.entries(sessions).map(([name, session]) => ({
+          session,
+          agent: `${me}/${name}`,
+          state: "running",
+        })),
+        folders: [],
+        disk_free: 182_400_000_000,
+        budgets: true,
+        claude_signed_in: true,
+      },
+      runner,
+    );
+  await report();
+
+  // The newcomer has finished, and then the computer has nothing left to do.
+  const now = { over: false, gone: false };
+  const failed = (what: string) => (): void => {
+    console.log(`the made-up computer: ${what} failed, and it goes on`);
+  };
+  const jobs = (async () => {
+    while (!now.gone) {
+      const job = field(
+        await computer("/jobs/take", { wait: 10 }, runner).catch(
+          failed("asking for work"),
+        ),
+        "job",
+      ) as Job | null | undefined;
+      if (job === null || job === undefined) {
+        await new Promise((done) => setTimeout(done, 1_000));
+        continue;
+      }
+      appendFileSync(join(folder, "jobs.txt"), `${JSON.stringify(job)}\n`);
+      const name = job.agent.login.replace(/^.*\//, "");
+      const starts = ["start", "resume", "fresh"].includes(job.kind);
+      await computer(
+        `/jobs/${job.id}/ack`,
+        starts
+          ? { ok: true, native_id: randomUUID(), workdir: `/agents/${name}` }
+          : { ok: true, kept: [] },
+        runner,
+      ).catch(failed(job.kind));
+      if (!starts || job.session === null) continue;
+      sessions[name] = job.session;
+      writeFileSync(join(folder, "team.json"), JSON.stringify(team), {
+        mode: 0o600,
+      });
+      void (async () => {
+        await turn(team, await sessionToken(team, name), name, "working");
+        await listen(team, folder, name, () => now.over);
+      })().catch(failed(`playing ${name}`));
+      console.log(`${name} has started: its message is in jobs.txt`);
+    }
+  })();
+  const beat = setInterval(() => {
+    void report().catch(failed("its report"));
+  }, 60_000);
+
+  try {
+    // Making this account's token leaves it a notice, which somebody new would worry about.
+    await must("PUT", "/notifications", {});
+    await newcomer(w);
+  } finally {
+    now.over = true;
+    step("takes away what was made");
+    for (const agent of await named(AGENTS, "login"))
+      if (!before.has(agent))
+        check(
+          `${agent} is retired`,
+          (await api("POST", `/users/${agent}/retire`)).status < 300,
+        );
+    for (const repo of await named(REPOS, "full_name"))
+      if (!before.has(repo) && repo.startsWith(`${me}/`))
+        check(
+          `${repo} is deleted`,
+          (await api("DELETE", `/repos/${repo}`)).status < 300,
+        );
+    // The computer does what it was told as they were retired, and then it goes.
+    await new Promise((done) => setTimeout(done, 12_000));
+    now.gone = true;
+    clearInterval(beat);
+    await jobs;
+    await computer("", undefined, runner, "DELETE");
+  }
+}
