@@ -374,6 +374,8 @@ interface SaveBody extends KeysWrite {
    */
   readonly agents: readonly SaveAgent[];
   readonly repoIds: readonly number[];
+  /** When the repositories' use ends by itself; null: when it's taken away. Each agent carries its own. */
+  readonly reposUntil: number | null;
 }
 
 /** An agent a save gives the key to. */
