@@ -361,9 +361,8 @@ if (Astro.request.method === "POST") {
   if (action === "stop") {
     try {
       await agentAct(s, name, { kind: "end" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: field("window") === "1"
-        ? "Its session is ending. githost can't close its Claude Code window, so it finishes its turn there and then gets nothing more from githost. Type there to go on with it, or start it again here."
-        : `Its session is ending, what's in its repositories pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: write to it once it's ended and it starts again, going on with its conversation.` })}`, 303);
+      // The page says that it's ending for as long as it is, and never "Done" (githost/githost#902).
+      return Astro.redirect(here, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Its session didn't end: ${e.message}.` })}`, 303);
@@ -967,6 +966,8 @@ const spentOut = !gone && halt === null && budget !== null && budget.exhausted &
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
 const startsOn = firstWords && place !== null ? startsWhere(place, runners, codespaces, whose) : null;
 const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn);
+/** End session was pressed, and its computer hasn't ended it yet. A stop has a panel that says as much. */
+const ending = retired === null && halt === null && live?.state === "stopping";
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
 // What the reader wrote that it had read when it asked.
 const askedFor = asked === null ? null : readBefore(notes, me.name, asked.ask.since);
@@ -1022,7 +1023,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} finishing={retired === null && halt !== null && compact.state !== "none" ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && halt?.machineOn === true} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && halt?.machineOn === true} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1082,6 +1083,15 @@ const haltRunner = live === undefined ? null : (() => {
   {retired === null && halt !== null && (
     <div class="profile-flash halt-at">
       <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} on={askedOn} runner={haltRunner} viewer={me.name} canAct={canAct} work={workSaid === null || workAt === null ? null : { ...workSaid, at: workAt }} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
+    </div>
+  )}
+  {ending && canAct && live !== undefined && (
+    <div id="ending" class="profile-flash">
+      <Flash title={`${short}'s session is still ending.`}>
+        {onMachine(live.runner)
+          ? <>githost can't close its Claude Code window, so {short} finishes its turn there and then gets nothing more from githost. Type there to go on with it, or start it again here.</>
+          : <>What's in its repositories is pushed first, and this note goes once the session has ended. {short} isn't stopped: write to it then and it starts again, going on with its conversation.</>}
+      </Flash>
     </div>
   )}
   {spentOut && tab !== "sessions" && (

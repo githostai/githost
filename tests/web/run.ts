@@ -15767,19 +15767,18 @@ export function register(on) {
         (x) => x.html.includes("Keeps the runs going."),
         "what it's for, signed out",
       );
-      // End session is one press, and ends the session alone: it lands on the agent's page with a
-      // flash that says so, and the agent isn't stopped (no panel; githost#146).
+      // End session is one press, and ends the session alone: it lands on the agent's page, which says that it's
+      // ending until it has, and the agent isn't stopped (no panel; githost#146, githost#902).
       const home = tab.slice(0, tab.indexOf("?"));
       const pressed = await b.post(tab, { action: "stop", session: sid });
       expect(
-        pressed.status === 303 &&
-          (pressed.location ?? "").startsWith(`${home}?done=`),
+        pressed.status === 303 && pressed.location === home,
         `stop: ${pressed.status} ${pressed.location}`,
       );
-      r = await b.get(pressed.location ?? home);
+      r = await b.get(home);
       expect(
-        r.html.includes("Its session is ending") &&
-          r.html.includes("isn&#39;t stopped") &&
+        plain(r.html).includes("session is still ending.") &&
+          plain(r.html).includes("isn't stopped") &&
           !r.html.includes('id="halt-h"'),
         `${home}: the page doesn't say what Stop did`,
       );
