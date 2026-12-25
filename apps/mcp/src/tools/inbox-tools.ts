@@ -64,13 +64,13 @@ function inboxOf(ctx: ToolContext): InboxClient.Ref {
   return { accountId: ctx.principal.id };
 }
 
-/** `page` as the Inbox can serve it: the first only, since it pages by cursor. */
+/** `page` of `notifications` as the Inbox can serve it: the first only, since it pages by cursor. */
 function firstPage(a: ToolArgs): ToolResult | undefined {
   const page = int(a, "page", 1, 10_000);
   if (typeof page === "string") return badArguments(page);
   if (page !== undefined && page > 1)
     return badArguments(
-      "page: only the first page is served until paging by cursor is built; read and mark threads to see the next ones",
+      "page: only 1 is served. Read on with `cursor`, the `next` you were given",
     );
   return undefined;
 }
@@ -280,7 +280,7 @@ const watches: Tool = {
   name: "watches",
   title: "Your watches",
   description:
-    "Your watches in every repository: each one's paths, ref, and when it last rang (null: never); or, for one that answers once, `once`: the thing it waits on, why, and when it ends. With `repo`, also the issues and pull requests there you're subscribed to, each with what subscribed you (author, comment, assign, mention, status, manual) and when: unwatch one you're done with.",
+    "Your watches in every repository: each one's paths, ref, and when it last rang (null: never); or, for one that answers once, `once`: the thing it waits on, why, and when it ends. With `repo`, also the issues and pull requests there you're subscribed to, newest first, 100 at a time, each with what subscribed you (author, comment, assign, mention, status, manual) and when: unwatch one you're done with.",
   inputSchema: object(
     {
       repo: {
@@ -288,10 +288,11 @@ const watches: Tool = {
         description:
           "Optional: owner/name, to list your subscriptions there too.",
       },
-      page: {
+      before: {
         type: "integer",
         minimum: 1,
-        description: "Default 1; 100 a page.",
+        description:
+          "With `repo`, to read on: the previous answer's `subscriptions_next`.",
       },
     },
     [],
@@ -304,8 +305,8 @@ const watches: Tool = {
   bound: 4,
   write: false,
   async handler(a, ctx) {
-    const refused = firstPage(a);
-    if (refused !== undefined) return refused;
+    const before = int(a, "before", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof before === "string") return badArguments(before);
     const answer = await ctx.call("repo", (token) =>
       InboxClient.watches(
         { InboxDomain: ctx.bindings.InboxDomain, token },
@@ -336,7 +337,7 @@ const watches: Tool = {
         IssuesClient.listSubscriptions(
           collab(ctx, token),
           repoId,
-          0,
+          before,
           WATCHES_PAGE,
         ),
       COLLAB_PURPOSE,
@@ -350,7 +351,8 @@ const watches: Tool = {
         reason: x.reason,
         since: new Date(x.at).toISOString(),
       })),
-      subscriptions_more: subs.next !== null,
+      // The `before` for more, or null.
+      subscriptions_next: subs.next,
     });
   },
 };
