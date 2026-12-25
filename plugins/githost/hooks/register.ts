@@ -4781,8 +4781,12 @@ function nearIn(r: Obj, here: string): Allowed | undefined {
       };
 }
 
-/** For this long after Claude Code asks, the plugin may close the question by itself: nobody has read it yet. */
-const UNREAD_MS = 3000;
+/**
+ * For this long after Claude Code asks, the plugin may close the question by itself, though somebody at the terminal may
+ * be reading it: it's a command they've allowed already. A real agent's first request took githost 1 to 3 seconds to
+ * hear, so less would ask them again for that. Past it, githost was out of reach, and the question may well be read.
+ */
+const UNREAD_MS = 10_000;
 
 /** The question to put to its person whatever they've allowed nearly like it. */
 function withoutPoints(args: Obj): Obj {
