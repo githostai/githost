@@ -10,6 +10,7 @@ import { accountPath, orgSettingsPath, plural, repoParam, repoSettingsPath, team
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import AgentMaker from "../../../../components/AgentMaker.astro";
 import LiftedBy from "../../../../components/LiftedBy.astro";
+import StillIn from "../../../../components/StillIn.astro";
 import Button from "../../../../components/Button.astro";
 import Label from "../../../../components/Label.astro";
 import InvitedRow from "../../../../components/InvitedRow.astro";
@@ -22,6 +23,7 @@ import LoginBox from "../../../../components/LoginBox.astro";
 import LeavingKeys from "../../../../components/keys/LeavingKeys.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../lib/can";
 import { covering } from "@githost/repo/patterns";
@@ -33,7 +35,9 @@ import { flash } from "../../../../lib/page";
 import { PERMISSIONS, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Collaborator, type Permission } from "../../../../lib/access";
 import ForkAllows from "../../../../components/repo/ForkAllows.astro";
 import { forkAllows } from "../../../../lib/repo/forks";
-import { accessView, cancelInvitation, grantAccess, grantTeam, removeAccess, removeTeam } from "../../../../lib/repo/access";
+import { accessView, cancelInvitation, grantAccess, grantTeam, reachesNow, removeAccess, removeTeam } from "../../../../lib/repo/access";
+import { teamBySlug, teamPeople } from "../../../../lib/account/org-settings";
+import { rowOf, stillIn, teamLeft } from "../../../../lib/still-in";
 import { heldWords } from "../../../../lib/repo/held-words";
 import { leftIn, takeUses, unticked } from "../../../../lib/repo/key-uses";
 import { repoPage } from "../../../../lib/repo/page";
@@ -105,8 +109,8 @@ if (Astro.request.method === "POST" && manage) {
     } else if (action === "remove") {
       await takeUses(services, unticked(form));
       await removeAccess(services, found, login);
-      // An agent is off altogether; a person may still have a team's access, or the organization's.
-      return Astro.redirect(withQ({ done: !login.includes("/") ? `${login} no longer has direct access.` : `${login} can't work here anymore.${form.get("brought") === "1" ? " It stays off until an administrator gives it a role here again." : ""}` }), 303);
+      // An agent is off altogether; a person may still have a team's access, or the organization's, which StillIn says.
+      return Astro.redirect(withQ({ ...(login.includes("/") ? {} : { gone: login }), done: !login.includes("/") ? `${login} no longer has direct access.` : `${login} can't work here anymore.${form.get("brought") === "1" ? " It stays off until an administrator gives it a role here again." : ""}` }), 303);
     } else if (action === "add-team") {
       const team = String(form.get("team") ?? "");
       await grantTeam(services, found, team, permission);
@@ -114,7 +118,7 @@ if (Astro.request.method === "POST" && manage) {
     } else if (action === "remove-team") {
       const team = String(form.get("team") ?? "");
       await removeTeam(services, found, team);
-      return Astro.redirect(withQ({ done: `The ${team} team no longer has access.` }), 303);
+      return Astro.redirect(withQ({ goneteam: team, done: `The ${team} team no longer has a role here.` }), 303);
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -138,6 +142,8 @@ const { groups } = view;
 const collaborators = groups.flatMap((g) => g.collaborators);
 /** Those given a role here themselves, whose role is changed here. */
 const given = collaborators.filter((c) => c.given);
+/** What lets somebody in beside the role they were given here. */
+const others = (c: Collaborator) => c.sources.filter((x) => x.kind !== "direct");
 /** Here by a role on every repository of the owner's. */
 const isEverywhere = (c: Collaborator) => c.sources.some((x) => x.kind === "all");
 const org = view.orgTeams !== null ? name.split("/")[0]! : null;
@@ -192,6 +198,26 @@ const removingTeam = ownsOrg && q.get("confirm") === "remove-team" ? teams.find(
 const formFor = editing ?? (adding ? null : undefined);
 const values = editing && !formError ? { login: editing.login, permission: editing.permission, patterns: editing.refPatterns?.join("\n") ?? "", paths: editing.paths?.join("\n") ?? "" } : typed;
 const note = flash(Astro.url);
+// Once somebody's own role or a team's is taken away: who can still get in, as it is now (githost/githost#1071).
+/** The list above is everyone who can reach it, so whoever isn't in it can't. */
+const everyone = !some && total !== undefined && groups.every((g) => g.next === null);
+const gone = note?.kind === "ok" ? (q.get("gone") ?? "") : "";
+const goneTeam = note?.kind === "ok" && gone === "" && org !== null && view.orgId !== null ? (q.get("goneteam") ?? "") : "";
+/** The change is made by now, so the page says so whether or not it can say what's left. */
+const unread = (error: unknown) => {
+  console.error(failureLine("who can still get in", error));
+  return undefined;
+};
+const after = gone !== ""
+  ? { kind: "person" as const, login: gone, left: await (async () => stillIn(rowOf(collaborators, gone) ?? (everyone ? undefined : ((await reachesNow(services, found, gone)) ?? undefined))) ?? null)().catch(unread) }
+  : goneTeam !== ""
+    ? await (async () => {
+        const team = await teamBySlug(services, { id: view.orgId!, login: owner }, goneTeam);
+        if (team === null) return undefined;
+        const on = await teamPeople(services, { id: view.orgId!, login: owner }, team.id, 0);
+        return { kind: "team" as const, name: team.name, left: teamLeft(on.items, collaborators, everyone && on.next === null) };
+      })().catch((e: unknown) => ({ kind: "team" as const, name: goneTeam, left: unread(e) }))
+    : undefined;
 // Only the viewer's own agent or the owner's is given a role here (a person's of another account is invited), and
 // only its person, or an owner of its organization, may change where it works.
 const writes = (p: Permission) => order[p] <= order.push;
@@ -203,7 +229,7 @@ const FEW = 10;
     {manage && formFor === undefined && <Button slot="actions" variant="primary" href={`${withQ({ add: "1" })}#grant`}>Add users or agents</Button>}
   </PageHeader>
   <div class="stack-lg">
-    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {after !== undefined ? <StillIn who={after} org={owner} owns={ownsOrg} isPublic={isPublic} list={here} /> : note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
     {formFor !== undefined && (
       <section class="set-sec" aria-labelledby="grant-h" id="grant">
@@ -351,7 +377,7 @@ const FEW = 10;
                       {removing === c && (
                         <Confirm id="remove" title={every ? `Remove ${c.login} from ${name} only?` : `Remove ${c.login} from ${name}?`} action={back} value="remove" confirm={every ? "Remove from this repository" : `Remove ${c.login}`} cancel={back}>
                           {c.broughtBy !== null && <input slot="fields" type="hidden" name="brought" value="1" />}
-                          {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git, the API and the repository's saved keys alike.${isPublic ? " Like anyone, they can still read it, since it's public." : ""}${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team or the organization stays${isPublic ? ", and anyone can read a public repository" : ""}.`}
+                          {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git, the API and the repository's saved keys alike.${isPublic ? " Like anyone, they can still read it, since it's public." : ""}${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : <>{c.login} loses the role given here at once: git and the API alike. {others(c).length > 0 ? <>They still get in through {others(c).map((s, i, all) => <>{i > 0 && (i === all.length - 1 ? " and " : ", ")}<LiftedBy by={s} org={owner} link={ownsOrg} /></>)}.</> : isPublic ? "Like anyone, they can still read it, since it's public." : "Nothing else lets them in."}</>}
                           {every && <> {c.login} keeps its role on every other repository of {owner}'s, and on any made later. {ownsAll ? <a href={`${accountPath(c.login, "Bot")}?confirm=take-all#take-all`}>Take that role away everywhere…</a> : <><a href={`${accountPath(c.login, "Bot")}#may-h`}>What it may do</a> is on its page.</>}</>}
                           <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
                           <input slot="fields" type="hidden" name="login" value={c.login} />

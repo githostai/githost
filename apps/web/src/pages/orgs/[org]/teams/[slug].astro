@@ -48,7 +48,7 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
   const login = String(form.get("login") ?? "").trim();
-  const go = (done: string, to = here) => Astro.redirect(`${to}?${new URLSearchParams({ done })}`, 303);
+  const go = (done: string, to = here, more: Record<string, string> = {}) => Astro.redirect(`${to}?${new URLSearchParams({ done, ...more })}`, 303);
   try {
     switch (action) {
       case "team-member":
@@ -57,7 +57,7 @@ if (Astro.request.method === "POST") {
         return go(`${login} joined ${team.name}.`);
       case "remove-team-member":
         await removeTeamMember(services, o, team.slug, login);
-        return go(form.get("agent") === null ? `${login} left ${team.name}.` : `${login} left ${team.name}. What it can reach hasn't changed.`);
+        return go(form.get("agent") === null ? `${login} is off ${team.name}, and has lost what it gave them. A repository they can reach some other way stays theirs to open.` : `${login} left ${team.name}. What it can reach hasn't changed.`);
       case "team-role": {
         const role = form.get("role") === "maintainer" ? "maintainer" : "member";
         await setTeamRole(services, o, team.slug, login, role);
@@ -85,7 +85,7 @@ if (Astro.request.method === "POST") {
         const repo = String(form.get("repo") ?? "").trim();
         if (repo === "") return Astro.redirect(back({ failed: "Name the repository." }), 303);
         await removeTeamRepo(services, o, team.slug, repo);
-        return go(`${team.name} no longer has ${o.login}/${repo}. Its people keep the access they have otherwise.`);
+        return go(`${team.name} no longer has ${o.login}/${repo}. Some of its people may still get in another way.`, here, { taken: repo });
       }
       case "delete-team":
         if (!owner) return Astro.rewrite("/404");
@@ -108,13 +108,15 @@ const removing = manages && q.get("confirm") === "remove-team-member" ? members.
 const deleting = owner && q.get("confirm") === "delete-team";
 const taking = owner && q.get("confirm") === "remove-team-repo" ? repos.items.find((r) => r.name === q.get("repo")) : undefined;
 const note = flash(Astro.url);
+/** The repository just taken from the team: its own page says who can still get in (githost/githost#1071). */
+const taken = note?.kind === "ok" && owner ? /^[\w.-]+$/.exec(q.get("taken") ?? "")?.[0] : undefined;
 const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: t.href, icon: t.icon, current: t.key === "teams" }));
 ---
 <ProfileLayout login={o.login} name={o.name} kind="Organization" bio={o.description} title={`${team.name} · Teams · ${o.login}`} tabs={tabs}>
   <OrgFacts slot="facts" org={o} />
   <div class="ot-back"><BackLink href={teamPath(o.login)} to="Teams" /></div>
   <div class="stack-lg">
-  {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
+  {note && <Flash variant={taken !== undefined ? "default" : note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={taken !== undefined ? undefined : note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}{taken !== undefined && <>{" "}<a href={`${repoSettingsPath(`${o.login}/${taken}`, "access")}#direct-h`}>See who can reach {taken}</a></>}</Flash>}
   <section class="set-sec" aria-labelledby="members-h">
   <div class="sec-head">
     <h2 id="members-h">{team.name} {members.length > 0 && <Count n={count} quiet one="member" />}</h2>

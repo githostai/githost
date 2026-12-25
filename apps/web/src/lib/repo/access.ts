@@ -21,6 +21,7 @@ import {
 import { accountIdOf } from "../account/org-settings";
 import type { Services } from "../services/request";
 import { GROUP_TITLE, type GroupKey } from "../people";
+import type { Reaching } from "../still-in";
 import type { FoundRepo } from "./page";
 import { sourceOf } from "./people";
 
@@ -433,6 +434,37 @@ export async function grantAccess(
     });
     return { heldTo };
   });
+}
+
+/**
+ * `login` as they reach the repository now, or null when nothing lets them in: for the page once their own role is
+ * taken away, where the list it read may not have everybody. 2 subrequests: their id, then the Tenant's people by that login,
+ * whose first page always has the very login asked for.
+ */
+export async function reachesNow(
+  s: Services,
+  r: FoundRepo,
+  login: string,
+): Promise<Reaching | null> {
+  const id = await accountIdOf(s, login);
+  const a = await onTenant(s, (t) => {
+    s.budget.spend("tenant people");
+    return Tenant.peopleByRole(t, tenantOf(r), {
+      repoId: r.repoId,
+      role: undefined,
+      after: null,
+      limit: 1,
+      find: login,
+    });
+  });
+  const p = a.groups.flatMap((g) => g.people).find((x) => x.accountId === id);
+  return p === undefined
+    ? null
+    : {
+        login,
+        type: isAgentId(id) ? "Bot" : "User",
+        sources: p.sources.map(sourceOf),
+      };
 }
 
 /** Takes `login`'s direct grant away. */

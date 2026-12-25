@@ -110,6 +110,25 @@ archiving, and taking a key or a team away are `neutral`, with a quiet head and 
 - **What happens meanwhile and stays after it's taken back:** showing everyone what was written for a few, or running a
   repository's workflows on somebody's computer. Letting workflows use a key isn't, since taking it back ends its use.
 
+### After something is taken away
+
+Whoever takes something away wants to know whether it's over, and stops reading at the first message that sounds
+finished (githost/githost#1071). Most removals are over at once, and one green sentence says so. Three kinds of thing can
+stay behind: **another way in** (a team, the organization's base permissions), **a copy of the value** (a key still
+works at its own service, a running job still has a secret), and **work still running**. While something is left:
+
+- **It isn't green, and its title says what's still so:** "ruth still has Write here", never "Done." It's a plain note
+  (`Flash`'s default) where what's left may be just what was wanted, and `attention` only for what hardly anybody would
+  want, such as a leaked key that still works.
+- **What to do about it stands beside it,** with the link to where it's done, or who can do it when the reader can't. Say what
+  it costs where that's more than they came for: taking ruth off a team also ends what it gives them elsewhere.
+- **It's worked out again after the change,** never carried in the address, so an old address can't say what's no longer
+  so. `lib/still-in.ts` and `StillIn.astro` do this for a repository's people and teams.
+- **What isn't known is said as that.** A list that isn't everybody, or a read that failed, is never "nobody". What
+  probably has a copy stays apart from what only could have one.
+- **Leave out what's over by itself** before most people have read the page, such as a session that ends within a minute.
+  A "still to come" that's nearly always there teaches people to skip it on the day it matters.
+
 ### Work that would be lost
 
 Work that's on one machine alone is "saved nowhere else", on every page: "3 files found that are saved nowhere else".
