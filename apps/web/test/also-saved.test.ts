@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   alsoSavedOf,
   nowhereElse,
+  otherPlaces,
   type NamesAnswer,
 } from "../src/lib/account/also-saved.ts";
 
@@ -100,4 +101,29 @@ void test("counts what it doesn't list", () => {
   strictEqual(a.more, 119);
   strictEqual(a.moreUnheard, 59);
   deepStrictEqual(a.unread, ["keys"]);
+});
+
+void test("counts the other places in words, and says none where none is known", () => {
+  const places: NamesAnswer["places"] = [{ ...none, kind: "actions" }];
+  const said = (total: number) =>
+    otherPlaces(alsoSavedOf(org, answer({ places, total })));
+  strictEqual(said(1), "another place");
+  strictEqual(said(2), "2 other places");
+  strictEqual(
+    otherPlaces(
+      alsoSavedOf(
+        org,
+        answer({
+          places: Array.from({ length: 100 }, () => ({
+            ...none,
+            kind: "actions" as const,
+          })),
+          total: null,
+        }),
+      ),
+    ),
+    "more than 100 other places",
+  );
+  strictEqual(otherPlaces(alsoSavedOf(org, answer())), undefined);
+  strictEqual(otherPlaces("unread"), undefined);
 });

@@ -51,9 +51,14 @@ export function removedKey(
     : { name, number: number === undefined ? undefined : Number(number) };
 }
 
-/** What the list says of the key `url` says was removed. */
-export function removedText(url: URL): string {
+/**
+ * What the list says of the key `url` says was removed: only of the one that was here. `others` is how many other places
+ * still save its name ("2 other places", lib/account/also-saved.ts otherPlaces), listed below it: then it's said here,
+ * since this is where somebody in a hurry stops reading (githost#902).
+ */
+export function removedText(url: URL, others?: string): string {
   const hosts = url.searchParams.getAll("worksat").filter((h) => h !== "");
   const at = hosts.length === 0 ? "its service" : names.format(hosts);
-  return `githost has forgotten ${keyNamed(url) ?? "the key"}, and nothing can use it through githost. The key itself still works at ${at} until you end it there.`;
+  const gone = `githost has forgotten the ${keyNamed(url) ?? "key"} saved here`;
+  return `${gone}${others === undefined ? ", and nothing can use that one anymore." : `. The name is still saved in ${others}, listed below.`} The key itself still works at ${at} until you end it there.`;
 }

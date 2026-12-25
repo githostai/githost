@@ -12,6 +12,7 @@ import AlsoSavedIn from "../../../../../components/keys/AlsoSavedIn.astro";
 import KeyAsks from "../../../../../components/keys/KeyAsks.astro";
 import KeysFrame from "../../../../../components/keys/KeysFrame.astro";
 import { alsoSaved, keysHome } from "../../../../../lib/account/also-saved-read";
+import { otherPlaces } from "../../../../../lib/account/also-saved";
 import { keyUsesLogPath } from "../../../../../lib/account/keys-place";
 import { viewerCan } from "../../../../../lib/can";
 import { repoParam, repoSettingsPath } from "../../../../../lib/format";
@@ -48,7 +49,7 @@ const also = gone === undefined ? undefined : await alsoSaved(services, home, go
   </PageHeader>
   <div class="stack-lg">
     {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
-    {did === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url)}{also !== undefined && <>{" "}<a href={keyUsesLogPath(home)}>See who had it</a></>}</Flash>}
+    {did === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url, otherPlaces(also))}{also !== undefined && <>{" "}<a href={keyUsesLogPath(home)}>See who had it</a></>}</Flash>}
     {also !== undefined && gone !== undefined && <section class="set-sheet set-body" aria-label="Other places that save it"><AlsoSavedIn name={gone.name} of={home.kind === "user" ? undefined : home.login} saved={also} /></section>}
     {did === "gone" && <Flash title={which === undefined ? "That key isn't here anymore." : `Someone removed ${which}.`} focus />}
     {did === "ask-gone" && <Flash title="That ask isn't here anymore." focus>It was answered a while ago, or a newer ask took its place. To let the agent use a key now, save it here.</Flash>}

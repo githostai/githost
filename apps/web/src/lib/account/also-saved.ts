@@ -109,3 +109,17 @@ export const nowhereElse = (a: AlsoSaved): boolean =>
   a.unheard.length === 0 &&
   a.moreUnheard === 0 &&
   a.unread.length === 0;
+
+/** How many other places have the name, in words; undefined where none is known. */
+export function otherPlaces(
+  a: AlsoSaved | "unread" | undefined,
+): string | undefined {
+  if (a === undefined || a === "unread" || a.places.length === 0)
+    return undefined;
+  const n = a.places.length + (a.more ?? 0);
+  return a.more === null
+    ? `more than ${String(n)} other places`
+    : n === 1
+      ? "another place"
+      : `${String(n)} other places`;
+}
