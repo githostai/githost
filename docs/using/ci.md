@@ -181,7 +181,8 @@ secret of the same name, its own is used. The repository's page lists the organi
 and says where one isn't used.
 
 **Deleting a secret doesn't take it from what's already running.** A job keeps it until it ends, and an agent or a
-codespace until it stops. The page leads to where you can stop them.
+codespace until it stops. The page leads to where you can stop them. [Renewing an agent](keys.md#if-a-key-or-a-secret-leaks)
+lets it go on with its work without the secret.
 
 For a Codespaces secret of an organization or its repositories, the question before you delete it, and the page after,
 name the organization's agents on githost's own machines that may still have it. Its owners find those names on the
