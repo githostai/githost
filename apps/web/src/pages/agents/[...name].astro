@@ -621,7 +621,7 @@ const headRead = a === null ? null : headAs(a);
 /** What was written to it, with whether it has read that. */
 const notes = (a?.stream?.entries ?? []).filter((e) => e.kind === "note");
 // What it asks, or the question the address names (1): one that's settled is still read there.
-const asked = a !== null && tab === "overview" && !a.revoked && a.retired === null && !isSelf && mayHaveAsked({ question: headRead?.state.question ?? null, canAct: headRead?.canAct === true, newest: live ?? sessions[0], named: Astro.url.searchParams.has("question") }) ? await askedOf(s, a.agent.id, Astro.url, a.runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
+const asked = a !== null && tab === "overview" && !a.revoked && a.retired === null && !isSelf && mayHaveAsked({ question: headRead?.state.question ?? null, canAct: headRead?.canAct === true, newest: live ?? sessions[0], named: Astro.url.searchParams.has("question"), answering: a.goal?.state === "says_done" && a.goal.mayCall }) ? await askedOf(s, a.agent.id, Astro.url, a.runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
 /** Answered here a moment ago, with its computer's own word of that still to come: until when it isn't waiting for that. */
 const answeredUntil = asked === null ? null : answeredFor(asked, now);
 const head = a === null || a.sessions === null || answeredUntil === null ? headRead : headAs({ ...a, sessions: { ...a.sessions, live: a.sessions.live === undefined ? undefined : { ...a.sessions.live, asking: null }, sessions: a.sessions.sessions.map((x, i) => (i === 0 ? { ...x, asking: null } : x)) } });
@@ -1246,7 +1246,7 @@ const haltRunner = live === undefined ? null : (() => {
       <SinceLooked agent={login} />
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
-      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} open={goalOpen} />}
+      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} open={goalOpen} />}
       {on !== null && (
         <OnCard status={on.latest} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
@@ -1283,7 +1283,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* What it's for, asked for, made of and running: one set of rows. */}
       <div class="pf-rows">
       <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
-      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} open={goalOpen} />}
+      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} open={goalOpen} />}
       <div class="live-bit" data-live-part="where">
         {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
       </div>

@@ -181,6 +181,11 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
       },
     },
   },
+  // It says its goal is done, and still asks for this and one more (githost/githost#1075).
+  finished: {
+    held: false,
+    input: JSON.stringify({ command: "npm run tides", description: "Tides" }),
+  },
   kept: { ...YES, state: "allowed", can: ["back"] },
   ran: { ...YES, state: "over", ended: "allowed" },
   back: { ...YES, state: "over", ended: "taken_back" },
@@ -283,7 +288,14 @@ function askedList(which: string): Question.List {
       ...ASKS[which],
       ...(["kept", "ran", "back", "unused"].includes(which) ? YES_AT(now) : {}),
     },
-    ...(isLate(which) ? [] : [open("q2", "git push origin index-speed")]),
+    ...(isLate(which)
+      ? []
+      : [
+          {
+            ...open("q2", "git push origin index-speed"),
+            held: which !== "finished",
+          },
+        ]),
   ].map((q): Question.View => {
     if (which === "there" && q.id === "q1" && now > firstRead + 9_000)
       return over(q, "allowed_there", firstRead + 9_000);
@@ -1138,7 +1150,12 @@ export class AccountDomain {
                 sentence: "Atlas's index loads in under a second",
                 body: "Measure first.\nThen fix the slowest query.",
                 issue: { repository: "ada/atlas", number: 3 },
-                state: told ? "idle" : "working",
+                state:
+                  this.env.ASK === "finished"
+                    ? "says_done"
+                    : told
+                      ? "idle"
+                      : "working",
                 stateAt: told ? Date.now() - 180_000 : 1,
                 setBy: 101,
                 setAt: Date.UTC(2026, 11, 1),

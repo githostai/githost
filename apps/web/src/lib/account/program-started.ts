@@ -3,7 +3,7 @@
 // lead has written, the page says only that it's starting or reading.
 //
 // Bounds, in subrequests, the shell's 2 apart: startedPage 10 (the proposal; the issue, the session, the budget, the goal, the lead's status and who can read the repository
-// together; the comments' HTML 3; 12 while the lead waits for something to run on: what there is, 2; 11 where the lead rests without having written: what it said last), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
+// together; the comments' HTML 3; 12 while the lead waits for something to run on: what there is, 2; 11 where the lead rests without having written: what it said last; 1 more once it says it's done, in the page: what it still asks to do), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
 // its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
 import { failureLine } from "@githost/lib/failure-line";

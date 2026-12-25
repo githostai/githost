@@ -17,6 +17,7 @@
  * @example <GoalForms goal={{ state: "working", sentence: "Radius search ships", setBy: "ines", version: 3, mayCall: false, body: "" }} login="ines/maps" agentId={7} shown="maps" viewer="ines" mayChange session="asleep" action="/agents/ines/maps" acted={null} cancel="/agents/ines/maps" open="change" />
  */
 import { GOAL_SENTENCE_MAX, type GoalActed } from "../../lib/account/goal-row";
+import type { StillAsked } from "../../lib/account/asked-to-run";
 import { agentShown } from "../../lib/format";
 import StillHolds from "./StillHolds.astro";
 
@@ -60,10 +61,12 @@ interface Props {
   /** It was called done by what the reader did elsewhere, as by merging the pull request that shows it (githost#1038):
    * Not yet alone is offered, to take that back. */
   takeBack?: boolean | undefined;
+  /** What the agent still asks to do and nobody has answered: Done names it, and closes it (githost#1075). Absent where that isn't read. */
+  asks?: readonly StillAsked[] | undefined;
   /** Open from the start: "change", the change (or next goal) form, as a page's own ?goal=1 asks; "not_yet", the box for what's missing (?goal=not-yet). */
   open?: "change" | "not_yet" | undefined;
 }
-const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, takeBack = false } = Astro.props;
+const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, takeBack = false, asks: stillAsks = [] } = Astro.props;
 const called = acted?.called ?? null;
 const owner = login.slice(0, login.indexOf("/"));
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
@@ -116,6 +119,14 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
             <label for={field}>{verdict === "done" ? words.done : words.notYet}</label>
             <textarea id={field} name="reason" rows="2" required aria-describedby={[...(missing ? [`${field}-e`] : []), ...(reads === undefined ? [] : [`${field}-r`])].join(" ") || undefined} data-focus-on-load={missing || asked ? "" : undefined}></textarea>
             {missing && <p class="gf-note" id={`${field}-e`}>{verdict === "done" ? `Say what shows it, in a few words: ${words.kept}.` : "Say what's missing, so it knows what to do next."}</p>}
+            {verdict === "done" && stillAsks.length > 0 && (
+              <div class="gf-asks">
+                {stillAsks.length === 1
+                  ? <p>{shown} still waits for a yes or a no to <code>{stillAsks[0]?.what}</code>. Done closes that question too, and allows nothing.</p>
+                  : <><p>{shown} still waits for a yes or a no to each of these. Done closes them too, and allows none.</p><ul>{stillAsks.map((q) => <li><code>{q.what}</code></li>)}</ul></>}
+                {stillAsks.map((q) => <input type="hidden" name="ends" value={q.id} />)}
+              </div>
+            )}
             {reads !== undefined && <p class="gf-quiet" id={`${field}-r`}>{reads}</p>}
             <button class:list={[size, { "btn-primary": mine }]} type="submit">{verdict === "done" ? words.finish : "Send it back"}</button>
           </form>
@@ -177,6 +188,9 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
   .gf-now-text { max-height: 12rem; overflow: auto; padding: var(--space-pair) var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-canvas); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   .gf-note { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); }
   .gf-quiet { margin: 0; color: var(--fg-muted); font-size: var(--text-meta); font-weight: normal; }
+  .gf-asks { min-width: 0; color: var(--fg-default); overflow-wrap: anywhere; }
+  .gf-asks p, .gf-asks ul { margin: 0; }
+  .gf-asks ul { margin-top: var(--space-pair); padding-left: var(--space-5); }
   .gf-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: flex-start; margin-top: var(--space-pair); }
   .gf-other { flex-basis: 100%; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .gf-open > summary { list-style: none; }
