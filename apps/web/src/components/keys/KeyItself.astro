@@ -13,6 +13,7 @@ import { filled } from "../../lib/slots";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Time from "../Time.astro";
+import JustSaved from "./JustSaved.astro";
 import KeyPaste from "./KeyPaste.astro";
 import KeyWhy from "./KeyWhy.astro";
 
@@ -54,6 +55,7 @@ const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.wher
         <Confirm id="remove" title={`Remove ${key.name}?`} action={here} value="remove" confirm={`Remove ${key.name}`} cancel={`${here}#key`}>
           githost forgets the key. <slot />
           <Fragment slot="facts">
+            <JustSaved at={key.saved.at} was={`${who(key.saved)} saved it`} />
             <Fragment set:html={facts} />
             <li><strong>End it at {hosts} too.</strong> The key itself still works there until you do.</li>
             {also !== "" && <li><Fragment set:html={also} /></li>}
