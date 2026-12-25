@@ -172,7 +172,7 @@ const goalDone: Tool = {
         items: {
           type: "object",
           properties: {
-            kind: { enum: Goal.EVIDENCE_KINDS },
+            kind: { enum: Goal.GIVEN_KINDS },
             ref: {
               type: "string",
               maxLength: Goal.MAX_EVIDENCE_REF,

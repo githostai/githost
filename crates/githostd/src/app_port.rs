@@ -422,7 +422,7 @@ try:
 except Exception: pass
 print("heard", d.count(b"HTTP/1.1"), b"/files" in d)
 "#;
-        let mut app = std::process::Command::new("python3")
+        let mut app = crate::sys::command("python3")
             .args(["-u", "-c", script])
             .stdout(std::process::Stdio::piped())
             .spawn()
@@ -458,7 +458,7 @@ print("heard", d.count(b"HTTP/1.1"), b"/files" in d)
     /// An app of the person's, which says back what it was sent, on `host`.
     #[cfg(target_os = "linux")]
     fn app(host: &str) -> (std::process::Child, u16) {
-        let mut app = std::process::Command::new("python3")
+        let mut app = crate::sys::command("python3")
             .args([
                 "-u",
                 "-c",

@@ -515,7 +515,7 @@ fn listeners(pids: &[i32]) -> Vec<(i32, u16)> {
 /// What these processes listen on, or every one this user may look into.
 #[cfg(not(target_os = "linux"))]
 fn lsof(pids: Option<&[i32]>) -> Vec<(i32, u16)> {
-    let mut lsof = std::process::Command::new("/usr/sbin/lsof");
+    let mut lsof = crate::sys::command("/usr/sbin/lsof");
     lsof.args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fpn"]);
     if let Some(pids) = pids {
         let these: Vec<String> = pids.iter().map(ToString::to_string).collect();
@@ -688,10 +688,7 @@ mod tests {
     #[test]
     fn a_machine_says_what_uses_the_most_of_its_memory() {
         // Something to find, whatever else runs here.
-        let mut held = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
+        let mut held = crate::sys::command("sleep").arg("60").spawn().unwrap();
         let said = memory(u64::MAX, &[]);
         held.kill().unwrap();
         held.wait().unwrap();
@@ -784,7 +781,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("ports-session-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let app = |folder: &Path| {
-            let mut app = std::process::Command::new("python3")
+            let mut app = crate::sys::command("python3")
                 .args([
                     "-u",
                     "-c",
@@ -901,12 +898,12 @@ mod tests {
         let claude = versions.join("2.1.348");
         // By `cp`, never a copy of our own: another test's process may start while we'd have it open to write, hold it
         // open, and make it too busy to run.
-        let copied = std::process::Command::new("cp")
+        let copied = crate::sys::command("cp")
             .args([&python, &claude])
             .status()
             .unwrap();
         assert!(copied.success());
-        let mut it = std::process::Command::new(&claude)
+        let mut it = crate::sys::command(&claude)
             .args([
                 "-u",
                 "-c",
@@ -989,7 +986,7 @@ mod tests {
                 .as_millis(),
         )
         .unwrap();
-        let mut app = std::process::Command::new("python3")
+        let mut app = crate::sys::command("python3")
             .args([
                 "-u",
                 "-c",

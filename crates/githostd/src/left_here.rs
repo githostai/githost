@@ -137,12 +137,11 @@ pub fn not_looked(at: i64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
 
     const HOST: &str = "https://githost.example";
 
     fn git(dir: &Path, args: &[&str]) {
-        let out = Command::new("git")
+        let out = crate::sys::command("git")
             .args([
                 "-c",
                 "user.name=t",

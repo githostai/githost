@@ -609,7 +609,7 @@ fn committed(dir: &Path) -> bool {
     let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
         return false;
     };
-    std::process::Command::new("git")
+    crate::sys::command("git")
         .args(crate::clones::UNTRUSTED)
         .arg("-C")
         .arg(parent)
@@ -2852,7 +2852,7 @@ mod tests {
         let (a, store) = (dir("a"), Fake::default());
         fs::write(a.join("notes"), b"kept").unwrap();
         // Made from inside, as a path this long can't be named.
-        let made = std::process::Command::new("/bin/sh")
+        let made = crate::sys::command("/bin/sh")
             .current_dir(&*a)
             .args(["-c", "n=$(printf '%0200d' 0); i=0; while [ $i -lt 25 ]; do mkdir $n && cd -P $n || exit 0; i=$((i+1)); done"])
             .status()
@@ -2867,10 +2867,7 @@ mod tests {
         for e in [libc::ENAMETOOLONG, libc::EACCES, libc::ELOOP, libc::EIO] {
             assert!(!passes(&std::io::Error::from_raw_os_error(e)));
         }
-        let _ = std::process::Command::new("rm")
-            .arg("-rf")
-            .arg(&*a)
-            .status();
+        let _ = crate::sys::command("rm").arg("-rf").arg(&*a).status();
     }
 
     #[test]
@@ -3126,7 +3123,7 @@ mod tests {
         fs::write(root.join("package.json"), "{}").unwrap();
         fs::write(root.join("node_modules/a/index.js"), "committed").unwrap();
         for args in [&["init", "-q"][..], &["add", "-A"]] {
-            let ok = std::process::Command::new("git")
+            let ok = crate::sys::command("git")
                 .arg("-C")
                 .arg(&*root)
                 .args(args)
@@ -3280,7 +3277,7 @@ mod tests {
 
     /// git in `dir`, as a test's author, failing the test when it fails. Its output.
     fn git(dir: &Path, args: &[&str]) -> String {
-        let o = std::process::Command::new("git")
+        let o = crate::sys::command("git")
             .arg("-C")
             .arg(dir)
             .args([

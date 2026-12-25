@@ -417,7 +417,7 @@ mod tests {
     fn a_process_is_said_to_be_the_agents_whose_session_started_it() {
         let (ada, ben) = (folder("ada"), folder("ben"));
         let sleep = |at: &std::path::Path, nonce: Option<&str>| {
-            let mut c = std::process::Command::new("sleep");
+            let mut c = crate::sys::command("sleep");
             c.arg("30").current_dir(at).env_remove("GITHOST_SESSION");
             if let Some(n) = nonce {
                 c.env("GITHOST_SESSION", n);
@@ -452,7 +452,7 @@ mod tests {
     fn stops_what_works_in_the_folder_and_leaves_the_rest() {
         let f = folder("a");
         let other = folder("b");
-        let mut inside = std::process::Command::new("sleep")
+        let mut inside = crate::sys::command("sleep")
             .arg("30")
             .current_dir(&f)
             .spawn()
@@ -460,13 +460,13 @@ mod tests {
         // The file first: `tail -f` on a missing file exits at once, and under load it could be
         // gone before the sweep looks.
         std::fs::write(f.join("log"), "").unwrap();
-        let mut named = std::process::Command::new("tail")
+        let mut named = crate::sys::command("tail")
             .arg("-f")
             .arg(f.join("log"))
             .current_dir(&other)
             .spawn()
             .unwrap();
-        let mut outside = std::process::Command::new("sleep")
+        let mut outside = crate::sys::command("sleep")
             .arg("30")
             .current_dir(&other)
             .spawn()

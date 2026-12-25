@@ -25,7 +25,7 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 pub type Res<T> = Result<T, String>;
@@ -257,7 +257,7 @@ pub(crate) fn ensure_dir(dir: &Path) -> Res<()> {
         return Ok(());
     }
     let user = std::env::var("USER").unwrap_or_default();
-    let ok = Command::new("sudo")
+    let ok = crate::sys::command("sudo")
         .args(["-n", "mkdir", "-p"])
         .arg(dir)
         .stdout(Stdio::null())
@@ -271,7 +271,7 @@ pub(crate) fn ensure_dir(dir: &Path) -> Res<()> {
     let top = dir.ancestors().find(|a| a.parent() == Some(Path::new("/")));
     let target = top.unwrap_or(dir);
     if !user.is_empty() {
-        let _ = Command::new("sudo")
+        let _ = crate::sys::command("sudo")
             .args(["-n", "chown", "-R", &user])
             .arg(target)
             .stdout(Stdio::null())
@@ -468,14 +468,14 @@ fn spawn(
     let mut c = match cmd {
         Cmd::Shell(s) => {
             log.line(&format!("$ {s}"));
-            let mut c = Command::new("/bin/sh");
+            let mut c = crate::sys::command("/bin/sh");
             c.arg("-c").arg(s);
             c
         }
         Cmd::Exec(argv) => {
             let (first, rest) = argv.split_first().ok_or("an empty command")?;
             log.line(&format!("$ {}", argv.join(" ")));
-            let mut c = Command::new(first);
+            let mut c = crate::sys::command(first);
             c.args(rest);
             c
         }
@@ -790,7 +790,7 @@ impl Registry {
         let archive = dir.join(".feature.tar");
         std::fs::write(&archive, &bytes).map_err(|e| e.to_string())?;
         let gz = bytes.starts_with(&[0x1f, 0x8b]);
-        let ok = Command::new("tar")
+        let ok = crate::sys::command("tar")
             .arg(if gz { "-xzf" } else { "-xf" })
             .arg(&archive)
             .arg("--no-same-owner")
@@ -1056,9 +1056,9 @@ pub fn install(f: &Feature, place: &Place, env: &[(String, String)], log: &Log) 
     all.extend(install_env(f, place));
     let root = crate::sys::is_root();
     let mut c = if root {
-        Command::new("/bin/bash")
+        crate::sys::command("/bin/bash")
     } else {
-        let mut c = Command::new("sudo");
+        let mut c = crate::sys::command("sudo");
         c.args(["-n", "--preserve-env", "/bin/bash"]);
         c
     };

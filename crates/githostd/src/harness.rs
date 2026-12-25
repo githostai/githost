@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -312,7 +312,7 @@ pub(crate) fn run_as(
     env: &[(String, String)],
     timeout: Duration,
 ) -> Res<(i32, String, String)> {
-    let mut c = Command::new(program);
+    let mut c = crate::sys::command(program);
     c.args(args)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
