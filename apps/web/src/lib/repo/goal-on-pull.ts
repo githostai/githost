@@ -1,6 +1,7 @@
 // The goal an agent's pull request answers, read for the pull request's own page (lib/goal-on-pull.ts).
 //
-// Bounds, in subrequests: 1 (the agent's goal), and none for anybody whose merge it isn't.
+// Bounds, in subrequests: 1 (the agent's goal), +1 for the title of the issue a goal called done was set as, and none for
+// anybody whose merge it isn't.
 import * as GoalClient from "@githost/auth/goal-client";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -8,6 +9,8 @@ import type * as Pulls from "@githost/repo/pulls";
 import { onAccount } from "../account/sessions";
 import { goalOnPull, type GoalOnPull } from "../goal-on-pull";
 import type { Services } from "../services/request";
+import { readStatusLinks } from "../status-links";
+import { goalWords, onlyRef } from "../status-refs";
 
 /**
  * What merging `pull` says, or said, of its agent's goal. Read only for whoever may be the one to say so: signed in,
@@ -41,12 +44,17 @@ export async function readGoalOnPull(
     const view = await onAccount(s, "auth goal", (a) =>
       GoalClient.getGoal(a, { accountId }),
     );
-    return goalOnPull(
+    const says = goalOnPull(
       view,
       me,
       { repo, number, mergedAt: merged?.at ?? null },
       (await s.env()).PUBLIC_ORIGIN,
     );
+    // Set as an issue alone, its words are only that issue's name: said by its title, as Home says it.
+    const issue = says?.kind === "told" ? onlyRef(says.sentence) : null;
+    if (says?.kind !== "told" || issue === null) return says;
+    const links = await readStatusLinks(s, [{ text: "", issue }]);
+    return { ...says, sentence: goalWords(says.sentence, links) };
   } catch (e) {
     if (e instanceof HttpError) return null;
     throw e;
