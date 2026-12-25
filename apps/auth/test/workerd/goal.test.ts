@@ -1376,6 +1376,7 @@ describe("an agent's goal", () => {
       },
       moved: false,
       remoteControlLive: false,
+      stepAsked: false,
       asked: [],
     });
     // Waiting on something, or said of a goal since changed: still working, and nobody hears.
@@ -1419,6 +1420,7 @@ describe("an agent's goal", () => {
       goal: null,
       moved: false,
       remoteControlLive: false,
+      stepAsked: false,
       asked: [],
     });
   });
@@ -1912,6 +1914,7 @@ describe("an agent's goal", () => {
       goal: null,
       moved: true,
       remoteControlLive: false,
+      stepAsked: false,
       asked: [],
     };
     // A runner's session has no generation: a window is told it isn't the live one.

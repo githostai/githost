@@ -8949,6 +8949,37 @@ describe("turn_end and turn_rest", () => {
     ]);
   });
 
+  it("counts a step its person has been asked about as waiting on them (#1004)", async () => {
+    const world = answers(
+      goal,
+      {
+        status: 200,
+        body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
+      },
+      null,
+    );
+    const w = fakeWorld({
+      ...world,
+      account: (s: { path: string }) =>
+        s.path === "/goal/turn"
+          ? {
+              status: 200,
+              body: {
+                goal,
+                moved: false,
+                remoteControlLive: false,
+                stepAsked: true,
+                asked: [],
+              },
+            }
+          : { status: 204, body: null },
+    });
+    const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+    expect(at(r.body, "result", "structuredContent", "waiting")).toEqual([
+      { on: "permission", person: true },
+    ]);
+  });
+
   it("with nothing pending at home, asks the other owners it last acted in; one that's gone holds nothing, one that fails fails it", async () => {
     const world = (
       home: readonly object[],
