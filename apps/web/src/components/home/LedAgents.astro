@@ -17,6 +17,7 @@ import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
 import WroteBack from "../agents/WroteBack.astro";
+import HeardYou from "./HeardYou.astro";
 
 interface Props {
   agents: readonly LedAgent[];
@@ -54,13 +55,14 @@ const rows = agents.flatMap((a) => {
         {r.goal !== null && (goals || r.goal.merged !== undefined) && (
           <p class="hl-goal"><a href={`${accountPath(r.login, "agent")}#goal`}>{r.goal.sentence}</a>{r.goal.state !== "open" && r.goal.merged === undefined && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
-        {r.goal?.merged !== undefined && <p class="hl-merged ink-links">You merged {r.goal.merged.title === null ? "the pull request that shows it" : <a href={pullPath(r.goal.merged.repo, r.goal.merged.number)}>{r.goal.merged.title}</a>} <Time at={r.goal.merged.at} format="words" />, so this is done.{r.goal.merged.mayTakeBack && <> Something still missing? <a href={`${accountPath(r.login, "agent")}#goal`}>Not yet…<span class="sr-only"> {r.shown}</span></a></>}</p>}
+        {r.goal?.merged !== undefined && <p class="hl-merged ink-links">You merged {r.goal.merged.title === null ? "the pull request that shows it" : <a href={pullPath(r.goal.merged.repo, r.goal.merged.number)}>{r.goal.merged.title}</a>} <Time at={r.goal.merged.at} format="words" />, so this is done.{r.goal.merged.mayTakeBack && <> Something still missing? <a href={`${accountPath(r.login, "agent")}?goal=not-yet#goal`}>Not yet…<span class="sr-only"> {r.shown}</span></a></>}</p>}
         {r.held !== null && <p class="hl-asked ink-links">{r.held.line}</p>}
         {r.wroteBack !== null && r.stopped === null && <p class="hl-back"><WroteBack back={r.wroteBack} self={self} shown={r.shown} /></p>}
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.act === "fund" ? "Out of budget" : `${r.stopped.chosen ? "Stopped " : "Can't go on: "}${r.stopped.why}`}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : <>
-          {r.rests !== null && r.held === null && r.wroteBack === null && <p class="hl-none">{r.rests.words} <Time at={r.rests.since} format={r.rests.happened ? "words" : "lasting"} />{r.team === "working" && ", while agents it started work"}.{r.rests.wrote === "message" ? <> <a href={messagesPath(r.login)}>Read what it wrote<span class="sr-only">: {r.shown}</span></a>.</> : r.rests.ended && (r.said === null || r.said.at <= r.rests.since) && <> <a href={accountPath(r.login, "agent")}>See how it ended<span class="sr-only">: {r.shown}</span></a>.</>}{r.said !== null && r.said.at <= r.rests.since && " Before that, it said:"}</p>}
+          {r.heardYou !== null && r.held === null && <p class="hl-back ink-links"><HeardYou heard={r.heardYou} login={r.login} shown={r.shown} /></p>}
+          {r.rests !== null && r.held === null && r.wroteBack === null && <p class="hl-none">{r.rests.words} <Time at={r.rests.since} format={r.rests.happened ? "words" : "lasting"} />{r.team === "working" && ", while agents it started work"}.{r.rests.wrote === "message" ? <> <a href={messagesPath(r.login)}>Read what it wrote<span class="sr-only">: {r.shown}</span></a>.</> : r.rests.ended && r.heardYou === null && (r.said === null || r.said.at <= r.rests.since) && <> <a href={accountPath(r.login, "agent")}>See how it ended<span class="sr-only">: {r.shown}</span></a>.</>}{r.said !== null && r.said.at <= r.rests.since && " Before that, it said:"}</p>}
           {r.said === null ? (
           r.held === null && (r.unstarted ? (
             <div class="hl-asked hl-start" data-live-key="unstarted">

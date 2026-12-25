@@ -300,6 +300,23 @@ function unreadFrom(access: Tenant.ContextAccess, accountId: number): boolean {
   return last !== undefined && last.heardAt === null;
 }
 
+/** Whether `accountId` has read the newest message the reader sent it, and written to them since: two index seeks. */
+function heardFrom(
+  access: Tenant.ContextAccess,
+  accountId: number,
+): Listing.HeardYou | undefined {
+  const { sql } = access.context;
+  const p = TenantAuth.principalOf(access);
+  const last =
+    p.token !== null
+      ? undefined
+      : TimelineSql.selectLastFrom(sql, accountId, p.id, 0);
+  if (last === undefined || last.heardAt === null) return undefined;
+  const since = [last.at, last.seq] as const;
+  const next = TimelineSql.selectFirstTo(sql, accountId, p.id, since, 0);
+  return { at: last.heardAt, wroteAt: next?.at ?? null };
+}
+
 /**
  * A page's rows as their reader sees them: what each is on (goalReader), each status
  * where they may read it (words-ops.ts), what it spends and the goal it was given only where they read the agent's, and for an organization, whether the person each chain starts from left it (one members
@@ -577,7 +594,10 @@ async function said(
   return {
     said: page,
     led: {
-      agents: await listedOf(access, shown, false),
+      agents: (await listedOf(access, shown, false)).map((a) => ({
+        ...a,
+        heardYou: heardFrom(access, a.accountId),
+      })),
       more: places.length > led,
       quiet: still.length,
       quietIds: still.map((r) => r.accountId),

@@ -2179,6 +2179,9 @@ describe("the owner's listing row", () => {
       since: 5,
     };
     expect(await away()).toEqual([gone]);
+    const heardYou = async () =>
+      (await ask()).led.agents.find((a) => a.accountId === id(6))?.heardYou;
+    expect(await heardYou()).toBeUndefined();
     await within((sql) => {
       TimelineSql.hear(sql, {
         id: "for-lead-6",
@@ -2188,6 +2191,25 @@ describe("the owner's listing row", () => {
       });
     });
     expect(await away()).toEqual([]);
+    // It has read what the person wrote, and Home says so, and whether it has written back since (githost#981).
+    expect(await heardYou()).toEqual({ at: 7, wroteAt: null });
+    await within((sql) => {
+      TimelineSql.insertMessage(sql, {
+        id: "from-lead-6",
+        at: 8,
+        accountId: id(6),
+        direction: "sent",
+        fromId: id(6),
+        fromKind: "agent",
+        toId: A.person,
+        toKind: "user",
+        text: "It's green again.",
+        session: null,
+        via: null,
+        steering: false,
+      });
+    });
+    expect(await heardYou()).toEqual({ at: 7, wroteAt: 8 });
     await goal(5, "working");
     expect(await away()).toEqual([gone]);
     // It wrote to the person and stopped with its goal open: only they can get it going, so it comes before those at

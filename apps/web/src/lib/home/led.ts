@@ -179,7 +179,44 @@ function notAtWork(
   };
 }
 
+/** That it has read what the reader wrote to it, for a row whose words are from before that (githost#981). */
+export interface HeardYou {
+  readonly at: number;
+  /** When it wrote back in a message; null where its turn has ended and only its page may have an answer. */
+  readonly wroteAt: number | null;
+}
+
+/** How long a row goes on saying so, where the agent says nothing new: as long as the Agents list does. */
+const HEARD_MS = 24 * 3_600_000;
+
+/**
+ * Null where the row has something newer from it to show: a status, a question, or that it wrote (`wrote`). And while
+ * its turn goes on, unless it has written: the answer is still to come.
+ */
+function heardYouOf(
+  a: Listing.Listed,
+  wrote: boolean,
+  viewerId: number | null,
+  now: number,
+): HeardYou | null {
+  const h = a.heardYou;
+  if (h === undefined || wrote || a.wroteBack !== null) return null;
+  const newer = Math.max(
+    a.status?.at ?? 0,
+    a.asks !== null && a.asks.account === viewerId ? a.asks.at : 0,
+  );
+  if (now - h.at >= HEARD_MS || newer > h.at) return null;
+  const { state, resting } = a.run;
+  const over =
+    state === "running"
+      ? resting !== null && resting >= h.at
+      : state === "asleep" || !Listing.isLiveRun(state);
+  return h.wroteAt !== null || over ? h : null;
+}
+
 export interface LedAgent extends AgentSaid {
+  /** It has read what the reader wrote, and may have answered; null where the row says something newer. */
+  readonly heardYou: HeardYou | null;
   /** How it stands where it isn't at work; null where it is, or `stopped` says it. */
   readonly rests: NotAtWork | null;
   /** Whether any agent below it is at work: "unknown" past those Home's read looks at; null where none answers to it. */
@@ -620,7 +657,9 @@ export function ledOf(
     .map((a): LedAgent => {
       const st = a.status;
       const o = opened.get(a.accountId);
+      const rests = notAtWork(a, viewerId, now);
       return {
+        heardYou: heardYouOf(a, rests?.wrote != null, viewerId, now),
         opened: o === undefined ? null : { ...o, repo: null },
         agentId: a.accountId,
         said:
@@ -656,7 +695,7 @@ export function ledOf(
             ? null
             : { id: a.wroteBack.account, at: a.wroteBack.at },
         stopped: stoppedOf(a, viewer),
-        rests: notAtWork(a, viewerId, now),
+        rests,
         since: [],
         team: teamOf(teams.get(a.accountId)),
         working:
