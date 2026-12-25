@@ -374,6 +374,8 @@ interface SaveBody extends KeysWrite {
    */
   readonly agents: readonly SaveAgent[];
   readonly repoIds: readonly number[];
+  /** When the repositories' use ends by itself; null: when it's taken away. Each agent carries its own. */
+  readonly reposUntil: number | null;
 }
 
 /** An agent a save gives the key to. */
@@ -381,6 +383,8 @@ interface SaveAgent {
   readonly agentId: number;
   readonly ownerId: number;
   readonly until: number | null;
+  /** As a give's. */
+  readonly mayPassOn: boolean;
 }
 
 /** PUT /keys/:number/repositories/:repoId, from an organization's Tenant, whose repository it is. */
@@ -594,6 +598,8 @@ interface AnswerBody extends KeysWrite {
   readonly value: string | null;
   readonly where: KeyPlace.Place | null;
   readonly until: number | null;
+  /** As a give's. */
+  readonly mayPassOn: boolean;
   /** The person has seen that the value looks like another service's key than `where` reaches, and means it. */
   readonly sure: boolean;
   /** As a give's: the key saved under the ask's name may be one whose agent has retired. */
