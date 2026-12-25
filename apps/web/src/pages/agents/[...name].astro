@@ -89,13 +89,13 @@ import { expiresSoon } from "../../lib/tokens";
 import { firstStart, onlyOwn } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
-import { claudeKeyPath, couldntStartAt, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
+import { claudeKeyPath, couldntStartAt, keysAtStart, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
 import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
-import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, ranAt, ranWhere, mayStartOnComputer, startsWhere, stillThere, whereChoices } from "../../lib/where";
+import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, ranAt, ranWhere, startsOnComputer, startsWhere, stillThere, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
@@ -980,9 +980,7 @@ const waitingFor = st.waiting === true && a !== null && halt === null && confirm
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
 const startsOn = firstWords && place !== null ? startsWhere(place, runners, codespaces, whose) : null;
-const waitsOnly = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn, refusedStart !== null);
-/** Sending may start it on somebody's own computer, so what its saved keys can't do there is said before it (githost#1081). */
-const waits = waitsOnly !== null && startsOn !== null && keysOff !== undefined && place !== null && mayStartOnComputer(place, codespaces) ? `${waitsOnly} ${keysOff}` : waitsOnly;
+const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn, refusedStart !== null);
 /** End session was pressed, and its computer hasn't ended it yet. A stop has a panel that says as much. */
 const ending = retired === null && halt === null && live?.state === "stopping";
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
@@ -1013,6 +1011,8 @@ const outside = a !== null && !a.chain.some((l) => l.toLowerCase() === viewerNam
 // Someone else's agent may not read it right away, said alike whatever its budget (githost#200):
 // where nothing above explains a wait, the box says that much before sending.
 const waitsSaid = startsNow ? `${short} is starting, and reads what you sent first.` : spentAbove !== null ? `${short} spends from ${spentAbove.shown}'s budget, which is spent. ${short} reads this once that budget is funded and ${short} has started again.` : waits ?? (outside ? "It may not read this right away." : null);
+/** Whether the start that sending makes has its saved keys, said only where the box says that sending starts it (githost#1081). */
+const keysThen = startsOn === null || refusedStart !== null || place === null || startsNow || spentAbove !== null || st.noWay === true || budget?.exhausted === true ? undefined : keysAtStart(short, a?.uses.keys ?? [], startsOnComputer(place, runners, codespaces), startOwner?.org === true, now);
 const writeTo = !mayWrite || a.writeTo === null || (a.writeTo.kind === "open" && a.writeTo.repos.length === 0) ? null : a.writeTo;
 // Words another page wrote for them to send (the codespace page's "Tell it…"): filled in, never sent.
 const writeDraft = (Astro.url.searchParams.get("draft") ?? "").slice(0, 16384);
@@ -1270,14 +1270,14 @@ const haltRunner = live === undefined ? null : (() => {
         <OnCard status={on.latest} wrote={head?.word?.yours === true ? head.word.at : null} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
-          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
+          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: sessionsPath(name, { start: "1" }) }} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
         </OnCard>
       )}
       {/* Its stream is its chain's alone. Refused to someone in it (its person included), it's a read
           that failed, never an agent with nothing to say (githost#135); refused to anyone else, they
           aren't one of those who read it, and nothing is said where its status would be. */}
       {on === null && answersFor && <CouldntRead what={`what ${short} is on`} />}
-      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} saidHere answering={a?.answering ?? null} />}
+      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: sessionsPath(name, { start: "1" }) }} saidHere answering={a?.answering ?? null} />}
       <div class="live-bit" data-live-part="below">
       {(a.needsYou.length > 0 || a.belowMore) && (
         <section aria-labelledby="below-h" class="pf-sec">
