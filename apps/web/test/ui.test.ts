@@ -2483,6 +2483,11 @@ void describe("server rendering", () => {
     const page = await (
       await fetch(`${base}/agents/ada/tern`, { headers })
     ).text();
+    // Sending starts it on a computer of hers, where its key doesn't work (githost#1081).
+    assert.match(
+      page,
+      /Sending this starts it on [^.<]+\. tern can use its key TILE_CDN_TOKEN on githost or in a codespace, not on somebody(?:'|&#39;)s own computer\./,
+    );
     // She merged what shows its goal done, which was her Done: said so once, with Not yet for what she finds later
     // (githost#1038).
     assert.match(

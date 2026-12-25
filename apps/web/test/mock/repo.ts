@@ -1700,6 +1700,8 @@ export default {
 // ada (101) and her agent builder-1.
 const ADA = 101;
 const BUILDER = 2 ** 40 + 1;
+/** ada/tern, which nobody has started (auth.ts). */
+const TERN = 2 ** 40 + 42;
 
 /** An agent builder-1 made, as its home lists it: `said` its newest status, an hour or more ago. */
 const started = (
@@ -6919,10 +6921,12 @@ const TENANTS: Record<
         unheard: 1,
       });
     }
-    // The keys builder-1 was given: one in atlas, from ada, used an hour ago.
+    // The keys builder-1 and tern were given: one in atlas, from ada, used an hour ago.
     if (
       method === "GET" &&
-      url.pathname === `/reach/agent-keys/${String(BUILDER)}/uses`
+      [BUILDER, TERN].some(
+        (id) => url.pathname === `/reach/agent-keys/${String(id)}/uses`,
+      )
     )
       return json({
         accounts: [],
