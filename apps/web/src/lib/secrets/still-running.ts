@@ -1,7 +1,8 @@
 // Which of an organization's agents may still have a secret that's deleted (githost#902): those with a machine of
 // githost's running, by the repository it was started for, which is how a start picks a repository's secrets
 // (docs/contributing/secrets.md, "A start's secrets don't hang on its goal"). An agent on somebody's own computer is given
-// none, and one in a person's codespace is found with the codespaces. A repository's secret that comes from the only
+// none, and one in a person's codespace isn't among these: it's given its goal's repository's, whichever of the owner's
+// repositories the codespace is on, so the page says that in words. A repository's secret that comes from the only
 // repository an agent may write in goes to one started for none, so those are said apart. githost keeps no list of who was given what, so
 // each is said as what's known of it, and never as "nobody has it".
 //

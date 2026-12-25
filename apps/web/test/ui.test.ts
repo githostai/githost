@@ -11245,6 +11245,11 @@ void describe("server rendering", () => {
         /not started for any one repository, so they could have it: acceptance\/wanderer\.\n/,
       );
       assert.match(said, /Agents of other owners who can write here could/);
+      // One in a codespace has its goal's repository's, wherever the codespace is.
+      assert.match(
+        said,
+        /working on acceptance\/atlas in a codespace on any of acceptance's repositories may have it too, and isn't named here\. Stop the codespaces in acceptance's settings\./,
+      );
       // Not up, or started for another repository.
       assert.doesNotMatch(said, /night-watch|in-line|resting|elsewhere/);
     }
