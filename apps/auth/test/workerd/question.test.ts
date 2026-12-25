@@ -46,7 +46,7 @@ async function inAgent<T>(run: (c: Account.Context) => T): Promise<T> {
 
 async function send(
   seal: string,
-  method: "GET" | "POST" | "DELETE",
+  method: "DELETE" | "GET" | "POST" | "PUT",
   path: string,
   body?: object,
 ): Promise<{ status: number; body: unknown }> {
@@ -1982,6 +1982,26 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       expect(since.filter((n) => n.rings)).toEqual([]);
       await reply(id, GOOD);
       expect((await heard()).at(-1)).toEqual(OVER);
+    });
+
+    it("is told to nobody once the agent is stopped, though it would stand while the agent only sleeps (#841)", async () => {
+      await slept();
+      await lookIn(31_000);
+      const before = await heard();
+      expect(before.at(-1)).toMatchObject({ rings: true });
+      // Asleep and not stopped, its line stays.
+      await lookIn(HOUR);
+      expect(await heard()).toEqual(before);
+      const stopped = await send(await person(), "PUT", "/stop", {
+        why: "A key leaked",
+      });
+      expect(stopped.status, JSON.stringify(stopped)).toBeLessThan(300);
+      // Now, and not when it was next due.
+      expect((await looksIn()).map((s) => s <= 0)).toEqual([true]);
+      await lookIn(0);
+      const after = await heard();
+      expect(after.at(-1)).toEqual(OVER);
+      expect(after.filter((n) => n.rings)).toHaveLength(1);
     });
 
     it("rings again when the agent, woken for something else, stands still for another question", async () => {
