@@ -2687,6 +2687,52 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("told to end its session, an agent's page says it's still ending until it has, and never that it's done (githost#902)", async (t) => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "AccountDomain",
+      "githost-web",
+    );
+    const ending = async (is: boolean) => {
+      const r = await ns
+        .get(ns.idFromName(`a${String(2 ** 40 + 1)}`))
+        .fetch("https://domain/__ending", {
+          method: "PUT",
+          body: JSON.stringify(is),
+        });
+      assert.equal(r.status, 204);
+    };
+    const headers = { cookie: `githost_session=${SESSION}` };
+    t.after(() => ending(false));
+    const pressed = await fetch(`${base}/agents/ada/builder-1`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "stop" }),
+      headers: {
+        ...headers,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(pressed.status, 303);
+    assert.equal(pressed.headers.get("location"), "/agents/ada/builder-1");
+    await ending(true);
+    const page = async () =>
+      (await fetch(`${base}/agents/ada/builder-1`, { headers })).text();
+    const html = await page();
+    assert.match(html, /class="ah-unheard"[^>]*>still finishing on [^<]+</);
+    const note = html.slice(html.indexOf('id="ending"'));
+    assert.match(
+      note,
+      /^[^>]*>\s*<div class="flash flash-accent[\s\S]*?builder-1(?:'|&#39;)s session is still ending\.<\/strong>[\s\S]*?this note goes once the session has ended\. builder-1 isn(?:'|&#39;)t stopped/,
+    );
+    // It isn't stopped, so nothing says that it is.
+    assert.doesNotMatch(html, /id="halt-h"/);
+    // Over, both are gone.
+    await ending(false);
+    assert.doesNotMatch(await page(), /id="ending"|still finishing/);
+  });
+
   void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
     if (server === undefined) throw new Error("the workers aren't up");
     const up = server;

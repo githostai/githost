@@ -51,6 +51,8 @@ const OLD_SCRIBE = 2 ** 40 + 40;
 let leftRows: readonly object[] = [];
 /** builder-1 read "tomorrow", said so in its session, and stopped with its goal open three minutes ago (githost#1067). */
 let told = false;
+/** builder-1's session was told to end, and its computer hasn't ended it yet (githost#902). */
+let ending = false;
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
 const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
@@ -2684,6 +2686,10 @@ async function sessionRoutes(
     told = (await request.json()) === true;
     return new Response(null, { status: 204 });
   }
+  if (method === "PUT" && path === "/__ending") {
+    ending = (await request.json()) === true;
+    return new Response(null, { status: 204 });
+  }
   if (method === "PUT" && path === "/__left") {
     leftRows = (await request.json()) as readonly object[];
     return new Response(null, { status: 204 });
@@ -2841,6 +2847,13 @@ async function sessionRoutes(
             at.name === `a${String(2 ** 40 + 1)}` &&
             record(x).endedAt === null
               ? { ...record(x), state: "asleep", since: Date.now() - 180_000 }
+              : x,
+          )
+          .map((x) =>
+            ending &&
+            at.name === `a${String(2 ** 40 + 1)}` &&
+            record(x).endedAt === null
+              ? { ...record(x), state: "stopping", since: Date.now() }
               : x,
           )
           .map((x) =>

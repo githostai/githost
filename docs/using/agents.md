@@ -192,7 +192,8 @@ whether it has a session or not.
   and its line under **Sessions** say what it ran on and what it was set to.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
-  it, and it goes on from there. It asks nothing. If the session is a Claude Code window on somebody's
+  it, and it goes on from there. It asks nothing. Until the session has ended, the agent's page says that it's still
+  ending, and where. If the session is a Claude Code window on somebody's
   computer, githost can't close that window: it finishes its turn, gets nothing more from githost, and
   begins again when its person types there.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can
