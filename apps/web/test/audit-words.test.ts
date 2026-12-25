@@ -13,6 +13,7 @@ import {
   askedKey,
   emptyWords,
   narrowedTo,
+  oneAsked,
   rowOf,
 } from "../src/lib/account/audit.ts";
 
@@ -1091,7 +1092,7 @@ void test("a skipped branch rule says which branch, what was skipped and the com
 });
 
 void test("one agent's log says when it did nothing, and narrowing it further keeps whose it is", () => {
-  const none = { first: true, narrowed: false, more: false, ofKey: false };
+  const none = { first: true, narrowed: false, more: false, of: null };
   strictEqual(
     emptyWords({ ...none, by: "harbor/scribe" }),
     "harbor/scribe changed nothing that this log keeps.",
@@ -1102,7 +1103,11 @@ void test("one agent's log says when it did nothing, and narrowing it further ke
   );
   strictEqual(emptyWords({ ...none, by: null }), "Nothing recorded yet.");
   strictEqual(
-    emptyWords({ ...none, by: null, ofKey: true }),
+    emptyWords({
+      ...none,
+      by: null,
+      of: { param: "key", value: "r12.3", name: "that key" },
+    }),
     "This log has nothing about that key.",
   );
   const at = "https://githost.test/settings/security-log";
@@ -1124,6 +1129,24 @@ void test("one agent's log says when it did nothing, and narrowing it further ke
     "/settings/security-log?key=r12.3&what=key-use",
   );
   strictEqual(askedKey(new URL(`${at}?key=NPM_TOKEN`)), null);
+  // Nor does one secret's, and every kind can be shown again without losing whose, or which.
+  const one = `${at}?by=ada&secret=r12%2Factions%2FNPM_TOKEN%2Fa%2Fb`;
+  strictEqual(
+    narrowedTo(new URL(one), "what", "secret"),
+    "/settings/security-log?by=ada&secret=r12%2Factions%2FNPM_TOKEN%2Fa%2Fb&what=secret",
+  );
+  strictEqual(
+    narrowedTo(new URL(`${one}&what=secret`), null),
+    "/settings/security-log?by=ada&secret=r12%2Factions%2FNPM_TOKEN%2Fa%2Fb",
+  );
+  strictEqual(
+    oneAsked(new URL(one), [{ on: "ada/orbit" }])?.name,
+    "the a/b secret NPM_TOKEN in ada/orbit",
+  );
+  strictEqual(
+    oneAsked(new URL(`${at}?secret=a5/codespaces/TIDE`), [])?.name,
+    "the Codespaces secret TIDE",
+  );
   // One of two agents that had the name stays that one.
   strictEqual(
     narrowedTo(new URL(`${at}?by=harbor%2Fscribe&id=12`), "what", "role"),

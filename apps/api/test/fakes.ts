@@ -5790,6 +5790,7 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
     halted: false,
     held: null,
     limitedUntil: null,
+    startsAgain: false,
     unheardAt: null,
     asks: false,
     exhausted: reach.exhausted,

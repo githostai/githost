@@ -74,6 +74,8 @@ interface AgentReach {
   readonly starting: boolean;
   /** `stopped` because someone stopped it, so it stays so until it's started again. */
   readonly halted: boolean;
+  /** `stopped` because its last session was ended, and what the viewer writes to it starts it again. */
+  readonly starts_again: boolean;
   /** What its start or its wake waits on its person for; null: nothing, or the viewer may not read its sessions. */
   readonly held: ReachHeld | null;
   /**
@@ -250,6 +252,7 @@ async function agentReach(
     manage: agentView.manage,
     starting: agentView.session?.state === "starting",
     halted: agentView.halted,
+    starts_again: agentView.startsAgain,
     held:
       held === null
         ? null

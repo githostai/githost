@@ -13,6 +13,7 @@ import { accountByLogin, agentsNamedEver } from "@githost/directory/read";
 import { modelLabel } from "@githost/lib/agent-model";
 import type * as Audit from "@githost/lib/audit";
 import { parseKeyId, readPlace } from "@githost/lib/key-place";
+import * as SecretPlace from "@githost/lib/secret-place";
 import type * as Issues from "@githost/repo/issues";
 import { bypassParts } from "@githost/repo/merge-bypass";
 import * as Tenant from "@githost/repo/tenant";
@@ -39,6 +40,38 @@ export function askedKey(url: URL): string | null {
   return parseKeyId(key) === undefined ? null : key;
 }
 
+/** The secret a log's address asks for alone (`?secret=r12/codespaces/NPM_TOKEN`); undefined where it asks for none. */
+export const askedSecret = (url: URL): SecretPlace.Place | undefined =>
+  SecretPlace.parse(url.searchParams.get("secret") ?? "");
+
+/** The one saved key or secret a log is narrowed to. */
+export interface OneOf {
+  /** What the page's address calls it, and has for it. */
+  readonly param: "key" | "secret";
+  readonly value: string;
+  /** What it's called: a key as its entries call it. */
+  readonly name: string;
+}
+
+/** The key or the secret the address asks for, in words; `items`, the page's entries, which know its repository's name. */
+export function oneAsked(
+  url: URL,
+  items: readonly Pick<AuditRow, "on">[],
+): OneOf | null {
+  const on = items[0]?.on;
+  const secret = askedSecret(url);
+  if (secret !== undefined)
+    return {
+      param: "secret",
+      value: SecretPlace.format(secret),
+      name: `the ${secretFor({ for: secret.for, environment: secret.environment ?? null })} ${secret.name}${on === undefined ? "" : ` in ${on}`}`,
+    };
+  const key = askedKey(url);
+  return key === null
+    ? null
+    : { param: "key", value: key, name: on ?? "that key" };
+}
+
 /** What a page with no entries says. The log is looked through a stretch at a time, so a kind of change can be further back. */
 export function emptyWords(q: {
   readonly first: boolean;
@@ -46,15 +79,15 @@ export function emptyWords(q: {
   readonly more: boolean;
   /** Whose acts alone are asked for, as the page calls them. */
   readonly by: string | null;
-  /** One saved key alone is asked for. */
-  readonly ofKey: boolean;
+  /** One saved key or secret alone is asked for. */
+  readonly of: OneOf | null;
 }): string {
   if (q.more) return "None in this part of the log. Next looks further back.";
   if (!q.first) return "No earlier entries.";
-  if (q.ofKey)
+  if (q.of !== null)
     return q.by === null && !q.narrowed
-      ? "This log has nothing about that key."
-      : "Nothing like that happened to that key.";
+      ? `This log has nothing about ${q.of.name}.`
+      : `Nothing like that happened to ${q.of.name}.`;
   if (q.by !== null)
     return q.narrowed
       ? `${q.by} changed nothing of this kind.`
@@ -125,19 +158,19 @@ export function askedFor(url: URL): {
   };
 }
 
-/** The address of a log narrowed by `name` too, keeping whose acts it shows. */
+/** The address of a log narrowed by `name` too, keeping whose acts and which key or secret it shows; null: by no kind. */
 export function narrowedTo(
   url: URL,
-  name: "what" | "why",
-  word: string,
+  name: "what" | "why" | null,
+  word = "",
 ): string {
   const q = new URLSearchParams();
   const { login, id } = askedFor(url);
   if (login !== "") q.set("by", login);
   if (login !== "" && id !== null) q.set("id", String(id));
-  const key = askedKey(url);
-  if (key !== null) q.set("key", key);
-  q.set(name, word);
+  const one = oneAsked(url, []);
+  if (one !== null) q.set(one.param, one.value);
+  if (name !== null) q.set(name, word);
   return `${url.pathname}?${q.toString()}`;
 }
 
@@ -402,7 +435,9 @@ const secretFor = (st: Audit.State | null): string =>
     ? `${st["environment"]} secret`
     : st?.["for"] === "actions"
       ? "Actions secret"
-      : "Codespaces secret";
+      : st?.["for"] === "mods"
+        ? "mods secret"
+        : "Codespaces secret";
 /** Which repositories or agents get a secret, in words. */
 const SECRET_REACH: Readonly<Record<string, string>> = {
   all: "all repositories",
@@ -1389,7 +1424,12 @@ export function rowOf(
     what: e.what,
     whatWords: whatWords(e.what),
     why,
-    whyWords: why === null ? null : whyWords(why),
+    whyWords:
+      why === null
+        ? null
+        : why === "already-there" && e.what === "secret"
+          ? "already there when recording began, so its value is at least that old"
+          : whyWords(why),
     through:
       e.by?.kind !== "user" || e.through === null
         ? null
@@ -1496,6 +1536,7 @@ export async function auditOf(
     why: string | null;
     /** A saved key's id. */
     key: string | null;
+    secret: SecretPlace.Place | undefined;
   },
   /** Who reads it, by login: they're "you" in its sentences. */
   viewer: string | null,
@@ -1512,6 +1553,7 @@ export async function auditOf(
         what: q.what,
         why: q.why,
         key: q.key,
+        secret: q.secret,
       },
     );
   });

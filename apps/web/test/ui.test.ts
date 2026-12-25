@@ -505,7 +505,7 @@ void describe("server rendering", () => {
     // Its goal leads to where its page has it, as it looks like it does (githost#267).
     assert.match(
       section("agents-h"),
-      /class="hl-goal"[^>]*><a href="[^"]*ledger-bot#goal"/,
+      /class="hl-goal hl-asks"[^>]*><span class="hl-goal-state"[^>]*>Asked for <\/span><a href="[^"]*ledger-bot#goal"/,
     );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
@@ -14340,6 +14340,10 @@ void describe("in a browser", () => {
         page.getByRole("button", { name: "Save the page to send it" }).click(),
       ]);
       assert.equal(saved.suggestedFilename(), "index.html");
+      // The menu would cover what's said of the copy.
+      await page
+        .getByRole("button", { name: "Save the page to send it" })
+        .waitFor({ state: "hidden" });
       const text = await page.evaluate<unknown>("savedPage");
       const sent = await ctx.newPage();
       assert.ok(typeof text === "string");

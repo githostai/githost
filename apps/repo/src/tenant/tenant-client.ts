@@ -3,6 +3,7 @@
 // it) and passes it as `access.token`; a principal's route takes the principal's seal.
 
 import type { Older } from "@githost/lib/older";
+import * as SecretPlace from "@githost/lib/secret-place";
 import type { Token as ClaimsToken } from "@githost/lib/claims";
 import {
   pathSegment as seg,
@@ -287,9 +288,12 @@ async function listTenantAudit(
     readonly why: string | null;
     /** Only what happened to this saved key, by its id (`r12.3`). */
     readonly key: string | null;
+    /** Only what happened to this secret, and to who gets it. */
+    readonly secret?: SecretPlace.Place | undefined;
   },
 ): Promise<Audit.Page> {
-  return (
+  const { secret } = q;
+  const page = await (
     await callTenant(
       access,
       ref,
@@ -302,9 +306,18 @@ async function listTenantAudit(
           what: q.what,
           why: q.why,
           key: q.key,
+          secret: secret === undefined ? null : SecretPlace.format(secret),
         }),
     )
   ).json<Audit.Page>();
+  // A home still on the release before doesn't know `secret`, and answers the whole log (githost#931): never shown as
+  // one secret's.
+  return secret === undefined
+    ? page
+    : {
+        ...page,
+        entries: page.entries.filter((l) => SecretPlace.isOf(l.entry, secret)),
+      };
 }
 
 /** `POST /directory/accounts/which` (repo `accounts` only: it answers who's held here). */
