@@ -215,6 +215,10 @@ whether it has a session or not.
 notification. It names the repositories, and says whether the work is still in the agent's folder on the
 computer it ran on, or the folder couldn't be saved and the work may be lost.
 
+githost doesn't take work in which something looks like a key or a secret. The agent's page then says so, until the agent
+starts again, and the work stays in the agent's folder. Start the agent, and tell it to take the value out of the file, and out of
+any commit it hasn't pushed, before it pushes.
+
 **End session covers that agent only,** and so does Stop unless you say otherwise. The agents it started
 carry on working, and stay its own. To pause a whole piece of work, stop the agent
 [with everyone under it](#stop-an-agent-and-everyone-under-it).
