@@ -32,7 +32,7 @@ import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyP
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
 import { ownedBy } from "../../../../../lib/people-box/login-text";
-import { latelyOf, notSetText, passableFrom, passOnText, personsUse, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
+import { latelyOf, notSetText, passableFrom, passOnFact, passOnText, personsUse, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pageAt } from "../../../../../lib/caught-page";
 
@@ -343,7 +343,7 @@ const also = removing ? await alsoSaved(services, home, key.name, { scope: `r${S
                     <IdentityMark name={u.login ?? "?"} kind={u.login === undefined ? "unknown" : "Bot"} size={32} />
                     <div class="set-row-main">
                       <p class="set-row-h">{u.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(u.login, "Bot")}>{u.login}</a>}</p>
-                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={dateValue(u.until)}>{longDate(u.until)}</time></>}{u.mayPassOn && " · May pass it on"} · {u.atWork && "At work now · "}{u.lastUsedAt === null ? <KeyUnused givenAt={u.givenAt} /> : <>Used <Time at={u.lastUsedAt} /></>}</p>
+                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={dateValue(u.until)}>{longDate(u.until)}</time></>} · {passOnFact(u.mayPassOn, passableFrom(users.filter((x) => x.fromId !== null), u.agentId, now))} · {u.atWork && "At work now · "}{u.lastUsedAt === null ? <KeyUnused givenAt={u.givenAt} /> : <>Used <Time at={u.lastUsedAt} /></>}</p>
                       {notSetText(u.there, u.lastUsedAt) !== undefined && <p class="set-row-d key-fact">{notSetText(u.there, u.lastUsedAt)}</p>}
                     </div>
                   </div>

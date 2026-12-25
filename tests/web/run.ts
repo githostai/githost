@@ -13665,6 +13665,58 @@ export function register(on) {
         `an answered ask: ${over.status}`,
       );
       await audited(herAsk, over.html);
+      // Saved for nobody, with a last day and a no to agents below: both go along to the form that gives it, and the
+      // page says so (githost#388). An agent typed by name is found, and one that isn't hers is refused.
+      const limited = {
+        name: "LIMITED_KEY",
+        about: "",
+        key: secret,
+        hosts: "api.tidewater.example",
+        how: "bearer",
+        use: "named",
+        requests: "GET /v1/deliveries/**",
+        until: "2031-01-02",
+      };
+      const notHers = await post(`${mine}/new`, {
+        ...limited,
+        to: AGENT_LOGIN("keeper"),
+      });
+      expect(
+        notHers.status === 422 &&
+          text(notHers.html).includes("doesn't answer to you"),
+        `a key for somebody else's agent: ${notHers.status} ${text(notHers.html).slice(0, 300)}`,
+      );
+      const forNobody = await post(`${mine}/new`, limited);
+      const landed = await get(forNobody.location ?? mine);
+      expect(
+        forNobody.status === 303 &&
+          text(landed.html).includes(
+            "its last day, January 2, 2031, and that agents below may not use it",
+          ),
+        `a key saved for nobody: ${forNobody.status} ${String(forNobody.location)}`,
+      );
+      const giveHref = /href="([^"]*[?]give=1&[^"]*)"/
+        .exec(landed.html)?.[1]
+        ?.replaceAll(/&(?:amp|#38);/g, "&");
+      const starts = await get(giveHref ?? mine);
+      expect(
+        /name="until"[^>]*value="2031-01-02"/.test(starts.html) &&
+          /<input[^>]*name="pass"(?![^>]* checked)[^>]*>/.test(starts.html),
+        `the form that gives it starts without what was chosen: ${String(giveHref)}`,
+      );
+      await audited(giveHref ?? mine, starts.html);
+      const limitedAt = (forNobody.location ?? "").split("?")[0]!;
+      const removedIt = await post(limitedAt, { action: "remove" });
+      expect(removedIt.status === 303, `removing it: ${removedIt.status}`);
+      const byName = await post(`${mine}/new`, { ...limited, to: "ada-bot" });
+      const hasIt = await get(byName.location ?? mine);
+      expect(
+        byName.status === 303 &&
+          text(hasIt.html).includes("Until January 2, 2031") &&
+          text(hasIt.html).includes("May not pass it on"),
+        `a key for an agent typed by name: ${byName.status} ${text(byName.html).slice(0, 300)}`,
+      );
+      await post((byName.location ?? "").split("?")[0]!, { action: "remove" });
       await audited(page, one.html);
 
       // Someone who can open the repository but not manage it: told so, and shown nothing of its

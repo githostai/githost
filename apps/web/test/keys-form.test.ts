@@ -1,11 +1,14 @@
 // The Keys pages' forms (src/lib/keys-form.ts): a place as typed, what's wrong beside its field, and
 // that no words here ever hold a key.
-import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, match, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
 import {
   EMPTY_KEY,
   PASTE_AGAIN,
   firstProblem,
+  limitsIn,
+  limitsQuery,
+  limitsText,
   nameProblem,
   readKey,
   readTyped,
@@ -244,5 +247,31 @@ void test("a name programs use for something else is refused before anything is 
   strictEqual(
     nameProblem("A".repeat(129)),
     "A name has at most 128 characters.",
+  );
+});
+
+void test("what's chosen while a key is saved for nobody goes along to the form that gives it, and is said", () => {
+  const now = Date.parse("2026-12-14T12:00:00Z");
+  const round = (until: string, passOn: boolean) =>
+    limitsIn(new URLSearchParams(limitsQuery({ until, passOn })), now);
+  for (const [until, passOn] of [
+    ["2027-01-31", false],
+    ["2027-01-31", true],
+    ["", false],
+    ["", true],
+  ] as const)
+    deepStrictEqual(round(until, passOn), { until, passOn });
+  deepStrictEqual(limitsQuery({ until: "", passOn: true }), {});
+  // A link kept until its day has gone by, or one made up, has no day.
+  strictEqual(round("2026-12-01", false).until, "");
+  strictEqual(round("<b>", true).until, "");
+  strictEqual(limitsText({ until: "", passOn: true }, ""), undefined);
+  strictEqual(
+    limitsText({ until: "2027-01-31", passOn: false }, "January 31, 2027"),
+    "Give it from this page now, and the form starts with what you chose: its last day, January 31, 2027, and that agents below may not use it. If you leave first, choose those again when you give it.",
+  );
+  match(
+    limitsText({ until: "", passOn: false }, "") ?? "",
+    /that agents below may not use it\. If you leave first, choose that again/,
   );
 });

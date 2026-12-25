@@ -1,12 +1,15 @@
 ---
 /**
  * Who gets a key as it's saved: its owner's agents, and for an organization's also repositories, where every
- * agent that may write has it while it works there. None chosen is allowed, and says what it means.
+ * agent that may write has it while it works there. None chosen is allowed, and says what it means. With more agents
+ * than are listed, a field finds any of them, as on the form that gives a key: the list had the first by name, and
+ * somebody looking for another found nothing (githost#388).
  *
- * @example <WhoGets agents={agents} repositories={null} chosen={{ agents: [], repositories: [] }} whose="your" until="" passOn={true} />
+ * @example <WhoGets agents={agents} repositories={null} of="ada" to="" chosen={{ agents: [], repositories: [] }} whose="your" until="" passOn={true} />
  */
 import { dateValue } from "../../lib/format";
 import { outOfReach, type RunsOn } from "../../lib/keys-held";
+import LoginBox from "../LoginBox.astro";
 import KeyPassOn from "./KeyPassOn.astro";
 import KeyWhy from "./KeyWhy.astro";
 
@@ -19,6 +22,10 @@ interface Props {
   more?: boolean;
   /** An organization's repositories; null for a person's key. */
   repositories: readonly Pick[] | null;
+  /** Whose agents they are, by login. */
+  of: string;
+  /** The one named in the field that finds any of them. */
+  to: string;
   chosen: { readonly agents: readonly number[]; readonly repositories: readonly number[] };
   /** "your", or "harbor's". */
   whose: string;
@@ -32,26 +39,34 @@ interface Props {
 }
 /** Past this many, a field above the list narrows it. */
 const MANY = 8;
-const { agents, more = false, repositories, chosen, whose, why, until, untilWhy, passOn } = Astro.props;
+const { agents, more = false, repositories, of, to, chosen, whose, why, until, untilWhy, passOn } = Astro.props;
 const picked = new Set(chosen.agents);
+/** Those listed: with a field that finds any, only what a link chose besides. */
+const listed = more ? agents.filter((a) => picked.has(a.id)) : agents;
 const pickedRepos = new Set(chosen.repositories);
 ---
 <fieldset class="key-choice" aria-describedby={why === undefined ? undefined : "key-gets-why"}>
   <legend>Which agents get it?</legend>
   <KeyWhy id="key-gets-why" why={why} />
-  {agents.length > MANY && <input type="search" class="wg-find" aria-label={`Find one of ${agents.length} agents`} placeholder={`Find one of ${agents.length} agents`} autocomplete="off" data-find hidden />}
-  {agents.length === 0 ? <p class="hint">{whose === "your" ? "You have" : `${whose.replace(/'s$/, "")} has`} no agents yet. Save it now, and give it to one later.</p> : (
-    <ul class="wg-picks" aria-label="Agents" tabindex={agents.length > 6 ? 0 : undefined}>
-      {agents.map((a) => <li><label><input type="checkbox" name="agent" value={a.id} checked={picked.has(a.id)} /> <span><span class="mono">{a.name}</span>{outOfReach(a.runsOn) !== undefined && <span class="wg-out">{outOfReach(a.runsOn)}</span>}</span></label></li>)}
+  {more && (
+    <div class="field">
+      <label for="key-to">Agent <span class="key-optional">(optional)</span></label>
+      <LoginBox id="key-to" name="to" agents={{ of }} value={to} invalid={why !== undefined} describedby="key-to-hint" />
+      <span class="hint" id="key-to-hint">To give it to more than one, save it, then give it to each of the others.</span>
+    </div>
+  )}
+  {listed.length > MANY && <><input type="search" class="wg-find" aria-label={`Find one of ${listed.length} agents`} placeholder={`Find one of ${listed.length} agents`} autocomplete="off" data-find hidden /><p class="hint" role="status" data-none></p></>}
+  {listed.length === 0 ? !more && <p class="hint">{whose === "your" ? "You have" : `${whose.replace(/'s$/, "")} has`} no agents yet. Save it now, and give it to one later.</p> : (
+    <ul class="wg-picks" aria-label="Agents" tabindex={listed.length > 6 ? 0 : undefined}>
+      {listed.map((a) => <li><label><input type="checkbox" name="agent" value={a.id} checked={picked.has(a.id)} /> <span><span class="mono">{a.name}</span>{outOfReach(a.runsOn) !== undefined && <span class="wg-out">{outOfReach(a.runsOn)}</span>}</span></label></li>)}
     </ul>
   )}
-  {more && <p class="hint">These are the first {agents.length}, by name. You can give it to any other once it's saved.</p>}
   <p class="hint">They have it in whatever repository they work. With none chosen, nobody has it{repositories === null ? "." : ", unless you choose a repository."}</p>
   {repositories !== null && repositories.length > 0 && (
   <details class="key-more" open={pickedRepos.size > 0}>
     <summary>Or any agent working in a repository</summary>
     <div class="wg-repos">
-    {repositories.length > MANY && <input type="search" class="wg-find" aria-label={`Find one of ${repositories.length} repositories`} placeholder={`Find one of ${repositories.length} repositories`} autocomplete="off" data-find hidden />}
+    {repositories.length > MANY && <><input type="search" class="wg-find" aria-label={`Find one of ${repositories.length} repositories`} placeholder={`Find one of ${repositories.length} repositories`} autocomplete="off" data-find hidden /><p class="hint" role="status" data-none></p></>}
     <ul class="wg-picks" aria-label="Repositories" tabindex={repositories.length > 6 ? 0 : undefined}>
       {repositories.map((r) => <li><label><input type="checkbox" name="repo" value={r.id} checked={pickedRepos.has(r.id)} /> <span class="mono">{r.name}</span></label></li>)}
     </ul>
@@ -60,30 +75,37 @@ const pickedRepos = new Set(chosen.repositories);
   </details>
   )}
 </fieldset>
-{agents.length > 0 && <KeyPassOn checked={passOn} who="They" />}
+{agents.length > 0 && <KeyPassOn checked={passOn} who={more && listed.length === 0 ? "The agent" : "They"} />}
 {(agents.length > 0 || (repositories ?? []).length > 0) && (
   <div class="field">
     <label for="key-until">Until <span class="key-optional">(optional)</span></label>
     <input id="key-until" name="until" type="date" class="input wg-until" min={dateValue(Date.now())} value={until} aria-describedby={untilWhy === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={untilWhy === undefined ? undefined : "true"} />
     <KeyWhy id="key-until-why" why={untilWhy} />
-    <span class="hint" id="key-until-hint">{repositories === null ? "Those agents can use it" : "The agents and repositories you tick have it"} through the end of that day. Leave it empty to let them have it until you take it away.</span>
+    <span class="hint" id="key-until-hint">Whoever you choose can use it through the end of that day. Leave it empty to let them use it until you take it away.</span>
   </div>
 )}
 <script>
   // Narrow a long list as somebody types. What's ticked stays in sight, whatever is typed.
   for (const find of document.querySelectorAll<HTMLInputElement>("input[data-find]")) {
-    const list = find.nextElementSibling;
+    const none = find.nextElementSibling;
+    const list = none?.nextElementSibling;
     find.hidden = false;
     find.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
     find.addEventListener("input", () => {
       const want = find.value.trim().toLowerCase();
-      for (const row of list?.querySelectorAll("li") ?? [])
-        row.hidden = !(row.textContent ?? "").toLowerCase().includes(want) && row.querySelector<HTMLInputElement>("input")?.checked !== true;
+      let found = false;
+      for (const row of list?.querySelectorAll("li") ?? []) {
+        const has = (row.textContent ?? "").toLowerCase().includes(want);
+        found ||= has;
+        row.hidden = !has && row.querySelector<HTMLInputElement>("input")?.checked !== true;
+      }
+      if (none !== null) none.textContent = found ? "" : `None of these has “${find.value.trim()}” in its name.`;
     });
   }
 </script>
 <style>
   .wg-find { width: 100%; }
+  [data-none]:empty { position: absolute; }
   .wg-until { max-width: 24rem; }
   .wg-repos { display: grid; gap: var(--space-parts); margin-block-start: var(--space-parts); }
   .wg-out { display: block; font-size: var(--text-meta); color: var(--fg-muted); }
