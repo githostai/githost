@@ -36,6 +36,8 @@ interface Death {
   readonly at: (method: string, path: string) => boolean;
   /** Before storage gets the call, or once it has answered it. */
   readonly when: "before" | "after";
+  /** How many such calls it dies at, one after another: once unless it says. */
+  readonly times?: number | undefined;
 }
 
 void describe("the git engine killed partway", { timeout: 900_000 }, () => {
@@ -44,8 +46,12 @@ void describe("the git engine killed partway", { timeout: 900_000 }, () => {
   let through: Server;
   let gateway: URL | undefined;
   let death: Death | undefined;
-  /** The call the engine died at, once it has, and its next start. */
-  let died: { call: string; back: Promise<void> } | undefined;
+  /** The storage key of the repository made last: its engine's calls are the ones that count. */
+  let mine = "";
+  /** The engine's calls for that repository since `dying` began. */
+  const calls: string[] = [];
+  /** The calls the engine died at, each with its next start. */
+  const deaths: { readonly call: string; readonly back: Promise<void> }[] = [];
 
   const env = {
     ...process.env,
@@ -92,14 +98,21 @@ void describe("the git engine killed partway", { timeout: 900_000 }, () => {
     at: Death,
     work: () => Promise<T>,
   ): Promise<T> {
-    died = undefined;
+    deaths.length = 0;
+    calls.length = 0;
     death = at;
     const from = Date.now();
     const answer = await work();
     const took = Date.now() - from;
-    await until(`${what}: the engine's death`, () => died !== undefined);
-    console.log(`${what}: died at ${died?.call ?? ""}; ${String(took)} ms`);
-    await died?.back;
+    strictEqual(
+      deaths.length,
+      at.times ?? 1,
+      `${what}: the engine's deaths, of the calls\n${calls.join("\n")}`,
+    );
+    console.log(
+      `${what}: died at ${deaths.map((d) => d.call).join(", ")}; ${String(took)} ms`,
+    );
+    await Promise.all(deaths.map((d) => d.back));
     return answer;
   }
 
@@ -120,11 +133,18 @@ void describe("the git engine killed partway", { timeout: 900_000 }, () => {
       return;
     }
     const [method, path] = [req.method ?? "GET", req.url ?? "/"];
-    const here = death?.at(method, path) === true ? death : undefined;
+    const here =
+      path.includes(`/${mine}/`) && death?.at(method, path) === true
+        ? death
+        : undefined;
+    if (path.includes(`/${mine}/`)) calls.push(`${method} ${path}`);
     const die = (): void => {
-      died = { call: `${method} ${path}`, back: system.coldEngine() };
+      deaths.push({ call: `${method} ${path}`, back: system.coldEngine() });
     };
-    if (here !== undefined) death = undefined;
+    if (here !== undefined) {
+      const left = (here.times ?? 1) - 1;
+      death = left > 0 ? { ...here, times: left } : undefined;
+    }
     if (here?.when === "before") {
       die();
       return;
@@ -172,7 +192,6 @@ void describe("the git engine killed partway", { timeout: 900_000 }, () => {
       headers: {
         cookie: `githost_session=${ada.session}`,
         origin: system.base,
-        ...init.headers,
       },
     });
 
@@ -181,6 +200,7 @@ void describe("the git engine killed partway", { timeout: 900_000 }, () => {
     name: string,
   ): Promise<{ repo: string; work: string; url: string }> {
     const repo = await system.repo(ada, name);
+    mine = `r${String(field((await api("GET", `/repos/${repo}`)).json, "id"))}`;
     const work = join(tmp, name);
     mkdirSync(work);
     const url = system.remote(repo, ada);
@@ -230,7 +250,7 @@ void describe("the git engine killed partway", { timeout: 900_000 }, () => {
   });
 
   const stores = (method: string, path: string): boolean =>
-    method === "POST" && path.startsWith("/internal/packs/");
+    method === "POST" && path.endsWith(".pack");
   const reads = (method: string, path: string): boolean =>
     method === "GET" && path.startsWith("/internal/packs/");
 
@@ -271,13 +291,17 @@ void describe("the git engine killed partway", { timeout: 900_000 }, () => {
         return { status: r.status, html: await r.text() };
       },
     );
-    console.log(`commit page: ${String(shown.status)} ${words(shown.html)}`);
-    strictEqual(shown.status, 200);
+    strictEqual(shown.status, 200, words(shown.html));
     match(shown.html, /seen on the page/);
   });
 
-  void it("merges a pull request whose merge was stored as the engine died", async () => {
-    const { repo, work, url } = await repository("merge");
+  /** A pull request ready to merge, and its merge pressed on its page: what the page then says. */
+  async function mergeable(name: string): Promise<{
+    url: string;
+    pull: () => Promise<unknown>;
+    press: () => Promise<string>;
+  }> {
+    const { repo, work, url } = await repository(name);
     await git(work, "checkout", "-q", "-b", "topic");
     const head = await commit(work, "topic.txt", "topic\n");
     await git(work, "push", "-q", "origin", "topic");
@@ -296,81 +320,98 @@ void describe("the git engine killed partway", { timeout: 900_000 }, () => {
       "mergeable",
       async () => field(await pull(), "mergeable") === true,
     );
-    const pressed = await dying(
-      "merge",
-      { at: stores, when: "after" },
-      async () => {
-        const r = await page(`/${repo}/pull/1`, {
-          method: "POST",
-          body: new URLSearchParams({
-            action: "merge",
-            head,
-            base: "main",
-            method: "merge",
-          }),
-        });
-        return {
-          status: r.status,
-          to: r.headers.get("location"),
-          html: await r.text(),
-        };
-      },
-    );
-    console.log(
-      `merge: ${String(pressed.status)} ${pressed.to ?? ""} ${words(pressed.html)}; merged ${String(field(await pull(), "merged"))}`,
-    );
-    strictEqual(pressed.status, 303);
+    const press = async (): Promise<string> => {
+      const r = await page(`/${repo}/pull/1`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action: "merge",
+          head,
+          base: "main",
+          method: "merge",
+        }),
+      });
+      const html = await r.text();
+      strictEqual(r.status, 303, words(html));
+      // What the page after says (lib/flash.ts), as the redirect carries it.
+      const said = new URL(r.headers.get("location") ?? "", system.base);
+      return ["done", "failed"]
+        .flatMap((k) => said.searchParams.getAll(k))
+        .join();
+    };
+    return { url, pull, press };
+  }
+
+  void it("merges a pull request whose merge was stored as the engine died", async () => {
+    const { url, pull, press } = await mergeable("merge");
+    const said = await dying("merge", { at: stores, when: "after" }, press);
+    match(said, /Merged/);
     strictEqual(field(await pull(), "merged"), true);
     await whole(url, String(field(await pull(), "merge_commit_sha")));
   });
 
-  void it("answers a fetch the engine was building as it died", async () => {
-    const { work, url } = await repository("fetch");
-    const behind = join(tmp, "behind");
-    await git(tmp, "clone", "-q", url, behind);
+  void it("says a merge didn't happen when the engine died with it twice, and merges at the next press", async () => {
+    const { url, pull, press } = await mergeable("merge-twice");
+    const said = await dying(
+      "merge, twice",
+      { at: stores, when: "after", times: 2 },
+      press,
+    );
+    match(said, /wasn't merged.*Nothing changed/);
+    strictEqual(field(await pull(), "merged"), false);
+    match(await press(), /Merged/);
+    await whole(url, String(field(await pull(), "merge_commit_sha")));
+  });
+
+  void it("gives a shallow clone whose packs the engine was reading as it died", async () => {
+    const { work, url } = await repository("shallow");
     const oid = await commit(work, "a.txt", "newer\n");
     await git(work, "push", "-q", "origin", "main");
     await system.coldEngine();
-    const pulled = await dying("fetch", { at: reads, when: "before" }, () =>
-      tried(behind, "pull", "--ff-only"),
+    const dir = join(tmp, "shallow-dir");
+    const cloned = await dying(
+      "shallow clone",
+      { at: reads, when: "before" },
+      () => tried(tmp, "clone", "--depth=1", url, dir),
     );
-    strictEqual(pulled.code, 0, pulled.err);
-    strictEqual(await git(behind, "rev-parse", "HEAD"), oid);
+    strictEqual(cloned.code, 0, cloned.err);
+    strictEqual(await git(dir, "rev-parse", "HEAD"), oid);
+    await git(dir, "fsck", "--full", "--strict");
   });
 
-  for (const when of ["before", "after"] as const)
-    void it(`gives a whole clone, or says it isn't, when the engine dies ${when} a part of its pack is stored`, async () => {
-      const { work, url } = await repository(`clone-${when}`);
-      for (let n = 0; n < 5; n++) {
-        await commit(work, `f${String(n)}.bin`, randomBytes(LARGE));
-        await git(work, "push", "-q", "origin", "main");
-      }
-      // Rewritten, so no clone streams the packs as they are.
-      await git(work, "reset", "-q", "--hard", "HEAD~2");
-      const oid = await commit(work, "other.bin", randomBytes(LARGE));
-      await git(work, "push", "-q", "-f", "origin", "main");
-      await system.coldEngine();
-      const dir = join(tmp, `clone-${when}-dir`);
+  // A shallow clone's pack is the engine's work, stored in parts that the clone reads as they come.
+  for (const [part, when] of [
+    [0, "before"],
+    [1, "before"],
+    [1, "after"],
+  ] as const)
+    void it(`says a clone was cut short, and gives the next one whole, when the engine dies ${when} part ${String(part)} of it is stored`, async () => {
+      const name = `part-${String(part)}-${when}`;
+      const { work, url } = await repository(name);
+      let oid = "";
+      for (let n = 0; n < 6; n++)
+        oid = await commit(work, `f${String(n)}.bin`, randomBytes(LARGE));
+      await git(work, "push", "-q", "origin", "main");
+      const dir = join(tmp, `${name}-dir`);
       const cloned = await dying(
-        `clone, ${when}`,
+        name,
         {
           at: (method, path) =>
-            method === "POST" && path.includes("/internal/"),
+            method === "POST" &&
+            path.includes("/flights/") &&
+            path.endsWith(`/${String(part)}`),
           when,
         },
-        () => tried(tmp, "clone", "--progress", url, dir),
+        () => tried(tmp, "clone", "--depth=2", "--progress", url, dir),
       );
-      console.log(
-        `clone, ${when}: ${String(cloned.code)} ${cloned.err.replaceAll("\r", "\n").split("\n").slice(-12).join(" | ")}`,
-      );
+      // Its negotiation has gone by now, so it can't be begun again here: git is told, and never a short pack.
+      strictEqual(cloned.code, 128, cloned.err.slice(-1000));
+      match(cloned.err, /the pack was cut short .*; fetch again/);
       await whole(url, oid);
-      strictEqual(cloned.code, 0, cloned.err.slice(-1000));
-      await git(dir, "fsck", "--full", "--strict");
     });
 
   void it("merges packs in the background after one merge died with the engine", async () => {
     const { work, url } = await repository("repack");
-    died = undefined;
+    deaths.length = 0;
     let pushing = true;
     death = {
       at: (method, path) => !pushing && stores(method, path),
@@ -384,13 +425,13 @@ void describe("the git engine killed partway", { timeout: 900_000 }, () => {
       pushing = false;
     };
     let n = 0;
-    while (died === undefined) {
+    while (deaths.length === 0) {
       ok(n < 30, "a merge of packs began within 30 pushes");
       await push(n++);
       await new Promise((r) => setTimeout(r, 1500));
     }
     const at = Date.now();
-    await (died as { back: Promise<void> }).back;
+    await deaths[0]?.back;
     await whole(url, oid);
     const swaps = (): string[] =>
       said()
@@ -420,4 +461,4 @@ const words = (html: string): string =>
     .replaceAll(/<(style|script)[\s\S]*?<\/\1>/g, " ")
     .replaceAll(/<[^>]+>/g, " ")
     .replaceAll(/\s+/g, " ")
-    .slice(0, 600);
+    .replaceAll("&#39;", "'");
