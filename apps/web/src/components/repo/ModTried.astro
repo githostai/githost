@@ -8,6 +8,7 @@
  */
 import { PAST_DAYS, partlyOf, refusedOf, type Tried, type Would } from "../../lib/repo/mods-offered";
 import Time from "../Time.astro";
+import ModWords from "./ModWords.astro";
 
 interface Props {
   /** `refused`: githost wouldn't try it, and why. */
@@ -45,7 +46,7 @@ const shown: { title: string | null; items: readonly Would[] } | null =
       {shown.items.map((d, i) => (
         <div class="trial">
           <p class="trial-what">{d.what}{d.about !== undefined && <span class="trial-on facts-line">{d.about.title !== null && <span>{d.about.title}</span>}<span><Time at={d.about.at} /></span></span>}</p>
-          {d.text !== null && (html[i] !== undefined ? <div class="md" set:html={html[i]} /> : <p class="trial-text">{d.text}</p>)}
+          {d.text !== null && (html[i] !== undefined ? <div class="md" set:html={html[i]} /> : <ModWords words={d.text} />)}
         </div>
       ))}
     </div>

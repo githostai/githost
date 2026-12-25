@@ -10,3 +10,5 @@ docs:
 
 When you allow a step on githost, for an agent in your codespace or on githost's own machines, the agent's page now says
 how it went: that it ran, or that it failed. Until now it said only that the agent had started it.
+
+On your own computer it does the same, once you [update `githost-runner`](/docs/using/computers#update-githost-runner).

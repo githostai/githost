@@ -314,6 +314,31 @@ void test("a list that stays put: each row says what's so now where it was, and 
   assert.deepEqual(held, { changed: 0, waiting: [], first: undefined });
 });
 
+void test("a row that's gone keeps its room, marked as over unless what it offers is still there (githost#981)", () => {
+  const offers = (name: string, href: string): string =>
+    row(name, `<a data-live-key="act" href="${href}">Look</a>`, true);
+  const d = doc(list("", offers("a", "/a") + offers("b", "/b")));
+  const over = (next: string): readonly boolean[] => {
+    update(d, doc(next), () => undefined);
+    return [...d.querySelectorAll("li")].map((r) =>
+      r.hasAttribute("data-live-over"),
+    );
+  };
+  assert.deepEqual(over(list("", offers("b", "/b"))), [true, false]);
+  // Asked again, it's as it was.
+  assert.deepEqual(over(list("", offers("b", "/b") + offers("a", "/a"))), [
+    false,
+    false,
+  ]);
+  // Said in another's row now, or not known, since the list couldn't be read whole.
+  const both = row("b", '<a href="/b">b</a> <a href="/a">a</a>', true);
+  assert.deepEqual(over(list("", both)), [false, false]);
+  assert.deepEqual(over(list("", "<li data-live-unread></li>")), [
+    false,
+    false,
+  ]);
+});
+
 void test("one that begins to wait for the reader is named, for as long as it's held back", () => {
   const d = doc(
     list(row("pack", "asked", true), row("a", "one") + row("b", "two")),

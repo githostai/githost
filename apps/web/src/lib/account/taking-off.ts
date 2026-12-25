@@ -62,49 +62,57 @@ function theirsOf(
 const short = (login: string): string =>
   login.slice(login.lastIndexOf("/") + 1);
 
-const startedBy = (who: string, agents: readonly string[]): string =>
-  agents.length === 1
-    ? `One agent that ${who} started is still here: ${names(agents.map(short))}.`
-    : `The ${String(agents.length)} agents that ${who} started are still here: ${names(agents.map(short))}.`;
+/** The question before somebody comes off the list: what happens to them, then a line for each thing to weigh. */
+interface Asked {
+  readonly said: string;
+  readonly facts: readonly { readonly lead: string; readonly text: string }[];
+}
 
-/** The question's sentences, in order. `online`: the computer's on, so a stop reaches it now. */
-function sentences(login: string, theirs: Theirs, online: boolean): string[] {
+/** `online`: the computer's on, so a stop reaches it now. */
+function beforeOff(login: string, theirs: Theirs, online: boolean): Asked {
   const { agents, stoppable, unknown, itself } = theirs;
   const who = short(login);
   const one = agents.length === 1;
-  const said: string[] = [];
-  if (itself)
-    said.push(
-      `${who} comes off the list. It's at work here itself, so it can start others beside it until its own session ends.`,
-    );
-  else
-    said.push(
-      agents.length === 0
-        ? `${who} can't start anything more on this computer.`
-        : `${who} can't start agents here anymore.`,
-    );
+  const facts: { lead: string; text: string }[] = [];
   if (agents.length > 0) {
-    said.push(startedBy(who, agents));
-    if (stoppable === 0)
-      said.push(one ? "It's stopping now." : "They're stopping now.");
-    else {
-      said.push(
-        one
-          ? `Left running, it goes on doing what ${who} asks, and can start others here.`
-          : `Left running, they go on doing what ${who} asks, and can start others here.`,
-      );
-      said.push(
+    const here = names(agents.map(short));
+    facts.push({
+      lead: `Started by ${who} and still here:`,
+      text:
+        stoppable > 0
+          ? `${here}.`
+          : `${here}. ${one ? "It's" : "They're"} stopping now.`,
+    });
+    if (stoppable > 0)
+      facts.push(
+        {
+          lead: `If you leave ${one ? "it" : "them"} running,`,
+          text: `${one ? "it goes" : "they go"} on doing what ${who} asks, and can start others here.`,
+        },
         online
-          ? `Stopping ${one ? "it pushes its" : "them pushes their"} work first.`
-          : `This computer is offline, so ${one ? "the agent" : "they"} can't be stopped from here until it's back.`,
+          ? {
+              lead: `If you stop ${one ? "it" : "them"},`,
+              text: `${one ? "it pushes its" : "they push their"} work first.`,
+            }
+          : {
+              lead: "This computer is offline,",
+              text: `so ${one ? "it" : "they"} can't be stopped from here until it's back.`,
+            },
       );
-    }
   }
   if (unknown.length > 0)
-    said.push(
-      `githost doesn't know who started ${unknown.length === 1 ? "one other agent" : `${String(unknown.length)} other agents`} here: ${names(unknown.map(short))}.`,
-    );
-  return said;
+    facts.push({
+      lead: "Also here, and githost doesn't know who started:",
+      text: `${names(unknown.map(short))}.`,
+    });
+  return {
+    said: itself
+      ? `${who} comes off the list. It's at work here itself, so it can start others beside it until its own session ends.`
+      : agents.length === 0
+        ? `${who} can't start anything more on this computer.`
+        : `${who} can't start agents here anymore.`,
+    facts,
+  };
 }
 
 /** After: they're off the list; `itself`, an agent at work there still, which can go on starting others beside it. */
@@ -125,5 +133,5 @@ function stoppedWords(who: string, itself: boolean, stopped: number): string {
     : `${off} The ${String(stopped)} agents ${started} started were asked to stop, and push their work first. Each leaves Sessions once it has stopped.`;
 }
 
-export { idsOf, offWords, sentences, stoppedWords, theirsOf };
-export type { On, Theirs };
+export { beforeOff, idsOf, offWords, stoppedWords, theirsOf };
+export type { Asked, On, Theirs };

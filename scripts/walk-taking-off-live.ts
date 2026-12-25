@@ -146,7 +146,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const asked = await main();
     check(
       "it names the three there because of the lead",
-      /The 3 agents that \S+ started are still here:/.test(asked) &&
+      /Started by \S+ and still here:/.test(asked) &&
         [TIDES, CHARTS, NAMES].every((n) => asked.includes(n)),
     );
     check(

@@ -1,7 +1,7 @@
 // The pictures a diff draws for a file it has no lines for (components/PictureDiff.astro): the file as it
 // was and as it is, each read from the raw route by the page's own <img>, so a page of them adds nothing
 // to what the page itself reads.
-import { blobPath, rawPath } from "./format.ts";
+import { blobPath, openPath, rawPath } from "./format.ts";
 import { isWebPage } from "./repo/file-names.ts";
 
 /** One side of a diff: a commit, and the repository to read it from. */
@@ -54,21 +54,23 @@ export function svgOf(file: Changed, sides: Sides): Pictures | undefined {
 }
 
 /**
- * Where a changed web page is, running, as it was and as it is (components/PageLinks.astro). A commit that's only in a
- * pull request's fork has no page of its own here, so that side is left out. An open pull request's is its own version
- * and not the commit: the page then says whose it is, and is never older than what its reader goes back to merge.
+ * Where a changed web page is, running, as it was and as it is (components/PageLinks.astro). An open pull request's is
+ * its own version and not the commit: the page then says whose it is, and is never older than what its reader goes back
+ * to merge. A commit that's only in a pull request's fork has no file's page here, so it's opened running by itself.
  */
 export function pagesOf(file: Changed, sides: Sides): Pictures | undefined {
   return sidesAt(file, sides, (side, path) =>
-    isWebPage(path) && side.pull === undefined
-      ? blobPath(
-          side.repo,
-          side.newestOf === undefined
-            ? side.oid
-            : `refs/pull/${String(side.newestOf)}/head`,
-          path,
-        )
-      : undefined,
+    !isWebPage(path)
+      ? undefined
+      : side.pull !== undefined
+        ? openPath(side.repo, side.oid, path, side.pull)
+        : blobPath(
+            side.repo,
+            side.newestOf === undefined
+              ? side.oid
+              : `refs/pull/${String(side.newestOf)}/head`,
+            path,
+          ),
   );
 }
 

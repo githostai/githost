@@ -16,7 +16,7 @@ import { checkingMerge } from "../../lib/checking-merge";
 import { readyMerges } from "../../lib/ready-merges";
 import GroupCheckNames from "./GroupCheckNames.astro";
 import type { PutOut } from "../../lib/left-queue";
-import { blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentence, sentenceName, type PageNaming } from "../../lib/collab";
+import { askedBy, blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentence, sentenceName, type PageNaming } from "../../lib/collab";
 import { branchesPath, checkHref, commitPath, groupCheckHref, ordinal, pageWhere, pullCommitPath, queuePath, repoSettingsPath, short, treePath } from "../../lib/format";
 import type { IconName } from "../icons";
 import MergeNote from "./MergeNote.astro";
@@ -150,7 +150,7 @@ const rowOf = (b: Blocker): Row =>
   b.rule === "required_check_source"
     ? sourceRow()
     : b.rule === "required_status_checks"
-    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: unreported(b) && !held && unstarted === undefined ? "Nothing has reported it at this head yet." : "" }
+    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: [unreported(b) && !held && unstarted === undefined ? "Nothing has reported it at this head yet." : "", askedBy(b)].filter((t) => t !== "").join(" ") }
     : b.rule === "strict"
       ? { cls: "wait", icon: "alert", lead: "", names: [], tail: headRuled ? `The rule for ${headBranch(pull) ?? "its branch"} doesn't let it be updated from here: bring ${REF} into it by a pull request, so checks run on what will merge.` : pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
       : b.rule === "unknown" && checkingMerge(pull)

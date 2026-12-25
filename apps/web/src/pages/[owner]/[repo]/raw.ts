@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { download } from "../../../lib/code/download";
-import { repoParam } from "../../../lib/format";
+import { forkPull, repoParam } from "../../../lib/format";
 
 /**
  * A file's raw bytes at `?ref=` (the default branch when absent) and `?path=`, streamed as nothing
@@ -13,14 +13,9 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
   const path = url.searchParams.get("path") ?? "";
   const asked = url.searchParams.get("ref") ?? "";
   const ref = asked === "" ? undefined : asked;
-  const pull = url.searchParams.get("pull") ?? "";
-  const from =
-    /^[0-9a-f]{40}$/.test(asked) && /^[1-9]\d{0,8}$/.test(pull)
-      ? Number(pull)
-      : undefined;
   const code = await locals.services.code();
   const pointer = url.searchParams.get("pointer") === "1";
   return download(() =>
-    code.raw(repoParam(params), { ref, path, pull: from, pointer }),
+    code.raw(repoParam(params), { ref, path, pull: forkPull(url), pointer }),
   );
 };

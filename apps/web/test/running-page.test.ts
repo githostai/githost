@@ -360,6 +360,15 @@ void test("besideIn: a link beside the page goes to that file's own page, and no
   ])
     assert.equal(to(not), undefined, not);
   assert.equal(besideIn({ link: `${HERE}/x` }, src), undefined);
+  // In a pull request's fork the commit has no file's page here: any other file is read through the pull request.
+  const at7 = `ref=${"b".repeat(40)}&path=site%2F`;
+  const fork = (as: string) =>
+    besideIn(
+      { link: `${HERE}/x`, as },
+      `/sam/bakery/frame?${at7}week.html&pull=7`,
+    );
+  assert.equal(fork("es.html"), `/sam/bakery/open?${at7}es.html&pull=7`);
+  assert.equal(fork("menu.pdf"), `/sam/bakery/raw?${at7}menu.pdf&pull=7`);
 });
 
 void test("printIn: text, and no more than is copied", () => {

@@ -159,7 +159,7 @@ export default async function walk(w: Walk): Promise<void> {
   const asked = await main();
   check(
     "it names the three that are there because of skipper",
-    /The 3 agents that skipper started are still here: [^.]*\./.test(asked) &&
+    /Started by skipper and still here: [^.]*\./.test(asked) &&
       ["tides", "charts", "names"].every((n) => asked.includes(n)),
     asked,
   );
