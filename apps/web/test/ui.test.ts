@@ -10036,10 +10036,12 @@ void describe("server rendering", () => {
       const end = mine.indexOf('id="a-', at + 5);
       return mine.slice(at, end === -1 ? undefined : end);
     };
-    // One she has answered says so (githost#666).
+    // One she has answered says so (githost#666), and that it should have begun by now (githost#1089).
     assert.match(
-      part("builder-1").replace(/<[^>]+>/g, ""),
-      /You wrote back\s+\d+\s+\w+\s+ago\./,
+      part("builder-1")
+        .replace(/<[^>]+>/g, "")
+        .replaceAll("&#39;", "'"),
+      /You wrote back\s+\d+\s+\w+\s+ago, and builder-1 hasn't gone on yet\./,
     );
     assert.match(part("builder-1"), /Large files stream now\./);
     assert.match(
