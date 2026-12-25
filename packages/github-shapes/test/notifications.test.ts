@@ -759,6 +759,38 @@ void describe("deliveryShape", () => {
     );
     assert.equal(line(), "assigned to you by ana");
   });
+  void it("marks the merge of the agent's own pull request, and no other (githost#1074)", () => {
+    const line = (own: boolean) =>
+      deliveryShape(
+        {
+          deliveryId: "0123456789ab",
+          more: 0,
+          threads: [
+            {
+              ...thread,
+              reason: "state_change",
+              change: {
+                by: [],
+                items: [
+                  {
+                    kind: "state",
+                    to: "merged",
+                    ...(own ? { own: true as const } : {}),
+                  },
+                ],
+                text: "merged",
+              },
+              repo: { repoId: 42 },
+              reach: null,
+              relation: "person",
+            },
+          ],
+        },
+        { origin: ORIGIN, repository: () => "octo/cat", people: lookup },
+      )?.lines[0];
+    assert.equal(line(true)?.own_merge, true);
+    assert.ok(!("own_merge" in (line(false) ?? {})));
+  });
   void it("links a commit's line to its page by the repository's name, not its id", () => {
     const d = deliveryShape(
       {
