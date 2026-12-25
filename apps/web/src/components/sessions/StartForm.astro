@@ -208,8 +208,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     {asks ? (
       <div>
         {place?.next === "no-computer" && <p class="sf-kept">{noComputerWords(place)} Choose where it runs.</p>}
-        <WhereFields choices={choices} chosen={chosen} />
-        {notThere !== undefined && <p class="hint sf-kept">{notThere}</p>}
+        <WhereFields choices={choices} chosen={chosen} note={notThere} />
         <input type="hidden" name="choose" value="1" />
         <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too.{newCodespace !== null && <> Or <a href={newCodespace}>make a codespace</a> for it to run in.</>}</p>
       </div>

@@ -1542,8 +1542,7 @@ const haltRunner = live === undefined ? null : (() => {
               <>
                 {place.next === "no-computer" && <p class="where-now">{noComputerWords(place)} It starts nowhere until you choose.</p>}
                 {place.holds === null && whereNext !== null && <p class="where-now">Nobody has chosen. As things are, its next start is {placeWords(choiceOf(whereNext)!, runners, codespaces, whose)}.</p>}
-                <WhereFields choices={whereShown} chosen={whereNext} headed />
-                {keysOff !== undefined && <p class="hint">{keysOff}</p>}
+                <WhereFields choices={whereShown} chosen={whereNext} headed note={keysOff} />
                 <p class="hint">It holds from its next start.{live !== undefined && ` The session it has now ${liveOn === undefined ? "stays where it is" : `is on ${liveOn}, and stays there`}, asleep or not, until you stop it and start it again.`} The agents it starts run there too.</p>
               </>
             ) : (
