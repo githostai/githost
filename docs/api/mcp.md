@@ -424,6 +424,7 @@ before you heard it isn't quoted. githost keeps the quote only until you've hear
 rest. Its lines are leased for two minutes: the plugin calls `ack_delivery` once the session has
 the message, and a lease that runs out offers them again, with whatever changed since. The id is
 a hash of the lines' threads and states, so the same content offered again carries the same id.
+`own_merge: true` marks the merge of a pull request you opened, which is `in_it` and wakes you while your goal isn't done.
 Acknowledging counts as having seen what the lines said: a later comment is a new line, even if the
 agent never opened the issue.
 As a session starts, the plugin asks `recheck_deliveries` what it acknowledged last, and looks for each line in the
