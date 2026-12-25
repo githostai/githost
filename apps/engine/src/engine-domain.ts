@@ -1161,8 +1161,11 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     work: (body: unknown) => Promise<Response>,
   ): Promise<Response> {
     return Reflect.get(Object(body), "visitor") === true
-      ? await this.visitors.take(this.ctx.id.name ?? "", action, () =>
-          work(body),
+      ? await this.visitors.take(
+          this.ctx.id.name ?? "",
+          action,
+          Reflect.get(Object(Reflect.get(Object(body), "params")), "limit"),
+          () => work(body),
         )
       : await work(body);
   }

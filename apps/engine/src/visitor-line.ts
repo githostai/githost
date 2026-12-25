@@ -28,7 +28,7 @@ const WAIT_MS = 5_000;
 /** What one that's turned away is told to wait, in seconds. */
 const VISITORS_RETRY_S = 15;
 
-/** The reads that open a folder or a file as it is at one commit. Any other goes through changes or history. */
+/** The reads that open a folder or a file as it is at one commit, its latest commits (`log`) beside it. Any other goes through changes or history. */
 const OF_FILES: ReadonlySet<string> = new Set<CodeAction>([
   "tree",
   "blob",
@@ -43,7 +43,12 @@ const OF_FILES: ReadonlySet<string> = new Set<CodeAction>([
   "dirs",
   "prefix",
   "tree-commits",
+  "log",
 ]);
+
+/** Whether a read is part of opening a folder or a file: one of those, or a file's latest commit, which its page shows. */
+const opensFile = (action: string, limit: unknown): boolean =>
+  OF_FILES.has(action) || (action === "history" && limit === 1);
 
 class Line {
   private readonly room: Admission;
@@ -71,16 +76,17 @@ class VisitorLine {
 
   /**
    * `work` in its turn, its place held until it answers: a body it streams is written from what's been read
-   * by then. A 503 with Retry-After when there's no place for it. `repo` is for the log, which has one line a
+   * by then. `limit` is the read's own, how many commits. A 503 with Retry-After when there's no place for it. `repo` is for the log, which has one line a
    * minute at most, however many are turned away.
    */
   async take(
     repo: string,
     action: string,
+    limit: unknown,
     work: () => Promise<Response>,
     waitMs: number = WAIT_MS,
   ): Promise<Response> {
-    const line = OF_FILES.has(action) ? this.files : this.changes;
+    const line = opensFile(action, limit) ? this.files : this.changes;
     const release = await line.enter(waitMs);
     if (release === undefined) {
       this.note(repo, action);
@@ -116,4 +122,11 @@ function visitorsBusy(): HttpError {
   });
 }
 
-export { CHANGES, FILES, VISITORS_RETRY_S, VisitorLine };
+export {
+  CHANGES,
+  FILES,
+  VISITORS_RETRY_S,
+  VisitorLine,
+  opensFile,
+  visitorsBusy,
+};

@@ -25,7 +25,8 @@ import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import { anonymous } from "../git/git.ts";
 import { grantFor } from "../git/git-fetch.ts";
-import { cachedRead } from "./code-cache.ts";
+import { cachedRead, type Keeping } from "./code-cache.ts";
+import { throughDoor } from "./code-door.ts";
 import * as CodeFront from "./code-front.ts";
 import * as CodeSlow from "./code-slow.ts";
 import { together } from "./code-together.ts";
@@ -633,6 +634,14 @@ interface CodeCall {
   readonly named?: Set<string>;
 }
 
+/** What each object is keeping (code-cache.ts), by its storage: one started again counts from nothing. */
+const keepings = new WeakMap<Repo.Context["storage"], Keeping>();
+function keepingIn(storage: Repo.Context["storage"]): Keeping {
+  const keeping = keepings.get(storage) ?? { now: 0 };
+  keepings.set(storage, keeping);
+  return keeping;
+}
+
 /** The engine's JSON for `action` under a fresh code grant; its refusal is the action's failure. */
 async function engine<T>(
   call: CodeCall,
@@ -673,6 +682,7 @@ async function engine<T>(
       },
       action,
       keyed,
+      keepingIn(context.storage),
       () => fresh(params),
     ));
   const answer = anonymous(call.access)
@@ -745,8 +755,14 @@ async function readAction(
   params: Params,
 ): Promise<CodeRead> {
   const call: CodeCall = { ...read, named: new Set() };
+  const answer = () => answerOf(call, action, params);
   try {
-    return { ok: true, value: await answerOf(call, action, params) };
+    return {
+      ok: true,
+      value: anonymous(call.access)
+        ? await throughDoor(call.context.storage, action, params.limit, answer)
+        : await answer(),
+    };
   } catch (error) {
     // A pull whose fork was deleted, its head not kept here: what happened, never the engine's missing object.
     const gone =

@@ -95,6 +95,7 @@ async function read(
   sealed: string,
   action: string,
   visitor: boolean,
+  params: Readonly<Record<string, unknown>> = {},
 ): Promise<Response> {
   const ns = await mf.getDurableObjectNamespace(
     "EngineDomain",
@@ -109,7 +110,7 @@ async function read(
         scope,
         lazy: [],
         action,
-        params: {},
+        params,
         ...(visitor ? { visitor: true } : {}),
       }),
     });
@@ -151,6 +152,11 @@ void describe("many visitors on one repository", () => {
     );
     const files = await Promise.all(
       Array.from({ length: FILES.waiting }, () => read(sealed, "tree", true)),
+    );
+    // The latest commit of a file, which its page shows.
+    assert.equal(
+      (await read(sealed, "history", true, { limit: 1 })).status,
+      200,
     );
     const signedIn = await Promise.all(
       Array.from({ length: 50 }, () => read(sealed, "commit", false)),

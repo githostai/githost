@@ -39,6 +39,17 @@ interface CacheScope {
   readonly epoch: number;
 }
 
+/** The answers being kept now by one repository's object. */
+interface Keeping {
+  now: number;
+}
+/**
+ * How many answers are kept at once; past it, one is given and not kept. A Durable Object may have six calls to KV
+ * (and the like) waiting at a time, for all its requests together, and a put takes about a quarter of a second. With
+ * many readers of new pages the puts would hold all six, and every other read would wait behind them.
+ */
+const MOST_KEEPING = 2;
+
 /**
  * The engine's code answers' version. Bump it with any change to what the engine answers for the
  * same params (a field, a renderer, a highlighter): values under the old one are never read again.
@@ -126,6 +137,7 @@ async function cachedRead<T>(
   scope: CacheScope,
   action: string,
   params: Engine.Params,
+  keeping: Keeping,
   ask: () => Promise<Engine.Answer<T>>,
 ): Promise<Engine.Answer<T>> {
   const key = await keyOf(scope, action, params);
@@ -143,8 +155,12 @@ async function cachedRead<T>(
   if (held !== undefined) return { ok: true, value: held.hit as T };
   const asked = await ask();
   if (!asked.ok) return asked;
-  if (!settled(asked.value).late)
-    void keep(kv, key, JSON.stringify({ a: asked.value }));
+  if (!settled(asked.value).late && keeping.now < MOST_KEEPING) {
+    keeping.now++;
+    void keep(kv, key, JSON.stringify({ a: asked.value })).finally(() => {
+      keeping.now--;
+    });
+  }
   return asked;
 }
 
@@ -245,9 +261,10 @@ async function putBlob(
   }
 }
 
-export type { BlobCacheKv, BlobFacts, CacheScope, CodeCacheKv };
+export type { BlobCacheKv, BlobFacts, CacheScope, CodeCacheKv, Keeping };
 export {
   MAX_VALUE,
+  MOST_KEEPING,
   TTL_S,
   blobKeyOf,
   cachedRead,
