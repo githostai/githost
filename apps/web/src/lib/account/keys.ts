@@ -620,6 +620,7 @@ export async function saveAccountKey(
         until,
         mayPassOn,
       })),
+      reposUntil: until,
     }),
   );
   return saved.number;

@@ -453,6 +453,19 @@ A codespace is a person's computer that githost runs (githost/program#474). The 
 
 Beside that, it follows the guide (`tests/runner/guide.ts`) the way somebody who already uses Claude Code would. Claude Code is installed by its own installer, with a hook, a plugin, a trusted project and a background session of the person's own running throughout. The commands come from `docs/using/agents.md` itself, in its order. Every difference left in the home folder after `leave`, and again after `brew uninstall` with the agents' folders deleted, has to have a reason, or it's a fault. On a Mac it checks the Keychain by entry name too. The draft doesn't wait for it or for the trials: a release is for using, and what they find goes into the next one. On Linux it walks Ubuntu as it comes. `claude.yml` walks Ubuntu with a real Claude Code and its sandbox turned on by the person, where commands run in it (`tests/claude.rs`).
 
+### Making a release
+
+`scripts/release/cut.ts` does the steps; what's below is why, and what's left to judgment.
+
+1. **Draft it from what githost.ai runs, or is about to:** `cut.ts draft <version> <commit>`. The plugin travels in githost-runner, and this way it meets the website and Workers it was written with. A deploy's pick can be drafted before its upload, since the build and trials take an hour or two. If the deploy then gets a mend in `crates/` or `plugins/githost`, delete the draft and make it again.
+2. **`cut.ts watch <run>`** waits for the trials, and starts again any job GitHub cancelled, which nearly always had no Mac to run on. A trial that failed is read before it's run again.
+3. **Have what's new seen on githost.ai,** from a computer that joined with a code, by whoever built it: `gh run download <run> -n dist-3` is the program for Linux on Arm. It can be had minutes after the build starts. A made-up model shows what an agent is given, not what a real one makes of it.
+4. **Write the notes from the last release's** (`gh release view`), for the person whose computer it is: what's different for them, then what was tried and what wasn't. The people who built a thing correct its sentence. Something people rely on to hold an agent back is never said to hold wider than was seen.
+5. **`cut.ts publish <version> <notes.md>`** once the deploy is live. It refuses while the trials haven't passed, a file isn't what its sum says, or the notes say `TO WRITE`. After the release it changes the tap's formula, waits out GitHub's five-minute caches of it, and installs what's published on clean machines. Until the formula has changed nobody gets the new version, so if it stops between the two, put the release's `githost-runner.rb` in the tap by hand.
+6. **Put the version on `main`** (`crates/githostd/Cargo.toml` and `Cargo.lock`), and tell whoever waits for it.
+
+The install scripts are read from `main`, not from the release, so a mend in one reaches people as soon as `main` is on GitHub. A githost-runner that's already installed changes only when its person runs the install command again.
+
 - **A download can be checked as ours.** A release has `SHA256SUMS` and GitHub's signed record of the workflow and commit that built each archive (`gh attestation verify`). Only a release says a plain version, and any other build says `-dev`.
 - **Homebrew installs it from a tap of ours.** The formula holds the sums, and on Linux it brings what Claude Code's sandbox needs, bubblewrap and socat.
 - **githost's plugin is inside the program,** written to a folder named for a hash of its contents, so a running session keeps the plugin it began with.

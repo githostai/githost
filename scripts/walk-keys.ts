@@ -166,6 +166,17 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-key", "not-a-real-key-2");
   await press(/^Replace it$/);
   await says("replaced", /Replaced\./);
+  await press(/^See this key's history$/);
+  await says(
+    "its history is this key's alone, with what was changed",
+    /TIDE_KEY/,
+  );
+  check(
+    "and it's the log, for this key",
+    /\/settings\/security-log\?key=a\d+\.1$/.test(page.url()),
+    page.url(),
+  );
+  await four("me-key-history");
   await open("/settings/keys/new?name=TIDE_KEY");
   await page.fill("#key-hosts", "api.example.com");
   await page.locator("[name=requests]").fill("GET /v1/a");
@@ -192,12 +203,19 @@ export default async function walk(w: Walk): Promise<void> {
     .getByRole("checkbox", { name: "harbor/host", exact: true })
     .check();
   await page.locator("[name=requests]").fill("POST /v1/deploys");
+  await page.fill("#key-until", "2031-01-02");
   await four("org-new");
   await page.fill("#key-key", "not-a-real-key-3");
   await press(/^Save$/);
   await says(
     "saved for both",
     /harbor\/lead and agents working in harbor\/host can use it\. An agent named here/,
+  );
+  const ends = (await main()).match(/Until (Jan|January) 2, 2031/g) ?? [];
+  check(
+    "the agent's use and the repository's both end",
+    ends.length === 2,
+    ends.length,
   );
   await four("org-key-saved");
   // An agent's page names a key it has through a repository, and says it once where the agent was given it too.
@@ -249,7 +267,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await says(
     "removed",
-    /Removed\. githost has forgotten the DEPLOY_TOKEN saved here, .* still works at .* until you end it there/,
+    /Removed\. githost has forgotten the DEPLOY_TOKEN saved here[,.] .* still works at .* until you end it there/,
   );
   await open("/settings/keys/77").catch(() => undefined);
   await says("a key that isn't there", /isn't here anymore/);
