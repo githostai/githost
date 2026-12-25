@@ -2160,10 +2160,10 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/spend's 25, the team's month (1), what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
+    // GET /agents/spend's 25, the team's month (1), what a merge got done (githost#218): OutcomesOps.READ_ROWS, 71, and what
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
     // what was charged and what runs now by size, at most 8. And the failing default branches (githost#157): 10.
-    rows: { read: 188, written: 0 },
+    rows: { read: 215, written: 0 },
     summary:
       "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told) and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
   },
@@ -2181,9 +2181,10 @@ const TENANT_ROUTES: readonly Route[] = [
     // anything reads what it opened (at most 4 rows, by its index), and those repositories are ranked for the caller.
     // Whether anybody below one is at work reads one of them and at most TEAM_LOOK + 1 with a session up, for each of the LED_SCAN, by index.
     // The caller's newest message to each of the LED_SCAN too, and what each led one sent them after (githost#981), by index.
-    rows: { read: 812, written: 0, each: { read: 11, written: 0, most: 100 } },
+    // The newest FINISHED_SCAN goals called, one row each by index, and at most MAX_LED of those listed as the led are (githost#1084).
+    rows: { read: 812 + 40 + 6 * 11, written: 0, each: { read: 11, written: 0, most: 100 } },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those that wrote to the caller and stopped, then those the caller wrote to within the day, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it, and `teams` whether anybody below each is at work; each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those that wrote to the caller and stopped, then those the caller wrote to within the day, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `finished` those of any age not among them whose goal a merge made done within the week, the latest first, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it, and `teams` whether anybody below each is at work; each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",

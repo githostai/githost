@@ -4457,6 +4457,84 @@ describe("what agents said, over HTTP", () => {
     expect(used.written).toBe(0);
   });
 
+  it("says who merged each and what a merge still leaves to do, to whoever may write here alone (githost#1084)", async () => {
+    const WRITER = MEMBER;
+    const READER = OTHER;
+    const { stub } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [WRITER, "write"],
+          [READER, "read"],
+        ]),
+      ),
+    );
+    for (let i = 0; i < 40; i++)
+      await call(stub, OWNER, "POST", "/issues", { title: String(i) });
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      const oid = "a".repeat(40);
+      for (let n = 1; n <= 40; n++) {
+        sql.exec(
+          "UPDATE issues SET is_pull = 1, state = 'closed', merged_at = ?, body = ? WHERE number = ?",
+          n === 2 ? 500 : 2_000,
+          n === 3
+            ? "## After you merge\n- [x] Tell Maja"
+            : "## After you merge\n- [x] Tell Maja\n- [ ] Print it\n- [ ] Pin it up",
+          n,
+        );
+        sql.exec(
+          "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, merged_oid, merged_at, merged_by_id, act) VALUES (?, 'fix', ?, 99, 'main', ?, ?, 2000, ?, 0)",
+          n,
+          oid,
+          oid,
+          oid,
+          n === 1 ? WRITER : OWNER,
+        );
+      }
+    });
+    const ask = async (who: number, since = "&leftSince=1000") => {
+      const { body } = await call(
+        stub,
+        who,
+        "GET",
+        "/statuses/issues?" +
+          Array.from({ length: 40 }, (_, i) => "number=" + String(i + 1)).join(
+            "&",
+          ) +
+          since,
+      );
+      const { issues } = body as { readonly issues: readonly Said.IssueNow[] };
+      return (n: number) => {
+        const x = issues.find((i) => i.issue.number === n);
+        return [x?.mergedByYou, x?.left];
+      };
+    };
+    const left = {
+      first: { line: 2, text: "Print it", done: false },
+      more: 1,
+    };
+    let of = await ask(WRITER);
+    const used = await ownRowsOf(stub, async () => {
+      of = await ask(WRITER);
+    });
+    expect(of(1)).toEqual([true, left]);
+    expect(of(4)).toEqual([false, left]);
+    // Merged before then, all ticked, or past the first of them.
+    expect(of(2)).toEqual([undefined, undefined]);
+    expect(of(3)).toEqual([false, undefined]);
+    expect(of(Said.MAX_LEFT)).toEqual([false, left]);
+    expect(of(Said.MAX_LEFT + 1)).toEqual([undefined, undefined]);
+    // Unasked, nothing is said; nor to one who can't merge, of what's left.
+    expect((await ask(WRITER, ""))(1)).toEqual([undefined, undefined]);
+    expect((await ask(READER))(1)).toEqual([false, undefined]);
+    const most = declared(SAID_ROUTES, "GET", "/statuses/issues");
+    const plain = await ownRowsOf(stub, () => ask(WRITER, ""));
+    console.log("LEFT ROWS", JSON.stringify({ used, plain, most }));
+    expect(used.read - plain.read).toBeLessThanOrEqual(Said.MAX_LEFT * 5);
+    expect(used.written).toBe(0);
+  });
+
   it("reads a few rows for each issue named, at most 100, within what it declares", async () => {
     const { stub } = await repo("private", fakes(new Map([[MEMBER, "read"]])));
     const numbers: number[] = [];

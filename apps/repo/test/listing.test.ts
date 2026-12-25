@@ -2282,6 +2282,61 @@ describe("the owner's listing row", () => {
     await offline(Date.now() - 3_600_000);
     expect(await away()).toEqual([]);
     await offline(5);
+    // One whose goal a merge made done is there for a week, however long ago it spoke, for what the merge left (githost#1084).
+    const done = (
+      of: readonly number[],
+      days: number,
+      { pull = true, state = "done" } = {},
+    ) =>
+      within((sql) => {
+        for (const i of of) {
+          const at = Date.now() - days * 24 * 3_600_000;
+          sql.exec(
+            "UPDATE agent_listing SET changed_at = 5, run_state = 'none', goal_state = ?, goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, called_at = ?, goal_said = ? WHERE account_id = ?",
+            state,
+            A.person,
+            at,
+            JSON.stringify({
+              claimed: null,
+              call: {
+                verdict: "done",
+                by: A.person,
+                at,
+                reason: "Merged acme/web#7.",
+                evidence: [],
+                ...(pull ? { pull: { repo: "acme/web", number: 7 } } : {}),
+              },
+            }),
+            id(i),
+          );
+        }
+      });
+    const finished = async () =>
+      (await ask()).led.finished.map((a) => a.accountId);
+    expect(await finished()).toEqual([]);
+    await done([6], 6);
+    expect(await finished()).toEqual([id(6)]);
+    // Not of one it doesn't lead, nor where no merge did it, nor once the goal is open again, nor past the week.
+    const leads = (who: number) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET creator_id = ? WHERE account_id = ?",
+          who,
+          id(6),
+        );
+      });
+    await leads(A.stranger);
+    expect(await finished()).toEqual([]);
+    await leads(A.person);
+    await done([6], 6, { pull: false });
+    expect(await finished()).toEqual([]);
+    await done([6], 6, { state: "working" });
+    expect(await finished()).toEqual([]);
+    await done([6], 8);
+    expect(await finished()).toEqual([]);
+    await done([1, 2, 4, 5, 6], 1);
+    await offline(5);
+    await team("none", null, null);
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), ask);
     const most = declared(TENANT_ROUTES, "GET", "/agents/said");

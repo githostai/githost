@@ -1616,6 +1616,7 @@ export default {
           number?: number;
         }[];
         landedSince?: number;
+        leftSince?: number;
       };
       const held = new Map<number, object>([
         [
@@ -1638,6 +1639,15 @@ export default {
             isPull: true,
             state: "merged",
             closedAt: Date.now() - 14 * 60_000,
+            ...(body.leftSince === undefined
+              ? {}
+              : {
+                  mergedByYou: true,
+                  left: {
+                    first: { line: 3, text: "Tell the readers", done: false },
+                    more: 1,
+                  },
+                }),
           },
         ],
       ]);
@@ -5596,6 +5606,7 @@ const TENANTS: Record<
           whole: true,
           teams: [],
           away: [],
+          finished: [],
           opened: [],
         },
       } satisfies Listing.Said);
@@ -6579,6 +6590,31 @@ const TENANTS: Record<
           quietIds: [],
           whole: true,
           teams: [],
+          // old-bot's goal was made done by a merge that left ada two things to do (githost#1084).
+          finished: [
+            started(BUILDER + 2, "old-bot", at - 7_200_000, {
+              creatorId: 101,
+              held: {
+                ...held,
+                state: "done",
+                sentence: "The map loads at once",
+                lastCall: {
+                  verdict: "done",
+                  by: ADA,
+                  at,
+                  reason: "Merged acceptance/atlas#12.",
+                  evidence: [],
+                  pull: { repo: "acceptance/atlas", number: 12 },
+                },
+              },
+              status: {
+                id: 92,
+                text: "Merge #12 when you're ready",
+                issue: null,
+                at: at - 7_200_000,
+              },
+            }),
+          ],
           // Its computer has been gone three days, and its goal is still open (githost#944).
           away: [
             {

@@ -87,7 +87,7 @@ const theirs = withLeft(led, home.led.finished).filter((a) => waitsSince(a) === 
   // One that asked for a review they've given: their list, read whole, has nothing of its any more.
   .map((a) => (home.waitingUnread || home.waitingMore || waiting.some((w) => w.who === home.who(a.agentId).login) ? a : onceDone(a)));
 /** What's between them and the reader still, though no agent is held up by it; then everybody else. */
-const withYou = theirs.filter(stillWithYou);
+const withYou = theirs.filter((a) => stillWithYou(a) && home.who(a.agentId).type === "Bot");
 const atWork = theirs.filter((a) => !stillWithYou(a));
 /** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
 const quiet = home.led.quiet - withYou.filter((a) => home.led.quietIds.includes(a.agentId)).length;
