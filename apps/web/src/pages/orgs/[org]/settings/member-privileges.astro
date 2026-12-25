@@ -18,6 +18,7 @@ import { orgSettingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { BASE_ROLES, type BaseRole } from "../../../../lib/orgs";
 import { readOrg } from "../../../../lib/account/orgs";
+import { nobodyLoses } from "../../../../lib/account/base-only";
 import { baseOnlyOf, setBase, setWritersBring, writersBringOf } from "../../../../lib/account/org-settings";
 
 const { services } = Astro.locals;
@@ -62,6 +63,7 @@ const note = flash(Astro.url);
 const lowering = ((to) => (Astro.url.searchParams.get("confirm") === "base" && to !== undefined && lowers(to) ? to : undefined))(roleAsked(Astro.url.searchParams.get("role")));
 /** Who loses everything: asked only where nothing is left, since a lower role leaves each member that much. */
 const only = lowering === "none" ? await baseOnlyOf(services, o) : undefined;
+const unhurt = only === undefined ? undefined : nobodyLoses(only, o.login);
 const confirming = Astro.url.searchParams.get("confirm") === "writers-no";
 const w = await writersBringOf(services, o, confirming);
 const agentsN = (n: number) => (n === 1 ? "1 agent" : `${String(n)} agents`);
@@ -72,6 +74,13 @@ const brought = w.more
   : `${peopleN(w.people.length > 0 ? w.people.length : 1)} brought ${agentsN(w.count)}`;
 const and = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
 const onlyThis = only === undefined || only.count === 0 ? "" : and([...only.logins, ...(only.count > only.logins.length ? [`${(only.count - only.logins.length).toLocaleString("en-US")} more`] : [])]);
+/** "4: app, docs and 2 more", by their names here: every one is this organization's. */
+const lost = (p: { readonly count: number; readonly names: readonly string[] }) => {
+  const names = p.names.map((n) => n.slice(n.indexOf("/") + 1));
+  return `${String(p.count)}: ${and(p.count > names.length ? [...names, `${String(p.count - names.length)} more`] : names)}`;
+};
+/** Those who lose the same repositories, together: one line, however many they are. */
+const losing = Map.groupBy(only?.losses?.people ?? [], (p) => lost(p));
 const whose = w.people.map((p) => `${p.login} (${String(p.agents)})`);
 const list = and(whose);
 // Where they're few, each agent by name: "ines/scribe's role (brought by ines)"; past that, counts by person.
@@ -89,11 +98,19 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
         <Confirm id="base" title={`Lower what every member gets from ${label(base)} to ${label(lowering)}?`} action={here} value={`base-${lowering}`} confirm={`Lower it to ${label(lowering)}`} cancel={here}>
           It happens at once, on every {o.login} repository.
           <Fragment slot="facts">
-            {only !== undefined && (only.count === 0
-              ? <li><strong>Lose every repository that isn't public:</strong> nobody{only.more && " among the first 1,000 members"}. Each member has something from a team, or was given it directly.</li>
-              : <li><strong>Lose every repository that isn't public:</strong> {onlyThis}{only.more && ", among the first 1,000 members"}. This is all that lets {only.count === 1 ? "them" : "each of them"} in.</li>)}
+            {only !== undefined && only.count > 0 && unhurt === undefined && <li><strong>Lose every repository that isn't public:</strong> {onlyThis}{only.more && ", among the first 1,000 members"}. This is all that lets {only.count === 1 ? "them" : "each of them"} in.</li>}
+            {only?.losses !== undefined && only.losses.count > 0 && (
+              <li><strong>Lose some, and keep what a team or somebody gave them:</strong>
+                <ul class="mp-losses">
+                  {[...losing].map(([what, people]) => <li>{and(people.map((p) => p.login))} {people.length === 1 ? "loses" : "each lose"} {what}</li>)}
+                  {only.losses.count > only.losses.people.length && <li>{(only.losses.count - only.losses.people.length).toLocaleString("en-US")} more people lose some</li>}
+                </ul>
+              </li>
+            )}
+            {only !== undefined && only.losses === undefined && only.keep !== 0 && <li><strong>Keep only what a team or somebody gave them:</strong> {only.more || only.keep === undefined ? "every other member" : only.keep === 1 ? "1 member" : `${only.keep.toLocaleString("en-US")} members`}. Wherever this is all that lets them in, they lose the repository. Its Collaborators and teams page says how each person came by their access.</li>}
+            {unhurt !== undefined && <li><strong>Nobody loses a repository:</strong> {unhurt}.</li>}
             {lowering === "none"
-              ? <li><strong>Everybody else:</strong> each keeps what a team gives or somebody gave them directly, and loses the rest. A repository's Collaborators and teams page says how each person came by their access.</li>
+              ? base !== "read" && <li><strong>Lose {label(base)}:</strong> every member, except where a team gives it or somebody gave it to them directly.</li>
               : <li><strong>Lose {label(base)}:</strong> every member, except where a team gives it or somebody gave it to them directly. Everyone keeps at least {label(lowering)}.</li>}
             <li><strong>Agents:</strong> an agent can do no more than the person it acts for, so theirs may stop too, in work that's under way.</li>
             <li><strong>Not changed:</strong> owners{lowering === "none" && ", and public repositories, which anyone can read"}.</li>
@@ -147,5 +164,6 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
   </div>
 </SettingsLayout>
 <style>
+  .mp-losses { margin: var(--space-pair) 0 0; padding-inline-start: var(--space-4, 1rem); }
   .mp-roles { margin: var(--space-pair) 0 0; padding: 0; list-style: none; color: var(--fg-muted); font-size: var(--text-sm); }
 </style>

@@ -5436,7 +5436,23 @@ const TENANTS: Record<
     if (codespaces !== undefined) return codespaces;
     // Who has nothing here but what every member gets (githost#1063): grace, and two its question only counts.
     if (method === "GET" && url.pathname === "/reach/base/only")
-      return json({ count: 3, more: false, accountIds: [102] });
+      return json({
+        count: 3,
+        more: false,
+        accountIds: [102],
+        keep: 1,
+        losses: {
+          repositories: 3,
+          count: 1,
+          people: [
+            {
+              accountId: 103,
+              count: 2,
+              names: ["acceptance/atlas", "acceptance/tides"],
+            },
+          ],
+        },
+      });
     // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
     // builder-1, x-sync and ledger-bot. A PUT answers what it was set to, with the same three still counted.
     if (
@@ -6012,8 +6028,14 @@ const TENANTS: Record<
     // A repository admin's direct grants and invitations; nothing is kept.
     if (/^\/reach\/access\/7\/\d+$/.test(url.pathname)) {
       if (method === "DELETE") return new Response(null, { status: 204 });
-      // Asked for triage, the agent is another owner's with nothing here yet: it's to be invited.
-      if (method === "PUT" && Reflect.get(Object(body), "role") === "triage")
+      // Asked for triage, the agent is another owner's with nothing here yet: it's to be invited. So is hopper, who
+      // isn't in the organization.
+      if (
+        method === "PUT" &&
+        (Reflect.get(Object(body), "role") === "triage" ||
+          (url.pathname.endsWith("/103") &&
+            Reflect.get(Object(body), "was") === null))
+      )
         return json(
           {
             type: "invite-them",
