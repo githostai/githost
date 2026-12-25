@@ -1335,7 +1335,9 @@ async function profileOf(
     sessions.every((x) => x.endedAt !== null);
   // What its home knows of it and its Account doesn't, for one or the other, read beside the names below.
   const ownRowRead =
-    mayBeUp || mayBeWritten(page) ? readOwnRow(s, agent) : null;
+    mayBeUp || mayBeWritten(page)
+      ? readOwnRow(s, agent)
+      : Promise.resolve(null);
   const ledger = tab === "sessions" ? (budget?.ledger ?? []) : [];
   // Its newest status leads the overview, so the stream after it starts with what came before.
   const latestRead = streamRead?.latest ?? null;
