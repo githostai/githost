@@ -2734,7 +2734,12 @@ async function sessionRoutes(
           ? body.why
           : null;
       const mark = stops.get(accountId) ?? {
-        at: Date.now(),
+        // One stopped a while ago, whose session still hasn't ended.
+        at:
+          Date.now() -
+          (typeof said === "string" && said.startsWith("twelve minutes ago")
+            ? 12 * 60_000
+            : 0),
         why: typeof said === "string" ? said : "",
       };
       stops.set(accountId, mark);
@@ -2795,6 +2800,9 @@ async function sessionRoutes(
   if (Object.keys(fixture).length === 0) return undefined;
   const byId = record(fixture.byId);
   const notFound = () => refused(404, "no-session", "Not Found");
+  // Stopped for this, its session ends at once, on a machine of githost's that repo.ts says is still up (githost#902).
+  const halted = stops.get(Number(at.name.slice(1)));
+  const endedAt = halted?.why === "leaked a key" ? halted.at : null;
   // Its sessions, newest first, each with its usage and what renewed it.
   if (method === "GET" && path === "/session/list")
     return json(
@@ -2815,6 +2823,17 @@ async function sessionRoutes(
                     },
                   }
                 : { ...record(x), asking: null },
+          )
+          .map((x) =>
+            endedAt === null || record(x).endedAt !== null
+              ? x
+              : { ...record(x), state: "ended", place: "githost", endedAt },
+          )
+          .map((x) =>
+            halted?.why === "twelve minutes ago, at githost" &&
+            record(x).endedAt === null
+              ? { ...record(x), place: "githost", runner: "m1" }
+              : x,
           )
           .sort(
             (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
