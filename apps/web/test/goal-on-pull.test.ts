@@ -5,8 +5,8 @@ import { goalOnPull } from "../src/lib/goal-on-pull.ts";
 type View = Parameters<typeof goalOnPull>[0];
 const ME = 101;
 const ORIGIN = "https://githost.example";
-const open = { repo: "sam/boats", number: 12, merged: false };
-const merged = { ...open, merged: true };
+const open = { repo: "sam/boats", number: 12, mergedAt: null };
+const merged = { ...open, mergedAt: 5 };
 
 const done: View = {
   goal: null,
@@ -51,30 +51,84 @@ void test("and says nothing once that isn't what stands", () => {
     assert.equal(goalOnPull(view, ME, merged, ORIGIN), null);
 });
 
-void test("before the merge, it tells the agent only where auth will take it as Done", () => {
-  const says: View = {
-    met: null,
-    lastCall: null,
-    mayCall: true,
-    goal: {
-      sentence: "Boats have names in their addresses",
-      body: "",
-      issue: null,
-      state: "says_done",
-      stateAt: 2,
-      setBy: ME,
-      setAt: 1,
-      version: 2,
-      claim: {
-        at: 2,
-        evidence: [{ kind: "pull_request", ref: "sam/boats#12" }],
-      },
-      started: true,
-      heard: null,
+const says: View = {
+  met: null,
+  lastCall: null,
+  mayCall: true,
+  goal: {
+    sentence: "Boats have names in their addresses",
+    body: "",
+    issue: null,
+    state: "says_done",
+    stateAt: 2,
+    setBy: ME,
+    setAt: 1,
+    version: 2,
+    claim: {
+      at: 2,
+      evidence: [{ kind: "pull_request", ref: "sam/boats#12" }],
     },
-  };
+    started: true,
+    heard: null,
+  },
+};
+
+void test("before the merge, it tells the agent only where auth will take it as Done", () => {
   assert.deepEqual(goalOnPull(says, ME, open, ORIGIN), { kind: "tells" });
   assert.equal(goalOnPull(says, ME + 1, open, ORIGIN), null);
   assert.equal(goalOnPull(says, ME, { ...open, number: 13 }, ORIGIN), null);
   assert.equal(goalOnPull(done, ME, open, ORIGIN), null);
+});
+
+const goalOf = (view: View): NonNullable<View["goal"]> => {
+  assert.ok(view.goal !== null);
+  return view.goal;
+};
+const working: View = {
+  ...says,
+  goal: { ...goalOf(says), state: "working", claim: null },
+};
+
+void test("with the goal still open, it says that the agent goes on", () => {
+  assert.deepEqual(goalOnPull(working, ME, open, ORIGIN), { kind: "goes-on" });
+  assert.equal(goalOnPull(working, ME + 1, open, ORIGIN), null);
+  assert.deepEqual(goalOnPull(working, ME, merged, ORIGIN), {
+    kind: "going-on",
+    mine: true,
+  });
+  assert.deepEqual(goalOnPull(working, ME + 1, merged, ORIGIN), {
+    kind: "going-on",
+    mine: false,
+  });
+});
+
+void test("and nothing once the goal is another, was answered since, or nothing works on it", () => {
+  const goal = goalOf(working);
+  assert.ok(done.lastCall !== null);
+  for (const view of [
+    { ...working, goal: { ...goal, setAt: 6 } },
+    { ...working, goal: { ...goal, started: false } },
+    { ...working, lastCall: { ...done.lastCall, verdict: "not_yet" as const } },
+  ])
+    assert.equal(goalOnPull(view, ME, merged, ORIGIN), null);
+});
+
+void test("said done after the merge: this alone is taken as Done, and more than this asks", () => {
+  assert.equal(goalOnPull(says, ME, merged, ORIGIN), null);
+  const more: View = {
+    ...says,
+    goal: {
+      ...goalOf(says),
+      claim: {
+        at: 6,
+        evidence: [
+          { kind: "pull_request", ref: "sam/boats#12" },
+          { kind: "pull_request", ref: "sam/boats#13" },
+        ],
+      },
+    },
+  };
+  assert.deepEqual(goalOnPull(more, ME, merged, ORIGIN), { kind: "asks" });
+  assert.equal(goalOnPull(more, ME + 1, merged, ORIGIN), null);
+  assert.equal(goalOnPull(more, ME, open, ORIGIN), null);
 });

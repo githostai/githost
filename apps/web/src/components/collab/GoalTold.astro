@@ -1,27 +1,47 @@
 ---
 /**
- * On the card of a pull request its reader merged, where that was their Done for its agent's goal (githost#1038): it
- * says so, since they never pressed Done, with Not yet for what they find later. Not yet posts to the agent's own page,
- * which says what came of it.
+ * On the card of a pull request its reader merged, what that means for its agent's goal (githost#1038), so they know
+ * whether they're finished here and whether the agent knows:
  *
- * @example <GoalTold told={told} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} viewer="ada" />
+ * - The goal still open: the agent is told, and goes on; one that can't, as one that's stopped, is said with what gets
+ *   it going (NextAgent). Whoever set the goal also reads where to say that something's missing.
+ * - The merge was their Done: it says so, since they never pressed Done, with Not yet for what they find later. Not yet
+ *   posts to the agent's own page, which says what came of it.
+ * - The agent says it's done, with more than this to show it: that it asks them.
+ *
+ * @example <GoalTold told={told} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} viewer="ada" repo="ada/boats" listed={false} />
  */
 import type { GoalOnPull } from "../../lib/goal-on-pull";
 import { agentPath } from "../../lib/format";
 import GoalForms from "../agents/GoalForms.astro";
+import NextAgent from "./NextAgent.astro";
 
 interface Props {
-  told: Extract<GoalOnPull, { kind: "told" }>;
+  told: Extract<GoalOnPull, { kind: "told" | "going-on" | "asks" }>;
   agent: { readonly id: number; readonly login: string; readonly shown: string };
   viewer: string;
+  repo: string;
+  /** The card also lists what the agent left them to do (MergeAsks), so they aren't finished here. */
+  listed: boolean;
 }
-const { told, agent, viewer } = Astro.props;
+const { told, agent, viewer, repo, listed } = Astro.props;
 const at = agentPath(agent.login);
 ---
-<div class="mb-told" data-live-key="goal-told">
-  <p class="mb-told-t">You merged this, so <a href={at}>{agent.shown}</a>'s goal is done: “{told.sentence.trim()}”</p>
-  {told.mayCall && <GoalForms goal={{ state: "done", sentence: told.sentence, setBy: viewer, version: told.version, mayCall: true }} takeBack login={agent.login} agentId={agent.id} shown={agent.shown} viewer={viewer.toLowerCase()} mayChange={false} session="none" action={at} acted={null} />}
-</div>
+{told.kind === "told" ? (
+  <div class="mb-told" data-live-key="goal-told">
+    <p class="mb-told-t">You merged this, so <a href={at}>{agent.shown}</a>'s goal is done: “{told.sentence.trim()}”</p>
+    {told.mayCall && <GoalForms goal={{ state: "done", sentence: told.sentence, setBy: viewer, version: told.version, mayCall: true }} takeBack login={agent.login} agentId={agent.id} shown={agent.shown} viewer={viewer.toLowerCase()} mayChange={false} session="none" action={at} acted={null} />}
+  </div>
+) : told.kind === "asks" ? (
+  <div class="mb-told" data-live-key="goal-asks">
+    <p class="mb-told-t">{agent.shown} says its goal is done, and asks you whether it is. <a href={`${at}#goal`}>Answer it</a></p>
+  </div>
+) : (
+  <div class="mb-told" data-live-key="goal-open">
+    <p class="mb-told-t"><NextAgent agent={agent.login} shown={agent.shown} todo="finish what's left, or say it's done" repo={repo} says={`${agent.shown} is told that you merged this. ${told.mine ? `It finishes what's left, or says it's done.${listed ? "" : " You don't have to do anything more here."}` : ""}`.trim()} /></p>
+    {told.mine && <p class="mb-told-t">Something missing? <a href={`${at}#write-text`}>Tell {agent.shown}</a></p>}
+  </div>
+)}
 <style>
   .mb-told { display: flex; flex-direction: column; gap: var(--space-pair); }
   .mb-told-t { margin: 0; overflow-wrap: anywhere; }

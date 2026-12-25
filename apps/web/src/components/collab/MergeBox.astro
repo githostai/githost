@@ -20,6 +20,7 @@ import { askedBy, blockerChecks, checksFailing, headBranch, kindOf, ms, names, q
 import { branchesPath, checkHref, commitPath, groupCheckHref, ordinal, pageWhere, pullCommitPath, queuePath, repoSettingsPath, short, treePath } from "../../lib/format";
 import type { IconName } from "../icons";
 import MergeNote from "./MergeNote.astro";
+import NextAgent from "./NextAgent.astro";
 import Bypassed from "./Bypassed.astro";
 import { filled } from "../../lib/slots";
 import { unstartedWords } from "../../lib/unstarted";
@@ -74,6 +75,8 @@ interface Props {
   orChanges?: boolean;
   /** Merging it is the viewer's Done for this agent's goal, by its name: said beside the button (lib/goal-on-pull.ts). */
   tells?: string | undefined;
+  /** The agent whose goal, set by the viewer, is still open: it goes on once this is merged (lib/goal-on-pull.ts). */
+  goesOn?: { readonly login: string; readonly shown: string } | undefined;
   /** What's asked of whoever merges that they haven't ticked, in a sentence (lib/merge-asks.ts); the list is the slot `asks`. */
   asksFirst?: string | undefined;
   /** The repository is archived: nobody can merge. */
@@ -83,7 +86,7 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, goesOn, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 /** What its author asks of whoever merges it, as boxes: by the button, or, until there's one, under what holds it. */
 const asksHtml = await filled(Astro.slots, "asks");
@@ -573,7 +576,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         <div class="mb-go">{skips.length > 0
           ? <button type="submit" class="btn btn-danger"><Icon name="git-merge" />Bypass the rule and merge</button>
           : <button type="submit" class:list={["btn", { "btn-merge": caveat === null }]}><Icon name="git-merge" />Merge into {pull.base.ref}</button>}{orChanges && <a class="btn" href="#review" data-request-changes>Request changes</a>}</div>
-        <p class="hint">This adds the change to <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{toDefault && ", the version everybody works from"}, in your name{tells !== undefined && `, and tells ${tells} it's done`}.</p>
+        <p class="hint">This adds the change to <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{toDefault && ", the version everybody works from"}, in your name{tells !== undefined && `, and tells ${tells} it's done`}.{goesOn !== undefined && <> <NextAgent agent={goesOn.login} shown={goesOn.shown} todo="finish what's left, or say it's done" repo={repo} says={`${goesOn.shown} is told, and finishes what's left or says it's done.`} /></>}</p>
       </form>
     )}
   </section>
