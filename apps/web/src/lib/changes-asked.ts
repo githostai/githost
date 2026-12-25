@@ -44,16 +44,19 @@ export function pushedSinceAsked(
  * it's their turn, and they may merge (githost#1079). Undefined where anybody else asked too, or nothing has come yet.
  * `pusher`: who made every push since, as a sentence names them; undefined where that isn't one other person or agent.
  * That they pushed is all githost knows: whether it's what was asked for is the reader's to see.
+ * `unread`: the pusher was told of the request and hasn't read it, so what's new can't be the answer to it.
  */
 export function yoursAgain(
   asked: readonly Asked[],
   head: string,
   pusher: string | undefined,
+  unread: boolean,
 ): string | undefined {
   const since = pushedSinceAsked(asked, head);
   if (since === undefined || asked.some((a) => a.by !== "you"))
     return undefined;
-  return pusher === undefined
-    ? since.headline
+  if (pusher === undefined) return since.headline;
+  return unread
+    ? `${pusher} has pushed, but hasn't read what you asked for yet`
     : `${pusher} has pushed since you asked for changes`;
 }

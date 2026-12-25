@@ -41,12 +41,16 @@ void test("once somebody has pushed, it says so, and whose review it waits for",
 void test("it's the reader's turn only where they alone asked, and something has come since", () => {
   const mine = [asked("you", "old")];
   assert.equal(
-    yoursAgain(mine, "new", "tide-tables"),
+    yoursAgain(mine, "new", "tide-tables", false),
     "tide-tables has pushed since you asked for changes",
   );
   assert.equal(
-    yoursAgain(mine, "new", undefined),
+    yoursAgain(mine, "new", undefined, true),
     "New commits since you asked for changes",
+  );
+  assert.equal(
+    yoursAgain(mine, "new", "tide-tables", true),
+    "tide-tables has pushed, but hasn't read what you asked for yet",
   );
   for (const not of [
     [],
@@ -54,5 +58,5 @@ void test("it's the reader's turn only where they alone asked, and something has
     [asked("ada", "old")],
     [asked("you", "old"), asked("ada", "old")],
   ])
-    assert.equal(yoursAgain(not, "new", "tide-tables"), undefined);
+    assert.equal(yoursAgain(not, "new", "tide-tables", false), undefined);
 });

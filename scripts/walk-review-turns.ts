@@ -1,7 +1,11 @@
 // `node scripts/look.ts --walk scripts/walk-review-turns.ts`: a pull request that's back with whoever asked for changes
 // says how they were answered, in words alone or with commits, and Review opens its conversation (githost#157).
 // Made-up words only.
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Walk } from "./look.ts";
+import { listen } from "./play-agent.ts";
 
 const REPO = "harbor/slips";
 
@@ -160,6 +164,40 @@ export default async function walk(w: Walk): Promise<void> {
   await ruled(1);
   await box("asked-ruled", "Merging waits for new commits", "mb-bad");
   await put("splice.md");
+  // Pushed before it had read what was asked: what's new can't be the answer.
+  await said(
+    "unread",
+    "lead has pushed, but hasn't read what you asked for yet.",
+  );
+  await ruled(null);
+  await box(
+    "unread",
+    "lead has pushed, but hasn't read what you asked for yet See what's new.",
+    "mb-ok",
+  );
+  check(
+    "Merge is there, and doesn't stand out",
+    (await page.locator("#merge .btn-merge").count()) === 0 &&
+      (await page
+        .locator("#merge button", { hasText: "Merge into main" })
+        .count()) === 1,
+  );
+  await ruled(1);
+  let read = false;
+  const hears = listen(
+    { base, runner: seed.runner?.token ?? "", sessions: seed.sessions },
+    mkdtempSync(join(tmpdir(), "review-turns-")),
+    "lead",
+    () => read,
+  );
+  for (let i = 0; i < 40 && !read; i++) {
+    await page.goto(base + at);
+    read = (await page.locator(".heard-yes").count()) > 0;
+    if (!read) await page.waitForTimeout(1_000);
+  }
+  check("lead reads it", read);
+  read = true;
+  await hears;
   await said("pushed", "lead has pushed since you asked for changes.");
   await box(
     "pushed-ruled",

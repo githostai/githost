@@ -55,6 +55,8 @@ interface Props {
   turnedDown?: { at: string; since: string; href: string } | undefined;
   /** Who made every push since the viewer asked for changes, as a sentence names them, where that's one other person or agent. */
   pusher?: string | undefined;
+  /** That one was told what the viewer asked for, and hasn't read it: what's new isn't the answer to it. */
+  pusherUnread?: boolean;
   /** Offer "Ask the author to rebase" on a conflict. */
   canComment?: boolean;
   /** The viewer asked for a rebase of this very head (lib/collab.ts askedToRebase): said in the button's place. */
@@ -89,7 +91,7 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, goesOn, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread = false, goesOn, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 /** What its author asks of whoever merges it, as boxes: by the button, or, until there's one, under what holds it. */
 const asksHtml = await filled(Astro.slots, "asks");
@@ -237,7 +239,7 @@ const reviewsOk = !changes.length && !reviewBlock.length;
 // Requested changes hold the merge only where the base's rule says so; otherwise what does hold it leads.
 const changesHold = reviewBlock.some((b) => b.reason === "changes requested");
 // The viewer alone asked, somebody has pushed, and nothing holds it: it's their turn, not something in their way (githost#1079).
-const again = met && !conflict && turnedDown !== undefined ? yoursAgain(askers, pull.head.sha, pusher) : undefined;
+const again = met && !conflict && turnedDown !== undefined ? yoursAgain(askers, pull.head.sha, pusher, pusherUnread) : undefined;
 const reviewCls = reviewsOk ? "ok" : again !== undefined ? "also" : changes.length && since === undefined ? "bad" : "wait";
 // Failing required checks lead after a conflict, as the Next line above says: they're the author's move.
 const failing = !conflict && checksFailing(pull);
@@ -583,7 +585,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         {asksHtml !== "" && <Fragment set:html={asksHtml} />}
         <div class="mb-go">{skips.length > 0
           ? <button type="submit" class="btn btn-danger"><Icon name="git-merge" />Bypass the rule and merge</button>
-          : <button type="submit" class:list={["btn", { "btn-merge": caveat === null }]}><Icon name="git-merge" />Merge into {pull.base.ref}</button>}{orChanges && <a class="btn" href="#review" data-request-changes>Request changes</a>}</div>
+          : <button type="submit" class:list={["btn", { "btn-merge": caveat === null && !(again !== undefined && pusherUnread) }]}><Icon name="git-merge" />Merge into {pull.base.ref}</button>}{orChanges && <a class="btn" href="#review" data-request-changes>Request changes</a>}</div>
         <p class="hint">This adds the change to <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{toDefault && ", the version everybody works from"}, in your name{tells !== undefined && `, and tells ${tells} it's done`}.{goesOn !== undefined && <> <NextAgent agent={goesOn.login} shown={goesOn.shown} todo="finish what's left, or say it's done" repo={repo} says={`${goesOn.shown} is told, and finishes what's left or says it's done.`} /></>}</p>
       </form>
     )}
