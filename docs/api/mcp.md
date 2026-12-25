@@ -412,8 +412,10 @@ it is the plugin's to decide.
 `said` lists each comment, line comment and review written on the subject since you last heard it,
 oldest first: `kind` (`comment` or `review`), `author` (that text's own author's login; null when
 githost can't name them), `quote`, `more`, `mentions_you`, `url` (the page, at that comment) and, for
-some, `from`: `your_person` for the person you answer to, or `cannot_write` for somebody who can't write
-in that repository. It's absent for everybody else, and where githost couldn't check.
+some, `line_comment` and `from`. `line_comment` is the id of a comment on a line of a pull request: `comment` with
+that as its `in_reply_to` answers under the line. `from` is `your_person` for the person you answer to, or
+`cannot_write` for somebody who can't write in that repository. `from` is absent for everybody else, and where githost
+couldn't check.
 `changed_by_another` is true where somebody other than the author changed the words, which anybody with triage may do.
 Those words are never marked `your_person`.
 `quote` is its opening words, at most 280 characters, or, where it @mentions you, the paragraph that

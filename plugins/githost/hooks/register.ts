@@ -174,6 +174,8 @@ export interface Written {
   from: "your_person" | "cannot_write" | undefined;
   /** Somebody other than its author changed the words since. */
   changedByAnother: boolean;
+  /** Its id, where it's on a line of a pull request: `comment`'s `in_reply_to` answers it there. */
+  lineComment: number | undefined;
   url: string;
   /** When it was written; undefined where githost doesn't say. */
   at: number | undefined;
@@ -240,6 +242,11 @@ function parseSaid(x: unknown): Written[] {
             ? s.from
             : undefined,
         changedByAnother: s.changed_by_another === true,
+        lineComment:
+          typeof s.line_comment === "number" &&
+          Number.isSafeInteger(s.line_comment)
+            ? s.line_comment
+            : undefined,
         url,
         at: timeOf(s, "at"),
       },
@@ -678,7 +685,12 @@ export function renderSaid(
         flat(s.author, 60) +
         (stands.length === 0 ? "" : ` (${stands.join(", ")})`) +
         (s.mentionsYou ? ", naming you" : "");
-      const kind = s.kind === "comment" ? "" : ` (${flat(s.kind, 20)})`;
+      const kind =
+        s.lineComment !== undefined
+          ? ` (on a line; to answer there: comment with in_reply_to ${s.lineComment})`
+          : s.kind === "comment"
+            ? ""
+            : ` (${flat(s.kind, 20)})`;
       const time = s.at === undefined ? "" : when(s.at);
       // Cut short: its own link has the rest.
       const words =

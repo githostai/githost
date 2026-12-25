@@ -563,6 +563,37 @@ void describe("the message", () => {
     ]);
   });
 
+  void test("a comment on a line says so, and how to answer it there (githost#1066)", () => {
+    const d = parseDelivery({
+      delivery: {
+        id: "x",
+        lines: [
+          {
+            ...issue(12),
+            said: [
+              {
+                kind: "comment",
+                author: "maya",
+                quote: "What if a name has a comma?",
+                more: false,
+                mentions_you: false,
+                from: "your_person",
+                line_comment: 77,
+                url: "https://git.example.com/acme/web/pull/12#discussion_r77",
+              },
+            ],
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.equal(
+      render(d).split("\n").at(-1),
+      "  > maya (your person) (on a line; to answer there: comment with in_reply_to 77): What if a name has a comma?",
+    );
+  });
+
   void test("a quote says when its author is your person, or can't write there, and nothing it doesn't know (githost#415)", () => {
     const quote = (author: string, from?: string, mentions_you = false) => ({
       kind: "comment",
