@@ -1089,6 +1089,26 @@ it("each use that reads up to a cap, at it", async () => {
       "WHERE t.team_id BETWEEN 1000 AND 1039 AND a.account_id BETWEEN 85000 AND 85099",
   );
   await stops("more teams than it reads");
+  // Then all of it worked out, as much as it may be: those 100 with 22 roles each and their teams, and 2,500 roles of 100 agents of theirs.
+  const few = ids(AGENT + 1_000, 100);
+  await put(
+    "DELETE FROM team_members WHERE team_id BETWEEN 1000 AND 1039",
+    "INSERT INTO access (repo_id, account_id, role, creator_path, given_at) SELECT r.repo_id, m.account_id, 'read', NULL, 1 " +
+      "FROM members m CROSS JOIN (SELECT repo_id FROM repos ORDER BY repo_id LIMIT 22) r WHERE m.account_id BETWEEN 85000 AND 85099",
+    `DELETE FROM access WHERE account_id >= ${String(AGENT + 1_100)}`,
+    ...few.flatMap((id, i) => [
+      `UPDATE accounts SET chain = '${JSON.stringify([85_000 + i])}' WHERE account_id = ${String(id)}`,
+      `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) SELECT repo_id, ${String(id)}, 'read', '${pathOf(id)}', 1 FROM repos ORDER BY repo_id DESC LIMIT 25 ON CONFLICT DO NOTHING`,
+    ]),
+  );
+  expect(await get("/reach/base/only")()).toMatchObject({
+    keep: 100,
+    losses: { count: 100, agents: { count: 100 } },
+  });
+  capped.set("GET /reach/base/only, and which agents", {
+    use: only,
+    rows: await ownRowsOf(stub(), only.act),
+  });
 });
 const capped = new Map<string, { readonly use: Use; readonly rows: Rows }>();
 

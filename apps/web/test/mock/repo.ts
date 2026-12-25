@@ -5476,8 +5476,10 @@ const TENANTS: Record<
               accountId: 103,
               count: 2,
               names: ["acceptance/atlas", "acceptance/tides"],
+              keeps: { count: 1, names: ["acceptance/charts"] },
             },
           ],
+          agents: { count: 0, accountIds: [] },
         },
       });
     // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,

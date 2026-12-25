@@ -8564,7 +8564,14 @@ void describe("server rendering", () => {
       lower,
       /Lose every repository that isn(?:'|&#39;)t public:<\/strong> grace and 2 more\./,
     );
-    assert.match(lower, /<li[^>]*>hopper loses 2: atlas and tides<\/li>/);
+    assert.match(
+      lower,
+      /<li[^>]*>hopper loses 2: atlas and tides\. hopper keeps charts\.<\/li>/,
+    );
+    assert.match(
+      lower,
+      /Agents:<\/strong>\s*none of theirs loses a repository\./,
+    );
     assert.match(lower, /name="action" value="base-none"/);
     // The mock's base stays Read, and what isn't lower than it isn't asked about.
     assert.doesNotMatch(
@@ -11037,7 +11044,12 @@ void describe("server rendering", () => {
           paths: "",
         }),
       ),
-      /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then, while nothing else lets them write here\./,
+      /done=hopper is invited as Write, to this repository and nothing else of acceptance's\. They can reach it once they accept\. Their pushes are limited from then, while nothing else lets them write here\./,
+    );
+    // Under Invited, however far down that is, and on the answer to inviting somebody: where they accept, to send them.
+    assert.match(
+      await get("/acceptance/atlas/settings/access"),
+      /id="accept-url"[^>]*value="[^"]*\/atlas\/invitations"/,
     );
     // Somebody already in the organization gets it at once, as over the API (githost#1064), so it opens on the least.
     const adding = await get("/acceptance/atlas/settings/access?add=1");

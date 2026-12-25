@@ -1442,16 +1442,19 @@ const MAX_BASE_ONLY_NAMED = 10;
 /** The most members and repositories it says exactly who loses what for, and the repositories it names for each. */
 const MAX_BASE_LOSS_MEMBERS = 100;
 const MAX_BASE_LOSS_REPOS = 100;
-/** Rows of what they and their teams were given, read to work it out: 20 roles each, and as many again. */
+/** Rows of what they and their teams were given, read to work it out: 20 roles each, and as many again. The agents' as many. */
 const MAX_BASE_LOSS_ROLES = 3_000;
 const MAX_BASE_LOSS_NAMED = 10;
+const MAX_BASE_KEPT_NAMED = 3;
 
 /**
- * Who of `keep` loses which repositories, the most first; null past what it works out. `all` is those who lose every one
- * that isn't public, since what they were given is on public repositories, which anyone can read.
+ * Who of `keep` loses which repositories, the most first, and which agents lose one with their person; null past what it
+ * works out. `all` is those who lose every one that isn't public, since what they were given is on public repositories,
+ * which anyone can read. `alone` has nothing but the base role.
  */
 function baseLosses(
   context: Tenant.Context,
+  alone: readonly number[],
   keep: readonly number[],
 ): { readonly all: readonly number[]; readonly losses: BaseLosses } | null {
   if (keep.length > MAX_BASE_LOSS_MEMBERS) return null;
@@ -1463,26 +1466,62 @@ function baseLosses(
     MAX_BASE_LOSS_ROLES,
   );
   if (found === undefined) return null;
-  const losers = [...found.lost].filter(([, names]) => names.length > 0);
+  const { closed, kept } = found;
+  const has = (accountId: number, repoId: number): boolean =>
+    kept.get(accountId)?.has(repoId) === true;
+  const losers = keep
+    .map((accountId) => ({
+      accountId,
+      lost: closed.filter((r) => !has(accountId, r.repoId)),
+      keeps: closed.filter((r) => has(accountId, r.repoId)),
+    }))
+    .filter((p) => p.lost.length > 0);
   const people = losers
-    .filter(([, names]) => names.length < found.repositories)
-    .toSorted(([a, x], [b, y]) =>
-      y.length !== x.length ? y.length - x.length : a - b,
+    .filter((p) => p.keeps.length > 0)
+    .toSorted((x, y) =>
+      y.lost.length !== x.lost.length
+        ? y.lost.length - x.lost.length
+        : x.accountId - y.accountId,
     );
+  const every = new Set(closed.map((r) => r.repoId));
+  const agents =
+    closed.length === 0
+      ? []
+      : ReachSql.selectAgentsLosing(
+          context.sql,
+          [...every],
+          new Map([
+            ...alone.map((id) => [id, every] as const),
+            ...losers.map(
+              (p) =>
+                [p.accountId, new Set(p.lost.map((r) => r.repoId))] as const,
+            ),
+          ]),
+          MAX_BASE_LOSS_ROLES,
+        );
   return {
-    all: losers
-      .filter(([, names]) => names.length === found.repositories)
-      .map(([accountId]) => accountId),
+    all: losers.filter((p) => p.keeps.length === 0).map((p) => p.accountId),
     losses: {
-      repositories: found.repositories,
+      repositories: closed.length,
       count: people.length,
       people: people
         .slice(0, MAX_BASE_ONLY_NAMED)
-        .map(([accountId, names]) => ({
+        .map(({ accountId, lost, keeps }) => ({
           accountId,
-          count: names.length,
-          names: names.slice(0, MAX_BASE_LOSS_NAMED),
+          count: lost.length,
+          names: lost.slice(0, MAX_BASE_LOSS_NAMED).map((r) => r.name),
+          keeps: {
+            count: keeps.length,
+            names: keeps.slice(0, MAX_BASE_KEPT_NAMED).map((r) => r.name),
+          },
         })),
+      agents:
+        agents === undefined
+          ? null
+          : {
+              count: agents.length,
+              accountIds: agents.slice(0, MAX_BASE_ONLY_NAMED),
+            },
     },
   };
 }
@@ -1496,7 +1535,7 @@ function baseOnly(access: Tenant.ContextAccess): BaseOnlyAnswer {
     context.sql,
     MAX_BASE_ONLY,
   );
-  const found = more ? null : baseLosses(context, keep);
+  const found = more ? null : baseLosses(context, accountIds, keep);
   const all = [...accountIds, ...(found?.all ?? [])].toSorted((a, b) => a - b);
   return {
     count: all.length,

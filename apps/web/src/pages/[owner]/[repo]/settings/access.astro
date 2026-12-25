@@ -6,12 +6,13 @@
 // (lib/repo/access.ts). `?add=1&login=<login>` opens the form with them in it, or theirs to change if they're here:
 // an agent's start form sends its person here when it can't work in the repository. The repository's teams are its admins' to read:
 // a maintainer sees the rest.
-import { accountPath, orgSettingsPath, plural, repoParam, repoSettingsPath, teamPath } from "../../../../lib/format";
+import { accountPath, orgSettingsPath, plural, repoParam, repoPath, repoSettingsPath, teamPath } from "../../../../lib/format";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import AgentMaker from "../../../../components/AgentMaker.astro";
 import LiftedBy from "../../../../components/LiftedBy.astro";
 import Button from "../../../../components/Button.astro";
 import Label from "../../../../components/Label.astro";
+import CloneUrl from "../../../../components/CloneUrl.astro";
 import InvitedRow from "../../../../components/InvitedRow.astro";
 import Confirm from "../../../../components/Confirm.astro";
 import CouldntRead from "../../../../components/CouldntRead.astro";
@@ -62,6 +63,8 @@ const writesMain = Astro.url.searchParams.get("main") === "1";
 const listed: Record<string, string> = { ...(find === "" ? {} : { find }), ...(everywhere ? { everywhere: "1" } : {}), ...(writesMain ? { main: "1" } : {}) };
 const keep: Record<string, string> = { ...listed, ...(role === undefined ? {} : { role, ...keyQuery(at) }) };
 const withQ = (q: Record<string, string>) => `${here}?${new URLSearchParams({ ...keep, ...q })}`;
+/** After adding somebody: without a search, which was for whoever was looked for before, and would hide them. */
+const added = (q: Record<string, string>) => `${here}?${new URLSearchParams(q)}`;
 const back = Object.keys(keep).length > 0 ? `${here}?${new URLSearchParams(keep)}` : here;
 const owner = repo.owner ?? name.slice(0, name.indexOf("/"));
 
@@ -92,8 +95,8 @@ if (Astro.request.method === "POST" && manage) {
         const was = form.get("permission_was");
         const seen = typeof was !== "string" ? null : { role: toPermission(was), refs: parsePatterns(String(form.get("patterns_was") ?? "")), paths: parsePaths(String(form.get("paths_was") ?? "")) };
         const how = await grantAccess(services, found, login, permission, limits, seen);
-        if (how !== "granted") return Astro.redirect(withQ({ done: login.includes("/") ? `${login} is invited as ${permissionLabel(permission)}. ${how.heldTo ?? `An owner of ${login.slice(0, login.indexOf("/"))}`} accepts for it.${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? ` Their pushes are limited from then${repo.ownerIsOrg === true ? ", while nothing else lets them write here" : ""}.` : ""}` }), 303);
-        return Astro.redirect(withQ({ done: action === "add" ? `${login} can now reach the repository as ${permissionLabel(permission)}.` : `${login} is now ${permissionLabel(permission)}.` }), 303);
+        if (how !== "granted") return Astro.redirect(added({ invited: "1", done: login.includes("/") ? `${login} is invited as ${permissionLabel(permission)}. ${how.heldTo ?? `An owner of ${login.slice(0, login.indexOf("/"))}`} accepts for it.${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}${repo.ownerIsOrg === true ? `, to this repository and nothing else of ${owner}'s` : ""}. They can reach it once they accept.${limits.refs !== null || limits.paths !== null ? ` Their pushes are limited from then${repo.ownerIsOrg === true ? ", while nothing else lets them write here" : ""}.` : ""}` }), 303);
+        return Astro.redirect(action === "add" ? added({ done: `${login} can now reach the repository as ${permissionLabel(permission)}.` }) : withQ({ done: `${login} is now ${permissionLabel(permission)}.` }), 303);
       }
     } else if (action === "cancel-invite") {
       await cancelInvitation(services, found, Number(form.get("id")));
@@ -144,6 +147,8 @@ const org = view.orgTeams !== null ? name.split("/")[0]! : null;
 // GitHub's names for this page: "Collaborators and teams" where an org owns the repository.
 const heading = org !== null ? "Collaborators and teams" : "Collaborators";
 const invites = view.invites;
+/** Where whoever is invited accepts: the same address for all of them, and for whoever answers for an agent. */
+const accepting = new URL(`${repoPath(name)}/invitations`, Astro.url.origin).href;
 const teams = view.teams;
 // The add-a-team menu: the org's first 100 teams as suggestions; past them, any team's name typed.
 // Teams are an org's: a person's repository has none to add.
@@ -203,7 +208,7 @@ const FEW = 10;
     {manage && formFor === undefined && <Button slot="actions" variant="primary" href={`${withQ({ add: "1" })}#grant`}>Add users or agents</Button>}
   </PageHeader>
   <div class="stack-lg">
-    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}{note.kind === "ok" && q.get("invited") === "1" && <CloneUrl id="accept-now" url={accepting} label="Send them where they accept" copyLabel="Copy where they accept" class="ac-accept-now" />}</Flash>}
 
     {formFor !== undefined && (
       <section class="set-sec" aria-labelledby="grant-h" id="grant">
@@ -410,6 +415,10 @@ const FEW = 10;
               <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.type === "Bot" ? heldWords({ ...i, isPublic }) : undefined} noteLink={i.personRole === null && i.heldTo !== null ? { words: `Add ${i.heldTo}`, href: withQ({ add: "1", login: i.heldTo }) } : undefined} />
             ))}
           </ul>
+          <div class="set-foot ac-accept">
+            <CloneUrl id="accept-url" url={accepting} label="Where they accept" copyLabel="Copy where they accept" />
+            <p class="hint">The same address for everyone invited here. It also waits in their notifications.</p>
+          </div>
         </div>
       </section>
     )}
@@ -493,6 +502,9 @@ const FEW = 10;
   .ac-find-icon { position: absolute; display: inline-flex; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; }
   .ac-find > input { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--space-inline) * 2 + 16px); } /* spacing: room for the icon set over it */
   .ac-more { margin: 0; padding: var(--space-inline) var(--pad-inline) var(--space-parts); font-size: var(--text-sm); }
+  .ac-accept { flex-direction: column; align-items: stretch; }
+  .ac-accept > .hint { margin: 0; }
+  .ac-accept-now { margin-top: var(--space-inline); }
   .ac-perm {
     color: var(--fg-default);
     font-weight: var(--fw-medium);

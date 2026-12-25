@@ -1158,9 +1158,12 @@ function selectBaseOnly(
   };
 }
 
+/** A repository that isn't public. */
+type Closed = { readonly repoId: number; readonly name: string };
+
 /**
- * The repositories of `ownerId`'s that aren't public which each of `accountIds` reaches only by the base role, by name:
- * all but those a collaborator row of theirs or a team gives. Undefined where there are more than `bound` repositories,
+ * The repositories of `ownerId`'s that aren't public (`closed`), by name, and which of them each of `accountIds` has
+ * without the base role, from a collaborator row of theirs or a team. Undefined where there are more than `bound` repositories,
  * since it's each person against each of them, or more than `roles` rows to read of what these people and their teams
  * were given: those that stand no more, or are kept for a deleted repository, are read too, so they count.
  */
@@ -1172,16 +1175,12 @@ function selectBaseLosses(
   roles: number,
 ):
   | {
-      readonly repositories: number;
-      readonly lost: ReadonlyMap<number, readonly string[]>;
+      readonly closed: readonly Closed[];
+      readonly kept: ReadonlyMap<number, ReadonlySet<number>>;
     }
   | undefined {
   const repos = sql
-    .exec<{
-      readonly repoId: number;
-      readonly name: string;
-      readonly visibility: string;
-    }>(
+    .exec<Closed & { readonly visibility: string }>(
       "SELECT repo_id AS repoId, name, visibility FROM repos WHERE owner_id = ? ORDER BY name_lc, repo_id LIMIT ?",
       ownerId,
       bound + 1,
@@ -1246,17 +1245,101 @@ function selectBaseLosses(
       for (const repoId of given.get(teamId) ?? [])
         kept.get(accountId)?.add(repoId);
   }
-  return {
-    repositories: closed.length,
-    lost: new Map(
-      accountIds.map((id) => [
-        id,
-        closed
-          .filter((r) => kept.get(id)?.has(r.repoId) !== true)
-          .map((r) => r.name),
-      ]),
-    ),
+  return { closed, kept };
+}
+
+/**
+ * The agents who lose one of `closed` because their person does: `lostBy` says which each person loses. An agent never
+ * does more than the person at the root of its chain (lowestRank), so it's those with a role there of their own, a
+ * collaborator row or "all of" (agentRank says which decides). Lowest ids first, the retired and the revoked left out.
+ * Undefined where there are more than `bound` rows to read.
+ */
+function selectAgentsLosing(
+  sql: SqlStorage,
+  closed: readonly number[],
+  lostBy: ReadonlyMap<number, ReadonlySet<number>>,
+  bound: number,
+): readonly number[] | undefined {
+  const person =
+    "(SELECT j.value FROM json_each(c.chain) j WHERE j.value < ? LIMIT 1) AS personId, " +
+    "(c.retired_at IS NULL AND c.revoked_at IS NULL) AS live";
+  const direct = sql
+    .exec<{
+      readonly agentId: number;
+      readonly repoId: number;
+      readonly rank: number;
+      readonly personId: number | null;
+      readonly live: number;
+    }>(
+      "SELECT a.account_id AS agentId, a.repo_id AS repoId, " +
+        accessRank("a") +
+        " AS rank, " +
+        person +
+        " FROM json_each(?) l CROSS JOIN repos r ON r.repo_id = l.value CROSS JOIN access a ON a.repo_id = r.repo_id " +
+        "AND a.account_id >= ? CROSS JOIN accounts c ON c.account_id = a.account_id LIMIT ?",
+      AGENT_IDS,
+      JSON.stringify(closed),
+      AGENT_IDS,
+      bound + 1,
+    )
+    .toArray();
+  let left = bound - direct.length;
+  if (left < 0) return undefined;
+  const losing = new Set<number>();
+  // Where a row of its own, or being kept out, decides in place of "all of".
+  const decided = new Map<number, Set<number>>();
+  const decide = (agentId: number, repoId: number): void => {
+    const theirs = decided.get(agentId);
+    if (theirs === undefined) decided.set(agentId, new Set([repoId]));
+    else theirs.add(repoId);
   };
+  for (const { agentId, repoId, rank, personId, live } of direct) {
+    decide(agentId, repoId);
+    if (
+      live !== 0 &&
+      rank > 0 &&
+      personId !== null &&
+      lostBy.get(personId)?.has(repoId) === true
+    )
+      losing.add(agentId);
+  }
+  // `r` as no repository: only the marks on every one count (allRank).
+  const everywhere = sql
+    .exec<{
+      readonly agentId: number;
+      readonly rank: number;
+      readonly personId: number | null;
+      readonly live: number;
+    }>(
+      "SELECT al.account_id AS agentId, " +
+        allRank("al") +
+        " AS rank, " +
+        person +
+        " FROM (SELECT 0 AS repo_id) r CROSS JOIN agent_all al CROSS JOIN accounts c ON c.account_id = al.account_id LIMIT ?",
+      AGENT_IDS,
+      left + 1,
+    )
+    .toArray();
+  left -= everywhere.length;
+  if (left < 0) return undefined;
+  const out = sql
+    .exec<{ readonly agentId: number; readonly repoId: number }>(
+      "SELECT so.account_id AS agentId, so.repo_id AS repoId FROM json_each(?) l CROSS JOIN shut_out so ON so.repo_id = l.value LIMIT ?",
+      JSON.stringify(closed),
+      left + 1,
+    )
+    .toArray();
+  if (out.length > left) return undefined;
+  for (const { agentId, repoId } of out) decide(agentId, repoId);
+  for (const { agentId, rank, personId, live } of everywhere) {
+    if (live === 0 || rank === 0 || personId === null) continue;
+    for (const repoId of lostBy.get(personId) ?? [])
+      if (decided.get(agentId)?.has(repoId) !== true) {
+        losing.add(agentId);
+        break;
+      }
+  }
+  return [...losing].toSorted((a, b) => a - b);
 }
 
 function putBase(sql: SqlStorage, role: Reach.Role | null): Reach.Role | null {
@@ -3832,6 +3915,7 @@ export {
   whichMembers,
   putBase,
   selectBaseOnly,
+  selectAgentsLosing,
   selectBaseLosses,
   insertTeam,
   invitationsMadeToday,
