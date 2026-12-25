@@ -11,3 +11,23 @@ ALTER TABLE codespaces_secrets ADD COLUMN value_version INTEGER;
 UPDATE codespaces_secrets SET value_version = 1, value_at = created_at,
   value_by = iif(updated_at = created_at, updated_by, NULL)
 WHERE version = 1;
+
+-- What that leaves unknown, the object's own log may have: the newest entry that brought a name to the version it's at.
+-- Two kinds date nothing: one written as the log began says only what stood already, and a restored secret's is dated by
+-- the restore. One pass over the level's entries, however many secrets there are, and past the saved keys': SQLite would
+-- take the index by `origin` for this, and compares a column with an index's expression only once `+` drops its affinity.
+UPDATE codespaces_secrets SET value_version = version, value_at = COALESCE(value_at, saved.at),
+  value_by = COALESCE(value_by, saved.by_id)
+FROM (
+  SELECT json_extract(entry, '$.after.name') AS name, json_extract(entry, '$.after.version') AS to_version,
+    json_extract(entry, '$.at') AS at, json_extract(entry, '$.by.id') AS by_id,
+    json_extract(entry, '$.from.why') AS why, json_extract(entry, '$.after.restoredFrom') AS restored, MAX(seq)
+  FROM codespaces_level l CROSS JOIN audit_log INDEXED BY audit_log_on
+  WHERE json_extract(entry, '$.on.kind') = +l.kind AND json_extract(entry, '$.on.id') = +l.id AND origin IS NULL
+    AND json_extract(entry, '$.what') = 'secret' AND json_extract(entry, '$.after.name') IS NOT NULL
+    AND json_extract(entry, '$.before.version') IS NOT json_extract(entry, '$.after.version')
+  GROUP BY 1, 2
+) AS saved
+WHERE saved.name = codespaces_secrets.name AND saved.to_version = codespaces_secrets.version
+  AND (value_at IS NULL OR value_by IS NULL)
+  AND saved.why IS NOT 'already-there' AND saved.restored IS NULL;
