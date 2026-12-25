@@ -113,6 +113,8 @@
 }
 .set-add > .login-picked {
   flex-basis: 100%;
+  /* As close to its box as under a box alone, though the form sets its rows farther apart. */
+  margin-block: calc(var(--space-pair) - var(--space-parts));
 }
 /* Empty, it keeps its room, so what's under the box never moves (LoginBox). Without a script it's never filled. */
 @media (scripting: none) {
