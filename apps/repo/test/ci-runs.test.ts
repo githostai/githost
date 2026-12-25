@@ -135,6 +135,7 @@ const savesKey = (w: World, name: string, workflows = true) =>
         sure: false,
         agents: [],
         repoIds: [],
+        reposUntil: null,
         where: {
           hosts: ["api.example.com"],
           headers: [{ header: "authorization", how: "bearer" }],

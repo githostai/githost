@@ -8,7 +8,7 @@ import type * as Keys from "./keys.ts";
  * key is given to nobody as it's saved, so who gets it is only an account's to send. */
 type Save = Omit<
   Keys.SaveBody,
-  keyof Keys.Write | "workflows" | "sure" | "agents" | "repoIds"
+  keyof Keys.Write | "workflows" | "sure" | "agents" | "repoIds" | "reposUntil"
 > & {
   readonly workflows?: boolean;
   readonly sure?: boolean;
