@@ -596,6 +596,29 @@ void test("a comment that names nobody is read by the agent that opened the pull
   assert.equal(hearsUnnamed(org, ines, false), undefined);
 });
 
+void test("on an issue the agent opened too, unless it's somebody else's to do", () => {
+  const ines = { name: "ines", kind: "user" };
+  const issue: { user: User } = {
+    user: {
+      login: "ines/builder-7",
+      type: "Bot",
+      agent_owner: { login: "ines", type: "User" },
+    },
+  };
+  const to = (...logins: string[]) =>
+    hearsUnnamed(
+      issue,
+      ines,
+      true,
+      logins.map((login) => ({ login })),
+    );
+  assert.equal(to(), "ines/builder-7");
+  assert.equal(to("ines"), "ines/builder-7");
+  assert.equal(to("sam"), undefined);
+  assert.equal(to("ines", "sam"), undefined);
+  assert.equal(to("sam", "ines/builder-7"), "ines/builder-7");
+});
+
 void test("and by nobody else once it names somebody", () => {
   const hears = "ines/Builder-7";
   const at = Number.MAX_SAFE_INTEGER;

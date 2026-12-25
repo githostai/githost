@@ -1782,6 +1782,7 @@ function writeComments(
       mentions,
       reviewId === null
         ? IssuesOps.ownersWords(
+            sql,
             acting,
             mustIssueRow(access, number),
             mentions,
