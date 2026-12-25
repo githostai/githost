@@ -137,7 +137,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
   .wt .wt-step { padding-inline-start: 4ch /* spacing: a wrapped line's indent, in the text's own characters */; text-indent: -4ch; font-family: var(--font-mono); }
   .wt-word { display: inline-block; max-width: 100%; text-indent: 0; }
   /* The question is what a person comes for: in ink, at reading size. What it was asked on is under it, quieter. */
-  .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); }
+  .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-act { margin-top: var(--space-inline); }
   /* Seen to while the page is open: it keeps its room, so nothing moves under a hand, and offers nothing (live-page.ts). */
