@@ -197,6 +197,87 @@ void describe("continue or rest", () => {
     assert.equal(await check.stopping({ background: true }, false), undefined);
   });
 
+  void test("all it waits on is a command its person was asked about: asked once for each whether its goal is met, and it still rests as waiting (githost#1075)", async () => {
+    const { check, githost, rested } = setUp();
+    const permission = { on: "permission", person: true };
+    const stops = async (waiting: readonly object[], state?: string) => {
+      githost(async () => ({ ...answer("none", state), waiting }));
+      return await check.stopping({ background: false }, false);
+    };
+    // One another conversation asked, which this one may know nothing of.
+    assert.equal(await stops([permission]), undefined);
+    check.put("q1");
+    // Something else is pending too, or its own work runs, or it has said that it's done.
+    assert.equal(
+      await stops([permission, { on: "check", person: false }]),
+      undefined,
+    );
+    assert.equal(await stops([permission], "says_done"), undefined);
+    githost(async () => ({ ...answer(), waiting: [permission] }));
+    assert.equal(await check.stopping({ background: true }, false), undefined);
+
+    const words = (await stops([permission])) ?? "";
+    assert.match(words, /^githost: you stopped with your goal open/);
+    assert.match(words, /\n> Index the field notes\n/);
+    assert.match(words, /`goal_done`/);
+    assert.doesNotMatch(words, /keep going/i);
+    // It counts as waiting before it answers, so one that still needs the command never shows as stopped.
+    assert.deepEqual(rested.at(-1), {
+      version: 3,
+      as: "waiting",
+      on: ["permission"],
+      person_only: true,
+    });
+    // Once: neither its next stop nor the same command refused again brings it back. Another question does.
+    assert.equal(await stops([permission]), undefined);
+    check.put("q1");
+    assert.equal(await stops([permission]), undefined);
+    check.put("q2");
+    assert.notEqual(await stops([permission]), undefined);
+  });
+
+  void test("asked if its goal is met, it isn't asked again for another form of the command, or for one that's been answered (githost#1075)", async () => {
+    const { check, githost } = setUp();
+    const permission = { on: "permission", person: true };
+    const stops = async (
+      waiting: readonly object[],
+      reopened: boolean,
+      ready: readonly object[] = [],
+    ) => {
+      githost(async () => ({ ...answer(), waiting, ready }));
+      return await check.stopping({ background: false }, reopened);
+    };
+    const asked = /^githost: you stopped with your goal open/;
+    // Asked first after the ordinary nudge, which keeps its turn going too.
+    assert.match((await stops([], false)) ?? "", /not yet called done/);
+    check.put("deploy");
+    assert.match((await stops([permission], true)) ?? "", asked);
+    // It tries the same in other words, in the turn that began.
+    check.put("deploy; echo $?");
+    assert.equal(await stops([permission], true), undefined);
+    // A later turn's is new.
+    check.put("announce");
+    assert.match((await stops([permission], false)) ?? "", asked);
+
+    // Answered before its turn ended: nothing of that is waited on, then or when another conversation's is.
+    assert.equal(await stops([permission], true), undefined);
+    check.put("publish");
+    assert.doesNotMatch((await stops([], false)) ?? "", asked);
+    assert.equal(await stops([permission], false), undefined);
+
+    // A review waits on it: that alone is said, since this says to stop, and this at its next stop.
+    check.put("post");
+    const review = {
+      kind: "review",
+      title: "Sunday hours",
+      url: "https://githost.test/maya/notes/pull/2",
+    };
+    const first = (await stops([permission], false, [review])) ?? "";
+    assert.match(first, /this still waits on you/);
+    assert.doesNotMatch(first, asked);
+    assert.match((await stops([permission], true, [review])) ?? "", asked);
+  });
+
   void test("a prompt after the nudge starts over, and its turn isn't counted as the nudge's", async () => {
     const { check, asked } = setUp();
     assert.notEqual(
