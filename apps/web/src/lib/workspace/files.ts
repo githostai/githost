@@ -139,7 +139,11 @@ export async function saveFile(
     };
   }
   const { why: w, type } = await why(res);
-  return { kind: "failed", why: w, asleep: type === "not-running" };
+  return {
+    kind: "failed",
+    why: w,
+    asleep: type === "not-running" || type === "didnt-start",
+  };
 }
 
 /** Something the page has open changed on the machine. */

@@ -26,6 +26,8 @@ import {
   runPath,
 } from "../format";
 import { localOf } from "./subject.ts";
+import { toAnswer } from "../answering";
+import { actorWaits } from "../ready";
 import { people } from "../repo/collab";
 import { readyFor, isYours } from "../ready-list";
 import { readReviews, repoNames } from "../reviews/read";
@@ -112,7 +114,9 @@ export function actOf(t: Thread): string {
   const page = pageOf({ ...t, repository: t.repository });
   if (t.reason === "mention" || t.reason === "team_mention") {
     const named = t.said?.find((w) => w.mentions_you);
-    if (named !== undefined) return localOf(named.url);
+    // Where its sender still waits for the reader, they come to answer (githost#1089).
+    if (named !== undefined)
+      return actorWaits(t) ? toAnswer(localOf(named.url)) : localOf(named.url);
   }
   return page;
 }

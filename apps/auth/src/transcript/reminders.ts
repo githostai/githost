@@ -8,7 +8,7 @@ export const REMINDER =
   /^The [\w-]+ plugin sent a message[^\n]*:\s+githost: (?:there's work under your name on githost|you've changed files here|Still on this\?|your goal changed)/;
 
 /**
- * githost's own words from its stop hook, which ask about the agent's goal (register.ts renderNudge, renderAsks and UNMARKED). By
+ * githost's own words from its stop hook, which ask about the agent's goal (register.ts renderNudge, renderPut, renderAsks and UNMARKED). By
  * its words, since a repository may have a stop hook too, and what the agent says after that one is about its work.
  */
 export const GOAL_REMINDER =

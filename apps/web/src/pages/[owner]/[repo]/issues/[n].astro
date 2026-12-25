@@ -2,6 +2,8 @@
 // One issue: its description and conversation (comments and events in time order), reactions,
 // and the sidebar (assignees, labels, milestone). Every control shows only to someone who may use
 // it; where one is withheld, a line says why. A pull request's number redirects to its page.
+import { answering } from "../../../../lib/answering";
+import { gist } from "../../../../lib/feedrows";
 import Opened from "../../../../components/collab/Opened.astro";
 import LeftOff from "../../../../components/collab/LeftOff.astro";
 import LeftOffLine from "../../../../components/collab/LeftOffLine.astro";
@@ -60,6 +62,9 @@ import { assignedAgents } from "../../../../lib/repo/assigned";
 import { onIt } from "../../../../lib/repo/on-it";
 import { githubImportPath, historyPath, agentNamed, issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
+import TickForm from "../../../../components/collab/TickForm.astro";
+import { TICK_FORM } from "../../../../lib/merge-asks";
+import { withTickBoxes } from "../../../../lib/tick-boxes";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../lib/already-found";
@@ -230,6 +235,11 @@ const msNames = new Map(milestones.items.map((m) => [m.number, m.title]));
 // (who took part, linked pull requests) comes from the entries it holds.
 const held = windowEntries(win);
 const comments = held.filter(isCommented);
+/** The question they came to answer, and whose (githost#1089). */
+const question = answering(Astro.url, comments, me?.name);
+const answers = question === undefined ? undefined : agentNamed(question.user.login, undefined, naming.where, naming.me).shown;
+/** Said again in the box where other comments are between the two. */
+const askedHere = question === undefined || comments.at(-1)?.id === question.id ? undefined : { words: gist(question.body ?? ""), href: `#issuecomment-${question.id}` };
 // What's pinned to the top (Pinned), each linking to its place: on this page, or on the page that draws it.
 const pins = pinnedRows(
   data.page.pinned,
@@ -252,10 +262,12 @@ const composes = !(issue.locked && !can.can_comment.ok);
 // edit it (promote's rule): its words on hover with a mouse, a quiet icon at the line's end elsewhere
 // (styles/components/convert.css), so four tasks don't carry four rows of it. A sub-issue takes triage: its author without it gets an issue the line names.
 const convert = can.can_label.ok ? "Convert to sub-issue" : "Convert to issue";
-const bodyHtml =
+const offered =
   can.can_edit.ok && issue.body_html !== undefined
     ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}" title="${convert}"><svg class="octicon convert-i" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS["issue-opened"]}</svg><span class="convert-t">${convert}</span></button></form>`)
     : issue.body_html;
+// Its boxes tick, for the same people.
+const bodyHtml = can.can_edit.ok && offered !== undefined ? withTickBoxes(offered, issue.body ?? "", TICK_FORM.body) : offered;
 // A comment's Edit and Delete: its author, or someone with write access (the API's rule: triage).
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
@@ -321,6 +333,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
           {issue.user.outside !== undefined && found.view.copied !== undefined && <p class="small muted">Copied from <a href={githubImportPath(name)}>{found.view.copied.repository} on GitHub</a> <Time at={found.view.copied.startedAt} />.</p>}
           <LeftOff repoId={found.repoId} number={num} at={readAt} news={fresh === null ? undefined : { ...fresh, lines: 0 }} href={lineAt === undefined ? `${here}#left-off` : undefined} pinned={pins.length} />
           <Comment id="issue-body" user={issue.user} block={blockFrom(me, repo, issue.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} session={issue.session} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${issue.number}/body`, here) } : undefined} />
+          {can.can_edit.ok && <TickForm at="body" action={here} />}
           <Pinned rows={pins} owners={owners} />
           <ol class="conv-list" data-more-list="timeline" data-live-adds="timeline">
             {timeline.map((x, i) => <>{i === lineAt && <LeftOffLine />}{"more" in x ? (
@@ -331,13 +344,13 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
                   pinned={it.c.pinned} pinning={data.page.viewer.can.pin.allowed ? { action: here, entry: String(it.c.id) } : undefined}
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
                 editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
-                deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} /></li>
+                deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} >{it.c.id === question?.id && can.can_comment.ok && composes && <p class="answer-to"><a class="btn btn-sm" href="#comment-body">Answer {answers}</a></p>}</Comment></li>
             ) : it.k === "event" ? <EventRow repo={name} pinned={pinnedIds} e={it.e} milestones={msNames} chunk={chunk} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${issue.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{asked.filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, naming.where, naming.me).shown} at={x.event?.at} repo={name} number={issue.number} />)}</EventRow> : null)(x.it, x.chunk)}</>)}
           </ol>
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
-        {composes && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number, hears: hearsUnnamed(issue, me ?? null, { name, writes: repo.permissions?.push === true }, issue.assignees) }} />}
+        {composes && <Composer answers={answers} asked={askedHere} noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number, hears: hearsUnnamed(issue, me ?? null, { name, writes: repo.permissions?.push === true }, issue.assignees) }} />}
       </div>
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={away} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then

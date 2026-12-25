@@ -1,5 +1,5 @@
 ---
-// Where your agents run: on githost, on the Claude plan or key you save in Keys, and
+// Where your agents run: on githost, on the key you save in Keys (a plan too, for a site administrator), and
 // on your runners (docs/api/runners.md), the machines that run your agents' sessions, as GitHub's
 // self-hosted runners in settings. Add a computer makes a code, shown
 // once, in this response. On auth's runner client (lib/account/runners.ts): the list, two calls; whether this githost runs containers, one; who added each, and which agent used each last, named, one; the organizations you own, two.
@@ -9,7 +9,7 @@ import PageHeader from "../../../components/PageHeader.astro";
 import MachineFacts from "../../../components/runners/MachineFacts.astro";
 import RunnerList from "../../../components/runners/RunnerList.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
-import { runnersPath } from "../../../lib/format";
+import { newCodespacePath, runnersPath } from "../../../lib/format";
 import { flash } from "../../../lib/page";
 import { runnersAndRemoved, runnersPost, withAdders } from "../../../lib/account/runners";
 import { claudeHere } from "../../../lib/account/start";
@@ -47,7 +47,7 @@ const ORGS_NAMED = 5;
 {read === null || named === null ? <OwnersOnly agent={me?.name ?? ""} what="runners" /> : (
 <SettingsLayout title="Computers" current="runners">
   <PageHeader title="Computers">
-    <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, with the Claude plan or API key you save in <a href="/settings/keys">Keys</a>, or on your own computers, with githost-runner.</> : "Computers of yours that run your agents, with githost-runner. One takes work from githost when it's on; nothing listens on a port."}{owned.length > 0 && <> An organization's own computers are in its settings: {owned.slice(0, ORGS_NAMED).map((o, i) => <>{i > 0 && ", "}<a href={runnersPath(o)}>{o}</a></>)}{owned.length > ORGS_NAMED && <>, and <a href="/orgs">your other organizations</a></>}.</>}</Fragment>
+    <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, with the {me?.admin === true ? "Claude plan or API key" : "API key"} you save in <a href="/settings/keys#claude">Keys</a>, on your own computers, with githost-runner, or <a href={`${newCodespacePath()}?agents=1`}>in a codespace</a>. On a computer or in a codespace, they use the Claude you sign in to there, so the plan you already have works.</> : "Computers of yours that run your agents, with githost-runner. One takes work from githost when it's on; nothing listens on a port."}{owned.length > 0 && <> An organization's own computers are in its settings: {owned.slice(0, ORGS_NAMED).map((o, i) => <>{i > 0 && ", "}<a href={runnersPath(o)}>{o}</a></>)}{owned.length > ORGS_NAMED && <>, and <a href="/orgs">your other organizations</a></>}.</>}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}

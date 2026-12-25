@@ -750,6 +750,33 @@ function selectTitles(
     }));
 }
 
+/** Of `numbers`, the pull requests merged since `since`: each one's description, what its author is here and who merged it, two rows each. */
+function selectMergedBodies(
+  sql: SqlStorage,
+  numbers: readonly number[],
+  since: number,
+): {
+  readonly number: number;
+  readonly body: string;
+  readonly relation: string;
+  readonly mergedById: number | null;
+}[] {
+  return sql
+    .exec<{
+      number: number;
+      body: string;
+      relation: string;
+      mergedById: number | null;
+    }>(
+      "SELECT i.number, i.body, i.author_relation AS relation, p.merged_by_id AS mergedById FROM issues AS i " +
+        "LEFT JOIN pulls AS p ON p.number = i.number " +
+        "WHERE i.number IN (SELECT value FROM json_each(?)) AND i.is_pull = 1 AND i.merged_at > ?",
+      JSON.stringify(numbers),
+      since,
+    )
+    .toArray();
+}
+
 /**
  * What landed for issue `number` since `since`: the pull requests here that name it and merged since, and the
  * commits on the default branch that name it or closed it. At most `look` of each are looked at, by the indexes
@@ -2754,7 +2781,7 @@ function answerAskers(
   number: number,
   account: Repo.AccountId,
   once: boolean,
-): Repo.AccountId[] {
+): { readonly asker: Repo.AccountId; readonly first: boolean }[] {
   const askers = sql
     .exec<{ asker: number; answered: number }>(
       "SELECT asker_id AS asker, answered FROM issue_asks WHERE number = ? AND account_id = ?",
@@ -2774,7 +2801,7 @@ function answerAskers(
       number,
       account,
     );
-  return askers.map((a) => a.asker);
+  return askers.map((a) => ({ asker: a.asker, first: a.answered === 0 }));
 }
 
 // ---- comments ----
@@ -5405,6 +5432,7 @@ export {
   selectRepoComments,
   selectHeadlines,
   selectLanded,
+  selectMergedBodies,
   selectTitles,
   selectOpenTitles,
   insertClosing,

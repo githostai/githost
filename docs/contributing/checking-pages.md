@@ -81,6 +81,13 @@ what it says, and answer only from what that agent could know.
 The window is mara's, unless the walk says `export const as = "jo"`. With `SEED_ACCESS=1`, jo has just joined and has nothing yet, for a round
 about somebody's first repository, key or agent. A walk of your own can set that and then call `scripts/newcomer.ts`.
 
+`scripts/newcomer-leaked.ts` is a key that leaked a week ago, saved in three places. One is its replacement, and one can only be told from it by its history.
+Its header says which. It's also how to make something look days old, when a round needs dates that disagree.
+
+`scripts/newcomer-program.ts` is somebody's first program, on a test account of a deployed githost or with `live-here.ts` on one served here. They press **Start**
+for real, and a made-up computer is there for the lead to run on, so nobody's Claude plan pays. You play the lead, in what real leads wrote when they were given the same.
+Have somebody at home ask them, before the lead has spoken, whether it's being built already: what they answer is what the page told them.
+
 `LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
 
 The whole team is some 200 agents and a hundred trial pull requests, which take long to make on a busy computer. A round that isn't about having many

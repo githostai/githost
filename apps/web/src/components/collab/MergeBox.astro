@@ -37,6 +37,8 @@ interface Props {
   repo: string;
   /** Its own border, corners and ground. Off inside a card that has them (a pull request's station). Default true. */
   framed?: boolean;
+  /** False while they're here to answer an agent: the answer is what the page is for then, and has its loud button. */
+  awaits?: boolean;
   pull: Pull;
   /** Each reviewer's latest review that counts (not dismissed). */
   reviews: PullReview[];
@@ -92,7 +94,7 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread, goesOn, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, awaits = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread, goesOn, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 /** What its author asks of whoever merges it, as boxes: by the button, or, until there's one, under what holds it. */
 const asksHtml = await filled(Astro.slots, "asks");
@@ -255,10 +257,10 @@ const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclus
 const unfinished = checks.some((c) => c.conclusion === null) || statuses.some((x) => x.state === "pending");
 const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length && again === undefined ? { headline: since?.headline ?? "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : held ? { headline: "A run is waiting for approval", sub: "Its checks haven't run. None of them is required here, so it can still merge." } : unfinished ? { headline: "Some checks haven't finished", sub: "None of them is required here, so it can still merge." } : null;
 const headline = caveat !== null ? caveat.headline : met ? (again ?? "Ready to merge") : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changesHold ? (since?.headline ?? "Changes requested") : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
-/** Not their turn yet: the box asks nothing, and takes no color while what they asked for is still to come. */
+/** Not their turn yet: the box asks nothing, its list's count left out too, and takes no color while what they asked for is still to come. */
 const idle = again !== undefined && caveat === null ? pusherUnread : undefined;
 const tone = caveat !== null ? "wait" : idle !== undefined ? "idle" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || (changesHold && since === undefined) ? "bad" : "wait";
-const sub = caveat !== null ? caveat.sub : met ? `${again === undefined ? "All requirements are met." : (idle ?? LOOK_REST)}${asksFirst === undefined ? "" : ` ${asksFirst}`}` : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? (since?.waits ?? "Merging waits for new commits, and for whoever asked to review them.") : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
+const sub = caveat !== null ? caveat.sub : met ? `${again === undefined ? "All requirements are met." : (idle ?? LOOK_REST)}${asksFirst === undefined || idle !== undefined ? "" : ` ${asksFirst}`}` : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? (since?.waits ?? "Merging waits for new commits, and for whoever asked to review them.") : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
 // repository, to whoever may push it; one in a fork, to the author, whose branch it is, and to whoever
@@ -362,7 +364,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
       : <p class="muted">Reopen it to review and merge it.</p>}
   </section>
 ) : (
-  <section class:list={["merge-box", "mb-open", `mb-${hd.tone}`, { frameless: !framed }]} aria-labelledby="merge-h" id="merge" data-awaits>
+  <section class:list={["merge-box", "mb-open", `mb-${hd.tone}`, { frameless: !framed }]} aria-labelledby="merge-h" id="merge" data-awaits={awaits ? "" : undefined}>
     <MergeNote note={note} />
     <div class="mb-head">
       <div class="mb-head-text">

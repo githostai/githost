@@ -1,6 +1,7 @@
 //! Files kept in Git LFS, as an agent's own git meets them (githost#956): with git-lfs they're the files, and never
 //! changed by nobody; without it, one is never added whole. Tried with git, git-lfs and githost-runner themselves, on
 //! Windows too (claude.yml).
+#![allow(clippy::disallowed_methods)] // sys::command is for the programs githostd starts.
 
 use githostd::lfs;
 use githostd::session_env::{Paths, vars};

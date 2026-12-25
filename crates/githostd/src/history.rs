@@ -38,7 +38,7 @@ pub const PACKS: &str = "githost-history-packs";
 /// In a clone's `.git`, while those packs aren't back: the names that went meanwhile, as `update-ref` takes them.
 pub const NAMES: &str = "githost-names-to-come";
 /// What git leaves in `.git` while something is halfway, which may need any commit there is.
-const HALFWAY: [&str; 6] = [
+pub const HALFWAY: [&str; 6] = [
     "MERGE_HEAD",
     "CHERRY_PICK_HEAD",
     "REVERT_HEAD",
@@ -554,14 +554,13 @@ fn has_parents(git_dir: &Path, shallow: &Path) -> Res<bool> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::process::Command;
 
     fn is_cut_short(work: &Path) -> bool {
         work.join(".git/shallow").is_file()
     }
 
     fn run(at: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = crate::sys::command("git")
             .args([
                 "-c",
                 "user.name=t",

@@ -13127,7 +13127,7 @@ export function register(on) {
       const r = await me.get(page);
       expect(
         r.status === 200 &&
-          /API key you save in <a href="\/settings\/keys"/.test(r.html),
+          /API key you save in <a href="\/settings\/keys#claude"/.test(r.html),
         `${page}: its words don't lead to Keys (${r.status})`,
       );
       expect(!r.html.includes('id="claude-key"'), "it still asks for a key");

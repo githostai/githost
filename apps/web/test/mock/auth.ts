@@ -51,7 +51,7 @@ const OLD_SCRIBE = 2 ** 40 + 40;
 let leftRows: readonly object[] = [];
 /** builder-1 read "tomorrow", said so in its session, and stopped with its goal open three minutes ago (githost#1067). */
 let told = false;
-/** builder-1's session was told to end: its computer hasn't yet, or had half an hour ago. Or it hasn't, and builder-1 is hopper's. Or it had, and what ada wrote since couldn't start it, or its budget is spent, or has been funded since. Or what it hadn't pushed was refused for a key in it (githost#902). */
+/** builder-1's session was told to end: its computer hasn't yet, or had half an hour ago. Or it hasn't, and builder-1 is hopper's. Or it had, and what ada wrote since couldn't start it, or its budget is spent, or has been funded since. Or what it hadn't pushed was refused for a key in it (githost#902). Or it has no budget, and ledger-bot, which made it, has spent the one it spends from (githost#1081). */
 let ending:
   | "yet"
   | "theirs"
@@ -60,6 +60,7 @@ let ending:
   | "spent"
   | "funded"
   | "keyed"
+  | "above"
   | null = null;
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
 const TIDY = 2 ** 40 + 60;
@@ -2698,6 +2699,10 @@ export default {
  */
 const stops = new Map<number, { readonly at: number; readonly why: string }>();
 
+/** This is builder-1, made by ledger-bot and spending from its budget. */
+const builderAbove = (at: AccountDomain): boolean =>
+  ending === "above" && at.name === `a${String(2 ** 40 + 1)}`;
+
 /** An agent's sessions, transcripts and budget (SESSIONS, by its Account): builder-1's and scout's. */
 async function sessionRoutes(
   at: AccountDomain,
@@ -2720,7 +2725,8 @@ async function sessionRoutes(
       said === "refused" ||
       said === "spent" ||
       said === "funded" ||
-      said === "keyed"
+      said === "keyed" ||
+      said === "above"
         ? said
         : null;
     return new Response(null, { status: 204 });
@@ -2749,10 +2755,18 @@ async function sessionRoutes(
     return json(
       JSON.stringify({
         accountId,
-        creatorId: scribe ? 2 ** 40 + 1 : tidy && !tidyTaken ? 103 : 101,
+        creatorId: scribe
+          ? 2 ** 40 + 1
+          : tidy && !tidyTaken
+            ? 103
+            : builderAbove(at)
+              ? 2 ** 40 + 5
+              : 101,
         chain: scribe
           ? [2 ** 40 + 1, 101]
-          : [(tidy && !tidyTaken) || ending === "theirs" ? 103 : 101],
+          : builderAbove(at)
+            ? [2 ** 40 + 5, 101]
+            : [(tidy && !tidyTaken) || ending === "theirs" ? 103 : 101],
         ownerId,
         retired: scribe
           ? { at: Date.now() - 30 * 3_600_000, by: "ada", returned: 3_250_000 }
@@ -2868,6 +2882,14 @@ async function sessionRoutes(
         offline: null,
         lost: null,
         next: null,
+        ...(ending === "refused"
+          ? {
+              unstarted: {
+                at: Date.now(),
+                said: "ada/tern wasn't started by your message: tidepool is a computer whose list doesn't have ada on it",
+              },
+            }
+          : {}),
       }),
     );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
@@ -2903,6 +2925,9 @@ async function sessionRoutes(
                     endedBy: 101,
                     endedWhy: null,
                     stopCause: "stopped",
+                    ...(ending === "above"
+                      ? { runner: "m1", place: "githost" }
+                      : {}),
                     ...(ending === "keyed"
                       ? {
                           nativeId: "n-keyed",
@@ -3188,19 +3213,30 @@ async function sessionRoutes(
       }),
     );
   }
+  if (method === "GET" && path === "/budget/above" && builderAbove(at))
+    return json(JSON.stringify({ next: { budgetId: 2 ** 40 + 5, left: 0 } }));
   if (method === "GET" && path === "/budget")
     return json(
       JSON.stringify(
-        ending === "spent" && at.name === `a${String(2 ** 40 + 1)}`
+        builderAbove(at)
           ? {
               ...record(fixture.budget),
               state: {
                 ...record(record(fixture.budget).state),
-                spent: 5_000_000,
-                exhaustedAt: Date.now() - 600_000,
+                budget: null,
+                exhaustedAt: null,
               },
             }
-          : fixture.budget,
+          : ending === "spent" && at.name === `a${String(2 ** 40 + 1)}`
+            ? {
+                ...record(fixture.budget),
+                state: {
+                  ...record(record(fixture.budget).state),
+                  spent: 5_000_000,
+                  exhaustedAt: Date.now() - 600_000,
+                },
+              }
+            : fixture.budget,
       ),
     );
   if (method === "GET" && path === "/usage/goals")

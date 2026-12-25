@@ -1,6 +1,7 @@
 //! Asking `githost-runner` about a command, or giving it something it doesn't know, changes nothing. Tried with
 //! the program itself, each time in a home folder of its own, on a computer that hasn't joined and on one
 //! whose githost would hear of it.
+#![allow(clippy::disallowed_methods)] // sys::command is for the programs githostd starts.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

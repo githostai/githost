@@ -8,6 +8,7 @@ import { askInMessage, type AskedThere } from "../src/lib/account/ask-words.ts";
 import { LATE_LINE } from "../src/lib/account/spoke-words.ts";
 import type { ReadyLine } from "../src/lib/home/ready.ts";
 import {
+  endOf,
   placesAsked,
   WAITING_SHOWN,
   waitingOf,
@@ -56,6 +57,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   agentId: 9,
   said: null,
   opened: null,
+  left: null,
   saidAt: 0,
   goal: null,
   asksYou: T0,
@@ -178,7 +180,11 @@ void test("a question is quoted in its asker's words, and its links open at the 
       "Feet or meters?",
       "On",
       { title: "mara/tides#1", href },
-      { label: "Answer there", href },
+      // Whoever presses that comes to answer, and the page's box is for it (githost#1089).
+      {
+        label: "Answer there",
+        href: "/mara/tides/issues/1?answer=31#issuecomment-31",
+      },
       "/mara/tides/issues/1",
       "mara/tide-lead",
     ],
@@ -599,6 +605,7 @@ void test("one that says its goal is done leads to the work it gave, by its titl
             sentence: "A page with tomorrow's tides",
             state: "says_done",
             titled: true,
+            doneBy: null,
             shows: [{ kind: "pull_request", ref: "mara/tides#2" }],
           },
         }),
@@ -678,6 +685,7 @@ void test("one job is one row: work an agent says is done, or asks about, and as
               sentence: "A page with tomorrow's tides",
               state: "says_done",
               titled: true,
+              doneBy: null,
               shows: shows.map((ref) => ({ kind: "pull_request", ref })),
             },
           }),
@@ -771,4 +779,11 @@ void test("an agent that waits for a Done and has read what you wrote since says
     )[0]?.heardYou;
   assert.deepEqual(row({ heardYou }), heardYou);
   assert.equal(row({}), undefined);
+});
+
+void test("a title that ends a sentence itself gets no second period (githost#388)", () => {
+  assert.equal(endOf("Stream large files"), ".");
+  assert.equal(endOf("acceptance/atlas#4"), ".");
+  assert.equal(endOf("A page where neighbors reserve seats."), "");
+  assert.equal(endOf("Which format should the export use?"), "");
 });

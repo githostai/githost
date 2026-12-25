@@ -963,10 +963,9 @@ fn text(b: Vec<u8>) -> Option<String> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::process::Command;
 
     fn run(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git")
+        let ok = crate::sys::command("git")
             .args([
                 "-c",
                 "user.name=a",

@@ -135,7 +135,7 @@ pub fn is_file_of(of: &Pointer, mut file: impl Read) -> bool {
 
 /// Whether git finds git-lfs, given `path` as its PATH. git is asked, since Windows' has git-lfs in a folder of its own.
 pub fn installed(path: &str) -> bool {
-    Command::new("git")
+    crate::sys::command("git")
         .args(["lfs", "version"])
         .env("PATH", path)
         .stdin(Stdio::null())
@@ -213,7 +213,7 @@ pub fn clean(path: &str, mut from: impl Read, mut to: impl Write) -> i32 {
 fn held_whole(path: &str) -> bool {
     let name = format!(":{path}");
     let git = |what: &str| {
-        std::process::Command::new("git")
+        crate::sys::command("git")
             .args(["cat-file", what, &name])
             .stderr(std::process::Stdio::null())
             .output()
@@ -232,8 +232,8 @@ fn held_whole(path: &str) -> bool {
 
 /// git in a clone, as githost-runner runs it there, with `env`. It knows git-lfs whether or not the person's own settings
 /// do: without them, git-lfs's own git would stage each file whole.
-fn git_in(work: &Path, env: &[(String, String)], args: &[&str]) -> Command {
-    let mut c = Command::new("git");
+pub(crate) fn git_in(work: &Path, env: &[(String, String)], args: &[&str]) -> Command {
+    let mut c = crate::sys::command("git");
     c.args(crate::clones::UNTRUSTED)
         .args(crate::clones::no_hooks());
     for (k, v) in settings(true, "") {

@@ -297,7 +297,7 @@ fn shown(s: &str) -> String {
 }
 
 fn said(program: &str, args: &[&str]) -> Option<String> {
-    let o = std::process::Command::new(program)
+    let o = crate::sys::command(program)
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()

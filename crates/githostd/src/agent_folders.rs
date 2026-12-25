@@ -369,7 +369,7 @@ mod tests {
         let clone = d.join("work");
         std::fs::create_dir_all(&clone).unwrap();
         let git = |args: &[&str]| {
-            let ok = std::process::Command::new("git")
+            let ok = crate::sys::command("git")
                 .args(["-c", "user.name=t", "-c", "user.email=t@x"])
                 .args(args)
                 .current_dir(&clone)

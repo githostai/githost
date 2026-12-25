@@ -93,11 +93,32 @@ function opensFor(
     : undefined;
 }
 
+/** How the engine says nothing runs there: it's down, or it never was up, so the engine doesn't know whose it is. */
+const NOTHING_THERE: ReadonlySet<unknown> = new Set([
+  "not-running",
+  "service-refused",
+]);
+
+/** Whether a call was answered by the engine for want of a machine, and not by what runs in one. */
+async function nothingThere(answer: Response): Promise<boolean> {
+  if (answer.status !== 409 && answer.status !== 403) return false;
+  const said: unknown = await answer
+    .clone()
+    .json()
+    .catch(() => undefined);
+  return (
+    typeof said === "object" &&
+    said !== null &&
+    NOTHING_THERE.has(Reflect.get(said, "type"))
+  );
+}
+
 /**
  * GET and PUT /codespaces/:name/machine/:op: carried through its queue (1),
  * the answer returned as it is. Every WebSocket (a shell, and what follows or watches it) is relayed
  * here, and ends with what opened it (OpenedWithOps.ofCall), or once it isn't theirs to be in
- * (stillOpens). A commit is its person's, whatever the page said of its author.
+ * (stillOpens). A commit is its person's, whatever the page said of its author. 409 `didnt-start`, saying why, where
+ * its last start failed and nothing answers there.
  */
 async function open(
   access: Account.ContextAccess,
@@ -117,7 +138,7 @@ async function open(
           OpenedWithOps.ofCall(access, request),
           Date.now(),
         );
-  return await carry(
+  const answer = await carry(
     context,
     c.id,
     p,
@@ -130,6 +151,19 @@ async function open(
         )
       : request,
   );
+  // Nothing answers there because it couldn't start: its page says why (githost/githost#1082).
+  if (
+    c.state !== "Failed" ||
+    c.stateWhy === null ||
+    !(await nothingThere(answer))
+  )
+    return answer;
+  await answer.body?.cancel();
+  throw new HttpError({
+    status: 409,
+    type: "didnt-start",
+    message: c.stateWhy,
+  });
 }
 
 /**

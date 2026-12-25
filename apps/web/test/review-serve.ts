@@ -67,6 +67,20 @@ const server = await startWorkers({
 const base = (await server.ready).origin;
 // The directory names atlas and the people repo's stand-in answers for (ada's Inbox, from grace).
 await seedDirectory(server);
+// ENDING=yet, theirs, over, refused, spent, funded, keyed or above: how builder-1's session ended (mock/auth.ts ending).
+const ending = process.env["ENDING"];
+if (ending !== undefined) {
+  const accounts = await server.getDurableObjectNamespace(
+    "AccountDomain",
+    "githost-web",
+  );
+  await accounts
+    .get(accounts.idFromName(`a${String(2 ** 40 + 1)}`))
+    .fetch("https://domain/__ending", {
+      method: "PUT",
+      body: JSON.stringify(ending),
+    });
+}
 const stop = async (): Promise<void> => {
   await server.dispose();
   rmSync(state, { recursive: true, force: true });

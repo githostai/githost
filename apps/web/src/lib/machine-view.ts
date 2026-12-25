@@ -5,6 +5,7 @@
 import type * as Session from "@githost/auth/session";
 import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 import type { Standing } from "@githost/lib/standing";
+import { whyAsSentence } from "./codespace-words.ts";
 
 /**
  * Why githost closed a WebSocket into the machine for good, in the words it closed it with; undefined for any
@@ -198,6 +199,8 @@ export type MachineRefusal =
   | { readonly kind: "offline"; readonly computer: Computer | undefined }
   /** No such agent, or not one you may steer: the machine says which it is to nobody. */
   | { readonly kind: "not-yours" }
+  /** One's own codespace, whose last start failed. `line`: why, as a sentence. */
+  | { readonly kind: "didnt-start"; readonly line: string }
   /** Signed out since the page opened. */
   | { readonly kind: "signed-out" }
   /** One's own codespace, whose person's access to its repository ended: it doesn't start or open again. */
@@ -233,6 +236,11 @@ export function refusalOf(
       line: why.charAt(0).toUpperCase() + why.slice(1).replace(/\.$/, "") + ".",
     };
   }
+  if (type === "didnt-start")
+    return {
+      kind: "didnt-start",
+      line: whyAsSentence(message ?? "githost couldn't start it"),
+    };
   if (type === "not-running") return { kind: "asleep" };
   if (type === "starting") return { kind: "starting", held: heldStartOf(body) };
   if (type === "offline")

@@ -50,13 +50,23 @@ githost-runner 0.9.5 on.
 In your codespace, your own Claude Code settings there count too, as they do for you. Your own MCP servers don't come along:
 the agent has githost's and the repository's.
 
-**After you change a repository's settings, ask each agent that already works there to pull.** The change counts from the
-agent's next start or wake after that. An agent that's new to the repository has the change from the beginning, but one that
-already has a clone goes by the files in that clone, and neither a start nor a wake brings in what was pushed since. If the
-agent is on another branch, the change has to be merged into that branch.
+## When you change them
 
-In a codespace that was already open on December 24, 2026, stop and start the codespace once, then start the agent again.
-Until then the agent goes on without its repository's settings.
+**A new `ask` or `deny` rule holds from each agent's next start or wake,** once it's on the repository's default branch. It
+holds whatever branch the agent is on, and whatever is in its clone. An agent that's at work goes on by the old rules until
+then. To have it sooner, end its session from the agent's page, then start it again.
+
+**The rest of what the repository keeps comes with the agent's clone,** and so does a rule you take away or loosen. As the
+agent starts, githost brings its clone up to date with the default branch, and tells the agent. When a message wakes the agent,
+githost does so only if `.claude/settings.json` has changed. The clone stays as it is where the agent has work in it: another
+branch, commits or changes of its own, or a file in the way of a new one. Then the agent and its page say what's missing and
+why. Ask the agent to merge the default branch, and the change counts from its next start or wake.
+
+On a computer of yours, githost leaves the clone alone, since only the rules are used there. That needs githost-runner 0.9.8
+or later. With an older one, ask the agent to pull.
+
+In a codespace that was already open on December 25, 2026, stop and start the codespace once, then start the agent again.
+Until then, a change reaches the agent there only when it pulls.
 
 ## On your own computer
 

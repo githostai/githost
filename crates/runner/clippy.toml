@@ -1,0 +1,4 @@
+# githostd runs a person's workflow jobs with this crate, in its own process: see crates/githostd/clippy.toml.
+disallowed-methods = [
+  { path = "std::process::Command::new", reason = "use start::command: another program's pipes stay out of it (githost/githost#1091)" },
+]

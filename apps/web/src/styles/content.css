@@ -798,15 +798,27 @@ table.code tr.note > td {
 .markdown li > :is(ul, ol) { margin: 0.25em 0 0; } /* spacing: scales with its text */
 /* GFM task lists: li > label > input[type=checkbox][disabled] + the item text, so the box has
    an accessible name (a bare li > input fails axe "label"). */
-.markdown li:has(> input[type="checkbox"], > label > input[type="checkbox"]) { list-style: none; }
+.markdown li:has(> input[type="checkbox"], > label > :is(input[type="checkbox"], .tick)) { list-style: none; }
 /* Pulled left by its own 1rem, its gap and the space written after it, so the item's first line starts
    where its wrapped lines do. */
-.markdown li :is(input[type="checkbox"]) {
+.markdown li :is(input[type="checkbox"], .tick) {
   margin: 0 0.4em 0 calc(-1rem - 0.67em); /* spacing: scales with its text */
   vertical-align: -0.15em;
 }
-/* A task list's box is read-only, not unavailable: it keeps full strength. */
-.markdown li :is(input[type="checkbox"]):disabled { opacity: 1; cursor: default; }
+/* A task list's box that the reader can't tick says what's done and nothing more: a flat mark in ink, where one that can
+   be ticked has a control's edge and, ticked, its accent (githost#1078). */
+.markdown li :is(input[type="checkbox"]):disabled { opacity: 1; cursor: default; border-color: transparent; background: var(--bg-neutral); }
+.markdown li :is(input[type="checkbox"]):disabled::before { background: var(--fg-muted); }
+/* One the reader can tick, in a description they may edit (lib/tick-boxes.ts): the same drawn box, in a button. */
+.markdown li .tick { position: relative; display: inline-grid; place-content: center; width: 1rem; height: 1rem; padding: 0; border: 1px solid var(--border-control); border-radius: 4px; /* spacing: a checkbox's own corner */ background: var(--bg-canvas); cursor: pointer; }
+.markdown li .tick[aria-checked="true"] { border-color: var(--bg-accent-emphasis); background: var(--bg-accent-emphasis); }
+.markdown li .tick[aria-checked="true"]::before { content: ""; width: 0.625rem; height: 0.625rem; background: var(--fg-on-emphasis); clip-path: polygon(14% 44%, 0 59%, 40% 100%, 100% 18%, 86% 4%, 39% 70%); }
+/* A finger's room around it, up to the lines above and below. */
+.markdown li .tick::after { content: ""; position: absolute; inset: -0.25rem -0.5rem; }
+.markdown li label:has(> .tick) { cursor: pointer; }
+@media (forced-colors: active) {
+  .markdown li .tick[aria-checked="true"]::before { background: CanvasText; }
+}
 .markdown blockquote {
   padding: 0 1em; /* spacing: scales with its text */
   color: var(--fg-muted);

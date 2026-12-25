@@ -10,7 +10,7 @@
  * Start it again sits beside it: it takes the stop off and brings the agent back, from where it was
  * (lib/account/start-again.ts). One githost never ran only has its stop taken off.
  *
- * @example <StopPanel short="planner" halt={h} state="stopping" on="ines-mac" runner={{ name: "ines-mac", lastCall: t }} viewer="ada" canAct hasKeys={false} here="/agents/ada/planner" />
+ * @example <StopPanel short="planner" halt={h} state="stopping" on="ines-mac" runner={{ name: "ines-mac", lastCall: t }} machineUp={false} viewer="ada" canAct hasKeys={false} here="/agents/ada/planner" />
  */
 import Button from "../Button.astro";
 import Time from "../Time.astro";
@@ -31,6 +31,8 @@ interface Props {
   on: string | null;
   /** The person's own computer its session runs on, and when that last called githost (auth's runner credential); null anywhere else, or where the viewer isn't told. */
   runner: { name: string; lastCall: number | null } | null;
+  /** The machine of githost's it ran on is still up. */
+  machineUp: boolean;
   /** The viewer's login: "You stopped it" for their own. */
   viewer: string;
   /** The viewer may start it again (the server still decides, and names who stopped it if not). */
@@ -42,13 +44,13 @@ interface Props {
   /** The agent's page, where Start it again posts. */
   here: string;
 }
-const { short, halt, state, hadSession, on, runner, viewer, canAct, work, hasKeys, here } = Astro.props;
+const { short, halt, state, hadSession, on, runner, machineUp, viewer, canAct, work, hasKeys, here } = Astro.props;
 const now = Date.now();
 /** githostd asks for work about every 25 seconds, and auth notes a call at most once a minute. */
 const QUIET_MS = 2 * 60_000;
 const stopping = state !== "none";
 /** Its session is over, and what it left running on githost's machine isn't, until the machine is off (githost#902). */
-const machineOn = !stopping && halt.machineOn;
+const machineOn = !stopping && machineUp;
 const where = on ?? "the computer it ran on";
 // Heard from since the stop: the computer has the stop and is ending the session.
 const heard = runner?.lastCall != null && runner.lastCall >= halt.at;

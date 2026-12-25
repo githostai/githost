@@ -74,11 +74,21 @@ export const waitsForAWay = (h: Places): boolean =>
   !h.codespaces.some((c) => c.standingBy && c.signedIn === true) &&
   nowhereToRun({ ...h, codespaces: [], inCodespaces: null });
 
-/** The codespace where signing in to Claude would start an agent that waits so; undefined: none. */
+/** The codespace where signing in to Claude would start an agent that waits so; undefined: none. Nobody can where it couldn't start. */
 export const signInAt = (
   codespaces: readonly WhereCodespace[],
 ): WhereCodespace | undefined =>
-  codespaces.find((c) => c.standingBy && c.signedIn !== true);
+  codespaces.find(
+    (c) => c.standingBy && c.signedIn !== true && c.state !== "Failed",
+  );
+
+/** The codespace an agent would wait for that couldn't start, where there's no other to sign in to; undefined: none. */
+export const couldntStartAt = (
+  codespaces: readonly WhereCodespace[],
+): WhereCodespace | undefined =>
+  signInAt(codespaces) === undefined
+    ? codespaces.find((c) => c.standingBy && c.state === "Failed")
+    : undefined;
 
 /**
  * The ways open to the viewer, the likeliest first: most people have a Claude plan and no API key, and a plan works
@@ -129,7 +139,8 @@ export function waysFor(
         act: "Connect a computer",
       };
   // A codespace is one person's, so only their own agents work in it.
-  const made = signInAt(h.codespaces);
+  const failed = couldntStartAt(h.codespaces);
+  const made = signInAt(h.codespaces) ?? failed;
   const codespace: readonly Way[] = owner.org
     ? []
     : made !== undefined
@@ -137,7 +148,10 @@ export function waysFor(
           {
             icon: "terminal",
             where: `In ${made.displayName}`,
-            how: "Sign in to Claude in its terminal, with your plan.",
+            how:
+              failed === undefined
+                ? "Sign in to Claude in its terminal, with your plan."
+                : "It couldn't start. Its page tries again, and says why if it can't.",
             href: ownCodespacePath(made.name),
             act: `Open ${made.displayName}`,
           },
@@ -171,12 +185,57 @@ export function keysNotThere(
     offered.ways === null
       ? offered.runners.length > 0
       : offered.ways.some((w) => w.icon === "device-desktop");
+  const which = keysHeld(keys, now);
+  return !computer || which === undefined
+    ? undefined
+    : `${short} can use its ${which.named} on githost or in a codespace, not on somebody's own computer.`;
+}
+
+/** The saved keys an agent can use now, after "its": the one by name, more by how many. Undefined: none. */
+function keysHeld(
+  keys: readonly { readonly name: string; readonly until: number | null }[],
+  now: number,
+): { readonly named: string; readonly one: boolean } | undefined {
   const held = keys.filter((k) => k.until === null || k.until > now);
-  const one = held[0];
-  if (!computer || one === undefined) return undefined;
-  const which =
-    held.length === 1 ? `key ${one.name}` : `${String(held.length)} keys`;
-  return `${short} can use its ${which} on githost or in a codespace, not on somebody's own computer.`;
+  const first = held[0];
+  if (first === undefined) return undefined;
+  return held.length === 1
+    ? { named: `key ${first.name}`, one: true }
+    : { named: `${String(held.length)} keys`, one: false };
+}
+
+/** What a start by writing means for an agent's saved keys, and the way to a start that has them. */
+export interface KeysAtStart {
+  readonly said: string;
+  /** Links to the start form, where the place is chosen. */
+  readonly act: string;
+  /** After the link, ending its sentence. */
+  readonly so: string;
+}
+
+/**
+ * Said right after "Sending this starts it on …": whether it will have its saved keys, and what to do about it
+ * (githost#1081). Undefined where it holds none, or no computer could be where it starts.
+ */
+export function keysAtStart(
+  short: string,
+  keys: readonly { readonly name: string; readonly until: number | null }[],
+  /** where.ts startsOnComputer. */
+  onComputer: "surely" | "maybe" | null,
+  /** An organization's agents don't run in codespaces. */
+  org: boolean,
+  now: number,
+): KeysAtStart | undefined {
+  const which = keysHeld(keys, now);
+  if (which === undefined || onComputer === null) return undefined;
+  return {
+    said:
+      onComputer === "surely"
+        ? `${short} can't use its ${which.named} there.`
+        : `On a computer, ${short} can't use its ${which.named}.`,
+    act: `Start it on githost${org ? "" : " or in a codespace"}`,
+    so: ` to use ${which.one ? "it" : "them"}.`,
+  };
 }
 
 /** The API key's own way: one to add, or one kept already that this agent isn't chosen for. */

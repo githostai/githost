@@ -157,6 +157,10 @@ fn wake(listener: UnixListener) -> io::Result<()> {
     let mirror = mirror(MIRROR)?;
     let fd = listener.into_raw_fd();
     // LISTEN_PID must be dockerd's own: the shell says its pid and then becomes it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "it's given a socket as its descriptor 3, below"
+    )]
     let mut cmd = Command::new("/bin/sh");
     cmd.args([
         "-c",

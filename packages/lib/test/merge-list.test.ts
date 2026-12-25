@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeListsOf, withMergeLists, withTick } from "../src/merge-list.ts";
+import {
+  mergeAsks,
+  mergeLeft,
+  mergeListsOf,
+  withMergeLists,
+} from "../src/merge-list.ts";
 
 const LISTED =
   "Closes #1.\n\n### Before you merge\n\n- [ ] Set the key\n- [ ] Tell Maja\n\n### After you merge\n\n- [ ] Look at it";
@@ -77,29 +82,6 @@ void test("a rewritten description keeps the lists it doesn't speak of, and what
   );
 });
 
-void test("a tick changes its own box and nothing else, wherever an edit has moved it", () => {
-  const body =
-    "Says it.\n- [ ] Tell Maja\n\n### Before you merge\r\n\r\n- [ ] Set the key\r\n* [ ] Tell Maja\n";
-  const ticked = withTick(body, { line: 6, text: "Tell Maja" }, true);
-  const says = body.replace("* [ ] Tell Maja", "* [x] Tell Maja");
-  assert.equal(ticked, says);
-  const moved = `New first line.\n${says}`;
-  assert.equal(
-    withTick(moved, { line: 6, text: "Tell Maja" }, false),
-    `New first line.\n${body}`,
-  );
-  assert.equal(
-    withTick(body, { line: 5, text: "Set the key" }, true),
-    body.replace("[ ] Set the key", "[x] Set the key"),
-  );
-});
-
-void test("a box that no longer says so isn't ticked, nor one outside the lists", () => {
-  const body = "- [ ] Tell Maja\n\n### Before you merge\n\n- [ ] Set the key";
-  assert.equal(withTick(body, { line: 4, text: "Set a key" }, true), undefined);
-  assert.equal(withTick(body, { line: 0, text: "Tell Maja" }, true), undefined);
-});
-
 void test("a code fence left open doesn't take the lists in", () => {
   const body = withMergeLists(LISTED, "Run:\n````\nnode x.js", {});
   assert.deepEqual(
@@ -125,4 +107,71 @@ void test("a long line anybody may write takes no time to speak of", () => {
   assert.equal(mergeListsOf(body).before.length, 2_001);
   withMergeLists(body, body, { after: [`a${wide}b`] });
   assert.ok(performance.now() - from < 1_000);
+});
+
+const ASKS =
+  "Says it.\n\n### Before you merge\n\n- [x] Set the key\n- [ ] Tell Maja\n\n### After you merge\n\n- [ ] Throw the old list away";
+const reader = {
+  merged: false,
+  writes: true,
+  isPublic: false,
+  relation: "none",
+} as const;
+
+void test("before the merge, that list whole; after it, what's left of it and the other", () => {
+  assert.deepEqual(mergeAsks(ASKS, reader), {
+    items: [
+      { line: 4, text: "Set the key", done: true },
+      { line: 5, text: "Tell Maja", done: false },
+    ],
+    more: 0,
+    open: 1,
+  });
+  assert.deepEqual(
+    mergeAsks(ASKS, { ...reader, merged: true })?.items.map((i) => i.text),
+    ["Tell Maja", "Throw the old list away"],
+  );
+});
+
+void test("it's shown to whoever may merge, and on a public repository only from people it knows", () => {
+  assert.equal(mergeAsks(ASKS, { ...reader, writes: false }), undefined);
+  assert.equal(mergeAsks(ASKS, { ...reader, isPublic: true }), undefined);
+  assert.equal(
+    mergeAsks(ASKS, { ...reader, isPublic: true, relation: "contributor" }),
+    undefined,
+  );
+  assert.equal(
+    mergeAsks(ASKS, { ...reader, isPublic: true, relation: "collaborator" })
+      ?.open,
+    1,
+  );
+});
+
+void test("nothing asked shows nothing, and a long list says how much more there is", () => {
+  assert.equal(mergeAsks("Says it.", reader), undefined);
+  assert.equal(
+    mergeAsks("### Before you merge\n\nNothing.", reader),
+    undefined,
+  );
+  const long = mergeAsks(
+    `## Before you merge\n${"- [ ] One more\n".repeat(7)}`,
+    reader,
+  );
+  assert.deepEqual([long?.items.length, long?.more, long?.open], [5, 2, 7]);
+});
+
+void test("what's left after a merge is its first open line and how many more, for the same readers", () => {
+  const { merged: _, ...who } = reader;
+  assert.deepEqual(mergeLeft(ASKS, who), {
+    first: { line: 5, text: "Tell Maja", done: false },
+    more: 1,
+  });
+  const past = `## After you merge\n${"- [x] Done\n".repeat(6)}- [ ] The last`;
+  assert.deepEqual(mergeLeft(past, who), {
+    first: { line: 7, text: "The last", done: false },
+    more: 0,
+  });
+  assert.equal(mergeLeft(ASKS.replaceAll("[ ]", "[x]"), who), undefined);
+  assert.equal(mergeLeft(ASKS, { ...who, writes: false }), undefined);
+  assert.equal(mergeLeft(ASKS, { ...who, isPublic: true }), undefined);
 });

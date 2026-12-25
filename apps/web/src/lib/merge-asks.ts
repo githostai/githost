@@ -1,49 +1,8 @@
 // What whoever merges a pull request has to do themselves, from the lists in its description (githost#1057): before it,
-// beside the button; after it, on the merged card, with whatever was left from before.
-import {
-  MAX_MERGE_LINES,
-  mergeListsOf,
-  type MergeBox as MergeItem,
-} from "@githost/lib/merge-list";
-import type * as Issues from "@githost/repo/issues";
-
-export interface MergeAsks {
-  /** The boxes shown, as many as an agent may write in one list. */
-  readonly items: readonly MergeItem[];
-  /** How many more the description holds. */
-  readonly more: number;
-  /** How many aren't ticked, shown or not. */
-  readonly open: number;
-}
-
-/** Whose lists are shown on a repository anybody can open a pull request in: people it already trusts with something. */
-const KNOWN: ReadonlySet<Issues.AuthorRelation> = new Set([
-  "owner",
-  "member",
-  "collaborator",
-]);
-
-/** Undefined where nothing's asked, or it isn't for this reader: only whoever may write here merges. */
-export function mergeAsks(
-  body: string,
-  at: {
-    readonly merged: boolean;
-    readonly writes: boolean;
-    readonly isPublic: boolean;
-    readonly relation: Issues.AuthorRelation;
-  },
-): MergeAsks | undefined {
-  if (!at.writes || (at.isPublic && !KNOWN.has(at.relation))) return undefined;
-  const { before, after } = mergeListsOf(body);
-  const all = at.merged ? [...before.filter((i) => !i.done), ...after] : before;
-  if (all.length === 0) return undefined;
-  const items = all.slice(0, MAX_MERGE_LINES);
-  return {
-    items,
-    more: all.length - items.length,
-    open: all.filter((i) => !i.done).length,
-  };
-}
+// beside the button; after it, on the merged card, with whatever was left from before. Which lines those are, and for
+// whom, is @githost/lib/merge-list's mergeAsks, so Home says the same (githost#1084).
+import type { MergeAsks } from "@githost/lib/merge-list";
+import type { TaskBox } from "@githost/lib/task-boxes";
 
 const COUNTS = ["", "one thing", "two things", "three things", "four things"];
 
@@ -74,8 +33,11 @@ export function asksHeading(
     : `Still yours to do, says ${who}:`;
 }
 
+/** The form a box's button sends, by where the box is (components/collab/TickForm.astro). */
+export const TICK_FORM = { body: "tick-body", merge: "tick" } as const;
+
 /** What a box's button sends: whether to tick it, which line it was on, and what it said. */
-export const tickValue = (item: MergeItem): string =>
+export const tickValue = (item: TaskBox): string =>
   `${item.done ? "off" : "on"}:${String(item.line)}:${item.text}`;
 
 /** What tickValue wrote; undefined for anything else. */

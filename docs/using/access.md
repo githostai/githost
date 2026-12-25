@@ -50,7 +50,7 @@ To let a friend or a colleague change a file, choose **Write**: with **Read** th
 somebody else has to accept those.
 
 A repository's own page says who was added, under **Access**, and how many you invited who haven't accepted yet. On your own
-private repository it says that only you can open it, until somebody else can.
+private repository it says you haven't given anybody else access, until you do.
 
 **Ref patterns** keep a writer to its own branches: `refs/heads/agents/builder-7/**` lets it push
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
@@ -438,7 +438,7 @@ If it was an administrator there, check these too:
 4. **Webhooks** under **Settings › Webhooks**, which go on sending what happens there to whoever set them up.
 5. **Branch rules,** under **Settings › Branches**, and whether the repository was made public.
 
-An organization's **Audit log**, in its settings, says who changed people, roles, rules, keys and webhooks, and when. Only its owners see it.
+An organization's **Audit log**, in its settings, says who changed people, roles, rules, keys and webhooks, and when. Its owners see it, and a site administrator can read it over the API.
 For your own repositories it's **Settings › Security log**, which only you see. In either, type the agent's name, as
 `owner/name`, under **What one person or agent changed**, and the log shows only that agent's changes.
 

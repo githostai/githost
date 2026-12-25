@@ -502,10 +502,10 @@ void describe("server rendering", () => {
       section("agents-h"),
       /Your agents<[\s\S]*?>ledger-bot<[\s\S]*?>Search is slow<[\s\S]*?Out of budget/,
     );
-    // Its goal leads to where its page has it, as it looks like it does (githost#267).
+    // Its goal leads to the job: its issue, or for one in words, its page from the top (githost#267, githost#1087).
     assert.match(
       section("agents-h"),
-      /class="hl-goal hl-asks"[^>]*><span class="hl-goal-state"[^>]*>Asked for <\/span><a href="[^"]*ledger-bot#goal"/,
+      /class="hl-goal hl-asks"[^>]*><span class="hl-goal-state"[^>]*>Asked for <\/span><a href="(?:[^"]*\/issues\/\d+|\/agents\/ada\/ledger-bot)"/,
     );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
@@ -543,7 +543,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       section("waiting-h"),
-      /href="\/acceptance\/atlas\/pull\/4#issuecomment-41"[^>]*>Answer there<span class="sr-only"[^>]*> builder-1, Stream large files</,
+      /href="\/acceptance\/atlas\/pull\/4\?answer=41#issuecomment-41"[^>]*>Answer there<span class="sr-only"[^>]*> builder-1, Stream large files</,
     );
     // Her laptop asks, through her Inbox, whether its agents' transcripts come to githost: a line to its own
     // page, where she chooses (githost#481). No answer here.
@@ -570,10 +570,10 @@ void describe("server rendering", () => {
       html,
       /href="#waiting-h"[^>]*>2\u00a0things are waiting for you</,
     );
-    // What's ready to try is said beside them, with a link to wherever it stands at this width (githost#157).
+    // What's ready to use is said beside them, with a link to wherever it stands at this width (githost#157).
     assert.match(
       html,
-      /, and <\/span><a[^>]*href="#try-h"[^>]*>1\u00a0is ready to try<\/a><a[^>]*href="#try-beside-h"/,
+      /, and <\/span><a[^>]*href="#try-h"[^>]*>1\u00a0is ready to use<\/a><a[^>]*href="#try-beside-h"/,
     );
     const week = await (
       await fetch(`${base}/?since=week`, {
@@ -632,17 +632,33 @@ void describe("server rendering", () => {
       text(done),
       /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request/s,
     );
-    // What an agent offers to try is its own sentence, with a button that says which site it opens (githost#716). That
-    // issue isn't listed again as done, and one in a repository she can't read isn't named.
+    // What an agent offers to try is its own sentence, with a button that says which site it opens (githost#716). One in a repository she can't read isn't named.
     assert.match(
       text(section("try-h")),
-      /Ready to try ?You can read a file by its columns(?:'|&#39;) names\. ?Open on atlas\.example.*builder-1.*acceptance\/atlas#6/,
+      /Ready to use ?You can read a file by its columns(?:'|&#39;) names\. ?Open on atlas\.example.*builder-1.*acceptance\/atlas#6/,
     );
     assert.match(
       section("try-h"),
       /class="btn btn-sm" href="https:\/\/www\.atlas\.example\/try"[\s\S]*?<img src="\/acceptance\/atlas\/images\/header"/,
     );
-    assert.doesNotMatch(done, /Read a header row/);
+    // Listed too, so the list holds as many as the page says (githost#1086).
+    assert.match(done, /Read a header row/);
+    // old-bot's merge finished its goal and left her something: its words from before are gone, and the box is here to
+    // tick (githost#1084). Nobody waits for it, so it isn't in that list, nor counted.
+    assert.match(
+      text(section("still-h")),
+      /Left with you.*old-bot.*The map loads at once.*You merged Cache the tiles.*so this is done\..*Still yours to do, says old-bot: ?Tell the readers ?and 1 more/,
+    );
+    assert.doesNotMatch(html, /when you(?:'|&#39;)re ready/);
+    assert.match(
+      section("still-h"),
+      /<form[^>]*action="\/acceptance\/atlas\/pull\/12"[\s\S]*?name="return" value="\/"[\s\S]*?<button[^>]*value="on:3:Tell the readers"/,
+    );
+    // Nor is it in the first line, beside what's gone wrong: nobody leaves that thinking there's nothing to do.
+    assert.doesNotMatch(
+      text(html.split("<h1")[1]?.split("</h1>")[0] ?? ""),
+      /left you something to do/,
+    );
     assert.doesNotMatch(html, /open the vault/);
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
     // The title goes to the issue, "#9" to the pull request, and its name says so, after the words it shows.
@@ -2484,6 +2500,45 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("an agent that has never run says why what you wrote didn't start it, and promises no start (githost#902)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "AccountDomain",
+      "githost-web",
+    );
+    const refused = async (is: "refused" | null) => {
+      const put = await ns
+        .get(ns.idFromName(`a${String(2 ** 40 + 1)}`))
+        .fetch("https://domain/__ending", {
+          method: "PUT",
+          body: JSON.stringify(is),
+        });
+      assert.equal(put.status, 204);
+    };
+    const why =
+      /ada\/tern wasn(?:'|&#39;)t started by your message: tidepool is a computer whose list doesn(?:'|&#39;)t have ada on it\. What you sent is kept, and tern reads it first\./;
+    const read = async (at: string) =>
+      (await fetch(`${base}${at}`, { headers })).text();
+    assert.doesNotMatch(await read("/agents/ada/tern"), why);
+    await refused("refused");
+    try {
+      const page = await read("/agents/ada/tern");
+      assert.match(page, why);
+      for (const html of [page, await read("/agents/ada/tern/messages")]) {
+        assert.match(
+          html,
+          /tern hasn(?:'|&#39;)t started yet\. Sending this tries again\./,
+        );
+        assert.doesNotMatch(html, /Sending this starts it/);
+        // With no start promised, nothing is said of its keys there.
+        assert.doesNotMatch(html, /On a computer, tern can/);
+      }
+    } finally {
+      await refused(null);
+    }
+  });
+
   void test("an agent nobody has started says, before you write to it, that sending starts it (githost#813)", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     for (const at of ["/agents/ada/tern", "/agents/ada/tern/messages"]) {
@@ -2493,6 +2548,11 @@ void describe("server rendering", () => {
       assert.match(
         html,
         /tern hasn(?:'|&#39;)t started yet\. Sending this starts it on [^.<]+\./,
+      );
+      // It may start on a computer of hers, where its key doesn't work: said, with the way to a start that has it (githost#1081).
+      assert.match(
+        html,
+        /On a computer, tern can(?:'|&#39;)t use its key TILE_CDN_TOKEN\. <a href="\/agents\/ada\/tern\?tab=sessions&(?:amp;|#38;)?start=1"[^>]*>Start it on githost or in a codespace<\/a> to use it\./,
       );
       assert.match(
         html,
@@ -2722,6 +2782,7 @@ void describe("server rendering", () => {
         | "spent"
         | "funded"
         | "keyed"
+        | "above"
         | null,
     ) => {
       const r = await ns
@@ -2787,6 +2848,7 @@ void describe("server rendering", () => {
       refused,
       /hasn(?:'|&#39;)t started it|is starting again/,
     );
+    assert.doesNotMatch(refused, /Sending this starts it again/);
     // Its budget spent, that's what stops it: said with the way to fund it, and never that writing starts it.
     await ending("spent");
     const spent = await page();
@@ -2809,6 +2871,68 @@ void describe("server rendering", () => {
       await page(),
       /What an earlier session hadn(?:'|&#39;)t pushed couldn(?:'|&#39;)t be saved to githost, because something in it looks like a key or a secret\. It(?:'|&#39;)s still in its folder on githost(?:'|&#39;)s own machine, and builder-1 is told so when builder-1 next starts\./,
     );
+    // Its machine is githost's, and still up: said with what that means, though nobody stopped it (githost#1081).
+    const stays =
+      /The githost machine it ran on usually shuts down within a few minutes\. Until it does, anything builder-1 left running there goes on/;
+    const on = await page();
+    assert.match(on, /class="ah-unheard"[^>]*>its machine is still on</);
+    assert.match(on, stays);
+    assert.doesNotMatch(over, stays);
+    // With no budget of its own, whose it spends from is named, with the way to fund that one, before anybody writes.
+    await ending("above");
+    const aboveRead = await fetch(`${base}/agents/ada/builder-1`, { headers });
+    const above = await aboveRead.text();
+    const above$ = above.replaceAll("&#39;", "'").replaceAll("&amp;", "&");
+    assert.match(
+      above$,
+      /builder-1 isn't running\. It has no budget of its own, and spends from ledger-bot's, which is spent\. <a href="\/agents\/ada\/ledger-bot\?[^"]*fund=1#fund"[^>]*>Fund ledger-bot…<\/a> first, then write to it or start it again\./,
+    );
+    assert.match(
+      above$,
+      /builder-1 spends from ledger-bot's budget, which is spent\. builder-1 reads this once that budget is funded/,
+    );
+    assert.doesNotMatch(above, /Sending this starts it again/);
+  });
+
+  void test("what came of a message sent under a session's log is said at its box, sent or refused (githost#1081)", async () => {
+    const at = `${base}/agents/ada/builder-1/sessions/s2`;
+    const headers = { cookie: `githost_session=${SESSION}` };
+    for (const [text, said] of [
+      ["Use meters.", "Done."],
+      ["", "Not done."],
+    ] as const) {
+      const sent = await fetch(at, {
+        method: "POST",
+        body: new URLSearchParams({ action: "message", text }),
+        headers: {
+          ...headers,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(sent.status, 303);
+      const to = new URL(sent.headers.get("location")!, base);
+      assert.equal(to.hash, "#written");
+      // Only githost's own redirect may put words there (lib/flash.ts).
+      const stamped = /githost_flash=[^;]*/.exec(
+        sent.headers.get("set-cookie") ?? "",
+      )?.[0];
+      const html = await (
+        await fetch(to, {
+          headers: { cookie: `${headers.cookie}; ${stamped ?? ""}` },
+        })
+      ).text();
+      const box = html.indexOf('id="written"');
+      assert.ok(box > html.indexOf('id="tx-h"'), "the box is under the log");
+      const outcomes = [...html.matchAll(/<strong[^>]*>(Done\.|Not done\.)</g)];
+      assert.deepEqual(
+        outcomes.map((m) => m[1]),
+        [said],
+      );
+      const { index } = outcomes[0]!;
+      assert.ok(index > box && index < html.indexOf("data-write-box", box));
+    }
   });
 
   void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
@@ -3226,7 +3350,7 @@ void describe("server rendering", () => {
     }
   });
 
-  void test("a person's own private repository says only they can open it, and who hasn't accepted yet", async () => {
+  void test("a person's own private repository says they let nobody else in, and who hasn't accepted yet", async () => {
     const page = await (
       await fetch(`${base}/ada/notes`, {
         headers: { cookie: `githost_session=${SESSION}` },
@@ -3235,7 +3359,7 @@ void describe("server rendering", () => {
     const panel = page.split('id="access-h"')[1]?.split("</section>")[0] ?? "";
     assert.match(
       panel.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
-      /Only you can open it\. ?1 invited, not accepted yet\./,
+      /You haven(?:'|&#39;)t given anybody else access\. ?1 invited, not accepted yet\./,
     );
     assert.match(panel, /href="\/ada\/notes\/settings\/access"/);
   });
@@ -7467,6 +7591,11 @@ void describe("server rendering", () => {
       });
     const runnersPage = await get("/settings/runners");
     assert.match(runnersPage, /laptop/);
+    // Somebody with a Claude plan learns where it works (githost#388).
+    assert.match(
+      runnersPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
+      /you save in Keys, on your own computers, with githost-runner, or in a codespace\. On a computer or in a codespace, they use the Claude you sign in to there/,
+    );
     assert.match(runnersPage, /value="join"/);
     // A browser her full-access token opened is her, and adds one too.
     const byTokenRunners = await (
@@ -12078,14 +12207,17 @@ void describe("server rendering", () => {
     for (const n of [1, 2, 3, 4]) {
       const page = await read(n);
       assert.match(page, /What you asked for/);
-      assert.match(page, /stops when \$20 is spent/);
+      assert.match(page, /stops after \$20 of work/);
     }
     // Its repository is a link once there's one to open.
     const making = await read(1);
-    assert.match(making, /ada\/valley-birds is being made\./);
+    assert.match(
+      making,
+      /ada\/valley-birds, where the work is kept, is being made\./,
+    );
     assert.doesNotMatch(making, /href="\/ada\/valley-birds"/);
     const made = await read(2);
-    assert.match(made, /is made\. Your lead is next\./);
+    assert.match(made, /where the work is kept, is made\. Your lead is next\./);
     assert.match(made, /href="\/ada\/valley-birds"/);
     assert.match(made, /Your lead will be ada\/lead, which can change only/);
     // Stopped before anything was made: it says that once, and which files.

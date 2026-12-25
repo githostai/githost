@@ -148,7 +148,7 @@ fn browsers(home: &std::path::Path) {
                     std::process::Stdio::null()
                 }
             };
-            let child = std::process::Command::new("node")
+            let child = githostd::sys::command("node")
                 .arg(&script)
                 .env_clear()
                 .envs(keep.iter().cloned())
@@ -681,7 +681,7 @@ fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
         githostd::util::version(),
         to.as_deref().unwrap_or("the version installed now"),
     );
-    let mut c = std::process::Command::new(exe);
+    let mut c = githostd::sys::command(exe);
     c.args(std::env::args_os().skip(1));
     // The terminal's, not this one's longer one: the next version tells the person what to type there too.
     c.env("PATH", githostd::claude_code::terminals_path());

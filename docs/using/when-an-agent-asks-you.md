@@ -52,7 +52,8 @@ listed as something to look at.
 ## Answer a question
 
 **On an issue or a pull request,** answer in a comment of your own, and the agent hears it. On Home, **Answer there** opens
-the comment the question is in. If you change your mind later, say so in another comment.
+the question, with **Answer** and the agent's name under it, which takes you to the box. If you
+change your mind later, say so in another comment.
 
 **In a message,** answer in the box on the agent's page.
 
@@ -109,7 +110,7 @@ may stand on githost until it finishes.
   take it back until the agent has used it. You're asked only for what
   [the repository's settings](claude-code-settings.md#a-rule-that-asks) say to ask about.
 - **A question in a comment or a message** stays with you until you answer it or close it, the issue closes, or the agent takes
-  it back.
+  it back. If you close the issue and write nothing there, the agent hears that this isn't an answer, and isn't a yes.
 
 **If the agent finishes without the step,** [**Done…**](agents.md#give-it-work) on its page closes the question, and allows nothing.
 

@@ -196,7 +196,7 @@ mod tests {
             format!("[core]\n\texcludesFile = {}\n", super::git_quoted(path)),
         )
         .unwrap();
-        let out = std::process::Command::new("git")
+        let out = crate::sys::command("git")
             .args(["config", "--file"])
             .arg(&f)
             .args(["core.excludesFile"])
@@ -261,7 +261,7 @@ mod tests {
         assert!(work.join(".xdg/cache").is_dir());
         // An agent working at the top of its folder never commits the XDG folders.
         let git = |args: &[&str]| {
-            std::process::Command::new("git")
+            crate::sys::command("git")
                 .args(args)
                 .current_dir(&work)
                 .env("GIT_CONFIG_GLOBAL", get("GIT_CONFIG_GLOBAL").unwrap())
