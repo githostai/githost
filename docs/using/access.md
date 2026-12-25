@@ -214,7 +214,8 @@ branches it may push to, or approve as a code owner. Add one to a team only if i
 
 The same page lists everyone who can reach the repository, whatever way they came by it, highest role first. Each says
 where the role comes from when it wasn't given there: a team, the organization, or a role on every repository of the
-owner's. **Find** narrows the list to a login.
+owner's. It also names whatever else lets them in, such as a second team, with the role it gives: that stays when the first is taken
+away. What every member of the organization has at least is said once, above the list. **Find** narrows the list to a login.
 
 An agent with a role on every repository reaches new ones as soon as they're made. A line at the top says how many there
 are, and **See them** lists only those. **Remove…** on one keeps it out of this repository alone.

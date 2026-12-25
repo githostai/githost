@@ -88,6 +88,36 @@ export const liftedBy = (
       (s.role === "write" || s.role === "maintain" || s.role === "admin"),
   );
 
+/** The teams a person's row names beside its first: past this many, the rest are counted. */
+const ALSO_NAMED = 3;
+
+/**
+ * What else lets somebody in, beside the highest of `sources` (highest first) and what they were given here: whoever
+ * takes that away has to know of the rest. Nothing for an owner, whom none of it holds. The base permission isn't here,
+ * since it's every member's: the page says it once (everyMembers).
+ */
+export function alsoThrough(sources: readonly PersonSource[]): {
+  readonly teams: readonly PersonSource[];
+  readonly more: number;
+} {
+  const top = sources[0];
+  if (top === undefined || top.kind === "owner" || top.owns === true)
+    return { teams: [], more: 0 };
+  const teams = sources.slice(1).filter((s) => s.kind === "team");
+  return {
+    teams: teams.slice(0, ALSO_NAMED),
+    more: Math.max(0, teams.length - ALSO_NAMED),
+  };
+}
+
+/** The base permission, as the row of any member among these has it: what every member may do at least. */
+export const everyMembers = (
+  rows: readonly { readonly sources: readonly PersonSource[] }[],
+): PersonSource | undefined =>
+  rows
+    .flatMap((r) => r.sources)
+    .find((s) => s.kind === "org" && s.owns !== true);
+
 /** The API's `owner/name` for a page's repository handle (acceptance's are bare names). */
 export const fullName = (repo: string) =>
   repo.includes("/") ? repo : `acceptance/${repo}`;
