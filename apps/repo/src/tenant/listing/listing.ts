@@ -110,6 +110,9 @@ const TEAM_LOOK = 30;
 /** How long an agent not at work and asking nobody has been still before Home folds it into a count. */
 const QUIET_MS = 24 * 3_600_000;
 
+/** How long one that rests on its person's word keeps its place there: "next week" is as far as most put a thing off. */
+const RESTS_ON_WORD_MS = 7 * QUIET_MS;
+
 /** Whether a stored value is a run's state. */
 const isRunState = (v: unknown): v is ListingRunState =>
   v === "starting" ||
@@ -342,8 +345,8 @@ interface ListingHeldGoal extends ListingGoal {
    */
   readonly idleSince: number | null;
   /**
-   * When whom it answers to last wrote to it, where that's why its goal is idle and it needs nobody: it read that and
-   * went to rest (githost#1067). Absent where it isn't so, and in an answer from before this was said.
+   * When whom it answers to last wrote to it, where that's why it rests with its goal not done and needs nobody: it read
+   * that and stopped, or waits for more to be said (githost#1067). Absent where it isn't so, and in an answer from before this was said.
    */
   readonly answeredAt?: number | undefined;
 }
@@ -817,7 +820,7 @@ export {
   runTo,
   tryingOf,
 };
-export { LED_SCAN, QUIET_MS, TEAM_LOOK };
+export { LED_SCAN, QUIET_MS, RESTS_ON_WORD_MS, TEAM_LOOK };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingAway as Away,

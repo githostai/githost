@@ -218,3 +218,36 @@ void test("a page saved to send has what it shows in one file, and says what isn
   // One that can't be read is no page to send.
   assert.equal(await savedPage(read, "till/none.html"), undefined);
 });
+
+void test("a copy has its pictures however long the page is, and its own doctype (githost#1068)", async () => {
+  const window = new JSDOM("").window;
+  Reflect.set(globalThis, "DOMParser", window.DOMParser);
+  const old = '<!doctype html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">';
+  const cells = '<td style="text-align: right">1</td>'.repeat(1_200);
+  const files: Readonly<Record<string, string>> = {
+    "prices.html": `${old}<style>@import url("base.css") layer(base);</style><table><tr>${cells}</tr></table><img src="tea.png" srcset="tea.png 1x,cup.png 2x"><img src="gone.png">`,
+    "base.css": "b { color: red }",
+    "tea.png": "tea",
+    "cup.png": "cup",
+  };
+  const saved = await savedPage(
+    (path) =>
+      Promise.resolve(
+        files[path] === undefined
+          ? new Response("", { status: 404 })
+          : new Response(files[path]),
+      ),
+    "prices.html",
+  );
+  assert.ok(saved !== undefined);
+  assert.ok(saved.html.startsWith(`\uFEFF${old}\n`));
+  assert.deepEqual([...saved.without].toSorted(), ["base.css", "gone.png"]);
+  const img = new window.DOMParser()
+    .parseFromString(saved.html, "text/html")
+    .querySelector("img");
+  assert.equal(img?.getAttribute("src"), "data:image/png;base64,dGVh");
+  assert.equal(
+    img.getAttribute("srcset"),
+    "data:image/png;base64,dGVh 1x, data:image/png;base64,Y3Vw 2x",
+  );
+});
