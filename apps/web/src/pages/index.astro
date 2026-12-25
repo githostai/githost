@@ -82,8 +82,8 @@ const agentRows: AgentRow[] = home.agents.flatMap((a) => {
 const active = agentRows.flatMap((r) => (r.said !== null && since(r.said.at) ? [{ ...r, said: r.said }] : [])).sort((a, b) => b.said.at - a.said.at);
 // The ones they lead directly: the list itself. Everyone else's words are on /agents.
 const led = home.led.agents;
-/** The rest of them: one that waits for the reader is in Waiting for you, and not said twice. */
-const atWork = led.filter((a) => waitsSince(a) === null && !waiting.some((w) => w.who === home.who(a.agentId).login && w.key === w.who))
+/** The rest of them: one that waits for the reader, for a review too, is in Waiting for you, and not said twice. */
+const atWork = led.filter((a) => waitsSince(a) === null && !waiting.some((w) => w.who === home.who(a.agentId).login && (w.key === w.who || a.rests?.forReader === true)))
   // One that asked for a review they've given: their list, read whole, has nothing of its any more.
   .map((a) => (home.waitingUnread || home.waitingMore || waiting.some((w) => w.who === home.who(a.agentId).login) ? a : onceDone(a)));
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */
