@@ -16,7 +16,7 @@ import type { Place } from "./secrets";
 
 export type MachineRow = Pick<
   Tenant.Listing.Listed,
-  "accountId" | "login" | "machine"
+  "accountId" | "login" | "machine" | "createdAt"
 >;
 
 export interface Running {
@@ -28,6 +28,8 @@ export interface Running {
   readonly more: boolean;
 }
 
+/** An agent made after a secret was deleted never had it. Two objects' clocks say when, and they may differ a little. */
+const CLOCKS_MS = 60_000;
 /** The most machines one read answers. */
 const MOST = 100;
 /**
@@ -46,10 +48,17 @@ export function runningOf(
   here: readonly MachineRow[],
   all: readonly MachineRow[],
   at: "repository" | "organization",
+  goneAt: number | undefined,
 ): Omit<Running, "more"> {
   const started = new Set(here.map((r) => r.accountId));
   const logins = (rows: readonly MachineRow[]): string[] =>
-    rows.filter(mayBeUp).map((r) => `${org}/${r.login}`);
+    rows
+      .filter(
+        (r) =>
+          mayBeUp(r) &&
+          (goneAt === undefined || (r.createdAt ?? 0) <= goneAt + CLOCKS_MS),
+      )
+      .map((r) => `${org}/${r.login}`);
   return {
     here: logins(here),
     others: logins(
@@ -69,6 +78,8 @@ export function runningOf(
 export async function stillRunning(
   s: Services,
   { level, kind, mayChange }: Place,
+  /** When the newest of those deleted was; undefined: just now, or not yet. */
+  goneAt?: number,
 ): Promise<Running | undefined> {
   if (kind !== "codespaces" || !mayChange) return undefined;
   const org =
@@ -110,6 +121,7 @@ export async function stillRunning(
         here.agents,
         all.agents,
         level.kind === "repository" ? "repository" : "organization",
+        goneAt,
       ),
       more: here.next !== null || all.next !== null,
     };

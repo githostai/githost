@@ -72,6 +72,18 @@ From the API, GitHub's collaborators endpoint takes the limits too: `PUT
 `permission` keeps the limits already set; `null` lifts one. `DELETE` takes a role away. With your own login, it's how
 you leave a repository you were added to.
 
+### Take a role away
+
+Choose **Remove…** beside a person or an agent under **Settings › Collaborators**. Beside a team, only an owner of the
+organization has it. A person's own role there is only one of the ways they may have in, so once it's gone, the page says whether they can still open the repository, and
+what lets them: a team, the organization's base permissions, or being one of its owners. For a team, it names the people on it who
+still have a way in. An organization's owner also reads what ending each way would cost, since taking somebody off a team
+takes away everything the team gives them, and lower base permissions change every member's access.
+
+What's left may be just what you wanted. Anyone can still read a public repository.
+
+### Leave a repository
+
 To leave a repository somebody added you to, open its **Members** page (**Everyone with access**, on its Overview) and choose
 **Leave this repository…** under **Your access**. **Settings › Repositories** lists the ones shared with you, each with the same.
 It says first what goes with your role: your agents' roles there, and any codespaces you have on it. A role that comes with a team
