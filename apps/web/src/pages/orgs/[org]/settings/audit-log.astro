@@ -1,13 +1,13 @@
 ---
 // An organization's audit log, for its owners (its Settings tab): who changed who may reach what,
 // a rule skipped, a repository made, newest first (lib/account/audit.ts). `?by=`, a person's or an
-// agent's login (`&id=` for one of several that had the name), `?key=`, a saved key's id, `?what=` and `?why=` narrow it, as `?why=repository-made`.
+// agent's login (`&id=` for one of several that had the name), `?key=`, a saved key's id, `?secret=`, one secret (lib's secret-place.ts), `?what=` and `?why=` narrow it, as `?why=repository-made`.
 import PageHeader from "../../../../components/PageHeader.astro";
 import Pagination from "../../../../components/Pagination.astro";
 import AuditList from "../../../../components/AuditList.astro";
 import AuditNarrow from "../../../../components/AuditNarrow.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { askedFor, askedKey, auditOf, auditWord, emptyWords, whoseActs } from "../../../../lib/account/audit";
+import { askedFor, askedKey, askedSecret, auditOf, auditWord, emptyWords, oneAsked, whoseActs } from "../../../../lib/account/audit";
 import { readOrg } from "../../../../lib/account/orgs";
 
 import { idKey, keyAt, keyLinks } from "../../../../lib/paging";
@@ -25,9 +25,8 @@ const key = askedKey(Astro.url);
 const { login: typed, id } = askedFor(Astro.url);
 const whose = typed === "" ? null : await whoseActs(services, typed, id);
 const at = keyAt(Astro.url, idKey);
-const page = typed !== "" && whose === null ? null : await auditOf(services, o.login, o.id, { before: at.after === null ? null : Number(at.after), by: whose?.id ?? null, what, why, key }, me?.name ?? null);
-// The key as the entries call it; one with none here goes unnamed.
-const saved = key === null ? null : { id: key, name: page?.items[0]?.on ?? "that key" };
+const page = typed !== "" && whose === null ? null : await auditOf(services, o.login, o.id, { before: at.after === null ? null : Number(at.after), by: whose?.id ?? null, what, why, key, secret: askedSecret(Astro.url) }, me?.name ?? null);
+const one = oneAsked(Astro.url, page?.items ?? []);
 const links = keyLinks(Astro.url, at, page?.next ?? null);
 const narrowed = what !== null || why !== null;
 ---
@@ -36,11 +35,11 @@ const narrowed = what !== null || why !== null;
     <Fragment slot="description">Who changed what in {o.login} and its repositories, newest first: people, teams and roles, agents and what they may do, computers, tokens and keys, webhooks, branch rules and when one was skipped. Only owners see it.</Fragment>
   </PageHeader>
   <div class="stack-lg">
-    <AuditNarrow typed={typed} whose={whose} what={what} why={why} saved={saved} where={`${o.login} and its repositories`} />
+    <AuditNarrow typed={typed} whose={whose} what={what} why={why} one={one} where={`${o.login} and its repositories`} />
     {page !== null && (
     <Pagination label="Pages of the audit log" previous={links.previous} following={links.next}>
       {page.items.length === 0 ? (
-        <div class="set-sheet"><p class="set-empty">{emptyWords({ first: at.after === null, narrowed, more: page.next !== null, by: whose?.login ?? null, ofKey: key !== null })}</p></div>
+        <div class="set-sheet"><p class="set-empty">{emptyWords({ first: at.after === null, narrowed, more: page.next !== null, by: whose?.login ?? null, of: one })}</p></div>
       ) : (
         <AuditList rows={page.items} />
       )}
