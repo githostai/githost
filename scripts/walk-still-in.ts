@@ -113,7 +113,7 @@ export default async function walk(w: Walk): Promise<void> {
   await remove("confirm=remove&login=ruth", /^Remove ruth$/);
   await says(
     "ruth is still in, by two teams",
-    /^ruth still has Write here\. The role they were given here is gone\. What they have now comes from the gauge team and the pilots team\. To end that too, take them off the gauge team and take them off the pilots team\.$/,
+    /^ruth still has Write here\. The role they were given here is gone\. What they have now comes from the gauge team and the pilots team\. To end that too, take them off the gauge team and the pilots team\.$/,
     false,
   );
   await four("person-still-in");
@@ -135,7 +135,7 @@ export default async function walk(w: Walk): Promise<void> {
   await remove("confirm=remove-team&team=gauge", /^Remove from/);
   await says(
     "of the gauge team, ruth is still in",
-    /^1 person on the gauge team can still get in\. The team's role here is gone\. ruth, Read through the pilots team\.$/i,
+    /^1 person on the gauge team can still get in\. The team's role here is gone\. ruth has Read through the pilots team\.$/i,
     false,
   );
   await four("team-still-in");
