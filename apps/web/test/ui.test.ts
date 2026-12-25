@@ -2809,6 +2809,12 @@ void describe("server rendering", () => {
         /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
       );
       assert.doesNotMatch(header, /Goal not done|nothing is in its way/);
+      // What it said last is told as before or after her words, never as before its rest alone.
+      if (path === "")
+        assert.match(
+          html,
+          /Resting <time[^>]*>[^<]+<\/time>\. (?:Before|After) you wrote, it said:/,
+        );
       const calls = Number(r.headers.get("x-githost-web-subrequests"));
       assert.ok(calls <= most, `${path}: ${String(calls)} calls`);
     }

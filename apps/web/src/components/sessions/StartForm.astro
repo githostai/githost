@@ -20,7 +20,7 @@ import RoleChoices from "../agents/RoleChoices.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import WaysToRun from "./WaysToRun.astro";
 import { ADD_ROLES } from "../../lib/account/may-do";
-import { claudeKeyPath, orgSecretPath, secretPath, waysFor } from "../../lib/ways";
+import { claudeKeyPath, keysNotThere, orgSecretPath, secretPath, waysFor } from "../../lib/ways";
 import { orgPeoplePath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
 import { markedIn, ON_GITHOST, startLabel, STOPS, STOPS_EITHER_WAY, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
@@ -48,6 +48,8 @@ interface Props {
   repo: string | null;
   /** Whether it could run in githost's containers now; null where that can't be read here. */
   claude: ClaudeHere | null;
+  /** The saved keys it was given: none of them works on a computer, which is said where one is chosen (githost#388). */
+  keys: readonly { readonly name: string; readonly until: number | null }[];
   /** Whether the viewer may set the owner's secrets: the person themselves, or an org's owner, signed in. */
   maySet: boolean;
   /** What's left of a budget of its own, in dollars; null with none. */
@@ -89,7 +91,7 @@ interface Props {
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, keys, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -105,6 +107,7 @@ const valid = (v: string | null | undefined) => v !== null && v !== undefined &&
 const chosen = valid(values?.where) ? values!.where : valid(on) ? on : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
 const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, repo, first: unbegun && place?.holds === null });
+const notThere = keysNotThere(short, keys, { runners, ways }, Date.now());
 /** Its organization's credential, where that's only for agents that work in the repositories chosen for it. */
 const byRepo = containers && claude?.credential?.state === "kept" && claude.credential.byRepo === true ? (claude.credential.secret ?? "ANTHROPIC_API_KEY") : null;
 /** What it was asked waits for one of them, so there's nothing more to say or press here. */
@@ -162,6 +165,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       </div>
     )}
     {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} told={told} />}
+    {ways !== null && notThere !== undefined && <p class="sf-plain">{notThere}</p>}
     {waiting && asked !== null && (asked.goal !== null || asked.message !== null) && (
       <div class="sf-asked">
         <h4>What {short} was asked</h4>
@@ -205,6 +209,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <div>
         {place?.next === "no-computer" && <p class="sf-kept">{noComputerWords(place)} Choose where it runs.</p>}
         <WhereFields choices={choices} chosen={chosen} />
+        {notThere !== undefined && <p class="hint sf-kept">{notThere}</p>}
         <input type="hidden" name="choose" value="1" />
         <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too.{newCodespace !== null && <> Or <a href={newCodespace}>make a codespace</a> for it to run in.</>}</p>
       </div>
@@ -212,6 +217,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <>
         <input type="hidden" name="where" value={chosen} />
         {chosen !== ON_GITHOST && <p class="sf-plain">It runs {choices[0]!.label.replace(/^[OI]n /, (at) => at.toLowerCase())}. <span class="sf-detail">{choices[0]!.detail}</span></p>}
+        {notThere !== undefined && <p class="sf-plain">{notThere}</p>}
       </>
     )}
 
