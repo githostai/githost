@@ -62,7 +62,7 @@ const pickedRepos = new Set(chosen.repositories);
     <label for="key-until">Until <span class="key-optional">(optional)</span></label>
     <input id="key-until" name="until" type="date" class="input wg-until" min={dateValue(Date.now())} value={until} aria-describedby={untilWhy === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={untilWhy === undefined ? undefined : "true"} />
     <KeyWhy id="key-until-why" why={untilWhy} />
-    <span class="hint" id="key-until-hint">Leave it empty to let those agents use it until you take it away.</span>
+    <span class="hint" id="key-until-hint">Leave it empty to let those agents use it until you take it away.{repositories !== null && repositories.length > 0 && " The date is for the agents. A repository has the key until you take it away."}</span>
   </div>
 )}
 <script>

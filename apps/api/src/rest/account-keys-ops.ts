@@ -208,13 +208,15 @@ async function answered<T extends Shown>(
   return json(named, status);
 }
 
-/** Save a key and give it in the same write; a refusal names each agent that couldn't use it by its login. */
+/** Save a key and give it in the same write, to everyone named until the same time; a refusal names each agent that couldn't use it by its login. */
 async function save(
   deps: Deps,
   whose: Whose,
   body: Readonly<Record<string, unknown>>,
 ): Promise<Response> {
-  const { agents, repositories, ...key } = body;
+  const { agents, repositories, until: _until, mayPassOn: _may, ...key } = body;
+  const until = KeyBodies.untilOf(body);
+  const mayPassOn = KeyBodies.mayPassOnOf(body);
   const [given, repoIds] = await Promise.all([
     agentsOf(deps, namesIn(agents, "agents")),
     reposOf(deps, whose.login, namesIn(repositories, "repositories")),
@@ -224,8 +226,14 @@ async function save(
       deps,
       await TenantClient.accountKeys.save(deps.tenant, whose, {
         ...key,
-        agents: given.map(({ agentId, ownerId }) => ({ agentId, ownerId })),
+        agents: given.map(({ agentId, ownerId }) => ({
+          agentId,
+          ownerId,
+          until,
+          mayPassOn,
+        })),
         repoIds,
+        reposUntil: until,
       }),
       201,
     );
