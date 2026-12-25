@@ -539,9 +539,9 @@ if (Astro.request.method === "POST") {
   }
   if (startRefused === null && goalActed === null && bioTyped === null && addRefused === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
-    if (whyMissing(form)) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "revoke", failed: WHY_MISSING })}#credentials`, 303);
+    if (whyMissing(form)) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "revoke", failed: WHY_MISSING })}#revoke`, 303);
     await agentAct(s, name, { kind: "revoke", reason: whyOf(form) });
-    return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works anymore; its history stays.` })}`, 303);
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked: githost refuses everything it sends from now on. Its history stays. Any secret it was given still works at the secret's own service. If one may have leaked, change it there.` })}`, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
@@ -802,7 +802,6 @@ const tabs = [
   ...(sess !== null ? [{ label: "Sessions", href: sessionsPath(name), icon: "history" as const, current: tab === "sessions", count: null }] : []),
 ];
 const revoked = a?.revoked === true;
-// Revoked or retired, nothing it holds works: no credentials to manage, nothing to revoke.
 const gone = revoked || retired !== null;
 // The question comes with the first page of its repositories, so only that page's rows have it.
 const takesAway = a !== null && !gone && may.manages && asPerson && at === null;
@@ -1383,18 +1382,13 @@ const haltRunner = live === undefined ? null : (() => {
               <WhyStepIn slot="fields" id="cut-off-why" told={login} />
               {login} is signed out of every browser, and every token and connected app of {login}'s ends, within a minute. {login} can sign in again. {login}'s codespaces stop, with the agents there, until {login} starts them. {login}'s other agents keep working: <a href={agentsMadeByPath(login)}>check the agents {login} made</a>, and revoke any that shouldn't be there.
             </Confirm>
-          ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
-            <Confirm id="revoke" neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
-              {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
-              {onlyThere}{madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "You can restore it from this page."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
-            </Confirm>
           ) : (
             <ul class="sheet pf-creds">
               <li>
                 <div>
                   <p class="pf-cred-h">Tokens</p>
-                  <p class="pf-cred-d">{retired !== null ? <>Retired: nothing {who} held works anymore.</> : revoked ? <>Revoked: nothing {who} holds works.</> : isSelf ? "You authenticate to git and the API with tokens." : `${who} authenticates to git and the API with tokens.`}</p>
-                  {!gone && (tokens === "unread" ? <CouldntRead what={isSelf ? "your tokens" : `${login}'s tokens`} /> : tokens.length === 0 ? (
+                  <p class="pf-cred-d">{isSelf ? "You authenticate to git and the API with tokens." : `${who} authenticates to git and the API with tokens.`}</p>
+                  {tokens === "unread" ? <CouldntRead what={isSelf ? "your tokens" : `${login}'s tokens`} /> : tokens.length === 0 ? (
                     <p class="pf-cred-d">No live tokens.</p>
                   ) : (
                     <ul class="pf-tokens">
@@ -1402,9 +1396,9 @@ const haltRunner = live === undefined ? null : (() => {
                         <li><span class="mono">{t.name}</span> · {t.expiresAt === null ? "never expires" : expiresSoon(t.expiresAt, now) ? <Label size="sm" variant="attention">Expires <Time at={t.expiresAt} format="words" /></Label> : <>expires <Time at={t.expiresAt} format="date" /></>}</li>
                       ))}
                     </ul>
-                  ))}
+                  )}
                 </div>
-                {!gone && (a !== null || isSelf) && <Button href={manageTokens} icon="id-badge">Manage tokens…</Button>}
+                {isSelf && <Button href={manageTokens} icon="id-badge">Manage tokens…</Button>}
               </li>
               {canCutOff && (
                 <li>
@@ -1421,12 +1415,6 @@ const haltRunner = live === undefined ? null : (() => {
               {personRevoked && (
                 <li>
                   <div><p class="pf-cred-h">Revoked</p><p class="pf-cred-d">A site administrator revoked {login}'s account. They can't sign in, and nothing they held works. A person's account can't be restored.</p></div>
-                </li>
-              )}
-              {a !== null && !isSelf && !gone && (
-                <li>
-                  <div><p class="pf-cred-h">Revoke {short}</p><p class="pf-cred-d">Ends its tokens and sessions, and those of the agents it made, and refuses every request from them until they're restored. Their names, roles and history stay.</p></div>
-                  <Button variant="outline-danger" href={`${here}?confirm=revoke#credentials`}>Revoke {short}…</Button>
                 </li>
               )}
             </ul>

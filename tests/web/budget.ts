@@ -188,6 +188,8 @@ export const CEILINGS: Record<string, number> = {
   // an organization's own agent, 422) spends its directory lookup and its Tenant call, then draws the
   // page again with what was typed: 12 at most, the same for any repository.
   // +3 asking to remove somebody: who they are, the saved keys they gave and saved here, and the names.
+  // Or +3 once a team is taken out: the team, its people and their names; +2 once a person is, where the list isn't
+  // everybody: who they are, and whether anything else lets them in.
   "[owner]/[repo]/settings/access.astro": 16,
   "[owner]/[repo]/settings/collaborators.ts": 2, // a redirect: the shell's
   "[owner]/[repo]/compare-colors.astro": 4, // the comparison alone (1), which checks its reader, plus the shell's fixed calls: a comparison's page asks when its colors weren't ready

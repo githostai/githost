@@ -565,7 +565,7 @@ export async function agentsAction(
         });
         return {
           redirect: flash({
-            done: `${key.login} is revoked: its tokens and sessions have ended, and it can't get new ones until it's restored.`,
+            done: `${key.login} is revoked: its tokens and sessions have ended, and it can't get new ones until it's restored. Any secret it was given still works at the secret's own service. If one may have leaked, change it there.`,
           }),
         };
       }
