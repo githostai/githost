@@ -50,6 +50,9 @@ const OF_FILES: ReadonlySet<string> = new Set<CodeAction>([
 const opensFile = (action: string, limit: unknown): boolean =>
   OF_FILES.has(action) || (action === "history" && limit === 1);
 
+/** Where a pull request's threads are after a push: its page has seconds to answer in all, and shows them as outdated without it. */
+const waitsNever = (action: string): boolean => action === "lines";
+
 class Line {
   private readonly room: Admission;
   private readonly most: number;
@@ -87,7 +90,7 @@ class VisitorLine {
     waitMs: number = WAIT_MS,
   ): Promise<Response> {
     const line = opensFile(action, limit) ? this.files : this.changes;
-    const release = await line.enter(waitMs);
+    const release = await line.enter(waitsNever(action) ? 0 : waitMs);
     if (release === undefined) {
       this.note(repo, action);
       throw visitorsBusy();

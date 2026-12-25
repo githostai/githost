@@ -11,7 +11,12 @@ import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
 import type { GrantScope } from "../src/engine.ts";
 import { scopeDigest } from "../src/grants.ts";
-import { CHANGES, FILES, VISITORS_RETRY_S } from "../src/visitor-line.ts";
+import {
+  CHANGES,
+  FILES,
+  VISITORS_RETRY_S,
+  VisitorLine,
+} from "../src/visitor-line.ts";
 import { builtWorker } from "./built-worker.ts";
 
 const REPO = "r1";
@@ -165,5 +170,37 @@ void describe("many visitors on one repository", () => {
     assert.equal(statuses(files, 200), files.length);
     assert.equal(statuses(signedIn, 200), signedIn.length);
     assert.ok((most.get("commit") ?? 0) > CHANGES.working, "they waited");
+  });
+});
+
+void describe("a visitor's read with the places taken", () => {
+  void it("waits its turn, but for where a pull request's threads are, which is refused at once", async () => {
+    const line = new VisitorLine();
+    const ends: (() => void)[] = [];
+    const held = Array.from({ length: CHANGES.working }, () =>
+      line.take(
+        REPO,
+        "compare",
+        undefined,
+        () =>
+          new Promise<Response>((answer) => {
+            ends.push(() => {
+              answer(new Response());
+            });
+          }),
+      ),
+    );
+    const work = () => Promise.resolve(new Response("done"));
+    const waiting = line.take(REPO, "compare", undefined, work);
+    await assert.rejects(line.take(REPO, "lines", undefined, work), {
+      status: 503,
+      type: "visitors-busy",
+    });
+    // Both places are still taken: it was refused before one came free.
+    assert.equal(ends.length, CHANGES.working);
+    for (const end of ends) end();
+    await Promise.all(held);
+    assert.equal(await (await waiting).text(), "done");
+    assert.equal((await line.take(REPO, "lines", undefined, work)).status, 200);
   });
 });
