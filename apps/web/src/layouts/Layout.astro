@@ -307,20 +307,27 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
         // has scrolled the strip themselves.
         fit();
         let placed = center();
+        // The reader's own scroll is told from the browser's, which moves a strip back as its tabs or the window change
+        // size, and in Safari not always to its new end: only the reader's comes while both sizes are as they were.
+        const sizes = () => `${String(nav.clientWidth)} ${String(nav.scrollWidth)}`;
+        let at = sizes();
+        let theirs = false;
         const again = () => {
-          // The reader's own scroll is told from the browser's: a strip with less left to scroll, as when the window
-          // widens until every tab fits, is moved back to its end, and that isn't the reader.
-          const end = Math.max(0, nav.scrollWidth - nav.clientWidth);
-          const theirs = Math.abs(nav.scrollLeft - Math.min(placed, end)) > 1;
           fit();
+          // With every tab in view there's nothing scrolled to keep.
+          if (nav.scrollWidth - nav.clientWidth <= 1) theirs = false;
           if (!theirs) placed = center();
+          at = sizes();
           mark();
         };
         const widths = new ResizeObserver(again);
         for (const li of lis) widths.observe(li);
         widths.observe(nav);
         mark();
-        nav.addEventListener("scroll", mark, { passive: true });
+        nav.addEventListener("scroll", () => {
+          if (sizes() === at && Math.abs(nav.scrollLeft - placed) > 1) theirs = true;
+          mark();
+        }, { passive: true });
         addEventListener("resize", again);
       }
 
