@@ -203,6 +203,11 @@ void test("a goal that's only an issue is said by the issue's title, where the r
     goalNamed(a, new Map([["mona/bakery#1", to]])).goal?.sentence;
   assert.equal(said(now), "This week's breads, to print");
   assert.equal(said(null), "mona/bakery#1");
+  // Its issue is where the job leads, for whoever may read it (githost#1087).
+  const on = (to: typeof now | null) =>
+    goalNamed(a, new Map([["mona/bakery#1", to]])).goal?.on;
+  assert.deepEqual(on(now), { repo: "mona/bakery", number: 1 });
+  assert.equal(on(null), undefined);
 });
 
 void test("a merge that made its goal done is said, to whoever merged it alone (githost#1038)", () => {
