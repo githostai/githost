@@ -11562,12 +11562,20 @@ void describe("server rendering", () => {
       after,
       /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,.* and the agent isn't named anymore\./,
     );
+    // A real agent's file was there again after each of the three (seen on githost.ai, #902).
+    assert.match(
+      after,
+      /A file an agent saved it in comes back each time the agent starts, even after Renew, End session or Stop\. Ask the agent whether it saved one, and tell it to delete the file\./,
+    );
     const before = named(asked).join("\n");
     assert.match(
       before,
       /Others could have it too\. Once it's deleted, this page says which, and how to take it from an agent\./,
     );
-    assert.doesNotMatch(before, /Not named here|A renewed agent|To take it/);
+    assert.doesNotMatch(
+      before,
+      /Not named here|A renewed agent|To take it|comes back/,
+    );
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
     // Their sessions are ended in one press, asked first, each with a box: not the one whose session is over.
     const gonePath =
@@ -11582,7 +11590,7 @@ void describe("server rendering", () => {
     // Not by writing to it: an owner's message doesn't start an agent that answers to somebody else.
     assert.match(
       ask,
-      /start one again from its page, or assign it an issue, and it goes on without the secret\./,
+      /start one again from its page, or assign it an issue, and it goes on without the secret, unless it saved the secret in a file\./,
     );
     assert.deepEqual(
       [...ask.matchAll(/>([^<>]+)<\/span> \(could have it\)/g)].map(
