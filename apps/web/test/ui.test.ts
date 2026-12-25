@@ -1767,7 +1767,7 @@ void describe("server rendering", () => {
     assert.equal(revoked.status, 303);
     assert.match(
       new URL(revoked.headers.get("location")!, base).searchParams.get("done")!,
-      /is revoked/,
+      /is revoked: githost refuses everything it sends from now on\. Its history stays\. Any secret it was given still works at the secret's own service\./,
     );
     // Retire… (githost#507): in More, then asked first, saying where its work and its agents go.
     assert.match(
@@ -11097,6 +11097,34 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/settings/access?edit=acceptance%2Fcourier"),
       /Let acceptance\/courier back in<\/h2>/,
     );
+    // Once somebody's own role is taken away, the page says whether anything else still lets them in, as it is now
+    // (githost#1071): grace gets in through core, and hopper no way at all.
+    const answerTo = async (form: Record<string, string>): Promise<string> => {
+      const r = await post(form);
+      const stamped = /githost_flash=[^;]*/.exec(
+        r.headers.get("set-cookie") ?? "",
+      )?.[0];
+      const shown = await fetch(
+        new URL(r.headers.get("location") ?? "", base),
+        { headers: { cookie: `${cookie}; ${stamped ?? ""}` } },
+      );
+      return (await shown.text())
+        .replaceAll(/<[^>]+>/g, "")
+        .replaceAll("&#39;", "'")
+        .replaceAll(/\s+/g, " ");
+    };
+    assert.match(
+      await answerTo({ action: "remove", login: "grace" }),
+      /grace still has Write here\. The role they were given here is gone\. What they have now comes from the core team and acceptance's base permissions\./,
+    );
+    assert.match(
+      await answerTo({ action: "remove", login: "hopper" }),
+      /Done\. hopper (can't open this repository|has no role here) anymore\./,
+    );
+    assert.match(
+      await answerTo({ action: "remove-team", team: "core" }),
+      /Everyone in acceptance still has Read here\. The team's role here is gone\./,
+    );
     // Everyone who can reach it, by role, whatever way they came by it: grace by her team, with nothing to press here.
     assert.match(
       page,
@@ -11224,7 +11252,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       where(await post({ action: "remove-team", team: "core" })),
-      /done=The core team no longer has access\./,
+      /goneteam=core&done=The core team no longer has a role here\./,
     );
   });
 
