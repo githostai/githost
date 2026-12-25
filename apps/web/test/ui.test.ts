@@ -2693,7 +2693,7 @@ void describe("server rendering", () => {
       "AccountDomain",
       "githost-web",
     );
-    const ending = async (is: boolean) => {
+    const ending = async (is: "yet" | "theirs" | "over" | null) => {
       const r = await ns
         .get(ns.idFromName(`a${String(2 ** 40 + 1)}`))
         .fetch("https://domain/__ending", {
@@ -2703,7 +2703,7 @@ void describe("server rendering", () => {
       assert.equal(r.status, 204);
     };
     const headers = { cookie: `githost_session=${SESSION}` };
-    t.after(() => ending(false));
+    t.after(() => ending(null));
     const pressed = await fetch(`${base}/agents/ada/builder-1`, {
       method: "POST",
       body: new URLSearchParams({ action: "stop" }),
@@ -2716,7 +2716,7 @@ void describe("server rendering", () => {
     });
     assert.equal(pressed.status, 303);
     assert.equal(pressed.headers.get("location"), "/agents/ada/builder-1");
-    await ending(true);
+    await ending("yet");
     const page = async () =>
       (await fetch(`${base}/agents/ada/builder-1`, { headers })).text();
     const html = await page();
@@ -2728,9 +2728,24 @@ void describe("server rendering", () => {
     );
     // It isn't stopped, so nothing says that it is.
     assert.doesNotMatch(html, /id="halt-h"/);
-    // Over, both are gone.
-    await ending(false);
-    assert.doesNotMatch(await page(), /id="ending"|still finishing/);
+    assert.match(note, /write to it then and it starts again/);
+    // Nothing she writes starts one that answers to somebody else, though she may start it herself.
+    await ending("theirs");
+    const theirs = await page();
+    assert.match(
+      theirs.slice(theirs.indexOf('id="ending"')),
+      /builder-1 isn(?:'|&#39;)t stopped: start it again then, going on with its conversation\./,
+    );
+    // Over, both are gone. What she wrote since should have started it, and didn't: it says so, and never to write.
+    await ending("over");
+    const over = await page();
+    assert.doesNotMatch(over, /id="ending"|still finishing/);
+    assert.match(
+      over,
+      /builder-1 isn(?:'|&#39;)t running\. What you wrote <time[^>]*>[^<]+<\/time> hasn(?:'|&#39;)t started it\. Your words are kept: start builder-1 again, and builder-1 reads them first\./,
+    );
+    assert.match(over, /Start it again…/);
+    assert.doesNotMatch(over, /Write to it and it starts again/);
   });
 
   void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
