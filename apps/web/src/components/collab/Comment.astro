@@ -220,6 +220,8 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
   .comment-verb :global(a.comment-reached) { color: var(--fg-default); font-weight: var(--fw-medium); }
   .comment-verb :global(a.comment-reached:hover) { color: var(--fg-accent); text-decoration: underline; }
   .comment-edited { color: var(--fg-muted); }
+  /* global: the page draws it under the question somebody came to answer (lib/answering.ts) */
+  .comment-body :global(.answer-to) { margin: 0; }
   /* Who has heard it: each agent's name in ink (a fact about this comment), the time muted; one not
      heard yet keeps a dot, the line the reader looks for. Wraps as a run of short facts. */
   .comment-heard { list-style: none; margin: 0; padding: var(--space-inline) 0 0; border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); font-size: var(--text-meta); color: var(--fg-muted); }

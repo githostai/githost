@@ -13,6 +13,7 @@
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
+import { toAnswer } from "../../lib/answering";
 import { onMachine } from "@githost/auth/machine";
 import { gist } from "../../lib/feedrows";
 import { askShown } from "../../lib/account/ask-words.ts";
@@ -399,7 +400,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
             ? !goalHere && !answers && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : state.label === NOT_STARTED ? "Start it…" : "Start a session…"}</Button>)}
           {/* Asked on an issue, it's answered there, as on Home and the Agents list: a message to it would leave the question on the issue open (githost#886). */}
-          {answers && askedOn !== null ? <Button data-live-key="answer" href={askedOn} variant="primary" icon="comment">Answer there</Button>
+          {answers && askedOn !== null ? <Button data-live-key="answer" href={toAnswer(askedOn)} variant="primary" icon="comment">Answer there</Button>
             : answers && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
           {closes !== undefined && !closedNow && <CloseQuestion login={login} shown={short} on={closes.on} size="md" />}
           {/* On a phone the box can start below the first screen: one press is there. */}

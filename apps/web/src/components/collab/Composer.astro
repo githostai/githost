@@ -30,8 +30,16 @@ interface Props {
    * rail ends at the last comment rather than running past it. False where what holds it has one.
    */
   gutter?: boolean;
+  /**
+   * The agent whose question they came to answer (lib/answering.ts), as the page names it: the box answers it, and
+   * closing isn't beside that, where "Close as completed" reads like a yes (githost#1089). It's back once they've
+   * answered, or come any other way.
+   */
+  answers?: string | undefined;
+  /** The question itself, where something stands between it and the box: they see what they're answering as they write. */
+  asked?: { words: string; href: string } | undefined;
 }
-const { noun, state, merged = false, reopens = true, can, gutter = true } = Astro.props;
+const { noun, state, merged = false, reopens = true, can, gutter = true, answers, asked } = Astro.props;
 const issue = noun === "issue";
 const { me } = Astro.locals;
 const Wrap = gutter ? "div" : Fragment;
@@ -43,19 +51,20 @@ const Wrap = gutter ? "div" : Fragment;
     <SignInTo what="comment" />
   </section>
 ) : (
-<section class="composer" aria-labelledby="composer-h">
-  <h2 id="composer-h" class="composer-h">Add a comment</h2>
+<section class:list={["composer", answers !== undefined && "composer-answers"]} aria-labelledby="composer-h" data-awaits={answers === undefined ? undefined : ""}>
+  <h2 id="composer-h" class="composer-h">{answers === undefined ? "Add a comment" : `Answer ${answers}`}</h2>
+  {asked !== undefined && <p class="composer-asked"><q>{asked.words}</q> <a href={asked.href}>See the comment</a></p>}
   {can.can_comment.ok ? (
     <form method="post" class="stack">
       <SendId />
       <slot />
       <div class="field">
-        <label for="comment-body" class="sr-only">Comment</label>
-        <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder="Leave a comment"></textarea></MarkdownBox>
+        <label for="comment-body" class="sr-only">{answers === undefined ? "Comment" : `Your answer to ${answers}`}</label>
+        <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder={answers === undefined ? "Leave a comment" : "Your answer"}></textarea></MarkdownBox>
         <span class="hint" id="comment-hint">Markdown; @name notifies a user or an agent.</span>
       </div>
       <div class="composer-actions" data-live-part="composer-acts">
-        {can.can_close.ok && !merged && (state === "open" ? (
+        {answers === undefined && can.can_close.ok && !merged && (state === "open" ? (
           issue ? (
             <>
               <Button type="submit" name="action" value="close" icon="issue-closed" data-live-key="close">Close as completed</Button>
@@ -66,7 +75,7 @@ const Wrap = gutter ? "div" : Fragment;
         ) : reopens && (
           <Button type="submit" name="action" value="reopen" data-live-key="reopen" icon={issue ? "issue-reopened" : "git-pull-request"}>Reopen {noun}</Button>
         ))}
-        <Button type="submit" name="action" value="comment" variant="primary" data-live-key="comment">Comment</Button>
+        <Button type="submit" name="action" value="comment" variant="primary" data-live-key="comment">{answers === undefined ? "Comment" : "Answer"}</Button>
       </div>
       {Astro.props.here !== undefined && <Reach repo={Astro.props.here.repo} here={Astro.props.here} />}
     </form>
@@ -77,10 +86,14 @@ const Wrap = gutter ? "div" : Fragment;
 </Wrap>
 <script>
   // A link to the box puts the cursor in it. A browser does that by itself for a field it's sent to, but Safari
-  // then drops what's typed, unless the box was focused as the link was pressed.
+  // then drops what's typed, unless the box was focused as the link was pressed. Where all of it is on the screen, the
+  // page stays where it is, so what they're answering stays in sight (githost#1089).
   document.addEventListener("click", (e) => {
-    if (e.target instanceof Element && e.target.closest('a[href="#comment-body"]') !== null)
-      document.getElementById("comment-body")?.focus({ preventScroll: true });
+    const box = document.getElementById("comment-body");
+    if (box === null || !(e.target instanceof Element) || e.target.closest('a[href="#comment-body"]') === null) return;
+    const { top, bottom } = (box.closest(".composer") ?? box).getBoundingClientRect();
+    if (top >= 0 && bottom <= innerHeight) e.preventDefault();
+    box.focus({ preventScroll: true });
   });
 </script>
 <style>
@@ -88,6 +101,8 @@ const Wrap = gutter ? "div" : Fragment;
   .composer-h { font-size: var(--text-md); font-weight: var(--fw-semibold); margin: 0; }
   .composer-actions { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
   .composer p { margin: 0; }
+  .composer-asked { font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .composer .stack > * + * { margin-top: var(--space-parts); }
   #comment-body { scroll-margin-top: 7rem; } /* spacing: come to by its address, it keeps its heading and tabs in sight */
+  .composer-answers #comment-body { scroll-margin-top: 16rem; } /* spacing: and the end of the question above it */
 </style>
