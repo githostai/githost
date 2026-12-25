@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pushedSinceAsked, yoursAgain } from "../src/lib/changes-asked.ts";
+import {
+  notReadYet,
+  pushedSinceAsked,
+  yoursAgain,
+} from "../src/lib/changes-asked.ts";
 
 const asked = (by: string, commit: string | null) => ({ by, commit });
 
@@ -59,4 +63,19 @@ void test("it's the reader's turn only where they alone asked, and something has
     [asked("you", "old"), asked("ada", "old")],
   ])
     assert.equal(yoursAgain(not, "new", "tide-tables", false), undefined);
+});
+
+void test("what becomes of a request nobody has read says who will, and who won't", () => {
+  assert.equal(
+    notReadYet("lead", undefined),
+    "lead still gets your request, so you needn't ask again.",
+  );
+  assert.equal(
+    notReadYet("lead", "stopped"),
+    "lead is stopped, and reads your request once it's started again.",
+  );
+  assert.equal(
+    notReadYet("lead", "retired"),
+    "lead is retired, so it won't read your request.",
+  );
 });

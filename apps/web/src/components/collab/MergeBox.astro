@@ -55,8 +55,9 @@ interface Props {
   turnedDown?: { at: string; since: string; href: string } | undefined;
   /** Who made every push since the viewer asked for changes, as a sentence names them, where that's one other person or agent. */
   pusher?: string | undefined;
-  /** That one was told what the viewer asked for, and hasn't read it: what's new isn't the answer to it. */
-  pusherUnread?: boolean;
+  /** That one was told what the viewer asked for and hasn't read it, so what's new isn't the answer to it: what becomes of
+   *  the request (lib/changes-asked.ts notReadYet). */
+  pusherUnread?: string | undefined;
   /** Offer "Ask the author to rebase" on a conflict. */
   canComment?: boolean;
   /** The viewer asked for a rebase of this very head (lib/collab.ts askedToRebase): said in the button's place. */
@@ -91,7 +92,7 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread = false, goesOn, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread, goesOn, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 /** What its author asks of whoever merges it, as boxes: by the button, or, until there's one, under what holds it. */
 const asksHtml = await filled(Astro.slots, "asks");
@@ -239,7 +240,7 @@ const reviewsOk = !changes.length && !reviewBlock.length;
 // Requested changes hold the merge only where the base's rule says so; otherwise what does hold it leads.
 const changesHold = reviewBlock.some((b) => b.reason === "changes requested");
 // The viewer alone asked, somebody has pushed, and nothing holds it: it's their turn, not something in their way (githost#1079).
-const again = met && !conflict && turnedDown !== undefined ? yoursAgain(askers, pull.head.sha, pusher, pusherUnread) : undefined;
+const again = met && !conflict && turnedDown !== undefined ? yoursAgain(askers, pull.head.sha, pusher, pusherUnread !== undefined) : undefined;
 const reviewCls = reviewsOk ? "ok" : again !== undefined ? "also" : changes.length && since === undefined ? "bad" : "wait";
 // Failing required checks lead after a conflict, as the Next line above says: they're the author's move.
 const failing = !conflict && checksFailing(pull);
@@ -254,8 +255,10 @@ const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclus
 const unfinished = checks.some((c) => c.conclusion === null) || statuses.some((x) => x.state === "pending");
 const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length && again === undefined ? { headline: since?.headline ?? "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : held ? { headline: "A run is waiting for approval", sub: "Its checks haven't run. None of them is required here, so it can still merge." } : unfinished ? { headline: "Some checks haven't finished", sub: "None of them is required here, so it can still merge." } : null;
 const headline = caveat !== null ? caveat.headline : met ? (again ?? "Ready to merge") : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changesHold ? (since?.headline ?? "Changes requested") : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
-const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || (changesHold && since === undefined) ? "bad" : "wait";
-const sub = caveat !== null ? caveat.sub : met ? `${again === undefined ? "All requirements are met." : LOOK_REST}${asksFirst === undefined ? "" : ` ${asksFirst}`}` : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? (since?.waits ?? "Merging waits for new commits, and for whoever asked to review them.") : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
+/** Not their turn yet: the box asks nothing, and takes no color while what they asked for is still to come. */
+const idle = again !== undefined && caveat === null ? pusherUnread : undefined;
+const tone = caveat !== null ? "wait" : idle !== undefined ? "idle" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || (changesHold && since === undefined) ? "bad" : "wait";
+const sub = caveat !== null ? caveat.sub : met ? `${again === undefined ? "All requirements are met." : (idle ?? LOOK_REST)}${asksFirst === undefined ? "" : ` ${asksFirst}`}` : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? (since?.waits ?? "Merging waits for new commits, and for whoever asked to review them.") : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
 // repository, to whoever may push it; one in a fork, to the author, whose branch it is, and to whoever
@@ -364,7 +367,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
     <div class="mb-head">
       <div class="mb-head-text">
         <h2 id="merge-h" class="mb-title"><span class="mb-past">When you opened this: </span>{parts(hd.headline).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</h2>
-        <p class="mb-sub ink-links">{leads !== undefined && <><a href={leads.href}>See what's new</a>. </>}{parts(hd.sub).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}{counts && reviewHead ? " Your approval would count." : ""}</p>
+        <p class="mb-sub ink-links">{leads !== undefined && idle === undefined && <><a href={leads.href}>See what's new</a>. </>}{parts(hd.sub).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}{leads !== undefined && idle !== undefined && <> <a href={leads.href}>See what's new</a> meanwhile.</>}{counts && reviewHead ? " Your approval would count." : ""}</p>
       </div>
     </div>
     <ul class="mb-checks">
@@ -585,7 +588,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         {asksHtml !== "" && <Fragment set:html={asksHtml} />}
         <div class="mb-go">{skips.length > 0
           ? <button type="submit" class="btn btn-danger"><Icon name="git-merge" />Bypass the rule and merge</button>
-          : <button type="submit" class:list={["btn", { "btn-merge": caveat === null && !(again !== undefined && pusherUnread) }]}><Icon name="git-merge" />Merge into {pull.base.ref}</button>}{orChanges && <a class="btn" href="#review" data-request-changes>Request changes</a>}</div>
+          : <button type="submit" class:list={["btn", { "btn-merge": caveat === null && idle === undefined }]}><Icon name="git-merge" />Merge into {pull.base.ref}</button>}{orChanges && <a class="btn" href="#review" data-request-changes>Request changes</a>}</div>
         <p class="hint">This adds the change to <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{toDefault && ", the version everybody works from"}, in your name{tells !== undefined && `, and tells ${tells} it's done`}.{goesOn !== undefined && <> <NextAgent agent={goesOn.login} shown={goesOn.shown} todo="finish what's left, or say it's done" repo={repo} says={`${goesOn.shown} is told, and finishes what's left or says it's done.`} /></>}</p>
       </form>
     )}
@@ -604,6 +607,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
   .mb-open { padding: 0; gap: 0; }
   .mb-head { --tone: var(--fg-attention); --tint: var(--bg-attention-subtle); padding: var(--pad-sheet); background: var(--tint); border-bottom: 1px solid color-mix(in oklab, var(--tone) 22%, transparent); display: flex; flex-direction: column; gap: var(--space-line); }
   .mb-ok .mb-head { --tone: var(--fg-success); --tint: var(--bg-success-subtle); }
+  .mb-idle .mb-head { --tone: var(--fg-muted); --tint: var(--bg-subtle); }
   .mb-bad .mb-head { --tone: var(--fg-danger); --tint: var(--bg-danger-subtle); }
   /* Somebody pushed since it was read (lib/live-ask.ts): it says so, and no verdict's color stands. */
   .mb-past { display: none; }
