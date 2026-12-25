@@ -156,7 +156,7 @@ more than one, so go in this order:
 1. **End it at its service first,** and make a new one there. That stops every copy, those outside githost too. Nothing you
    do on githost does that.
 2. **Find the other copies.** Look for its name in **Settings › All keys and secrets**. Each place says when its value was last
-   saved, so you can tell which copies are older than the leak. When you remove a key, the question and the page after it list the other places that save
+   saved, so you can tell which copies are older than the leak. Where it says the date isn't known, open that place before you decide. When you remove a key, the question and the page after it list the other places that save
    something under the same name: your account's or organization's own keys and secrets, and those of each of its
    repositories and their environments, with a link to each. Only you, or an organization's owners, see that list. It names any
    repository that hasn't told githost yet, and says there's no other place only once every one has. The same value
