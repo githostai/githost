@@ -3488,19 +3488,19 @@ function subscriptionOf(
   };
 }
 
-/** The issues an account is subscribed to here, by number after `after`, at most `limit`. */
+/** The issues an account is subscribed to here, newest first, those before number `before` where it's given, at most `limit`. */
 function selectSubscribedBy(
   sql: SqlStorage,
   accountId: number,
-  after: number,
+  before: number | undefined,
   limit: number,
 ): Issues.Subscription[] {
   return sql
     .exec<{ number: number; subscribed: number; reason: string; at: number }>(
       "SELECT number, subscribed, reason, at FROM issue_subscriptions INDEXED BY issue_subscriptions_account " +
-        "WHERE account_id = ? AND subscribed = 1 AND number > ? ORDER BY number LIMIT ?",
+        "WHERE account_id = ? AND subscribed = 1 AND number < ? ORDER BY number DESC LIMIT ?",
       accountId,
-      after,
+      before ?? Number.MAX_SAFE_INTEGER,
       limit,
     )
     .toArray()
