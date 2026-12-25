@@ -262,13 +262,16 @@ async function serve(o: {
   process.on("exit", onExit);
   child.once("exit", () => process.off("exit", onExit));
   let tail = "";
+  let late: NodeJS.Timeout | undefined;
   const keep = (line: string) => {
     log.write(line + "\n");
     tail = (tail + line + "\n").slice(-4000);
+    // In line behind others (scripts/turns.ts), which it says each minute: its time to be ready starts with its turn.
+    if (line.includes("waiting for a turn")) late?.refresh();
   };
   createInterface({ input: child.stderr }).on("line", keep);
   await new Promise<void>((resolve, reject) => {
-    const t = setTimeout(() => {
+    late = setTimeout(() => {
       signal(child);
       reject(new Error(`serve said nothing was ready in 10 minutes:\n${tail}`));
     }, 600_000);
@@ -276,11 +279,11 @@ async function serve(o: {
       keep(l);
       for (const f of said.get(child) ?? []) f(l);
       if (!l.includes("ready")) return;
-      clearTimeout(t);
+      clearTimeout(late);
       resolve();
     });
     child.once("exit", (c) => {
-      clearTimeout(t);
+      clearTimeout(late);
       reject(new Error(`serve exited ${String(c)}:\n${tail}`));
     });
   });
