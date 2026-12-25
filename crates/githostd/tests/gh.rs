@@ -1,6 +1,7 @@
 //! gh.sh, the image's `gh`: whose sign-in GitHub's own gh is given. A stand-in for that gh says what it
 //! was run with, and has a sign-in saved when a file says so.
 #![cfg(unix)]
+#![allow(clippy::disallowed_methods)] // sys::command is for the programs githostd starts.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

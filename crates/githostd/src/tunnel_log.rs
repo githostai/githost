@@ -40,7 +40,7 @@ impl Drop for Log {
 
 /// Everything `program` prints of the log, then its exit.
 async fn print(ssh: Handle, id: ChannelId, program: &str, args: &[&str]) {
-    let child = tokio::process::Command::new(program)
+    let child = tokio::process::Command::from(crate::sys::command(program))
         .args(args)
         .arg(CREATION_LOG)
         .stdin(Stdio::null())

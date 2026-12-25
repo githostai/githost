@@ -42,7 +42,7 @@ pub fn open(
     };
     let mut elsewhere = false;
     let ran = passing_over_ctrl_c(|| {
-        let mut login = std::process::Command::new(claude)
+        let mut login = crate::sys::command(claude)
             .args(["auth", "login"])
             .spawn()?;
         while login.try_wait()?.is_none() {

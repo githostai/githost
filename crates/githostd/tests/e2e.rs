@@ -1,6 +1,8 @@
 //! githostd end to end: the real binary, a fake githost (real git behind it) and a fake `claude`
 //! that behaves as Claude Code's docs describe. One agent is started, goes to sleep, is woken,
 //! stopped and retired, and each step is checked from githost's side.
+#![allow(clippy::disallowed_methods)]
+// sys::command is for the programs githostd starts.
 
 // These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
 // signal it as Unix does: on Windows, tests/claude.rs runs it with the real Claude Code instead.

@@ -219,7 +219,7 @@ async fn host_key(root: &Path) -> Result<PathBuf, String> {
     if k.exists() {
         return Ok(k);
     }
-    let out = tokio::process::Command::new("ssh-keygen")
+    let out = tokio::process::Command::from(crate::sys::command("ssh-keygen"))
         .args(["-q", "-t", "ed25519", "-N", "", "-C", "githost", "-f"])
         .arg(&k)
         .stdin(Stdio::null())
@@ -342,7 +342,7 @@ pub async fn start(
             left = env.iter().map(|(k, _)| k.clone()).collect();
         }
         // sshd's own environment is githostd's least: it gives its sessions their own anyway.
-        let child = tokio::process::Command::new(SSHD)
+        let child = tokio::process::Command::from(crate::sys::command(SSHD))
             .arg("-D")
             .arg("-e")
             .arg("-f")
@@ -457,7 +457,7 @@ mod tests {
         assert_eq!(left, vec!["BAD NAME".to_string(), "1X".to_string()]);
         assert!(!text.contains("HOME="));
         // bash reads it back exactly.
-        let out = std::process::Command::new("bash")
+        let out = crate::sys::command("bash")
             .arg("-c")
             .arg(format!("{text}\nprintf %s \"$PEM\""))
             .output()
@@ -479,7 +479,7 @@ mod tests {
             let (text, _) = env_file(&[("PATH".into(), path.clone())], cloning);
             std::fs::write(d.join("env"), text).unwrap();
             // As sshd runs `ssh host 'cat; bash -c true'`: what it starts doesn't wait again.
-            let out = std::process::Command::new("bash")
+            let out = crate::sys::command("bash")
                 .args(["-c", "cat; bash -c true"])
                 .env("BASH_ENV", d.join("env"))
                 .stdin(std::fs::File::open(d.join("in")).unwrap())

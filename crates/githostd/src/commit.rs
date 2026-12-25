@@ -62,7 +62,7 @@ pub struct Git<'a> {
 
 impl Git<'_> {
     fn command(&self, args: &[&str]) -> Command {
-        let mut c = Command::new("git");
+        let mut c = crate::sys::command("git");
         c.args(args)
             .current_dir(self.clone)
             .env_clear()
@@ -374,7 +374,7 @@ mod tests {
     }
 
     fn sh(at: &Path, script: &str) -> String {
-        let o = Command::new("sh")
+        let o = crate::sys::command("sh")
             .args(["-ec", script])
             .current_dir(at)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")

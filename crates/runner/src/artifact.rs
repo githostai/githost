@@ -598,7 +598,7 @@ mod tests {
             }
         }
         // The system's unzip reads it too, where installed.
-        if let Ok(o) = std::process::Command::new("unzip")
+        if let Ok(o) = crate::start::command("unzip")
             .arg("-t")
             .arg(dir.join("a6.zip"))
             .output()
