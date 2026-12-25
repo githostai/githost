@@ -12,7 +12,7 @@ export const PERMISSIONS = [
   {
     key: "pull",
     label: "Read",
-    hint: "reads it and comments, and can't change its files (clone, fetch)",
+    hint: "sees it and comments, but changes nothing in it (clone, fetch)",
   },
   {
     key: "triage",
