@@ -111,33 +111,30 @@ function recordEvent(
     Acted.atWork(ActsSql.select(context.sql, by.act), actorId)
   )
     ActedSql.note(context.sql, actorId, now);
-  // The agents a comment mentions, each not heard yet until its Inbox says it was (program#379).
+  const answers = InboxJson.isIdList(event.payload.answers)
+    ? event.payload.answers
+    : [];
+  // The agents a comment answers (its pull request's author, githost#1062) or mentions, each not heard yet
+  // until its Inbox says it was (program#379).
   if (
     event.type === "issues.comment_created" &&
-    event.subject.kind === "issue-comment" &&
-    event.mentions !== undefined
+    event.subject.kind === "issue-comment"
   )
     IssuesSql.insertMentioned(
       context.sql,
       event.subject,
-      event.mentions.filter(isAgentId),
+      [...answers, ...(event.mentions ?? [])].filter(isAgentId),
       seq,
     );
   // The agents a review wakes or mentions, alike (githost#1028): the pull request's author where it `answers`
   // them, who hears of no other review by itself.
-  if (event.type === "pulls.review_submitted") {
-    const answers: readonly unknown[] = Array.isArray(event.payload.answers)
-      ? event.payload.answers
-      : [];
+  if (event.type === "pulls.review_submitted")
     IssuesSql.insertMentioned(
       context.sql,
       { kind: "review-given", id: event.subject.id },
-      [...answers, ...(event.mentions ?? [])].filter(
-        (id): id is number => typeof id === "number" && isAgentId(id),
-      ),
+      [...answers, ...(event.mentions ?? [])].filter(isAgentId),
       seq,
     );
-  }
   // An agent handed an issue, a pull request or a review of one hasn't read that yet either (githost#756),
   // unless it took it itself.
   const review = event.type === "pulls.review_requested";

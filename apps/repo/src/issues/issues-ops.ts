@@ -1377,6 +1377,42 @@ function heardBy(
   };
 }
 
+/**
+ * The agent that opened pull request `row`, where its own person comments on it without naming anyone
+ * (githost#1062): they're talking to that agent, so it looks now and wakes for it, as for a review
+ * (githost#1028). Its person is its owner, whatever their role here. An organization's agent has none this
+ * repository knows of, so there it's any person who can write. Naming somebody says who the words are for, and a
+ * name wakes whom it names by itself, except from somebody who can't write here (judgeReach).
+ */
+function ownersWords(
+  acting: Issues.Acting,
+  row: Pick<IssuesSql.IssueRow, "isPull" | "authorId" | "authorOwnerId">,
+  mentions: readonly Repo.AccountId[],
+  teamMentions: Notify.TeamMentions | undefined,
+): readonly Repo.AccountId[] {
+  const by = acting.actor.accountId;
+  // githost's own (a mod, a job) has an id below 1, and two agents would wake each other without end.
+  if (
+    row.isPull === 0 ||
+    !isAgentId(row.authorId) ||
+    row.authorOwnerId === null ||
+    isAgentId(by) ||
+    by <= 0
+  )
+    return [];
+  const writes = atLeast(acting, "write");
+  const theirs =
+    by === row.authorOwnerId || (acting.ofOrg === row.authorOwnerId && writes);
+  // A text that names no team has none of either (NotifyTeams.expand).
+  const noTeam =
+    teamMentions === undefined ||
+    (teamMentions.members.length === 0 && teamMentions.rest === null);
+  const toIt =
+    (mentions.length === 0 && noTeam) ||
+    (mentions.includes(row.authorId) && !writes);
+  return theirs && toIt ? [row.authorId] : [];
+}
+
 /** A mod's comment: those its hook may wake look now, and everyone else hears it at their next pause. */
 function modHeard(now: readonly Repo.AccountId[]): Heard {
   const reach = IssuesReach.judgeReach(now, true);
@@ -1402,7 +1438,13 @@ function commentOn(
     const { reach, payload } =
       post.now !== undefined
         ? modHeard(post.now)
-        : heardBy(access, acting, post.number, post.mentions);
+        : heardBy(
+            access,
+            acting,
+            post.number,
+            post.mentions,
+            ownersWords(acting, row, post.mentions, post.teamMentions),
+          );
     const comment = IssuesSql.insertComment(
       context.sql,
       context.entity.repoId,
@@ -2856,6 +2898,7 @@ export {
   thingSubject,
   atLeast,
   heardBy,
+  ownersWords,
   labelIssue,
   assignIssue,
   lockIssue,
