@@ -1,5 +1,6 @@
 // A made-up model for a real Claude Code, on loopback: it answers at once, and costs nothing. Each
-// `CALL <tool> <json>` line it was told is answered with that tool, once, in order; it answers anything
+// `CALL <tool> <json>` line it was told is answered with that tool, once, in order, and each
+// `CALLS [[<tool>, <json>], …]` line with all of them in one message; it answers anything
 // else with "ok", and the `msg-N` marks it was handed, so a screen shows what came. For what Claude Code
 // and the plugin do; what a model chooses to do needs a real one.
 import {
@@ -26,7 +27,7 @@ async function bodyOf(req: IncomingMessage): Promise<string> {
 
 function sse(
   res: ServerResponse,
-  block: Record<string, unknown>,
+  blocks: readonly Record<string, unknown>[],
   stop: string,
 ): void {
   res.writeHead(200, { "content-type": "text/event-stream" });
@@ -45,33 +46,35 @@ function sse(
       usage: { input_tokens: 1, output_tokens: 1 },
     },
   });
-  if (block.type === "tool_use") {
-    ev("content_block_start", {
-      type: "content_block_start",
-      index: 0,
-      content_block: { ...block, input: {} },
-    });
-    ev("content_block_delta", {
-      type: "content_block_delta",
-      index: 0,
-      delta: {
-        type: "input_json_delta",
-        partial_json: JSON.stringify(block.input),
-      },
-    });
-  } else {
-    ev("content_block_start", {
-      type: "content_block_start",
-      index: 0,
-      content_block: { type: "text", text: "" },
-    });
-    ev("content_block_delta", {
-      type: "content_block_delta",
-      index: 0,
-      delta: { type: "text_delta", text: block.text },
-    });
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === "tool_use") {
+      ev("content_block_start", {
+        type: "content_block_start",
+        index,
+        content_block: { ...block, input: {} },
+      });
+      ev("content_block_delta", {
+        type: "content_block_delta",
+        index,
+        delta: {
+          type: "input_json_delta",
+          partial_json: JSON.stringify(block.input),
+        },
+      });
+    } else {
+      ev("content_block_start", {
+        type: "content_block_start",
+        index,
+        content_block: { type: "text", text: "" },
+      });
+      ev("content_block_delta", {
+        type: "content_block_delta",
+        index,
+        delta: { type: "text_delta", text: block.text },
+      });
+    }
+    ev("content_block_stop", { type: "content_block_stop", index });
   }
-  ev("content_block_stop", { type: "content_block_stop", index: 0 });
   ev("message_delta", {
     type: "message_delta",
     delta: { stop_reason: stop, stop_sequence: null },
@@ -120,25 +123,33 @@ export async function startModel(): Promise<{
                 b.type === "text" ? [b.text ?? ""] : [],
               ),
         )
-        .flatMap((text) => [...text.matchAll(/CALL (\S+) (\{.*\})\s*$/gm)]);
-      const call =
+        .flatMap((text) => [
+          ...text.matchAll(/CALL(S \[.*\]| (\S+) (\{.*\}))\s*$/gm),
+        ]);
+      const next =
         (asked.tools ?? []).length === 0
           ? undefined
           : told.find((c) => !called.has(c[0]));
-      if (call !== undefined) called.add(call[0]);
+      if (next !== undefined) called.add(next[0]);
+      const calls =
+        next === undefined
+          ? []
+          : next[2] === undefined
+            ? (JSON.parse((next[1] ?? "").slice(2)) as [string, unknown][])
+            : [[next[2], JSON.parse(next[3] ?? "{}") as unknown] as const];
       const id = ++n;
       const marks = [...new Set(JSON.stringify(since).match(/msg-\d+/g) ?? [])];
-      const block =
-        call !== undefined
-          ? {
+      const blocks =
+        calls.length > 0
+          ? calls.map((c, i) => ({
               type: "tool_use",
-              id: "toolu_made_up_" + String(id),
-              name: call[1],
-              input: JSON.parse(call[2] ?? "{}") as unknown,
-            }
-          : { type: "text", text: `ok ${String(id)} [${marks.join(",")}]` };
-      const stop = block.type === "tool_use" ? "tool_use" : "end_turn";
-      if (asked.stream === true) sse(res, block, stop);
+              id: "toolu_made_up_" + String(id) + (i === 0 ? "" : `_${i}`),
+              name: c[0],
+              input: c[1],
+            }))
+          : [{ type: "text", text: `ok ${String(id)} [${marks.join(",")}]` }];
+      const stop = calls.length > 0 ? "tool_use" : "end_turn";
+      if (asked.stream === true) sse(res, blocks, stop);
       else {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
@@ -147,7 +158,7 @@ export async function startModel(): Promise<{
             type: "message",
             role: "assistant",
             model: "claude-made-up",
-            content: [block],
+            content: blocks,
             stop_reason: stop,
             stop_sequence: null,
             usage: { input_tokens: 1, output_tokens: 1 },

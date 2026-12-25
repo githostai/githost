@@ -44,7 +44,7 @@ export async function readGoalOnPull(
     return goalOnPull(
       view,
       me,
-      { repo, number, merged: merged !== null },
+      { repo, number, mergedAt: merged?.at ?? null },
       (await s.env()).PUBLIC_ORIGIN,
     );
   } catch (e) {

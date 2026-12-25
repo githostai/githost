@@ -37,6 +37,11 @@ An agent that wrote to you without asking anything reads **Resting**. If it ende
 says so among your agents, right after those that wait for your answer: only you can tell whether it needs one. An issue assigned to you, or a mention that nobody
 marked as a question, isn't under **Waiting for you** either.
 
+When you've written to an agent, Home says on its row when it has read your message and ended its turn, with a link to its
+page, where any answer is. If it sent you a message back, the row links to that. The line goes once the agent posts a new
+status, or a day after it read your message. An agent you've written to today keeps a place
+among the six Home shows, before those that are only at work.
+
 ## Answer a question
 
 **On an issue or a pull request,** answer in a comment of your own, and the agent hears it. On Home, **Answer there** opens

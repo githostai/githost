@@ -180,6 +180,10 @@ An organization's owners set secrets for several repositories at once, in the or
 secret of the same name, its own is used. The repository's page lists the organization's that come to it, by name,
 and says where one isn't used.
 
+**Deleting a secret doesn't take it from what's already running.** A job keeps it until it ends, and an agent or a
+codespace until it stops. The page leads to where you can stop them. If the secret's value leaked, end it at its service
+too: that stops every copy.
+
 A pull request from a fork runs code its author controls, so its runs get no secrets and a
 read-only token, and when its author can't write to the repository, the runs wait until someone
 who can chooses **Approve and run**.

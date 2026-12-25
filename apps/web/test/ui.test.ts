@@ -2408,6 +2408,14 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /called it done|tern showed|Merged acceptance/);
     assert.match(page, /name="verdict" value="not_yet"/);
     assert.doesNotMatch(page, /name="verdict" value="done"/);
+    // Home's "Not yet…" leads to the box for what's missing, open, with the cursor in it (githost#1061).
+    const notYet = await (
+      await fetch(`${base}/agents/ada/tern?goal=not-yet`, { headers })
+    ).text();
+    const box =
+      /<details class="gf-open" open[^>]*>[\s\S]*?<textarea id="goal-why-\d+"[^>]* data-focus-on-load/;
+    assert.match(notYet, box);
+    assert.doesNotMatch(page, box);
     const card = page.slice(page.indexOf('id="on-h"'));
     const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
     assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
@@ -11198,6 +11206,38 @@ void describe("server rendering", () => {
         "/acceptance/atlas/settings/secrets/actions?confirm=delete&name=NPM_TOKEN",
       ),
       /Jobs that start from now on get acceptance's NPM_TOKEN instead/,
+    );
+    // Before and after a delete: what's still running with it, where to stop that, and what ends every copy (#902).
+    for (const query of [
+      "?confirm=delete&name=NPM_TOKEN",
+      "?did=deleted&secret=NPM_TOKEN",
+    ]) {
+      const left = await page(
+        `/acceptance/atlas/settings/secrets/actions${query}`,
+      );
+      assert.match(
+        left,
+        /A job already running with it keeps it until it ends\./,
+        query,
+      );
+      assert.match(left, /href="\/acceptance\/atlas\/actions"[^>]*>Actions</);
+      assert.match(left, /If its value leaked, end it at its service too\./);
+    }
+    const gone = await page(
+      "/acceptance/atlas/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
+    );
+    assert.match(gone, /Agents and codespaces already running with it keep it/);
+    assert.match(gone, /href="\/orgs\/acceptance\/agents"/);
+    assert.match(
+      gone,
+      /href="\/orgs\/acceptance\/settings\/codespaces#spaces-h"/,
+    );
+    // A Claude credential may have been held back, and stopped at once: nothing is said of running copies.
+    assert.doesNotMatch(
+      await page(
+        "/acceptance/atlas/settings/secrets/codespaces?did=deleted&secret=ANTHROPIC_API_KEY",
+      ),
+      /already running with it/,
     );
     const machines = await page(
       "/acceptance/atlas/settings/secrets/codespaces",
