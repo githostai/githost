@@ -8,14 +8,22 @@ import {
   type NamedPlace,
   type Unheard,
 } from "./also-saved.ts";
+import type { SavedBy, Savers } from "../saved-by.ts";
 import type { KeysPlace } from "./keys-place.ts";
 
 export type SavedAnswer = Awaited<ReturnType<typeof Tenant.accountKeys.names>>;
 
+/** A place that saves it, and when its value was last saved there: after a leak, what tells an old copy from the new one. */
+export interface SavedPlace extends NamedPlace {
+  /** undefined: not known. */
+  readonly at: number | undefined;
+  readonly by: SavedBy | undefined;
+}
+
 /** One name, whatever its capitals, and each place that saves it. */
 export interface SavedName {
   readonly name: string;
-  readonly places: readonly NamedPlace[];
+  readonly places: readonly SavedPlace[];
 }
 
 export interface AllSaved extends Unheard {
@@ -54,12 +62,16 @@ export const noneSaid = (
     : `That was the last of them. Nothing more has “${find}” in its name.`;
 };
 
-/** An answer as the page says it. */
-export function allSavedOf(p: KeysPlace, a: SavedAnswer): AllSaved {
-  const names: { name: string; places: NamedPlace[] }[] = [];
+/** An answer as the page says it; `by` names who saved each. */
+export function allSavedOf(p: KeysPlace, a: SavedAnswer, by: Savers): AllSaved {
+  const names: { name: string; places: SavedPlace[] }[] = [];
   for (const e of a.entries) {
     const last = names.at(-1);
-    const place = namedPlace(p, e);
+    const place = {
+      ...namedPlace(p, e),
+      at: e.at ?? undefined,
+      by: by(e.byId),
+    };
     if (last?.name.toUpperCase() !== e.name.toUpperCase())
       names.push({ name: e.name, places: [place] });
     else

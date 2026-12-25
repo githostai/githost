@@ -22,6 +22,7 @@ const none = {
   byId: null,
 };
 const orbit = { repoId: 1, name: "orbit" };
+const nobody = (): undefined => undefined;
 const entries: SavedAnswer["entries"] = [
   { ...none, name: "NPM_TOKEN", kind: "key", number: 4 },
   { ...none, name: "npm_token", kind: "actions", repository: orbit },
@@ -29,12 +30,16 @@ const entries: SavedAnswer["entries"] = [
 ];
 
 void test("a name is listed once, whatever its capitals, with each place that saves it", () => {
-  const all = allSavedOf(org, {
-    entries,
-    next: null,
-    goesOn: false,
-    unknown: { repositories: [orbit], total: 3, own: ["actions"] },
-  });
+  const all = allSavedOf(
+    org,
+    {
+      entries,
+      next: null,
+      goesOn: false,
+      unknown: { repositories: [orbit], total: 3, own: ["actions"] },
+    },
+    nobody,
+  );
   deepStrictEqual(
     all.names.map((n) => [
       n.name,
@@ -50,6 +55,38 @@ void test("a name is listed once, whatever its capitals, with each place that sa
   );
   strictEqual(all.moreUnheard, 2);
   deepStrictEqual(all.unread, ["Actions secrets"]);
+});
+
+void test("each place says when its value was saved and by whom, where that's known", () => {
+  const all = allSavedOf(
+    org,
+    {
+      entries: [
+        { ...none, name: "TIDE", kind: "key", number: 4, at: 1000, byId: 7 },
+        { ...none, name: "TIDE", kind: "actions", at: 2000, byId: 8 },
+        { ...none, name: "TIDE", kind: "actions", repository: orbit, at: 3000 },
+        { ...none, name: "TIDE", kind: "codespaces" },
+      ],
+      next: null,
+      goesOn: false,
+      unknown: { repositories: [], total: 0, own: [] },
+    },
+    (id) =>
+      id === 7
+        ? { login: "ada", byViewer: true }
+        : id === 8
+          ? { login: undefined, byViewer: false }
+          : undefined,
+  );
+  deepStrictEqual(
+    all.names[0]?.places.map((x) => [x.at, x.by]),
+    [
+      [1000, { login: "ada", byViewer: true }],
+      [2000, { login: undefined, byViewer: false }],
+      [3000, undefined],
+      [undefined, undefined],
+    ],
+  );
 });
 
 void test("nothing found is a plain no only when everything has been heard from", () => {

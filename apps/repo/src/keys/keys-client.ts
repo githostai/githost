@@ -7,7 +7,6 @@ import {
   fetchDomain,
   formatAuthorization,
 } from "@githost/lib/domain-fetch";
-import type { Older } from "@githost/lib/older";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import * as Keys from "./keys.ts";
 
@@ -99,12 +98,8 @@ const list = async (
 const names = async (
   access: KeysAccess,
   home: Keys.Home,
-): Promise<SavedNames.InKeys> => {
-  const names = await (
-    await call(access, home, "GET", "/names")
-  ).json<Older<SavedNames.InKeys, "changes">>();
-  return { ...names, changes: names.changes ?? [] };
-};
+): Promise<SavedNames.InKeys> =>
+  (await call(access, home, "GET", "/names")).json<SavedNames.InKeys>();
 
 /** GET /keys/named/:name: the key's number and version, or undefined when none has that name. */
 async function named(

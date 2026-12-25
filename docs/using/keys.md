@@ -27,9 +27,9 @@ Actions page's **Secrets and variables**. The same is in the API, as
 
 **Every key and secret in one list:** **Settings › All keys and secrets** (`/settings/saved`, or
 `/orgs/<organization>/settings/saved` for an organization's owners) has every name saved there and in its repositories
-and their environments, whichever kind it is, with a link to each place. **Find by name** takes a name or part of one, and
+and their environments, whichever kind it is, with a link to each place and when its value was last saved there, and by whom. **Find by name** takes a name or part of one, and
 never the value: what you type is kept in your browser's history. It says when a repository hasn't told githost all its
-names yet. It has names only, and nothing is removed from it: open a place to change or remove what it saves. Agents can
+names yet. It never shows a value, and nothing is removed from it: open a place to change or remove what it saves. Agents can
 have keys and secrets that aren't in an organization's list, since people's own are only on their own.
 
 **Two keys of the same name:** an agent uses the nearest one. The repository it works in comes first, then
@@ -155,7 +155,8 @@ more than one, so go in this order:
 
 1. **End it at its service first,** and make a new one there. That stops every copy, those outside githost too. Nothing you
    do on githost does that.
-2. **Find the other copies.** Look for its name in **Settings › All keys and secrets**. When you remove a key, the question and the page after it list the other places that save
+2. **Find the other copies.** Look for its name in **Settings › All keys and secrets**. Each place says when its value was last
+   saved, so you can tell which copies are older than the leak. Where it says the date isn't known, open that place before you decide. When you remove a key, the question and the page after it list the other places that save
    something under the same name: your account's or organization's own keys and secrets, and those of each of its
    repositories and their environments, with a link to each. Only you, or an organization's owners, see that list. It names any
    repository that hasn't told githost yet, and says there's no other place only once every one has. The same value
