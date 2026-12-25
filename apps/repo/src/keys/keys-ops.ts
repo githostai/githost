@@ -1061,22 +1061,21 @@ async function admitToAccount(
         " owners in one save; give it to the others afterward",
     );
   const answers = await Promise.all(
-    [...homes].map(async ([ownerId, agentIds]) => ({
-      ownerId,
-      grants: await TenantClient.admitAccountKeys(
+    [...homes].map(async ([ownerId, agentIds]) =>
+      TenantClient.admitAccountKeys(
         await tenantAccess(context, agentIds[0] ?? 0),
         { tenantId: ownerId },
         { accountId: ref.accountId, agentIds },
       ),
-    })),
+    ),
   );
-  const refusals = answers.flatMap(({ ownerId, grants }) =>
+  const refusals = answers.flatMap((grants) =>
     grants.flatMap(({ agentId, grant }) => {
-      const why = !grant.may
-        ? { code: CANT[grant.why], message: CUT_OFF[grant.why] }
-        : ownerId !== ref.accountId && !grant.chain.includes(ref.accountId)
+      const why = grant.may
+        ? undefined
+        : grant.why === "not-theirs"
           ? { code: "agent-not-theirs", message: NOT_THEIRS }
-          : undefined;
+          : { code: CANT[grant.why], message: CUT_OFF[grant.why] };
       return why === undefined
         ? []
         : [{ resource: "Key", field: "agents." + String(agentId), ...why }];
@@ -1092,7 +1091,7 @@ async function admitToAccount(
     });
   if (
     giver !== null &&
-    !answers.every(({ grants }) =>
+    !answers.every((grants) =>
       grants.every((g) => g.grant.may && g.grant.chain.includes(giver)),
     )
   )

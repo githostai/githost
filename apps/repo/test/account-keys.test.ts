@@ -455,6 +455,39 @@ describe("a person's key", () => {
   });
 
   // Only one person is above an agent, and only they open its machine: so nobody else there ever has their key.
+  it("leaves nothing at the home of an agent that isn't theirs, stopped or not, and says only that", async () => {
+    const agent = await makeAgent(await makeRepo(ORG), { ownerId: ORG });
+    const tried = () =>
+      at(
+        WRITER,
+        "POST",
+        "",
+        {
+          name: "STRANGERS_" + String(saved++),
+          value: VALUE,
+          where: WHERE,
+          agents: [{ agentId: agent.id, ownerId: ORG }],
+          repoIds: [],
+        },
+        person(WRITER),
+      );
+    const notTheirs = { status: 422, body: { type: "agent-not-theirs" } };
+    expect(await tried()).toMatchObject(notTheirs);
+    await stands(agent, "live", { at: Date.now(), by: "p" + String(OWNER) });
+    expect(await tried()).toMatchObject(notTheirs);
+    const noted = await runInDurableObject(
+      tenantOf(ORG),
+      (_: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "SELECT account_id FROM agent_key_accounts WHERE agent_id = ?",
+            agent.id,
+          )
+          .toArray(),
+    );
+    expect(noted).toEqual([]);
+  });
+
   it("stops once somebody else adopts the agent, and comes back with its person", async () => {
     const agent = await makeAgent(await makeRepo(ORG), { ownerId: ORG });
     const { body: key } = await save(OWNER, { agents: [agent] });
