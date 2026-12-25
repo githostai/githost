@@ -188,18 +188,27 @@ function setUsed(sql: SqlStorage, id: string, step: string, at: number): void {
  * It's over: how, and everything that was asked goes. What it's the same as stays after a no alone. Then only the
  * newest of those that ended are kept, answered or not each by their own count, as QuestionSql.end's.
  */
-function end(
+const end = (
   sql: SqlStorage,
   id: string,
+  ended: Question.Ended,
+  at: number,
+): void => endAll(sql, [id], ended, at);
+
+/** Several at once, as `end` ends one: what's kept is looked at once for them all. */
+function endAll(
+  sql: SqlStorage,
+  ids: readonly string[],
   ended: Question.Ended,
   at: number,
 ): void {
   sql.exec(
     "UPDATE Permission SET ended = ?, endedAt = ?, input = NULL, reason = NULL, rule = NULL, folder = NULL, " +
-      "helper = NULL, openedWith = NULL, same = iif(answer = 'no', same, NULL) WHERE id = ? AND endedAt IS NULL",
+      "helper = NULL, openedWith = NULL, same = iif(answer = 'no', same, NULL) " +
+      "WHERE id IN (SELECT value FROM json_each(?)) AND endedAt IS NULL",
     ended,
     at,
-    id,
+    JSON.stringify(ids),
   );
   for (const answered of [0, 1])
     sql.exec(
@@ -270,6 +279,7 @@ function deleteLine(sql: SqlStorage, person: number): void {
 export {
   deleteLine,
   end,
+  endAll,
   insert,
   permissionMigrations as migrations,
   select,

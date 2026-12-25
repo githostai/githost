@@ -463,7 +463,7 @@ session starts on it. Whoever may start the agent sets it; the agent never sets 
 | `PUT …/goal`                     | `{sentence, body?, issue?}`: `body` is the brief, Markdown up to 64 KB; `issue` is `{repository, number}`. 422 when the agent can't open that repository, and its goal stays as it was. |
 | `DELETE …/goal`                  | Clears it.                                                                                                                                                                              |
 | `POST …/goal/claim`              | `{evidence?, version?}`: the agent says it's done. `evidence` is up to 5 of `{kind, ref}`, where `kind` is `pull_request`, `check_run`, `deployment` or `comment`.                      |
-| `POST …/goal/calls`              | `{verdict, reason, version?}`: `done` or `not_yet`, always with a reason.                                                                                                               |
+| `POST …/goal/calls`              | `{verdict, reason, version?, questions?}`: `done` or `not_yet`, always with a reason. `questions` is below.                                                                             |
 | `GET …/goal/history`             | Every set, claim and call, newest first. `per_page` is at most 100; `Link` has the next page.                                                                                           |
 
 The goal's `started` is false until the agent has had a session: its goal is set, and nothing works on it
@@ -477,6 +477,10 @@ never closes the goal's issue.
 
 Whoever set the goal may call it, and so may anyone above them. Someone above whoever made a call can
 overrule it with another call: the history keeps both, and whoever was overruled is told.
+
+An agent on githost's own machines can finish while it still waits for a yes or a no to a command.
+`done` with `questions`, the ids of up to 20 of those, closes them and allows nothing. Only a person who could answer
+them closes them so. Any you don't name stay open, and so do all of them after `not_yet` or a merge.
 
 `version` is the goal's version you read. A claim or a call that names an older one gets 409
 `goal-changed`, so nobody answers for a goal they haven't seen.

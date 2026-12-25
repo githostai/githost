@@ -4,7 +4,7 @@
  * on the agent's page, which says what retiring ends and hands on. Nothing where there's nothing to say. It's a server
  * island: Done has counted, and its page is there at once, whatever this reads.
  *
- * Subrequests, at most 13: the shell's two, and lib/account/still-holds.ts's 11.
+ * Subrequests, at most 14: the shell's two, and lib/account/still-holds.ts's 12.
  */
 import { failureLine } from "@githost/lib/failure-line";
 import { readStillHeld } from "../../lib/account/still-holds";
@@ -28,6 +28,7 @@ const retire = `${agentPath(agent)}?confirm=retire#retire`;
 {held === undefined && <div class="holds"><p>What {short} still has couldn't be read just now.</p><a class="btn btn-sm" href={retire}>Retire…</a></div>}
 {held != null && (
   <div class="holds">
+    {held.asks.map((q) => <p>{short} still waits for a yes or a no to <code>{q.what}</code>. <a href={`${agentPath(agent)}?question=${encodeURIComponent(q.id)}#question`}>Answer it</a></p>)}
     <p>{held.words !== "" && <><strong>{short} still has {held.words}.</strong> </>}If you won't need {short} again, retire it.{held.lost !== null && ` ${held.lost}`}</p>
     <a class="btn btn-sm" href={retire}>Retire…<span class="sr-only"> {short}</span></a>
   </div>

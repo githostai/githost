@@ -3,6 +3,8 @@
 // change with where those files are now. The sentence comes as parts, so a page writes the moment
 // as a <Time> and the saved branch as code, and a script can write the same words.
 
+import { refusedForKey } from "./left-work.ts";
+
 /** Where the files it didn't push are now. */
 type NotPushedWhere =
   /** On its computer, which is running or asleep. */
@@ -20,7 +22,14 @@ type NotPushedWhere =
   /** It ended, and none of them could be saved for what they are, as one too large. */
   | { readonly kind: "left-out" }
   /** It ended and keeping them was refused, so they're only on that computer: one of githost's own goes (`githosts`). */
-  | { readonly kind: "only-there"; readonly githosts: boolean }
+  | {
+      readonly kind: "only-there";
+      readonly githosts: boolean;
+      /** githost's own machine keeps its folder for when it starts there again. */
+      readonly waits: boolean;
+      /** Refused for something in them that looks like a key or a secret. */
+      readonly keyed: boolean;
+    }
   /** It ended asleep on githost's own machine, whose folder is kept for when it starts there again (githost#1042). */
   | { readonly kind: "folder" }
   /** Its computer never came back to say. */
@@ -84,6 +93,7 @@ function notPushedWhere(
         readonly ref: string | null;
         readonly result: "nothing" | "skipped" | "failed" | null;
         readonly leftOut: number;
+        readonly notes: readonly string[];
       }[]
     | null,
   githosts = false,
@@ -95,7 +105,12 @@ function notPushedWhere(
   if (kept.every((k) => k.result === "nothing"))
     return leftOut === 0 ? null : { kind: "left-out" };
   if (kept.some((k) => k.result === "failed" || k.result === "skipped"))
-    return { kind: "only-there", githosts };
+    return {
+      kind: "only-there",
+      githosts,
+      waits,
+      keyed: kept.some(refusedForKey),
+    };
   const refs = [
     ...new Set(
       kept.flatMap((k) => (k.result === null && k.ref !== null ? [k.ref] : [])),
@@ -132,18 +147,18 @@ function notPushedWords(f: NotPushedFacts): NotPushedPart[] {
         : `, ${n} on its computer ${f.files === 1 && !f.unsure ? "wasn't" : "weren't"} pushed${tail}`,
     ];
   }
-  if (f.where.kind === "folder" && !none) {
+  const when: NotPushedPart[] =
+    f.at === null
+      ? ["When it ended, "]
+      : ["When it ended ", { at: f.at }, ", "];
+  if (none) return [...when, "everything it changed was pushed."];
+  if (f.where.kind === "folder") {
     const one = f.files === 1 && !f.unsure;
     const was = `${n} ${one ? "wasn't" : "weren't"} pushed. ${one ? "It's" : "They're"} still in its folder on githost's own machine, for when it starts there again. If it's retired, ${one ? "that's" : "they're"} saved to githost.`;
     return f.at === null
       ? [capital(was)]
       : ["As of ", { at: f.at }, `, ${was}`];
   }
-  const when: NotPushedPart[] =
-    f.at === null
-      ? ["When it ended, "]
-      : ["When it ended ", { at: f.at }, ", "];
-  if (none) return [...when, "everything it changed was pushed."];
   const was = `${n} ${f.files === 1 && !f.unsure ? "wasn't" : "weren't"} pushed`;
   if (f.where.kind === "left-out")
     return [...when, `${was}, and couldn't be saved.`];
@@ -154,11 +169,18 @@ function notPushedWords(f: NotPushedFacts): NotPushedPart[] {
       { ref: f.where.ref },
       ".",
     ];
-  if (f.where.kind === "only-there" && f.where.githosts)
-    return [...when, `${was}, and couldn't be saved.`];
+  const one = f.files === 1 && !f.unsure;
+  const because = f.where.keyed
+    ? ", because something there looks like a key or a secret"
+    : "";
+  if (f.where.githosts)
+    return [
+      ...when,
+      `${was}, and couldn't be saved to githost${because}.${f.where.waits ? ` ${one ? "It's" : "They're"} still in its folder on githost's own machine, for when it starts there again.` : ""}`,
+    ];
   return [
     ...when,
-    `${was}, and keeping ${f.files === 1 && !f.unsure ? "it" : "them"} was refused: ${f.files === 1 && !f.unsure ? "it's" : "they're"} only on its computer.`,
+    `${was}, and keeping ${f.files === 1 && !f.unsure ? "it" : "them"} was refused${because}: ${one ? "it's" : "they're"} only on its computer.`,
   ];
 }
 
