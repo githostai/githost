@@ -1158,9 +1158,12 @@ function selectBaseOnly(
   };
 }
 
+/** A repository that isn't public. */
+type Closed = { readonly repoId: number; readonly name: string };
+
 /**
- * The repositories of `ownerId`'s that aren't public which each of `accountIds` reaches only by the base role, by name:
- * all but those a collaborator row of theirs or a team gives. Undefined where there are more than `bound` repositories,
+ * The repositories of `ownerId`'s that aren't public (`closed`), by name, and which of them each of `accountIds` has
+ * without the base role, from a collaborator row of theirs or a team. Undefined where there are more than `bound` repositories,
  * since it's each person against each of them, or more than `roles` rows to read of what these people and their teams
  * were given: those that stand no more, or are kept for a deleted repository, are read too, so they count.
  */
@@ -1172,16 +1175,12 @@ function selectBaseLosses(
   roles: number,
 ):
   | {
-      readonly repositories: number;
-      readonly lost: ReadonlyMap<number, readonly string[]>;
+      readonly closed: readonly Closed[];
+      readonly kept: ReadonlyMap<number, ReadonlySet<number>>;
     }
   | undefined {
   const repos = sql
-    .exec<{
-      readonly repoId: number;
-      readonly name: string;
-      readonly visibility: string;
-    }>(
+    .exec<Closed & { readonly visibility: string }>(
       "SELECT repo_id AS repoId, name, visibility FROM repos WHERE owner_id = ? ORDER BY name_lc, repo_id LIMIT ?",
       ownerId,
       bound + 1,
@@ -1246,17 +1245,89 @@ function selectBaseLosses(
       for (const repoId of given.get(teamId) ?? [])
         kept.get(accountId)?.add(repoId);
   }
-  return {
-    repositories: closed.length,
-    lost: new Map(
-      accountIds.map((id) => [
-        id,
-        closed
-          .filter((r) => kept.get(id)?.has(r.repoId) !== true)
-          .map((r) => r.name),
-      ]),
-    ),
+  return { closed, kept };
+}
+
+/**
+ * The agents with a role of their own on any of `repoIds`, and on which: a collaborator row or "all of" (agentRank says
+ * which decides). Not who each acts for, which isn't always kept here. The retired and the revoked are left out, as far
+ * as this Tenant has heard. Undefined where there are more than `bound` rows to read.
+ */
+function selectAgentsOn(
+  sql: SqlStorage,
+  repoIds: readonly number[],
+  bound: number,
+): ReadonlyMap<number, ReadonlySet<number>> | undefined {
+  // A person's own agent may have no account row here, and is then taken to be at work.
+  const live = "(c.retired_at IS NULL AND c.revoked_at IS NULL) AS live";
+  const direct = sql
+    .exec<{
+      readonly agentId: number;
+      readonly repoId: number;
+      readonly rank: number;
+      readonly live: number;
+    }>(
+      "SELECT a.account_id AS agentId, a.repo_id AS repoId, " +
+        accessRank("a") +
+        " AS rank, " +
+        live +
+        " FROM json_each(?) l CROSS JOIN repos r ON r.repo_id = l.value CROSS JOIN access a ON a.repo_id = r.repo_id " +
+        "AND a.account_id >= ? LEFT JOIN accounts c ON c.account_id = a.account_id LIMIT ?",
+      JSON.stringify(repoIds),
+      AGENT_IDS,
+      bound + 1,
+    )
+    .toArray();
+  let left = bound - direct.length;
+  if (left < 0) return undefined;
+  const on = new Map<number, Set<number>>();
+  // Where a row of its own, or being kept out, decides in place of "all of".
+  const decided = new Map<number, Set<number>>();
+  const add = (
+    to: Map<number, Set<number>>,
+    agentId: number,
+    repoId: number,
+  ): void => {
+    const theirs = to.get(agentId);
+    if (theirs === undefined) to.set(agentId, new Set([repoId]));
+    else theirs.add(repoId);
   };
+  for (const { agentId, repoId, rank, live: works } of direct) {
+    add(decided, agentId, repoId);
+    if (works !== 0 && rank > 0) add(on, agentId, repoId);
+  }
+  // `r` as no repository: only the marks on every one count (allRank).
+  const everywhere = sql
+    .exec<{
+      readonly agentId: number;
+      readonly rank: number;
+      readonly live: number;
+    }>(
+      "SELECT al.account_id AS agentId, " +
+        allRank("al") +
+        " AS rank, " +
+        live +
+        " FROM (SELECT 0 AS repo_id) r CROSS JOIN agent_all al LEFT JOIN accounts c ON c.account_id = al.account_id LIMIT ?",
+      left + 1,
+    )
+    .toArray();
+  left -= everywhere.length;
+  if (left < 0) return undefined;
+  const out = sql
+    .exec<{ readonly agentId: number; readonly repoId: number }>(
+      "SELECT so.account_id AS agentId, so.repo_id AS repoId FROM json_each(?) l CROSS JOIN shut_out so ON so.repo_id = l.value LIMIT ?",
+      JSON.stringify(repoIds),
+      left + 1,
+    )
+    .toArray();
+  if (out.length > left) return undefined;
+  for (const { agentId, repoId } of out) add(decided, agentId, repoId);
+  for (const { agentId, rank, live: works } of everywhere) {
+    if (works === 0 || rank === 0) continue;
+    for (const repoId of repoIds)
+      if (decided.get(agentId)?.has(repoId) !== true) add(on, agentId, repoId);
+  }
+  return on;
 }
 
 function putBase(sql: SqlStorage, role: Reach.Role | null): Reach.Role | null {
@@ -3832,6 +3903,7 @@ export {
   whichMembers,
   putBase,
   selectBaseOnly,
+  selectAgentsOn,
   selectBaseLosses,
   insertTeam,
   invitationsMadeToday,

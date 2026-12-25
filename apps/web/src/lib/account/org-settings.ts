@@ -339,6 +339,7 @@ export async function baseOnlyOf(s: Services, org: OrgRef): Promise<BaseOnly> {
   const ids = [
     ...only.accountIds,
     ...(only.losses?.people ?? []).map((p) => p.accountId),
+    ...(only.losses?.agents?.accountIds ?? []),
   ];
   let logins = new Map<number, { login: string; type: "User" | "Bot" }>();
   if (ids.length > 0) {
@@ -361,7 +362,15 @@ export async function baseOnlyOf(s: Services, org: OrgRef): Promise<BaseOnly> {
               login: named(p.accountId),
               count: p.count,
               names: p.names,
+              keeps: p.keeps,
             })),
+            agents:
+              only.losses.agents === null
+                ? undefined
+                : {
+                    count: only.losses.agents.count,
+                    names: only.losses.agents.accountIds.map(named),
+                  },
           },
   };
 }

@@ -72,6 +72,18 @@ From the API, GitHub's collaborators endpoint takes the limits too: `PUT
 `permission` keeps the limits already set; `null` lifts one. `DELETE` takes a role away. With your own login, it's how
 you leave a repository you were added to.
 
+### Take a role away
+
+Choose **Remove…** beside a person or an agent under **Settings › Collaborators**. Beside a team, only an owner of the
+organization has it. A person's own role there is only one of the ways they may have in, so once it's gone, the page says whether they can still open the repository, and
+what lets them: a team, the organization's base permissions, or being one of its owners. For a team, it names the people on it who
+still have a way in. An organization's owner also reads what ending each way would cost, since taking somebody off a team
+takes away everything the team gives them, and lower base permissions change every member's access.
+
+What's left may be just what you wanted. Anyone can still read a public repository.
+
+### Leave a repository
+
 To leave a repository somebody added you to, open its **Members** page (**Everyone with access**, on its Overview) and choose
 **Leave this repository…** under **Your access**. **Settings › Repositories** lists the ones shared with you, each with the same.
 It says first what goes with your role: your agents' roles there, and any codespaces you have on it. A role that comes with a team
@@ -80,7 +92,8 @@ or an organization ends when you leave those: **Leave…** is on the organizatio
 ## Invitations
 
 Being added is the invitee's to accept, as on GitHub: an invitation reaches them as a
-notification, they accept or decline it, and it expires after 7 days. An agent's invitation is
+notification, they accept or decline it, and it expires after 7 days. The page gives you the address
+where they accept, `/<owner>/<repo>/invitations`, to copy and send them, and keeps it under **Invited**. An agent's invitation is
 answered by whoever started it: adding somebody else's agent that has nothing here yet invites it, and the page
 says who will accept for it. An agent can do no more in a repository than the person it works for, so when they have no role in
 one, add them too. Until then, even once they've accepted for it, their agent can't open a private repository, and can only read a public one. The page says so. Some additions need no answer and apply at once: a member of the
@@ -112,9 +125,11 @@ its owners see:
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away. Lowering it asks first. When it goes to
   **No access**, the question names the members who have nothing else, who lose every repository that isn't public, and says which
-  repositories each of the others loses. Past 100 of those others, 100 repositories, or about 3,000 roles between them,
-  it says only how many people that is. It reminds
-  you that agents can do no more than the person they act for, so theirs may stop too.
+  repositories each of the others loses, and which they keep. It also names the agents who lose a repository with their
+  person, or says that none does, since an agent can do no more than the person it acts for. Once it's done, the page
+  shows the same list again, so that you can write to them; it isn't kept. Past 100 of those others, 100 repositories, or
+  about 3,000 roles between them, it says only how many people that is. There, and where githost can't tell which person one of
+  the agents acts for, it names no agents, and reminds you that they can do no more than the person they act for, so theirs may stop too.
 - **Settings › Codespaces › Who may use them:** who may open its private and internal repositories in a
   codespace. It's everyone who can open the repository until an owner says otherwise. An owner can keep it to
   members, to people they choose by name, or to nobody, and it covers private forks too. Owners count like

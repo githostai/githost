@@ -1,0 +1,26 @@
+---
+/**
+ * Who loses what when an organization's base role goes to nothing, as the `<li>`s of a list of facts: Confirm's `facts`
+ * before it goes, and the page's own list once it has (`done`).
+ *
+ * @example <BaseLosses only={only} org="harbor" was="read" />
+ */
+import { type BaseOnly, lossLines } from "../lib/account/base-only";
+interface Props {
+  only: BaseOnly;
+  org: string;
+  /** What every member got until then. */
+  was: "read" | "write" | "admin";
+  done?: boolean;
+}
+const { only, org, was, done = false } = Astro.props;
+---
+{lossLines(only, org, was, done).map((line) => (
+  <li>
+    <strong>{line.lead}</strong>{line.text !== "" && <>{" "}{line.text}</>}
+    {line.each !== undefined && <ul class="base-losses">{line.each.map((one) => <li>{one}</li>)}</ul>}
+  </li>
+))}
+<style>
+  .base-losses { margin: var(--space-pair) 0 0; padding-inline-start: 1rem; } /* spacing: room for the list's own marks */
+</style>

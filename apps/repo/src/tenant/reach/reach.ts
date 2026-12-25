@@ -519,7 +519,17 @@ interface BaseLosses {
     readonly count: number;
     /** The first few by name. */
     readonly names: readonly string[];
+    /** Those that aren't public which a team or somebody gave them. */
+    readonly keeps: {
+      readonly count: number;
+      readonly names: readonly string[];
+    };
   }[];
+  /** The agents who lose one with their person, the first few by id; null where it can't be said of every one. */
+  readonly agents: {
+    readonly count: number;
+    readonly accountIds: readonly number[];
+  } | null;
 }
 
 interface NamedAnswer {

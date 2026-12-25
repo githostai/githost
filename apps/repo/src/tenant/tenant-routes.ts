@@ -641,14 +641,17 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/reach/base/only",
     accepts: [principal],
-    subrequests: 1,
+    // The one the caller pays, and the directory once, for whom agents act that nothing here says.
+    subrequests: 2,
     summary:
-      "The members who have nothing here but the base role, so lose all of it when it goes (githost#1063): {count, more, accountIds, keep, losses}, among the first 1,000 members, the first 10 by id. `keep` is how many have something else; `losses` says which repositories each of those loses, {repositories, count, people: [{accountId, count, names}]}, or null past 100 of them, 100 repositories or 3,000 rows of what they and their teams were given. Who loses every one that isn't public, having something only on public ones, is then in `count`, not `keep`. An owner's.",
+      "The members who have nothing here but the base role, so lose all of it when it goes (githost#1063): {count, more, accountIds, keep, losses}, among the first 1,000 members, the first 10 by id. `keep` is how many have something else; `losses` says which repositories each of those loses, {repositories, count, people: [{accountId, count, names, keeps: {count, names}}], agents}, or null past 100 of them, 100 repositories or 3,000 rows of what they and their teams were given. Who loses every one that isn't public, having something only on public ones, is then in `count`, not `keep`. `agents` is who loses one with their person, {count, accountIds}, or null past 3,000 rows of agents' roles, 500 agents, or 100 the directory is asked about, and where one's person can't be named. An owner's.",
     // Up to 1,001 members by their index, for each the first of their own rows and their teams, and each team's grants
     // once: 5,026 with 1,100 members on a team whose 500 repositories were all deleted. Who loses which reads up to 3,001
     // rows more of what 100 of them and their teams were given, about two reads each: 11,614 at the most, with 1,000
-    // members and 40 teams for each of the 100 (reach-rows.test.ts), and a quarter more.
-    rows: { read: 14_500, written: 0 },
+    // members and 40 teams for each of the 100. The agents who lose one with them read up to 3,001 more, a few
+    // reads each, and up to 500 of them are looked up: 27,367 with 2,420 roles of 480 agents (reach-rows.test.ts), and a
+    // quarter more.
+    rows: { read: 34_500, written: 0 },
   },
   {
     aspect: "reach",

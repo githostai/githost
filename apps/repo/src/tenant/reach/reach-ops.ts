@@ -1442,18 +1442,27 @@ const MAX_BASE_ONLY_NAMED = 10;
 /** The most members and repositories it says exactly who loses what for, and the repositories it names for each. */
 const MAX_BASE_LOSS_MEMBERS = 100;
 const MAX_BASE_LOSS_REPOS = 100;
-/** Rows of what they and their teams were given, read to work it out: 20 roles each, and as many again. */
+/** Rows of what they and their teams were given, read to work it out: 20 roles each, and as many again. The agents' as many. */
 const MAX_BASE_LOSS_ROLES = 3_000;
 const MAX_BASE_LOSS_NAMED = 10;
+const MAX_BASE_KEPT_NAMED = 3;
+/** The most agents it looks up the people of. */
+const MAX_BASE_LOSS_AGENTS = 500;
 
 /**
- * Who of `keep` loses which repositories, the most first; null past what it works out. `all` is those who lose every one
- * that isn't public, since what they were given is on public repositories, which anyone can read.
+ * Who of `keep` loses which repositories, the most first; null past what it works out. `lostBy` has everyone who loses
+ * one, with which. `all` is those who lose every one that isn't public, since what they were given is on public repositories,
+ * which anyone can read. `alone` has nothing but the base role.
  */
 function baseLosses(
   context: Tenant.Context,
+  alone: readonly number[],
   keep: readonly number[],
-): { readonly all: readonly number[]; readonly losses: BaseLosses } | null {
+): {
+  readonly all: readonly number[];
+  readonly lostBy: ReadonlyMap<number, ReadonlySet<number>>;
+  readonly losses: Omit<BaseLosses, "agents">;
+} | null {
   if (keep.length > MAX_BASE_LOSS_MEMBERS) return null;
   const found = ReachSql.selectBaseLosses(
     context.sql,
@@ -1463,32 +1472,96 @@ function baseLosses(
     MAX_BASE_LOSS_ROLES,
   );
   if (found === undefined) return null;
-  const losers = [...found.lost].filter(([, names]) => names.length > 0);
+  const { closed, kept } = found;
+  const has = (accountId: number, repoId: number): boolean =>
+    kept.get(accountId)?.has(repoId) === true;
+  const losers = keep
+    .map((accountId) => ({
+      accountId,
+      lost: closed.filter((r) => !has(accountId, r.repoId)),
+      keeps: closed.filter((r) => has(accountId, r.repoId)),
+    }))
+    .filter((p) => p.lost.length > 0);
   const people = losers
-    .filter(([, names]) => names.length < found.repositories)
-    .toSorted(([a, x], [b, y]) =>
-      y.length !== x.length ? y.length - x.length : a - b,
+    .filter((p) => p.keeps.length > 0)
+    .toSorted((x, y) =>
+      y.lost.length !== x.lost.length
+        ? y.lost.length - x.lost.length
+        : x.accountId - y.accountId,
     );
+  const every = new Set(closed.map((r) => r.repoId));
   return {
-    all: losers
-      .filter(([, names]) => names.length === found.repositories)
-      .map(([accountId]) => accountId),
+    all: losers.filter((p) => p.keeps.length === 0).map((p) => p.accountId),
+    lostBy: new Map([
+      ...(closed.length === 0 ? [] : alone.map((id) => [id, every] as const)),
+      ...losers.map(
+        (p) => [p.accountId, new Set(p.lost.map((r) => r.repoId))] as const,
+      ),
+    ]),
     losses: {
-      repositories: found.repositories,
+      repositories: closed.length,
       count: people.length,
       people: people
         .slice(0, MAX_BASE_ONLY_NAMED)
-        .map(([accountId, names]) => ({
+        .map(({ accountId, lost, keeps }) => ({
           accountId,
-          count: names.length,
-          names: names.slice(0, MAX_BASE_LOSS_NAMED),
+          count: lost.length,
+          names: lost.slice(0, MAX_BASE_LOSS_NAMED).map((r) => r.name),
+          keeps: {
+            count: keeps.length,
+            names: keeps.slice(0, MAX_BASE_KEPT_NAMED).map((r) => r.name),
+          },
         })),
     },
   };
 }
 
+/**
+ * The agents who lose a repository because their person does: `lostBy` says which each person loses. An agent never does
+ * more than the person at the root of its chain (lowestRank), so it's those with a role there of their own. Null where
+ * it can't be said of every one: too many to read or look up, or one whose person nobody here can name. At most one call.
+ */
+async function agentsLosing(
+  context: Tenant.Context,
+  lostBy: ReadonlyMap<number, ReadonlySet<number>>,
+): Promise<BaseLosses["agents"]> {
+  const repoIds = [...new Set([...lostBy.values()].flatMap((r) => [...r]))];
+  if (repoIds.length === 0) return { count: 0, accountIds: [] };
+  const on = ReachSql.selectAgentsOn(context.sql, repoIds, MAX_BASE_LOSS_ROLES);
+  if (on === undefined || on.size > MAX_BASE_LOSS_AGENTS) return null;
+  const persons = new Map<number, number>();
+  const unkept: number[] = [];
+  for (const agentId of on.keys()) {
+    const lineage = AccessSetSql.selectLineage(context.sql, agentId);
+    // A chain kept here with no person in it is an organization's own agent that nobody's role holds.
+    const person = lineage?.chain.find((id) => !isAgentId(id));
+    if (person !== undefined) persons.set(agentId, person);
+    else if (lineage === undefined) unkept.push(agentId);
+  }
+  const known = actedAsHeld(context, unkept);
+  if (known.asked.length > MAX_LOOKUP) return null;
+  const others = await actedForHere(context, unkept, known);
+  for (const agentId of unkept) {
+    const other = others.get(agentId);
+    if (other?.person === undefined || other.guessed === true) return null;
+    persons.set(agentId, other.person);
+  }
+  const losing = [...on]
+    .filter(([agentId, repos]) => {
+      const person = persons.get(agentId);
+      const lost = person === undefined ? undefined : lostBy.get(person);
+      return lost !== undefined && [...repos].some((id) => lost.has(id));
+    })
+    .map(([agentId]) => agentId)
+    .toSorted((a, b) => a - b);
+  return {
+    count: losing.length,
+    accountIds: losing.slice(0, MAX_BASE_ONLY_NAMED),
+  };
+}
+
 /** `GET /reach/base/only`: who has nothing here but the base role, for the owners asked before it goes (githost#1063). */
-function baseOnly(access: Tenant.ContextAccess): BaseOnlyAnswer {
+async function baseOnly(access: Tenant.ContextAccess): Promise<BaseOnlyAnswer> {
   const { context } = access;
   requireOrg(context);
   TenantAuth.requireOwner(access, "read");
@@ -1496,14 +1569,20 @@ function baseOnly(access: Tenant.ContextAccess): BaseOnlyAnswer {
     context.sql,
     MAX_BASE_ONLY,
   );
-  const found = more ? null : baseLosses(context, keep);
+  const found = more ? null : baseLosses(context, accountIds, keep);
   const all = [...accountIds, ...(found?.all ?? [])].toSorted((a, b) => a - b);
   return {
     count: all.length,
     more,
     accountIds: all.slice(0, MAX_BASE_ONLY_NAMED),
     keep: accountIds.length + keep.length - all.length,
-    losses: found?.losses ?? null,
+    losses:
+      found === null
+        ? null
+        : {
+            ...found.losses,
+            agents: await agentsLosing(context, found.lostBy),
+          },
   };
 }
 
@@ -4009,7 +4088,31 @@ type ActedFor = {
 async function actedForHere(
   context: Tenant.Context,
   agents: readonly number[],
+  { out, held, asked } = actedAsHeld(context, agents),
 ): Promise<Map<number, ActedFor>> {
+  if (asked.length === 0) return out;
+  const found = await actsFor(context.directory, asked);
+  for (const id of asked) {
+    const f = found.get(id);
+    const person = f?.ownerType === "User" ? f.ownerId : f?.person;
+    const acted =
+      f === undefined
+        ? held.get(id)
+        : { ownerId: f.ownerId, ...(person === undefined ? {} : { person }) };
+    if (acted !== undefined) out.set(id, acted);
+  }
+  return out;
+}
+
+/** actedForHere's, as this Tenant alone has them: those settled (`out`), and those `asked` of the directory. */
+function actedAsHeld(
+  context: Tenant.Context,
+  agents: readonly number[],
+): {
+  readonly out: Map<number, ActedFor>;
+  readonly held: ReadonlyMap<number, ActedFor>;
+  readonly asked: readonly number[];
+} {
   const { sql } = context;
   const out = new Map<number, ActedFor>();
   const asked: number[] = [];
@@ -4041,18 +4144,7 @@ async function actedForHere(
       asked.push(id);
     }
   }
-  if (asked.length === 0) return out;
-  const found = await actsFor(context.directory, asked);
-  for (const id of asked) {
-    const f = found.get(id);
-    const person = f?.ownerType === "User" ? f.ownerId : f?.person;
-    const acted =
-      f === undefined
-        ? held.get(id)
-        : { ownerId: f.ownerId, ...(person === undefined ? {} : { person }) };
-    if (acted !== undefined) out.set(id, acted);
-  }
-  return out;
+  return { out, held, asked };
 }
 
 /**
