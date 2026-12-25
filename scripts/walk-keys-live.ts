@@ -1,6 +1,6 @@
 // Computers, Keys and Collaborators on a deployed githost, as somebody who has to take a key back in a hurry
 // (githost#902, githost#916). A test account saves a made-up key for two agents that never start, takes it from both,
-// goes to replace it, and removes it. It opens the account's computers, and changes nothing there.
+// goes to replace it, and removes it, then reads the log and searches for its name. It opens the account's computers, and changes nothing there.
 //
 //   GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> scripts/walk-keys-live.ts
 //
@@ -100,8 +100,10 @@ export default async function walk(w: LiveWalk): Promise<void> {
 
     step("takes it from everyone");
     await open(keyPage);
+    await says("unused, since when", /Hasn't used it since getting it/);
     await press(/^Take it from everyone/);
     await says("it says what that does", /The next use of it fails for/);
+    await says("and who used it lately", /used it in the last 7 days/i);
     await both("key-asked");
     await press(new RegExp(`^Take ${KEY} from everyone`));
     await says("nobody has it now", /Nobody has it/);
@@ -141,8 +143,26 @@ export default async function walk(w: LiveWalk): Promise<void> {
     if (keyPage !== undefined) {
       await open(`${keyPage}?confirm=remove`);
       await press(new RegExp(`^Remove ${KEY}`));
+      await says(
+        "it says the key still works at its service",
+        new RegExp(
+          `forgotten ${KEY}, .*still works at api\\.example\\.com until`,
+        ),
+      );
+      await both("key-removed");
       await open("/settings/keys");
       await says("the key is removed", new RegExp(`^(?!.*${KEY})`));
+      await open("/settings/security-log?what=key");
+      await both("log-keys");
+      await open("/settings/security-log?what=key-use");
+      await says("the log says who had it", new RegExp(`${NAME}-a.*${KEY}`));
+      await both("log-uses");
+      await open(`/search?q=${KEY}`);
+      await says(
+        "Search says it doesn't look in keys",
+        /doesn't look in keys or secrets/,
+      );
+      await both("search");
     }
     for (const name of made) {
       const gone = await api(
