@@ -169,14 +169,18 @@ more than one, so go in this order:
    session without the secret. **End session** and **Stop…** end its work there. On a repository's
    secrets page, an organization's owner can end several sessions in one press, up to 10, with **End all … sessions…** Untick any agent
    you've renewed, since it already goes on without the secret. To have one work again,
-   write to it, start it from its page or assign it an issue. A file the agent saved, or a program it left
-   running, may still have a copy until its machine is off. An agent that's asleep wakes without the secret.
-   To see whether an agent is done with it, open the secrets page again the same day: the agent is named there until its
-   machine is off, which can be some minutes after its session ends. After a day nobody is named, even if a machine is still on.
-5. **Stop the codespaces that have it.** One that's running keeps a deleted secret until it stops, and an agent working
+   write to it, start it from its page or assign it an issue. An agent that's asleep wakes without the secret. A program an agent left
+   running may still have it until the agent's machine is off: open the secrets page again the same day, and the agent is
+   named there until then. After a day nobody is named, even if a machine is still on.
+5. **Have files with the secret in them deleted.** If an agent saved the secret in a file, the file comes back each time
+   the agent starts, even after **Renew…**, **End session** or **Stop…**. Ask
+   the agent whether it saved the secret anywhere, and tell it to delete the file. Retiring the agent deletes its files too, but not all at once: its page
+   may keep what it left in no repository [for up to 30 days](agents.md#what-couldnt-be-saved), until somebody chooses
+   **Delete…** there. A secret that was committed stays in the repository's history.
+6. **Stop the codespaces that have it.** One that's running keeps a deleted secret until it stops, and an agent working
    in it may have the secret too. An organization's owners can stop them in the organization's settings, under
    **Codespaces**.
-6. **See who had a key,** under [Who used it](#who-used-it), or with **See who had it** once it's removed.
+7. **See who had a key,** under [Who used it](#who-used-it), or with **See who had it** once it's removed.
 
 If what leaked is a githost token, follow [If a token leaks](access.md#if-a-token-leaks) instead.
 
