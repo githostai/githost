@@ -313,7 +313,7 @@ impl Busy {
 
 impl std::fmt::Display for Busy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "githost: the server is busy, and this waited {} s for its turn; try again in a minute", self.0.as_secs())
+        write!(f, "{}, and this waited {} s for its turn; try again in a minute", githost_wire::BUSY, self.0.as_secs())
     }
 }
 
