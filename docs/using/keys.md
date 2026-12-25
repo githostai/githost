@@ -163,8 +163,10 @@ since giving it access again lets it use them again. **Take away…** there ends
 githost keeps values in three places: **Keys**, and the **Actions** and **Codespaces** secrets. The same value may be in
 more than one, so go in this order:
 
-1. **End it at its service first,** and make a new one there. That stops every copy, those outside githost too. Nothing you
-   do on githost does that.
+1. **End it at its service first,** and make a new one there. Once the old one is ended, no copy of it works, those outside
+   githost included, and the leak is over. Nothing you do on githost does that. Check there that it ends at once: some
+   services let an old key work for a while after you replace it, or keep sessions that were opened with it.
+   The rest of this list matters until then, and keeps a dead key from being used by mistake.
 2. **Find the other copies.** Look for its name in **Settings › All keys and secrets**. Each place says when its value was last
    saved, so you can tell which copies are older than the leak. Where it says the date isn't known, open that place before you decide. When you remove a key, the question and the page after it list the other places that save
    something under the same name: your account's or organization's own keys and secrets, and those of each of its
@@ -193,7 +195,8 @@ more than one, so go in this order:
    write to it, start it from its page or assign it an issue. An agent that's asleep wakes without the secret. A program an agent left
    running may still have it until the agent's machine is off: open the secrets page again the same day, and the agent is
    named there until then. After a day nobody is named, even if a machine is still on.
-5. **Find the files an agent saved the secret in.** Ask the agent whether it saved the secret anywhere. Where the file is
+5. **Then find the files an agent saved the secret in.** End or renew the agent first. Then write to it, which starts it again
+   if it isn't running, and ask whether it saved the secret anywhere. Where the file is
    decides what to do:
    - **In its home folder, in no repository:** the file comes back each time the agent starts, even after **Renew…**, **End
      session** or **Stop…**. Tell the agent to delete the file.

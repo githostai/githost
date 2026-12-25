@@ -11728,7 +11728,10 @@ void describe("server rendering", () => {
         query,
       );
       assert.match(left, /href="\/acceptance\/atlas\/actions"[^>]*>Actions</);
-      assert.match(left, /If its value leaked, end it at its service too\./);
+      assert.match(
+        left,
+        /If its value leaked, end it at its service(?: too)?\./,
+      );
     }
     const gone = await page(
       "/acceptance/atlas/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
@@ -11762,22 +11765,26 @@ void describe("server rendering", () => {
     const after = named(gone).join("\n");
     assert.match(
       after,
-      /Not named here, but could have it: agents of other owners who can write here, agents that have just been retired, and codespaces already running/,
+      /Not named here, but could have it: agents of other owners who can write here, agents that have just been retired, and any agent working in one of those codespaces, if it works on acceptance\/atlas\. Agents that are asleep wake without it\./,
     );
     // One in a codespace has its goal's repository's, wherever the codespace is.
     assert.match(
       after,
-      /any agent working on acceptance\/atlas in a codespace on one of acceptance's repositories\. Stop the codespaces in acceptance's settings\./,
+      /Stop the codespaces already running\. Find them in acceptance's settings\./,
     );
-    assert.match(after, /Agents that are asleep wake without it\./);
+    // What finishes it comes first, and the rest is an order to go in until then (#1072).
     assert.match(
       after,
-      /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,.* and the agent isn't named anymore when you open this page again\./,
+      /end it at its service\. Once it's ended there, no copy of it works, .*and you're finished\..*\nUntil that's done, .* in this order:\nEnd the agents.*\nThen ask each agent about files\..*\nStop the codespaces/s,
+    );
+    assert.match(
+      after,
+      /Open each one and press Renew, End session or Stop\.\n.*A renewed agent goes on with its work without it\. It stays named here because its machine stays on,.* and the agent isn't named anymore when you open this page again\./s,
     );
     // A real agent's file was there again after each of the three (seen on githost.ai, #902).
     assert.match(
       after,
-      /A file an agent saved it in comes back each time the agent starts, even after Renew, End session or Stop\. Ask the agent whether it saved one, and tell it to delete the file\. If the file was in a repository, the value may be on a branch there too: what to do\./,
+      /A file it saved it in comes back each time the agent starts, even after Renew, End session or Stop\. Write to the agent, which starts it again if it isn't running:\nIf the file was in a repository, the value may be on a branch there too: what to do\./,
     );
     const before = named(asked).join("\n");
     assert.match(
@@ -11786,7 +11793,7 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(
       before,
-      /Not named here|A renewed agent|To take it|comes back/,
+      /Not named here|A renewed agent|in this order|comes back/,
     );
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
     // Their sessions are ended in one press, asked first, each with a box: not the one whose session is over.
