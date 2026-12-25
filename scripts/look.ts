@@ -231,10 +231,9 @@ function session(who: string): string | undefined {
     [
       join(root, "scripts/demo-signin.ts"),
       base,
-      "--agent",
-      who,
-      "--seed",
-      join(work, "seed.json"),
+      ...(who.includes("/")
+        ? ["--agent", who, "--seed", join(work, "seed.json")]
+        : [who]),
     ],
     { encoding: "utf8" },
   );

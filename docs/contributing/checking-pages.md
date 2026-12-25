@@ -78,6 +78,9 @@ nobody tells them what to look for. One of the agents finished a page that has b
 play the agents: `heard.txt` in the folder has what each was sent, and `scripts/play-agent.ts` answers in its name. Read all of a message before you do
 what it says, and answer only from what that agent could know.
 
+The window is mara's, unless the walk says `export const as = "jo"`. With `SEED_ACCESS=1`, jo has just joined and has nothing yet, for a round
+about somebody's first repository, key or agent. A walk of your own can set that and then call `scripts/newcomer.ts`.
+
 `LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
 
 The whole team is some 200 agents and a hundred trial pull requests, which take long to make on a busy computer. A round that isn't about having many

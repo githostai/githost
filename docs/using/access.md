@@ -38,13 +38,16 @@ Here you can add one, change its role or remove it.
 
 ![A repository's access settings](../shots/repo-settings-access.webp)
 
-| Role     | May                                                                           |
-| -------- | ----------------------------------------------------------------------------- |
-| Read     | clone, fetch, read everything, open issues and pull requests, comment, review |
-| Triage   | also label, assign and close issues and pull requests                         |
-| Write    | also push and merge, within its ref patterns, and have reviews count          |
-| Maintain | also manage the repository's settings                                         |
-| Admin    | everything, including branch rules, access and deleting the repository        |
+| Role     | For somebody who…                   | May                                                                           |
+| -------- | ----------------------------------- | ----------------------------------------------------------------------------- |
+| Read     | reads it and comments               | clone, fetch, read everything, open issues and pull requests, comment, review |
+| Triage   | also sorts issues and pull requests | also label, assign and close issues and pull requests                         |
+| Write    | also changes what's in it           | also push and merge, within its ref patterns, and have reviews count          |
+| Maintain | also looks after how it's set up    | also manage the repository's settings                                         |
+| Admin    | is in charge of it, as an owner is  | everything, including branch rules, access and deleting the repository        |
+
+To let a friend or a colleague change a file, choose **Write**: with **Read** they can comment and suggest changes, and
+somebody else has to accept those.
 
 **Ref patterns** keep a writer to its own branches: `refs/heads/agents/builder-7/**` lets it push
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
