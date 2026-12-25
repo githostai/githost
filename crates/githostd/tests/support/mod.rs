@@ -69,6 +69,9 @@ pub struct State {
     pub cant_take: bool,
     /// githost can't say what's in a repository's file (`/api/v3/repos/<name>/contents/`): a 503.
     pub files_away: bool,
+    /// A take waits as long as it asks to, as githost's does, not at most 5 seconds. A container ends when one comes
+    /// back empty with nothing running, so a test with work to do between its jobs needs this.
+    pub takes_wait: bool,
     pub finals: Vec<String>,
     pub minted: usize,
     /// Jobs handed out, by id.
@@ -842,9 +845,10 @@ fn handle(
             }
         }
         if rest == "jobs/take" {
-            let wait = v["wait"].as_u64().unwrap_or(0).min(5);
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
             let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+            let most = if g.takes_wait { u64::MAX } else { 5 };
+            let wait = v["wait"].as_u64().unwrap_or(0).min(most);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
             g.calls.push((method.clone(), path.clone(), v.clone()));
             g.taking += 1;
             cv.notify_all();
