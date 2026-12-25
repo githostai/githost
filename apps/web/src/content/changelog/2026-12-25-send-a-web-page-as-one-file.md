@@ -1,7 +1,7 @@
 ---
 title: "Send a web page your agent made to anybody"
 date: "2026-12-25"
-order: 1
+order: 2
 added: "2026-12-25T20:00:00Z"
 docs:
   label: "Open a web page"
