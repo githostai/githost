@@ -1,7 +1,7 @@
 ---
 title: "See who has a leaked key, and where else it is"
 date: "2026-12-25"
-order: 4
+order: 5
 added: "2026-12-25T18:00:00Z"
 docs:
   label: "Take a key away"

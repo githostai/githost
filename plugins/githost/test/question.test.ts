@@ -104,6 +104,14 @@ function githost(
           };
         return { id: "n1", held: false, allowed: yeses.length > 0 };
       }
+      if (args["points"] === true && choice.run !== undefined) {
+        opened.push(args);
+        return {
+          ...{ moved: false, id: "y1", held: true, allowed: false },
+          ...{ run: choice.run, folder: "/srv/harbor", settings: [] },
+          part: choice.part,
+        };
+      }
       if (args["uses"] === true && yeses[0] !== undefined)
         return { moved: false, id: yeses[0], held: true, allowed: true };
       const same = kept.get(args["step"]);
@@ -159,11 +167,13 @@ function githost(
       asks = true,
       tool = "Bash",
       helper = undefined as string | undefined,
+      /** How long the terminal has had it by the time the plugin comes to it. */
+      shownFor = 0,
     } = {},
   ) => {
     questions.began(id, tool, helper, { ...input, tool, tool_use_id: id });
     questions.checked(id, asks, input);
-    return questions.ask(tool, helper, input, "/w");
+    return questions.ask(tool, helper, input, "/w", Date.now() - shownFor);
   };
   const answer = (q: string, a: Partial<Answer> & { allow: boolean }) => {
     const n = Number(q.slice(1)) - 1;
@@ -195,6 +205,7 @@ void test("a yes on githost allows the step, once it's exactly what was shown", 
       input: JSON.stringify(input),
       digest: sha(JSON.stringify(input)),
       folder: "/w",
+      points: true,
       uses: true,
     },
   ]);
@@ -297,7 +308,13 @@ void test("nothing is sent where nobody can be asked, nor where what's said may 
   );
   // A question for a step Claude Code never began here.
   assert.equal(
-    await g.questions.ask("Bash", undefined, { command: "y" }, "/w"),
+    await g.questions.ask(
+      "Bash",
+      undefined,
+      { command: "y" },
+      "/w",
+      Date.now(),
+    ),
     undefined,
   );
   assert.deepEqual(g.opened, []);
@@ -477,7 +494,10 @@ void test("a question githost gave up while the computer slept is asked again on
   g.kept.clear();
   g.questions.back();
   assert.equal(await waits(held), true);
-  assert.deepEqual(g.opened[1], g.opened[0]);
+  // Its person is looking at it: nothing they've allowed nearly like it closes it now.
+  const { points, ...asked } = g.opened[0] ?? {};
+  assert.equal(points, true);
+  assert.deepEqual(g.opened[1], asked);
   g.answer("q2", { allow: true });
   assert.deepEqual(await held, { behavior: "allow" });
   g.questions.ran("t1");
@@ -1072,7 +1092,7 @@ void test("any other tool a person is asked about: its question is told, and how
   const g = githost();
   const at = (id: string, tool: string, input: Record<string, unknown>) => {
     g.questions.asksOther(id, tool, undefined, input);
-    return g.questions.ask(tool, undefined, input, "/w");
+    return g.questions.ask(tool, undefined, input, "/w", Date.now());
   };
   const page = { url: "https://example.com", prompt: "What is it?" };
   const there = at("t1", "WebFetch", page);
@@ -1109,7 +1129,7 @@ void test("any other tool a person is asked about: its question is told, and how
   assert.deepEqual(g.went, [["q2", "allowed", "finished"]]);
   // Nothing of them is left to be taken for the next.
   assert.equal(
-    await g.questions.ask("WebFetch", undefined, page, "/w"),
+    await g.questions.ask("WebFetch", undefined, page, "/w", Date.now()),
     undefined,
   );
 });
@@ -1122,6 +1142,7 @@ void test("a no that comes as the terminal said yes: another tool ran, and that'
     undefined,
     { query: "tides" },
     "/w",
+    Date.now(),
   );
   await settled();
   g.answer("q1", { allow: false });
@@ -1135,13 +1156,25 @@ void test("a no that comes as the terminal said yes: another tool ran, and that'
 void test("what Claude Code gives the hook beyond what it judged is what's asked, and a command's is never guessed at", async () => {
   const g = githost();
   g.questions.asksOther("t1", "ExitPlanMode", undefined, {});
-  const held = g.questions.ask("ExitPlanMode", undefined, { plan: "x" }, "/w");
+  const held = g.questions.ask(
+    "ExitPlanMode",
+    undefined,
+    { plan: "x" },
+    "/w",
+    Date.now(),
+  );
   assert.equal(await waits(held), true);
   assert.equal(g.opened[0]?.input, '{"plan":"x"}');
   g.questions.began("t2", "Bash", undefined, {});
   g.questions.checked("t2", true, { command: "ls" });
   assert.equal(
-    await g.questions.ask("Bash", undefined, { command: "rm" }, "/w"),
+    await g.questions.ask(
+      "Bash",
+      undefined,
+      { command: "rm" },
+      "/w",
+      Date.now(),
+    ),
     undefined,
   );
 });
@@ -1153,7 +1186,7 @@ void test("what a server says its tool does goes with the question, masked and c
     const tool = "mcp__linear__create_issue";
     const about = `Uses hunter2. ${"a".repeat(5000)}`;
     g.questions.asksOther("t1", tool, undefined, { title: "x" }, about);
-    void g.questions.ask(tool, undefined, { title: "x" }, "/w");
+    void g.questions.ask(tool, undefined, { title: "x" }, "/w", Date.now());
     await settled();
     return g.opened[0]?.["reason"];
   };
@@ -1169,7 +1202,7 @@ void test("a yes to what githost can't have shown whole is no yes, whatever gith
   for (const [n, tool] of ["ExitPlanMode", "Skill", "mcp__odd"].entries()) {
     const id = `t${String(n)}`;
     g.questions.asksOther(id, tool, undefined, {});
-    const held = g.questions.ask(tool, undefined, {}, "/w");
+    const held = g.questions.ask(tool, undefined, {}, "/w", Date.now());
     await settled();
     g.answer(`q${String(n + 1)}`, { allow: true });
     assert.equal(await held, undefined, tool);
@@ -1313,4 +1346,44 @@ void test("a command allowed in another folder is refused with the one that runs
     }),
     /with `timeout: 9` and nothing else added:\nmake\nDo the rest.*the one line, do/s,
   );
+});
+
+void test("allowed in another folder, where its person can be asked: it's run there only once the plugin closed the question itself", async () => {
+  const run = "cd /srv/harbor && make deploy";
+  const g = githost();
+  g.choice.run = run;
+  const closed = await g.step("t1", { command: "make deploy" });
+  assert.ok(closed?.behavior === "deny");
+  const ours = String(closed.message);
+  assert.match(ours, /cd \/srv\/harbor && make deploy/);
+  assert.equal(g.questions.runsInstead("t1", { deny: ours })?.run, run);
+  assert.equal(
+    g.questions.runsInstead("t1", { isError: true, text: `Error: ${ours}` })
+      ?.run,
+    run,
+  );
+  // They said no at the terminal in that same moment.
+  for (const done of [
+    { isError: true, text: "The user doesn't want to take this action." },
+    { deny: "No." },
+    undefined,
+  ])
+    assert.equal(g.questions.runsInstead("t1", done), undefined);
+  // Or yes: it has run where it is.
+  g.questions.ran("t1");
+  assert.equal(g.questions.runsInstead("t1", { deny: ours }), undefined);
+});
+
+void test("a question that has been on the screen a while isn't closed for what was allowed in another folder", async () => {
+  const g = githost();
+  g.choice.run = "cd /srv/harbor && make deploy";
+  const held = g.step("t1", { command: "make deploy" }, { shownFor: 5000 });
+  assert.equal(await waits(held), true);
+  assert.deepEqual(
+    g.opened.map((q) => q["points"]),
+    [true, undefined],
+  );
+  assert.equal(g.questions.runsInstead("t1", undefined), undefined);
+  g.answer("q2", { allow: true });
+  assert.deepEqual(await held, { behavior: "allow" });
 });

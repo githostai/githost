@@ -4765,6 +4765,35 @@ interface Allowed {
   readonly part: boolean;
 }
 
+/** What githost answers `open` with where nearly this is allowed, asked for from `here`; undefined where it isn't. */
+function nearIn(r: Obj, here: string): Allowed | undefined {
+  const run = str(r, "run");
+  return run === undefined
+    ? undefined
+    : {
+        run,
+        here,
+        there: str(r, "folder"),
+        settings: Array.isArray(r.settings)
+          ? r.settings.filter((s) => typeof s === "string")
+          : [],
+        part: r.part === true,
+      };
+}
+
+/** For this long after Claude Code asks, the plugin may close the question by itself: nobody has read it yet. */
+const UNREAD_MS = 3000;
+
+/** The question to put to its person whatever they've allowed nearly like it. */
+function withoutPoints(args: Obj): Obj {
+  const { points: _, ...rest } = args;
+  return rest;
+}
+
+/** A command and the folder it's asked for from, as one string: described anew, it's the same. */
+const whereOf = (input: unknown, folder: string): string =>
+  JSON.stringify([isObj(input) ? input.command : undefined, folder]);
+
 interface AskedStep {
   readonly tool: string;
   readonly helper: string | undefined;
@@ -4773,6 +4802,8 @@ interface AskedStep {
   input: string;
   /** Claude Code will ask a person about it. */
   asks: boolean;
+  /** When Claude Code put it to its person, as the plugin heard. */
+  askedAt: number;
   /** The hook holding its question. */
   holds: boolean;
   /** It has started: it was allowed. */
@@ -4968,6 +4999,7 @@ export class Questions {
       about,
       input: sameWhatever(input),
       asks: false,
+      askedAt: 0,
       holds: false,
       ran: false,
       sent: undefined,
@@ -5155,11 +5187,7 @@ export class Questions {
       folder: await asked.folder(),
     };
     const digest = await digestOf(text);
-    // Described anew, it's the same command.
-    const where = JSON.stringify([
-      isObj(asked.input) ? asked.input.command : undefined,
-      what.folder,
-    ]);
+    const where = whereOf(asked.input, what.folder);
     const about =
       step.about === undefined ? undefined : await this.aboutOf(step.about);
     // Twice at most: the yes may have ended just before it was used, and it's then asked about as new.
@@ -5183,19 +5211,8 @@ export class Questions {
         return undefined;
       }
       if (r.allowed !== true) {
-        const run = str(r, "run");
-        if (run !== undefined) {
-          step.run = {
-            run,
-            here: what.folder,
-            there: str(r, "folder"),
-            settings: Array.isArray(r.settings)
-              ? r.settings.filter((s) => typeof s === "string")
-              : [],
-            part: r.part === true,
-          };
-          this.pointed.add(where);
-        }
+        step.run = nearIn(r, what.folder);
+        if (step.run !== undefined) this.pointed.add(where);
         return "asked";
       }
       let used: unknown;
@@ -5227,7 +5244,23 @@ export class Questions {
   }
 
   /**
-   * Claude Code asks (PermissionRequest): githost's answer, or undefined where the terminal has it. Resolves
+   * What its person allowed in place of this step, which ended with `done`: only where it never ran, and where Claude
+   * Code asked its person, only where it was the plugin that closed the question. Somebody at the terminal, or a hook of
+   * their own, may have answered in the same moment: after their yes it would run twice, and their no stands.
+   */
+  runsInstead(id: string, done: unknown): Allowed | undefined {
+    const step = this.steps.get(id);
+    if (step?.run === undefined || step.ran) return undefined;
+    if (!step.asks) return step.run;
+    const said = isObj(done) ? [done.deny, done.text, done.result] : [];
+    const ours = allowedHint(step.run);
+    return said.some((t) => typeof t === "string" && t.includes(ours))
+      ? step.run
+      : undefined;
+  }
+
+  /**
+   * Claude Code asks (PermissionRequest), and has since `since`: githost's answer, or undefined where the terminal has it. Resolves
    * once the question is settled, however long that takes; at once where nobody is asked or nothing may go.
    */
   async ask(
@@ -5235,6 +5268,7 @@ export class Questions {
     helper: string | undefined,
     input: unknown,
     folder: string | undefined,
+    since: number,
   ): Promise<Decision | undefined> {
     const said = sameWhatever(input);
     const asking = [...this.steps.values()].filter(
@@ -5248,6 +5282,7 @@ export class Questions {
     const id = [...this.steps].find(([, s]) => s === step)?.[0];
     if (step === undefined || id === undefined) return undefined;
     step.holds = true;
+    step.askedAt = since;
     step.input = said;
     if (folder !== undefined) step.held = { id, input, folder };
     const may = await this.may(step);
@@ -5282,10 +5317,19 @@ export class Questions {
       ...(folder === undefined || stays !== undefined ? {} : { folder }),
       ...(helper === undefined || stays !== undefined ? {} : { helper }),
       ...(hidden === undefined && folder !== undefined && takesYes(tool)
-        ? { uses: true }
+        ? {
+            uses: true,
+            ...(this.pointed.has(whereOf(input, folder))
+              ? {}
+              : { points: true }),
+          }
         : {}),
     });
     const answer = await step.settled;
+    // They've allowed nearly this: Claude Code's question closes, and `tool.call` runs what they allowed, or the agent
+    // is told. Nobody has said no to anything.
+    if (step.run !== undefined)
+      return { behavior: "deny", message: allowedHint(step.run) };
     if (answer === undefined) return undefined;
     // Turned off here, before it was asked or since, nothing githost says is an answer. And a yes counts only for
     // exactly what was shown, and only where all of it was. The terminal still has the question.
@@ -5397,7 +5441,7 @@ export class Questions {
     for (let n = 1; stands() && n <= AGAIN_TRIES; n++) {
       if (
         (await this.mayStill(step.sent)) &&
-        (await this.tell(step, step.sent))
+        (await this.tell(step, withoutPoints(step.sent)))
       )
         return;
       await this.dock.sleep(n * 2000);
@@ -5445,8 +5489,27 @@ export class Questions {
       // It ended just before it was used, so its person is asked anew.
       r = await send({ ...args, uses: false });
     }
+    // Its person may be reading the question by now, so it stays, and is asked on githost too.
+    if (
+      isObj(r) &&
+      r.run !== undefined &&
+      Date.now() - step.askedAt > UNREAD_MS &&
+      step.over === undefined
+    )
+      r = await send({ ...withoutPoints(args), uses: false });
     step.sending = false;
-    const question = isObj(r) ? str(r, "id") : undefined;
+    const folder = str(args, "folder");
+    const near =
+      isObj(r) && folder !== undefined ? nearIn(r, folder) : undefined;
+    // Its id is the waiting yes's, and not a question's: nothing is open there for this step.
+    if (near !== undefined && step.over === undefined) {
+      step.run = near;
+      this.pointed.add(whereOf(step.held?.input, near.here));
+      step.over = "not_run";
+      step.settle(undefined);
+      return true;
+    }
+    const question = isObj(r) && near === undefined ? str(r, "id") : undefined;
     if (question === undefined) {
       if (step.over !== undefined && step.question === undefined)
         await this.useUp(step);
@@ -11203,6 +11266,8 @@ export function register(on: On): void {
     ): Promise<{
       answer: unknown;
       ran: boolean;
+      /** Claude Code put it to its person, on the way to this answer. */
+      wasAsked: boolean;
       allowed?: Allowed | undefined;
     }> => {
       questions?.began(
@@ -11217,17 +11282,20 @@ export function register(on: On): void {
       try {
         done = await next(given);
         const ran = questions?.hasRun(id) === true;
+        const wasAsked = questions?.asked(id) === true;
+        const allowed = questions?.runsInstead(id, done);
         // What a step that ran says of permissions is its own: `make: Permission denied`.
         const rule = runs === true && !ran ? askRuleOf(given) : undefined;
         const refused = rule === undefined ? undefined : refusalOf(done);
         return rule === undefined || refused === undefined
-          ? { answer: done, ran }
+          ? { answer: done, ran, wasAsked, allowed }
           : {
               answer: {
                 deny: `${refused}\n${hintFor(id, rule, str(given, "command"))}`,
               },
               ran,
-              allowed: questions?.runsAs(id),
+              wasAsked,
+              allowed,
             };
       } finally {
         questions?.ended(id, done);
@@ -11239,7 +11307,7 @@ export function register(on: On): void {
     // A hook hears one folder from its start to its end, so where a step left the agent shows as the next begins.
     if (!isHelper && (await $.session.cwd().catch(() => undefined)) !== wokeIn)
       hasMoved = true;
-    const { answer, allowed, ran } = await once(e);
+    const { answer, allowed, ran, wasAsked } = await once(e);
     // There and back in one command.
     if (
       ran &&
@@ -11249,26 +11317,34 @@ export function register(on: On): void {
       hasMoved = true;
     // Exactly what its person allowed, asked for from the folder it woke in: it hasn't chosen that folder, so the plugin
     // goes to the one they were shown, and Claude Code and githost judge that line like any other (githost#1004). One
-    // that has gone somewhere since may mean where it is, and is told instead; so is one whose folder has become a link
-    // to another place, or is gone.
+    // that has gone somewhere since may mean where it is, and is told instead.
     if (
       allowed?.there === undefined ||
       allowed.part ||
       allowed.here !== wokeIn ||
       hasMoved ||
-      isHelper ||
+      isHelper
+    )
+      return answer;
+    // Where Claude Code can ask its person, what can't be run there is asked about after all, as if nothing had been
+    // allowed. Elsewhere the agent is told.
+    const orAsk = async (told: unknown): Promise<unknown> =>
+      wasAsked ? (await once(e)).answer : told;
+    // The folder is gone, or has become a link to another place.
+    if (
       (await $.fs.stat(allowed.there, { resolve: true }).then(
         (s) => s.realPath,
         () => undefined,
       )) !== allowed.there
     )
-      return answer;
+      return await orAsk(answer);
     const there = await once({ ...e, command: allowed.run });
     if (!there.ran || !isObj(there.answer)) {
       const refused = refusalOf(there.answer);
-      return refused === undefined
+      // Asked about that line, its person has said no to it.
+      return refused === undefined || there.wasAsked
         ? there.answer
-        : { deny: `${refused}\n${triedThereNote(allowed)}` };
+        : await orAsk({ deny: `${refused}\n${triedThereNote(allowed)}` });
     }
     hasMoved = true;
     isUnread = true;
@@ -11419,6 +11495,7 @@ export function register(on: On): void {
     };
   });
   on("classic.PermissionRequest", async ($, e, next) => {
+    const since = Date.now();
     const below = next(e);
     const tool = isObj(e) ? str(e, "tool_name") : undefined;
     if (questions === undefined || !isObj(e) || tool === undefined)
@@ -11426,7 +11503,7 @@ export function register(on: On): void {
     await offerAnswers($).catch(() => undefined);
     const done = new AbortController();
     const answer = questions
-      .ask(tool, str(e, "agent_id"), e.tool_input, str(e, "cwd"))
+      .ask(tool, str(e, "agent_id"), e.tool_input, str(e, "cwd"), since)
       .catch(() => undefined)
       .then((decision) => (decision === undefined ? undefined : { decision }));
     // The person's own hooks answer as they would without githost.
