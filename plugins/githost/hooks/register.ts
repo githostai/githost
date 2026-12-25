@@ -2799,10 +2799,10 @@ function unmarkedOf({ goal, waiting }: TurnEnd): string[] {
  */
 export const renderPut = (goal: NonNullable<TurnEnd["goal"]>): string =>
   [
-    "githost: you stopped with your goal open, and all it waits on is your person's answer about what a rule here asks them first. Your goal:",
+    "githost: you stopped with your goal open, and all it waits on is your person's yes or no to a command or tool call that was refused here. Your goal:",
     `${quoteWords(goal.sentence)}${goal.url === "" ? "" : `\n(${flat(goal.url, 200)})`}`,
-    "If all of it is met without that, say so with `goal_done` and what shows it. They keep the question, and can still answer it.",
-    "If any of it still needs that, it isn't met: stop here, and their answer wakes you. Don't try it again or ask them again meanwhile.",
+    "If your goal needs that to have run, it isn't met until it has: stop here, and their answer wakes you. Don't try it again, in any form, or ask them again meanwhile.",
+    "If all of your goal is met without it, say so with `goal_done` and what shows it. They keep the question, and can still answer it.",
   ].join("\n");
 
 /** Its last word to someone had no answer in the time it counted. It may have been no question at all. */
@@ -2966,6 +2966,8 @@ export class GoalCheck {
   /** What this conversation has had put to its person, and whether any of that is since it was last asked if its goal is met. */
   private readonly putHere = new Set<string>();
   private newlyPut = false;
+  /** Its turn goes on because it was asked that (renderPut). */
+  private askedIfMet = false;
   /** Its questions open as its last turn ended, and those it has been told of beside a prompt, each by when it asked. */
   private open: readonly Question[] = [];
   private readonly reminded = new Set<string>();
@@ -3006,6 +3008,10 @@ export class GoalCheck {
     // A prompt since the nudge starts over: the turn that ended wasn't the nudge's alone.
     const nudged = this.nudged && (reopened || this.prompted);
     const usedTool = this.usedTool;
+    // What it had put to its person in the turn that question began is mostly the same step in another form: asked
+    // again for each, a small model could go round for as long as it finds new ones.
+    if (this.askedIfMet && reopened) this.newlyPut = false;
+    this.askedIfMet = false;
     this.nudged = false;
     this.prompted = false;
     this.usedTool = false;
@@ -3023,6 +3029,8 @@ export class GoalCheck {
     }
     if (end === undefined) return undefined;
     this.open = end.questions ?? [];
+    // Answered already, or never githost's to ask: a later question of another conversation's isn't this one's.
+    if (!end.waiting.some((w) => w.on === "permission")) this.newlyPut = false;
     const verdict = continueOrRest({
       ...end,
       ...machine,
@@ -3049,17 +3057,21 @@ export class GoalCheck {
       return undefined;
     const words = unmarkedOf(end).filter((w) => !this.unmarked.has(w));
     for (const w of words) this.unmarked.add(w);
+    const asks = this.unnamed(end);
+    // Not beside what waits on it, which is work to do now, where this says to stop: its next stop asks this.
     const ifMet =
       this.newlyPut &&
+      asks.length === 0 &&
       !end.goal.saysDone &&
       end.waiting.every((w) => w.on === "permission");
-    if (ifMet) this.newlyPut = false;
+    if (ifMet) {
+      this.newlyPut = false;
+      this.askedIfMet = true;
+    }
     const said = [
       ...(ifMet ? [renderPut(end.goal)] : []),
       ...(words.length === 0 ? [] : [UNMARKED]),
-      ...[this.unnamed(end)].flatMap((asks) =>
-        asks.length === 0 ? [] : [renderAsks(asks)],
-      ),
+      ...(asks.length === 0 ? [] : [renderAsks(asks)]),
     ];
     return said.length === 0 ? undefined : said.join("\n\n");
   }
