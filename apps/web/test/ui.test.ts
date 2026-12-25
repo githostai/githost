@@ -1914,6 +1914,19 @@ void describe("server rendering", () => {
     );
     const adaRepos = await (await get("/ada?tab=repositories")).text();
     assert.match(adaRepos, /href="\/ada\/notes"[\s\S]*?Admin/);
+    // The list leaves out what a team or an organization gives, so it says so, and an empty one never
+    // says that somebody can open nothing (githost#1063).
+    const graceRepos = await (await get("/grace?tab=repositories")).text();
+    assert.match(
+      graceRepos,
+      /href="\/grace\/notes"[\s\S]*?or what a team or an organization gives grace\./,
+    );
+    const hopperRepos = await (await get("/hopper?tab=repositories")).text();
+    assert.match(
+      hopperRepos,
+      /No repositories to list[\s\S]*?or what a team or an organization gives hopper\.[\s\S]*?Everyone with access/,
+    );
+    assert.doesNotMatch(hopperRepos, /has no access to a repository/);
     // An administrator on another person's profile reads their tokens, and their repositories'
     // count; ending the tokens from there isn't offered.
     const grace = await (await get("/grace")).text();

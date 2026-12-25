@@ -334,7 +334,8 @@ export async function actorActivity(
  * home (Tenant.agentRepos takes the person too): theirs they rank on, and their direct grants
  * elsewhere, each re-checked against what the viewer reads. Someone else signed in gets the
  * public ones of their grants elsewhere: as on GitHub, a person's private collaborations aren't
- * shown to others, even ones who read them. A key the home refuses reads as the first page.
+ * shown to others, even ones who read them. What a team or an organization gives them isn't in it for
+ * anybody, so an empty list never means they can open nothing (githost#1063). A key the home refuses reads as the first page.
  *
  * Bounds, in subrequests: the home 1 (2 for a key it refuses), the repositories' names 1, which
  * the viewer reads 1.
@@ -343,7 +344,7 @@ export async function personRepoRows(
   s: Services,
   person: { readonly id: number },
   after: string | null,
-): Promise<{ rows: AgentRepoRow[]; next: string | null; partial: boolean }> {
+): Promise<{ rows: AgentRepoRow[]; next: string | null }> {
   const ask = (from: string | null) =>
     s.withSeal(async (on) => {
       s.budget.spend("tenant person repos");
@@ -382,8 +383,6 @@ export async function personRepoRows(
   return {
     rows: rows.filter((r) => reads.has(r.name.toLowerCase())),
     next: page.next,
-    // Anyone else sees what they read of the person's own, and the public ones elsewhere.
-    partial: s.viewerId !== person.id,
   };
 }
 
