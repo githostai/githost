@@ -61,6 +61,7 @@ import {
   type NamedAnswer,
   type NamedBody,
   type WritersBringAnswer,
+  type BaseOnlyAnswer,
   MAX_CHAIN,
   MAX_ROLES_ACCOUNTS,
   MAX_ROLES_REPOS,
@@ -1431,6 +1432,26 @@ function publicMember(
   return {
     public:
       !isAgentId(accountId) && ReachSql.isPublicMember(context.sql, accountId),
+  };
+}
+
+/** Members the question before the base role goes looks at, and those it names. */
+const MAX_BASE_ONLY = 1000;
+const MAX_BASE_ONLY_NAMED = 10;
+
+/** `GET /reach/base/only`: who has nothing here but the base role, for the owners asked before it goes (githost#1063). */
+function baseOnly(access: Tenant.ContextAccess): BaseOnlyAnswer {
+  const { context } = access;
+  requireOrg(context);
+  TenantAuth.requireOwner(access, "read");
+  const { accountIds, more } = ReachSql.selectBaseOnly(
+    context.sql,
+    MAX_BASE_ONLY,
+  );
+  return {
+    count: accountIds.length,
+    more,
+    accountIds: accountIds.slice(0, MAX_BASE_ONLY_NAMED),
   };
 }
 
@@ -5099,6 +5120,7 @@ export {
   users,
   putAccess,
   putBase,
+  baseOnly,
   putMember,
   putTeam,
   putTeamGrant,

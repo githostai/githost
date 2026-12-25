@@ -330,6 +330,36 @@ export async function writersBringOf(
   };
 }
 
+/** Who has nothing in the org but what every member gets, so loses all of it when that goes: 1 subrequest, 2 with any. */
+export async function baseOnlyOf(
+  s: Services,
+  org: OrgRef,
+): Promise<{
+  readonly count: number;
+  /** There are more members than were looked at. */
+  readonly more: boolean;
+  /** The first few, by login. */
+  readonly logins: readonly string[];
+}> {
+  const only = await onTenant(s, "tenant base only", (t) =>
+    Tenant.baseOnly(t, { tenantId: org.id }),
+  );
+  if (only.count === 0) return { count: 0, more: only.more, logins: [] };
+  s.budget.spend("directory names by id");
+  const logins = loginsOf(
+    await namedByIds(await s.directory(), [...only.accountIds]),
+    [...only.accountIds],
+  );
+  return {
+    count: only.count,
+    more: only.more,
+    logins: only.accountIds.flatMap((id) => {
+      const login = logins.get(id)?.login;
+      return login === undefined ? [] : [login];
+    }),
+  };
+}
+
 /** An owner's yes or no to writers bringing their own agents to the org's private repositories: 1 subrequest. */
 export async function setWritersBring(
   s: Services,

@@ -1115,6 +1115,41 @@ function whichMembers(sql: SqlStorage, ids: readonly number[]): MemberRow[] {
     .toArray();
 }
 
+/**
+ * Of the first `bound` members by id, those who have nothing but the base role: no collaborator row of theirs stands,
+ * and no team they're in gives any repository. One on a deleted repository, kept for its restore, is nothing now. Owners reach everything and agents get nothing from the base role, so
+ * neither is asked about. `more`: there are members past `bound`. A few index lookups a member, however many
+ * repositories there are; which repositories each would lose is every member against every one of them, so it isn't asked.
+ */
+function selectBaseOnly(
+  sql: SqlStorage,
+  bound: number,
+): { readonly accountIds: readonly number[]; readonly more: boolean } {
+  const rows = sql
+    .exec<{ readonly accountId: number; readonly kept: number }>(
+      // Which teams give anything is worked out once, not once a member: a team whose repositories were all deleted has
+      // every grant of its read to know it gives nothing. The + keeps a member's teams read by their own index.
+      "WITH giving AS MATERIALIZED (SELECT t.team_id FROM teams t WHERE EXISTS (SELECT 1 FROM team_grants g " +
+        "JOIN repos r ON r.repo_id = g.repo_id WHERE g.team_id = t.team_id)) " +
+        "SELECT m.account_id AS accountId, (EXISTS (SELECT 1 FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = m.account_id AND " +
+        stands("a") +
+        ") OR EXISTS (SELECT 1 FROM team_members tm WHERE tm.account_id = m.account_id AND " +
+        placeStands("tm") +
+        " AND +tm.team_id IN (SELECT team_id FROM giving))) AS kept " +
+        "FROM members m INDEXED BY members_by_role WHERE m.role = 'member' AND m.account_id < ? ORDER BY m.account_id LIMIT ?",
+      AGENT_IDS,
+      bound + 1,
+    )
+    .toArray();
+  return {
+    accountIds: rows
+      .slice(0, bound)
+      .filter((r) => r.kept === 0)
+      .map((r) => r.accountId),
+    more: rows.length > bound,
+  };
+}
+
 function putBase(sql: SqlStorage, role: Reach.Role | null): Reach.Role | null {
   return sql
     .exec<{ readonly role: Reach.Role | null }>(
@@ -3687,6 +3722,7 @@ export {
   teamsByIds,
   whichMembers,
   putBase,
+  selectBaseOnly,
   insertTeam,
   invitationsMadeToday,
   noteInvitationMade,

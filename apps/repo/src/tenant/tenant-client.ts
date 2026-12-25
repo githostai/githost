@@ -1349,6 +1349,16 @@ async function writersBring(
   ).json<Reach.WritersBringAnswer>();
 }
 
+/** `GET /reach/base/only` (an org owner): who has nothing there but the base role. */
+async function baseOnly(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Reach.BaseOnlyAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/reach/base/only")
+  ).json<Reach.BaseOnlyAnswer>();
+}
+
 /** `PUT /reach/writers-bring` (an org owner): yes or no, and the setting as it then stands. */
 async function setWritersBring(
   access: Tenant.DomainAccess,
@@ -3282,6 +3292,7 @@ export {
   giveTenantNamed as giveNamed,
   setWritersBring,
   writersBring,
+  baseOnly,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
   tenantViewNeeds as viewNeeds,

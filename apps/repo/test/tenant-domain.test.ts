@@ -8316,6 +8316,87 @@ describe("a writer bringing their own agent (githost#648)", () => {
       expect(await roleOf(BROUGHT + 1)).toBe("write");
     });
 
+    it("names who has nothing here but the base role, to an owner alone", async () => {
+      const only = async () =>
+        await ok(org(), "GET", "/reach/base/only", as("person"));
+      const before = (await only()) as Reach.BaseOnlyAnswer;
+      const LONE = 7_001;
+      const TEAMED = 7_002;
+      const GIVEN = 7_003;
+      const EMPTY = 7_004;
+      // Their only role, and their team's, is on a repository that was deleted: kept for its restore.
+      const DELETED = 7_005;
+      const TEAM_DELETED = 7_006;
+      const GONE = 9_999_999;
+      await runInDurableObject(
+        env.TenantDomain.getByName(org()),
+        (_i: unknown, state: DurableObjectState) =>
+          seeded(state, () => {
+            const { sql } = state.storage;
+            for (const id of [
+              LONE,
+              TEAMED,
+              GIVEN,
+              EMPTY,
+              DELETED,
+              TEAM_DELETED,
+            ])
+              sql.exec(
+                "INSERT INTO members (account_id, role) VALUES (?, 'member')",
+                id,
+              );
+            for (const [team, person] of [
+              [901, TEAMED],
+              // A team that gives nothing keeps nobody in.
+              [902, EMPTY],
+              [903, TEAM_DELETED],
+            ] as const) {
+              sql.exec(
+                "INSERT INTO teams (team_id, slug, name) VALUES (?, ?, ?)",
+                team,
+                `t${String(team)}`,
+                `t${String(team)}`,
+              );
+              sql.exec(
+                "INSERT INTO team_members (team_id, account_id) VALUES (?, ?)",
+                team,
+                person,
+              );
+            }
+            sql.exec(
+              "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, 901, 'read')",
+              REPOS.orgRepo,
+            );
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'read')",
+              REPOS.orgRepo,
+              GIVEN,
+            );
+            sql.exec(
+              "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, 903, 'write')",
+              GONE,
+            );
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
+              GONE,
+              DELETED,
+            );
+          }),
+      );
+      expect(await only()).toEqual({
+        count: before.count + 4,
+        more: false,
+        accountIds: [...before.accountIds, LONE, EMPTY, DELETED, TEAM_DELETED],
+      });
+      for (const [who, status] of [
+        ["member", 403],
+        ["stranger", 404],
+      ] as const)
+        expect(
+          (await call(org(), "GET", "/reach/base/only", as(who))).status,
+        ).toBe(status);
+    });
+
     it("is the owners' to read and to set", async () => {
       // A member is refused; anyone outside doesn't see it's there.
       for (const [who, status] of [
