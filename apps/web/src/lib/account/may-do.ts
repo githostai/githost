@@ -269,3 +269,24 @@ export function losesWords(loser: {
   const every = `${role.charAt(0).toUpperCase()}${role.slice(1)} on every repository`;
   return own === "" ? every : `${every}, and ${own}`;
 }
+
+/** How long an agent's list may still have a repository just taken away: one of another owner's hears of it a moment later. */
+const LIST_LAGS_MS = 60_000;
+
+/**
+ * The repository just taken away (`took`, at `at`, as the page's address has them), and the agent's repositories
+ * without it, so nobody who ended an agent's access reads that it's gone and sees it listed (githost#902). Past that
+ * time the list is right: with the repository in it, it was added again, and nothing says it's gone.
+ */
+export function justTaken<T extends { readonly name: string }>(
+  rows: readonly T[],
+  took: string | null,
+  at: number,
+  now: number,
+): { readonly took: string | null; readonly rows: readonly T[] } {
+  if (took === null) return { took, rows };
+  const kept = rows.filter((r) => !same(r.name, took));
+  return kept.length < rows.length && !(now - at < LIST_LAGS_MS)
+    ? { took: null, rows }
+    : { took, rows: kept };
+}

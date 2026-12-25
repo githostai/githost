@@ -15,7 +15,7 @@
  * Each key links to its own page, where it's changed, and "Take away…" to the question there (githost#902). After those
  * it was given come those it has only while it works in a repository its organization gave them to.
  *
- * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages taking={null} switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
+ * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} took={null} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages taking={null} switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
  */
 import type * as Tenant from "@githost/repo/tenant";
 import { keysAfter, keysBack, type AgentKeys } from "../../lib/account/agent-keys";
@@ -40,6 +40,8 @@ interface Props {
   may: MayDo;
   /** The repositories it has a role in that the viewer reads (its Repositories tab's first page). */
   rows: readonly AgentRepoRow[];
+  /** The one just taken away, said at the list's place with a way to add it back; null for none. */
+  took: string | null;
   /** The id of the section's heading. */
   labelledby: string;
   /** Its Repositories tab; null where the viewer isn't shown it. */
@@ -72,7 +74,7 @@ interface Props {
   giveKey: string | null;
   agentId: number;
 }
-const { short, login, may, rows, labelledby, repositories, hasBelow, page, manages, taking, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
+const { short, login, may, rows, took, labelledby, repositories, hasBelow, page, manages, taking, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
 const { keys } = uses;
 // Nothing to list, and nowhere left to look.
 const none = keys?.length === 0 && uses.next === null && !uses.moreAccounts;
@@ -90,8 +92,6 @@ const whileIn = (at: readonly { readonly fullName: string }[]): string =>
   either.format([...at.slice(0, FEW).map((x) => x.fullName), ...(at.length > FEW ? [plural(at.length - FEW, "other repository", "other repositories")] : [])]);
 const asked = Astro.url.searchParams;
 const away = asked.get("confirm") === "take-away" ? asked.get("repo") : null;
-/** The one just taken away, said at the list's place with a way to add it back. */
-const took = asked.get("took");
 /** Each its own row; past MAY_REPOS, its Repositories tab has the rest. */
 const shown = rows.slice(0, MAY_REPOS);
 const { every, works, starts } = may;

@@ -5228,6 +5228,7 @@ impl Runner {
         let prompt = self.telling_clock(s, prompt);
         let prompt = self.telling_unsaved(prompt);
         Ok(Launch {
+            trusts: self.cfg.container.is_some().then(|| self.root()),
             repositorys: cwd != s.workdir && self.cfg.agents_machine().is_some(),
             prompt,
             session_uuid: s.native.session_id.clone(),
