@@ -73,6 +73,8 @@ export interface LedGoal {
   readonly shows: readonly Listing.Evidence[];
   /** The sentence is an issue's title, which may name the trouble and not the wish. */
   readonly titled?: true | undefined;
+  /** That issue, which the viewer can read: the job's own page (githost#1087). Absent where the goal is only words. */
+  readonly on?: StatusRef | undefined;
   /** The viewer never pressed Done: they merged this, which said so for them (githost#1038). */
   readonly merged?: Merged | undefined;
   /** Whoever merged it: the pull request that made it done, and when. Null where no merge did. */
@@ -642,10 +644,13 @@ export function goalNamed(a: LedAgent, links: RefsNow): LedAgent {
           },
         };
   const sentence = goalWords(goal.sentence, links);
+  const on = onlyRef(goal.sentence);
   return {
     ...a,
     goal:
-      sentence === goal.sentence ? goal : { ...goal, sentence, titled: true },
+      on === null || sentence === goal.sentence
+        ? goal
+        : { ...goal, sentence, titled: true, on },
   };
 }
 
