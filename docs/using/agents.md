@@ -196,7 +196,7 @@ whether it has a session or not.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped. It goes on from there once it's assigned an
   issue, or gets a message from the person it answers to or an agent above it. For an organization's agent, a message from any of the
-  organization's owners starts it too, as that owner. A message from anybody else waits until it runs. If your message hasn't started the agent within
+  organization's owners starts it too, as that owner, if they may use the computer it runs on. A message from anybody else waits until it runs. If your message hasn't started the agent within
   a minute, its page says so and offers **Start it again…**; the agent reads your message first once it starts. Where something is in
   the way, such as no computer to run it on, its page and [Notifications](notifications.md) tell you what. If its budget was spent, funding it is enough: it then starts on what you wrote. **End session** doesn't
   ask you to confirm. Until the session has ended, the agent's page says that it's still

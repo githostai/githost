@@ -17,7 +17,7 @@
 // them; the store); chosenFor 4 (the repositories', the agents' ids, then each one's names); repoChoices and agentChoices 1, with no claim.
 import * as AgentsClient from "@githost/auth/agents-client";
 import * as CodespacesAuth from "@githost/auth/codespaces-client";
-import { isAgentId, namedByIds, ownerRepos } from "@githost/directory/read";
+import { namedByIds, ownerRepos } from "@githost/directory/read";
 import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { LOGIN_NAME, mayRunAgents } from "@githost/lib/secret-names";
@@ -31,6 +31,7 @@ import * as Tenant from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
 import { environmentSettingsPath } from "../format";
 import { onRepo } from "../repo/collab";
+import { savers, type SavedBy, type Savers } from "../saved-by";
 import type { Services } from "../services/request";
 
 /** GitHub's two kinds a page here sets. */
@@ -101,12 +102,6 @@ export interface ListedSecret extends Secret {
   readonly valueAt: number | undefined;
   /** By whom; undefined where that isn't known, or isn't the viewer's to know. */
   readonly valueBy: SavedBy | undefined;
-}
-
-export interface SavedBy {
-  /** undefined: gone since. */
-  readonly login: string | undefined;
-  readonly byViewer: boolean;
 }
 
 /** The most a level keeps (GitHub's 100), so one page lists them all. */
@@ -215,35 +210,13 @@ const ciSecretOf = (v: { name: string; updatedAt: number }): Secret => ({
   agents: undefined,
 });
 
-type Saved = Pick<Codespaces.SecretVal, "valueBy">;
-
-/**
- * Who saved each one's value, by id (1 call): after a leak, "is this one the replacement?" is a question of who saved it,
- * and when (githost#1072). For whoever may change them.
- */
-async function savers(
+/** Who saved each one's value (1 call), for whoever may change them. */
+const saversOf = (
   s: Services,
   p: Place,
-  secrets: readonly Saved[],
-): Promise<(v: Saved) => SavedBy | undefined> {
-  const ids = [...new Set(secrets.flatMap((v) => v.valueBy ?? []))];
-  if (!p.mayChange || ids.length === 0) return () => undefined;
-  try {
-    s.budget.spend("directory names by id");
-    const { agents, accounts } = await namedByIds(await s.directory(), ids);
-    return ({ valueBy: id }) =>
-      id === undefined
-        ? undefined
-        : {
-            login: (isAgentId(id) ? agents.get(id) : accounts.get(id))?.login,
-            byViewer: id === s.viewerId,
-          };
-  } catch (error) {
-    // The list is what the page is for, and says when without who.
-    console.error(failureLine("secrets page: who saved them", error));
-    return () => undefined;
-  }
-}
+  secrets: readonly Pick<Codespaces.SecretVal, "valueBy">[],
+): Promise<Savers> =>
+  savers(s, p.mayChange ? secrets.map((v) => v.valueBy) : []);
 
 /** The place's secrets, all of them. */
 export async function listSecrets(
@@ -255,39 +228,39 @@ export async function listSecrets(
     const { secrets } = await onKeys(s, "keys secrets", mayRead(s, l), (a) =>
       CodespacesClient.list(a, scopeOf(p, l), SECRETS_LISTED, 0),
     );
-    const by = await savers(s, p, secrets);
+    const by = await saversOf(s, p, secrets);
     return secrets.map((v) => ({
       ...secretOf(l, v),
       selectedAgents: v.selectedAgents,
       forNoRepo: v.forNoRepo,
       valueAt: v.valueAt,
-      valueBy: by(v),
+      valueBy: by(v.valueBy),
     }));
   }
   if (p.kind === "actions") {
     const { secrets } = await onRepo(s, "repo ci secrets", (a) =>
       CiClient.listSecrets(a, l.id, l.environment, SECRETS_LISTED, 0),
     );
-    const by = await savers(s, p, secrets);
+    const by = await saversOf(s, p, secrets);
     return secrets.map((v) => ({
       ...ciSecretOf(v),
       selectedAgents: 0 as const,
       forNoRepo: false,
       // Its date moves with its value alone.
       valueAt: v.updatedAt,
-      valueBy: by(v),
+      valueBy: by(v.valueBy),
     }));
   }
   const { secrets } = await onRepo(s, "repo codespaces secrets", (a) =>
     CodespacesRepo.list(a, l.id, SECRETS_LISTED, 0),
   );
-  const by = await savers(s, p, secrets);
+  const by = await saversOf(s, p, secrets);
   return secrets.map((v) => ({
     ...secretOf(l, v),
     selectedAgents: 0 as const,
     forNoRepo: false,
     valueAt: v.valueAt,
-    valueBy: by(v),
+    valueBy: by(v.valueBy),
   }));
 }
 
