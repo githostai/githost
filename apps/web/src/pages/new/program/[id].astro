@@ -18,6 +18,7 @@ import Said from "../../../components/program/Said.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { giveUp, goOn, keepAnswer, renamed, startedPage, tellLead } from "../../../lib/account/program-started";
 import { goalAnswer } from "../../../lib/account/goal-row";
+import { askedBeside } from "../../../lib/account/questions";
 import { amountWords } from "../../../lib/amounts";
 import { ApiError } from "../../../lib/api-error";
 import { agentPath, issuePath, pullPath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
@@ -110,6 +111,8 @@ const pointed = evidence.filter((e) => e !== made);
 const retired = now?.retired === true;
 // A retired lead goes on with nothing, so there's no Not yet to send it, whatever its goal still says.
 const answering = !retired && stands === "says-done" && goal?.mayCall === true;
+/** What it still asks to do, said beside Done, which closes it (1, only then). */
+const stillAsks = answering && now !== null ? await askedBeside(services, now.agentId) : [];
 const telling = unsent !== null || !(retired || answering);
 const given = now?.spent?.of ?? plan.budget / 1_000_000;
 const limit = amountWords(given);
@@ -264,7 +267,7 @@ const progress =
               {latest.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
               {stands !== "finished" && <LeadMade made={made} pointed={pointed} />}
               {answering && goal !== null && (
-                <GoalForms of="program" reads={reads} closes={doneCloses(now.issueNow)} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
+                <GoalForms of="program" reads={reads} closes={doneCloses(now.issueNow)} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} asks={stillAsks} />
               )}
             </div></section>
           )}

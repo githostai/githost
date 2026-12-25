@@ -19,7 +19,7 @@ import type { ListPage, Pull } from "../../lib/collab";
 import { missingDefault, type Added } from "../../lib/code-home";
 import type { RefsCapped } from "../../lib/repo/read";
 import { viewerCan } from "../../lib/can";
-import { refLimitWords } from "../../lib/access";
+import { nobodyAdded, refLimitWords } from "../../lib/access";
 import { workRef } from "../../lib/queueref";
 import { kindOf } from "../../lib/collab";
 import type * as GithubImport from "@githost/repo/github-import";
@@ -94,6 +94,13 @@ const asks = Astro.locals.me !== null && (!anyoneClones || writes);
 // The sidebar names the first few grants; Everyone with access (People) has the rest, so a
 // repository sixty agents work in doesn't fill the side with them.
 const ACCESS_SHOWN = 8;
+const invited = added?.beside?.invited ?? 0;
+const nobody = nobodyAdded({
+  visibility: repo.visibility,
+  org: repo.ownerIsOrg === true ? owner : undefined,
+  yours: Astro.locals.me?.name === owner,
+  beside: added?.beside,
+});
 ---
 <slot />
 {(pushedTo || described || website !== undefined || describe || repo.topics.length > 0 || maker !== undefined || copied?.state === "done") && <section class="panel panel-pad stack" aria-labelledby="about-h">
@@ -138,7 +145,7 @@ const ACCESS_SHOWN = 8;
 {added !== null && (added.grants.length > 0 || !added.more) && <section class="panel panel-pad stack" aria-labelledby="access-h">
   {/* The repository's own grants only; owners, org members and teams are on People, so the link says what that lists. */}
   <div class="section-head"><h2 id="access-h">Access</h2><a class="see-all" href={peoplePath(name)}>Everyone with access</a></div>
-  {added.grants.length === 0 ? <p class="muted">No one is added directly. Others may still have access.</p> : (<>
+  {added.grants.length === 0 ? <p class="muted">{nobody}</p> : (<>
     <p class="muted small">Added directly to {(repo.full_name ?? repo.name).split("/").pop()}:</p>
     <ul class="grants access">
       {added.grants.slice(0, ACCESS_SHOWN).map((g) => (
@@ -151,6 +158,7 @@ const ACCESS_SHOWN = 8;
     </ul>
     {(added.grants.length > ACCESS_SHOWN || added.more) && <p class="small"><a href={peoplePath(name)}>{added.grants.length > ACCESS_SHOWN ? `${added.grants.length - ACCESS_SHOWN}${added.more ? "+" : ""} more added directly` : "More added directly"}</a></p>}
   </>)}
+  {invited > 0 && <p class="muted small"><a href={repoSettingsPath(name, "access")}>{invited} invited</a>, not accepted yet.</p>}
   {/* The list leaves out whoever isn't added directly, the viewer included: say what lets them in. */}
   {through !== undefined && <p class="muted small">You have access {through.kind === "team" && through.team !== undefined ? <>through the <a href={teamPath(owner, through.team)}>{through.team}</a> team</> : `as a member of ${owner}`}.</p>}
 </section>}
