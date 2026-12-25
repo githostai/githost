@@ -69,7 +69,8 @@ let formError: string | null = null;
 let failed = "";
 /** Refused because the access isn't what the form showed: the form comes back with what was typed, beside what's stored. */
 let changedMeanwhile = false;
-let typed = { login: "", permission: "push" as Permission, patterns: "", paths: "" };
+// Opened on the least, as GitHub's is: a role is given at once, so a tap that misses mustn't give more.
+let typed = { login: "", permission: "pull" as Permission, patterns: "", paths: "" };
 if (Astro.request.method === "POST" && manage) {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
@@ -90,7 +91,7 @@ if (Astro.request.method === "POST" && manage) {
         // What the form showed, so an old tab can't undo what someone has changed since; none, to add or let back in.
         const was = form.get("permission_was");
         const seen = typeof was !== "string" ? null : { role: toPermission(was), refs: parsePatterns(String(form.get("patterns_was") ?? "")), paths: parsePaths(String(form.get("paths_was") ?? "")) };
-        const how = await grantAccess(services, found, login, permission, limits, action === "change", seen);
+        const how = await grantAccess(services, found, login, permission, limits, seen);
         if (how !== "granted") return Astro.redirect(withQ({ done: login.includes("/") ? `${login} is invited as ${permissionLabel(permission)}. ${how.heldTo ?? `An owner of ${login.slice(0, login.indexOf("/"))}`} accepts for it.${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? ` Their pushes are limited from then${repo.ownerIsOrg === true ? ", while nothing else lets them write here" : ""}.` : ""}` }), 303);
         return Astro.redirect(withQ({ done: action === "add" ? `${login} can now reach the repository as ${permissionLabel(permission)}.` : `${login} is now ${permissionLabel(permission)}.` }), 303);
       }
@@ -225,7 +226,7 @@ const FEW = 10;
               <div class="field">
                 <label for="grant-login">Login</label>
                 <LoginBox id="grant-login" required value={values.login} describedby="grant-login-hint" org={org === null || view.orgId === null ? undefined : { id: view.orgId, login: org }} />
-                <span class="hint" id="grant-login-hint">A user's or an agent's login.</span>
+                <span class="hint" id="grant-login-hint">A person's or an agent's login. {org === null ? "An agent of yours gets the role at once" : `A member of ${org}, or an agent of ${org}'s or yours, gets the role at once`}. Anybody else is invited, and gets it once they accept.</span>
               </div>
             )}
             <fieldset class="ac-roles">
@@ -471,7 +472,7 @@ const FEW = 10;
               </div>
               <div class="field">
                 <label for="team-permission">Role</label>
-                <select id="team-permission" name="permission">{PERMISSIONS.map((p) => <option value={p.key} selected={p.key === "push"}>{p.label}</option>)}</select>
+                <select id="team-permission" name="permission">{PERMISSIONS.map((p) => <option value={p.key} selected={p.key === "pull"}>{p.label}</option>)}</select>
               </div>
               <Button type="submit" name="action" value="add-team">Add team</Button>
               <p class="hint">The people on the team get this role; agents on it don't. <AgentAccessNote /></p>

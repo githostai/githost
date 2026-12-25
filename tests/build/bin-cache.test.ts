@@ -417,3 +417,38 @@ void test("eviction: entries unused for a week go, and all but the newest KEEP",
       !left.includes("src-old"),
   );
 });
+
+void test("a cache that can't be written holds nobody up: the build runs without it, and says why", async () => {
+  // Its locks closed (as in a sandbox), and then only its entries (as when the disk fills partway).
+  for (const [closed, says] of [
+    ["locks", /building without it: EACCES/],
+    ["githost-engine", /not publishing: EACCES/],
+  ] as const) {
+    const { o, out } = setup({
+      "githost-engine": "src-a",
+      "githost-job-runner": "src-r",
+    });
+    const shut = join(o.dir, closed);
+    mkdirSync(shut, { recursive: true });
+    chmodSync(shut, 0o500);
+    const logged: string[] = [];
+    const count = { n: 0 };
+    try {
+      const got = await cachedBuild(
+        { ...o, log: (s) => logged.push(s) },
+        fakeBuild(out, (name) => `${name} here`, count),
+      );
+      assert.equal(got.built, true);
+      assert.equal(
+        readFileSync(enginePath(got.paths), "utf8"),
+        "githost-engine here",
+      );
+    } finally {
+      chmodSync(shut, 0o700);
+    }
+    assert.equal(count.n, 1);
+    assert.match(logged.join("\n"), says);
+    assert.doesNotMatch(logged.join("\n"), /waiting/);
+    assert.deepEqual(readdirSync(join(o.dir, "locks")), [], "no lock is left");
+  }
+});

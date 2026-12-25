@@ -1,7 +1,7 @@
 ---
 title: "See the text a page leaves out"
 date: "2026-12-24"
-order: 34
+order: 42
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "Text the page doesn't show"

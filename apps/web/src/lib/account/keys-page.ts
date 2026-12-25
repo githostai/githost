@@ -428,7 +428,11 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
     case "replaced":
       return {
         title: "Replaced.",
-        text: "The new key is used from now on. Whoever had it still does.",
+        text:
+          key.repositories.length === 0 &&
+          key.agents.every((h) => ended(h, now))
+            ? "Nobody has it until you give it to an agent."
+            : "The new key is used from now on. Whoever had it still does.",
       };
     case "about":
       return { title: "Saved.", text: "What it's for is changed." };

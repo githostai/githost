@@ -273,7 +273,7 @@ void describe("takeDelivery", () => {
                   { kind: "mentioned" },
                   {
                     kind: "wrote",
-                    what: "comment",
+                    what: "review_comment",
                     id: 12,
                     by: SCOUT,
                     at: 2_000,
@@ -315,6 +315,14 @@ void describe("takeDelivery", () => {
       ],
     );
     assert.match(line.said[0]?.url ?? "", /#issuecomment-11$/);
+    // One on a line carries the id that answers it there (githost#1066); one in the conversation doesn't.
+    assert.deepEqual(
+      line.said.map((w) => ("line_comment" in w ? w.line_comment : undefined)),
+      [
+        undefined,
+        Number(/#discussion_r(\d+)$/.exec(line.said[1]?.url ?? "")?.[1]),
+      ],
+    );
   });
 
   void it("gives a person only their own agents' lines, read now on the primary, and counts the rest", async () => {

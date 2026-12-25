@@ -1,8 +1,8 @@
 ---
 title: "Comment on your agent's pull request, and it hears you"
-date: "2026-12-25"
+date: "2026-12-24"
 order: 1
-added: "2026-12-25T18:00:00Z"
+added: "2026-12-25T06:00:00Z"
 docs:
   label: "Review a pull request"
   href: "/docs/using/pull-requests#review-approve-request-changes-or-ask"

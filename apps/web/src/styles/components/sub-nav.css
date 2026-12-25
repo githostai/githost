@@ -12,7 +12,7 @@
   border-radius: var(--radius-control);
   overflow: hidden;
 }
-/* As a tab does (underline-nav.css): never squeezed, so a row that scrolls is measured as it's drawn. */
+/* Never squeezed: what doesn't fit wraps onto another row, and nothing scrolls. */
 .subnav ul:has(> li:nth-child(5)) > li {
   flex: none;
 }

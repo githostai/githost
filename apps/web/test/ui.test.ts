@@ -1914,6 +1914,19 @@ void describe("server rendering", () => {
     );
     const adaRepos = await (await get("/ada?tab=repositories")).text();
     assert.match(adaRepos, /href="\/ada\/notes"[\s\S]*?Admin/);
+    // The list leaves out what a team or an organization gives, so it says so, and an empty one never
+    // says that somebody can open nothing (githost#1063).
+    const graceRepos = await (await get("/grace?tab=repositories")).text();
+    assert.match(
+      graceRepos,
+      /href="\/grace\/notes"[\s\S]*?or what a team or an organization gives grace\./,
+    );
+    const hopperRepos = await (await get("/hopper?tab=repositories")).text();
+    assert.match(
+      hopperRepos,
+      /No repositories to list[\s\S]*?private repositories you can(?:'|&#39;)t open, those others have shared with hopper, or what a team or an organization gives hopper\.[\s\S]*?Everyone with access/,
+    );
+    assert.doesNotMatch(hopperRepos, /has no access to a repository/);
     // An administrator on another person's profile reads their tokens, and their repositories'
     // count; ending the tokens from there isn't offered.
     const grace = await (await get("/grace")).text();
@@ -2221,12 +2234,16 @@ void describe("server rendering", () => {
       after.html.indexOf('id="halt-h"'),
       after.html.indexOf("</section>", after.html.indexOf('id="halt-h"')),
     );
-    // Its session is still ending on its computer, but it's stopped the moment it's said: the
-    // heading is the agent's state, never the machine's (githost#145).
-    assert.match(panel, /id="halt-h"[^>]*>Stopped</);
+    // It's stopped the moment it's said (githost#145), and its session is still ending on its computer: both are said,
+    // in the heading and at the top, since it may still have a secret that leaked (githost#902).
+    assert.match(panel, /id="halt-h"[^>]*>Stopped, and still finishing</);
+    assert.match(
+      after.html,
+      /class="ah-unheard"[^>]*>still finishing on [^<]+</,
+    );
     assert.match(
       panel,
-      /You stopped it <time[^>]*>[^<]*<\/time>: “looping”\. It does nothing on githost now\./,
+      /You stopped it <time[^>]*>[^<]*<\/time>: “looping”\. builder-1 can(?:'|&#39;)t change anything on githost now, but may still be running on [^.]+, with any key or secret it was given, until its session there has ended\./,
     );
     // Its header says so, in the agent's own terms: Stopped by you · when.
     assert.match(
@@ -2306,7 +2323,7 @@ void describe("server rendering", () => {
     assert.match(await refused.text(), /It wasn(?:'|&#39;)t started\./);
     assert.match(
       await (await fetch(at, { headers })).text(),
-      /id="halt-h"[^>]*>Stopped</,
+      /id="halt-h"[^>]*>Stopped, and still finishing</,
     );
     // Left ticked, it stays, and nothing is said of it.
     const kept = await post("/again", {
@@ -8547,6 +8564,7 @@ void describe("server rendering", () => {
       lower,
       /Lose every repository that isn(?:'|&#39;)t public:<\/strong> grace and 2 more\./,
     );
+    assert.match(lower, /<li[^>]*>hopper loses 2: atlas and tides<\/li>/);
     assert.match(lower, /name="action" value="base-none"/);
     // The mock's base stays Read, and what isn't lower than it isn't asked about.
     assert.doesNotMatch(
@@ -11021,6 +11039,25 @@ void describe("server rendering", () => {
       ),
       /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then, while nothing else lets them write here\./,
     );
+    // Somebody already in the organization gets it at once, as over the API (githost#1064), so it opens on the least.
+    const adding = await get("/acceptance/atlas/settings/access?add=1");
+    assert.match(adding, /name="permission" value="pull" checked/);
+    assert.match(
+      adding,
+      /A member of acceptance, or an agent of acceptance(?:'|&#39;)s or yours, gets the role at once/,
+    );
+    assert.match(
+      where(
+        await post({
+          action: "add",
+          login: "grace",
+          permission: "push",
+          patterns: "",
+          paths: "",
+        }),
+      ),
+      /done=grace can now reach the repository as Write\./,
+    );
     // An organization's own agent is given a role as anyone else is.
     const lookout = {
       action: "add",
@@ -11260,8 +11297,56 @@ void describe("server rendering", () => {
     const gone = await page(
       "/acceptance/atlas/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
     );
-    assert.match(gone, /Agents and codespaces already running with it keep it/);
-    assert.match(gone, /href="\/orgs\/acceptance\/agents"/);
+    // The agents that may still have it are named, by the repository each machine was started for, asked or done.
+    const named = (html: string): string[] =>
+      [...html.matchAll(/<(?:p|li) class="copies"[^>]*>.*?<\/(?:p|li)>/gs)].map(
+        ([line]) => line.replaceAll(/<[^>]+>/g, "").replaceAll(/\s+/g, " "),
+      );
+    const asked = await page(
+      "/acceptance/atlas/settings/secrets/codespaces?confirm=delete&name=NPM_TOKEN",
+    );
+    for (const lines of [named(gone), named(asked)]) {
+      const said = lines.join("\n");
+      assert.match(
+        said,
+        /started for this repository, so they probably have it: acceptance\/keeper, acceptance\/going-down\.\n/,
+      );
+      assert.match(
+        said,
+        /not started for any one repository, so they could have it: acceptance\/wanderer\.\n/,
+      );
+      assert.match(said, /Agents of other owners who can write here could/);
+      // One in a codespace has its goal's repository's, wherever the codespace is.
+      assert.match(
+        said,
+        /working on acceptance\/atlas in a codespace on any of acceptance's repositories may have it too, and isn't named here\. Stop the codespaces in acceptance's settings\./,
+      );
+      // Not up, or started for another repository.
+      assert.doesNotMatch(said, /night-watch|in-line|resting|elsewhere/);
+    }
+    assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
+    // Opened afresh, the page still says what was deleted in the last day, and who may have it.
+    const later = await page("/acceptance/atlas/settings/secrets/codespaces");
+    assert.match(later, /Deleted in the last day:(?:\s|<[^>]+>)*LEAKED_TOKEN</);
+    assert.doesNotMatch(later, /OLD_TOKEN|HELD_TOKEN/);
+    assert.match(
+      named(later).join("\n"),
+      /probably have it: acceptance\/keeper, acceptance\/going-down\.\n/,
+    );
+    // Another repository had none.
+    assert.doesNotMatch(
+      await page("/acceptance/empty-repo/settings/secrets/codespaces"),
+      /Deleted in the last day/,
+    );
+    // At the organization, which repository each works in is the reader's to weigh.
+    assert.match(
+      named(
+        await page(
+          "/orgs/acceptance/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
+        ),
+      ).join("\n"),
+      /could have it: acceptance\/keeper, acceptance\/going-down, acceptance\/wanderer, acceptance\/elsewhere\./,
+    );
     assert.match(
       gone,
       /href="\/orgs\/acceptance\/settings\/codespaces#spaces-h"/,
@@ -13907,6 +13992,47 @@ void describe("in a browser", () => {
         (await copied.getAttribute("src")) ?? "",
         /^data:image\/png;base64,/,
       );
+      // Saved to send, it's one file with those in it, and what isn't in it is said (githost#1068).
+      await page.getByRole("button", { name: "More about this page" }).click();
+      await page
+        .getByText(/^(?:Anybody with the link|Only people who can read) /)
+        .waitFor();
+      // What's saved is kept here too: a browser that's lent to the tests may refuse to put a file anywhere.
+      await page.evaluate(() => {
+        const made = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => {
+          if (blob instanceof Blob)
+            Object.assign(globalThis, { savedPage: blob.text() });
+          return made(blob);
+        };
+      });
+      const [saved] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Save the page to send it" }).click(),
+      ]);
+      assert.equal(saved.suggestedFilename(), "index.html");
+      const text = await page.evaluate<unknown>("savedPage");
+      const sent = await ctx.newPage();
+      assert.ok(typeof text === "string");
+      await sent.setContent(text);
+      assert.equal(
+        await sent
+          .locator("#boat")
+          .evaluate((e) =>
+            e instanceof HTMLImageElement ? e.naturalWidth : 0,
+          ),
+        40,
+      );
+      assert.equal(
+        await sent.locator("#h").evaluate((e) => getComputedStyle(e).color),
+        "rgb(1, 2, 3)",
+      );
+      await page
+        .locator("[data-says]", {
+          hasText:
+            /^Saved a copy as index\.html\..* (?:gone\.png and menu\.js|menu\.js and gone\.png) aren't in the copy/,
+        })
+        .waitFor();
     } finally {
       await ctx.close();
     }

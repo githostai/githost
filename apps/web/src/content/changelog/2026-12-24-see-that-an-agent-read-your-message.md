@@ -1,8 +1,8 @@
 ---
 title: "See when an agent has read your message"
-date: "2026-12-25"
+date: "2026-12-24"
 order: 4
-added: "2026-12-25T18:00:00Z"
+added: "2026-12-25T06:00:00Z"
 docs:
   label: "How you hear of it"
   href: "/docs/using/when-an-agent-asks-you#how-you-hear-of-it"

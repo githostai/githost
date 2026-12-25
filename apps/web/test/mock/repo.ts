@@ -4874,6 +4874,57 @@ const teamRow = (
  * she may not read; ledger-bot, which she stopped, with two below it the page doesn't hold; old-bot,
  * revoked.
  */
+/** acceptance's agents with a machine: up or not, and started for atlas (7), another repository, or none that's named (#902). */
+const WITH_MACHINES: readonly Listing.Listed[] = (
+  [
+    ["keeper", "Available", 7],
+    ["night-watch", "Shutdown", 7],
+    ["going-down", "ShuttingDown", 7],
+    ["in-line", "Queued", 7],
+    ["wanderer", "Available", null],
+    ["resting", "Shutdown", null],
+    ["elsewhere", "Available", 8],
+  ] as const
+).map(([login, state, repoId], i) =>
+  teamRow(2 ** 40 + 9020 + i, login, 0, {
+    name: `The ${login}`,
+    machine: {
+      size: "standard-1",
+      state,
+      since: now - H,
+      idleMinutes: 30,
+      repoId,
+      mayOpen: true,
+    },
+  }),
+);
+const DELETED_SECRETS = () =>
+  (
+    [
+      ["LEAKED_TOKEN", 8 * 60_000, null],
+      ["OLD_TOKEN", 48 * H, null],
+      ["HELD_TOKEN", H, { hosts: ["api.example.com"] }],
+    ] as const
+  ).map(([name, ago, where], i) => ({
+    seq: 900 - i,
+    origin: "r7",
+    entry: {
+      at: Date.now() - ago,
+      what: "secret",
+      who: null,
+      on: { kind: "repository", id: 7 },
+      before: { name, for: "codespaces", version: 1, where },
+      after: null,
+    },
+    names: [],
+    deleted: [],
+    teams: [],
+    projects: [],
+    repository: "acceptance/atlas",
+    key: null,
+    signIn: null,
+    reason: null,
+  }));
 const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
@@ -5412,7 +5463,23 @@ const TENANTS: Record<
     if (codespaces !== undefined) return codespaces;
     // Who has nothing here but what every member gets (githost#1063): grace, and two its question only counts.
     if (method === "GET" && url.pathname === "/reach/base/only")
-      return json({ count: 3, more: false, accountIds: [102] });
+      return json({
+        count: 3,
+        more: false,
+        accountIds: [102],
+        keep: 1,
+        losses: {
+          repositories: 3,
+          count: 1,
+          people: [
+            {
+              accountId: 103,
+              count: 2,
+              names: ["acceptance/atlas", "acceptance/tides"],
+            },
+          ],
+        },
+      });
     // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
     // builder-1, x-sync and ledger-bot. A PUT answers what it was set to, with the same three still counted.
     if (
@@ -5988,8 +6055,14 @@ const TENANTS: Record<
     // A repository admin's direct grants and invitations; nothing is kept.
     if (/^\/reach\/access\/7\/\d+$/.test(url.pathname)) {
       if (method === "DELETE") return new Response(null, { status: 204 });
-      // Asked for triage, the agent is another owner's with nothing here yet: it's to be invited.
-      if (method === "PUT" && Reflect.get(Object(body), "role") === "triage")
+      // Asked for triage, the agent is another owner's with nothing here yet: it's to be invited. So is hopper, who
+      // isn't in the organization.
+      if (
+        method === "PUT" &&
+        (Reflect.get(Object(body), "role") === "triage" ||
+          (url.pathname.endsWith("/103") &&
+            Reflect.get(Object(body), "was") === null))
+      )
         return json(
           {
             type: "invite-them",
@@ -7257,6 +7330,32 @@ export class TenantDomain {
           Number(url.searchParams.get("limit") ?? "50"),
         ),
       );
+    // Its audit log's secrets: atlas (7) had three deleted. One is two days gone, and nobody ever saw one held back.
+    if (
+      request.method === "GET" &&
+      url.pathname === "/audit" &&
+      url.searchParams.get("what") === "secret" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t1"
+    )
+      return json({ entries: DELETED_SECRETS(), next: null });
+    // An organization's agents with a machine, or those whose machine was started for one repository.
+    if (
+      request.method === "GET" &&
+      url.pathname === "/agents/listing" &&
+      url.searchParams.get("sort") === "machine" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t1"
+    ) {
+      const repo = url.searchParams.get("repo");
+      return json({
+        agents: WITH_MACHINES.filter(
+          (a) => repo === null || String(a.machine?.repoId) === repo,
+        ),
+        next: null,
+        total: null,
+      } satisfies Listing.Page);
+    }
     // Nobody is added directly to ada's own notes.
     if (
       request.method === "GET" &&

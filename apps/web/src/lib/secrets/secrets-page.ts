@@ -5,7 +5,7 @@
 //
 // Calls, past the route's own, with each function's in secrets.ts. At an account: the list 2; a secret's form 9
 // at a person's, 6 at an organization's (2 more for a Claude key: who starts once it's there); a save 4, 2 more for the secret as it was (or that there's none), and 2 for a reply. At a
-// repository: the list 1 (and 2 for its organization's), the form 2, a save 1 (and 1, and 2). A refused save shows the form again besides.
+// repository: the list 1 (and 2 for its organization's, and for the agents that may still have one being deleted 2, or those deleted lately 1 and 2), the form 2, a save 1 (and 1, and 2). A refused save shows the form again besides.
 import { failureLine } from "@githost/lib/failure-line";
 import type { AstroGlobal } from "astro";
 import {
@@ -46,6 +46,8 @@ import {
   type SecretPut,
   type Visibility,
 } from "./secrets";
+import { deletedLately, type DeletedSecret } from "./deleted-lately";
+import { stillRunning, type Running } from "./still-running";
 
 /** Which page: the list, a new secret's form, or one secret's. */
 export type Mode =
@@ -112,6 +114,10 @@ export interface ListView {
   readonly secrets: readonly ListedSecret[];
   /** Its organization's that reach it too; undefined where it has none to say. */
   readonly fromOrg: OrgSecrets | undefined;
+  /** Those deleted in the last day, unless one is just being deleted: newest first. */
+  readonly lately: readonly DeletedSecret[];
+  /** Which agents may still have the one just deleted, or asked about, or those of `lately`; undefined where there's none to say, or it isn't known. */
+  readonly running: Running | undefined;
   /** A delete that didn't happen, in words. */
   readonly failed: string | undefined;
 }
@@ -597,6 +603,35 @@ async function reply(
   }
 }
 
+/** Whether the list asks about deleting one, or says that it's done: never of Claude's, or Remote Control's, credentials. */
+function endingOne({ searchParams: q }: URL): boolean {
+  const name =
+    q.get("did") === "deleted"
+      ? q.get("secret")
+      : q.get("confirm") === "delete"
+        ? q.get("name")
+        : null;
+  return name !== null && !STANDARD_NAMES.has(name) && name !== LOGIN_NAME;
+}
+
+/** The secret asked about or just deleted has its agents named; with neither, those deleted in the last day do. */
+async function copiesOf(
+  s: Services,
+  p: Place,
+  url: URL,
+): Promise<Pick<ListView, "lately" | "running">> {
+  if (endingOne(url)) return { lately: [], running: await stillRunning(s, p) };
+  // A Claude credential's own delete says all there is to say of it, with no other's beside it.
+  const q = url.searchParams;
+  if (q.get("did") === "deleted" || q.get("confirm") === "delete")
+    return { lately: [], running: undefined };
+  const lately = await deletedLately(s, p);
+  return {
+    lately,
+    running: lately.length === 0 ? undefined : await stillRunning(s, p),
+  };
+}
+
 /** The page for `mode`: a redirect or a 404, or what to show. */
 export async function secretsPage(
   astro: AstroGlobal,
@@ -634,11 +669,12 @@ export async function secretsPage(
       }
     }
     try {
-      const [secrets, fromOrg] = await Promise.all([
+      const [secrets, fromOrg, { lately, running }] = await Promise.all([
         listSecrets(s, p),
         orgSecrets(s, p),
+        copiesOf(s, p, astro.url),
       ]);
-      return { mode: "list", secrets, fromOrg, failed };
+      return { mode: "list", secrets, fromOrg, lately, running, failed };
     } catch (e) {
       if (e instanceof HttpError && (e.status === 403 || e.status === 404))
         return astro.rewrite("/404");

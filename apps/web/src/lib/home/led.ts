@@ -108,6 +108,11 @@ export interface NotAtWork {
   readonly ended: boolean;
   /** `words` say that it wrote to the reader, in one of these; null where it didn't. */
   readonly wrote: Standing.WroteIn | null;
+  /**
+   * When it was last written to by whom it answers to, where it read that and stopped with its goal not done, so a word
+   * is all that gets it going (githost#1067); `yours` where the viewer wrote. Null for any other.
+   */
+  readonly word: { readonly at: number; readonly yours: boolean } | null;
 }
 
 /**
@@ -118,6 +123,16 @@ export const onceDone = <T extends Pick<LedAgent, "rests">>(a: T): T =>
   a.rests?.forReader === true
     ? { ...a, rests: { ...a.rests, words: "Resting", forReader: false } }
     : a;
+
+/**
+ * Whether a review it asks the reader for, in what waits for them, says all its own row would. It rests on that, or it
+ * has never said anything: its row would then say only that it opened the same pull request, while githost waits to
+ * see that its turn is over (githost#981).
+ */
+export const saidAbove = (
+  a: Pick<LedAgent, "rests" | "said" | "heardYou">,
+): boolean =>
+  a.rests?.forReader === true || (a.said === null && a.heardYou === null);
 
 /** Those a row says nothing of beside its status: it's at work, or something else on the row has said it. */
 const SAID_ELSEWHERE: ReadonlySet<StandingName> = new Set([
@@ -151,6 +166,7 @@ function notAtWork(
       forReader: false,
       ended: false,
       wrote: null,
+      word: null,
     };
   const stands = Standing.ofRow(a, now);
   if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
@@ -163,6 +179,7 @@ function notAtWork(
       forReader: false,
       ended: true,
       wrote,
+      word: null,
     };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
   return {
@@ -176,6 +193,11 @@ function notAtWork(
       stands.is === "waiting" && viewerId !== null && stands.who === viewerId,
     ended: true,
     wrote: null,
+    // These answer to the viewer, so where they set its goal too, nobody else's word counts (listing-sql.ts wroteTo).
+    word:
+      stands.is === "resting" && a.held?.answeredAt !== undefined
+        ? { at: a.held.answeredAt, yours: a.held.setBy === viewerId }
+        : null,
   };
 }
 
@@ -314,9 +336,15 @@ export const waitsSince = (
 const wroteFirst = (a: Pick<LedAgent, "rests" | "stopped">): boolean =>
   a.stopped === null && a.rests !== null && a.rests.wrote !== null;
 
-/** The viewer wrote to it and may have an answer: what they're waiting to hear, before others at work (githost#981). */
-const answered = (a: Pick<LedAgent, "heardYou" | "stopped">): boolean =>
-  a.stopped === null && a.heardYou !== null;
+/**
+ * The viewer wrote to it and may have an answer: what they're waiting to hear, before others at work (githost#981). Or it
+ * rests on a word with its goal not done, and keeps its place until it goes on (githost#1067).
+ */
+const answered = (
+  a: Pick<LedAgent, "heardYou" | "rests" | "stopped">,
+): boolean =>
+  a.stopped === null &&
+  (a.heardYou !== null || (a.rests !== null && a.rests.word !== null));
 
 /** Whether it asked the viewer something and goes on working, so no time is lost until they answer. */
 export const goesOn = (

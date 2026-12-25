@@ -13,6 +13,7 @@ import {
   ledOf,
   movingOf,
   onceDone,
+  saidAbove,
   openedReadable,
   waitsSince,
 } from "../src/lib/home/led.ts";
@@ -829,6 +830,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     forReader: false,
     ended: true,
     wrote: null,
+    word: null,
   };
   assert.deepEqual(at({ resting: 60_000 }), rests);
   assert.deepEqual(at({ state: "asleep", since: 60_000 }), rests);
@@ -839,6 +841,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     forReader: false,
     ended: true,
     wrote: null,
+    word: null,
   });
   // Never started by githost, it may be at work with a token of its own.
   assert.equal(at({ state: "none", since: null, last: null }), null);
@@ -858,6 +861,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     forReader: false,
     ended: false,
     wrote: null,
+    word: null,
   });
   assert.equal(
     at({ state: "starting" }, { machine: { ...machine, state: "Starting" } }),
@@ -1130,4 +1134,72 @@ void test("an agent that has read what you wrote says so once it may have answer
     ledOf([page], "ada", 1, LED_SHOWN, HEARD + 5).agents.map((a) => a.agentId),
     [2, 1],
   );
+});
+
+void test("an agent waiting for a review has no second row that says only what it opened (githost#981)", () => {
+  const rests = {
+    words: "Waiting for you",
+    since: 1,
+    happened: false,
+    forReader: true,
+    ended: true,
+    wrote: null,
+    word: null,
+  };
+  const said = { text: "On the harbor page", at: 1, issue: null };
+  const a = { rests: null, said: null, heardYou: null };
+  assert.equal(saidAbove(a), true);
+  assert.equal(saidAbove({ ...a, said }), false);
+  assert.equal(saidAbove({ ...a, said, rests }), true);
+  // It has read what the reader wrote, which nothing above says.
+  assert.equal(saidAbove({ ...a, heardYou: { at: 1, wroteAt: null } }), false);
+});
+
+void test("one that rests on its person's word with its goal not done says so and keeps its place (githost#1067)", () => {
+  const word = 60_000;
+  const rested = (answeredAt: number | undefined, setBy = 1) => {
+    const idle = held("idle").held;
+    const a = row(1, 5);
+    return {
+      ...a,
+      held:
+        idle === null || idle === undefined
+          ? null
+          : {
+              ...idle,
+              setBy,
+              ...(answeredAt === undefined ? {} : { answeredAt }),
+            },
+      run: { ...a.run, resting: word + 1 },
+    };
+  };
+  const led = (a: Listing.Listed) =>
+    ledOf(
+      [
+        {
+          agents: [row(2, 9), a],
+          more: false,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          teams: [],
+          away: [],
+          opened: [],
+        },
+      ],
+      "ada",
+      1,
+      LED_SHOWN,
+      word * 2,
+    ).agents;
+  const first = led(rested(word))[0];
+  assert.equal(first?.agentId, 1);
+  assert.equal(first.rests?.words, "Resting");
+  assert.deepEqual(first.rests.word, { at: word, yours: true });
+  // Whoever set the goal may have written instead.
+  assert.equal(led(rested(word, 7))[0]?.rests?.word?.yours, false);
+  // An answer from the version before doesn't say (githost#931).
+  const before = led(rested(undefined));
+  assert.equal(before[0]?.agentId, 2);
+  assert.equal(before[1]?.rests?.word, null);
 });

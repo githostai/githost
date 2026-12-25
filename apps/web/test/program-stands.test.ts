@@ -6,8 +6,8 @@ import {
   doingNow,
   pointsElsewhere,
   restsWithPerson,
+  restsUnsaid,
   standsOf,
-  stoppedUnsaid,
   toldSince,
   type LeadIs,
   waitsOn,
@@ -292,25 +292,22 @@ void test("the lead's status is shown while it says more than its last comment, 
   assert.equal(doingNow(null, "working", []), null);
 });
 
-void test("a lead's last words are asked for only where it stopped and wrote its person nothing since they spoke", () => {
+void test("a lead's last words are asked for only where it rests and wrote its person nothing since they spoke", () => {
   const you = { by: "you" } as const;
   const lead = { by: "lead" } as const;
-  assert.equal(stoppedUnsaid("silent", []), true);
+  assert.equal(restsUnsaid("silent", []), true);
   // Told something, it had its turn and ended it with no answer on the issue.
-  assert.equal(stoppedUnsaid("asleep", [lead, you]), true);
-  assert.equal(stoppedUnsaid("failed", []), true);
+  assert.equal(restsUnsaid("asleep", [lead, you]), true);
+  assert.equal(restsUnsaid("failed", []), true);
+  // Told "tomorrow", it answered only in its session, and watches the issue for the rest.
+  assert.equal(restsUnsaid("waits", [lead, you]), true);
+  assert.equal(restsUnsaid("waits", [you, lead]), false);
   // It wrote to them: that's what they read.
-  assert.equal(stoppedUnsaid("asleep", [you, lead]), false);
-  assert.equal(stoppedUnsaid("ended", [lead]), false);
+  assert.equal(restsUnsaid("asleep", [you, lead]), false);
+  assert.equal(restsUnsaid("ended", [lead]), false);
   // It goes on, or something is asked of its person.
-  for (const stands of [
-    "working",
-    "told",
-    "waits",
-    "asks",
-    "says-done",
-  ] as const)
-    assert.equal(stoppedUnsaid(stands, [you]), false, stands);
+  for (const stands of ["working", "told", "asks", "says-done"] as const)
+    assert.equal(restsUnsaid(stands, [you]), false, stands);
 });
 
 void test("what a lead points to leaves out the program's own issue, which its page shows already", () => {
