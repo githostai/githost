@@ -4676,7 +4676,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "Save a key and give it in the same write: {name, value, where: {hosts, headers, calls (null for any)}, about?, agents?: [login], repositories?: [name] (an organization's own)}. All or nothing: 422 with `errors` names each agent that couldn't use it. 201 the key as stored, with who has it. The agents (1) and the repositories (1): the account (1), its Tenant (1), the names in the answer (1).",
+      "Save a key and give it in the same write: {name, value, where: {hosts, headers, calls (null for any)}, about?, agents?: [login], repositories?: [name] (an organization's own), until? (ms: when all of their uses end), mayPassOn? (whether the agents may pass it on; yes unless false)}. All or nothing: 422 with `errors` names each agent that couldn't use it. 201 the key as stored, with who has it. The agents (1) and the repositories (1): the account (1), its Tenant (1), the names in the answer (1).",
   },
   {
     aspect: "rest",
@@ -4703,7 +4703,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Give an agent the key it asked for: {value, where, until?, sure?} saves it at the where you send and gives it in one write; with no value, the key of that name saved already is given. The key: the account (1), its Tenant (1), the names in the answer (1).",
+      "Give an agent the key it asked for: {value, where, until?, mayPassOn?, sure?} saves it at the where you send and gives it in one write; with no value, the key of that name saved already is given. The key: the account (1), its Tenant (1), the names in the answer (1).",
   },
   {
     aspect: "rest",
@@ -4874,7 +4874,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Give an agent the key it asked for (secrets:write, a person who chose to): {value (or encrypted_value and key_id), where, until?} saves it at the where you send (never the ask's alone) and gives it in one write; with none, the key of that name saved already is given. Keys.View: directory repoByName (1), the Repo (1).",
+      "Give an agent the key it asked for (secrets:write, a person who chose to): {value (or encrypted_value and key_id), where, until?, mayPassOn?} saves it at the where you send (never the ask's alone) and gives it in one write; with none, the key of that name saved already is given. Keys.View: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",

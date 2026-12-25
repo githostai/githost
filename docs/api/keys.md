@@ -57,7 +57,10 @@ curl -X POST https://githost.ai/api/accounts/mona/keys \
 - **`calls` is required.** `null` allows any request to those hosts, which is everything the service lets the key do.
 - **A person's key is for agents that answer to them,** and an organization's for its own agents, by name. An
   organization's key can also go to a repository: any agent that may write there has it, only while it works there.
-- **`until`** is a time in ms, when the use ends by itself.
+- **`until`** is a time in ms, when the use ends by itself. Sent as a key is saved, it's for every agent and repository
+  the key is given to in that write.
+- **`mayPassOn: false`** keeps an agent from passing the key on to the agents below it. Left out, it may. Sent as a key
+  is saved, it's for every agent named.
 - **A key given to an agent by name is set while it works,** in githost's container or a codespace, usually within
   seconds: the commands it runs from then on have it. If its machine isn't running, or has another key of that name,
   it has it from its next start, as every agent has a key given to its repository. Taking it back works at once: the next request is refused, unless the key is also given to the repository it works in.
@@ -79,7 +82,7 @@ Settings › Keys, or here:
 
 - `GET /api/accounts/:login/keys/asks`: the asks waiting.
 - `GET …/keys/asks/:id`: one, waiting or over, as [a repository's](repositories.md#keys-apireposownerrepokeysname) is.
-- `PUT …/keys/asks/:id`, `{value?, where?, until?, sure?}`: gives the agent the key, saving it first when there's none
+- `PUT …/keys/asks/:id`, `{value?, where?, until?, mayPassOn?, sure?}`: gives the agent the key, saving it first when there's none
   of that name.
 - `DELETE …/keys/asks/:id`, `{because?}`: says no. The agent hears who did, and why.
 
