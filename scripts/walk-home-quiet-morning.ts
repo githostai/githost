@@ -3,7 +3,8 @@
 //
 //   SEED_ACCESS=1 node scripts/look.ts --walk scripts/walk-home-quiet-morning.ts
 import type { Walk } from "./look.ts";
-import { tool, type Team } from "./play-agent.ts";
+import { joinComputer } from "../tests/runner/join.ts";
+import { sessionToken, tool, turn, type Team } from "./play-agent.ts";
 
 export const as = "jo";
 export const minutes = 15;
@@ -60,15 +61,19 @@ export default async function walk(w: Walk): Promise<void> {
     return await page.locator("#new-token").inputValue();
   };
   const token = await tokenAt("/settings/tokens?for=jo%2Fchoir&new=1");
-  const set = await fetch(`${base}/api/v3/users/jo/choir/goal`, {
-    method: "PUT",
-    headers: {
-      authorization: `Bearer ${await tokenAt("/settings/tokens?new=1")}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ sentence: "Neighbors can reserve a seat" }),
-  });
-  check("jo sets its goal", set.ok, await set.text());
+  const hers = await tokenAt("/settings/tokens?new=1");
+  const setGoal = async (sentence: string): Promise<void> => {
+    const set = await fetch(`${base}/api/v3/users/jo/choir/goal`, {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${hers}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ sentence }),
+    });
+    check(`jo sets its goal: ${sentence}`, set.ok, await set.text());
+  };
+  await setGoal("Neighbors can reserve a seat");
   // Told, and with no Claude to run on: Home doesn't ask for what was said, and the agent's page has what's missing (githost#388).
   await page.goto(`${base}/`);
   const told = flat(await row.innerText());
@@ -144,4 +149,132 @@ export default async function walk(w: Walk): Promise<void> {
       check(`it fits ${String(width)}`, over <= 0, over);
       await shot(`quiet-${String(width)}-${colorScheme}`);
     }
+
+  // It asks her, and she answers: right after, Home says that her answer is in, and never that it "isn't working now"
+  // (githost#1089).
+  await setGoal("The hall's door has a poster");
+  const issue = await tool(team, token, "open_issue", {
+    repo: REPO,
+    title: "A poster for the door",
+    markdown: "The hall's door has room for one.",
+  });
+  const about = Number(issue["number"]);
+  // In a session on her own computer, as a lead asks: it ends its turn, and rests on her answer.
+  const cookie = (await page.context().cookies(base)).find(
+    (c) => c.name === "githost_session",
+  );
+  const joined = await joinComputer(base, {
+    session: cookie?.value ?? "",
+    name: "cedar",
+    capacity: 2,
+  });
+  const runner = async (path: string, body: object): Promise<string> => {
+    const r = await fetch(`${base}/api/runner${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${joined.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return r.text();
+  };
+  await runner("/report", {
+    sessions: [],
+    folders: [],
+    disk_free: 182_400_000_000,
+    budgets: true,
+  });
+  const started = await fetch(`${base}/api/v3/users/jo%2Fchoir/sessions`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${hers}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ runner: joined.id, message: "See to the poster." }),
+  });
+  const its = await started.text();
+  const session = /"id":"([0-9a-f]{20})"/.exec(its)?.[1] ?? "";
+  let job: string | undefined;
+  for (let i = 0; i < 60 && job === undefined; i++) {
+    const took: unknown = JSON.parse(await runner("/jobs/take", { wait: 0 }));
+    const it: unknown =
+      typeof took === "object" && took !== null
+        ? Reflect.get(took, "job")
+        : null;
+    if (typeof it === "object" && it !== null)
+      job = String(Reflect.get(it, "id"));
+    if (job === undefined) await page.waitForTimeout(500);
+  }
+  check(
+    "choir starts on her computer",
+    session !== "" && job !== undefined,
+    its,
+  );
+  await runner(`/jobs/${job ?? ""}/ack`, {
+    ok: true,
+    native_id: crypto.randomUUID(),
+    workdir: "/srv/githostd/agents/choir",
+  });
+  const up: Team = {
+    base,
+    runner: joined.token,
+    sessions: { choir: session },
+  };
+  const live = await sessionToken(up, "choir");
+  await turn(up, live, "choir", "working");
+  await tool(up, live, "comment", {
+    session,
+    repo: REPO,
+    number: about,
+    markdown: "@jo Shall the poster have the prices?",
+    asks: true,
+  });
+  await turn(up, live, "choir", "over");
+  const waitFor = async (want: (main: string) => boolean): Promise<string> => {
+    let main = "";
+    for (let i = 0; i < 40; i++) {
+      await page.goto(`${base}/`);
+      main = flat(await page.locator("main").innerText());
+      if (want(main)) break;
+      await page.waitForTimeout(1_500);
+    }
+    return main;
+  };
+  const asked = await waitFor((m) => m.includes("Answer there"));
+  check("its question is on Home", asked.includes("Answer there"), asked);
+  await page.getByRole("link", { name: /^Answer there/ }).click();
+  await page.locator('.answer-to a[href="#comment-body"]').click();
+  await page.locator("#comment-body").fill("Yes, with the prices.");
+  await page
+    .locator(".composer-actions")
+    .getByRole("button", { name: "Answer" })
+    .click();
+  await page.getByText("Yes, with the prices.").first().waitFor();
+  await page.goto(`${base}/`);
+  const after = flat(await page.locator("main").innerText());
+  check(
+    "right after her answer, the first line says it's in",
+    (await line()).includes("You've answered choir") &&
+      !after.includes("isn't working now"),
+    after,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(400);
+      await shot(`answered-${String(width)}-${colorScheme}`);
+    }
+  // Closed since, what its row says it opened says so.
+  await page.goto(`${base}/${REPO}/issues/${String(about)}`);
+  await page.getByRole("button", { name: "Close as not planned" }).click();
+  await page.getByRole("button", { name: "Reopen issue" }).waitFor();
+  const closed = await waitFor((m) => /closed (just now|\d+)/.test(m));
+  check(
+    "its row says that what it opened is closed",
+    /A poster for the door.*closed (just now|\d+)/.test(closed),
+    closed,
+  );
+  await shot("opened-and-closed");
 }

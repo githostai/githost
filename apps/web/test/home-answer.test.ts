@@ -1162,6 +1162,19 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     says({ written: ["keeper"], moving: only }),
     "keeper hasn't finished, and you wrote to it last.|",
   );
+  // Their answer is in, and it hasn't gone on: never that it "isn't working now" (githost#1089).
+  assert.equal(
+    says({ answered: ["keeper"], moving: only }),
+    "You've answered keeper, and it hasn't gone on yet.|",
+  );
+  assert.equal(
+    says({ answered: ["keeper", "scout"] }),
+    "You've answered 2 of your agents, and they haven't gone on yet.|None of your other agents is waiting for you.",
+  );
+  assert.equal(
+    says({ answered: ["keeper"], ...waiting(["scout"]) }),
+    says(waiting(["scout"])),
+  );
   // Beside what waits for them, or has gone wrong, nobody thinks there's nothing to do: the rows say it.
   const both = { written: ["keeper"], left: ["cleaner"] };
   assert.equal(

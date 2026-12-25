@@ -18,6 +18,7 @@ import {
   saidBeforeDone,
   stillWithYou,
   openedIsDone,
+  answeredYet,
   openedReadable,
   waitsSince,
   withLeft,
@@ -835,10 +836,41 @@ void test("one that has said nothing says what it opened, where the viewer reads
   ).agents;
   assert.equal(a?.said, null);
   assert.equal(a.unstarted, false);
-  const read = openedReadable(a.opened, new Map([[7, "sam/tide-times"]]));
+  const names = new Map([[7, "sam/tide-times"]]);
+  const read = openedReadable(a.opened, names, new Map());
   assert.equal(read?.repo, "sam/tide-times");
   assert.equal(read.title, "Show the tides in meters");
-  assert.equal(openedReadable(a.opened, new Map()), null);
+  assert.equal(read.over, undefined);
+  assert.equal(openedReadable(a.opened, new Map(), new Map()), null);
+  // Closed since, it says so: nobody need wonder whether it's still worked on (githost#1089).
+  const closed: RefNow = {
+    repo: "sam/tide-times",
+    title: "Show the tides in meters",
+    isPull: false,
+    state: "closed",
+    closedAt: 9,
+  };
+  assert.deepEqual(
+    openedReadable(
+      a.opened,
+      names,
+      new Map([[`sam/tide-times#${String(read.number)}`, closed]]),
+    )?.over,
+    { at: 9, merged: false },
+  );
+});
+
+void test("one whose question the viewer answered hasn't gone on until it's in a turn, though its session is up (githost#1089)", () => {
+  const wroteBack = { id: 1, at: 5, answered: true };
+  const between = { wroteBack, stopped: null, inTurn: false };
+  assert.equal(answeredYet(between), true);
+  assert.equal(answeredYet({ ...between, inTurn: true }), false);
+  // Closed without an answer, or nothing said to it.
+  assert.equal(
+    answeredYet({ ...between, wroteBack: { ...wroteBack, answered: false } }),
+    false,
+  );
+  assert.equal(answeredYet({ ...between, wroteBack: null }), false);
 });
 
 void test("one that isn't at work says so, and since when: its status is from before that (githost#157)", () => {

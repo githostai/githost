@@ -158,9 +158,24 @@ export async function leaked(w: Walk): Promise<void> {
             tomas,
             NAME,
           );
-        for (const r of db
-          .prepare("SELECT seq, entry FROM audit_log WHERE entry LIKE ?")
-          .all(`%${NAME}%`) as { seq: number; entry: string }[])
+        // A saved key's entries have its id and not its name.
+        const ids = has("audit_names")
+          ? (
+              db
+                .prepare(
+                  "SELECT id FROM audit_names WHERE kind = 'key' AND name = ?",
+                )
+                .all(NAME) as { id: string }[]
+            ).map((k) => `"id":"${k.id}"`)
+          : [];
+        for (const r of [NAME, ...ids].flatMap(
+          (says) =>
+            db
+              .prepare(
+                "SELECT seq, entry FROM audit_log WHERE instr(entry, ?) > 0",
+              )
+              .all(says) as { seq: number; entry: string }[],
+        ))
           run(
             "UPDATE audit_log SET entry = ? WHERE seq = ?",
             JSON.stringify(told(JSON.parse(r.entry) as Entry)),
