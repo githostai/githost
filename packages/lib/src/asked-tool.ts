@@ -381,6 +381,11 @@ interface Asking {
   readonly input: string | null;
 }
 
+/** A step, and the folder it was asked for in. */
+interface Placed extends Asking {
+  readonly folder: string | null;
+}
+
 /** What a Bash step runs; undefined where there's nothing to read. */
 function commandOf(input: string | null): string | undefined {
   const command = input === null ? undefined : fieldsOf(input)?.get("command");
@@ -426,6 +431,35 @@ function partOf(
       return true;
   return false;
 }
+
+/** A line that goes to a folder first, whole or from where it stands. */
+const GOES_FIRST =
+  /^[ \t]*cd[ \t]+(?:"([^"$`\\!\n-][^"$`\\!\n]*)"|'([^'\n-][^'\n]*)'|([\w@%+=:,./][\w@%+=:,./-]*))[ \t]*(?:&&|;|\n)/;
+
+/** The folder a step has gone to by its second command; undefined where it doesn't go first, or that can't be read. */
+function goesTo({ tool, input, folder }: Placed): string | undefined {
+  const command = tool === "Bash" ? commandOf(input) : undefined;
+  if (command === undefined || folder === null) return undefined;
+  const [, double, single, plain] = GOES_FIRST.exec(command) ?? [];
+  const to = double ?? single ?? plain;
+  if (to === undefined) return undefined;
+  const at: string[] = [];
+  for (const name of (to.startsWith("/") ? to : `${folder}/${to}`).split("/"))
+    if (name === "..") at.pop();
+    else if (name !== "" && name !== ".") at.push(name);
+  return "/" + at.join("/");
+}
+
+/**
+ * Whether a person who is asked about `part` needn't be asked about `whole`, which runs it among others: asked for in the
+ * same folder, or in the one `whole` goes to first. An agent whose line `cd harbor && npm run tides; …` was refused goes
+ * there and asks for the one command. Its person answered one, the work was done, and the other still asked for them
+ * (githost/githost#1004).
+ */
+const takesPlaceOf = (part: Placed, whole: Placed): boolean =>
+  (part.folder === whole.folder ||
+    (part.folder !== null && part.folder === goesTo(whole))) &&
+  partOf(part, whole);
 
 /**
  * `cd` to a whole path and then something else, the path plain or in quotes that change nothing in it. Between them only
@@ -506,5 +540,6 @@ export {
   sameStep,
   settingsOf,
   stepIn,
+  takesPlaceOf,
 };
 export type { AskedChoice, AskedQuestion, AskedText, AskedTool };

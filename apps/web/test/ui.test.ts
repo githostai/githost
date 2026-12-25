@@ -11642,7 +11642,41 @@ void describe("server rendering", () => {
         .replaceAll(/\s+/g, " ");
     assert.match(
       text(gone),
-      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Updated [^·]{0,40} ; its value may be older /,
+      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Updated [^·]{0,40} ; its value may be older \( history \)/,
+    );
+    // And where to look, in the row and in the question, for that one alone.
+    const log = (html: string): string[] =>
+      [...html.matchAll(/href="([^"]*audit-log\?secret=[^"]*)"/g)].map((m) =>
+        decodeURIComponent(m[1] ?? "").replace(/=r\d+/, "=r<id>"),
+      );
+    const history =
+      "/orgs/acceptance/settings/audit-log?secret=r<id>/codespaces/NPM_TOKEN";
+    assert.deepEqual(log(gone), [history]);
+    assert.deepEqual(log(jobs), []);
+    // A person's own secret and their own repository's are in their own log.
+    const ownLog = (html: string): string[] =>
+      [...html.matchAll(/href="([^"]*security-log\?secret=[^"]*)"/g)].map((m) =>
+        decodeURIComponent(m[1] ?? "").replace(/=([ar])\d+/, "=$1<id>"),
+      );
+    assert.deepEqual(ownLog(await page("/settings/codespaces")), [
+      "/settings/security-log?secret=a<id>/codespaces/NPM_TOKEN",
+    ]);
+    assert.deepEqual(
+      ownLog(await page("/ada/notes/settings/secrets/codespaces")),
+      ["/settings/security-log?secret=r<id>/codespaces/NPM_TOKEN"],
+    );
+    const unsure = await page(
+      "/acceptance/atlas/settings/secrets/codespaces?confirm=delete&name=NPM_TOKEN",
+    );
+    assert.deepEqual(log(unsure), [history, history]);
+    // One line of the question's list, which a line outside its slot takes the list's own looks from.
+    assert.match(
+      unsure,
+      /class="confirm-facts"[^>]*>(?:(?!<\/ul>).)*Can't tell whether(?:(?!<\/ul>).)*end it at its service too/s,
+    );
+    assert.match(
+      text(unsure),
+      /Can't tell whether this is the value that leaked\? See its history \. If that doesn't say, make a new key at its service, save it here with Update, then end the old one\./,
     );
     // An Actions secret's date is its value's. Where who isn't known, nothing is said of that.
     assert.match(

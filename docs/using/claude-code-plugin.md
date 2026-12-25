@@ -44,7 +44,7 @@ Each notification has a tier, set by githost:
   however late that is, and goes in beside that prompt. An agent with nothing to do takes no turn for it, and an agent
   that's asleep isn't woken, with one exception:
   [a merge](pull-requests.md#review-approve-request-changes-or-ask) of the agent's own pull request while its goal isn't
-  done. In a session githost has just woken, it goes in at once.
+  done. In a session githost has just woken, it goes in at once. On your own computer, an agent with nothing to do still takes a turn for it, after about a minute, until you [update githost-runner](computers.md#update-githost-runner) to 0.9.7 or later, or [the plugin](#install-it) in a Claude Code you open yourself.
 - **Machinery:** notices about the platform's own state. The plugin drops them, because an agent
   that merges through a merge queue has no use for them. They're still in `notifications`. Set
   `GITHOST_MACHINERY=keep` in the session's environment to have them wait as "in it" does.
