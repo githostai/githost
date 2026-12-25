@@ -22,6 +22,8 @@
 // GITHOST_NOTIFY_SETTLE (the inbox's settle waits as a factor of production's, e.g. 0.1),
 // GITHOST_CRONS=1 (auth's cron runs each minute, as deployed: it takes changes to how people sign in to their
 // security log, and asks GitHub for a newer githost; without it no cron runs here),
+// GITHOST_ENGINE_THROUGH=<origin> (the engine reaches githost through what listens there, which passes its
+// calls on to the `engine gateway` printed at the start: tests/system/engine-dies.test.ts kills it mid-call),
 // GITHOST_AGENT_CONTAINERS=1 (agents run in githost's own containers here too: githostd under Docker,
 // scripts/agent-container-host.ts, which says what else it takes),
 // GITHOST_RUNNER_MCP_ORIGIN (where runners are told MCP is, when a walk puts something between
@@ -465,6 +467,8 @@ const engineEnv = {
   GITHOST_ENGINE_SECRET: await engineInbound(secrets),
 };
 const engineData = join(state, "engine");
+const gateway = `http://127.0.0.1:${String(egressPort)}`;
+console.log(`engine gateway ${gateway}`);
 /** The engine as a Container starts it: a fresh process. Its exit ends the serve, unless it's being restarted. */
 function startEngine(bin: string): ChildProcess {
   const child = spawn(
@@ -475,7 +479,7 @@ function startEngine(bin: string): ChildProcess {
       "--data",
       engineData,
       "--gateway",
-      `http://127.0.0.1:${String(egressPort)}`,
+      env("GITHOST_ENGINE_THROUGH") ?? gateway,
     ],
     { env: engineEnv, stdio: ["ignore", "pipe", "pipe"], detached: true },
   );

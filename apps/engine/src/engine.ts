@@ -2541,6 +2541,12 @@ export const REACH_CHANGED = "x-githost-reach-changed";
 /** The `type` of its refusal, a 503: the read can be tried again once there's a new set. */
 export const REACH_CHANGED_TYPE = "reach-changed";
 
+/**
+ * The `type` of EngineDomain's 503 when the engine stopped with the call in it: nothing came of the
+ * call that anyone can see, and the next one starts the engine again.
+ */
+export const ENGINE_CUT_TYPE = "engine-restarting";
+
 // --- EngineEgress (WorkerEntrypoint, props {repo}: the Container's only way out) ---
 
 /**
