@@ -7,6 +7,9 @@ import {
   type KeyRepository,
   notSetText,
   passedText,
+  passOnText,
+  passableFrom,
+  personsUse,
   recordHasAll,
   whoHas,
 } from "../src/lib/keys-held.ts";
@@ -18,6 +21,7 @@ const agent = (agentId: number, until: number | null): KeyHolder => ({
   from: "ada",
   fromViewer: true,
   until,
+  mayPassOn: true,
   stopped: false,
   givenAt: 1,
   atWork: false,
@@ -118,7 +122,9 @@ void test("beforeTakingAll: who used it this week, passed on or not, and same-na
         agentId: 2,
         login: "ada/agent-2",
         from: "ada/agent-1",
+        until: null,
         passedOn: false,
+        mayPassOn: true,
         stopped: false,
         givenAt: 1,
         atWork: false,
@@ -167,4 +173,37 @@ void test("latelyOf: names those who used it in the last week, latest first, and
   );
   assert.equal(recordHasAll(now - 89 * day, now), true);
   assert.equal(recordHasAll(now - 91 * day, now), false);
+});
+
+void test("personsUse: what a person said, though the agent had the key from another agent first", () => {
+  const passed = { agentId: 2, fromId: 1, mayPassOn: true };
+  const given = { agentId: 2, fromId: null, mayPassOn: false };
+  assert.deepEqual(personsUse([passed, given], 2), given);
+  assert.deepEqual(personsUse([passed], 2), undefined);
+});
+
+void test("passOnText: a no isn't the whole answer while the agent has the key from another agent", () => {
+  const from = (login: string | undefined, until: number | null = null) => ({
+    agentId: 2,
+    from: login,
+    until,
+    mayPassOn: true,
+  });
+  const said = (passed: Parameters<typeof passableFrom>[0]) =>
+    passOnText(false, passableFrom(passed, 2, 10));
+  assert.match(said([]), /may not let/);
+  assert.match(
+    said([from("ada/lead")]),
+    /also has the key from ada\/lead, and may/,
+  );
+  // One that's over, one that may not be passed on, and another agent's.
+  assert.match(
+    said([
+      from("ada/lead", 10),
+      { ...from("ada/lead"), mayPassOn: false },
+      { ...from("ada/lead"), agentId: 3 },
+    ]),
+    /may not let/,
+  );
+  assert.match(passOnText(true, ["ada/lead"]), /^It may let/);
 });

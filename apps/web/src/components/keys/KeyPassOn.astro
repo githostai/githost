@@ -1,0 +1,22 @@
+---
+/**
+ * Whether the agents given a key may let agents below them use it too (githost/githost#388), on the forms that give one.
+ * Ticked unless somebody unticks it: a lead hands its keys to the agents it starts. Shown even where nobody chosen can
+ * start any, since that can be allowed later, when nobody would ask this.
+ *
+ * @example <KeyPassOn checked={true} who="They" />
+ */
+interface Props {
+  checked: boolean;
+  /** Whoever is given it: "They", or "The agent". */
+  who: "They" | "The agent";
+}
+const { checked, who } = Astro.props;
+---
+<div class="field">
+  <label class="kp-box"><input type="checkbox" name="pass" value="1" checked={checked} aria-describedby="key-pass-hint" /> {who} may let agents below {who === "They" ? "them" : "it"} use the key too</label>
+  <span class="hint" id="key-pass-hint">Those agents have it for as long as {who === "They" ? "the one it came from" : "this one"} does.</span>
+</div>
+<style>
+  .kp-box { display: flex; gap: var(--space-inline); align-items: baseline; font-weight: var(--fw-normal); min-height: 1.5rem; }
+</style>

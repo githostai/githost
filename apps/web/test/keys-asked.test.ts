@@ -14,7 +14,10 @@ const key = (
 ): AskedKey["key"] => ({
   number: 1,
   hosts: ["api.example.com"],
-  has: { there: there === null ? null : { at: 1, ...there } },
+  has: {
+    there: there === null ? null : { at: 1, ...there },
+    mayPassOn: true,
+  },
 });
 
 void test("beyond: only the addresses the saved key doesn't go to", () => {

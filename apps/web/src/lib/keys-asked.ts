@@ -57,7 +57,9 @@ export interface AskedKey {
     readonly number: number;
     readonly hosts: readonly string[];
     /** Whether the agent has it, and what its machine said: undefined where it hasn't. */
-    readonly has: { readonly there: KeyThere | null } | undefined;
+    readonly has:
+      | { readonly there: KeyThere | null; readonly mayPassOn: boolean }
+      | undefined;
   } | null;
 }
 
