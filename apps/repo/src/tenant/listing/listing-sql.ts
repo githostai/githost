@@ -826,6 +826,22 @@ type GoalSaid = {
   readonly version: number | null;
 };
 
+/**
+ * Whether its person's word at `word` is why it isn't at work: it's idle since, or it rests after a turn that only
+ * answered it, waiting for more to be said (githost#1067).
+ */
+function restsOnWord(r: Row, word: number): boolean {
+  if (r.goalState === "idle") return r.goalIdleSince === null;
+  const over = r.actedAt;
+  return (
+    r.goalState === "working" &&
+    restsAt(runStateOf(r.runState), r) &&
+    over !== null &&
+    over >= word &&
+    over - word < ANSWERS_WITHIN_MS
+  );
+}
+
 function goalOf(r: Row): Listing.HeldGoal | null {
   const { goalState: state, goalSetBy: setBy, goalSetAt: setAt } = r;
   if (state === null || setBy === null || setAt === null) return null;
@@ -843,9 +859,7 @@ function goalOf(r: Row): Listing.HeldGoal | null {
     lastCall: ListingGoal.callOf(call) ?? null,
     version: typeof version === "number" ? version : null,
     idleSince: r.needs === "idle" ? r.goalIdleSince : null,
-    ...(state === "idle" &&
-    r.goalIdleSince === null &&
-    r.goalAnsweredAt !== null
+    ...(r.goalAnsweredAt !== null && restsOnWord(r, r.goalAnsweredAt)
       ? { answeredAt: r.goalAnsweredAt }
       : {}),
   };

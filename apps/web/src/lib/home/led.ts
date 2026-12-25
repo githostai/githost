@@ -182,6 +182,8 @@ function notAtWork(
       word: null,
     };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
+  const forReader =
+    stands.is === "waiting" && viewerId !== null && stands.who === viewerId;
   return {
     words:
       stands.is === "goal-not-done"
@@ -189,13 +191,13 @@ function notAtWork(
         : standingWords(stands, viewerId).label,
     since: stands.since,
     happened,
-    forReader:
-      stands.is === "waiting" && viewerId !== null && stands.who === viewerId,
+    forReader,
     ended: true,
     wrote: null,
     // These answer to the viewer, so where they set its goal too, nobody else's word counts (listing-sql.ts wroteTo).
     word:
-      stands.is === "resting" && a.held?.answeredAt !== undefined
+      (stands.is === "resting" || (stands.is === "waiting" && !forReader)) &&
+      a.held?.answeredAt !== undefined
         ? { at: a.held.answeredAt, yours: a.held.setBy === viewerId }
         : null,
   };

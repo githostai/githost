@@ -2257,6 +2257,20 @@ describe("the owner's listing row", () => {
     await within((sql) => {
       sql.exec("DELETE FROM timeline_message WHERE text = 'And now?'");
     });
+    // One that rests on their word with its goal not done keeps its place for a week (githost#1067).
+    const restsOn = (days: number) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_answered_at = ? WHERE account_id = ?",
+          A.person,
+          Date.now() - days * 24 * 3_600_000,
+          id(6),
+        );
+      });
+    await restsOn(6);
+    expect(await firstLed()).toBe(id(6));
+    await restsOn(8);
+    expect(await firstLed()).toBe(id(7));
     await team("none", null, null);
     // Somebody else's own: whose it is, and not its name (githost#994).
     await offline(5, A.stranger);
