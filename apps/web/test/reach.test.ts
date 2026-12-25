@@ -11,11 +11,13 @@ import {
   moreWords,
   nextPieces,
   nowWords,
+  readersOf,
   statePieces,
   unreadPieces,
   type ReachHere,
   type ReachRead,
 } from "../src/lib/reach.ts";
+import { hearsUnnamed } from "../src/lib/hears-unnamed.ts";
 import type { User } from "../src/lib/collab.ts";
 import { assignedAgents } from "../src/lib/repo/assigned.ts";
 
@@ -560,4 +562,44 @@ void test("next: an agent that can't go on for now says what gets it going, and 
     ),
     null,
   );
+});
+
+void test("a comment that names nobody is read by the agent that opened the pull request, for its own person", () => {
+  const agent = (over: Partial<User> = {}): { user: User } => ({
+    user: {
+      login: "ines/builder-7",
+      type: "Bot",
+      agent_owner: { login: "ines", type: "User" },
+      ...over,
+    },
+  });
+  const ines = { name: "ines", kind: "user" };
+  assert.equal(hearsUnnamed(agent(), ines, false), "ines/builder-7");
+  assert.equal(
+    hearsUnnamed(agent(), { name: "sam", kind: "user" }, true),
+    undefined,
+  );
+  // An agent's own words never wake another so.
+  assert.equal(
+    hearsUnnamed(agent(), { name: "ines", kind: "agent" }, true),
+    undefined,
+  );
+  assert.equal(hearsUnnamed(agent(), null, false), undefined);
+  assert.equal(hearsUnnamed(agent({ type: "User" }), ines, true), undefined);
+  const org = agent({ agent_owner: { login: "acme", type: "Organization" } });
+  assert.equal(hearsUnnamed(org, ines, true), "ines/builder-7");
+  assert.equal(hearsUnnamed(org, ines, false), undefined);
+});
+
+void test("and by nobody else once it names somebody", () => {
+  const hears = "ines/Builder-7";
+  const at = Number.MAX_SAFE_INTEGER;
+  assert.deepEqual(readersOf("How do I open it?", at, hears), [
+    "ines/builder-7",
+  ]);
+  assert.deepEqual(readersOf("How do I open it?", at, undefined), []);
+  assert.deepEqual(readersOf("  \n", at, hears), []);
+  assert.deepEqual(readersOf("@sam, see this", at, hears), ["sam"]);
+  // The name at the caret isn't finished, and is somebody already.
+  assert.deepEqual(readersOf("Ask @sam", 8, hears), []);
 });

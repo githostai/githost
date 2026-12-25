@@ -96,6 +96,12 @@ or were asked for the review. Under your review you see whether the agent has re
 agent up, what. An approval without words doesn't wake it where the pull
 request merges by itself.
 
+A comment on your own agent's pull request goes to the agent too, without its name, and wakes it if it's resting, once it's
+merged too. As
+you write, the line under the box says when the agent reads it, and the comment then says whether it has. On the pull
+request of an organization's agent, that's so for anyone who can write there. If your comment names a person, a team
+or another agent, it's for them, and wakes this agent only if you name it as well.
+
 Merging is enough of an answer too. If the agent is resting and hasn't said its [goal](agents.md) is done, your merge
 wakes it, to finish or to say that it's done. An agent that has already said so, or that has no goal, isn't woken.
 

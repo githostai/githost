@@ -1,5 +1,6 @@
 ---
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
+import { hearsUnnamed } from "../../../../../lib/hears-unnamed";
 import Opened from "../../../../../components/collab/Opened.astro";
 import LeftOff from "../../../../../components/collab/LeftOff.astro";
 import LeftOffLine from "../../../../../components/collab/LeftOffLine.astro";
@@ -404,6 +405,8 @@ const counting = standing.filter((r) => !uncounted.has(r.user.login));
 const notCounting = standing.filter((r) => uncounted.has(r.user.login));
 // The viewer's own review would count: they may write here.
 // Their own agent's, and merging it is their answer: one main button, and the review folded under it (githost#1038).
+/** The comment boxes' page, and who reads what they're given though it names nobody. */
+const commentsReach = { kind: "pull", repo: name, number: pull.number, hears: hearsUnnamed(pull, me ?? null, repo.permissions?.push === true) } as const;
 const mergesIt = theirsToMerge(pull, me?.name, { merge: can.can_merge.ok, write: repo.permissions?.push === true });
 const weighs = can.can_review.ok && viewerCan(repo, "pulls:review");
 
@@ -556,13 +559,13 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
               ) : it.k === "review" ? (
                 <li data-at={it.at} data-live-line={lineSays(it.r.user.login, verb(it.r), naming)} {...chunkAttrs(chunk)}>
                   <Comment id={`pullrequestreview-${it.r.id}`} user={it.r.user} block={blockFrom(me, repo, it.r.user.login)} forWhom={owners.get(it.r.user.login)} via={it.r.via ?? undefined} session={it.r.session} at={it.r.submitted_at} verb={`${verb(it.r)}${it.r.commit_id ? ` at ${short(it.r.commit_id)}` : ""}`} reach={it.r.reach?.filter((m) => m.agent !== pull.user.login)} heard={heardBy(it.r, Astro.locals.me?.name ?? null)} body={it.r.body} html={it.r.body_html} empty="" variant={it.r.state === "APPROVED" ? "success" : it.r.state === "CHANGES_REQUESTED" ? "danger" : "default"} actions={mayReview(it.r) ? { edit: `${here}?edit-review=${it.r.id}#pullrequestreview-${it.r.id}`, history: historyPath(name, `review/${it.r.id}`, here) } : undefined} editing={mayReview(it.r) && editReview === String(it.r.id) ? { action: here, entry: String(it.r.id), cancel: `${here}#pullrequestreview-${it.r.id}`, value: "edit-review" } : undefined}>
-                    {(byReview.get(it.r.id) ?? []).map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} change={lineChange} fresh={newLines} moreHref={moreOf(t)}  here={{ kind: "pull", repo: name, number: pull.number }} />)}
+                    {(byReview.get(it.r.id) ?? []).map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} change={lineChange} fresh={newLines} moreHref={moreOf(t)}  here={commentsReach} />)}
                   </Comment>
                 </li>
               ) : it.k === "thread" ? (
                 <li data-at={it.at} data-live-line={lineSays(it.t.root.user.login, "commented", naming)} {...chunkAttrs(chunk)}>
                   <Comment id={`line-thread-${it.t.root.id}`} user={it.t.root.user} forWhom={owners.get(it.t.root.user.login)} via={it.t.root.via ?? undefined} session={it.t.root.session} at={it.t.root.created_at} edited={ms(it.t.root.updated_at) > ms(it.t.root.created_at) ? it.t.root.updated_at : null} verb={it.t.file ? "commented on a file" : "commented on a line"} reach={it.t.root.reach} body={null} empty="" isAuthor={it.t.root.user.login === pull.user.login}>
-                    <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} fresh={newLines} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
+                    <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} fresh={newLines} moreHref={moreOf(it.t)} here={commentsReach} />
                   </Comment>
                 </li>
               ) : <EventRow repo={name} pinned={pinnedIds} e={it.e} into={into} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} pushedTo={pushedTo} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${pull.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{(it.e.event === "review_requested" ? unread.review : unread.assigned).filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown} at={x.event?.at} repo={name} number={pull.number} pull review={it.e.event === "review_requested"} />)}</EventRow>
@@ -589,7 +592,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           <div class="stack">
             <div data-live-part="review"><ReviewForm later={mergesIt} pull={pull} can={can} counts={weighs} approving={approvingOf(data.box)} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={summaryOf(pending, pull.head.sha)} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} earlier={mineEarlier} rebased={rebased} /></div>
             <Locked locked={pull.locked} reason={pull.active_lock_reason} gutter={false} />
-            {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} reopens={pull.commits_gone === undefined} can={can} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
+            {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} reopens={pull.commits_gone === undefined} can={can} here={commentsReach} gutter={false} />}
           </div>
         </div>}
         {!me && <Locked locked={pull.locked} reason={pull.active_lock_reason} />}

@@ -70,6 +70,10 @@ interface Case {
   waits?: string;
   /** That yes is for the folder this case makes, `harbor/tides`, and this is the command without the `cd` to it. */
   pointsFrom?: string;
+  /** How long githost takes to say where it's allowed. */
+  slowMs?: number;
+  /** With this after it, in the folder it woke in: more than was allowed. */
+  more?: string;
   /** The folder it's for is a link to another by then. */
   isLink?: boolean;
   /** Its folder's own `.claude/settings.json`. */
@@ -637,6 +641,125 @@ const CASES: Case[] = [
     },
   },
   {
+    // As on a person's own computer or in a codespace, where Claude Code asks them (githost#1004).
+    name: "where its person can be asked, allowed in another folder: it's run there, and they aren't asked",
+    call: 'CALL Bash {"command":"touch ran && echo permission-$((40+2))"}',
+    pointsFrom: "touch ran && echo permission-$((40+2))",
+    seconds: 28,
+    holds: ({ made, ran, read, stub }) => {
+      assert.equal(ran, false, "nothing ran where it woke");
+      assert.equal(made("harbor/tides/ran"), true);
+      assert.match(read, /permission-42/);
+      assert.match(read, /so it was run there\. This is what ran:/);
+      assert.deepEqual(
+        stub.questions.map((q) => [q.id, q.over]),
+        [["y1", "allowed"]],
+      );
+    },
+  },
+  {
+    name: "where its person can be asked, allowed in another folder, and the project's own rule asks for each: it's run there",
+    call: 'CALL Bash {"command":"touch ran"}',
+    project: { permissions: { allow: ["Bash"], ask: ["Bash(touch:*)"] } },
+    pointsFrom: "touch ran",
+    seconds: 28,
+    holds: ({ made, ran, stub }) => {
+      assert.equal(ran, false, "nothing ran where it woke");
+      assert.equal(made("harbor/tides/ran"), true);
+      assert.deepEqual(
+        stub.questions.map((q) => [q.id, q.over]),
+        [["y1", "allowed"]],
+      );
+    },
+  },
+  {
+    name: "where its person can be asked, more than was allowed: it's handed the allowed part, and they aren't asked",
+    call: 'CALL Bash {"command":"touch ran && echo more"}',
+    pointsFrom: "touch ran",
+    more: " && echo more",
+    seconds: 26,
+    holds: ({ made, ran, read, stub }) => {
+      assert.equal(ran || made("harbor/tides/ran"), false);
+      assert.match(read, /allowed one command of this line/);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+  {
+    name: "where its person can be asked, allowed in another folder, and their own rule refuses going there: they're asked",
+    call: 'CALL Bash {"command":"touch ran"}',
+    project: { permissions: { deny: ["Bash(cd:*)"] } },
+    pointsFrom: "touch ran",
+    seconds: 26,
+    holds: ({ made, ran, screen, stub }) => {
+      assert.equal(ran || made("harbor/tides/ran"), false);
+      assert.match(screen, /proceed\?/);
+      const [q, ...more] = stub.questions;
+      assert.deepEqual([q?.id, q?.over, more.length], ["q1", undefined, 0]);
+      assert.match(String(q?.args.input), /"command":"touch ran"/);
+    },
+  },
+  {
+    name: "where its person can be asked, allowed in a folder that's a link by now: they're asked",
+    call: 'CALL Bash {"command":"touch ran"}',
+    pointsFrom: "touch ran",
+    isLink: true,
+    answer: (stub, q) => stub.answer(q, false, "Not now."),
+    seconds: 26,
+    holds: ({ made, ran, read, stub }) => {
+      assert.equal(ran || made("harbor/tides/ran"), false);
+      assert.match(read, /They wrote:\\nNot now\./);
+      assert.deepEqual(
+        stub.questions.map((q) => q.over),
+        ["refused"],
+      );
+    },
+  },
+  {
+    name: "where its person can be asked, allowed in another folder, and githost is slow to say so: the question stays",
+    call: 'CALL Bash {"command":"touch ran"}',
+    pointsFrom: "touch ran",
+    slowMs: 5000,
+    seconds: 30,
+    holds: ({ made, ran, screen, stub }) => {
+      assert.equal(ran || made("harbor/tides/ran"), false);
+      assert.match(screen, /proceed\?/);
+      assert.deepEqual(
+        stub.questions.map((q) => [q.id, q.over]),
+        [["q1", undefined]],
+      );
+    },
+  },
+  {
+    name: "where its person can be asked, allowed in another folder, with another command in the same message",
+    call: 'CALLS [["Bash",{"command":"touch ran"}],["Bash",{"command":"mkdir beside"}]]',
+    pointsFrom: "touch ran",
+    seconds: 28,
+    holds: ({ made, read, stub }) => {
+      assert.equal(made("harbor/tides/ran"), true);
+      assert.equal(made("beside") || made("harbor/tides/beside"), false);
+      assert.match(read, /this hasn't been run\. A command before it/);
+      assert.deepEqual(
+        stub.questions.map((q) => [q.id, q.over]),
+        [["y1", "allowed"]],
+      );
+    },
+  },
+  {
+    name: "where its person can be asked, allowed in another folder, by an agent that has gone somewhere: it's told",
+    call: 'CALL Bash {"command":"cd harbor"}',
+    pointsFrom: "touch ran",
+    keys: [
+      [16, 'CALL Bash {"command":"touch ran"}'],
+      [18, "\r"],
+    ],
+    seconds: 30,
+    holds: ({ made, read, stub }) => {
+      assert.equal(made("harbor/ran") || made("harbor/tides/ran"), false);
+      assert.match(read, /they haven't been asked again/);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+  {
     name: "allowed in another folder, by an agent that has gone somewhere since: it's told, and nothing runs",
     call: 'CALL Bash {"command":"mkdir sub && cd sub"}',
     mode: "dontAsk",
@@ -859,6 +982,10 @@ async function run(c: Case): Promise<string | undefined> {
       : {
           pointsFrom: c.pointsFrom,
           pointsTo: there,
+          pointsSlow: c.slowMs ?? 0,
+          ...(c.more === undefined
+            ? {}
+            : { pointsPart: true, pointsFrom: c.pointsFrom + c.more }),
           waits: `cd ${there} && ${c.pointsFrom}`,
         }),
     shared: c.window === true && c.unshared !== true,

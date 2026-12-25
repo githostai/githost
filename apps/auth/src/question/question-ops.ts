@@ -447,6 +447,13 @@ async function open(
           : undefined;
       if (yes !== undefined)
         return { moved: false, id: yes.id, held: true, allowed: true };
+      // Told once how to run what was allowed, in place of its person being asked again (githost/githost#1004).
+      const near =
+        body.uses && body.points && before === undefined
+          ? PermissionOps.nearlyAllowed(sql, live, body)
+          : undefined;
+      if (near !== undefined)
+        return { moved: false, ...near, held: true, allowed: false };
       PermissionOps.askedAnew(context, live, same, now);
     }
     LateOps.replacedBy(context, live, body, same);

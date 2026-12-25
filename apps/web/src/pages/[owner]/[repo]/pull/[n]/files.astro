@@ -17,6 +17,7 @@
 // (lib/diff-budget.ts): a file left out says so, and `?file=<path>` draws it.
 import Icon from "../../../../../components/Icon.astro";
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
+import { hearsUnnamed } from "../../../../../lib/hears-unnamed";
 import Opened from "../../../../../components/collab/Opened.astro";
 import { formLeftOut } from "../../../../../lib/mentions";
 import Blankslate from "../../../../../components/Blankslate.astro";
@@ -194,6 +195,8 @@ const changedPage = listed.last === 1 && changedPages.length === 1 ? changedPage
 const can = abilities(me, repo, pull);
 // Their own agent's, and merging it is their answer, as the Conversation says it: the merge box, read for Approve, knows.
 const boxed = data.box === null ? null : withMergeBox(pull, data.box, who, { required: false, queued: false, mayMerge: repo.permissions?.push === true, me: me?.name });
+/** The comment boxes' page, and who reads what they're given though it names nobody. */
+const commentsReach = { kind: "pull", repo: name, number: pull.number, hears: hearsUnnamed(pull, me ?? null, repo.permissions?.push === true) } as const;
 const mergesIt = boxed !== null && theirsToMerge(boxed, me?.name, { merge: abilities(me, repo, boxed).can_merge.ok, write: repo.permissions?.push === true });
 // Line comments' ⋯ menus (ReviewThread): their author's, or anyone's who may triage.
 const lineChange = { may: (login: string) => me !== null && (me.name === login || can.can_label.ok), here, editing: Astro.url.searchParams.get("edit-line"), deleting: Astro.url.searchParams.get("delete-line"), history: (id: number) => historyPath(name, `review-comment/${id}`, here) };
@@ -232,7 +235,7 @@ const total = listed.total ?? 0;
           <DiffOptions choice={dv} back={here} />
           <Pagination label="Changed file pages" page={pageNo} last={listed.last} href={filesPage}>
             {files.map((f, i) => (
-              <FileDiff split={dv.split} spacesHidden={dv.hidden} sides={sides} reach={{ kind: "pull", repo: name, number: pull.number }} change={lineChange} file={f} index={i} threads={onFile.get(f.filename) ?? []} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
+              <FileDiff split={dv.split} spacesHidden={dv.hidden} sides={sides} reach={commentsReach} change={lineChange} file={f} index={i} threads={onFile.get(f.filename) ?? []} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
             ))}
           </Pagination>
           {/* Read to the end: the same two answers as the merge box on the Conversation, where merging is pressed. */}
@@ -250,7 +253,7 @@ const total = listed.total ?? 0;
     {changes.read === null && changes.unread.why === "gone" && ts.length > 0 && (
       <section class="stack" aria-labelledby="lines-h">
         <div class="sec-head"><h2 id="lines-h">Comments on lines and files</h2></div>
-        {ts.map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={pull.head.sha} author={pull.user.login} owners={owners} change={lineChange} moreHref={replies ? undefined : withReplies(t)} here={{ kind: "pull", repo: name, number: pull.number }} />)}
+        {ts.map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={pull.head.sha} author={pull.user.login} owners={owners} change={lineChange} moreHref={replies ? undefined : withReplies(t)} here={commentsReach} />)}
         {threadsPaged && <p class="small muted">{pagedThreads.newer !== undefined && <a href={pagedThreads.newer}>Earlier</a>}{pagedThreads.newer !== undefined && pagedThreads.older !== undefined && " · "}{pagedThreads.older !== undefined && <a href={pagedThreads.older}>Later</a>}</p>}
       </section>
     )}

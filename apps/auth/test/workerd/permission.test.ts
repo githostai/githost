@@ -667,7 +667,7 @@ describe("a yes that waits", () => {
   it("runs the very same step once, and the step that has it may ask again", async () => {
     const id = await allowed();
     expect(await saying()).toEqual([
-      "Allowed, once, until tomorrow: `make deploy`. If you still need it, do exactly the same again, in `/srv/harbor`.",
+      "Allowed, once, until tomorrow: `make deploy`. You asked 1 minute ago. If you still need it, do exactly the same again, in `/srv/harbor`.",
     ]);
     expect(await list()).toMatchObject({
       open: [{ id, state: "allowed", can: ["back"], input: inputOf() }],
@@ -819,7 +819,7 @@ describe("a yes that waits", () => {
     await press(id, "yes", { digest: await digestOf(input) });
     const [said] = await saying();
     expect(said).toMatch(
-      /^Allowed, once, until tomorrow: `make deploy && git push origin main # x+…`\. That's only how it begins: the whole of it is in the call you made\. If you still need it, do exactly the same again, in `\/srv\/harbor`\.$/,
+      /^Allowed, once, until tomorrow: `make deploy && git push origin main # x+…`\. That's only how it begins: the whole of it is in the call you made\. You asked 1 minute ago\. If you still need it, do exactly the same again, in `\/srv\/harbor`\.$/,
     );
     const yes = { id, tool: "Bash", input, folder: "/srv/harbor" };
     expect(await whole()).toEqual({ allowed: [yes] });

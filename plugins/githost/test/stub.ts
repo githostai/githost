@@ -159,6 +159,9 @@ export async function startStub(
     /** That yes is for another folder than the session's: asked for as this, it's pointed to `waits`. */
     pointsFrom?: string;
     pointsTo?: string;
+    /** What's allowed is one command of that line. */
+    pointsPart?: boolean;
+    pointsSlow?: number;
     /** Refuse whoever comes without a token, as githost does. */
     signedIn?: boolean;
   } = {},
@@ -600,7 +603,8 @@ export async function startStub(
               o.points === true &&
               keptYes !== undefined &&
               commandOf(o) === opts.pointsFrom
-            )
+            ) {
+              await new Promise((r) => setTimeout(r, opts.pointsSlow ?? 0));
               return text({
                 moved: false,
                 id: "y1",
@@ -609,7 +613,9 @@ export async function startStub(
                 run: keptYes,
                 folder: opts.pointsTo,
                 settings: [],
+                ...(opts.pointsPart === true ? { part: true } : {}),
               });
+            }
             const had = questions.find((q) =>
               held
                 ? q.args.step === o.step
