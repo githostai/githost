@@ -159,10 +159,10 @@ function selectNamed(sql: SqlStorage, name: string): Keys.Named | undefined {
 /** Every key's number and name: at most MAX_KEYS. */
 const selectNames = (
   sql: SqlStorage,
-): { readonly number: number; readonly name: string }[] =>
+): { number: number; name: string; at: number; byId: number }[] =>
   sql
-    .exec<{ number: number; name: string }>(
-      "SELECT number, name FROM keys_saved ORDER BY name",
+    .exec<{ number: number; name: string; at: number; byId: number }>(
+      "SELECT number, name, saved_at AS at, saved_by AS byId FROM keys_saved ORDER BY name",
     )
     .toArray();
 

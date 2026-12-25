@@ -3,10 +3,12 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import type { Kind, Told } from "../../saved-names/saved-names.ts";
 import migration0001 from "../../../migrations/names-kept/0001-tables.sql";
+import migration0002 from "../../../migrations/names-kept/0002-changes.sql";
 import type { Key, Repository } from "./names-kept.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "names-kept", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "names-kept", version: 2, name: "changes", sql: migration0002 },
 ];
 
 type Row = {
@@ -25,12 +27,12 @@ const idOf = ({ kind, place, name }: Row): string =>
 function put(sql: SqlStorage, repoId: number, { names, missing }: Told): void {
   const now = new Set(names.map(idOf));
   const were = sql
-    .exec<Row>(
-      "SELECT kind, place, name FROM names_kept WHERE repo_id = ?",
+    .exec<Row & { at: number | null; byId: number | null }>(
+      "SELECT kind, place, name, at, by_id AS byId FROM names_kept WHERE repo_id = ?",
       repoId,
     )
     .toArray();
-  const had = new Set(were.map(idOf));
+  const had = new Map(were.map((row) => [idOf(row), row]));
   const unread = missing.filter((kind) => !names.some((n) => n.kind === kind));
   for (const row of were)
     if (!now.has(idOf(row)) && !unread.includes(row.kind))
@@ -43,17 +45,22 @@ function put(sql: SqlStorage, repoId: number, { names, missing }: Told): void {
           row.name,
         )
         .toArray();
-  for (const row of names)
-    if (!had.has(idOf(row)))
+  for (const row of names) {
+    const was = had.get(idOf(row));
+    if (was === undefined || was.at !== row.at || was.byId !== row.byId)
       sql
         .exec(
-          "INSERT INTO names_kept (repo_id, kind, place, name) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING repo_id",
+          "INSERT INTO names_kept (repo_id, kind, place, name, at, by_id) VALUES (?, ?, ?, ?, ?, ?) " +
+            "ON CONFLICT DO UPDATE SET at = excluded.at, by_id = excluded.by_id RETURNING repo_id",
           repoId,
           row.kind,
           row.place,
           row.name,
+          row.at,
+          row.byId,
         )
         .toArray();
+  }
   sql
     .exec(
       "INSERT INTO names_told (repo_id, whole) VALUES (?, ?) ON CONFLICT (repo_id) DO UPDATE SET whole = excluded.whole " +
@@ -80,6 +87,8 @@ function forget(sql: SqlStorage, repoId: number): void {
 }
 
 type PlaceRow = {
+  readonly at: number | null;
+  readonly byId: number | null;
   readonly kind: Kind;
   readonly place: string;
   readonly repoId: number;
@@ -94,7 +103,7 @@ function selectPlaces(
 ): readonly PlaceRow[] {
   return sql
     .exec<PlaceRow>(
-      "SELECT kind, place, repoId, repoName FROM (SELECT k.kind, k.place, r.repo_id AS repoId, r.name AS repoName, " +
+      "SELECT kind, place, at, byId, repoId, repoName FROM (SELECT k.kind, k.place, k.at, k.by_id AS byId, r.repo_id AS repoId, r.name AS repoName, " +
         "r.name_lc AS lc FROM names_kept k CROSS JOIN repos r ON r.repo_id = k.repo_id WHERE k.name = ? LIMIT ?) " +
         "ORDER BY lc, repoId, kind, place",
       name,
@@ -122,7 +131,7 @@ function selectNames(
         readonly repoName: string | null;
       }
     >(
-      "SELECT k.name, k.kind, k.place, k.repo_id AS repoId, r.name AS repoName FROM (SELECT name, repo_id, kind, place " +
+      "SELECT k.name, k.kind, k.place, k.at, k.by_id AS byId, k.repo_id AS repoId, r.name AS repoName FROM (SELECT name, repo_id, kind, place, at, by_id " +
         "FROM names_kept " +
         (after === null
           ? ""

@@ -3,8 +3,11 @@
 // Every key is made up.
 import { runInDurableObject } from "cloudflare:test";
 import type { DurableObjectState } from "@cloudflare/workers-types";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { sealValue } from "../src/ci/secret-seal.ts";
+import * as CodespacesSql from "../src/codespaces/codespaces-sql.ts";
 import * as KeysClient from "../src/keys/keys-client.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import * as SavedNamesMark from "../src/saved-names/saved-names-mark.ts";
@@ -12,6 +15,7 @@ import type * as NamesKept from "../src/tenant/names-kept/names-kept.ts";
 import {
   asPerson,
   call,
+  keysOf,
   makeRepo,
   ok,
   ORG,
@@ -130,6 +134,118 @@ describe("a repository", () => {
     await ok(asPerson(repoId, "DELETE", PRODUCTION));
     await settleRepo(repoId);
     expect(await placesIn(repoId, "SPREAD")).toEqual([]);
+  });
+
+  it("tells when each value was saved and by whom", async () => {
+    const from = Date.now();
+    const { repoId } = await everywhere("SAID_WHEN");
+    const places = (await answer("SAID_WHEN")).places.filter(
+      (p) => p.repository?.repoId === repoId,
+    );
+    expect(places).toHaveLength(4);
+    for (const p of places) {
+      expect(p.byId).toBe(OWNER);
+      expect(p.at).toBeGreaterThanOrEqual(from);
+    }
+  });
+
+  it("tells again when only a value changes, in every kind of place", async () => {
+    const { repoId, key } = await everywhere("REPLACED");
+    const dates = async () =>
+      new Map(
+        (await answer("REPLACED")).places
+          .filter((p) => p.repository?.repoId === repoId)
+          .map((p) => [p.kind, p.at ?? 0]),
+      );
+    const before = await dates();
+    expect(before.size).toBe(4);
+    const later = Math.max(...before.values()) + 60_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    onTestFinished(() => clock.mockRestore());
+    // One at a time, each told by its own write and no other's.
+    for (const [kind, write] of [
+      [
+        "key",
+        () =>
+          ok(
+            asPerson(repoId, "PUT", "/keys/" + String(key.number), {
+              version: key.version,
+              value: "a-made-up-replacement",
+            }),
+          ),
+      ],
+      ["actions", () => secret(repoId, "/ci/secrets", "REPLACED")],
+      ["codespaces", () => secret(repoId, "/codespaces/secrets", "REPLACED")],
+      [
+        "environment",
+        () => secret(repoId, "/ci" + PRODUCTION + "/secrets", "REPLACED"),
+      ],
+    ] as const) {
+      await write();
+      await settleRepo(repoId);
+      const now = await dates();
+      expect([kind, now.get(kind)]).toEqual([kind, later]);
+    }
+  });
+
+  it("dates a Codespaces secret by its value, not by what else is changed", async () => {
+    const { repoId } = await everywhere("SAME_VALUE");
+    const dated = async () =>
+      (await answer("SAME_VALUE")).places.find(
+        (p) => p.repository?.repoId === repoId && p.kind === "codespaces",
+      );
+    const before = await dated();
+    expect(before?.at).not.toBeNull();
+    await runInDurableObject(
+      keysOf(repoId),
+      (_: unknown, { storage: { sql } }: DurableObjectState) => {
+        CodespacesSql.putSecret(sql, {
+          name: "SAME_VALUE",
+          value: undefined,
+          place: null,
+          visibility: "all",
+          agents: "all",
+          now: Date.now() + 60_000,
+          by: ORG,
+        });
+      },
+    );
+    await inRepo(repoId, ({ storage }) => SavedNamesMark.changed(storage.sql));
+    await settleRepo(repoId);
+    expect(await dated()).toEqual(before);
+  });
+
+  it("names nobody for a value that a release which doesn't keep who has saved since", async () => {
+    const { repoId } = await everywhere("SAVED_SINCE");
+    const later = Date.now() + 60_000;
+    const act = { actor: Audit.NOBODY, now: later, homes: [] };
+    await inRepo(repoId, ({ storage }) => {
+      const { sql } = storage;
+      AuditSql.act(storage, act, () => {
+        for (const table of ["ci_secrets", "ci_environment_secrets"])
+          sql.exec("UPDATE " + table + " SET updated_at = ?", later);
+        SavedNamesMark.changed(sql);
+      });
+    });
+    await runInDurableObject(
+      keysOf(repoId),
+      (_: unknown, { storage }: DurableObjectState) => {
+        AuditSql.act(storage, act, () => {
+          storage.sql.exec(
+            "UPDATE codespaces_secrets SET version = version + 1",
+          );
+        });
+      },
+    );
+    await settleRepo(repoId);
+    const said = (await answer("SAVED_SINCE")).places
+      .filter((p) => p.repository?.repoId === repoId && p.kind !== "key")
+      .map((p) => [p.kind, p.at, p.byId]);
+    expect(said).toHaveLength(3);
+    for (const [kind, at, byId] of said) {
+      expect(at).toBe(kind === "codespaces" ? null : later);
+      expect(byId).toBeNull();
+    }
   });
 
   it("has its word waiting before a write leaves for its keys object, so stopping there loses nothing", async () => {

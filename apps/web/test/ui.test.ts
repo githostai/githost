@@ -11633,6 +11633,22 @@ void describe("server rendering", () => {
       ),
       /End all \d+ sessions/,
     );
+    // When each one's value was saved, and by whom: that tells a replacement from the one that leaked, and a change of who
+    // gets it isn't one (#1072). Where it isn't known, the page says so.
+    const text = (html: string): string =>
+      html
+        .replaceAll(/<(?:style|script)[^>]*>.*?<\/(?:style|script)>/gs, "")
+        .replaceAll(/<[^>]+>/g, " ")
+        .replaceAll(/\s+/g, " ");
+    assert.match(
+      text(gone),
+      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Updated [^·]{0,40} ; its value may be older /,
+    );
+    // An Actions secret's date is its value's. Where who isn't known, nothing is said of that.
+    assert.match(
+      text(jobs),
+      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Value saved (?:(?! by )[^·]){0,40}/,
+    );
     // Not a green message that sounds finished, while a copy may be left (#1071).
     assert.match(
       gone,

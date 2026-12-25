@@ -380,8 +380,22 @@ function reviewTextOf(v: unknown): Reviews.Text | null {
 function savedNamesOf(v: unknown): readonly SavedNames.Saved[] | null {
   if (!Array.isArray(v) || v.length > SavedNames.MAX_NAMES) return null;
   const names = v.flatMap((n: unknown): SavedNames.Saved[] =>
-    isObject(n) && SavedNames.isKind(n.kind) && isStr(n.name) && isStr(n.place)
-      ? [{ kind: n.kind, name: n.name, place: n.place }]
+    isObject(n) &&
+    SavedNames.isKind(n.kind) &&
+    isStr(n.name) &&
+    isStr(n.place) &&
+    // A repository still on the version before leaves these two out.
+    (n.at === undefined || isIntOrNull(n.at)) &&
+    (n.byId === undefined || isIntOrNull(n.byId))
+      ? [
+          {
+            kind: n.kind,
+            name: n.name,
+            place: n.place,
+            at: n.at ?? null,
+            byId: n.byId ?? null,
+          },
+        ]
       : [],
   );
   return names.length === v.length ? names : null;

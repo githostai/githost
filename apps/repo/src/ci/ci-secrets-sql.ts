@@ -1,6 +1,7 @@
 // The ci aspect's secrets, variables and sealed-box key (migration ci 14). Only ci-secrets-ops
 // writes them. A secret's value here is always sealed (webhooks-seal.ts); nothing here opens it.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import type * as SavedNames from "../saved-names/saved-names.ts";
 import type * as Ci from "./ci.ts";
 
 type Row = {
@@ -10,10 +11,18 @@ type Row = {
   readonly updated_at: number;
 };
 
-const secretOf = (r: Row): Ci.SecretVal => ({
+type SecretRow = Row & {
+  readonly updated_by: number | null;
+  /** The `updated_at` that's of: another one's says nothing of who saved this value. */
+  readonly updated_by_at: number | null;
+};
+
+const secretOf = (r: SecretRow): Ci.SecretVal => ({
   name: r.name,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
+  valueBy:
+    r.updated_by_at === r.updated_at ? (r.updated_by ?? undefined) : undefined,
 });
 
 const variableOf = (r: Row): Ci.VariableVal => ({
@@ -49,7 +58,7 @@ function putKey(sql: SqlStorage, key: Ci.SecretsKeyRow): void {
 
 function selectSecret(sql: SqlStorage, name: string): Ci.SecretVal | undefined {
   const [row] = sql
-    .exec<Row>("SELECT * FROM ci_secrets WHERE name = ?", name)
+    .exec<SecretRow>("SELECT * FROM ci_secrets WHERE name = ?", name)
     .toArray();
   return row === undefined ? undefined : secretOf(row);
 }
@@ -60,7 +69,7 @@ function selectSecrets(
   offset: number,
 ): Ci.SecretVal[] {
   return sql
-    .exec<Row>(
+    .exec<SecretRow>(
       "SELECT * FROM ci_secrets ORDER BY name LIMIT ? OFFSET ?",
       limit,
       offset,
@@ -70,11 +79,14 @@ function selectSecrets(
 }
 
 /** Every secret's name: at most MAX_SECRETS. */
-const selectSecretNames = (sql: SqlStorage): string[] =>
+const selectSecretNames = (
+  sql: SqlStorage,
+): (SavedNames.Change & { readonly name: string })[] =>
   sql
-    .exec<{ name: string }>("SELECT name FROM ci_secrets ORDER BY name")
-    .toArray()
-    .map((r) => r.name);
+    .exec<{ name: string; at: number; byId: number | null }>(
+      "SELECT name, updated_at AS at, iif(updated_by_at = updated_at, updated_by, NULL) AS byId FROM ci_secrets ORDER BY name",
+    )
+    .toArray();
 
 /** At most `limit` secrets as stored (sealed), for a run's answer. */
 function selectSealed(
@@ -104,14 +116,15 @@ function putSecret(
   sql: SqlStorage,
   name: string,
   sealed: string,
-  now: number,
+  { now, by }: { readonly now: number; readonly by: number | null },
 ): void {
   sql.exec(
-    "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    "INSERT INTO ci_secrets (name, value, created_at, updated_at, updated_by, updated_by_at) VALUES (?1, ?2, ?3, ?3, ?4, ?3) " +
+      "ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by, updated_by_at = excluded.updated_by_at",
     name,
     sealed,
     now,
-    now,
+    by,
   );
 }
 

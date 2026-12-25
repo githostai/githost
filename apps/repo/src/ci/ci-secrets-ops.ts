@@ -13,6 +13,7 @@
 //
 // Names are lib's one rule (secret-names.ts), GitHub's for an Actions secret. Without DATA_KEYS nothing
 // is sealed, so a secret is refused with 503.
+import * as Audit from "@githost/lib/audit";
 import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { nameAt, secretName } from "@githost/lib/secret-names";
@@ -207,6 +208,10 @@ async function sealedPut(
   return { name, sealed: await seal(context, value) };
 }
 
+/** Whose account saves it, for the owner's list of everything saved (githost#1072). */
+const byOf = (access: Repo.ContextAccess): number | null =>
+  Audit.actorOfClaims(access.claims).by?.id ?? null;
+
 /** PUT actions/secrets/:name: kept sealed. `created` when it's new. 422 past MAX_SECRETS or bytes. */
 async function putSecret(
   access: Repo.ContextAccess,
@@ -221,8 +226,8 @@ async function putSecret(
     const had = CiSecretsSql.selectSecret(sql, name) !== undefined;
     if (!had && CiSecretsSql.countSecrets(sql) >= MAX_SECRETS)
       invalid("at most " + String(MAX_SECRETS) + " secrets per repository");
-    CiSecretsSql.putSecret(sql, name, sealed, now);
-    if (!had) SavedNamesMark.changed(sql);
+    CiSecretsSql.putSecret(sql, name, sealed, { now, by: byOf(access) });
+    SavedNamesMark.changed(sql);
     return { created: !had };
   });
 }
@@ -519,6 +524,7 @@ export {
   MAX_VARIABLES,
   MAX_VARIABLES_TOTAL,
   b64,
+  byOf,
   deleteSecret,
   deleteVariable,
   getSecret,

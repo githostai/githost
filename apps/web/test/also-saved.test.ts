@@ -19,7 +19,13 @@ const answer = (a: Partial<NamesAnswer> = {}): NamesAnswer => ({
   ...a,
 });
 const orbit = { repoId: 1, name: "orbit" };
-const none = { repository: null, number: null, environment: null };
+const none = {
+  repository: null,
+  number: null,
+  environment: null,
+  at: null,
+  byId: null,
+};
 
 void test("each place is said as what it is, and leads to where it's removed", () => {
   const places: NamesAnswer["places"] = [
