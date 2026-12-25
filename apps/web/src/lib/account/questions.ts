@@ -106,7 +106,13 @@ async function answerAsked(
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     // Somebody's answer was first, it's over, or it asks something else now: the question itself says which.
-    if (e.type === "suspended" || e.type === "sign-in")
+    // Stopped since the page was read: its page says so too, in the same words.
+    if (e.type === "suspended")
+      return {
+        question: id,
+        failed: `Nothing was allowed: ${agent.name} is stopped. Once it's started again, you can allow this here.`,
+      };
+    if (e.type === "sign-in")
       return { question: id, failed: `Nothing was allowed: ${e.message}.` };
     if (e.status === 409) return { question: id, tried: "1" };
     if (e.status === 404)

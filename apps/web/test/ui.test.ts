@@ -1767,7 +1767,7 @@ void describe("server rendering", () => {
     assert.equal(revoked.status, 303);
     assert.match(
       new URL(revoked.headers.get("location")!, base).searchParams.get("done")!,
-      /is revoked/,
+      /is revoked: githost refuses everything it sends from now on\. Its history stays\. Any secret it was given still works at the secret's own service\./,
     );
     // Retire… (githost#507): in More, then asked first, saying where its work and its agents go.
     assert.match(
@@ -2297,6 +2297,31 @@ void describe("server rendering", () => {
       /class="ah-unheard"[^>]*>its machine is still on</,
     );
     assert.doesNotMatch(ended.html, /still finishing/);
+    // A command it asked for on githost's own machine outlives the stop: shown, with a no and no Allow (githost#841).
+    const words = ended.html.replace(/<\/?span[^>]*>/g, "");
+    const asked = words.slice(
+      words.indexOf('<section class="ask"'),
+      words.indexOf("</section>", words.indexOf('id="question"')),
+    );
+    assert.match(asked, /make deploy ENV=staging/);
+    assert.match(
+      asked,
+      /builder-1 is stopped, so this can(?:'|&#39;)t run, and can(?:'|&#39;)t be allowed now\. Once builder-1 is started again, you can allow it here\./,
+    );
+    assert.match(asked, /Don(?:'|&#39;)t allow…/);
+    assert.doesNotMatch(asked, /Allow once|data-awaits|If you allow this/);
+    // Pressed on a page read before the stop, a yes is refused in the page's own words.
+    const refused = await post({
+      question: "q1",
+      read: "digest-q1",
+      answer: "allow",
+    });
+    assert.equal(
+      new URL(refused.headers.get("location")!, base).searchParams.get(
+        "failed",
+      ),
+      "Nothing was allowed: builder-1 is stopped. Once it's started again, you can allow this here.",
+    );
     assert.match(ended.html, /Start it again/);
     // Its own computer went quiet: it may still have what it was given, and can be stopped there.
     await post({ action: "again" });
@@ -11065,6 +11090,34 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/settings/access?edit=acceptance%2Fcourier"),
       /Let acceptance\/courier back in<\/h2>/,
     );
+    // Once somebody's own role is taken away, the page says whether anything else still lets them in, as it is now
+    // (githost#1071): grace gets in through core, and hopper no way at all.
+    const answerTo = async (form: Record<string, string>): Promise<string> => {
+      const r = await post(form);
+      const stamped = /githost_flash=[^;]*/.exec(
+        r.headers.get("set-cookie") ?? "",
+      )?.[0];
+      const shown = await fetch(
+        new URL(r.headers.get("location") ?? "", base),
+        { headers: { cookie: `${cookie}; ${stamped ?? ""}` } },
+      );
+      return (await shown.text())
+        .replaceAll(/<[^>]+>/g, "")
+        .replaceAll("&#39;", "'")
+        .replaceAll(/\s+/g, " ");
+    };
+    assert.match(
+      await answerTo({ action: "remove", login: "grace" }),
+      /grace still has Write here\. The role they were given here is gone\. What they have now comes from the core team and acceptance's base permissions\./,
+    );
+    assert.match(
+      await answerTo({ action: "remove", login: "hopper" }),
+      /Done\. hopper (can't open this repository|has no role here) anymore\./,
+    );
+    assert.match(
+      await answerTo({ action: "remove-team", team: "core" }),
+      /Everyone in acceptance still has Read here\. The team's role here is gone\./,
+    );
     // Everyone who can reach it, by role, whatever way they came by it: grace by her team, with nothing to press here.
     assert.match(
       page,
@@ -11187,7 +11240,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       where(await post({ action: "remove-team", team: "core" })),
-      /done=The core team no longer has access\./,
+      /goneteam=core&done=The core team no longer has a role here\./,
     );
   });
 
