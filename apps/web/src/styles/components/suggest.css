@@ -114,9 +114,11 @@
 .set-add > .login-picked {
   flex-basis: 100%;
 }
-/* Once somebody is in the box it keeps its room, so what's under it holds still as they're recognized (LoginBox). */
-.login-picked:empty:not([data-holds]) {
-  display: none;
+/* Empty, it keeps its room, so what's under the box never moves (LoginBox). Without a script it's never filled. */
+@media (scripting: none) {
+  .login-picked {
+    display: none;
+  }
 }
 .login-picked-n {
   min-width: 0;
