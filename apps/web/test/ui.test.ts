@@ -11553,6 +11553,11 @@ void describe("server rendering", () => {
     const ask = await page(`${gonePath}&confirm=end-sessions`);
     assert.match(ask, /End the sessions of 4 agents\?/);
     assert.match(ask, /Untick any you've renewed/);
+    // Not by writing to it: an owner's message doesn't start an agent that answers to somebody else.
+    assert.match(
+      ask,
+      /start one again from its page, or assign it an issue, and it goes on without the secret\./,
+    );
     assert.deepEqual(
       [...ask.matchAll(/>([^<>]+)<\/span> \(could have it\)/g)].map(
         (m) => m[1],
