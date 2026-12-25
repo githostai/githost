@@ -70,6 +70,12 @@ export default async function walk(w: Walk): Promise<void> {
     page.url(),
   );
   await four("still-named");
+  await page.getByText("Why is an agent still named?").click();
+  check(
+    "and says why one still is",
+    (await text()).includes("A renewed agent's machine stays on"),
+  );
+  await shot("why-named", true);
   await w.whileDown((state) => {
     let n = 0;
     for (const file of databases(join(state, "workers", "do"))) {
