@@ -9,7 +9,7 @@ const waits = (hint: string): Blocker => ({
   scope: "pull",
 });
 
-test("a blocker's checks are named alone, and whose rule asks is said apart (githost#1047)", () => {
+void test("a blocker's checks are named alone, and whose rule asks is said apart (githost#1047)", () => {
   const one = waits("waiting for required checks at 16c3d06: test, lint");
   assert.deepEqual(blockerChecks(one), ["test", "lint"]);
   assert.equal(askedBy(one), "");
