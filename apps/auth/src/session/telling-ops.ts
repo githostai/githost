@@ -984,7 +984,7 @@ async function tellNotStarted(
   access: SessionOps.RunnerAccess,
   agent: Account.BotDef,
   to: number,
-  line: Line,
+  line: Line & Pick<Session.Owed, "waits">,
   once: boolean,
   now: number,
   key: number = now,

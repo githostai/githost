@@ -10727,7 +10727,7 @@ function afreshRefused(
  *
  * One start for a cancel, however many messages come: the new session is live at once, and only what
  * came after the newest session began counts. A refusal is an answer, not a failure: what's
- * waiting still waits, and whoever asked is told why, once for what they wrote (githost#902). Calls: the starter's login (1), an organization's people or an agent's limits
+ * waiting still waits, and whoever asked is told why, once for what they wrote and each reason (githost#902). Calls: the starter's login (1), an organization's people or an agent's limits
  * (1 each), the budget (wakeCheck's own), the owner's runner pick (1).
  */
 async function wakeCanceled(
@@ -10754,16 +10754,22 @@ async function wakeCanceled(
   if (typeof who === "string") return not(who);
   const { asked, canceled, owner } = who;
   const tell = async (error: HttpError): Promise<void> => {
-    // What waits is judged again with each thing that comes: they've heard of this one.
-    if ((OwedOps.unstartedFor(context, asked.by)?.at ?? 0) >= asked.at) return;
+    const title =
+      bot.login + " didn't start again: " + assignWhy(error, bot.login);
+    // What waits is judged again with each thing that comes: they've heard of this one, unless something else is in
+    // the way now, as when it's been funded and has no computer to start on.
+    const told = OwedOps.unstartedFor(context, asked.by);
+    if (told !== undefined && told.at >= asked.at && told.said === title)
+      return;
     await TellingOps.tellNotStarted(
       access,
       bot,
       asked.by,
       {
-        title:
-          bot.login + " didn't start again: " + assignWhy(error, bot.login),
+        title,
         url: agentPage(bot.login),
+        // Funding tells its Inbox, which has what waits judged again.
+        ...(error.type === "budget" ? { waits: "budget" } : {}),
       },
       error.type === "revoked",
       now,

@@ -287,7 +287,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 1,
     summary:
-      "The issues and pull requests here the caller is subscribed to, by number after ?after=, at most ?limit= (100): {subscriptions: [{number, subscribed, reason, at}], next}, `next` the ?after= for more, or null.",
+      "The issues and pull requests here the caller is subscribed to, newest first, those numbered below ?before= where it's given, at most ?limit= (100): {subscriptions: [{number, subscribed, reason, at}], next}, `next` the ?before= for more, or null.",
     // A page of the caller's own, at most 100, however many others subscribe.
     rows: { read: 110, written: 0 },
   },
