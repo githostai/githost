@@ -33,7 +33,7 @@ void test("the line says who isn't in the organization only when it answered so"
   const ines = { login: "ines", agent: false };
   assert.equal(
     standingWords({ ...ines, member: false }, "harbor"),
-    "Not in harbor yet.",
+    "Not in harbor.",
   );
   assert.equal(
     standingWords({ ...ines, member: true }, "harbor"),
@@ -56,7 +56,7 @@ void test("an old login and a revoked account are said before the rest", () => {
       { login: "ines", agent: false, was: "inez", member: false },
       "harbor",
     ),
-    "Was inez. Not in harbor yet.",
+    "Was inez. Not in harbor.",
   );
   assert.equal(
     standingWords(

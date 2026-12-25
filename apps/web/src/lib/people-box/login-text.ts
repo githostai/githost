@@ -123,7 +123,7 @@ export function standingWords(
         : // An agent works for its owner, and is seldom a member itself: "not in" would warn about nothing.
           p.agent
           ? ""
-          : `Not in ${org} yet.`,
+          : `Not in ${org}.`,
   ].filter((x) => x !== "");
   return said.length === 0 ? undefined : said.join(" ");
 }

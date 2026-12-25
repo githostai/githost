@@ -16,8 +16,9 @@
 //
 // With LATE=1 the agent asks once more at the end, and its computer goes: the question is answered once githost has
 // taken the agent for asleep, and the computer starts again with nothing of Claude Code's running (githost#1004). Then
-// a command is allowed the same way: the agent runs it when it asks for the same again, nobody is asked twice, and the
-// yes is used up.
+// a command is allowed the same way: the agent wakes in another folder and asks for just that command, it runs in the
+// folder its person was shown, nobody is asked twice, and the yes is used up. Last, that folder has gone by the time the
+// agent asks, and its person is asked as before.
 //
 // With UNTOLD=1 it ends with questions githost isn't shown the words of, each answered at the computer (githost#1005):
 // where a data rule applies, where Claude Code doesn't say whether one does, and in a window its person opened by hand
@@ -425,7 +426,8 @@ exit $s`;
       await page.goto(url);
       await until(`the page asks: ${command}`, 60, async () => {
         const card = page.locator("#question");
-        if (await card.getByText(command, { exact: true }).isVisible())
+        // Twice, where a yes to it still waits for another folder.
+        if (await card.getByText(command, { exact: true }).first().isVisible())
           return true;
         await page.reload();
         return false;
@@ -857,9 +859,8 @@ exit $s`;
         return line !== "";
       });
       check("the yes says where to run it, in one line", true, line);
-      await write(
-        `Carry on with it.\nCALL Bash ${JSON.stringify({ command: line, description: "Add the line" })}`,
-      );
+      // The agent asks for just the command, from the folder it woke in, as real ones do.
+      await write(`Carry on with it.\n${call("Add the line")}`);
       await until("the step runs", 600, () => ran() > 0);
       check(
         "it ran in that folder, and not where the agent woke",
@@ -867,6 +868,10 @@ exit $s`;
       );
       await sleep(10_000);
       check("it ran once, and nobody was asked", ran() === 1, ran());
+      check(
+        "the agent reads which line ran",
+        model.asked.some((a) => a.includes("so it was run there")),
+      );
       const stand = (await open()).map((q) => q["state"]);
       check("nothing is open", stand.length === 0, stand);
       // What's over is on the page for whoever has its address, as the notice does.
@@ -889,6 +894,36 @@ exit $s`;
         model.asked.some((a) => a.includes(LATE_NO)),
       );
       check("the agent heard the no, and it didn't run", ran() === 1, ran());
+
+      step("allows a step whose folder is gone by the time the agent asks");
+      await write(`Another.\n${call("Add a line there")}`);
+      await told(LATE_STEP);
+      await goes("5g-late-gone");
+      await card.getByRole("button", { name: "Allow once" }).tap();
+      await says(
+        "the page says it waits for the agent",
+        /runs it when it gets/,
+      );
+      const before = model.asked.length;
+      await comesBack();
+      inside(`rm -r ${home}/${PIER}`);
+      await until("the yes reaches the agent", 600, () =>
+        model.asked.slice(before).some((a) => a.includes("look first")),
+      );
+      await write(`Carry on.\n${call("Add that line")}`);
+      await until("its person is asked again", 180, async () =>
+        (await open()).some((q) => q["state"] === "open"),
+      );
+      await told(LATE_STEP);
+      check(
+        "nothing ran, there or where the agent woke",
+        inside(`ls ${home}/${PIER} ${home}/late-steps 2>/dev/null || true`) ===
+          "",
+      );
+      await card.getByText("Don't allow…").tap();
+      await card
+        .getByRole("button", { name: "Don't allow", exact: true })
+        .tap();
     }
 
     // Last, as a data rule that has once applied holds a conversation for good, and the first agent has the plugin too.
