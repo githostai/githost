@@ -15,6 +15,8 @@ import SearchView, { type SearchKind } from "../../components/SearchView.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
 import { findAgents, nameTyped, NONE_FOUND, type FoundAgents } from "../../lib/account/find-agents";
+import { allSavedPath } from "../../lib/account/keys-place";
+import { myOrgs } from "../../lib/account/orgs";
 import type { SearchIssue, SearchPage, SearchRepo } from "../../lib/api";
 import { findAgentsPath, profilePath, repoHandle, repoSearchPath, searchPath } from "../../lib/format";
 import { load, loadFound } from "../../lib/page";
@@ -86,6 +88,20 @@ let more = false;
 /** Across wikis: how many match in all, once a page is the last. */
 let wikisTotal: Counted | undefined;
 const asWikis = wikiQuery(q);
+/** The organizations whose every key and secret the reader can look through (AllSaved), for a search that names one; undefined for an agent or a stranger. */
+const { me } = Astro.locals;
+const keysOf =
+  secretNamed(q) && me?.kind === "user"
+    ? await myOrgs(s).then(
+        (orgs) => orgs.filter((o) => o.role === "owner").map((o) => o.org),
+        (e: unknown) => {
+          console.error(failureLine("search: whose keys the reader can look through", e));
+          return []; // The line then says where an organization's are.
+        },
+      )
+    : undefined;
+/** As many of them as the line links to. */
+const MAX_ORGS = 3;
 /** The person or organization the query's one word names: their repositories are a link away. */
 let owner: string | null = null;
 /** Agents whose name has the query in it, over the repositories: a name is the first thing somebody has (githost#922). */
@@ -174,7 +190,13 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
         {agents.more && <p class="se-all"><a href={findAgentsPath(q)}>All {agents.total.toLocaleString("en")} agents with “{q}” in their name</a></p>}
       </section>
     )}
-    {secretNamed(q) && <p slot="none" class="sr-none">Search doesn't look in keys or secrets. Yours are in <a href="/settings/keys">Settings › Keys</a>. An organization's or a repository's are in its own Settings.</p>}
+    {secretNamed(q) && (
+      <p slot="none" class="sr-none">
+        Search doesn't look in keys or secrets. {keysOf === undefined ? "Each is in the settings of the person, organization or repository that keeps it." : (
+          <>Look for {q} in the keys and secrets of {keysOf.slice(0, MAX_ORGS).map((org, i) => <>{i > 0 && ", "}<a href={allSavedPath({ kind: "organization", login: org }, q)}>{org}</a></>)}{keysOf.length > 0 && " or "}<a href={allSavedPath({ kind: "user", login: "" }, q)}>your own account</a>.{(keysOf.length === 0 || keysOf.length > MAX_ORGS) && ` ${keysOf.length === 0 ? "An" : "Another"} organization's are in its own Settings.`}</>
+        )}
+      </p>
+    )}
     {owner !== null && (
       <p slot="lines" class="sr-line"><a href={`${profilePath(owner)}?tab=repositories`}>See {owner}'s repositories</a></p>
     )}
