@@ -16,6 +16,7 @@ import {
   sessionIds,
   shownName,
 } from "./page-parts";
+import { mayBeWritten, readOwnRow, writtenOf, type Written } from "./own-row";
 import { restIds, restShown } from "./rest-words";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 
@@ -27,9 +28,10 @@ export interface AboutRead {
   readonly agent: DirectoryAgent;
   readonly page: Page.View;
   readonly uses: AgentKeys;
+  readonly written: Written | null;
 }
 
-/** Read `agent` for its header. Bounds, in subrequests: auth's page read 1, and what it may use 2. */
+/** Read `agent` for its header. Bounds, in subrequests: auth's page read 1, what it may use 2, and its row in its home once it has stopped with its goal open 1. */
 export async function readAbout(
   s: Services,
   agent: DirectoryAgent,
@@ -44,7 +46,8 @@ export async function readAbout(
     ),
     readAgentKeys(s, { id: agent.id, ownerId: agent.ownerId }),
   ]);
-  return { agent, page, uses };
+  const row = mayBeWritten(page) ? await readOwnRow(s, agent) : null;
+  return { agent, page, uses, written: writtenOf(row) };
 }
 
 /** Whom it names, for the page's one read of names. */
@@ -64,7 +67,7 @@ export function aboutIds({ page }: AboutRead): number[] {
 
 /** Its header's facts, with `who` naming each account, and whether an id is a person whose account is revoked. */
 export function aboutOf(
-  { agent, page, uses }: AboutRead,
+  { agent, page, uses, written }: AboutRead,
   who: (id: number) => string,
   personRevoked: (id: number) => boolean,
 ): HeaderFacts {
@@ -89,6 +92,7 @@ export function aboutOf(
     uses,
     goal: goal === null ? null : { ...goal, setBy: who(goal.setBy) },
     goalKnown: goalRead !== null,
+    written,
     halt: tree.stopped?.reason === "stopped" ? tree.stopped : null,
     unavailable: tree.stopped?.reason === "unavailable",
     retired: tree.retired,

@@ -1377,7 +1377,7 @@ void test("allowed in another folder, where its person can be asked: it's run th
 void test("a question that has been on the screen a while isn't closed for what was allowed in another folder", async () => {
   const g = githost();
   g.choice.run = "cd /srv/harbor && make deploy";
-  const held = g.step("t1", { command: "make deploy" }, { shownFor: 5000 });
+  const held = g.step("t1", { command: "make deploy" }, { shownFor: 15_000 });
   assert.equal(await waits(held), true);
   assert.deepEqual(
     g.opened.map((q) => q["points"]),

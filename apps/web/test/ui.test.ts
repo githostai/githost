@@ -2297,6 +2297,31 @@ void describe("server rendering", () => {
       /class="ah-unheard"[^>]*>its machine is still on</,
     );
     assert.doesNotMatch(ended.html, /still finishing/);
+    // A command it asked for on githost's own machine outlives the stop: shown, with a no and no Allow (githost#841).
+    const words = ended.html.replace(/<\/?span[^>]*>/g, "");
+    const asked = words.slice(
+      words.indexOf('<section class="ask"'),
+      words.indexOf("</section>", words.indexOf('id="question"')),
+    );
+    assert.match(asked, /make deploy ENV=staging/);
+    assert.match(
+      asked,
+      /builder-1 is stopped, so this can(?:'|&#39;)t run, and can(?:'|&#39;)t be allowed now\. Once builder-1 is started again, you can allow it here\./,
+    );
+    assert.match(asked, /Don(?:'|&#39;)t allow…/);
+    assert.doesNotMatch(asked, /Allow once|data-awaits|If you allow this/);
+    // Pressed on a page read before the stop, a yes is refused in the page's own words.
+    const refused = await post({
+      question: "q1",
+      read: "digest-q1",
+      answer: "allow",
+    });
+    assert.equal(
+      new URL(refused.headers.get("location")!, base).searchParams.get(
+        "failed",
+      ),
+      "Nothing was allowed: builder-1 is stopped. Once it's started again, you can allow this here.",
+    );
     assert.match(ended.html, /Start it again/);
     // Its own computer went quiet: it may still have what it was given, and can be stopped there.
     await post({ action: "again" });
@@ -2660,6 +2685,51 @@ void describe("server rendering", () => {
       await start.text(),
       /href="\/agents\/ada\/old-scribe\/sessions\/s16"/,
     );
+  });
+
+  void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const up = server;
+    // Its Account has it at rest, and its row in its home has when she wrote.
+    const told = async (is: boolean) => {
+      for (const [domain, worker, name] of [
+        ["AccountDomain", "githost-web", `a${String(2 ** 40 + 1)}`],
+        ["TenantDomain", "githost-web", "t101"],
+      ] as const) {
+        const ns = await up.getDurableObjectNamespace(domain, worker);
+        const r = await ns
+          .get(ns.idFromName(name))
+          .fetch("https://domain/__told", {
+            method: "PUT",
+            body: JSON.stringify(is),
+          });
+        assert.equal(r.status, 204);
+      }
+    };
+    t.after(() => told(false));
+    await told(true);
+    // Its own page, and one under its header, which read it apart.
+    for (const [path, most] of [
+      ["", 22],
+      ["/messages", 9],
+    ] as const) {
+      const r = await fetch(`${base}/agents/ada/builder-1${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      const html = await r.text();
+      const header = html.slice(
+        html.indexOf('data-live-part="header"'),
+        html.indexOf("</header>", html.indexOf('data-live-part="header"')),
+      );
+      assert.match(header, /id="ah-state"[\s\S]*?>Resting</);
+      assert.match(
+        header,
+        /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
+      );
+      assert.doesNotMatch(header, /Goal not done|nothing is in its way/);
+      const calls = Number(r.headers.get("x-githost-web-subrequests"));
+      assert.ok(calls <= most, `${path}: ${String(calls)} calls`);
+    }
   });
 
   void test("a retired agent's page says that a download isn't complete, and which files it lacks, before it's pressed (githost#1023)", async () => {

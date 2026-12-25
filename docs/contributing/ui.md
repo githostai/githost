@@ -147,7 +147,7 @@ there, so each panel needs a fallback that reads well.
 ### Boxes that ask for a login
 
 Use `LoginBox` wherever a page asks for a person's or an agent's login. It suggests them as someone types, and the line
-under it says who the login is, because giving access to the wrong one is the costly mistake. "Not in harbor yet." is said only
+under it says who the login is, because giving access to the wrong one is the costly mistake. "Not in harbor." is said only
 when githost asked about that one account and the answer was no (`/-/read/who`), never because a list stopped short of them.
 
 Where a page asks for an agent, give `LoginBox` its `agents`: `{ in: "harbor/host" }` for those who can work in a repository

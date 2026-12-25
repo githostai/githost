@@ -118,6 +118,8 @@ interface Props {
   wordsAsked?: ((href: string, since: number) => string | null) | undefined;
   /** The next of the timers it set itself (agent-header.ts timerOf). */
   timer?: TimerShown | null | undefined;
+  /** That it was written to, and rests or waits with its goal open (githost#1067). */
+  word?: { readonly at: number; readonly yours: boolean } | null | undefined;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. */
   wroteBack?: { readonly login: string; readonly at: number; readonly unread: boolean } | null | undefined;
   /** A review it waited for is in, and it hasn't gone on (githost#1028). */
@@ -146,7 +148,7 @@ interface Props {
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
 }
-const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false } = Astro.props;
+const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -330,6 +332,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* After what it asks: news that explains an agent that seems to have forgotten things, and asks nothing. */}
       {steer && !halted && fresh !== null && <p class="ah-need">{fresh}</p>}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && (wroteBack.unread ? ", and it hasn't read that yet" : ", and it hasn't gone on yet")}.</p>}
+      {word !== null && <p class="ah-need">{word.yours ? "You wrote to it" : "It was written to"} <Time at={word.at} format="words" />.</p>}
       {reviewed !== null && reviewSaid !== null && <p class="ah-need">{reviewSaid.before}<a href={reviewed.on.href}>{reviewed.on.text}</a>{reviewSaid.after}{state.state === "waiting" && `, and ${short} hasn't gone on yet`}.</p>}
       {/* Its own page has the panel or card that settles each of these, right under this. */}
       {level > 1 && steer && halted && <p class="ah-need">It stays stopped until it's started again, on <a href={here}>its page</a>.</p>}

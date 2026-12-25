@@ -497,9 +497,9 @@ export interface SessionPage {
  * (HttpError) for an agent or session the viewer can't see.
  *
  * Bounds, in subrequests: directory 1, the session 1, the two it follows 2 at most, the agent itself 1
- * (auth's page read) and what it may use 2, the transcript 1, names 1, runners 1, the agent's activity 4,
+ * (auth's page read), what it may use 2 and its own row 1, the transcript 1, names 1, runners 1, the agent's activity 4,
  * what woke it 2 (its first cause's issue, and which of the others' repositories the viewer reads), what
- * it hasn't pushed 1, its pull requests 1: 18 at most.
+ * it hasn't pushed 1, its pull requests 1: 19 at most.
  */
 export async function sessionPage(
   s: Services,

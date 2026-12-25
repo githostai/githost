@@ -32,8 +32,8 @@ export interface GoalsHad {
  * The goals the agent `login` had, before the act `before` (null: the newest). 404 for an agent the viewer can't see
  * or whose sessions they may not read.
  *
- * Bounds, in subrequests: the directory 1, the agent itself 3 (readAbout), its goals 2, the names 1, and the issues
- * they name 1: 8 at most.
+ * Bounds, in subrequests: the directory 1, the agent itself 4 (readAbout), its goals 2, the names 1, and the issues
+ * they name 1: 9 at most.
  */
 export async function goalsHad(
   s: Services,

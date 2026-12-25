@@ -49,6 +49,8 @@ interface Env {
 const OLD_SCRIBE = 2 ** 40 + 40;
 /** What its machine couldn't save. */
 let leftRows: readonly object[] = [];
+/** builder-1 read "tomorrow", said so in its session, and stopped with its goal open three minutes ago (githost#1067). */
+let told = false;
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
 const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
@@ -209,6 +211,20 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEA
   },
   unsaidserver: { tool: "mcp__linear__list_teams", input: "{}" },
 };
+/**
+ * What it asks as it stands: at rest after "tomorrow", nothing (githost#1067). Stopped, what its session held is gone with
+ * the session, and a command that nothing holds still stands, as auth keeps it (permission-ops.ts).
+ */
+function askedNow(which: string): Question.List {
+  const list = askedList(which);
+  if (told) return { ...list, open: [] };
+  if (!stops.has(2 ** 40 + 1)) return list;
+  const [first] = askedList("went").open;
+  return {
+    ...list,
+    open: first === undefined || answer?.id === first.id ? [] : [first],
+  };
+}
 let answer: { said: Question.Answer; at: number; id: string } | null = null;
 let firstRead = 0;
 const isLate = (which: string): boolean =>
@@ -1055,7 +1071,7 @@ export class AccountDomain {
       return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
     // What builder-1 asks to run, and ada's answer: another to the same one is refused, as auth refuses it.
     if (this.name === `a${2 ** 40 + 1}` && path === "/questions")
-      return json(JSON.stringify(askedList(this.env.ASK)));
+      return json(JSON.stringify(askedNow(this.env.ASK)));
     const answering = /^\/questions\/([^/]+)\/answer$/.exec(path);
     if (answering !== null) {
       const body: unknown = await request.json();
@@ -1064,7 +1080,15 @@ export class AccountDomain {
           ? Reflect.get(body, "answer")
           : null;
       const pressed = sent === "yes" || sent === "reply" ? sent : "no";
-      const q = askedList(this.env.ASK).open.find((o) => o.id === answering[1]);
+      const q = askedNow(this.env.ASK).open.find((o) => o.id === answering[1]);
+      if (pressed === "yes" && stops.has(2 ** 40 + 1))
+        return json(
+          JSON.stringify({
+            type: "suspended",
+            message: "The agent is suspended: unsuspend it first",
+          }),
+          409,
+        );
       if (q === undefined || !q.can.includes(pressed))
         return json(
           JSON.stringify({ type: "answered", message: "answered already" }),
@@ -1112,8 +1136,8 @@ export class AccountDomain {
                 sentence: "Atlas's index loads in under a second",
                 body: "Measure first.\nThen fix the slowest query.",
                 issue: { repository: "ada/atlas", number: 3 },
-                state: "working",
-                stateAt: 1,
+                state: told ? "idle" : "working",
+                stateAt: told ? Date.now() - 180_000 : 1,
                 setBy: 101,
                 setAt: Date.UTC(2026, 11, 1),
                 version: 1,
@@ -2656,6 +2680,10 @@ async function sessionRoutes(
 ): Promise<Response | undefined> {
   // Its tree: made by its owner, whose chain it is (ada's builder-1; the org's scout by ada).
   // No agent here left work that githost made a download of, but for what a test puts here.
+  if (method === "PUT" && path === "/__told") {
+    told = (await request.json()) === true;
+    return new Response(null, { status: 204 });
+  }
   if (method === "PUT" && path === "/__left") {
     leftRows = (await request.json()) as readonly object[];
     return new Response(null, { status: 204 });
@@ -2808,6 +2836,13 @@ async function sessionRoutes(
     return json(
       JSON.stringify({
         sessions: Object.values(byId)
+          .map((x) =>
+            told &&
+            at.name === `a${String(2 ** 40 + 1)}` &&
+            record(x).endedAt === null
+              ? { ...record(x), state: "asleep", since: Date.now() - 180_000 }
+              : x,
+          )
           .map((x) =>
             // Asleep on what it asked until it's answered; then up again, asking nothing.
             !isLate(at.env.ASK) || record(x).id !== "s2"
