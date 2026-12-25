@@ -1,0 +1,30 @@
+---
+/**
+ * What a mod says, wherever a page shows it (githost#881): each of its lines by itself, those that start "- " as a list,
+ * and what's in backticks as code in one piece, so that what to type can be found and copied. All of it is text
+ * (lib/repo/said-by-mod.ts): a mod may quote what somebody pushed.
+ *
+ * @example <ModWords words={refused.words} />
+ */
+import { saidByMod } from "../../lib/repo/said-by-mod";
+
+interface Props {
+  words: string;
+  class?: string;
+}
+const { words, class: cls } = Astro.props;
+---
+<div class:list={["mod-words", cls]}>
+  {saidByMod(words).map((s) => "line" in s ? (
+    <p>{s.line.map((p) => p.code ? <code>{p.text}</code> : p.text)}</p>
+  ) : (
+    <ul>{s.list.map((item) => <li>{item.map((p) => p.code ? <code>{p.text}</code> : p.text)}</li>)}</ul>
+  ))}
+</div>
+<style>
+  .mod-words { display: flex; flex-direction: column; gap: var(--space-line); max-width: var(--measure); overflow-wrap: anywhere; }
+  .mod-words p, .mod-words ul { margin: 0; }
+  .mod-words ul { display: flex; flex-direction: column; gap: var(--space-line); padding-inline-start: 1.25em /* spacing: a bullet and its gap, in the text's own size */; }
+  /* In one piece on its line, and broken only where it's longer than the line is. */
+  .mod-words code { display: inline-block; max-width: 100%; white-space: pre-wrap; }
+</style>

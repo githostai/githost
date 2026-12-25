@@ -89,7 +89,8 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   person chose; where nobody chose, where it last ran. One that never ran starts on a computer of its owner's when
   they have any (an online one with room first, else the one seen last, where the start waits), and in githost's own
   container only when they have none. The result's
-  first line says which: "Starting on box (2 of 3)", or "Queued on box, offline since …".
+  first line says which: "Starting on box (2 of 3)", or "Queued on box, offline since …". `model` and `effort` are what
+  it was started on, `null` where nobody chose. Its words then say what the model comes from ([Model and effort](runners.md#model-and-effort)).
   Started again after a stop, a report resumes where it stopped, with its memory, on the runner
   that holds its folder; `agent` shows whether it did, or why it started fresh. `fresh: true`
   starts it fresh from its record. `size` is how big its container is when it runs in githost's

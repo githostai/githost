@@ -10,6 +10,7 @@
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
 import ModStarts from "./ModStarts.astro";
+import ModWords from "./ModWords.astro";
 import { accountPath, currentZone, issuePath, pullPath, releasePath } from "../../lib/format";
 import type { ModHook } from "../../lib/repo/mods-words";
 import { dollars } from "../../lib/spend/spent";
@@ -66,7 +67,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
     </div>
     {m.last !== null && m.last.trouble && m.last.why !== null && <p class="mod-why"><Icon name="alert" /> <span>Last time: {m.last.why}</span></p>}
     {m.last !== null && m.last.unseen !== null && <p class="mod-told">It saw only part of that push: {m.last.unseen}. What it didn't see, it didn't check.</p>}
-    {told !== null && !apart && <p class="mod-told ink-links">{m.refused !== null && <>Refused a push <Time at={m.refused.at} />. </>}{told.to === null ? "Whoever pushed was" : told.to.toLowerCase() === viewer ? "You were" : <><a href={accountPath(told.to, told.to.includes("/") ? "agent" : "User")}>{told.to}</a> was</>} told: {told.words}</p>}
+    {told !== null && !apart && <div class="mod-told ink-links">{m.refused !== null && <>Refused a push <Time at={m.refused.at} />. </>}{told.to === null ? "Whoever pushed was" : told.to.toLowerCase() === viewer ? "You were" : <><a href={accountPath(told.to, told.to.includes("/") ? "agent" : "User")}>{told.to}</a> was</>} told:<ModWords words={told.words} /></div>}
     {told === null && !apart && m.refused !== null && <p class="mod-told">Refused a push <Time at={m.refused.at} />.</p>}
     {m.failed !== null && <p class="mod-why"><Icon name="alert" /> <span>Failed <Time at={m.failed.at} />{about !== null && <> on <a href={about.href}>{about.text}</a></>}{m.failed.why !== null && `: ${m.failed.why.replace(/\.$/, "")}`}.{m.failed.wellSince && " Its runs since went well, or had nothing to do."}</span></p>}
     {m.stopped !== null && <p class="mod-why"><Icon name="alert" /> <span>Stopped partway <Time at={m.stopped.at} />{left !== null && <> on <a href={left.href}>{left.text}</a></>}. It may have done some of its work, and githost won't run it again.</span></p>}

@@ -5,13 +5,13 @@ import {
   copyResponse,
   pageResponse,
 } from "../../../lib/code/page-frame";
-import { blobPath, repoParam } from "../../../lib/format";
+import { blobPath, forkPull, repoParam } from "../../../lib/format";
 import { isWebPage } from "../../../lib/repo/file-names";
 
 /**
  * An HTML file at `?ref=` and `?path=`, running, for the frame on its page (components/RunningPage.astro) and nothing
  * else: asked for in any other way, it's the file's page. Whoever may read the file may read this. With `?copy`, the
- * empty page its copy is printed from.
+ * empty page its copy is printed from. `?pull=` is raw.ts's, for a commit in a pull request's fork.
  */
 export const GET: APIRoute = async ({
   params,
@@ -29,6 +29,6 @@ export const GET: APIRoute = async ({
   const ref = asked === "" ? undefined : asked;
   const code = await locals.services.code();
   return download(async () =>
-    pageResponse(await code.raw(name, { ref, path })),
+    pageResponse(await code.raw(name, { ref, path, pull: forkPull(url) })),
   );
 };

@@ -362,7 +362,25 @@ function onlyAdds(part: Element, next: Element): boolean {
 }
 
 /**
- * A list of things to press, while its reader is on it: each row says what's so now, in the place it had. Where that
+ * Whether what `row` offers is still on offer in `next`: in another row, where one thing asked is said with another, or
+ * among those only named. Where `next` couldn't be read whole (`data-live-unread`) nobody can tell, so it is.
+ */
+function stillOffered(row: Element, next: Element): boolean {
+  const leads = [...row.querySelectorAll('a[data-live-key="act"]')].map((a) =>
+    a.getAttribute("href"),
+  );
+  return (
+    next.querySelector("[data-live-unread]") !== null ||
+    waitingIn(next).has(key(row)) ||
+    [...next.querySelectorAll("a[href]")].some((a) =>
+      leads.includes(a.getAttribute("href")),
+    )
+  );
+}
+
+/**
+ * A list of things to press, while its reader is on it: each row says what's so now, in the place it had. One that's
+ * gone from it keeps its room, marked `data-live-over`, so that it offers nothing that's past (githost#981). Where that
  * leaves the order as it should be, or rows only come after the last, the rest of the part is written too.
  */
 function keepStill(part: Element, next: Element): HeldBack {
@@ -376,7 +394,9 @@ function keepStill(part: Element, next: Element): HeldBack {
   const news = new Map(rowsOf(next).map((r) => [key(r), r]));
   for (const row of rowsOf(part)) {
     const now = news.get(key(row));
-    if (now !== undefined && !filling(row)) become(row, now);
+    if (now === undefined)
+      row.toggleAttribute("data-live-over", !stillOffered(row, next));
+    else if (!filling(row)) become(row, now);
   }
   return held;
 }

@@ -3,7 +3,8 @@
  * An audit log's entries, newest first: an organization's (Settings › Audit log) and a person's own
  * (Settings › Security log). Each of the reader's days (Today, Yesterday, Dec 18) its own sheet; in it, each is a
  * sentence, its kind (a filter), its time of day (the zone in its hover, as every time on githost is the reader's), where it can be changed, and
- * below it what moved. A log is read to answer "what happened that day?" and "was that me at 3 AM?":
+ * below it what moved. How it was made is a clause of its own ("…use key NPM_TOKEN, done with a token"), or the token reads as the key's.
+ * A log is read to answer "what happened that day?" and "was that me at 3 AM?":
  * the day and the hour answer both, where "4 days ago" hides the hour.
  *
  * @example <AuditList rows={page.items} />
@@ -35,7 +36,7 @@ for (const r of rows) {
   {day.rows.map((r) => (
     <li id={`entry-${r.seq}`} class="al-entry">
       <p class="al-line">
-        <span class="al-sentence">{r.sentence}{r.through !== null && ` ${r.through}`}{r.admin && r.what !== "site-admin" && ", as a site administrator"}{r.whyWords !== null && <>, <a href={narrowedTo(Astro.url, "why", r.why ?? "")}>{r.whyWords}</a></>}</span>
+        <span class="al-sentence">{r.sentence}{r.through !== null && `, done ${r.through}`}{r.admin && r.what !== "site-admin" && ", as a site administrator"}{r.whyWords !== null && <>, <a href={narrowedTo(Astro.url, "why", r.why ?? "")}>{r.whyWords}</a></>}</span>
         <span class="al-when"><a href={narrowedTo(Astro.url, "what", r.what)} class="al-what" title={`Show only ${r.whatWords} entries`} aria-label={`${r.whatWords}: show only these entries`}>{r.whatWords}</a> · <Time at={r.at} format="time" />{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
       </p>
       {r.reason !== null && <p class="al-reason">Their reason: “{r.reason}”</p>}

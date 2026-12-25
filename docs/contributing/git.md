@@ -56,6 +56,19 @@ Everything else is built as it's asked for: fetches, shallow and partial clones.
 
 **Heavy work waits its turn for memory.** Every build, fetch, push and background job takes a permit for what it's expected to hold, in one of three lanes, so a pull never waits behind a whole clone (`crates/engine/src/flight.rs`). A shallow clone goes in the pulls' lane too: it holds what its tree does, however long the history is. Whatever turns out to bring a long history, such as `git fetch --unshallow`, takes a clone's permit before it's counted. Work you add that holds memory in proportion to a repository takes one too. A pack built for one client alone stops, and gives its permit back, once that client has been gone for half a minute with none of the pack stored. A clone that others can join goes on. Without permits, thirty clones after a deploy ran the Container out of memory and ended every one of them.
 
+## When the engine dies partway
+
+An engine can end at any moment: its Container runs out of memory, its machine is lost, or a deploy replaces it. Nothing that was accepted is lost by it, because the engine never decides. It writes packs, and a pack counts only once the repository's own object lists it, in the transaction that moves the branch. What each person meets:
+
+- **A push** is asked of the engine again, up to three calls in all, from the pack githost already holds, so git waits a few seconds longer and the push lands. If the third is cut too, git is told to fetch, to see whether the push arrived, and push again.
+- **A clone or a fetch** that streams stored packs needs no engine. One the engine builds is asked for again while git has heard nothing. Once the engine has begun its answer, git is told within about ten seconds that "the pack was cut short… fetch again". It's never given a short pack that looks whole, and the next clone starts afresh.
+- **A merge, a commit page, a file and a code search** are asked for once more, a second later (`apps/repo/src/repo/engine-cut.ts`). A merge asks with the same key and the same clock, so the second writes the same pack in the same place. If that's cut too, the merge box says it wasn't merged and nothing changed, and the next press merges it.
+- **A job in the background** (a repack, an index, a scan) is found lost when the engine is next asked about it, and ends as refused. The next push that makes a repack due starts another, and until then the packs it would have merged serve as they are.
+
+A call that's cut waits before the next: with no wait, a push's three calls were all spent before another engine was up. Reads and merges get one more call, not three, because a request that itself ends the engine ends it for everyone in that repository each time.
+
+`tests/system/engine-dies.test.ts` kills the engine's process at a chosen call to storage in each of these, before the call arrives or once storage has it.
+
 ## Files kept in Git LFS
 
 Git holds a pointer, and git-lfs sends the contents apart from git, by their SHA-256 (`apps/repo/src/lfs/`, and `apps/git/src/lfs.ts` for its API). The bytes go straight between the client and R2, at addresses the repository's Worker signs, so a file of several GB passes through no Worker. A template's copy and a download from a page do stream through one.

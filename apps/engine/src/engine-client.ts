@@ -12,7 +12,7 @@ import type {
 import { unb64url } from "@githost/lib/bytes";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { MAX_PACK_HEAD, splitAt } from "./split-stream.ts";
-import { LAST_CHOICE } from "./engine.ts";
+import { ENGINE_CUT_TYPE, LAST_CHOICE } from "./engine.ts";
 import { PARTS_MAX } from "./flight-bounds.ts";
 import type {
   CodeRequest,
@@ -465,6 +465,15 @@ export const engineReader: EngineReaderClient = {
   },
 };
 
+/** EngineDomain's 503 for a call the engine stopped with, as the error its caller may ask again on. */
+function cutCall(message: unknown): HttpError {
+  return new HttpError({
+    status: 503,
+    type: ENGINE_CUT_TYPE,
+    message: typeof message === "string" ? message : "The git engine stopped",
+  });
+}
+
 /** EngineDomain's client. */
 export const engineDomain: Pick<
   EngineDomainClient,
@@ -537,12 +546,17 @@ export const engineDomain: Pick<
       JSON.stringify(req),
     );
     const type = res.headers.get("content-type") ?? "";
-    if (type.startsWith("application/json"))
-      return {
-        kind: "json",
-        status: res.status,
-        value: await jsonWithin(res, MAX_CODE_JSON_BYTES),
-      };
+    if (type.startsWith("application/json")) {
+      const value = await jsonWithin(res, MAX_CODE_JSON_BYTES);
+      // Not an answer of the engine's: it stopped with the call in it.
+      if (
+        res.status === 503 &&
+        isRecord(value) &&
+        value.type === ENGINE_CUT_TYPE
+      )
+        throw cutCall(value.message);
+      return { kind: "json", status: res.status, value };
+    }
     if (!res.ok) throw await fromHttpErrorResponse(res);
     const size = res.headers.get("x-githost-size");
     return {
@@ -566,6 +580,8 @@ export const engineDomain: Pick<
     // The engine's own refusal of a query it can't read (400 or 422, with its `error`): the
     // searcher's to fix. EngineDomain's refusal of the call itself (a grant, a segment not this
     // repository's: `message`) keeps its status; anything else is the engine failing.
+    if (res.status === 503 && isRecord(v) && v.type === ENGINE_CUT_TYPE)
+      throw cutCall(v.message);
     if (
       (res.status === 400 || res.status === 422) &&
       isRecord(v) &&
