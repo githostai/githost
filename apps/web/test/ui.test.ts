@@ -7617,7 +7617,7 @@ void describe("server rendering", () => {
     const offWords = off.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(
       offWords,
-      /One agent that builder-1 started is still here: scout\. Left running, it goes on doing what builder-1 asks, and can start others here\./,
+      /Started by builder-1 and still here: scout\. ?If you leave it running, it goes on doing what builder-1 asks, and can start others here\./,
     );
     assert.match(
       offWords,
