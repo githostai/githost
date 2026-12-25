@@ -27,15 +27,43 @@ function run(cmd: string, ...args: string[]): void {
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
+/**
+ * A download, which can stall for good: stopped after three minutes, and tried three times. Under sudo the limit is too,
+ * since nobody but root can stop what root runs.
+ */
+function fetches(...line: string[]): void {
+  const limit = ["timeout", "--kill-after=10s", "3m"];
+  const [cmd = "", ...args] =
+    line[0] === "sudo"
+      ? ["sudo", ...limit, ...line.slice(1)]
+      : [...limit, ...line];
+  for (let left = 2; left >= 0; left--) {
+    const r = spawnSync(cmd, args, { cwd: root, stdio: "inherit" });
+    if (r.status === 0) return;
+    console.log(
+      `windows: "${line.join(" ")}" ended with ${String(r.status)}; tries left: ${String(left)}`,
+    );
+  }
+  process.exit(1);
+}
+
 if (process.env.GITHUB_ACTIONS !== "true" || process.platform !== "linux") {
   console.log(
     "windows: not checked here, only on GitHub's Linux machines (away.ts, and main's own runs)",
   );
   process.exit(0);
 }
-run("rustup", "target", "add", TARGET);
-run("sudo", "apt-get", "update", "-qq");
-run("sudo", "apt-get", "install", "-y", "-qq", "gcc-mingw-w64-x86-64", "nasm");
+fetches("rustup", "target", "add", TARGET);
+fetches("sudo", "apt-get", "update", "-qq");
+fetches(
+  "sudo",
+  "apt-get",
+  "install",
+  "-y",
+  "-qq",
+  "gcc-mingw-w64-x86-64",
+  "nasm",
+);
 run(
   "cargo",
   "clippy",
