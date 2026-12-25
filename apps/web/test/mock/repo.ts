@@ -4874,6 +4874,30 @@ const teamRow = (
  * she may not read; ledger-bot, which she stopped, with two below it the page doesn't hold; old-bot,
  * revoked.
  */
+/** acceptance's agents with a machine: up or not, and started for atlas (7), another repository, or none that's named (#902). */
+const WITH_MACHINES: readonly Listing.Listed[] = (
+  [
+    ["keeper", "Available", 7],
+    ["night-watch", "Shutdown", 7],
+    ["going-down", "ShuttingDown", 7],
+    ["in-line", "Queued", 7],
+    ["wanderer", "Available", null],
+    ["resting", "Shutdown", null],
+    ["elsewhere", "Available", 8],
+  ] as const
+).map(([login, state, repoId], i) =>
+  teamRow(2 ** 40 + 9020 + i, login, 0, {
+    name: `The ${login}`,
+    machine: {
+      size: "standard-1",
+      state,
+      since: now - H,
+      idleMinutes: 30,
+      repoId,
+      mayOpen: true,
+    },
+  }),
+);
 const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
@@ -7257,6 +7281,23 @@ export class TenantDomain {
           Number(url.searchParams.get("limit") ?? "50"),
         ),
       );
+    // An organization's agents with a machine, or those whose machine was started for one repository.
+    if (
+      request.method === "GET" &&
+      url.pathname === "/agents/listing" &&
+      url.searchParams.get("sort") === "machine" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t1"
+    ) {
+      const repo = url.searchParams.get("repo");
+      return json({
+        agents: WITH_MACHINES.filter(
+          (a) => repo === null || String(a.machine?.repoId) === repo,
+        ),
+        next: null,
+        total: null,
+      } satisfies Listing.Page);
+    }
     // Nobody is added directly to ada's own notes.
     if (
       request.method === "GET" &&

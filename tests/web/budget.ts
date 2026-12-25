@@ -403,7 +403,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/keys/[...path].astro": 20, // as a person's, with the organization's repositories to choose from (1), the org (3) and the sign-in switches (1)
   "settings/codespaces/[...path].astro": 14, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 16, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
-  "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 9, // the repository's page reads; a secret's form: it and the key (2), plus the shell's; a save and its reply, 2
+  "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 9, // the repository's page reads; the list, its organization's (2) and, as one is deleted, the agents that may still have it (2); a secret's form: it and the key (2), plus the shell's; a save and its reply, 2
   // The shell's 2, then the sealed request's view; an answer that's refused, then shows it again (+1).
   "connect.astro": 4,
   // gh's device flow: the shell's 2, then a look (the address's charge, auth's look), or an approve

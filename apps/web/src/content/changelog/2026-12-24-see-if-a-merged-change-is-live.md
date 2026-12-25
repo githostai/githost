@@ -1,7 +1,7 @@
 ---
 title: "See whether what you merged is live"
 date: "2026-12-24"
-order: 2
+order: 10
 added: "2026-12-25T03:00:00Z"
 docs:
   label: "Report a deployment"

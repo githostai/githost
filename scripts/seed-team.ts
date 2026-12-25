@@ -37,6 +37,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { joinComputer } from "../tests/runner/join.ts";
+import { sealValue } from "../apps/repo/src/ci/secret-seal.ts";
 import { claimFirstAdminSession, signInByLink } from "../tests/signin/claim.ts";
 import {
   before as saidBefore,
@@ -1163,11 +1164,13 @@ async function take(expect: string, ack: J): Promise<J | null> {
   }
   return null;
 }
-async function start(m: Member, answer = true): Promise<void> {
-  const goal =
-    m.goal !== undefined
-      ? { repo: HOST, number: issueNumbers.get(m.goal) }
-      : undefined;
+async function start(
+  m: Member,
+  answer = true,
+  goal = m.goal !== undefined
+    ? { repo: HOST, number: issueNumbers.get(m.goal) }
+    : undefined,
+): Promise<void> {
   const body = {
     runner: runnerId,
     ...(goal?.number !== undefined ? { goal } : {}),
@@ -2832,6 +2835,8 @@ if (MORNING) held();
 //               repository has, one a lead passed on, one with an end, one nobody has, and one name saved twice
 //   computers   three where mara's agents worked in a Claude Code window: her laptop, her old one, last used three weeks
 //               ago, and one nobody knows
+//   machines    a leaked TIDE_STATION_TOKEN among harbor/program's Codespaces secrets, and seven agents that githost runs
+//               (scripts/seed-machines.ts): three at work there and one asleep, two on a goal in words, one in harbor/host
 //   names       two agents called reviewer (harbor's and ines's), four that start with release-notes, and one as long
 //               as a name can be, whose status is as long as people write them; one has no budget, and one no status
 const CHARTS = `${ORG}/charts`;
@@ -2988,6 +2993,8 @@ function access(): void {
       await collaborator(HOST, login("box-trial-9"), { permission: "admin" });
   });
 
+  machines();
+
   // Every key is made up, and its address answers nobody.
   const key = (host: string, path: string) => ({
     value: "not-a-real-key",
@@ -3084,6 +3091,112 @@ function access(): void {
           {},
         );
     });
+}
+
+/** The agents whose machines are githost's: where each was started for (undefined: a goal in words), and what it says. */
+const ON_GITHOST: readonly (readonly [
+  name: string,
+  repo: string | undefined,
+  end: "running" | "asleep",
+  says: string,
+])[] = [
+  [
+    "gauge-reader",
+    PROGRAM,
+    "running",
+    "Reading last night's tide gauges into the program's notes. Four of six are in.",
+  ],
+  [
+    "station-check",
+    PROGRAM,
+    "running",
+    "Asking each tide station for its last hour, to find the one that's two minutes slow.",
+  ],
+  [
+    "tide-notes",
+    PROGRAM,
+    "running",
+    "Writing up why two notebooks disagree on the row ceiling.",
+  ],
+  [
+    "tide-archive",
+    PROGRAM,
+    "asleep",
+    "Last year's readings are packed. I'll go on when somebody asks for the year before.",
+  ],
+  [
+    "harbor-errands",
+    undefined,
+    "running",
+    "Looking for the three oldest questions nobody answered, wherever they were asked.",
+  ],
+  [
+    "link-finder",
+    undefined,
+    "running",
+    "Following every link in the harbor's docs. 212 work, and one doesn't.",
+  ],
+  [
+    "berth-counter",
+    HOST,
+    "running",
+    "Counting the berths on the harbor map against the list in the office.",
+  ],
+];
+/** One secret of harbor/program's that has leaked, and who may have it (githost/githost#902). */
+function machines(): void {
+  at(25, "save TIDE_STATION_TOKEN in harbor/program", async () => {
+    const secrets = `/api/v3/repos/${PROGRAM}/codespaces/secrets`;
+    const key = await call("GET", `${secrets}/public-key`, maraToken);
+    const sealed = sealValue("not-a-real-token", String(key.key));
+    if (sealed === undefined) throw new Error("harbor/program: no public key");
+    await call("PUT", `${secrets}/TIDE_STATION_TOKEN`, maraToken, {
+      encrypted_value: sealed,
+      key_id: key.key_id,
+    });
+  });
+  const made: J[] = [];
+  out.machines = made;
+  ON_GITHOST.forEach(([name, repo, end, says], i) => {
+    const member = mate(name, P, end);
+    crewLive.push(member);
+    at(24, `make ${name}`, () => makeCrewmate(name, P, 6, false));
+    at(22, `start ${name}`, () =>
+      start(
+        member,
+        true,
+        repo === undefined
+          ? undefined
+          : {
+              repo,
+              number:
+                repo === PROGRAM ? 1 + (i % 2) : issueNumbers.get("floor"),
+            },
+      ),
+    );
+    at(20, `${name} says what it's on`, async () => {
+      await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+        text: says,
+      });
+    });
+    if (end === "asleep")
+      at(16, `${name} falls asleep`, async () => {
+        await R("POST", `/sessions/${String(sessions.get(name))}/state`, {
+          state: "asleep",
+          status: "idle",
+        });
+      });
+    at(15, `${name}'s machine`, async () => {
+      made.push({
+        agent: agentIds.get(login(name)),
+        repo:
+          repo === undefined
+            ? null
+            : (await call("GET", `/api/v3/repos/${repo}`, maraToken)).id,
+        state: end === "asleep" ? "Shutdown" : "Available",
+      });
+    });
+  });
 }
 if (ACCESS) access();
 

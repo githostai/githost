@@ -1,0 +1,80 @@
+// A repository's Codespaces secret leaked: mara deletes it, sees which agents may still have it, and stops one
+// (githost/githost#902). Their machines are made up (scripts/seed-machines.ts).
+//
+//   SEED_ACCESS=1 node scripts/look.ts --walk scripts/walk-still-has-it.ts
+import type { Walk } from "./look.ts";
+
+const SECRETS = "/harbor/program/settings/secrets/codespaces";
+const NAME = "TIDE_STATION_TOKEN";
+const HERE = ["gauge-reader", "station-check", "tide-notes"];
+const NOWHERE = ["harbor-errands", "link-finder"];
+const NOT = ["tide-archive", "berth-counter"];
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check } = w;
+  page.setDefaultTimeout(30_000);
+  /** The agents the line that says `words` names. */
+  const named = async (words: string): Promise<string[]> => {
+    const line = page.locator(".copies", { hasText: words });
+    return (await line.count()) === 0
+      ? []
+      : (await line.first().locator("a").allInnerTexts()).toSorted();
+  };
+  const full = (names: readonly string[]) => names.map((n) => `harbor/${n}`);
+  const asThey = async (when: string, here: readonly string[]) => {
+    const likely = await named("probably have it");
+    check(
+      `${when}: those started for harbor/program`,
+      likely.join() === full(here).join(),
+      likely,
+    );
+    const could = await named("so they could have it");
+    check(
+      `${when}: those on a goal in words`,
+      could.join() === full(NOWHERE).join(),
+      could,
+    );
+    const said = (await page.locator(".copies").allInnerTexts()).join("\n");
+    check(
+      `${when}: not one that's off, nor one at work elsewhere`,
+      NOT.every((n) => !said.includes(n)),
+      said,
+    );
+  };
+
+  const ask = `${base}${SECRETS}?confirm=delete&name=${NAME}`;
+  await page.goto(ask);
+  await asThey("asked", HERE);
+  await shot("asked-1440-light");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.locator(".copies").first().scrollIntoViewIfNeeded();
+  await shot("asked-390-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  // One stopped first is off the list by the time the secret goes.
+  await page.goto(ask);
+  await page.getByRole("link", { name: "harbor/gauge-reader" }).click();
+  await page.waitForURL(/\/agents\/harbor\/gauge-reader/);
+  await page.goto(`${page.url().split("?")[0] ?? ""}?confirm=stop#stop`);
+  await shot("stop");
+  await page
+    .getByRole("button", { name: "Stop gauge-reader", exact: true })
+    .click();
+  await page.waitForLoadState();
+  await shot("stopped");
+  let left: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    await page.goto(ask);
+    left = await named("probably have it");
+    if (!left.includes("harbor/gauge-reader")) break;
+    await page.waitForTimeout(1000);
+  }
+  await asThey("one stopped", HERE.slice(1));
+
+  await page.getByRole("button", { name: `Delete ${NAME}` }).click();
+  await page.getByText(`Secret ${NAME} deleted.`).waitFor();
+  await asThey("deleted", HERE.slice(1));
+  await shot("deleted");
+}

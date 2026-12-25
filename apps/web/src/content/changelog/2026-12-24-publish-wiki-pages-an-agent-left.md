@@ -1,7 +1,7 @@
 ---
 title: "Publish the wiki pages an agent left"
 date: "2026-12-24"
-order: 50
+order: 58
 added: "2026-12-24T18:00:00Z"
 docs:
   label: "Publish what an agent left"

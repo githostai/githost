@@ -1914,6 +1914,19 @@ void describe("server rendering", () => {
     );
     const adaRepos = await (await get("/ada?tab=repositories")).text();
     assert.match(adaRepos, /href="\/ada\/notes"[\s\S]*?Admin/);
+    // The list leaves out what a team or an organization gives, so it says so, and an empty one never
+    // says that somebody can open nothing (githost#1063).
+    const graceRepos = await (await get("/grace?tab=repositories")).text();
+    assert.match(
+      graceRepos,
+      /href="\/grace\/notes"[\s\S]*?or what a team or an organization gives grace\./,
+    );
+    const hopperRepos = await (await get("/hopper?tab=repositories")).text();
+    assert.match(
+      hopperRepos,
+      /No repositories to list[\s\S]*?private repositories you can(?:'|&#39;)t open, those others have shared with hopper, or what a team or an organization gives hopper\.[\s\S]*?Everyone with access/,
+    );
+    assert.doesNotMatch(hopperRepos, /has no access to a repository/);
     // An administrator on another person's profile reads their tokens, and their repositories'
     // count; ending the tokens from there isn't offered.
     const grace = await (await get("/grace")).text();
@@ -11260,8 +11273,43 @@ void describe("server rendering", () => {
     const gone = await page(
       "/acceptance/atlas/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
     );
-    assert.match(gone, /Agents and codespaces already running with it keep it/);
-    assert.match(gone, /href="\/orgs\/acceptance\/agents"/);
+    // The agents that may still have it are named, by the repository each machine was started for, asked or done.
+    const named = (html: string): string[] =>
+      [...html.matchAll(/<(?:p|li) class="copies"[^>]*>.*?<\/(?:p|li)>/gs)].map(
+        ([line]) => line.replaceAll(/<[^>]+>/g, "").replaceAll(/\s+/g, " "),
+      );
+    const asked = await page(
+      "/acceptance/atlas/settings/secrets/codespaces?confirm=delete&name=NPM_TOKEN",
+    );
+    for (const lines of [named(gone), named(asked)]) {
+      const said = lines.join("\n");
+      assert.match(
+        said,
+        /started for this repository, so they probably have it: acceptance\/keeper, acceptance\/going-down\.\n/,
+      );
+      assert.match(
+        said,
+        /not started for any one repository, so they could have it: acceptance\/wanderer\.\n/,
+      );
+      assert.match(said, /Agents of other owners who can write here could/);
+      // One in a codespace has its goal's repository's, wherever the codespace is.
+      assert.match(
+        said,
+        /working on acceptance\/atlas in a codespace on any of acceptance's repositories may have it too, and isn't named here\. Stop the codespaces in acceptance's settings\./,
+      );
+      // Not up, or started for another repository.
+      assert.doesNotMatch(said, /night-watch|in-line|resting|elsewhere/);
+    }
+    assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
+    // At the organization, which repository each works in is the reader's to weigh.
+    assert.match(
+      named(
+        await page(
+          "/orgs/acceptance/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
+        ),
+      ).join("\n"),
+      /could have it: acceptance\/keeper, acceptance\/going-down, acceptance\/wanderer, acceptance\/elsewhere\./,
+    );
     assert.match(
       gone,
       /href="\/orgs\/acceptance\/settings\/codespaces#spaces-h"/,
