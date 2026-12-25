@@ -33,7 +33,7 @@ import { rulesOf } from "../../../../lib/repo/protection";
 import { ruleAlso, ruleInShort } from "../../../../lib/rule-words";
 import { unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
-import { PERMISSIONS, alsoThrough, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Collaborator, type Permission } from "../../../../lib/access";
+import { PERMISSIONS, alsoThrough, everyMembers, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Collaborator, type Permission } from "../../../../lib/access";
 import ForkAllows from "../../../../components/repo/ForkAllows.astro";
 import { forkAllows } from "../../../../lib/repo/forks";
 import { accessView, cancelInvitation, grantAccess, grantTeam, reachesNow, removeAccess, removeTeam } from "../../../../lib/repo/access";
@@ -155,6 +155,7 @@ const heading = org !== null ? "Collaborators and teams" : "Collaborators";
 const invites = view.invites;
 /** Where whoever is invited accepts: the same address for all of them, and for whoever answers for an agent. */
 const accepting = new URL(`${repoPath(name)}/invitations`, Astro.url.origin).href;
+const atLeast = everyMembers(collaborators);
 const teams = view.teams;
 // The add-a-team menu: the org's first 100 teams as suggestions; past them, any team's name typed.
 // Teams are an org's: a person's repository has none to add.
@@ -301,7 +302,7 @@ const FEW = 10;
         <h2 id="direct-h">{everywhere ? "Agents with a role on every repository" : writesMain ? <>{view.writers === undefined ? "Who" : view.writers.ref} can push to <code>{main}</code></> : role !== undefined ? GROUP_TITLE[role] : "People and agents"}</h2>
         {total !== undefined && total > 0 && !some && <p class="set-count">{total === 1 ? "1 can reach it" : `${String(total)} can reach it`}</p>}
       </div>
-      {!some && <p class="set-sub ink-links">Everyone who can reach it, whatever way they came by it, highest role first.</p>}
+      {(!some || (atLeast?.role !== undefined && !everywhere)) && <p class="set-sub ink-links">{!some && "Everyone who can reach it, whatever way they came by it, highest role first."}{atLeast?.role !== undefined && !everywhere && <>{!some && " "}Every member of {owner} has at least {ROLE_NAME[atLeast.role]}, through <LiftedBy by={atLeast} org={owner} link={ownsOrg} />.</>}</p>}
       {/* The question behind the list, after something was pushed that shouldn't have been: writing here isn't always pushing to main. */}
       {main !== null && !everywhere && finding === "" && role === undefined && (
         <p class="ac-every ink-links"><span class="ac-main-icon"><Icon name="git-branch" /></span> <span>
@@ -337,6 +338,7 @@ const FEW = 10;
                     const every = isEverywhere(c);
                     const by = c.sources[0];
                     const also = alsoThrough(c.sources);
+                    const ways = [...also.teams, ...(also.more > 0 ? [plural(also.more, "other team")] : [])];
                     // The heading says the role; the row, only what's other than that: 160 rows that repeat it hide the few that differ.
                     const limited = may !== null && writes(may) && c.lifted === undefined && ((c.refPatterns?.length ?? 0) > 0 || (c.paths?.length ?? 0) > 0);
                     return <li class="ac-row">
@@ -356,7 +358,7 @@ const FEW = 10;
                             {/* Where it comes from, unless it was given here. */}
                             {by !== undefined && by.kind !== "direct" && <p class="set-row-d ink-links">{by.kind === "all" ? <>Has <a href={`${accountPath(c.login, "Bot")}#may-h`}>{by.role === undefined ? "a role" : ROLE_NAME[by.role]} on every repository of {owner}'s</a>, new ones included</> : by.kind === "team" && by.team !== undefined ? <>Through the <a href={teamPath(owner, by.team)}>{by.team}</a> team</> : by.kind === "owner" ? "Owns it" : by.owns === true ? `An owner of ${owner}` : <>Through {ownsOrg ? <a href={`${orgSettingsPath(owner)}/member-privileges`}>{owner}'s base permissions</a> : `${owner}'s base permissions`}</>}{c.given && `, and was given ${permissionLabel(c.permission)} here`}.</p>}
                             {/* And every other way in, which stays when the first is taken away. */}
-                            {also.named.length > 0 && <p class="set-row-d ink-links">Also {also.named.map((x, i, all) => <>{i > 0 && (i === all.length - 1 && also.more === 0 ? " and " : ", ")}{x.role === undefined ? "" : `${ROLE_NAME[x.role]} `}through <LiftedBy by={x} org={owner} link={ownsOrg} /></>)}{also.more > 0 && ` and ${plural(also.more, "other team")}`}.</p>}
+                            {ways.length > 0 && <p class="set-row-d ink-links">Also {ways.map((x, i) => <>{i > 0 && (i === ways.length - 1 ? " and " : ", ")}{typeof x === "string" ? x : <>{x.role === undefined ? "" : `${ROLE_NAME[x.role]} `}through <LiftedBy by={x} org={owner} link={ownsOrg} /></>}</>)}.</p>}
                             {/* Roles add up: a limit does nothing while a team or the base permission lets them write. */}
                             {c.lifted !== undefined && writes(c.permission) && (c.refPatterns?.length || c.paths?.length) && (
                               <p class="set-row-d ink-links">
