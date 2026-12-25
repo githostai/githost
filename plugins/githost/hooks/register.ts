@@ -10314,7 +10314,18 @@ export const allowedHint = (allowed: Allowed): string =>
  * What ran isn't the line the agent wrote, so it reads the one that did. Claude Code says itself which folder it's in now.
  */
 export const ranThereNote = ({ run, here }: Allowed): string =>
-  `githost: your person allowed this in another folder than ${here}, so it was run there. This is what ran:\n${run}`;
+  `githost: your person allowed this in another folder than ${here}, so it was run there. This is what ran:\n${run}\nIf you meant ${here}, ask for it there again.`;
+
+/** Said where that line was refused, by a rule about it: the agent never wrote it. */
+export const triedThereNote = ({ run }: Allowed): string =>
+  `githost: your person allowed this in another folder, so githost tried it there, as this line, which was refused:\n${run}`;
+
+/**
+ * Said for a command written in the same message as one that was run there: it was meant for the folder the agent
+ * thought it was in, and nobody chose the one its shell is in now.
+ */
+const AFTER_RAN_THERE =
+  "githost: this hasn't been run. A command before it in the same message was run in another folder, where your person allowed it, and your shell may be there now. Read what that one says first, then run this where you mean it to run.";
 
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 
@@ -10637,6 +10648,8 @@ export function register(on: On): void {
   let wokeIn: string | undefined;
   /** The agent has gone somewhere since, and come back or not: from then on, the folder it's in is one it chose. */
   let hasMoved = false;
+  /** The plugin has just gone to another folder for it, in a message whose other commands were written before it knew. */
+  let isUnread = false;
   /** What waits for the person, said above their prompt. */
   let waitingLine: string | undefined;
   on("session.start", async ($, e, next) => {
@@ -11221,6 +11234,8 @@ export function register(on: On): void {
       }
     };
     const isHelper = str(e, "agentId") !== undefined;
+    if (isUnread && !isHelper && e.tool === "Bash")
+      return { deny: AFTER_RAN_THERE };
     // A hook hears one folder from its start to its end, so where a step left the agent shows as the next begins.
     if (!isHelper && (await $.session.cwd().catch(() => undefined)) !== wokeIn)
       hasMoved = true;
@@ -11249,9 +11264,14 @@ export function register(on: On): void {
     )
       return answer;
     const there = await once({ ...e, command: allowed.run });
-    if (!isObj(there.answer) || typeof there.answer.deny === "string")
-      return there.answer;
+    if (!there.ran || !isObj(there.answer)) {
+      const refused = refusalOf(there.answer);
+      return refused === undefined
+        ? there.answer
+        : { deny: `${refused}\n${triedThereNote(allowed)}` };
+    }
     hasMoved = true;
+    isUnread = true;
     const { context } = there.answer;
     return {
       ...there.answer,
@@ -11384,6 +11404,7 @@ export function register(on: On): void {
       isObj(c) ? (str(c, "tool_use_id") ?? []) : [],
     );
     questions?.batchOver(ids);
+    if (isObj(e) && str(e, "agent_id") === undefined) isUnread = false;
     const rules = new Set(ids.flatMap((id) => unsettled.get(id) ?? []));
     for (const id of ids) unsettled.delete(id);
     const said = await next(e);

@@ -540,6 +540,7 @@ const CASES: Case[] = [
         read,
         /so it was run there\. This is what ran:.{1,4}cd \/\S+\/harbor\/tides && touch ran/,
       );
+      assert.match(read, /If you meant \/\S+\/work, ask for it there again/);
       // Claude Code's own words on where that left it.
       assert.match(read, /directory: \/\S+\/harbor\/tides \(was /);
       const [first, second] = stub.questions;
@@ -564,6 +565,26 @@ const CASES: Case[] = [
     },
   },
   {
+    // The second was written for the folder it woke in, by an agent that hasn't read yet that it has moved.
+    name: "allowed in another folder, with another command in the same message: that one doesn't run there",
+    call: 'CALLS [["Bash",{"command":"touch ran"}],["Bash",{"command":"mkdir beside"}]]',
+    mode: "dontAsk",
+    project: ASKS_TOUCH,
+    pointsFrom: "touch ran",
+    keys: [
+      [18, 'CALL Bash {"command":"mkdir later"}'],
+      [20, "\r"],
+    ],
+    seconds: 28,
+    holds: ({ made, read }) => {
+      assert.equal(made("harbor/tides/ran"), true);
+      assert.equal(made("harbor/tides/beside"), false);
+      assert.equal(made("beside"), false);
+      assert.match(read, /this hasn't been run\. A command before it/);
+      assert.equal(made("harbor/tides/later"), true, "it has read it by then");
+    },
+  },
+  {
     name: "allowed in another folder, where a rule refuses going there: it's refused, and nothing is used",
     call: 'CALL Bash {"command":"touch ran"}',
     mode: "dontAsk",
@@ -578,7 +599,7 @@ const CASES: Case[] = [
     seconds: 24,
     holds: ({ made, ran, read, stub }) => {
       assert.equal(ran || made("harbor/tides/ran"), false);
-      assert.match(read, /denied/);
+      assert.match(read, /so githost tried it there, as this line/);
       assert.deepEqual(stub.questions, []);
     },
   },
