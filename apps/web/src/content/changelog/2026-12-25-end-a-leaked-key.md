@@ -1,7 +1,7 @@
 ---
 title: "See who has a leaked key, and where else it is"
 date: "2026-12-25"
-order: 2
+order: 4
 added: "2026-12-25T18:00:00Z"
 docs:
   label: "Take a key away"
@@ -13,4 +13,5 @@ lists the other places in your account that save a key or a secret under the sam
 one of its owners, and says which repositories it hasn't checked yet.
 
 Removing a key from githost doesn't end it at its service, and the page reminds you to do that. Once it's removed, **See
-who had it** opens the log.
+who had it** opens the log. When you delete a secret instead, the page leads to the agents, codespaces and runs that may
+still be running with it.

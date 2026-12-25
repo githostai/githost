@@ -691,7 +691,10 @@ const LEDGER_UNNAMED: Record<string, string> = { allot: "Given away", release: "
 // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not; the
 // Sessions tab's form stays for a session whose goal auth hasn't told.
 const goalHere = head !== null && head.goalAt !== null;
-const goalChanging = tab === "overview" && Astro.url.searchParams.get("goal") === "1";
+const goalAsked = tab === "overview" ? Astro.url.searchParams.get("goal") : null;
+const goalChanging = goalAsked === "1";
+/** Which of its goal's forms the address opens: Home's "Not yet…" leads to the box for what's missing (githost#1061). */
+const goalOpen = goalChanging ? "change" : goalAsked === "not-yet" ? "not_yet" : undefined;
 // A goal that waits for the viewer, or that they're changing, stands before what the agent last said (githost#893).
 const goalWaitsHere = a !== null && a.goal !== null && goalWaitsOn(a.goal, a.creator, me.name);
 const goalFirst = goalWaitsHere || goalChanging;
@@ -1203,7 +1206,7 @@ const haltRunner = live === undefined ? null : (() => {
     </Flash>
   )}
   </div>
-  {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind !== "ok" ? "Not done." : Astro.url.searchParams.get("then") === "going" ? undefined : "Done."} focus class="profile-flash">{note.text}{keysToo !== "" && ` ${keysToo}`}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
+  {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind !== "ok" ? "Not done." : Astro.url.searchParams.get("then") === "going" || /* Beside its goal's own Done…, that read as the goal called done (githost#981). */ note.text.startsWith("Sent to ") ? undefined : "Done."} focus class="profile-flash">{note.text}{keysToo !== "" && ` ${keysToo}`}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
         ? <> The {usd(retired.returned)} it hadn't spent went back to <a href={agentPath(retired.to)}>{retired.to}</a>.</>
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
 
@@ -1225,7 +1228,7 @@ const haltRunner = live === undefined ? null : (() => {
       <SinceLooked agent={login} />
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
-      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
+      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} open={goalOpen} />}
       {on !== null && (
         <OnCard status={on.latest} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
@@ -1262,7 +1265,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* What it's for, asked for, made of and running: one set of rows. */}
       <div class="pf-rows">
       <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
-      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
+      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} open={goalOpen} />}
       <div class="live-bit" data-live-part="where">
         {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
       </div>

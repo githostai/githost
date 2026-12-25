@@ -91,7 +91,21 @@ function answersTo(
   }
 }
 
-export type { PermissionLine as Line, PermissionVal as Val, Waits };
+/** A yes that waits for nearly what the agent asks for, and what runs it: Question.Opened's, where nobody is asked. */
+interface PermissionNear {
+  readonly id: string;
+  readonly run: string;
+  readonly folder: string;
+  readonly settings: readonly string[];
+  readonly part?: true;
+}
+
+export type {
+  PermissionLine as Line,
+  PermissionNear as Near,
+  PermissionVal as Val,
+  Waits,
+};
 export {
   WAITS,
   GOOD_FOR_MS,

@@ -1256,3 +1256,38 @@ void test("its goal not done, only a word from whoever set it or heads its chain
   assert.equal(after("ines"), "goal-not-done");
   assert.equal(after("lena", 1_400), "goal-not-done");
 });
+
+void test("a review is news until the agent says again that its goal is done (githost#981)", () => {
+  const live: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    endedAt: null,
+    endedWhy: null,
+    stopCause: null,
+    endedBy: null,
+  };
+  const on = { text: "ada/maps#2", href: "/ada/maps/pull/2" };
+  const reviewed = { said: "changes_requested", byReader: true, on } as const;
+  const head = (state: "working" | "says_done") =>
+    seen({
+      goal: { state, stateAt: 2_000, setBy: "ines" },
+      resting: {
+        kind: "waiting",
+        clauses: [],
+        since: 2_000,
+        asking: null,
+        asked: null,
+        wroteBack: null,
+        reviewed,
+      },
+      sessions: {
+        sessions: [live],
+        compact: { state: "asleep", since: 2_000, session: "s1" },
+        live,
+        budget: null,
+        yourLogin: false,
+      },
+    }).reviewed;
+  assert.deepEqual(head("working"), reviewed);
+  assert.equal(head("says_done"), null);
+});

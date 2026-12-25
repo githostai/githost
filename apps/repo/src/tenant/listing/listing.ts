@@ -641,6 +641,17 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
   readonly mayCall: boolean;
   /** Absent unless it was asked for. */
   readonly withMe?: ListingWithMe | undefined;
+  /**
+   * The newest message the reader sent it, once it has read it: when it did, and when it first wrote to them after
+   * that message (githost#981). Said of those a person leads, on Home; absent otherwise.
+   */
+  readonly heardYou?: ListingHeardYou | undefined;
+}
+
+/** `wroteAt`: null where it hasn't sent them anything since. It may still have answered as its turn ended. */
+interface ListingHeardYou {
+  readonly at: number;
+  readonly wroteAt: number | null;
 }
 
 /** GET /agents/listing's answer. */
@@ -845,5 +856,6 @@ export type {
   ListingStartableState as StartableState,
   ListingStartableWho as StartableWho,
   ListingStop as Stop,
+  ListingHeardYou as HeardYou,
   ListingWithMe as WithMe,
 };

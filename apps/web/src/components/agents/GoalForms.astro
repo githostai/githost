@@ -60,8 +60,8 @@ interface Props {
   /** It was called done by what the reader did elsewhere, as by merging the pull request that shows it (githost#1038):
    * Not yet alone is offered, to take that back. */
   takeBack?: boolean | undefined;
-  /** "change": the change (or next goal) form open from the start, as a page's own ?goal=1 asks. */
-  open?: "change" | undefined;
+  /** Open from the start: "change", the change (or next goal) form, as a page's own ?goal=1 asks; "not_yet", the box for what's missing (?goal=not-yet). */
+  open?: "change" | "not_yet" | undefined;
 }
 const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, takeBack = false } = Astro.props;
 const called = acted?.called ?? null;
@@ -103,8 +103,9 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
     {(takeBack ? (["not_yet"] as const) : (["done", "not_yet"] as const)).map((verdict) => {
       const field = id(verdict === "done" ? "done" : "why");
       const missing = called === "no-reason" && acted?.verdict === verdict;
+      const asked = open === verdict && acted === null;
       return (
-        <details class="gf-open" open={missing}>
+        <details class="gf-open" open={missing || asked}>
           <summary class:list={[size, { "btn-primary": of === "program" && verdict === "done" }]}>{verdict === "done" ? "Done…" : "Not yet…"}<span class="sr-only"> ({words.whose})</span></summary>
           <form class="gf-form" method="post" action={action} data-awaits>
             <input type="hidden" name="action" value="goal-call" />
@@ -113,7 +114,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
             <input type="hidden" name="verdict" value={verdict} />
             {g.version !== null && <input type="hidden" name="version" value={g.version} />}
             <label for={field}>{verdict === "done" ? words.done : words.notYet}</label>
-            <textarea id={field} name="reason" rows="2" required aria-describedby={[...(missing ? [`${field}-e`] : []), ...(reads === undefined ? [] : [`${field}-r`])].join(" ") || undefined} data-focus-on-load={missing ? "" : undefined}></textarea>
+            <textarea id={field} name="reason" rows="2" required aria-describedby={[...(missing ? [`${field}-e`] : []), ...(reads === undefined ? [] : [`${field}-r`])].join(" ") || undefined} data-focus-on-load={missing || asked ? "" : undefined}></textarea>
             {missing && <p class="gf-note" id={`${field}-e`}>{verdict === "done" ? `Say what shows it, in a few words: ${words.kept}.` : "Say what's missing, so it knows what to do next."}</p>}
             {reads !== undefined && <p class="gf-quiet" id={`${field}-r`}>{reads}</p>}
             <button class:list={[size, { "btn-primary": mine }]} type="submit">{verdict === "done" ? words.finish : "Send it back"}</button>

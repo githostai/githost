@@ -517,8 +517,13 @@ export function headerOf(
     rested && head.state.live && a.resting?.kind === "waiting"
       ? a.resting.wroteBack
       : null;
+  // Having said since that its goal is done, it has gone on from that review: a review that sends it back takes the claim
+  // away (githost#981).
   const reviewed =
-    rested && head.state.live && a.resting?.kind === "waiting"
+    rested &&
+    head.state.live &&
+    a.resting?.kind === "waiting" &&
+    a.goal?.state !== "says_done"
       ? a.resting.reviewed
       : null;
   const wroteBack =
