@@ -34,10 +34,10 @@ export default async function walk(w: Walk): Promise<void> {
     head: "agents/boat-pages",
     base: "main",
     title: "A page for each boat",
-    body: "Each boat has a page, and they lead to each other.",
+    body: `Start with [the boats](${base}/harbor/host/open?ref=agents%2Fboat-pages&path=boats%2Fboats.html). They lead to each other.`,
     reviewers: ["mara"],
   });
-  const start = `${base}/harbor/host/pull/${String(made["number"])}/files`;
+  const start = `${base}/harbor/host/pull/${String(made["number"])}`;
   const heading = page.frameLocator("iframe").locator("h1");
   const on = async (name: string): Promise<void> => {
     await page.waitForURL((u) =>
@@ -54,8 +54,7 @@ export default async function walk(w: Walk): Promise<void> {
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto(start);
-    const first = page.locator('a[href*="/open?"][href*="boats.html"]').first();
-    await first.click();
+    await page.locator("#issue-body a", { hasText: "the boats" }).click();
     await on("boats");
     await follow("marigold");
     await follow("school");
