@@ -331,6 +331,27 @@ describe("followPack", () => {
     expect(opens).toBe(FOLLOW_OPENS);
   });
 
+  it("says within 6 s that a build the engine lost before storing any of it is gone", async () => {
+    const f = await stored(34);
+    const waits: number[] = [];
+    await expect(
+      read(
+        followPack({
+          bucket: { get: () => Promise.resolve(null) },
+          repo: f.repo,
+          prefix: `flights/${f.repo}/${f.plan.hash}`,
+          plan: f.plan,
+          sleep: (ms) => {
+            waits.push(ms);
+            return soon();
+          },
+          open: async () => "unknown",
+        }),
+      ),
+    ).rejects.toThrow(/no longer has this pack's build/);
+    expect(waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(6_000);
+  });
+
   it("reads R2 itself when the engine no longer knows the flight, within PART_LOOKS", async () => {
     const f = await stored(34, { meta: true });
     const out = await read(
