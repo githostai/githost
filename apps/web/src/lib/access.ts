@@ -88,6 +88,29 @@ export const liftedBy = (
       (s.role === "write" || s.role === "maintain" || s.role === "admin"),
   );
 
+/** The ways in a person's row names beside the first: past this many, the rest are counted. */
+const ALSO_NAMED = 3;
+
+/**
+ * What else lets somebody in, beside the highest of `sources` (highest first) and what they were given here: whoever
+ * takes that away has to know of the rest. Nothing for an owner, whom none of it holds.
+ */
+export function alsoThrough(sources: readonly PersonSource[]): {
+  readonly named: readonly PersonSource[];
+  readonly more: number;
+} {
+  const top = sources[0];
+  const rest =
+    top === undefined || top.kind === "owner" || top.owns === true
+      ? []
+      : sources.slice(top.kind === "direct" ? 0 : 1);
+  const others = rest.filter((s) => s.kind === "team" || s.kind === "org");
+  return {
+    named: others.slice(0, ALSO_NAMED),
+    more: Math.max(0, others.length - ALSO_NAMED),
+  };
+}
+
 /** The API's `owner/name` for a page's repository handle (acceptance's are bare names). */
 export const fullName = (repo: string) =>
   repo.includes("/") ? repo : `acceptance/${repo}`;
