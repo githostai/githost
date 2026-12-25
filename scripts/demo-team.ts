@@ -157,27 +157,44 @@ const seeded = JSON.parse(readFileSync(join(work, "seed.json"), "utf8")) as {
   runner?: { token: string };
   live?: { session: string; agent: string; state: string }[];
 };
-const report = async () => {
-  if (seeded.runner === undefined) return;
-  await fetch(`${base}/api/runner/report`, {
+const runner = async (path: string, body: unknown): Promise<unknown> => {
+  const r = await fetch(`${base}/api/runner${path}`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${seeded.runner.token}`,
+      authorization: `Bearer ${seeded.runner?.token ?? ""}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({
-      sessions: seeded.live ?? [],
-      folders: (seeded.live ?? []).map((l) => ({
-        agent: l.agent,
-        bytes: 60_000_000,
-      })),
+    body: JSON.stringify(body),
+  });
+  const text = await r.text();
+  return r.ok && text !== "" ? JSON.parse(text) : undefined;
+};
+let live = seeded.live ?? [];
+/** The sessions githost asked it to stop at the last report. They end at the next, so a stop takes a minute or two. */
+let asked: readonly string[] = [];
+const report = async (): Promise<void> => {
+  if (seeded.runner === undefined) return;
+  try {
+    for (const id of asked) {
+      await runner(`/sessions/${id}/state`, { state: "ended" });
+      live = live.filter((l) => l.session !== id);
+    }
+    const answer = await runner("/report", {
+      sessions: live,
+      folders: live.map((l) => ({ agent: l.agent, bytes: 60_000_000 })),
       disk_free: 182_400_000_000,
       budgets: true,
-    }),
-  }).then(
-    (r) => r.body?.cancel(),
-    () => undefined,
-  );
+    });
+    const stop: unknown =
+      typeof answer === "object" && answer !== null && "stop" in answer
+        ? answer.stop
+        : [];
+    asked = Array.isArray(stop)
+      ? stop.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    // serve is down for a moment (a walk's whileDown): the next beat reports.
+  }
 };
 await report();
 beat = setInterval(() => void report(), 60_000);

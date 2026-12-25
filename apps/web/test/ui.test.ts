@@ -11403,6 +11403,13 @@ void describe("server rendering", () => {
         /not started for any one repository, so they could have it: acceptance\/wanderer\.\n/,
       );
       assert.match(said, /Agents of other owners who can write here could/);
+      // What takes it from one, and what a copy there may outlive.
+      assert.match(
+        said,
+        /press Renew, End session or Stop\. A renewed agent goes on with its work without it\./,
+      );
+      assert.match(said, /named here until its machine is off/);
+      assert.match(said, /Agents that are asleep wake without it\./);
       // One in a codespace has its goal's repository's, wherever the codespace is.
       assert.match(
         said,

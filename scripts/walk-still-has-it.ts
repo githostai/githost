@@ -4,6 +4,9 @@
 //   SEED_ACCESS=1 node scripts/look.ts --walk scripts/walk-still-has-it.ts
 import type { Walk } from "./look.ts";
 
+/** A stop takes a minute or two there. */
+export const minutes = 10;
+
 const SECRETS = "/harbor/program/settings/secrets/codespaces";
 const NAME = "TIDE_STATION_TOKEN";
 const HERE = ["gauge-reader", "station-check", "tide-notes"];
@@ -53,7 +56,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  // One stopped first is off the list by the time the secret goes.
+  // One stopped first is off the list once its machine is.
   await page.goto(ask);
   await page.getByRole("link", { name: "harbor/gauge-reader" }).click();
   await page.waitForURL(/\/agents\/harbor\/gauge-reader/);
@@ -64,12 +67,14 @@ export default async function walk(w: Walk): Promise<void> {
     .click();
   await page.waitForLoadState();
   await shot("stopped");
-  let left: string[] = [];
-  for (let i = 0; i < 20; i++) {
+  // Its machine is on until its session has ended, which the team's computer sees to a minute or two later.
+  await page.goto(ask);
+  await asThey("just stopped", HERE);
+  for (let i = 0; i < 60; i++) {
     await page.goto(ask);
-    left = await named("probably have it");
+    const left = await named("probably have it");
     if (!left.includes("harbor/gauge-reader")) break;
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(5000);
   }
   await asThey("one stopped", HERE.slice(1));
 
