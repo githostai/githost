@@ -1,0 +1,28 @@
+---
+// More people who aren't signed in are reading this repository than its engine has room for, and this one's
+// read was turned away (engine's visitor-line.ts). The middleware rewrites here (lib/caught-page.ts), so the
+// address stays the one asked for, and the page asks again as pages/-/unanswered.astro does.
+import Button from "../../components/Button.astro";
+import ErrorState from "../../components/ErrorState.astro";
+import Layout from "../../layouts/Layout.astro";
+import { UNANSWERED_RELOAD_S } from "../../lib/unanswered";
+Astro.response.status = 503;
+Astro.response.headers.set("retry-after", String(UNANSWERED_RELOAD_S));
+Astro.response.headers.set("cache-control", "no-store");
+const here = Astro.url.pathname + Astro.url.search;
+---
+<Layout title="Busy right now">
+  <ErrorState status={503} title="Many people are reading this repository right now" icon="history">
+    <p>githost couldn't open this page for you yet. If you have an account, sign in and you won't have to wait.</p>
+    <p role="status" data-busy>This page opens by itself as soon as there's room.</p>
+    <Fragment slot="actions"><Button variant="primary" href={here}>Try now</Button><Button href={`/signin?${new URLSearchParams({ next: here })}`}>Sign in</Button></Fragment>
+  </ErrorState>
+  <noscript><meta http-equiv="refresh" content={String(UNANSWERED_RELOAD_S * 2)} /></noscript>
+</Layout>
+<script>
+  import { againIn } from "../../lib/unanswered";
+  import { askUntilOpen } from "../../lib/ask-again";
+  if (document.querySelector("[data-busy]") !== null)
+    // Up to half as long again, so that pages turned away together don't come back together.
+    askUntilOpen(location.href, (asked) => againIn(asked) * (1 + Math.random() / 2), () => location.reload());
+</script>

@@ -17,7 +17,7 @@ const dv = diffView(Astro.url, (c) => Astro.cookies.get(c)?.value);
 if (dv.redirect !== null) return Astro.redirect(dv.redirect, 302);
 // For the log, should the page be answered not found: which step refused (lib/page.ts load).
 const step = (s: string) => (/^[0-9a-f]{7,40}$/.test(oid) ? `commit ${oid}, ${s}` : undefined);
-const found = await repoPage(Astro, name, step("its repository"));
+const found = await repoPage(Astro, name, step("its repository"), "changes");
 if (found instanceof Response) return found;
 const code = await Astro.locals.services.code();
 // The pull request it's read from (pullCommitPath): a fork's commit is only there until it's merged.
