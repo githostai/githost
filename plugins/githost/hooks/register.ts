@@ -442,6 +442,8 @@ const WHY: Record<string, string> = {
   goal: "your goal changed",
   role: "your role changed",
   key_ask: "an agent would like a key you may give it",
+  closed_without_answer:
+    "closed without an answer to your question, which isn't a yes",
 };
 
 /** Why it's yours: githost's reason in words, or its own name for one this version doesn't know. */

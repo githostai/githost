@@ -692,6 +692,34 @@ void describe("the message", () => {
     assert.ok(shown.endsWith("."), shown);
   });
 
+  void test("an issue closed without an answer to its question says that, and that it's no yes (githost#1089)", () => {
+    const d = parseDelivery({
+      delivery: {
+        id: "f",
+        lines: [
+          {
+            thread: "9",
+            reason: "closed_without_answer",
+            subject: {
+              type: "issue",
+              repo: "acme/web",
+              number: 7,
+              title: "Tabs",
+              url: "https://git.example.com/acme/web/issues/7",
+            },
+            change: "closed by ana",
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.equal(
+      render(d).split("\n")[1],
+      `- acme/web#7 "Tabs": closed without an answer to your question, which isn't a yes; closed by ana. Read: https://git.example.com/acme/web/issues/7`,
+    );
+  });
+
   void test("a goal closed says so", () => {
     const d = parseDelivery({
       delivery: {

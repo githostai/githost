@@ -83,6 +83,12 @@ function answersOf(event: Events.Val): readonly number[] {
   return InboxJson.isIdList(answers) ? answers : [];
 }
 
+/** Those of them it leaves without an answer (its payload's `unanswered`). */
+function unansweredOf(event: Events.Val): readonly number[] {
+  const { unanswered } = event.payload;
+  return InboxJson.isIdList(unanswered) ? unanswered : [];
+}
+
 /** The most accounts one event's `tell` reaches; the rest are dropped. */
 const TELL_MAX = 20;
 
@@ -790,6 +796,7 @@ function recordRun(
     unsubscribed: new Set(),
     named: null,
     answers: [],
+    unanswered: [],
     told,
   });
   const id = "r" + String(entity.repoId) + "." + String(event.seq);
@@ -1257,6 +1264,7 @@ function deliver(
     assignees,
     mentions: mentionsOf(event),
     answers: answersOf(event),
+    unanswered: unansweredOf(event),
     participants: page,
     unsubscribed: IssuesSql.selectUnsubscribed(sql, number, [
       row.authorId,

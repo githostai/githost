@@ -694,10 +694,21 @@ function setState(
       ...(closing && change.mergedAs !== undefined
         ? { merged: true, commitOid: change.mergedAs }
         : {}),
-      // Closing it, or opening it again, is an answer too, with no word written.
+      // Whoever waited for them here looks now, with no word written: a merge answers them, and so may the work that
+      // closed it, but closing it by hand is no answer (githost#1089).
       ...(acting === null
         ? {}
-        : heardBy(access, acting, row.number, []).payload),
+        : heardBy(
+            access,
+            acting,
+            row.number,
+            [],
+            [],
+            closing &&
+              change.mergedAs === undefined &&
+              change.pull === undefined &&
+              change.commitOid === undefined,
+          ).payload),
     },
   );
   // The issues here whose last open blocker this was (githost#640) are told it, a page at a time
@@ -1343,7 +1354,9 @@ interface Heard {
 /**
  * Whom someone's words on an issue or pull request, or their closing it, ask to look now
  * (issues-reach.ts): those they mention, the agents waiting there for their answer, and `also`, whom they
- * answer without having been asked in a comment (a review's author). Call it in the write's transaction.
+ * answer without having been asked in a comment (a review's author). `wordless`: they closed it, and that by itself
+ * answers nobody (githost#1089), so whoever asked and has had nothing from them since hears so. Call it in the write's
+ * transaction.
  */
 function heardBy(
   access: Repo.ContextAccess,
@@ -1351,6 +1364,7 @@ function heardBy(
   number: number,
   mentions: readonly Repo.AccountId[],
   also: readonly Repo.AccountId[] = [],
+  wordless = false,
 ): Heard {
   const writes = atLeast(acting, "write");
   if (isAgentId(acting.actor.accountId))
@@ -1365,7 +1379,10 @@ function heardBy(
     acting.actor.accountId,
     !writes,
   );
-  const answers = [...new Set([...asked, ...also])];
+  const answers = [...new Set([...asked.map((a) => a.asker), ...also])];
+  const unanswered = wordless
+    ? asked.filter((a) => a.first).map((a) => a.asker)
+    : [];
   const reach = IssuesReach.judgeReach(mentions, writes, answers);
   const told = IssuesReach.payloadReach(reach);
   return {
@@ -1373,6 +1390,7 @@ function heardBy(
     payload: {
       ...(told === undefined ? {} : { reach: told }),
       ...(answers.length === 0 ? {} : { answers }),
+      ...(unanswered.length === 0 ? {} : { unanswered }),
     },
   };
 }

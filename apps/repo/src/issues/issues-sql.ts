@@ -2781,7 +2781,7 @@ function answerAskers(
   number: number,
   account: Repo.AccountId,
   once: boolean,
-): Repo.AccountId[] {
+): { readonly asker: Repo.AccountId; readonly first: boolean }[] {
   const askers = sql
     .exec<{ asker: number; answered: number }>(
       "SELECT asker_id AS asker, answered FROM issue_asks WHERE number = ? AND account_id = ?",
@@ -2801,7 +2801,7 @@ function answerAskers(
       number,
       account,
     );
-  return askers.map((a) => a.asker);
+  return askers.map((a) => ({ asker: a.asker, first: a.answered === 0 }));
 }
 
 // ---- comments ----
