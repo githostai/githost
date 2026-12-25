@@ -84,7 +84,7 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
                         <ul class="sv-places">{n.places.slice(FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where}</a> · {x.what}</li>)}</ul>
                       </details>
                     )}
-                    {saved.next !== null && i === saved.names.length - 1 && <p class="sv-note">The next page may have more places for this name.</p>}
+                    {saved.goesOn && i === saved.names.length - 1 && <p class="sv-note">The next page has more places for this name.</p>}
                   </div>
                 </li>
               ))}
@@ -95,10 +95,11 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
               <div><Button href={links.next}>Keep looking</Button></div>
             </div>
           ) : (
-            <p class="set-empty">{find !== "" ? (at.after === null ? `No key or secret here has “${find}” in its name.` : `No more names with “${find}” in them.`) : at.after === null ? "No keys or secrets are saved yet." : "No more names."}</p>
+            <p class="set-empty">{find !== "" ? (at.after === null ? `No key or secret here has “${find}” in its name.` : `That was the last of them. Nothing more has “${find}” in its name.`) : at.after === null ? "No keys or secrets are saved yet." : "No more names."}</p>
           )}
         </div>
       </Pagination>
+      {find !== "" && saved.next !== null && saved.names.length > 0 && <p class="sv-note">Not every name has been looked through yet. The next page goes on.</p>}
       <section class="sv-kinds" aria-labelledby="sv-kinds-h">
         <h2 id="sv-kinds-h">Who gets each kind</h2>
         <dl>
@@ -108,7 +109,7 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
           <div><dt>Environment secret</dt><dd>Only jobs that deploy to that environment.</dd></div>
           <div><dt>Codespaces secret</dt><dd>Agents and people's codespaces that work there.</dd></div>
         </dl>
-        <p class="sv-note">The same key may be saved under another name too{org && `, or in somebody's own settings, which only they can see`}.</p>
+        <p class="sv-note">The same key may be saved under another name too{org ? `, or in somebody's own settings, which only they can see` : `. An organization's keys and secrets are in its own settings`}.</p>
       </section>
     </Fragment>
   )}

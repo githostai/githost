@@ -410,6 +410,22 @@ describe("every name saved (githost#1072)", () => {
     );
   });
 
+  it("says when the next page has more places for the last name", async () => {
+    await listed(
+      told([
+        ...Array.from({ length: NamesKept.MAX_LISTED + 1 }, (_, i) =>
+          one("environment", "GO_ON", `e${String(i)}`),
+        ),
+        one("actions", "GO_ON_ALONE"),
+      ]),
+    );
+    const first = await page({ find: "go_on" });
+    expect(first.goesOn).toBe(true);
+    const second = await page({ find: "go_on", after: first.next ?? "" });
+    expect(second.entries.map((e) => e.name)).toEqual(["GO_ON", "GO_ON_ALONE"]);
+    expect(second).toMatchObject({ goesOn: false, next: null });
+  });
+
   it("reads them in the order of the index, without sorting them all", async () => {
     const plan = await runInDurableObject(
       tenantOf(ORG),

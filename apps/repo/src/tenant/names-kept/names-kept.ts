@@ -44,6 +44,8 @@ interface List {
   readonly entries: readonly Entry[];
   /** Where the next page starts; null: this is the last. A search's page may be short, or empty, with one after it. */
   readonly next: string | null;
+  /** Whether the next page starts with more places for the last name here. */
+  readonly goesOn: boolean;
   readonly unknown: Unknown;
 }
 

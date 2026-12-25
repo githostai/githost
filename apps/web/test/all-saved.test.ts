@@ -25,6 +25,7 @@ void test("a name is listed once, whatever its capitals, with each place that sa
   const all = allSavedOf(org, {
     entries,
     next: null,
+    goesOn: false,
     unknown: { repositories: [orbit], total: 3, own: ["actions"] },
   });
   deepStrictEqual(

@@ -151,8 +151,13 @@ async function list(
   const shown = entries.at(-1);
   const stop =
     found.length > entries.length && shown !== undefined ? keyOf(shown) : end;
+  const following = found[entries.length]?.name ?? read[looks]?.name;
   return {
     entries,
+    goesOn:
+      shown !== undefined &&
+      following !== undefined &&
+      NamesKept.folded(following) === NamesKept.folded(shown.name),
     next: stop === null ? null : NamesKept.formatKey(stop),
     unknown: unknownOf(access, own),
   };

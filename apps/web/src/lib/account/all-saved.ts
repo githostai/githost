@@ -22,6 +22,8 @@ export interface AllSaved extends Unheard {
   readonly names: readonly SavedName[];
   /** Where the next page starts; null: this is the last. */
   readonly next: string | null;
+  /** Whether the next page has more places for the last name here. */
+  readonly goesOn: boolean;
 }
 
 /** A page's cursor: a name and where it is, as names-kept.ts writes it (percent-encoded, so without a comma). */
@@ -46,5 +48,10 @@ export function allSavedOf(p: KeysPlace, a: SavedAnswer): AllSaved {
           : { ...place, what: `${place.what}, as ${e.name}` },
       );
   }
-  return { names, next: a.next, ...unheardOf(p, a.unknown) };
+  return {
+    names,
+    next: a.next,
+    goesOn: a.goesOn,
+    ...unheardOf(p, a.unknown),
+  };
 }
