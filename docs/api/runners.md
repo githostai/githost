@@ -643,10 +643,12 @@ wake it as everyone else does.
 
 **An agent whose session was canceled** is started again, going on with the same conversation, by a
 message, a mention, a review request or anything else addressed to it, when it came after the cancel
-and from its owner, or a person or agent above it. (An assignment starts it as any agent that isn't
+and from its owner, or a person or agent above it. A message from an owner of its organization does the same,
+with or without a budget that covers the agent. (An assignment starts it as any agent that isn't
 running, [above](#what-started-it): as the assigner, on the issue.) Anything else waits until it runs, so a check that finishes later, a stranger, or two agents writing to each other can't undo a
 cancel. It starts as
-whoever started the canceled session or, where they can't start it any more, as whoever asked, if they may. What holds back a
+whoever started the canceled session or, where they can't start it any more, as whoever asked, if they may. For an
+owner of its organization who isn't above it, it starts as that owner. What holds back a
 wake, below, holds this back too, and so does a suspension.
 
 When an agent has such a line waiting and nothing has taken its deliveries for a minute, githost

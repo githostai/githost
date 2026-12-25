@@ -519,7 +519,7 @@ describe("an environment's secrets", () => {
     const list = await call(w, "GET", at);
     expect(list.body).toMatchObject({
       totalCount: 1,
-      secrets: [{ name: "DEPLOY_KEY" }],
+      secrets: [{ name: "DEPLOY_KEY", valueBy: OWNER }],
     });
     expect(JSON.stringify(list.body)).not.toContain('key"');
     expect((await call(w, "GET", "/ci/environments/none/secrets")).status).toBe(

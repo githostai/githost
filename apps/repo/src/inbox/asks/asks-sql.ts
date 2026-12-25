@@ -90,6 +90,23 @@ function letIn(sql: SqlStorage): void {
     .toArray();
 }
 
+/** The same for the lines `keys` alone: the rest wait on. */
+function letInOnly(sql: SqlStorage, keys: readonly string[]): void {
+  const these = JSON.stringify(keys);
+  sql
+    .exec(
+      "DELETE FROM asks WHERE key IN (SELECT value FROM json_each(?)) AND outside > 0 AND pending = '[]' RETURNING key",
+      these,
+    )
+    .toArray();
+  sql
+    .exec(
+      "UPDATE asks SET outside = 0 WHERE key IN (SELECT value FROM json_each(?)) AND outside > 0 RETURNING key",
+      these,
+    )
+    .toArray();
+}
+
 /** Whether a line only others asked for has yet to have its budget asked about: one index row. */
 function anyToAsk(sql: SqlStorage): boolean {
   return (
@@ -108,6 +125,7 @@ export {
   forget,
   hold,
   letIn,
+  letInOnly,
   selectAsk as select,
   forgetAll,
   unask,

@@ -542,17 +542,18 @@ async function wakeCheck(
   return response.json<Session.WakeCheck>();
 }
 
-/** `POST /session/covered`: whether a budget covers the agent (auth `inbox/wake`). */
+/** `POST /session/covered`: whether lines from outside may start the agent's turns (auth `inbox/wake`). */
 async function covered(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  body: Session.CoveredBody,
 ): Promise<Session.Covered> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/session/covered",
-    { json: {} },
+    { json: body },
   );
   return response.json<Session.Covered>();
 }

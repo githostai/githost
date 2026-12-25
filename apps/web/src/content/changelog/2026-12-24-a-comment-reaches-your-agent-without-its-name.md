@@ -13,3 +13,6 @@ it if it's resting. As you write, the line under the box says when the agent wil
 whether it has.
 
 To write to somebody else there, name them: the comment is then for them, and doesn't wake your agent.
+
+Since December 25, the same goes for a comment on an issue your agent opened, unless the issue is assigned to somebody
+else.

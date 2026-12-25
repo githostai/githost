@@ -52,6 +52,7 @@ import { skipParam } from "@githost/lib/page-skip";
 import { FRONTS } from "@githost/lib/route-table";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
+import * as Inbound from "@githost/lib/inbound";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { actingAgent, matchRoute, requireAccepted } from "../route-guard.ts";
@@ -492,6 +493,17 @@ function questionAnsweredOf(body: Json): Inbox.QuestionAnsweredBody {
     until,
     ...(live === undefined ? {} : { live }),
   };
+}
+
+function letInOf(body: Json): Inbox.LetInMessages {
+  const messages = body["messages"];
+  if (
+    !Array.isArray(messages) ||
+    messages.length > Inbound.WAKE_WROTE ||
+    !messages.every(Inbound.isWakeAsked)
+  )
+    return contract("let-in/messages takes {messages: [{by, at}]}");
+  return { messages };
 }
 
 function personSaidOf(body: Json): Inbox.PersonSaid {
@@ -1157,9 +1169,15 @@ class InboxDomain extends DurableObject<Env> {
             );
           return json(answer);
         }
-        if (key === "POST /let-in") {
+        if (key === "POST /let-in" || key === "POST /let-in/messages") {
+          const messages =
+            key === "POST /let-in"
+              ? undefined
+              : letInOf(await readObject(request)).messages;
           const at = context.ports.now();
-          context.storage.transactionSync(() => WakeOps.letIn(context, at));
+          context.storage.transactionSync(() =>
+            WakeOps.letIn(context, messages, at),
+          );
           await SlotsOps.offer(context, at);
           return noContent();
         }

@@ -14,9 +14,11 @@ interface Props {
   at: number;
   /** What happened then, up to the time: "You saved it". */
   was: string;
+  /** What happened may not have been a new value, only a change of who gets it. */
+  maybe?: boolean | undefined;
 }
-const { at, was } = Astro.props;
+const { at, was, maybe = false } = Astro.props;
 /** A leak is mostly dealt with within a day. */
 const NEW = 24 * 60 * 60 * 1000;
 ---
-{Date.now() - at < NEW && <li><strong>{was} <Time at={at} format="words" />{currentZone() !== undefined && <>, at <Time at={at} format="time" /></>}.</strong> If that was to replace one that leaked, keep it: this deletes the new one.</li>}
+{Date.now() - at < NEW && <li><strong>{was} <Time at={at} format="words" />{currentZone() !== undefined && <>, at <Time at={at} format="time" /></>}.</strong> If that {maybe ? "put in a new value," : "was"} to replace one that leaked, keep it: this deletes the new one.</li>}

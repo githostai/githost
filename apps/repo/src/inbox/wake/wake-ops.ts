@@ -14,7 +14,7 @@
 // answers for the agent hears it.
 //
 // A line only others asked for (slots-ops.ts onlyOthers) is no cause until a budget is known to cover
-// the agent: auth is asked once (a "cover" message on the same queue), whether or not it listens, and
+// the agent, or an owner of its organization to have written it as a message (githost#902): auth is asked once (a "cover" message on the same queue), whether or not it listens, and
 // lets the lines in (letIn) when one does. Until then they wait for a turn something else starts.
 //
 // Listening is an open channel (ctx.getWebSockets()), never a row: a listen and its close write
@@ -497,6 +497,25 @@ function check(context: Ctx.Context, listening: boolean, at: number): Judgment {
     : { ...j, next: Math.min(j.next ?? goneNext, goneNext) };
 }
 
+/**
+ * Each writer's newest of `messages`, newest first (≤ WAKE_WROTE), so nobody writing often hides another. By its line's
+ * time, which is how letIn finds the ones auth names.
+ */
+function newestOfEach(
+  messages: readonly SlotsSql.WaitingRow[],
+): readonly Inbound.WakeWrote[] {
+  const newest = new Map<number, number>();
+  for (const r of messages) {
+    const by = stored(r.actor, actorOf)?.accountId;
+    if (by !== undefined && r.newestAt > (newest.get(by) ?? 0))
+      newest.set(by, r.newestAt);
+  }
+  return [...newest]
+    .map(([by, at]) => ({ by, at, on: null }))
+    .toSorted((x, y) => y.at - x.at)
+    .slice(0, Inbound.WAKE_WROTE);
+}
+
 /** Whether what waits wakes it, or asks auth for a budget. A wake to send is marked said here. */
 function checkWake(
   context: Ctx.Context,
@@ -506,8 +525,19 @@ function checkWake(
 ): Exclude<Judgment, { kind: "took" | "gone" | "unheard" }> {
   const sql = context.sql;
   const agentId = context.entity.accountId;
-  if (AsksSql.anyToAsk(sql) && SlotsSql.askOutside(sql, null))
-    return { kind: "cover", message: { kind: "cover", agentId, at } };
+  const outside = AsksSql.anyToAsk(sql) ? SlotsSql.askOutside(sql, null) : [];
+  if (outside.length > 0) {
+    const wrote = newestOfEach(SlotsSql.messagesOf(sql, outside));
+    return {
+      kind: "cover",
+      message: {
+        kind: "cover",
+        agentId,
+        ...(wrote.length === 0 ? {} : { wrote }),
+        at,
+      },
+    };
+  }
   // A channel is open: the session is there to hear it, and the channel's close judges again.
   if (listening) return { kind: "none", next: undefined };
   const w = waiting(context);
@@ -728,9 +758,17 @@ function settled(context: Ctx.Context, at: number, listening: boolean): void {
   armJudge(context, judgedAt(context, row, at));
 }
 
-/** A budget covers the agent: what only others asked for wakes it too, judged now. In a transaction. */
-function letIn(context: Ctx.Context, at: number): void {
-  AsksSql.letIn(context.sql);
+/**
+ * What only others asked for wakes it too, judged now: all of it, as a budget covers the agent, or only the messages
+ * `said` names, which an owner of its organization wrote (githost#902). In a transaction.
+ */
+function letIn(
+  context: Ctx.Context,
+  said: readonly Inbound.WakeAsked[] | undefined,
+  at: number,
+): void {
+  if (said === undefined) AsksSql.letIn(context.sql);
+  else AsksSql.letInOnly(context.sql, SlotsSql.heldMessages(context.sql, said));
   armJudge(context, at);
 }
 
