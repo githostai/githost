@@ -83,6 +83,8 @@ const cut = sentence.length > CUT ? `${sentence.slice(0, CUT - 1).trimEnd()}…`
 const issueHref = issue === null ? null : issuePath(issue.repository, issue.number);
 const brief = goal === null || goal.body === null ? null : readmeHtml(goal.body);
 const claims = goal?.state === "says_done";
+// It has said it's done again since: what was asked for then is history, not how it stands (githost#981).
+const backSince = claims && goal.claimedAt !== null && call !== null && goal.claimedAt > call.at;
 // Done ends the goal alone. The issue it was set on says the work goes on until somebody closes it, and whoever has just
 // called it done may not think of it again.
 const leftOpen = goal === null && issue !== null && issueHref !== null && named?.state === "open" ? { href: issueHref, text: issueText } : null;
@@ -135,7 +137,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 {heard !== null && heard.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
 {justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read this goal <Time at={heard.at} format="words" />.</p>}
 {of !== null && call !== null && (call.pull !== null ? (
-  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "merged" : "asked for changes on"} {onPull === null ? "the pull request that shows it" : <a href={pullPath(onPull.repo ?? call.pull.repo, call.pull.number)}>{onPull.title}</a>} <Time at={call.at} format="words" />, so this {call.verdict === "done" ? "is done" : "isn't done yet"}.{leftOpen !== null && <> <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
+  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "merged" : "asked for changes on"} {onPull === null ? "the pull request that shows it" : <a href={pullPath(onPull.repo ?? call.pull.repo, call.pull.number)}>{onPull.title}</a>} <Time at={call.at} format="words" />{call.verdict === "done" ? ", so this is done" : backSince ? "" : ", so this isn't done yet"}.{leftOpen !== null && <> <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
 ) : (
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}{leftOpen !== null && <>{stop(callLead)} <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
 ))}

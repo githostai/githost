@@ -2408,6 +2408,14 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /called it done|tern showed|Merged acceptance/);
     assert.match(page, /name="verdict" value="not_yet"/);
     assert.doesNotMatch(page, /name="verdict" value="done"/);
+    // Home's "Not yet…" leads to the box for what's missing, open, with the cursor in it (githost#1061).
+    const notYet = await (
+      await fetch(`${base}/agents/ada/tern?goal=not-yet`, { headers })
+    ).text();
+    const box =
+      /<details class="gf-open" open[^>]*>[\s\S]*?<textarea id="goal-why-\d+"[^>]* data-focus-on-load/;
+    assert.match(notYet, box);
+    assert.doesNotMatch(page, box);
     const card = page.slice(page.indexOf('id="on-h"'));
     const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
     assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
