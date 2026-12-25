@@ -354,7 +354,7 @@ export async function baseOnlyOf(s: Services, org: OrgRef): Promise<BaseOnly> {
     more: only.more,
     keep: only.keep,
     losses:
-      only.losses === null || only.losses === undefined
+      only.losses === null
         ? undefined
         : {
             ...only.losses,
