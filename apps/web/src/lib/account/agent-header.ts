@@ -717,6 +717,8 @@ export function waitsFor(
   canMove = true,
   /** Where its first words start it (where.ts startsWhere); null where the page doesn't know. */
   startsOn: string | null = null,
+  /** What its reader sent before was refused a start, for a reason that may still stand: sending tries, and promises nothing. */
+  refused = false,
 ): string | null {
   if (h.personLeft)
     return `${h.short} reads this once somebody has taken ${h.short} over and started it.`;
@@ -730,7 +732,9 @@ export function waitsFor(
       return `${needsAWay(h.short)} Send this, and ${h.short} starts by itself once that's set up.`;
     return h.budget?.exhausted === true
       ? `${h.short} hasn't started yet, and its budget is spent. It reads this once it's funded and started.`
-      : `${h.short} hasn't started yet. Sending this starts it${startsOn === null ? "" : ` ${startsOn}`}.`;
+      : refused
+        ? `${h.short} hasn't started yet. Sending this tries again.`
+        : `${h.short} hasn't started yet. Sending this starts it${startsOn === null ? "" : ` ${startsOn}`}.`;
   }
   // A start held for a machine: on no step yet, and it reads what's sent as it starts.
   if (h.held !== null)
@@ -770,7 +774,9 @@ export function waitsFor(
       ? `${h.short} reads this once it's started again.`
       : h.budget?.exhausted === true
         ? `${h.short}'s budget is spent. It reads this once it's funded and started again.`
-        : `${h.short}'s session has ended. Sending this starts it again.`;
+        : refused
+          ? `${h.short}'s session has ended. Sending this tries to start it again.`
+          : `${h.short}'s session has ended. Sending this starts it again.`;
   // Asleep, woken and not started, or at work as githost last heard: its computer isn't there to read it (githost#926).
   if (h.offline !== null)
     return `${isOffline(h.offline, `${h.short}'s`)}. ${h.short} reads this once ${h.offline.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;

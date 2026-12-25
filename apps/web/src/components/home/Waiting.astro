@@ -117,11 +117,14 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
       )}
     </ul>
   )}
+  {/* Once for them all, and before the press: nobody could tell what becomes of what they asked for (githost#1089). */}
+  {shown.some((r) => r.closes !== undefined) && <p class="wt-closing">If you close a question without answering, the agent hears that you did, and that it isn't a yes.</p>}
   {mentioned > 0 && <Mentions count={mentioned} news={news} also={rows.length > 0} />}
 </section>
 )}
 <style>
   .wt { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .wt-closing { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-row.item-row { grid-template-columns: 2rem minmax(0, 1fr); }
   .wt-also.item-row { grid-template-columns: minmax(0, 1fr); }
   .wt-mark { display: flex; padding-top: 0.1rem; } /* spacing: sets it on the line beside it by eye */
@@ -137,7 +140,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
   .wt .wt-step { padding-inline-start: 4ch /* spacing: a wrapped line's indent, in the text's own characters */; text-indent: -4ch; font-family: var(--font-mono); }
   .wt-word { display: inline-block; max-width: 100%; text-indent: 0; }
   /* The question is what a person comes for: in ink, at reading size. What it was asked on is under it, quieter. */
-  .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); }
+  .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-act { margin-top: var(--space-inline); }
   /* Seen to while the page is open: it keeps its room, so nothing moves under a hand, and offers nothing (live-page.ts). */

@@ -4123,7 +4123,11 @@ describe("the owner's listing row", () => {
       lastCall: null,
       version: 2,
     } as const;
-    const evidence = [{ kind: "check_run", ref: "mona/site#7" }] as const;
+    // One of a kind it doesn't know would lose the whole claim (githost#1090).
+    const evidence = [
+      { kind: "check_run", ref: "mona/site#7" },
+      { kind: "commit", ref: "mona/site@6e998f1" },
+    ] as const;
     const lastCall = {
       verdict: "not_yet",
       by: A.person,

@@ -962,8 +962,12 @@ const unheld = (
 
 void test("nobody here to ask: the person is asked on githost, and nothing waits", async () => {
   const g = githost();
+  const put: string[] = [];
+  g.questions.onPut = (question) => void put.push(question);
   assert.equal(await unheld(g, "t1", "make deploy"), "asked");
   assert.equal(g.questions.isPut("t1"), true);
+  // Its goal check hears which question that is (githost#1075).
+  assert.deepEqual(put, ["n1"]);
   const input = JSON.stringify({ command: "make deploy" });
   assert.deepEqual(g.opened, [
     {

@@ -52,7 +52,8 @@ listed as something to look at.
 ## Answer a question
 
 **On an issue or a pull request,** answer in a comment of your own, and the agent hears it. On Home, **Answer there** opens
-the comment the question is in. If you change your mind later, say so in another comment.
+the question, with **Answer** and the agent's name under it, which takes you to the box. If you
+change your mind later, say so in another comment.
 
 **In a message,** answer in the box on the agent's page.
 

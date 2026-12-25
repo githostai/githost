@@ -74,6 +74,41 @@ void test("a pull request says whether it's merged: the work may still be only o
   ]);
 });
 
+void test("a commit goes by its short hash and its repository, and leads to its page (githost#1090)", () => {
+  const whole = "6e998f1a0b2c3d4e5f60718293a4b5c6d7e8f901";
+  const it = {
+    before: "commit",
+    name: "6e998f1a in sam/bakery",
+    href: `/sam/bakery/commit/${whole}`,
+    after: null,
+  };
+  const all = given(
+    `sam/bakery@${whole}`,
+    `${HERE}/sam/bakery/commit/${whole}`,
+    "sam/bakery@6E998F1",
+    // Another site's page, and what's no commit.
+    `https://elsewhere.example/sam/bakery/commit/${whole}`,
+    "sam/bakery@main",
+  );
+  assert.deepEqual(shownRefs(all), [], "it has no title to look up");
+  assert.deepEqual(showsDone(all, links, HERE), [
+    it,
+    it,
+    {
+      ...it,
+      name: "6e998f1 in sam/bakery",
+      href: "/sam/bakery/commit/6e998f1",
+    },
+    {
+      before: null,
+      name: `elsewhere.example/sam/bakery/commit/${whole}`,
+      href: `https://elsewhere.example/sam/bakery/commit/${whole}`,
+      after: null,
+    },
+    { before: null, name: "sam/bakery@main", href: null, after: null },
+  ]);
+});
+
 void test("one its reader can't see isn't named to them", () => {
   assert.deepEqual(
     showsDone(
