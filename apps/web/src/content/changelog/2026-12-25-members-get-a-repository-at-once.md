@@ -9,4 +9,5 @@ docs:
 ---
 
 When you add a member of your organization to one of its repositories, they now have the role right away, with nothing to
-accept. They agreed to that when they joined. Somebody from outside the organization still gets an invitation.
+accept. They agreed to that when they joined. Somebody from outside the organization still gets an invitation,
+and githost now gives you the address where they accept, to copy and send them.
