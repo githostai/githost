@@ -130,7 +130,8 @@ export default async function walk(w: Walk): Promise<void> {
   for (let i = 0; i < 5; i++) {
     const { delivery } = await tool(team, lead, "take_delivery", { wait: 1 });
     if (typeof delivery !== "object" || delivery === null) break;
-    await tool(team, lead, "ack_delivery", { id: Reflect.get(delivery, "id") });
+    const id: unknown = Reflect.get(delivery, "id");
+    await tool(team, lead, "ack_delivery", { id });
   }
   await turn(team, lead, LAST, "over");
   // As githost's plugin says it, at the end of each turn.

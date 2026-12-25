@@ -2462,14 +2462,19 @@ async function tenantAgentsSaid(
   ref: Tenant.Ref,
   q: { readonly creatorId: number | null; readonly limit: number },
 ): Promise<Listing.Said> {
-  return (
+  const said = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/agents/said" + query({ creatorId: q.creatorId, limit: q.limit }),
     )
-  ).json<Listing.Said>();
+  ).json<
+    Omit<Listing.Said, "led"> & {
+      readonly led: Older<Listing.Led, "finished">;
+    }
+  >();
+  return { ...said, led: { ...said.led, finished: said.led.finished ?? [] } };
 }
 
 /** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */

@@ -2286,7 +2286,11 @@ describe("the owner's listing row", () => {
     const done = (
       of: readonly number[],
       days: number,
-      { pull = true, state = "done", by = A.person } = {},
+      {
+        pull = true,
+        state = "done",
+        by = A.person,
+      }: { pull?: boolean; state?: string; by?: number } = {},
     ) =>
       within((sql) => {
         for (const i of of) {

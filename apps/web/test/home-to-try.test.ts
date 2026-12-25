@@ -46,7 +46,7 @@ void test("where its comment says more than that sentence, it leads to the rest"
   assert.equal(more?.rest, "/mara/tides/issues/2#issuecomment-40");
   assert.equal(merged?.rest, "/mara/tides/pull/9");
   // Merged by the reader, who was there: the page's first line leaves it out (githost#1085).
-  assert.deepEqual([all?.yours, merged?.yours], [false, true]);
+  assert.deepEqual([all.yours, merged.yours], [false, true]);
 });
 
 void test("three at most, in the order they came, and none in a repository the reader can't read", () => {
