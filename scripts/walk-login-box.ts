@@ -68,6 +68,13 @@ export default async function walk(w: Walk): Promise<void> {
     await rows.filter({ hasText: row }).first().waitFor();
     await on.waitForTimeout(450);
   };
+  /** How far down the page every control stands, the box's own suggestions apart. */
+  const stands = async (on: Page): Promise<string> =>
+    JSON.stringify(
+      await on.evaluate(
+        "[...document.querySelectorAll('main :is(input, button, select, textarea, summary, label)')].filter((e) => e.offsetParent !== null && e.closest('.suggest') === null).map((e) => (e.innerText || e.name || e.id).slice(0, 24) + ' ' + String(Math.round(e.getBoundingClientRect().top + scrollY)))",
+      ),
+    );
   const dark = async (on: Page): Promise<void> => {
     await on.emulateMedia({ colorScheme: "dark" });
   };
@@ -276,6 +283,7 @@ export default async function walk(w: Walk): Promise<void> {
         }
         await box.input.scrollIntoViewIfNeeded();
         await box.input.focus();
+        const stood = await stands(tab);
         // A note beside it ("in harbor") once squeezed a login to a letter a line in the narrowest boxes.
         await type(tab, "mar", "marlow");
         await tab.evaluate(
@@ -303,6 +311,20 @@ export default async function walk(w: Walk): Promise<void> {
           says,
         );
         await shot(`${name}-${size}-light`, false, tab);
+        // The line saying who it is once pushed the roles down, and a tap meant for Read left Write chosen (githost#1063).
+        const now = await stands(tab);
+        check(
+          `${name}, ${size}: nothing moves as they're recognized`,
+          now === stood,
+          now === stood ? "" : `${stood} | ${now}`,
+        );
+        await box.input.fill("");
+        await tab.waitForTimeout(300);
+        check(
+          `${name}, ${size}: nor as the box is emptied`,
+          (await stands(tab)) === stood,
+        );
+        await shot(`${name}-emptied-${size}-light`, false, tab);
       }
     }
   } finally {
