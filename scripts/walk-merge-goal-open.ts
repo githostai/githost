@@ -116,9 +116,9 @@ export default async function walk(w: Walk): Promise<void> {
   await four("goes-on", "#merge .mb-go");
   await merge(first);
   await says(
-    "the card, at once: it's told, and nothing more is mara's to do",
+    "the card, at once: it's told, and goes on",
     card,
-    `${AGENT} is told that you merged this. It finishes what's left, or says it's done. You don't have to do anything more here.`,
+    `${AGENT} is told that you merged this. It finishes what's left, or says it's done.`,
   );
   check(
     "and where to say that something's missing",
@@ -127,6 +127,10 @@ export default async function walk(w: Walk): Promise<void> {
         .getByRole("link", { name: `Tell ${AGENT}` })
         .getAttribute("href")) ?? ""
     ).endsWith("#write-text"),
+  );
+  check(
+    "it doesn't say that mara is finished: githost can't know",
+    !(await card.innerText()).includes("anything more"),
   );
   await four("going-on", ".mb-told");
 
