@@ -113,7 +113,7 @@ void test("and nothing once the goal is another, was answered since, or nothing 
     assert.equal(goalOnPull(view, ME, merged, ORIGIN), null);
 });
 
-void test("said done after the merge: this alone is taken as Done, and more than this asks", () => {
+void test("said done after the merge: the merge answers it, or the card says that it asks", () => {
   assert.equal(goalOnPull(says, ME, merged, ORIGIN), null);
   const more: View = {
     ...says,
@@ -129,6 +129,13 @@ void test("said done after the merge: this alone is taken as Done, and more than
     },
   };
   assert.deepEqual(goalOnPull(more, ME, merged, ORIGIN), { kind: "asks" });
+  const none = { ...goalOf(says), claim: { at: 6, evidence: [] } };
+  // Said after the merge and not settled by it: sent back since, or it landed with another's merge.
+  const again = { ...goalOf(says), stateAt: 6 };
+  for (const goal of [none, again])
+    assert.deepEqual(goalOnPull({ ...says, goal }, ME, merged, ORIGIN), {
+      kind: "asks",
+    });
   assert.equal(goalOnPull(more, ME + 1, merged, ORIGIN), null);
   assert.equal(goalOnPull(more, ME, open, ORIGIN), null);
 });

@@ -157,7 +157,7 @@ it's merged the panel says that the goal is done, with **Not yet…** for someth
 Usually the agent hasn't said so yet. The line then says that the agent is told, and finishes what's left or says it's
 done. Once it's merged, the panel says the same, and **Tell boat-names** opens the box to write to it if something is
 missing. When the agent then says it's done and gives only this pull request to show it, your merge counts, and the panel
-says that the goal is done. If it gives anything else, it asks you, and the panel leads to your answer. An agent that's
+says that the goal is done. If it gives anything else, or nothing, it asks you, and the panel leads to your answer. An agent that's
 stopped or out of budget can't go on, so both places say that, and what gets it going.
 
 What the description lists under a **Before you merge** heading stands over the merge button, as boxes to tick. Once it's

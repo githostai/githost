@@ -10,7 +10,7 @@ export type GoalOnPull =
   | { readonly kind: "goes-on" }
   /** They merged it, and the goal is still open. `mine`: they set it, so what's left is theirs to hear of. */
   | { readonly kind: "going-on"; readonly mine: boolean }
-  /** They merged it, and the agent has since said it's done, with more than this to show it: they're to answer. */
+  /** They merged it, and the agent says it's done, and the merge doesn't answer it: they're to. */
   | { readonly kind: "asks" }
   /** Their merge was their Done, for this goal, and nothing has come after it. */
   | {
@@ -49,21 +49,20 @@ export function goalOnPull(
       : null;
   }
   if (goal !== null) {
-    // Set anew since, or answered since: what the agent does now isn't about this merge.
-    if (
-      !goal.started ||
-      goal.setAt > mergedAt ||
-      (lastCall?.version === goal.version && lastCall.at > mergedAt)
-    )
-      return null;
-    if (goal.state !== "says_done")
-      return { kind: "going-on", mine: goal.setBy === me };
-    // Given this alone, auth takes the merge as their Done a moment later.
-    return goal.setBy === me &&
-      mayCall &&
-      !Goal.mergeIsDone(view, me, pull, origin)
-      ? { kind: "asks" }
-      : null;
+    // Set anew since: what the agent does now isn't about this merge.
+    if (!goal.started || goal.setAt > mergedAt) return null;
+    // Said done after the merge and still unanswered, the merge wasn't taken for it: it gave something else, was sent
+    // back since, or this landed with another's merge. Said before it with this alone, auth takes it a moment later.
+    if (goal.state === "says_done")
+      return goal.setBy === me &&
+        mayCall &&
+        (goal.stateAt > mergedAt || !Goal.mergeIsDone(view, me, pull, origin))
+        ? { kind: "asks" }
+        : null;
+    // Sent back since: they know it goes on.
+    return lastCall?.version === goal.version && lastCall.at > mergedAt
+      ? null
+      : { kind: "going-on", mine: goal.setBy === me };
   }
   const on = lastCall?.pull;
   return met !== null &&
