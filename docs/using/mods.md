@@ -110,8 +110,10 @@ The file exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
     only cares how the push leaves the files skips each change that has `commit`.
   - What's already in the repository isn't told again. A hook with `ref: "refs/heads/main"` hears nothing of what the
     commits in between held when a branch is merged that was pushed here before. To keep something out of the history, leave out `ref`.
-  - Return nothing to pass, or `{refuse: "message"}` to refuse. Say what to do instead: the
-    message is all the pusher sees.
+  - Return nothing to pass, or `{refuse: "message"}` to refuse. Whoever is stopped may never have heard of
+    mods, so say every place that's wrong at once, and what to do instead. Put what's wrong and where on the message's first
+    line: git's own last lines repeat only about 100 characters of it. The same words show on githost's pages to somebody who
+    committed there, so keep what only git needs for the end.
   - `next(e)` runs the hooks beneath this one and resolves to their answer: `null` for a pass, or
     `{refuse, by}`. Return it to pass it on, or return your own refusal to reword it.
   - `$.log(...)` writes a line on the pusher's `remote:` output (at most 20 lines a push).
