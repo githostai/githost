@@ -858,6 +858,9 @@ const sentSince = endedAt === null || head?.startsByWriting !== true || budget?.
 /** Why it couldn't, once auth has tried and told them: what they've written since is tried anew. */
 const refusedStart = endedAt === null ? null : (sess?.unstarted ?? null);
 const startsAgain = sentSince.some((at) => now - at < REACH.worstMs && at > (refusedStart?.at ?? 0));
+/** With no budget of its own, the one above that it spends from, where that's spent and keeps it from starting: for whoever could fund it (1 call, only for one that has ended). */
+const aboveNow = tab === "overview" && endedAt !== null && head?.state.label === "Session ended" && budget !== null && budget.budget === null && a?.creatorIsAgent === true && maySetBudget && !startsAgain ? await nextBudget(s, a).catch(() => null) : null;
+const spentAbove = aboveNow !== null && aboveNow.left <= 0 && a?.chain.includes(aboveNow.login) === true ? { login: aboveNow.login, shown: agentShown(aboveNow.login, login.slice(0, login.indexOf("/"))) } : null;
 /** Past that, it didn't (githost/githost#902). */
 const startedNothing = startsAgain || sentSince.length === 0 ? null : Math.max(...sentSince);
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
@@ -1004,7 +1007,7 @@ const viewerName = me.name.toLowerCase();
 const outside = a !== null && !a.chain.some((l) => l.toLowerCase() === viewerName) && viewerName.split("/")[0] !== login.split("/")[0]?.toLowerCase();
 // Someone else's agent may not read it right away, said alike whatever its budget (githost#200):
 // where nothing above explains a wait, the box says that much before sending.
-const waitsSaid = startsNow ? `${short} is starting, and reads what you sent first.` : waits ?? (outside ? "It may not read this right away." : null);
+const waitsSaid = startsNow ? `${short} is starting, and reads what you sent first.` : spentAbove !== null ? `${short} spends from ${spentAbove.shown}'s budget, which is spent. ${short} reads this once that budget is funded and ${short} has started again.` : waits ?? (outside ? "It may not read this right away." : null);
 const writeTo = !mayWrite || a.writeTo === null || (a.writeTo.kind === "open" && a.writeTo.repos.length === 0) ? null : a.writeTo;
 // Words another page wrote for them to send (the codespace page's "Tell it…"): filled in, never sent.
 const writeDraft = (Astro.url.searchParams.get("draft") ?? "").slice(0, 16384);
@@ -1032,7 +1035,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && halt?.machineOn === true} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain ? null : (refusedStart?.said ?? null)} startsOnceFunded={!startsAgain && refusedStart?.waits === "budget"} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && !startsAgain && a?.machineOn === true} spentAbove={spentAbove} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain ? null : (refusedStart?.said ?? null)} startsOnceFunded={!startsAgain && refusedStart?.waits === "budget"} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1091,7 +1094,7 @@ const haltRunner = live === undefined ? null : (() => {
   <div class="live-bit" data-live-part="stopped">
   {retired === null && halt !== null && (
     <div class="profile-flash halt-at">
-      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} on={askedOn} runner={haltRunner} viewer={me.name} canAct={canAct} work={workSaid === null || workAt === null ? null : { ...workSaid, at: workAt }} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
+      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} on={askedOn} runner={haltRunner} machineUp={a?.machineOn === true} viewer={me.name} canAct={canAct} work={workSaid === null || workAt === null ? null : { ...workSaid, at: workAt }} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
     </div>
   )}
   {ending && canAct && live !== undefined && (

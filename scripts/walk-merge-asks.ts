@@ -139,7 +139,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "the description on the page is ticked too",
-    (await page.locator("#issue-body input:checked").count()) === 1,
+    (await page.locator('#issue-body .tick[aria-checked="true"]').count()) ===
+      1,
   );
   await asks
     .locator(".asks-t")
@@ -213,7 +214,9 @@ export default async function walk(w: Walk): Promise<void> {
   await refused.waitFor();
   check(
     "a line that's no longer there is refused, in the merge box",
-    flat(await refused.innerText()).includes("doesn't ask for that any more"),
+    flat(await refused.innerText()).includes(
+      "has changed since, so nothing was ticked",
+    ),
     flat(await refused.innerText()),
   );
   check(

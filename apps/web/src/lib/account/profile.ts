@@ -646,6 +646,8 @@ export interface AgentProfile {
   readonly resting: RestShown | null;
   /** A start held on its person, from its sessions' list (auth's `held`); null for none. */
   readonly machineHeld: Session.ListHeld | null;
+  /** Its session has ended, stopped or not, and the machine of githost's it ran on is still up; false off the overview, or where it isn't known. */
+  readonly machineOn: boolean;
   /** The next of the timers it set itself, from the same list (auth's `timer`, githost#861); null for none. */
   readonly timer: Session.List["timer"];
   /** The subagents at work in its session, from the same list (auth's `tasks`, githost#884); null for none. */
@@ -910,8 +912,6 @@ export interface AgentHalt {
     readonly by: string;
     readonly top: string | null;
   }[];
-  /** Its session has ended, and the machine of githost's it ran on is still up; false off the overview, or where it isn't known. */
-  readonly machineOn: boolean;
   /** From its home; null off the overview, or where its home doesn't answer the viewer. */
   readonly left: {
     /** Every repository it worked in lately answered; otherwise the counts are so far. */
@@ -1331,7 +1331,7 @@ async function profileOf(
   const sessions = list?.sessions ?? [];
   // Its session over, a machine of githost's stays up some minutes more, with what the agent was given (githost#902).
   const mayBeUp =
-    halted !== null &&
+    tree.retired === null &&
     tab === "overview" &&
     sessions[0]?.place === "githost" &&
     sessions.every((x) => x.endedAt !== null);
@@ -1744,6 +1744,7 @@ async function profileOf(
       },
     ),
     machineHeld: list?.held ?? null,
+    machineOn: mayBeUp && machineUp(ownRow),
     timer: list?.timer ?? null,
     tasks: list?.tasks ?? null,
     lost: lostOf(list?.lost ?? null, loginOf),
@@ -1765,7 +1766,6 @@ async function profileOf(
             by: halted.by,
             why: halted.why,
             stops: halted.stops.map(({ at, by, top }) => ({ at, by, top })),
-            machineOn: mayBeUp && machineUp(ownRow),
             left:
               left === null
                 ? null
