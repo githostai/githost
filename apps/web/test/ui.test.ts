@@ -2662,6 +2662,51 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("told to wait until tomorrow, an agent is resting on its page, with when it was written to (githost#1067)", async (t) => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const up = server;
+    // Its Account has it at rest, and its row in its home has when she wrote.
+    const told = async (is: boolean) => {
+      for (const [domain, worker, name] of [
+        ["AccountDomain", "githost-web", `a${String(2 ** 40 + 1)}`],
+        ["TenantDomain", "githost-web", "t101"],
+      ] as const) {
+        const ns = await up.getDurableObjectNamespace(domain, worker);
+        const r = await ns
+          .get(ns.idFromName(name))
+          .fetch("https://domain/__told", {
+            method: "PUT",
+            body: JSON.stringify(is),
+          });
+        assert.equal(r.status, 204);
+      }
+    };
+    t.after(() => told(false));
+    await told(true);
+    // Its own page, and one under its header, which read it apart.
+    for (const [path, most] of [
+      ["", 22],
+      ["/messages", 9],
+    ] as const) {
+      const r = await fetch(`${base}/agents/ada/builder-1${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      const html = await r.text();
+      const header = html.slice(
+        html.indexOf('data-live-part="header"'),
+        html.indexOf("</header>", html.indexOf('data-live-part="header"')),
+      );
+      assert.match(header, /id="ah-state"[\s\S]*?>Resting</);
+      assert.match(
+        header,
+        /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
+      );
+      assert.doesNotMatch(header, /Goal not done|nothing is in its way/);
+      const calls = Number(r.headers.get("x-githost-web-subrequests"));
+      assert.ok(calls <= most, `${path}: ${String(calls)} calls`);
+    }
+  });
+
   void test("a retired agent's page says that a download isn't complete, and which files it lacks, before it's pressed (githost#1023)", async () => {
     if (server === undefined) throw new Error("the workers aren't up");
     const ns = await server.getDurableObjectNamespace(

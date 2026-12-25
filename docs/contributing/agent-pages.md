@@ -48,6 +48,10 @@ The first that holds is shown:
 6. **Not getting messages**: its session is up, and takes nothing that's sent to it.
 7. **Starting**, or **Working**: it's in a turn. A session nobody has heard a turn's end from reads Working too.
 8. **Goal not done**: its turn ended with its goal not done and nothing in its way, and nobody has written to it since.
+   Where whoever it answers to wrote to it just before, and it read that and stopped ("I'll have the number tomorrow"), it
+   needs nobody: it reads Resting, or Waiting, with when it was written to. The agent's row in its home keeps that word, so its
+   own page reads the row too (`lib/account/own-row.ts`), and Home and the page can't disagree
+   ([#1067](https://githost.ai/githost/githost/issues/1067)).
 9. **Running a command**, or **Waiting**, for what its turn's end said it waits for. Whether a command ever ends isn't known,
    since a server is one too, so the line says only that it's still running. For one account's review or answer it
    reads **Waiting for** that account, by name.

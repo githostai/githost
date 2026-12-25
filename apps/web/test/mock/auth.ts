@@ -49,6 +49,8 @@ interface Env {
 const OLD_SCRIBE = 2 ** 40 + 40;
 /** What its machine couldn't save. */
 let leftRows: readonly object[] = [];
+/** builder-1 read "tomorrow", said so in its session, and stopped with its goal open three minutes ago (githost#1067). */
+let told = false;
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
 const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
@@ -1112,8 +1114,8 @@ export class AccountDomain {
                 sentence: "Atlas's index loads in under a second",
                 body: "Measure first.\nThen fix the slowest query.",
                 issue: { repository: "ada/atlas", number: 3 },
-                state: "working",
-                stateAt: 1,
+                state: told ? "idle" : "working",
+                stateAt: told ? Date.now() - 180_000 : 1,
                 setBy: 101,
                 setAt: Date.UTC(2026, 11, 1),
                 version: 1,
@@ -2656,6 +2658,10 @@ async function sessionRoutes(
 ): Promise<Response | undefined> {
   // Its tree: made by its owner, whose chain it is (ada's builder-1; the org's scout by ada).
   // No agent here left work that githost made a download of, but for what a test puts here.
+  if (method === "PUT" && path === "/__told") {
+    told = (await request.json()) === true;
+    return new Response(null, { status: 204 });
+  }
   if (method === "PUT" && path === "/__left") {
     leftRows = (await request.json()) as readonly object[];
     return new Response(null, { status: 204 });
@@ -2808,6 +2814,13 @@ async function sessionRoutes(
     return json(
       JSON.stringify({
         sessions: Object.values(byId)
+          .map((x) =>
+            told &&
+            at.name === `a${String(2 ** 40 + 1)}` &&
+            record(x).endedAt === null
+              ? { ...record(x), state: "asleep", since: Date.now() - 180_000 }
+              : x,
+          )
           .map((x) =>
             // Asleep on what it asked until it's answered; then up again, asking nothing.
             !isLate(at.env.ASK) || record(x).id !== "s2"

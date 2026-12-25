@@ -49,8 +49,8 @@ export interface Exchange {
  * What `viewer` and the agent `login` have said to each other, before the key `before` (null: the newest).
  * 404 for an agent the viewer can't see; someone who's never written to one that isn't theirs reads none.
  *
- * Bounds, in subrequests: the directory 1, the agent itself 3 (readAbout), the messages 1, or 2 for a key
- * its home refuses (then the newest), the names 1, and what it answered to the newest 1: 8 at most.
+ * Bounds, in subrequests: the directory 1, the agent itself 4 (readAbout), the messages 1, or 2 for a key
+ * its home refuses (then the newest), the names 1, and what it answered to the newest 1: 9 at most.
  */
 export async function exchange(
   s: Services,
