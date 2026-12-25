@@ -426,7 +426,8 @@ exit $s`;
       await page.goto(url);
       await until(`the page asks: ${command}`, 60, async () => {
         const card = page.locator("#question");
-        if (await card.getByText(command, { exact: true }).isVisible())
+        // Twice, where a yes to it still waits for another folder.
+        if (await card.getByText(command, { exact: true }).first().isVisible())
           return true;
         await page.reload();
         return false;
