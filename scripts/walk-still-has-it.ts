@@ -104,7 +104,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("checkbox", { name: "harbor/tide-notes" }).uncheck();
   await shot("end-together");
   await page.getByRole("button", { name: "End their sessions" }).click();
-  await page.getByText("3 sessions are ending.").waitFor();
+  await page.getByText("3 sessions are ending, or already over.").waitFor();
   await asThey("just ended", HERE.slice(1));
   await shot("ending");
   for (let i = 0; i < 60; i++) {

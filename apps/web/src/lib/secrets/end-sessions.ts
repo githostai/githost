@@ -5,6 +5,7 @@
 // Bounds, in subrequests: the agents by login (1), then 1 for each, at most END_MOST.
 import * as SessionClient from "@githost/auth/session-client";
 import { agentsByLogins } from "@githost/directory/read";
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { onAccount } from "../account/profile";
 import type { Services } from "../services/request";
@@ -37,9 +38,10 @@ export async function endSessions(
         );
         return [];
       } catch (e) {
-        // The others go their own way, so one that failed is said beside them, never in place of them.
-        if (!(e instanceof HttpError)) throw e;
-        return e.type === "no-session" ? [] : [login];
+        if (e instanceof HttpError && e.type === "no-session") return [];
+        // The others are ending all the same, so one that failed, however it did, is said beside them.
+        console.error(failureLine("secrets: end an agent's session", e));
+        return [login];
       }
     }),
   );

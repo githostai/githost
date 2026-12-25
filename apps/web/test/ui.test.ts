@@ -11499,6 +11499,13 @@ void describe("server rendering", () => {
     );
     const ask = await page(`${gonePath}&confirm=end-sessions`);
     assert.match(ask, /End the sessions of 4 agents\?/);
+    assert.match(ask, /Untick any you've renewed/);
+    assert.deepEqual(
+      [...ask.matchAll(/>([^<>]+)<\/span> \(could have it\)/g)].map(
+        (m) => m[1],
+      ),
+      ["acceptance/wanderer"],
+    );
     assert.deepEqual(
       [...ask.matchAll(/name="agent" value="([^"]+)" checked/g)].map(
         (m) => m[1],
@@ -11513,6 +11520,8 @@ void describe("server rendering", () => {
         ["action", "end-sessions"],
         ["agent", "ada/builder-1"],
         ["agent", "acceptance/no-such-agent"],
+        // The call to this one breaks off, and the others are said all the same.
+        ["agent", "ada/tern"],
       ]),
       headers: {
         cookie: `githost_session=${SESSION}`,
@@ -11523,12 +11532,15 @@ void describe("server rendering", () => {
     });
     assert.equal(end.status, 303);
     const to = end.headers.get("location") ?? "";
-    assert.equal(to, `${gonePath}&ended=1&not=acceptance%2Fno-such-agent`);
+    assert.equal(
+      to,
+      `${gonePath}&ended=1&not=acceptance%2Fno-such-agent&not=ada%2Ftern`,
+    );
     const after = await page(to);
-    assert.match(after, /1 session is ending\./);
+    assert.match(after, /1 session is ending, or already over\./);
     assert.match(
       after,
-      /One session wasn't ended:(?:\s|<[^>]+>)*acceptance\/no-such-agent</,
+      /2 sessions weren't ended:(?:\s|<[^>]+>)*acceptance\/no-such-agent</,
     );
     // At an organization, most of those named may never have had it, so no one press ends them all.
     assert.doesNotMatch(

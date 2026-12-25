@@ -2789,6 +2789,9 @@ async function sessionRoutes(
     return new Response(null, { status: 204 });
   // tern has no role in acceptance/atlas, and is given one there (githost#1002).
   if (at.name === `a${String(TERN)}`) {
+    // The call to end its session never arrives, so it isn't refused either: it throws.
+    if (method === "DELETE" && path === "/session")
+      throw new Error("Network connection lost.");
     if (method === "GET" && path === "/goal/opens")
       return json(
         JSON.stringify({
