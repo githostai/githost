@@ -191,8 +191,11 @@ whether it has a session or not.
   model doesn't have at another level, and another model can answer: where that happened, the session's page
   and its line under **Sessions** say what it ran on and what it was set to.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
-  keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
-  it, and it goes on from there. It asks nothing. Until the session has ended, the agent's page says that it's still
+  keeps its work and its memory. The agent isn't stopped. It goes on from there once it's assigned an
+  issue, or gets a message from the person it answers to or an agent above it. A message from another of the organization's
+  owners waits and doesn't start it: they choose **Start it again…** on its page. If your message hasn't started the agent within
+  a minute, its page says so and offers the same button; the agent reads your message first once it starts. **End session** doesn't
+  ask you to confirm. Until the session has ended, the agent's page says that it's still
   ending, and where. If the session is a Claude Code window on somebody's
   computer, githost can't close that window: it finishes its turn, gets nothing more from githost, and
   begins again when its person types there.

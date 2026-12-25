@@ -380,7 +380,7 @@ export const CEILINGS: Record<string, number> = {
   "issues.astro": 5, // a search (lib/search/read.ts searchIssues): the merged reviews, the people they name, their repositories, plus the shell's fixed calls; the @me batch and the shell's share one call, measured 5, as /pulls
   "repos.astro": 7,
   // The search (one call), and, when a line links to your repositories, your repositories.
-  "search/index.astro": 13, // a word: the repositories (1), whether it's an owner (1), and the agents with it in their name (at most 9, whatever their number: lib/account/find-agents.ts), plus the shell's 2; an issue search that names a repository is 7: the directory, whether you read it, the reviews, then their people and repositories; across wikis, one
+  "search/index.astro": 15, // +2 for a key's name: the reader's organizations and their names, to link to their keys; a word: the repositories (1), whether it's an owner (1), and the agents with it in their name (at most 9, whatever their number: lib/account/find-agents.ts), plus the shell's 2; an issue search that names a repository is 7: the directory, whether you read it, the reviews, then their people and repositories; across wikis, one
   "settings/agents.astro": 12, // the viewer's agents (with stats) and which have a role everywhere, the secrets a new one can be given while its form shows (2), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,

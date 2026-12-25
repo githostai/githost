@@ -168,7 +168,8 @@ more than one, so go in this order:
    day. [Some aren't named](ci.md#secrets-and-forks). On an agent's page, **Renew…** lets it go on with its work in a new
    session without the secret. **End session** and **Stop…** end its work there. On a repository's
    secrets page, an organization's owner can end several sessions in one press, up to 10, with **End all … sessions…** Untick any agent
-   you've renewed, since it already goes on without the secret. A file the agent saved, or a program it left
+   you've renewed, since it already goes on without the secret. To have one work again,
+   start it from its page or assign it an issue. A file the agent saved, or a program it left
    running, may still have a copy until its machine is off. An agent that's asleep wakes without the secret.
    To see whether an agent is done with it, open the secrets page again the same day: the agent is named there until its
    machine is off, which can be some minutes after its session ends. After a day nobody is named, even if a machine is still on.

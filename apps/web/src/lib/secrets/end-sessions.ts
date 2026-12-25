@@ -1,6 +1,6 @@
 // Ends the sessions of several agents that may still have a deleted secret, in one press (githost#902): a reader who had
 // just deleted one ended five, page by page, in three minutes. Each is ended as its own page's End session does, and auth
-// decides who may, for each. The agent isn't stopped: the next message wakes it, without the secret.
+// decides who may, for each. The agent isn't stopped: it can be started again, without the secret.
 //
 // Bounds, in subrequests: the agents by login (1), then 1 for each, at most END_MOST.
 import * as SessionClient from "@githost/auth/session-client";
