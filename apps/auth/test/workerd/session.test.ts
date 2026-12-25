@@ -11922,6 +11922,47 @@ describe("an agent whose session was canceled", () => {
     expect(await over()).toBe(before + 1);
   });
 
+  it("is one event to whoever wrote, however often it's judged, where their line says its stop wasn't confirmed (#902)", async () => {
+    await world();
+    const session = await canceled();
+    await inAccount(AGENT, (c) => {
+      OwedOps.owe(
+        c,
+        {
+          to: ACCOUNTS.person,
+          as: "above",
+          kind: "unconfirmed",
+          session,
+          title: "may still be running",
+          url: "/agents/mona/scout",
+        },
+        Date.now(),
+      );
+      Money.given(c, 1_000_000);
+      Money.spent(c, 1_000_000);
+    });
+    const events = async (): Promise<ReadonlySet<unknown>> =>
+      new Set(
+        (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+          .map((s) => field(s.body, "event"))
+          .filter((e) => String(e).startsWith("not-started:")),
+      );
+    const wrote = Date.now() + 1000;
+    const event = (at: number): string =>
+      ["not-started", String(AGENT), String(at)].join(":");
+    for (let judged = 0; judged < 2; judged++) {
+      expect(await asking(ACCOUNTS.person, wrote)).toEqual({
+        wake: false,
+        why: "budget",
+      });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    // An Inbox takes each event once.
+    expect(await events()).toEqual(new Set([event(wrote)]));
+    await asking(ACCOUNTS.person, wrote + 1);
+    expect(await events()).toEqual(new Set([event(wrote), event(wrote + 1)]));
+  });
+
   it("stays ended when its session ended by itself", async () => {
     await world();
     const id = await started();

@@ -2149,6 +2149,8 @@ interface SessionAbout {
   readonly url: string;
   readonly kind: string;
   readonly at: number;
+  /** What tells its event from another of its kind, where that isn't `at`. */
+  readonly key?: number | undefined;
   readonly fold?: SessionFold | undefined;
   /** Failures before this try. */
   readonly attempt: number;

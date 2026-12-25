@@ -542,9 +542,11 @@ async function tellAbout(
   kind: string,
   now: number,
   fold?: Fold,
+  /** As deliverAbout's: the same however late it's said again. */
+  key: number = now,
 ): Promise<void> {
   try {
-    await deliverAbout(access, agent, to, said, kind, now, fold);
+    await deliverAbout(access, agent, to, said, kind, now, fold, key);
   } catch (error) {
     console.error(failureLine(`session: telling of the agent ${kind}`, error));
     if (SessionOps.isFinalRefusal(error)) return;
@@ -552,7 +554,15 @@ async function tellAbout(
       typeof said === "string"
         ? { title: said, url: agentPage(agent.login) }
         : said;
-    sayAgain(access.context, { ...line, to, kind, at: now, fold, attempt: 1 });
+    sayAgain(access.context, {
+      ...line,
+      to,
+      kind,
+      at: now,
+      key,
+      fold,
+      attempt: 1,
+    });
   }
 }
 
@@ -575,7 +585,7 @@ async function tellAboutAgain(
 ): Promise<void> {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
-  const { to, title, url, kind, at, fold } = about;
+  const { to, title, url, kind, at, key, fold } = about;
   try {
     await deliverAbout(
       { context, rid: crypto.randomUUID() },
@@ -585,6 +595,7 @@ async function tellAboutAgain(
       kind,
       at,
       fold,
+      key,
     );
   } catch (error) {
     console.error(failureLine(`session/about: failed ${kind}`, error));
@@ -966,6 +977,8 @@ function linkDownLine(
  * agent is started (OwedOps.owe). Said once (1), and settled by nothing, where they've nothing to put right
  * (`once`: it isn't theirs to start, or is gone for good), or where their line says something that a start
  * wouldn't settle (OwedOps.stands). Nothing awaited since, but by the caller for what's said once.
+ * `key`: when they wrote it, where the same words may be judged again. What's said once isn't kept, so only
+ * their Inbox, which takes an event once, can tell that they've heard (githost#902).
  */
 async function tellNotStarted(
   access: SessionOps.RunnerAccess,
@@ -974,10 +987,20 @@ async function tellNotStarted(
   line: Line,
   once: boolean,
   now: number,
+  key: number = now,
 ): Promise<void> {
   const { context } = access;
   if (once || OwedOps.stands(context, to, "unconfirmed")) {
-    await tellAbout(access, agent, to, line, "not-started", now);
+    await tellAbout(
+      access,
+      agent,
+      to,
+      line,
+      "not-started",
+      now,
+      undefined,
+      key,
+    );
     return;
   }
   OwedOps.owe(
