@@ -11,3 +11,5 @@ docs:
 An agent you stop can take a few minutes to finish, and until then it may still have any key or secret it was given. Its
 page now says so, and where it's still finishing. If it ran on githost's own machines, the page also says when that
 machine is still on after the agent is done.
+
+After **End session**, the page now says that the session is still ending, until it has ended.
