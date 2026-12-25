@@ -10,7 +10,7 @@ import {
   overflowWords,
   placeWords,
   ranWhere,
-  mayStartOnComputer,
+  startsOnComputer,
   startsWhere,
   stillThere,
   usualPlace,
@@ -36,6 +36,7 @@ import {
   couldntStartAt,
   signInAt,
   waitsForAWay,
+  keysAtStart,
   keysNotThere,
   waysFor,
 } from "../src/lib/ways.ts";
@@ -893,17 +894,42 @@ void describe("where an agent's first words start it, and where its session is (
   void it("says nothing with nowhere to start", () => {
     assert.equal(says("no-computer"), null);
   });
-  void it("knows a start that could go to somebody's own computer, where saved keys don't work (githost#1081)", () => {
-    const on = (next: Place.View["next"]) =>
-      mayStartOnComputer(view(next), [wren]);
-    assert.equal(mayStartOnComputer(view(any), []), true);
-    assert.equal(on({ place: "computer", runner: laptop.id }), true);
-    assert.equal(on({ place: "computer", runner: wren.id }), false);
-    assert.equal(on(any), true);
-    assert.equal(on({ place: "computer-or-githost", runner: null }), true);
-    assert.equal(on({ place: "codespaces", runner: null }), false);
-    assert.equal(on({ place: "githost", runner: null }), false);
-    assert.equal(on("no-computer"), false);
+  void it("knows a start on somebody's own computer, where saved keys don't work, and one that might be (githost#1081)", () => {
+    const on = (next: Place.View["next"], codespaces = [wren]) =>
+      startsOnComputer(view(next), [laptop], codespaces);
+    assert.equal(on(any, []), "surely");
+    assert.equal(on(any, [{ ...wren, standingBy: false }]), "surely");
+    assert.equal(on({ place: "computer", runner: laptop.id }), "surely");
+    assert.equal(on(any), "maybe");
+    assert.equal(on({ place: "computer-or-githost", runner: null }), "maybe");
+    assert.equal(on({ place: "computer", runner: wren.id }), null);
+    assert.equal(on({ place: "codespaces", runner: null }), null);
+    assert.equal(on({ place: "githost", runner: null }), null);
+    assert.equal(on("no-computer"), null);
+    assert.equal(startsOnComputer(view(any), [], [wren]), null);
+  });
+  void it("says whether that start has the agent's saved keys, and which one would (githost#1081)", () => {
+    const now = 1_000;
+    const trial = { name: "trial-forecasts", until: null };
+    const maps = { name: "maps", until: now + 1 };
+    const told = (
+      keys: readonly { readonly name: string; readonly until: number | null }[],
+      on: "surely" | "maybe" | null,
+      org = false,
+    ) => {
+      const k = keysAtStart("wren", keys, on, org, now);
+      return k === undefined ? undefined : `${k.said} ${k.act}${k.so}`;
+    };
+    assert.equal(
+      told([trial], "surely"),
+      "wren can't use its key trial-forecasts there. Start it on githost or in a codespace to use it.",
+    );
+    assert.equal(
+      told([trial, maps], "maybe", true),
+      "On a computer, wren can't use its 2 keys. Start it on githost to use them.",
+    );
+    assert.equal(told([trial], null), undefined);
+    assert.equal(told([{ name: "old", until: now }], "surely"), undefined);
   });
   void it("names where a session is only to whoever is told of the computer", () => {
     const on = { runner: laptop.id, place: "computer" };

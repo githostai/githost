@@ -2499,10 +2499,10 @@ void describe("server rendering", () => {
     const page = await (
       await fetch(`${base}/agents/ada/tern`, { headers })
     ).text();
-    // Sending starts it on a computer of hers, where its key doesn't work (githost#1081).
+    // Sending may start it on a computer of hers, where its key doesn't work: said, with the way to a start that has it (githost#1081).
     assert.match(
       page,
-      /Sending this starts it on [^.<]+\. tern can use its key TILE_CDN_TOKEN on githost or in a codespace, not on somebody(?:'|&#39;)s own computer\./,
+      /Sending this starts it on [^.<]+\. On a computer, tern can(?:'|&#39;)t use its key TILE_CDN_TOKEN\. <a href="\/agents\/ada\/tern\?tab=sessions&(?:amp;|#38;)?start=1"[^>]*>Start it on githost or in a codespace<\/a> to use it\./,
     );
     // She merged what shows its goal done, which was her Done: said so once, with Not yet for what she finds later
     // (githost#1038).
