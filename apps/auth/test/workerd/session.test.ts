@@ -11828,17 +11828,26 @@ describe("an agent whose session was canceled", () => {
 
   describe("of an organization, written to by somebody who isn't above it (#902)", () => {
     /** The person's account stands for the organization: `stranger` made the agent, and `admin` is an owner. */
-    const inOrganization = async (): Promise<string> => {
+    const inOrganization = async (
+      onLaptop: readonly number[] = [ACCOUNTS.stranger, ACCOUNTS.admin],
+    ): Promise<string> => {
       await world();
       expect((await construct("stranger")).status).toBe(201);
       const id = await canceled();
       await startedBy(id, ACCOUNTS.stranger);
       await setChain("agent", ["stranger"]);
       await setMembers("person", ["admin"], ["admin", "stranger"]);
-      for (const who of [ACCOUNTS.stranger, ACCOUNTS.admin])
-        await allowOnLaptop(who);
+      for (const who of onLaptop) await allowOnLaptop(who);
       return id;
     };
+    /** Why it didn't start, as the owner's page of it says. */
+    const said = async (): Promise<unknown> =>
+      field(
+        (await call(AGENT, await seal("admin"), "GET", "/session/list", null))
+          .body,
+        "unstarted",
+        "said",
+      );
     const message = (
       by: number,
       at = Date.now() + 1000,
@@ -11851,7 +11860,7 @@ describe("an agent whose session was canceled", () => {
       return answer;
     };
 
-    it("starts again for an owner's message, as whoever started it before", async () => {
+    it("starts again for an owner's message, as the owner", async () => {
       const id = await inOrganization();
       expect(await wrote(message(ACCOUNTS.admin))).toEqual({
         wake: false,
@@ -11860,14 +11869,20 @@ describe("an agent whose session was canceled", () => {
       expect(await newest()).toMatchObject({
         state: "starting",
         resumes: id,
-        startedBy: ACCOUNTS.stranger,
+        startedBy: ACCOUNTS.admin,
         wokenBy: ACCOUNTS.admin,
       });
     });
 
-    it("starts for an owner among others who wrote, and as the owner where its starter has left", async () => {
+    it("doesn't start on a computer that the owner may not use, though its starter may, and tells the owner", async () => {
+      await inOrganization([ACCOUNTS.stranger]);
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual(none);
+      expect(await newest()).toMatchObject({ state: "ended" });
+      expect(await said()).toMatch(/^mona\/scout didn't start again: /);
+    });
+
+    it("starts for an owner among others who wrote", async () => {
       await inOrganization();
-      await setMembers("person", ["admin"], ["admin"]);
       const at = Date.now() + 1000;
       expect(
         await wrote(
@@ -11892,16 +11907,7 @@ describe("an agent whose session was canceled", () => {
         wake: false,
         why: "budget",
       });
-      const list = await call(
-        AGENT,
-        await seal("admin"),
-        "GET",
-        "/session/list",
-        null,
-      );
-      expect(field(list.body, "unstarted", "said")).toMatch(
-        /^mona\/scout didn't start again: /,
-      );
+      expect(await said()).toMatch(/^mona\/scout didn't start again: /);
     });
 
     it("stays ended for an agent, a member, an owner's comment, and an owner's message from before it was ended", async () => {

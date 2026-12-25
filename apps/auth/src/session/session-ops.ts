@@ -10707,7 +10707,9 @@ function afreshRefused(
  * It starts on the standing of whoever started the canceled session, as they stand now, since the
  * conversation ran on their terms: whoever canceled it only wanted it to stop. They may no longer be
  * able to start it, as when they've left the organization and somebody took the agent over (githost#835):
- * then it starts as whoever asked, if they may start it themselves, as pressing Start would.
+ * then it starts as whoever asked, if they may start it themselves, as pressing Start would. An owner of its
+ * organization who isn't above it always starts it as themselves: on the starter's standing, their message would
+ * run it on a member's computer that they may not use by hand (githost#902).
  *
  * One start for a cancel, however many messages come: the new session is live at once, and only what
  * came after the newest session began counts. A refusal is an answer, not a failure: what's
@@ -10773,10 +10775,9 @@ async function wakeCanceled(
   }
   const starter = startsFor(context, canceled);
   const by =
+    owner ??
     (await standingNow(access, starter)) ??
-    (asked.by === starter
-      ? null
-      : (owner ?? (await standingNow(access, asked.by))));
+    (asked.by === starter ? null : await standingNow(access, asked.by));
   if (by === null)
     return not("neither its starter nor whoever asked can start it now");
   const agent = by.rank === "agent";
