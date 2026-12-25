@@ -141,7 +141,7 @@ const standing: readonly [string, string | null] | undefined =
 const asking =
   stands === "asks" || stands === "works-and-asks" ? "Your answer"
   : stands === "finished" ? "What's next?"
-  : now !== null && now.last !== null ? "What should your lead do next?"
+  : stands !== "waits" && now !== null && now.last !== null ? "What should your lead do next?"
   : newest === -1 ? "Anything to add?"
   : remarks.some((r) => r.by === "you") ? "Anything else?"
   : "Did your lead get anything wrong?";
