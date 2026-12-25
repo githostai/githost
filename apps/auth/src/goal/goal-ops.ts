@@ -1170,6 +1170,9 @@ function rest(
       as === "waiting" && (goal.state === "working" || ownWork)
         ? body.lookAt
         : null;
+    // Read before this rest takes the place of the one it answers.
+    const putOff =
+      as === "idle" && live !== undefined && justAnswered(sql, live, goal, now);
     if (live !== undefined)
       SessionOps.keepRest(context, live, {
         as,
@@ -1188,6 +1191,7 @@ function rest(
     if (as === "waiting" || goal.state !== "working") return;
     GoalSql.setState(sql, agent.accountId, "idle", now);
     GoalToldOps.changed(context, now);
+    if (putOff) return;
     enqueueNews(
       context,
       goal,
@@ -1199,6 +1203,30 @@ function rest(
         goal.sentence,
     );
   });
+}
+
+/** An agent that stops this soon after its person's answer stopped for it, as their Home has it (repo's listing-sql.ts). */
+const ANSWERS_WITHIN_MS = 10 * 60_000;
+
+/**
+ * The person who set its goal has just answered what it asked them, and it stopped: "tomorrow, I'll tell you then" is
+ * such an answer, so they aren't told that it has nothing it's waiting on (githost/githost#1067). An agent that set the
+ * goal always is, since it has to know that its report stopped.
+ */
+function justAnswered(
+  sql: Account.Context["sql"],
+  live: Session.Ref,
+  goal: Goal.Val,
+  now: number,
+): boolean {
+  if (isAgentId(goal.setBy)) return false;
+  const word = SessionOps.answeredOf(GoalSql.selectRest(sql, live));
+  return (
+    word !== null &&
+    word.account === goal.setBy &&
+    word.at >= goal.stateAt &&
+    now - word.at < ANSWERS_WITHIN_MS
+  );
 }
 
 /**

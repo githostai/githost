@@ -11908,6 +11908,7 @@ export type {
   SessionRoleAsk as RoleAsk,
 };
 export {
+  answeredOf,
   LOST_WHY,
   goneComputer,
   beforeItsPerson,

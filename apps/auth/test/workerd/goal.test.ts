@@ -1753,6 +1753,93 @@ describe("an agent's goal", () => {
     );
   });
 
+  it.for<
+    [
+      string,
+      {
+        setBy?: "lead";
+        as?: "stalled";
+        minutes?: number;
+        anew?: true;
+        hears: boolean;
+      },
+    ]
+  >([
+    ["its person, who has just answered, hears nothing", { hears: false }],
+    ["an agent that has just answered hears", { setBy: "lead", hears: true }],
+    ["its person hears after longer work", { minutes: 11, hears: true }],
+    ["its person hears that it stalled", { as: "stalled", hears: true }],
+    [
+      "its person hears of a goal set since they answered",
+      { anew: true, hears: true },
+    ],
+  ])(
+    "stopped on an answer to its question, with its goal unmet: %s (githost#1067)",
+    async ([, { setBy, as = "idle", minutes = 0, anew, hears }]) => {
+      await start(null);
+      if (setBy === "lead")
+        await inAgent((c) =>
+          c.sql
+            .exec(
+              "INSERT INTO AgentTree (accountId, creatorId, chain) VALUES (?1, ?2, ?3) " +
+                "ON CONFLICT (accountId) DO UPDATE SET creatorId = ?2, chain = ?3 RETURNING accountId",
+              AGENT,
+              LEAD,
+              JSON.stringify([LEAD, ACCOUNTS.person]),
+            )
+            .toArray(),
+        );
+      expect((await set(WORDS, setBy ?? "person")).status).toBe(200);
+      await moveTo("running");
+      const by = setBy === "lead" ? LEAD : ACCOUNTS.person;
+      const asked = {
+        on: "message",
+        account: by,
+        repoId: null,
+        thing: null,
+        asks: true,
+      };
+      const waiting = { as: "waiting", on: ["message"], what: [asked] };
+      expect((await rest(waiting)).status).toBe(204);
+      const wrote = [{ by, at: Date.now() + 1, on: null }];
+      expect(
+        (await call("agent", "POST", "/goal/answered", { wrote, goalAt: null }))
+          .status,
+      ).toBe(204);
+      const answered = await lastRest();
+      expect(answered?.what[0]?.answeredAt).toBe(wrote[0]?.at);
+      if (minutes > 0)
+        await inAgent((c) => {
+          const session = SessionSql.selectLive(c.sql, AGENT);
+          if (session === undefined || answered === null)
+            throw new Error("no rest");
+          const ago = Date.now() - minutes * 60_000;
+          c.sql.exec("UPDATE Goal SET stateAt = ?", ago - 1).toArray();
+          GoalSql.setRest(c.sql, session, {
+            ...answered,
+            what: answered.what.map((w) => ({ ...w, answeredAt: ago })),
+          });
+        });
+      if (anew === true) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await set({ ...WORDS, sentence: "Harbors have maps" });
+      }
+      const version = await inAgent(
+        (c) => GoalSql.select(c.sql, AGENT)?.version,
+      );
+      expect((await rest({ version, as })).status).toBe(204);
+      expect(await goalState()).toBe("idle");
+      const told = await inAgent((c) =>
+        c.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'goal/message' AND payload LIKE '% ended its turn %'",
+          )
+          .toArray(),
+      );
+      expect(told).toHaveLength(hears ? 1 : 0);
+    },
+  );
+
   it("writes two rows for each act", async () => {
     const rows = await inAgent((c) => {
       const spent: number[] = [0];
@@ -1885,9 +1972,9 @@ describe("an agent's goal", () => {
       // home hears only when whom it asks changes (githost#653).
       look: [3, 3],
       relook: [5, 4],
-      // Its state, its rest (the one before it read, as above), the look taken back, its home told, and the
-      // word to whoever set the goal.
-      idle: [16, 8],
+      // Its state, its rest (the one before it read, as above, and once more for whether its person had just answered, #1067),
+      // the look taken back, its home told, and the word to whoever set the goal.
+      idle: [17, 8],
       // Its state, and its home told.
       takenUp: [12, 2],
     });

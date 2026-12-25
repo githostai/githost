@@ -75,7 +75,7 @@ As a turn ends, the plugin asks githost what's pending, and decides. The rule is
 1. No goal: nothing to keep it at.
 2. It said it's done, or something it's waiting on can move by itself: it rests. That's a review, a check, the merge queue, a watch, an unanswered word, a live Remote Control link (its person may pick it up in the Claude app), an agent at work on a goal it set, its own background task or a wake-up it set.
 3. Otherwise it gets one more turn, with its goal quoted.
-4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on"), and only work taken up again brings another nudge: work of its own to wait on, or one turn of ten minutes (`TAKEN_UP_MS`, a first guess). A "thanks" doesn't, or the nudge would come back after every message.
+4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on"), but not a person whose answer to its question came less than ten minutes before ("tomorrow, I'll tell you then"). Only work taken up again brings another nudge: work of its own to wait on, or one turn of ten minutes (`TAKEN_UP_MS`, a first guess). A "thanks" doesn't, or the nudge would come back after every message.
 5. Three nudges in a row that start no tool use: it's stalled, and whoever set its goal hears that instead.
 
 Why it's built this way:
