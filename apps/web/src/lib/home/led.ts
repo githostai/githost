@@ -616,6 +616,16 @@ export const saidBeforeDone = (a: Pick<LedAgent, "goal" | "said">): boolean =>
   a.goal.doneBy !== null &&
   a.said.at <= a.goal.doneBy.at;
 
+/** It has said nothing, and what it opened is the pull request whose merge its row says finished its goal: once is enough. */
+export const openedIsDone = (
+  a: Pick<LedAgent, "goal" | "said" | "opened">,
+): boolean =>
+  a.said === null &&
+  a.goal !== null &&
+  a.goal.doneBy !== null &&
+  a.opened?.repo === a.goal.doneBy.repo &&
+  a.opened.number === a.goal.doneBy.number;
+
 /**
  * The rows, with those a merge left the viewer something to do before those at work, and after those that wait for a word
  * from them. `finished` are only there for that: ones that had left the list, or never made it.

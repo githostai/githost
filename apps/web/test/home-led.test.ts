@@ -17,6 +17,7 @@ import {
   saidAbove,
   saidBeforeDone,
   stillWithYou,
+  openedIsDone,
   openedReadable,
   waitsSince,
   withLeft,
@@ -1312,6 +1313,20 @@ void test("what a merge left to do is said by the pull request as it reads now, 
   assert.equal(saidBeforeDone({ goal, said: { ...said, at: 10 } }), false);
   assert.equal(
     saidBeforeDone({ goal: { ...goal, doneBy: null }, said }),
+    false,
+  );
+  // With nothing said, what it opened isn't said again where that's what was merged.
+  const opened = {
+    repoId: 1,
+    repo: "geo/orbit",
+    number: 12,
+    kind: "pull" as const,
+    title: "Retry a lost order",
+    at: 8,
+  };
+  assert.equal(openedIsDone({ goal, said: null, opened }), true);
+  assert.equal(
+    openedIsDone({ goal, said: null, opened: { ...opened, number: 13 } }),
     false,
   );
   // It's still with the reader, before those at work, and a finished one with nothing left is nowhere.
