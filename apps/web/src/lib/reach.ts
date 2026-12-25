@@ -83,6 +83,26 @@ export interface ReachHere {
   kind: "issue" | "pull";
   repo: string;
   number: number;
+  /** The agent that reads what's written here and names nobody (lib/hears-unnamed.ts). */
+  hears?: string | undefined;
+}
+
+/**
+ * Whose rows a draft gets: those it names, and where it names nobody, the agent that reads it anyway. A name still
+ * being typed is somebody already, so that agent's row doesn't come and go around it.
+ */
+export function readersOf(
+  draft: string,
+  caret: number,
+  hears: string | undefined,
+): string[] {
+  const named = mentions(draft, caret);
+  return named.length === 0 &&
+    hears !== undefined &&
+    draft.trim() !== "" &&
+    mentions(draft, 0).length === 0
+    ? [hears.toLowerCase()]
+    : named;
 }
 
 /** Agents shown with a row; more are counted in one line. */
