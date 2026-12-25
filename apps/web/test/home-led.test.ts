@@ -1240,6 +1240,11 @@ void test("one that rests on its person's word with its goal not done says so an
   assert.deepEqual(first.rests.word, { at: word, yours: true });
   // Whoever set the goal may have written instead.
   assert.equal(led(rested(word, 7))[0]?.rests?.word?.yours, false);
+  // A lead whose team is at work, or may be, is nobody's to go on with: "go ahead" was all it needed (githost#1084).
+  assert.equal(stillWithYou(first), true);
+  assert.equal(stillWithYou({ ...first, team: "still" }), true);
+  assert.equal(stillWithYou({ ...first, team: "working" }), false);
+  assert.equal(stillWithYou({ ...first, team: "unknown" }), false);
   // Nor is it at work where it watches the issue for more, unless that's for the viewer's own word there.
   const watches = (who?: number) => {
     const a = rested(word);

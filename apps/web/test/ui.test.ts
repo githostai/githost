@@ -654,9 +654,10 @@ void describe("server rendering", () => {
       section("still-h"),
       /<form[^>]*action="\/acceptance\/atlas\/pull\/12"[\s\S]*?name="return" value="\/"[\s\S]*?<button[^>]*value="on:3:Tell the readers"/,
     );
-    assert.match(
+    // Nor is it in the first line, beside what's gone wrong: nobody leaves that thinking there's nothing to do.
+    assert.doesNotMatch(
       text(html.split("<h1")[1]?.split("</h1>")[0] ?? ""),
-      /old-bot finished, and left you something to do\./,
+      /left you something to do/,
     );
     assert.doesNotMatch(html, /open the vault/);
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);

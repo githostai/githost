@@ -590,13 +590,24 @@ export function leftOf(
 }
 
 /**
- * What's still between it and the viewer, with nobody held up: it rests on their word with its goal not done, or a merge
+ * It rests on the viewer's word with its goal not done, and so does all it leads: "go ahead" to a lead whose agents are
+ * then at work leaves nothing with whoever wrote it, and where Home can't tell whether they are, it doesn't say so.
+ */
+export const onYourWord = (
+  a: Pick<LedAgent, "rests" | "stopped" | "team">,
+): boolean =>
+  a.stopped === null &&
+  a.rests?.word?.yours === true &&
+  a.team !== "working" &&
+  a.team !== "unknown";
+
+/**
+ * What's still between it and the viewer, with nobody held up: it rests on their word (onYourWord), or a merge
  * left them something to do. Those rows have a place of their own, before what's finished (githost#1067, githost#1084).
  */
 export const stillWithYou = (
-  a: Pick<LedAgent, "rests" | "stopped" | "left">,
-): boolean =>
-  a.left !== null || (a.stopped === null && a.rests?.word?.yours === true);
+  a: Pick<LedAgent, "rests" | "stopped" | "team" | "left">,
+): boolean => a.left !== null || onYourWord(a);
 
 /** Its status is from before the merge that finished its goal: whatever it waited for then has happened (githost#1084). */
 export const saidBeforeDone = (a: Pick<LedAgent, "goal" | "said">): boolean =>

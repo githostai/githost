@@ -1162,10 +1162,15 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     says({ written: ["keeper"], moving: only }),
     "keeper hasn't finished, and you wrote to it last.|",
   );
-  // What really waits leads.
+  // Beside what waits for them, or has gone wrong, nobody thinks there's nothing to do: the rows say it.
+  const both = { written: ["keeper"], left: ["cleaner"] };
   assert.equal(
-    says({ written: ["keeper"], ...waiting(["scout"]) }),
-    "scout is waiting for you.|keeper hasn't finished, and you wrote to it last.",
+    says({ ...both, ...waiting(["scout"]) }),
+    says(waiting(["scout"])),
+  );
+  assert.equal(
+    say(needs([group("budget", 2)]), null, both),
+    "2 agents are out of budget.|",
   );
   // What's left comes after the rest, with no number.
   assert.equal(
@@ -1173,7 +1178,7 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     "None of your agents is waiting for you.|cleaner finished, and left you something to do.",
   );
   assert.equal(
-    says({ left: ["cleaner", "scout"], ...waiting(["tide"]) }),
-    "tide is waiting for you.|Some finished work left you something to do.",
+    says({ left: ["cleaner", "scout"] }),
+    "None of your agents is waiting for you.|Some finished work left you something to do.",
   );
 });

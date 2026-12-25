@@ -1062,8 +1062,6 @@ export function answerOf(i: {
       spends,
       bad: true,
     };
-  const written = writtenWords(i.written ?? []);
-  const left = leftWords(i.left ?? []);
   const waits = waitsWords(i.waiting);
   // On a phone, what waits can take the whole first screen: that something is ready to use is said up here too (githost#157).
   const n = i.tries ?? 0;
@@ -1088,11 +1086,21 @@ export function answerOf(i: {
     .filter((t) => t.kind === "unheard")
     .map((t) => `${t.title}.`)
     .join(" ");
+  const failing = i.failing ?? [];
+  const stuck = troubles.filter(isWrong);
+  // These are here so that nobody leaves believing there's nothing to do. Where something waits for them or has gone
+  // wrong, nobody does, and with these the line fills a phone: their rows say it (githost#1084).
+  const calm =
+    waits === "" &&
+    unheard === "" &&
+    failing.length === 0 &&
+    stuck.length === 0;
+  const wrote = calm ? (i.written ?? []) : [];
+  const written = writtenWords(wrote);
+  const left = leftWords(calm ? (i.left ?? []) : []);
   const news = [waits === "" ? "" : theirs, written, unheard, goesOn].filter(
     (x) => x !== "",
   );
-  const failing = i.failing ?? [];
-  const stuck = troubles.filter(isWrong);
   if (stuck.length > 0 || failing.length > 0) {
     // One thing is said whole. Several are counted, and each has its entry right under the line, a failing branch's
     // first: named up here too, they'd be the same words twice, and most of a phone's screen (githost#157).
@@ -1106,7 +1114,7 @@ export function answerOf(i: {
     return {
       lead: spends === "" ? lead : `${lead} ${spends}`,
       // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
-      rest: [theirs, written, left].filter((x) => x !== "").join(" "),
+      rest: theirs,
       waits,
       tries,
       written,
@@ -1120,7 +1128,7 @@ export function answerOf(i: {
   const others =
     // Beside agents that wait for a limit, it would seem to say they aren't waiting. And beside what's ready to use, the
     // line is long enough for a phone.
-    waits === "" || written !== "" || goesOn !== "" || past || tries !== ""
+    waits === "" || goesOn !== "" || past || tries !== ""
       ? ""
       : othersMoving(i.moving);
   const begun = notBegun(i.unstarted ?? []);
@@ -1133,7 +1141,7 @@ export function answerOf(i: {
           ? ["No agents at work yet."]
           : begun !== undefined
             ? [begun]
-            : movingWords(i.moving, i.written ?? []);
+            : movingWords(i.moving, wrote);
   const said = [
     spends,
     ...news,
