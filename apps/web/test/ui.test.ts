@@ -11396,7 +11396,7 @@ void describe("server rendering", () => {
       const said = lines.join("\n");
       assert.match(
         said,
-        /started for this repository, so they probably have it: acceptance\/keeper, acceptance\/going-down\.\n/,
+        /started for this repository, so they probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/made-since\.\n/,
       );
       assert.match(
         said,
@@ -11419,13 +11419,18 @@ void describe("server rendering", () => {
       assert.doesNotMatch(said, /night-watch|in-line|resting|elsewhere/);
     }
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
-    // Opened afresh, the page still says what was deleted in the last day, and who may have it.
+    // Not a green message that sounds finished, while a copy may be left (#1071).
+    assert.match(
+      gone,
+      /class="flash flash-attention"[^>]*>(?:(?!<strong>).)*<strong>Secret GONE_TOKEN deleted, but 4 agents may still have it\.</s,
+    );
+    // Opened afresh, the page still says what was deleted in the last day, and who may have it: nobody made since.
     const later = await page("/acceptance/atlas/settings/secrets/codespaces");
     assert.match(later, /Deleted in the last day:(?:\s|<[^>]+>)*LEAKED_TOKEN</);
     assert.doesNotMatch(later, /OLD_TOKEN|HELD_TOKEN/);
     assert.match(
       named(later).join("\n"),
-      /probably have it: acceptance\/keeper, acceptance\/going-down\.\n/,
+      /probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/made-since\.\n/,
     );
     // Another repository had none.
     assert.doesNotMatch(
@@ -11439,7 +11444,7 @@ void describe("server rendering", () => {
           "/orgs/acceptance/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
         ),
       ).join("\n"),
-      /could have it: acceptance\/keeper, acceptance\/going-down, acceptance\/wanderer, acceptance\/elsewhere\./,
+      /could have it: acceptance\/keeper, acceptance\/going-down, acceptance\/wanderer, acceptance\/elsewhere, acceptance\/made-since\./,
     );
     assert.match(
       gone,

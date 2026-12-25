@@ -4884,9 +4884,12 @@ const WITH_MACHINES: readonly Listing.Listed[] = (
     ["wanderer", "Available", null],
     ["resting", "Shutdown", null],
     ["elsewhere", "Available", 8],
+    // Made since LEAKED_TOKEN was deleted, so it never had it.
+    ["made-since", "Available", 7, 2 * 60_000],
   ] as const
-).map(([login, state, repoId], i) =>
+).map(([login, state, repoId, age], i) =>
   teamRow(2 ** 40 + 9020 + i, login, 0, {
+    createdAt: now - (age ?? 90 * H),
     name: `The ${login}`,
     machine: {
       size: "standard-1",

@@ -79,7 +79,9 @@ export default async function walk(w: Walk): Promise<void> {
   await asThey("one stopped", HERE.slice(1));
 
   await page.getByRole("button", { name: `Delete ${NAME}` }).click();
-  await page.getByText(`Secret ${NAME} deleted.`).waitFor();
+  await page
+    .getByText(`Secret ${NAME} deleted, but 4 agents may still have it.`)
+    .waitFor();
   await asThey("deleted", HERE.slice(1));
   await shot("deleted");
 
