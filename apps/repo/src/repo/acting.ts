@@ -94,6 +94,7 @@ function actingOf(
     role: answer.role,
     relation: relationOf(access, answer),
     ...(fullCredential(access) ? { full: true as const } : {}),
+    ...(answer.byOrg ? { ofOrg: access.context.entity.ownerId } : {}),
   };
 }
 

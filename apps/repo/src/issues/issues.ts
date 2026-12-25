@@ -116,6 +116,8 @@ interface IssueActingFacts {
    * token, a CI job, a connector, and wherever no can() answered (a ref write's author).
    */
   readonly full?: true | undefined;
+  /** The organization that owns this repository, where one does, as can() answered. */
+  readonly ofOrg?: Repo.AccountId | undefined;
 }
 
 interface IssueRef extends Repo.Ref {
