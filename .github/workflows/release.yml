@@ -360,7 +360,8 @@ jobs:
           "$LINUXBREW" --version
       - name: Install it without Homebrew, with install.sh, in a home of its own
         run: |
-          (cd dist && shasum -a 256 *.tar.gz > SHA256SUMS)
+          # Said, all of them: cut.ts reads here which archives a run tried again had.
+          (cd dist && shasum -a 256 *.tar.gz *.zip | tee SHA256SUMS)
           mkdir "$RUNNER_TEMP/bare"
           HOME="$RUNNER_TEMP/bare" GITHOST_RUNNER_FROM=dist GITHOST_RUNNER_VERSION="$VERSION" sh < scripts/release/install.sh
           [ "$("$RUNNER_TEMP/bare/.local/bin/$PROGRAM" --version)" = "$PROGRAM $VERSION" ]
