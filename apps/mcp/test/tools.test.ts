@@ -7140,6 +7140,60 @@ describe("the supervisor tools", () => {
     ]);
   });
 
+  it("goal_done leaves out the last commit of the pull request it gives, and no other (githost#1090)", async () => {
+    const pull = { kind: "pull_request", ref: "mona/kiosk#7" };
+    const commit = (ref: string) => ({ kind: "commit", ref });
+    const head = HEAD.slice(0, 7);
+    const claimed = async (
+      evidence: readonly object[],
+      w = fakeWorld({ account: accountAnswer, repo: repoAnswer }),
+    ) => {
+      await callTool(w, w.accounts.agent.token, "goal_done", { evidence });
+      const calls = w.repoCalls();
+      return {
+        evidence: at(
+          calls.find((c) => c.path === "/goal/claim")?.body,
+          "evidence",
+        ),
+        reads: calls.filter((c) => c.path === "/pulls/7").length,
+      };
+    };
+    // Its last commit, however it's named, and one read however many there are.
+    const page = "http://localhost:7800/mona/kiosk/commit/" + HEAD;
+    expect(
+      await claimed([
+        commit("Mona/Kiosk@" + head.toUpperCase()),
+        pull,
+        commit(page),
+      ]),
+    ).toEqual({ evidence: [pull], reads: 1 });
+    // Work of its own beside it stays, so merging doesn't answer for that.
+    const other = commit("mona/kiosk@6e998f1");
+    expect(await claimed([pull, commit("mona/kiosk@" + head), other])).toEqual({
+      evidence: [pull, other],
+      reads: 1,
+    });
+    // Nothing to read for: another repository's, a comment on its page, no pull request, or two.
+    for (const evidence of [
+      [pull, commit("mona/other@" + head)],
+      [pull, commit(page + "#comment-1")],
+      [commit("mona/kiosk@" + head)],
+      [
+        pull,
+        { kind: "pull_request", ref: "mona/kiosk#8" },
+        commit("mona/kiosk@" + head),
+      ],
+    ])
+      expect(await claimed(evidence)).toEqual({ evidence, reads: 0 });
+    // One that can't be read: it's said all the same, with everything given.
+    const both = [pull, commit("mona/kiosk@" + head)];
+    const gone = fakeWorld({
+      account: accountAnswer,
+      repo: () => ({ status: 404, body: { message: "Not Found" } }),
+    });
+    expect(await claimed(both, gone)).toEqual({ evidence: both, reads: 1 });
+  });
+
   const WORKER: Agents.Created = {
     agent: {
       accountId: 2 ** 40 + 9,

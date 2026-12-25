@@ -386,7 +386,7 @@ export default async function walk(w: Walk): Promise<void> {
           `${what}: the question and the box are both in sight at ${String(width)}, ${colorScheme}`,
           asked !== null &&
             writes !== null &&
-            asked.y >= 0 &&
+            asked.y + asked.height >= 100 &&
             writes.y + writes.height <= 844,
           { asked, writes },
         );
@@ -515,8 +515,8 @@ export default async function walk(w: Walk): Promise<void> {
   const row = page.locator('[data-agent="mara/kelp-reader"]');
   const says = (await row.innerText()).replace(/\s+/g, " ");
   check(
-    "Agents says that she answered, and that it hasn't gone on",
-    /You wrote back .*, and kelp-reader hasn't gone on yet\./.test(says) &&
+    "Agents says that she answered, and what comes next",
+    /You wrote back .*, and kelp-reader goes on by itself\./.test(says) &&
       !says.includes("Waiting for you"),
     says,
   );

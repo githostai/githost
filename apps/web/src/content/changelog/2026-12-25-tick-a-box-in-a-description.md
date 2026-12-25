@@ -1,7 +1,7 @@
 ---
 title: "Tick a box right in the description"
 date: "2026-12-25"
-order: 1
+order: 4
 added: "2026-12-25T21:00:00Z"
 docs:
   label: "Tick things off"

@@ -394,37 +394,13 @@ describe("an agent's goal", () => {
     expect(lines.at(-1)).toContain("changed: read it again");
   });
 
-  it("reads a claim that holds a commit, and takes none yet", async () => {
-    await set();
-    const commit = { kind: "commit", ref: "mona/site@6e998f1" } as const;
-    expect((await claim([commit])).status).toBe(422);
-    expect(await goalState()).toBe("working");
-
-    await claim([{ kind: "pull_request", ref: "mona/site#12" }]);
-    // What the next release will store.
-    await inAgent((c) =>
-      c.sql
-        .exec(
-          "UPDATE Goal SET claim = json_set(claim, '$.evidence', json(?))",
-          JSON.stringify([commit]),
-        )
-        .toArray(),
-    );
-    expect((await call("person", "GET", "/goal")).body).toMatchObject({
-      goal: { state: "says_done", claim: { evidence: [commit] } },
-    });
-    // The answer keeps what it answered, and is read back too.
-    expect((await judge("not_yet")).status).toBe(201);
-    expect((await call("person", "GET", "/goal")).body).toMatchObject({
-      goal: { state: "working" },
-      lastCall: { evidence: [commit] },
-    });
-  });
-
   it("is claimed by the agent alone, and whoever set it hears what shows it", async () => {
     expect((await claim()).status).toBe(409);
     await set();
-    const evidence = [{ kind: "pull_request", ref: "mona/site#12" }] as const;
+    const evidence = [
+      { kind: "pull_request", ref: "mona/site#12" },
+      { kind: "commit", ref: "mona/site@6e998f1" },
+    ] as const;
     expect((await call("person", "POST", "/goal/claim", {})).status).toBe(403);
     expect((await claim(evidence)).body).toMatchObject({
       goal: { state: "says_done", claim: { evidence } },

@@ -1,6 +1,6 @@
-// The part of an agent's comment that asks, with what there is to choose from, for the box that answers it
-// (githost#1089). A plan opens with what its agent understood and asks at its end, so its first words are never the
-// question. Pure.
+// The part of an agent's comment that asks, for the box that answers it (githost#1089): from its first question to its
+// end. A plan opens with what its agent understood, and asks after that, so its first words are never the question. All
+// of the rest is shown, since a comment may ask more than once, with its choices before or after. Pure.
 import { ASK_SHOWN, questionIn } from "@githost/lib/question";
 import { SUGGESTION_MARK } from "./markdown.ts";
 import { pieces } from "./prose-diff.ts";
@@ -23,31 +23,31 @@ const wordsOf = (html: string): string =>
     .trim();
 
 /**
- * Of a comment's rendered `html`, the block that holds its question (lib's questionIn, as Home finds it), with the list
- * or table right after it and the one just before it, and the line or heading that leads into that. A short comment is all of it.
- * Undefined where nothing asks: no words are better than the wrong ones.
+ * Of a comment's rendered `html`, what follows from the first block that ends in a question (else the one lib's
+ * questionIn finds), with the choices just before it and the line or heading that leads into those. A short comment is
+ * all of it. Undefined where nothing asks: no words are better than the wrong ones.
  */
 export function askedPart(html: string): string | undefined {
   const blocks = pieces(noIds(html.replaceAll(SUGGESTION_MARK, "")));
-  const whole = blocks.map((b) => b.html).join("\n");
   const words = blocks.map((b) => (b.tag === "pre" ? "" : wordsOf(b.html)));
-  const all = wordsOf(whole);
+  const from = (i: number): string =>
+    blocks
+      .slice(i)
+      .map((b) => b.html)
+      .join("\n");
+  const all = wordsOf(from(0));
   if (all === "") return undefined;
-  if (all.length <= ASK_SHOWN) return whole;
-  const asks = questionIn(words);
-  if (asks === undefined) return undefined;
-  const at = words.lastIndexOf(asks);
+  if (all.length <= ASK_SHOWN) return from(0);
+  const ends = words.findIndex((w) => /\?["”')]*$/.test(w));
+  const at = ends >= 0 ? ends : words.indexOf(questionIn(words) ?? all);
+  if (at < 0) return undefined;
   const tag = (i: number): string => blocks[i]?.tag ?? "";
-  let from = at;
-  for (let i = at; i >= Math.max(0, at - BACK); i--) {
-    if (i !== at && HEADING.test(tag(i))) break;
-    if (!CHOICES.has(tag(i))) continue;
-    from = tag(i - 1) === "p" || HEADING.test(tag(i - 1)) ? i - 1 : i;
-    break;
+  const leads = (i: number): number =>
+    tag(i - 1) === "p" || HEADING.test(tag(i - 1)) ? i - 1 : i;
+  if (CHOICES.has(tag(at))) return from(leads(at));
+  for (let i = at - 1; i >= Math.max(0, at - BACK); i--) {
+    if (HEADING.test(tag(i))) break;
+    if (CHOICES.has(tag(i))) return from(leads(i));
   }
-  const to = CHOICES.has(tag(at + 1)) ? at + 1 : at;
-  return blocks
-    .slice(from, to + 1)
-    .map((b) => b.html)
-    .join("\n");
+  return from(at);
 }

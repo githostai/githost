@@ -152,7 +152,11 @@ function planWarnings(u: NonNullable<Repo.View["usage"]>): PlanWarning[] {
 }
 
 /** The repository `handle` names, as the viewer may see it; 404 (HttpError) when they may not. */
-export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
+export async function readRepo(
+  s: Services,
+  handle: string,
+  page?: "changes",
+): Promise<RepoRead> {
   const { owner, name } = split(handle);
   const e = await s.env();
   // Repo answers first, even for an old name: it refuses (404) whoever may not read the
@@ -164,6 +168,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
       return RepoClient.get(
         { RepoDomain: e.RepoDomain, token: on ?? undefined },
         found.id,
+        page,
       );
     }),
   }));

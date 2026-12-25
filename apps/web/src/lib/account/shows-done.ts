@@ -73,7 +73,8 @@ export function commitNamed(
   const [, repo, oid] =
     (url === null
       ? COMMIT.exec(ref)
-      : url.origin === origin
+      : // A comment on its page isn't the commit.
+        url.origin === origin && url.hash === ""
         ? COMMIT_PAGE.exec(url.pathname)
         : null) ?? [];
   return repo === undefined || oid === undefined

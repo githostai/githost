@@ -25,6 +25,7 @@ import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { Schema } from "@githost/lib/migrate";
 import type { EngineEnv } from "./cloudflare.ts";
 import * as Uploads from "./uploads.ts";
+import { VisitorLine } from "./visitor-line.ts";
 import type { EgressProps } from "./egress.ts";
 import {
   type EngineSecrets,
@@ -943,6 +944,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
   private readonly told = new ToldPacks();
   /** Requests in flight, and a stop waiting for them (engine-size.ts). */
   private readonly quiesce = new Quiesce();
+  private readonly visitors = new VisitorLine();
   private stopping: Promise<void> | null = null;
   /**
    * The stop in progress, when one waits for calls in flight: `drain`, whether to wait first for
@@ -1128,13 +1130,17 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       case "code":
         if (action === undefined || action === "")
           throw new HttpError({ status: 404, message: "No action" });
-        return this.code(action, await req.json(), keys);
+        return this.inTurn(action, await req.json(), (body) =>
+          this.code(action, body, keys),
+        );
       case "jobs":
         return this.startJob(await req.json(), keys);
       case "search":
         if (action !== "query")
           throw new HttpError({ status: 404, message: "Not found" });
-        return this.searchQuery(await req.json(), keys);
+        return this.inTurn("search", await req.json(), (body) =>
+          this.searchQuery(body, keys),
+        );
       case "import":
         return this.importPack(await req.json(), keys);
       case "adopt":
@@ -1146,6 +1152,22 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       default:
         throw new HttpError({ status: 404, message: "Not found" });
     }
+  }
+
+  /** `work` on `body`: at once, or for a reader who isn't signed in, in their turn (visitor-line.ts). */
+  private async inTurn(
+    action: string,
+    body: unknown,
+    work: (body: unknown) => Promise<Response>,
+  ): Promise<Response> {
+    return Reflect.get(Object(body), "visitor") === true
+      ? await this.visitors.take(
+          this.ctx.id.name ?? "",
+          action,
+          Reflect.get(Object(Reflect.get(Object(body), "params")), "limit"),
+          () => work(body),
+        )
+      : await work(body);
   }
 
   /** `body`'s grant verified for `route`, for this Domain's repository. */

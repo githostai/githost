@@ -17,6 +17,8 @@ import { toAnswer } from "../../lib/answering";
 import { onMachine } from "@githost/auth/machine";
 import { gist } from "../../lib/feedrows";
 import { askShown } from "../../lib/account/ask-words.ts";
+import { computerCalled, nextOf, nextWords } from "../../lib/account/after-answer.ts";
+import type { AwayComputer } from "../../lib/account/away-computer.ts";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentUnbegunWords, wentWords } from "../../lib/account/left-work";
@@ -160,8 +162,17 @@ interface Props {
   /** What it used besides model calls (time-used.ts): said under its spend, which doesn't count it. */
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
+  /** Its computer, where that's offline. */
+  offline?: AwayComputer | null | undefined;
 }
-const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting } = Astro.props;
+const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting, offline = null } = Astro.props;
+/** What comes of what somebody wrote back to it, as Home and the lists say it (githost#1089). */
+const afterThat = (back: { readonly at: number; readonly unread: boolean }): string => {
+  const next = nextOf(back.at, offline !== null, Date.now());
+  return next === "late" && back.unread
+    ? "hasn't read that yet"
+    : nextWords(next, offline === null || offline.named ? computerCalled(offline?.called ?? null) : offline.called);
+};
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -350,7 +361,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {closedNow && <p class="ah-need">Closed without an answer.</p>}
       {/* After what it asks: news that explains an agent that seems to have forgotten things, and asks nothing. */}
       {steer && !halted && fresh !== null && <p class="ah-need">{fresh}</p>}
-      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && (wroteBack.unread ? ", and it hasn't read that yet" : ", and it hasn't gone on yet")}.</p>}
+      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && `, and it ${afterThat(wroteBack)}`}.</p>}
       {word !== null && <p class="ah-need">{word.yours ? "You wrote to it" : "It was written to"} <Time at={word.at} format="words" />.</p>}
       {reviewed !== null && reviewSaid !== null && <p class="ah-need">{reviewSaid.before}<a href={reviewed.on.href}>{reviewed.on.text}</a>{reviewSaid.after}{state.state === "waiting" && `, and ${short} hasn't gone on yet`}.</p>}
       {/* Its own page has the panel or card that settles each of these, right under this. */}

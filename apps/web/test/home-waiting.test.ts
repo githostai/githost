@@ -75,6 +75,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   wroteBack: null,
   heardYou: null,
   inTurn: false,
+  offline: null,
   working: false,
   stopped: null,
   rests: null,

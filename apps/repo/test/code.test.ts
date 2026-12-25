@@ -1741,6 +1741,66 @@ describe("RepoService /code", () => {
     });
   });
 
+  it("marks a read for nobody signed in, whose reads take their turn at the engine, and no one else's", async () => {
+    const calls = await repository(31901, "turns", "public", REFS, (action) =>
+      action === "tree"
+        ? { ok: true, value: { entries: [] } }
+        : { ok: false, status: 404, message: "none", detail: {} },
+    );
+    const repo = { owner: "acme", name: "turns" };
+    const streamed: CodeRequest[] = [];
+    const job = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: { kind: "service", purpose: "code", for: 11 },
+    });
+    for (const [claim, path] of [
+      [stranger, "a"],
+      [owner, "b"],
+      [job, "c"],
+    ] as const) {
+      const a = access(claim, serviceEngine(streamed));
+      await codeClient.read(a, { repo, action: "tree", params: { path } });
+      const out = await codeClient.stream(a, {
+        repo,
+        action: "blob",
+        params: { path },
+      });
+      if ("ok" in out && out.ok && out.body !== null) await textOf(out.body);
+    }
+    expect(calls.map((c) => c.granted.visitor)).toEqual([
+      true,
+      undefined,
+      undefined,
+    ]);
+    expect(streamed.map((c) => c.visitor)).toEqual([
+      true,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("asks the engine once for what many visitors open at the same moment", async () => {
+    const calls = await repository(31911, "opened", "public", REFS, () => ({
+      ok: true,
+      value: { entries: [] },
+    }));
+    const repo = { owner: "acme", name: "opened" };
+    const read = (claim: string, path: string) =>
+      codeClient.read(access(claim, serviceEngine([])), {
+        repo,
+        action: "tree",
+        params: { ref: DEV, path },
+      });
+    const all = await Promise.all(
+      Array.from({ length: 20 }, () => read(stranger, "docs")),
+    );
+    expect(new Set(all.map((r) => JSON.stringify(r))).size).toBe(1);
+    expect(calls.length).toBe(1);
+    await Promise.all([read(stranger, "src"), read(stranger, "test")]);
+    expect(calls.length).toBe(3);
+  });
+
   it("streams a blob by its id as the engine's object, base64 when asked, and refuses a malformed one", async () => {
     await repository(3112, "object", "public", REFS, () => {
       throw new Error("a blob's bytes skip the Domain's engine");

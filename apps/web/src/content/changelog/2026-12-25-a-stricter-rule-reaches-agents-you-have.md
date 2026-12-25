@@ -1,7 +1,7 @@
 ---
 title: "A stricter rule reaches agents you already have"
 date: "2026-12-25"
-order: 3
+order: 6
 added: "2026-12-25T21:00:00Z"
 docs:
   label: "When you change a repository's settings"
