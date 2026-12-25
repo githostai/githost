@@ -226,9 +226,8 @@ export function keptWords(k: Kept): string {
       ? "nothing to keep: all of it was pushed"
       : "nothing kept";
   if (k.result === "skipped") return "not kept";
-  // With a branch, the push to it is what failed; the work may be kept elsewhere, which its notes say.
-  if (k.result === "failed")
-    return k.ref !== null ? "couldn't be pushed to" : "couldn't be kept";
+  // Its branch was never made, so it isn't named: the notes say where the work is instead.
+  if (k.result === "failed") return "couldn't be saved to githost";
   return "kept on";
 }
 

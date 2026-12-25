@@ -34,6 +34,7 @@ import {
   nowhereToRun,
   signInAt,
   waitsForAWay,
+  keysNotThere,
   waysFor,
 } from "../src/lib/ways.ts";
 
@@ -717,6 +718,40 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
     // Nobody but an owner can set one up, so the page names them (githost#870).
     assert.deepEqual(ways({ owner, maySet: false }), []);
     assert.equal(ways({ owner, maySet: false, runners: [studio] }), null);
+  });
+
+  void it("says beside a computer that the agent's saved keys don't work there (githost#388)", () => {
+    const now = 1_000;
+    const trial = { name: "trial-forecasts", until: null };
+    const said =
+      "wren can use its key trial-forecasts on githost or in a codespace, not on somebody's own computer.";
+    assert.equal(
+      keysNotThere("wren", [trial], { runners: [], ways: ways() ?? [] }, now),
+      said,
+    );
+    assert.equal(
+      keysNotThere("wren", [trial], { runners: [studio], ways: null }, now),
+      said,
+    );
+    assert.match(
+      keysNotThere(
+        "wren",
+        [trial, { name: "maps", until: now + 1 }],
+        { runners: [studio], ways: null },
+        now,
+      ) ?? "",
+      /its 2 keys on githost/,
+    );
+    // No computer to choose, no key, or only one whose time has run out: nothing to say.
+    for (const [keys, runners] of [
+      [[trial], []],
+      [[], [studio]],
+      [[{ name: "old", until: now }], [studio]],
+    ] as const)
+      assert.equal(
+        keysNotThere("wren", keys, { runners, ways: null }, now),
+        undefined,
+      );
   });
 
   void it("sends a person to the key they keep where this agent isn't chosen for it", () => {

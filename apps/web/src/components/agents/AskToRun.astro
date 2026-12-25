@@ -93,6 +93,7 @@ const title =
   : asks && open ? (titled ? visibleName(only.question) : runs.asks.length > 1 ? `${short} asks you ${String(runs.asks.length)} things` : `${short} asks you something`)
   : stands.kind === "kept" ? `Allowed. ${short} runs it when it gets to it.`
   : stands.kind === "taken-back" ? "Taken back. This won't run."
+  : stands.kind === "goal-done" ? `${short}'s goal was called done, so this is closed.`
   : stands.kind === "unused" ? `${short} never ran this.`
   : !ask.held && stands.kind === "sending" ? `${short} is starting it…`
   : !ask.held && stands.kind === "refused" ? `Not allowed. ${short} gets your answer as a message.`
@@ -128,6 +129,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
         {(stands.kind === "told" || stands.kind === "closed-late") && <>{whoDid} {stands.kind === "told" && stands.answered ? "answered it" : asks ? "closed it" : "said no"}{stands.by.through !== null && ` ${visibleName(stands.by.through)}`} <Time at={stands.at} format="words" />.{stands.kind === "told" ? stands.read !== true && ` It's a message to ${short}, which wakes it.` : ` To wake ${short}, write to it.`}</>}
         {(stands.kind === "kept" || stands.kind === "ran") && by !== null && <>{whoDid} allowed it{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.kind === "ran" ? stands.allowedAt : stands.at} format="words" />{stands.kind === "ran" && <>, and it started <Time at={stands.at} format="words" /></>}.{stands.kind === "kept" && <> It's good for this, once, until <Time at={stands.until} format="day-time" />.</>}</>}
         {stands.kind === "taken-back" && <>The yes was taken back <Time at={stands.at} format="words" />, and {short} is told.</>}
+        {stands.kind === "goal-done" && <>Nobody allowed it. It was closed <Time at={stands.at} format="words" />.</>}
         {stands.kind === "unused" && <>It was allowed <Time at={stands.allowedAt} format="words" />{unusedWhy(stands.why, stands.by, short)}. If {short} still needs to, it asks again.</>}
         {stands.kind === "elsewhere" && <>Answered there <Time at={stands.at} format="words" />.{stands.late && " The answer given here came after, and changed nothing."}{stands.ends && (stands.allowed ? " That used up the yes given here." : " That ended the yes given here.")}</>}
         {stands.kind === "only-there" && "githost can't take an answer to it any more."}

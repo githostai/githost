@@ -3845,6 +3845,9 @@ async function people(
     next,
     trimmed: r.trimmed,
     ...(you === undefined ? {} : { you }),
+    ...(q.affiliation === "direct" && r.administers
+      ? { beside: ReachSql.selectBeside(r.sql, q.repoId, Date.now()) }
+      : {}),
   };
 }
 

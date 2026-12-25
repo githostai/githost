@@ -38,3 +38,22 @@ export function pushedSinceAsked(
     waits: `Merging waits for ${names} to review it again.`,
   };
 }
+
+/**
+ * The headline where the only one who asked for changes is the reader, nothing holds the merge, and there are new commits:
+ * it's their turn, and they may merge (githost#1079). Undefined where anybody else asked too, or nothing has come yet.
+ * `pusher`: who made every push since, as a sentence names them; undefined where that isn't one other person or agent.
+ * That they pushed is all githost knows: whether it's what was asked for is the reader's to see.
+ */
+export function yoursAgain(
+  asked: readonly Asked[],
+  head: string,
+  pusher: string | undefined,
+): string | undefined {
+  const since = pushedSinceAsked(asked, head);
+  if (since === undefined || asked.some((a) => a.by !== "you"))
+    return undefined;
+  return pusher === undefined
+    ? since.headline
+    : `${pusher} has pushed since you asked for changes`;
+}

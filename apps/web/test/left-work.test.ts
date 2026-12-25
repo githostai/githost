@@ -61,12 +61,48 @@ void test("work a retire or a stop couldn't save is never said to be saved, and 
   );
   assert.equal(
     said(null, [kept("failed")], null, "githost")?.line,
-    "What it hadn't pushed couldn't be saved to githost. It's only in its folder on githost's own machine.",
+    "What it hadn't pushed couldn't be saved to githost. It's still in its folder on githost's own machine, and it is told so when it next starts.",
   );
   assert.equal(
     said(null, [kept("failed"), kept("failed", "/")])?.line,
     "What it hadn't pushed couldn't be saved, and may be lost.",
   );
+});
+
+void test("a save refused for a key says so, and the agent's page has it until it starts again (githost#902)", () => {
+  const refused: KeptWork = {
+    ...kept("failed"),
+    notes: [
+      "githost didn't take the push to https://githost.example/ada/atlas.git: unpack ok; ng refs/heads/ended/ada/scribe/1 push declined due to repository rule violations",
+    ],
+  };
+  const one = (
+    id: string,
+    state: string,
+    results: readonly KeptWork[] | null,
+  ) => ({
+    id,
+    nativeId: id,
+    state,
+    runner: `r-${id}`,
+    place: "githost",
+    retiredWork: null,
+    kept: results,
+    deletedWith: null,
+  });
+  const [left] = leftElsewhere([one("s1", "ended", [refused])]);
+  assert.ok(left !== undefined);
+  assert.equal(
+    leftWorkWords(left, null, "an earlier session", false, "scribe")?.line,
+    "What an earlier session hadn't pushed couldn't be saved to githost, because something in it looks like a key or a secret. It's still in its folder on githost's own machine, and scribe is told so when scribe next starts.",
+  );
+  // Started again, the agent has it back and was told.
+  assert.deepEqual(
+    leftElsewhere([one("s2", "running", null), one("s1", "ended", [refused])]),
+    [],
+  );
+  // Refused for anything else, no key is named.
+  assert.doesNotMatch(said(null, [kept("failed")])?.line ?? "", /key/);
 });
 
 void test("what was saved is named by its repository, not the folder it was in", () => {

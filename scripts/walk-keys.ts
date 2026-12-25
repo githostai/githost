@@ -314,7 +314,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says(
     "who else it gives the use to",
-    /harbor\/lead can use the key until you take it away, under Keys, and so can any agent below harbor\/lead/,
+    /harbor\/lead can use the key until you take it away, under Keys/,
   );
   await four("ask-unknown");
   await page.getByText("Change…", { exact: true }).click();

@@ -154,6 +154,31 @@ export function waysFor(
   return [...codespace, computer, ...keyWay(owner, claude, maySet)];
 }
 
+/**
+ * What somebody choosing a computer for an agent that holds saved keys should know first: it can use none of them there
+ * (githost#388). Undefined where it holds none, or no computer is offered.
+ */
+export function keysNotThere(
+  short: string,
+  keys: readonly { readonly name: string; readonly until: number | null }[],
+  offered: {
+    readonly runners: readonly unknown[];
+    readonly ways: readonly Way[] | null;
+  },
+  now: number,
+): string | undefined {
+  const computer =
+    offered.ways === null
+      ? offered.runners.length > 0
+      : offered.ways.some((w) => w.icon === "device-desktop");
+  const held = keys.filter((k) => k.until === null || k.until > now);
+  const one = held[0];
+  if (!computer || one === undefined) return undefined;
+  const which =
+    held.length === 1 ? `key ${one.name}` : `${String(held.length)} keys`;
+  return `${short} can use its ${which} on githost or in a codespace, not on somebody's own computer.`;
+}
+
 /** The API key's own way: one to add, or one kept already that this agent isn't chosen for. */
 function keyWay(
   owner: { readonly login: string; readonly org: boolean },
