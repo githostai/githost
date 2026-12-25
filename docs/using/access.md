@@ -436,6 +436,9 @@ An organization's **Audit log**, in its settings, says who changed people, roles
 For your own repositories it's **Settings › Security log**, which only you see. In either, type the agent's name, as
 `owner/name`, under **What one person or agent changed**, and the log shows only that agent's changes.
 
+The log can also show one secret alone, however long ago it was saved: when its value was replaced, and when only who gets
+it changed. After a leak, that tells an old copy from a new one.
+
 ### When githost finds one of its own tokens
 
 githost looks for its own tokens (they start `ghp_`, `github_pat_`, `gho_`, `ghu_`, `ghr_`, `ghc_`, `gha_`, `ghn_`,

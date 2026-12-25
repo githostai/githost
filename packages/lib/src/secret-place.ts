@@ -39,7 +39,8 @@ function parseSecretPlace(text: string): SecretPlace | undefined {
     : {
         on: { kind: scope === "r" ? "repository" : "account", id: owner },
         for: gets,
-        name,
+        // As every secret's name is kept (secret-names.ts), however an address has it.
+        name: name.toUpperCase(),
         environment,
       };
 }
