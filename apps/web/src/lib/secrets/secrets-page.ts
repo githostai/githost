@@ -47,6 +47,7 @@ import {
   type Visibility,
 } from "./secrets";
 import { deletedLately, type DeletedSecret } from "./deleted-lately";
+import { endSessions } from "./end-sessions";
 import { stillRunning, type Running } from "./still-running";
 
 /** Which page: the list, a new secret's form, or one secret's. */
@@ -652,6 +653,34 @@ export async function secretsPage(
       : undefined;
   if (mode.kind === "list") {
     let failed: string | undefined;
+    if (post !== undefined && text(post, "action") === "end-sessions") {
+      const { ended, not } = await endSessions(
+        s,
+        post
+          .getAll("agent")
+          .filter(
+            (x): x is string =>
+              typeof x === "string" && /^[^/\s]+\/[^/\s]+$/.test(x),
+          ),
+      );
+      // Back to what it was asked from: what was just deleted, or the day's.
+      const q = astro.url.searchParams;
+      const secret = q.get("did") === "deleted" ? q.get("secret") : null;
+      const back = new URLSearchParams([
+        ...(secret === null
+          ? []
+          : [
+              ["did", "deleted"],
+              ["secret", secret],
+            ]),
+        ...(ended === 0 ? [] : [["ended", String(ended)]]),
+        ...not.map((login) => ["not", login]),
+      ]);
+      return astro.redirect(
+        `${pagePath(p)}${back.size === 0 ? "" : `?${back.toString()}`}`,
+        303,
+      );
+    }
     if (post !== undefined && text(post, "action") === "delete") {
       const name = text(post, "name");
       try {

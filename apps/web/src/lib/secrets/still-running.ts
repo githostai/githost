@@ -24,6 +24,8 @@ export interface Running {
   readonly here: readonly string[];
   /** At a repository, those started for none that's named; at an organization, all of its agents with a machine running. */
   readonly others: readonly string[];
+  /** Of all of those, the ones with no session left to end, and what's said of each: only its machine is still on. */
+  readonly over: ReadonlyMap<string, string>;
   /** There were more machines than one read answers. */
   readonly more: boolean;
 }
@@ -83,6 +85,16 @@ export function runningOf(
       )
       .map((r) => `${org}/${r.login}`);
   return {
+    over: new Map(
+      [...forHere, ...all, ...ended].flatMap(
+        ({ login, run }): (readonly [string, string])[] =>
+          run.state === "stopping"
+            ? [[`${org}/${login}`, "session ending"]]
+            : run.state === "none" || run.state === "ended"
+              ? [[`${org}/${login}`, "session over"]]
+              : [],
+      ),
+    ),
     here: logins(forHere),
     others: logins(
       repoId === undefined
