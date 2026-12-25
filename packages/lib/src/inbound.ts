@@ -211,7 +211,7 @@ interface InboundGaveUpMessage {
 interface InboundCoverMessage {
   readonly kind: "cover";
   readonly agentId: number;
-  /** The messages among them, whose and when, newest first, at most WAKE_WROTE. Absent when there are none. */
+  /** Each writer's newest message among them, whose and when, newest first, at most WAKE_WROTE. Absent when there are none. */
   readonly wrote?: readonly InboundWakeWrote[] | undefined;
   readonly at: number;
 }

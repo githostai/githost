@@ -744,19 +744,14 @@ function askOutside(
     .map((r) => r.key);
 }
 
-/** Of the lines `keys`, the messages, newest first, at most `limit`. */
-function messagesOf(
-  sql: SqlStorage,
-  keys: readonly string[],
-  limit: number,
-): WaitingRow[] {
+/** Of the lines `keys`, the messages, in no order. */
+function messagesOf(sql: SqlStorage, keys: readonly string[]): WaitingRow[] {
   return sql
     .exec<WaitingRow>(
       WAITING +
         " FROM json_each(?) k CROSS JOIN slots s ON s.key = k.value CROSS JOIN threads th ON th.key = s.key" +
-        " WHERE th.reason = 'message' ORDER BY s.at DESC, s.key LIMIT ?",
+        " WHERE th.reason = 'message'",
       JSON.stringify(keys),
-      limit,
     )
     .toArray();
 }

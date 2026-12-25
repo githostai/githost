@@ -888,7 +888,7 @@ type WakeMessage =
   | {
       readonly kind: "cover";
       readonly agentId: number;
-      /** The messages among them, newest first (lib's Inbound.CoverMessage). */
+      /** Each writer's newest message among them, newest first (lib's Inbound.CoverMessage). */
       readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
       readonly at: number;
     };

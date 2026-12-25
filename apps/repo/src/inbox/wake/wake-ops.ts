@@ -497,6 +497,25 @@ function check(context: Ctx.Context, listening: boolean, at: number): Judgment {
     : { ...j, next: Math.min(j.next ?? goneNext, goneNext) };
 }
 
+/**
+ * Each writer's newest of `messages`, newest first (≤ WAKE_WROTE), so nobody writing often hides another. By its line's
+ * time, which is how letIn finds the ones auth names.
+ */
+function newestOfEach(
+  messages: readonly SlotsSql.WaitingRow[],
+): readonly Inbound.WakeWrote[] {
+  const newest = new Map<number, number>();
+  for (const r of messages) {
+    const by = stored(r.actor, actorOf)?.accountId;
+    if (by !== undefined && r.newestAt > (newest.get(by) ?? 0))
+      newest.set(by, r.newestAt);
+  }
+  return [...newest]
+    .map(([by, at]) => ({ by, at, on: null }))
+    .toSorted((x, y) => y.at - x.at)
+    .slice(0, Inbound.WAKE_WROTE);
+}
+
 /** Whether what waits wakes it, or asks auth for a budget. A wake to send is marked said here. */
 function checkWake(
   context: Ctx.Context,
@@ -508,15 +527,7 @@ function checkWake(
   const agentId = context.entity.accountId;
   const outside = AsksSql.anyToAsk(sql) ? SlotsSql.askOutside(sql, null) : [];
   if (outside.length > 0) {
-    // Each by its line's time, which is how letIn finds the ones auth names.
-    const wrote = SlotsSql.messagesOf(sql, outside, Inbound.WAKE_WROTE).flatMap(
-      (r): readonly Inbound.WakeWrote[] => {
-        const actor = stored(r.actor, actorOf);
-        return actor === undefined
-          ? []
-          : [{ by: actor.accountId, at: r.newestAt, on: null }];
-      },
-    );
+    const wrote = newestOfEach(SlotsSql.messagesOf(sql, outside));
     return {
       kind: "cover",
       message: {

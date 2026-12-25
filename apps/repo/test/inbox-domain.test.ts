@@ -9160,19 +9160,18 @@ describe("who's asking", () => {
       await deliver(name, written("strangers-too", A.stranger, at + 1));
       await settle(name);
       expect(wakes()).toEqual([]);
-      const asked = fake.coverAsked.at(-1);
+      // Asked once, of each writer's newest: nobody writing often hides another.
+      expect(fake.coverAsked).toHaveLength(1);
+      const [asked] = fake.coverAsked;
       if (asked?.kind !== "cover") throw new Error("auth wasn't asked");
       expect(isWakeQueueMessage(asked)).toBe(true);
-      expect(
-        fake.coverAsked.flatMap((m) =>
-          m.kind === "cover" ? (m.wrote ?? []) : [],
-        ),
-      ).toEqual(
-        expect.arrayContaining([
-          { by: A.stranger, at, on: null },
+      expect(new Set(asked.wrote)).toEqual(
+        new Set([
+          { by: A.stranger, at: at + 1, on: null },
           { by: A.member, at: at + 1, on: null },
         ]),
       );
+      expect(asked.wrote).toHaveLength(2);
       const letIn = (by: number, when: number): Promise<unknown> =>
         ok(name, "POST", "/let-in/messages", auth("let-in"), {
           messages: [{ by, at: when }],
