@@ -471,18 +471,26 @@ async function accountKeyStanding(
   };
 }
 
-/** `POST /reach/account-keys-admit`, at the agents' home: whether each may act, and the account noted for those. */
+/**
+ * `POST /reach/account-keys-admit`, at the agents' home: whether each may act, and the account noted for those. Whose
+ * each is comes first: anybody may type an agent's name, so an account that neither owns it nor is above it leaves
+ * nothing here, and isn't told whether the agent is stopped.
+ */
 function admitAccountKeys(
   context: Tenant.Context,
   { accountId, agentIds }: Reach.AccountKeysAdmit,
 ): readonly Reach.AccountKeysAdmitted[] {
   return agentIds.map((agentId) => {
     // One of another home has no standing here, so it's refused; an account's row alone names an agent.
-    const agent = DirectorySql.selectAccount(context.sql, agentId);
-    const grant: Reach.KeyGrant =
-      agent?.ownerId === context.entity.tenantId
-        ? keyGrant(context, agentId)
-        : { may: false, why: "agent" };
+    const { sql, entity } = context;
+    if (DirectorySql.selectAccount(sql, agentId)?.ownerId !== entity.tenantId)
+      return { agentId, grant: { may: false, why: "agent" } };
+    if (
+      accountId !== entity.tenantId &&
+      DirectorySql.selectChain(sql, agentId)?.includes(accountId) !== true
+    )
+      return { agentId, grant: { may: false, why: "not-theirs" } };
+    const grant = keyGrant(context, agentId);
     if (grant.may)
       ReachSql.insertAgentKeyAccount(context.sql, agentId, accountId);
     return { agentId, grant };

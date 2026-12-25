@@ -16,6 +16,8 @@ interface Props {
   steerers: readonly Steerer[] | null;
 }
 const { agent, steerers } = Astro.props;
+/** Named by whoever made it, "first" or "deploy script", which means nothing to anybody else (githost#388). */
+const anyToken = steerers?.some((p) => (p.tokens?.length ?? 0) > 0) === true;
 const tokensPath = (p: Steerer, more: Record<string, string> = {}) => {
   const q = new URLSearchParams({ ...(p.isViewer ? {} : { for: p.login }), ...more }).toString();
   return `/settings/tokens${q === "" ? "" : `?${q}`}`;
@@ -27,6 +29,7 @@ const endPath = (p: Steerer, id: string) => `${tokensPath(p, { confirm: "revoke"
   {steerers === null ? <p class="ws-d">There's no agent {agent}.</p> : (
     <>
       <p class="ws-d">Whoever tells it what to do can have it use the key. That's {steerers.length === 1 ? steerers[0]?.login : `these ${String(steerers.length)} accounts`}, signed in or with a full-access token. Other agents can also message it, and it decides what to do about that.</p>
+      {anyToken && <p class="ws-d">A token lets a program act as the account. Ending one stops whatever uses it, such as a script or a deploy.</p>}
       <ul class="ws-list">
         {steerers.map((p) => (
           <li>
@@ -36,7 +39,7 @@ const endPath = (p: Steerer, id: string) => `${tokensPath(p, { confirm: "revoke"
               <ul class="ws-tokens">
                 {p.tokens.map((t) => (
                   <li>
-                    <span>{t.name}</span>
+                    <span>Token <strong>{t.name}</strong></span>
                     <span class="ws-d">{t.madeBy !== null && <>Made by {t.madeBy} · </>}{t.lastUsedAt === null ? "Not used yet" : <>Used <Time at={t.lastUsedAt} /></>} · <a href={endPath(p, t.id)}>End it…<span class="sr-only"> {t.name}, {p.login}'s token</span></a></span>
                   </li>
                 ))}

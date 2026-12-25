@@ -1072,11 +1072,15 @@ async function admitToAccount(
   );
   const refusals = answers.flatMap(({ ownerId, grants }) =>
     grants.flatMap(({ agentId, grant }) => {
-      const why = !grant.may
-        ? { code: CANT[grant.why], message: CUT_OFF[grant.why] }
-        : ownerId !== ref.accountId && !grant.chain.includes(ref.accountId)
-          ? { code: "agent-not-theirs", message: NOT_THEIRS }
-          : undefined;
+      // Its home says so first. Judged here too, since a home still on the release before answers `may` for a stranger.
+      const notTheirs = grant.may
+        ? ownerId !== ref.accountId && !grant.chain.includes(ref.accountId)
+        : grant.why === "not-theirs";
+      const why = notTheirs
+        ? { code: "agent-not-theirs", message: NOT_THEIRS }
+        : grant.may || grant.why === "not-theirs"
+          ? undefined
+          : { code: CANT[grant.why], message: CUT_OFF[grant.why] };
       return why === undefined
         ? []
         : [{ resource: "Key", field: "agents." + String(agentId), ...why }];

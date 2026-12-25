@@ -352,6 +352,39 @@ export function readUntil(
   return until <= now ? { problem: "That date has passed." } : { until };
 }
 
+/** What was chosen for whoever gets a key, when it was saved for nobody yet: the day it ends, and whether it may be passed on. */
+export interface KeyLimits {
+  /** As the form has it: a day, or empty for none. */
+  readonly until: string;
+  readonly passOn: boolean;
+}
+
+/** Those as the address of the key's page has them, so the form that gives it starts from them; empty where nothing was limited. */
+export const limitsQuery = (l: KeyLimits): Record<string, string> => ({
+  ...(l.until === "" ? {} : { until: l.until }),
+  ...(l.passOn ? {} : { pass: "0" }),
+});
+
+/** What an address says of them. A day that's gone by, or isn't one, is none. */
+export function limitsIn(q: URLSearchParams, now: number): KeyLimits {
+  const until = q.get("until") ?? "";
+  return {
+    until: "until" in readUntil(until, now) ? until : "",
+    passOn: q.get("pass") !== "0",
+  };
+}
+
+/** Said of them while nobody has the key; undefined where nothing was limited. They're the address's to keep, not the key's, and it says so. */
+export function limitsText(l: KeyLimits, day: string): string | undefined {
+  const chose = [
+    ...(l.until === "" ? [] : [`its last day, ${day}`]),
+    ...(l.passOn ? [] : ["that agents below may not use it"]),
+  ];
+  return chose.length === 0
+    ? undefined
+    : `Give it from this page now, and the form starts with what you chose: ${chose.join(", and ")}. If you leave first, choose ${chose.length === 1 ? "that" : "those"} again when you give it.`;
+}
+
 /** Where a refusal is told, and what the words need. */
 export interface RefusalAt {
   /** The repository's full name. */
