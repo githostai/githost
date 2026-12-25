@@ -49,6 +49,8 @@ same ways, and tells you what it's waiting for.
 
 You land on a page for the new program. The lead's first words there are **what it understood** and **what it's doing first**, with
 its guesses marked as guesses. If one is wrong, say so in the box below. The lead doesn't wait for you, and hears you when you do.
+If you'd rather it waited, say so in what you ask for, such as "wait for my yes": it then says what it plans, asks you, and starts
+once you've answered.
 It answers with what's different now, and keeps its first message up to date: the page has that as **Your lead's plan**, with when
 it last changed, so there's one place to read the whole of it.
 

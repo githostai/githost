@@ -1,0 +1,20 @@
+---
+/**
+ * The form that a task list's boxes send, each a button that names it, and the script that ticks one without a load. `at`:
+ * where the boxes are, which is where the answer goes: "body", in the description (lib/tick-boxes.ts), or "merge", by the
+ * merge button (MergeAsks.astro).
+ *
+ * @example <TickForm at="body" action={here} />
+ */
+interface Props {
+  at: keyof typeof TICK_FORM;
+  action: string;
+}
+import { TICK_FORM } from "../../lib/merge-asks";
+const { at, action } = Astro.props;
+---
+<form id={TICK_FORM[at]} data-tick method="post" action={action} hidden><input type="hidden" name="action" value="tick" /><input type="hidden" name="at" value={at} /></form>
+<script>
+  import { tickInPlace } from "../../lib/tick-in-place";
+  tickInPlace();
+</script>

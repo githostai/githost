@@ -93,6 +93,25 @@ impl Rules {
     }
 }
 
+/// What a session's repository keeps on its default branch, as it was read at the last start or wake (githost#1080).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Newest {
+    /// The repository's address, as githost gave it: a clone's own may be changed by whoever works there.
+    pub url: String,
+    /// Its `.claude/settings.json`; null for none.
+    pub settings: Value,
+    /// What the agent doesn't have of it, and why, for its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+}
+
+impl Newest {
+    /// The rules to lay into a session's settings, beside any its clone has.
+    pub fn rules(&self, clone: &Path) -> Value {
+        held(&self.settings, clone)
+    }
+}
+
 /// Whether any of `settings`' rules hold for a session that begins outside the clone.
 pub fn holds(settings: &Value) -> bool {
     held(settings, Path::new(""))["permissions"] != json!({})

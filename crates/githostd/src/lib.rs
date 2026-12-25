@@ -10,6 +10,7 @@ mod app_port;
 // Its `/view`, likewise.
 #[cfg(unix)]
 mod app_view;
+pub mod catch_up;
 pub mod cause;
 pub mod changes;
 pub mod choice;

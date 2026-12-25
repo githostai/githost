@@ -60,6 +60,9 @@ import { assignedAgents } from "../../../../lib/repo/assigned";
 import { onIt } from "../../../../lib/repo/on-it";
 import { githubImportPath, historyPath, agentNamed, issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
+import TickForm from "../../../../components/collab/TickForm.astro";
+import { TICK_FORM } from "../../../../lib/merge-asks";
+import { withTickBoxes } from "../../../../lib/tick-boxes";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../lib/already-found";
@@ -252,10 +255,12 @@ const composes = !(issue.locked && !can.can_comment.ok);
 // edit it (promote's rule): its words on hover with a mouse, a quiet icon at the line's end elsewhere
 // (styles/components/convert.css), so four tasks don't carry four rows of it. A sub-issue takes triage: its author without it gets an issue the line names.
 const convert = can.can_label.ok ? "Convert to sub-issue" : "Convert to issue";
-const bodyHtml =
+const offered =
   can.can_edit.ok && issue.body_html !== undefined
     ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}" title="${convert}"><svg class="octicon convert-i" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS["issue-opened"]}</svg><span class="convert-t">${convert}</span></button></form>`)
     : issue.body_html;
+// Its boxes tick, for the same people.
+const bodyHtml = can.can_edit.ok && offered !== undefined ? withTickBoxes(offered, issue.body ?? "", TICK_FORM.body) : offered;
 // A comment's Edit and Delete: its author, or someone with write access (the API's rule: triage).
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
@@ -321,6 +326,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
           {issue.user.outside !== undefined && found.view.copied !== undefined && <p class="small muted">Copied from <a href={githubImportPath(name)}>{found.view.copied.repository} on GitHub</a> <Time at={found.view.copied.startedAt} />.</p>}
           <LeftOff repoId={found.repoId} number={num} at={readAt} news={fresh === null ? undefined : { ...fresh, lines: 0 }} href={lineAt === undefined ? `${here}#left-off` : undefined} pinned={pins.length} />
           <Comment id="issue-body" user={issue.user} block={blockFrom(me, repo, issue.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} session={issue.session} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${issue.number}/body`, here) } : undefined} />
+          {can.can_edit.ok && <TickForm at="body" action={here} />}
           <Pinned rows={pins} owners={owners} />
           <ol class="conv-list" data-more-list="timeline" data-live-adds="timeline">
             {timeline.map((x, i) => <>{i === lineAt && <LeftOffLine />}{"more" in x ? (

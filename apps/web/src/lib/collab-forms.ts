@@ -84,7 +84,7 @@ export interface IssueWrites {
    * sub-issue, the line then naming it. `refused` says why it couldn't be a sub-issue, else null.
    */
   promote(item: string): Promise<{ number: number; refused: string | null }>;
-  /** Tick, or untick, a box of the description's lists around a merge. False where no box says `text` any more. */
+  /** Tick, or untick, a box of the description. False where no box says `text` any more, or which is meant can't be told. */
   tick(
     box: { readonly line: number; readonly text: string },
     done: boolean,
@@ -367,14 +367,18 @@ export async function issueAction(
     case "tick": {
       const box = tickOf(formText(form, "tick"));
       if (box === undefined) throw new ApiError(422, "Nothing to tick.");
-      if (!(await w.tick(box, box.done)))
+      const ticked = await w.tick(box, box.done);
+      // Pressed in the description itself, or by the merge button.
+      const inBody = formText(form, "at") === "body";
+      if (!ticked)
         return {
           done: "",
           failed:
-            "The description has changed since, and doesn't ask for that any more. This is how it stands now.",
-          anchor: "merge",
+            "That line of the description has changed since, so nothing was ticked. This is how it stands now.",
+          // The page's top says it, right over the description.
+          ...(inBody ? {} : { anchor: "merge" }),
         };
-      return { done: "", anchor: "merge" };
+      return { done: "", anchor: inBody ? "issue-body" : "merge" };
     }
     case "react": {
       // One the viewer gave is drawn pressed, and its button says to take it back (Reactions.astro).

@@ -48,6 +48,19 @@ counted, because honest ones are everywhere.
 - **A file's HTML always says it, if only `[]`.** One without it is from an engine that didn't look, so it isn't kept
   (`settled` in `code-cache.ts`).
 
+## Boxes that tick
+
+**The engine says which line each box of a conversation's text is on,** in a comment of its own after the HTML,
+`<!--githost:boxes 3,4-->` (`boxes` in `markdown.rs`, read by `packages/lib/src/task-boxes.ts`). Looking for the lines in the text
+alone would be a second parser that sometimes disagrees, and somebody would tick another line than the one they pressed. It says
+nothing where the HTML has a box the writer made in HTML. The API's HTML never has it.
+
+- **A description's boxes are buttons for whoever may edit it** (`apps/web/src/lib/tick-boxes.ts`). Every other box is drawn flat, so
+  that it doesn't look like one to press.
+- **A press sends the line and its words.** The tick goes to that line where it still says so, else to the only one that
+  does, and is refused where there's none or several. It's written over the text just read, and read once more if somebody
+  wrote in between (`tick` in `collab-writes.ts`).
+
 ## Outside images
 
 **A reader's browser never asks another site for an image,** so a README can't log who reads it. This is done in three steps, and leaving one out shows as broken images:
