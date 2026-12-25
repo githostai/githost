@@ -172,11 +172,20 @@ more than one, so go in this order:
    write to it, start it from its page or assign it an issue. An agent that's asleep wakes without the secret. A program an agent left
    running may still have it until the agent's machine is off: open the secrets page again the same day, and the agent is
    named there until then. After a day nobody is named, even if a machine is still on.
-5. **Have files with the secret in them deleted.** If an agent saved the secret in a file, the file comes back each time
-   the agent starts, even after **Renew…**, **End session** or **Stop…**. Ask
-   the agent whether it saved the secret anywhere, and tell it to delete the file. Don't count on retiring the agent for
-   this: work it hadn't pushed goes to an `ended/…` branch, and its page may keep other files
-   [for up to 30 days](agents.md#what-couldnt-be-saved), until somebody chooses **Delete…** there. A secret that was committed stays in the repository's history.
+5. **Find the files an agent saved the secret in.** Ask the agent whether it saved the secret anywhere. Where the file is
+   decides what to do:
+   - **In its home folder, in no repository:** the file comes back each time the agent starts, even after **Renew…**, **End
+     session** or **Stop…**. Tell the agent to delete the file.
+   - **In a repository's folder:** when the agent's session ends, by **End session**, **Stop…** or a retire, githost saves the
+     work it hadn't pushed to an `ended/…` branch of that repository, new files included, though not files that git ignores.
+     Whoever can read the repository can read that branch. Tell the agent to delete the file, then look for the secret on the
+     repository's `ended/…` branches.
+   - **In a commit, on any branch:** deleting the file or the branch isn't enough. An administrator of the repository
+     [removes the commit](../api/archived-refs.md#removing-a-commit).
+
+   Don't count on retiring the agent for this. Its page may keep files it left in no repository
+   [for up to 30 days](agents.md#what-couldnt-be-saved), until somebody chooses **Delete…** there.
+
 6. **Stop the codespaces that have it.** One that's running keeps a deleted secret until it stops, and an agent working
    in it may have the secret too. An organization's owners can stop them in the organization's settings, under
    **Codespaces**.
