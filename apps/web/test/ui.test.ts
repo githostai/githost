@@ -12146,7 +12146,10 @@ void describe("server rendering", () => {
     }
     // Its repository is a link once there's one to open.
     const making = await read(1);
-    assert.match(making, /ada\/valley-birds, where the work is kept, is being made\./);
+    assert.match(
+      making,
+      /ada\/valley-birds, where the work is kept, is being made\./,
+    );
     assert.doesNotMatch(making, /href="\/ada\/valley-birds"/);
     const made = await read(2);
     assert.match(made, /where the work is kept, is made\. Your lead is next\./);
