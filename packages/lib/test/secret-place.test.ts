@@ -36,6 +36,17 @@ void test("a secret's place reads back as it was written, an environment's name 
   }
 });
 
+void test("a name typed in lower case is the same secret's", () => {
+  strictEqual(
+    SecretPlace.parse("r12/actions/npm_token/Stage")?.name,
+    "NPM_TOKEN",
+  );
+  strictEqual(
+    SecretPlace.parse("r12/actions/npm_token/Stage")?.environment,
+    "Stage",
+  );
+});
+
 void test("nothing else is one", () => {
   for (const text of [
     "",

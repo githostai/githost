@@ -7,6 +7,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import * as SecretPlace from "@githost/lib/secret-place";
 import { beforeAll, describe, expect, it } from "vitest";
 import { sealValue } from "../src/ci/secret-seal.ts";
+import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import {
   asPerson,
   call,
@@ -20,6 +21,9 @@ import {
   setUp,
   tenantOf,
 } from "./keys-world.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { declared, rowsOf } from "./rows-of.ts";
+import { testSeal } from "./seal.ts";
 
 beforeAll(setUp);
 
@@ -152,6 +156,49 @@ describe("the log of one secret", () => {
     );
     expect(seen.entries).toBe(1);
     expect(seen.rows).toBeLessThanOrEqual(3);
+  });
+
+  it("is kept within what the route declares, for as many copies of secrets' entries as one call brings", async () => {
+    const tenant = tenantOf(OWNER);
+    const token = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "audit", anonymous: true },
+    });
+    const copies = Array.from({ length: 100 }, (_, i) => ({
+      seq: i + 1,
+      entry: JSON.stringify({
+        v: 1,
+        act: "many",
+        at: i + 1,
+        by: { kind: "user", id: OWNER, owner: null, chain: [] },
+        admin: false,
+        through: null,
+        from: null,
+        what: "secret",
+        who: null,
+        on: { kind: "repository", id: 77_001 },
+        before: null,
+        after: { name: "N" + String(i), for: "actions", updatedAt: i + 1 },
+      }),
+      names: [],
+    }));
+    const cost = await rowsOf(tenant, () =>
+      ok(
+        call(tenant, token, "POST", "/audit/copies", {
+          origin: "r77001",
+          copies,
+        }),
+      ),
+    );
+    const route = declared(TENANT_ROUTES, "POST", "/audit/copies");
+    const each = { read: 3, written: 9 };
+    // The entries, and the one account they name.
+    expect(cost.written).toBeLessThanOrEqual(
+      route.written + 101 * each.written,
+    );
+    expect(cost.read).toBeLessThanOrEqual(route.read + 101 * each.read);
+    console.log("100 secrets' copies: " + JSON.stringify(cost));
   });
 
   it("refuses what isn't a secret, and anybody but the owner", async () => {

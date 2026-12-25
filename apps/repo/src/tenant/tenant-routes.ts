@@ -244,7 +244,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?, key?}]}, `signIn` the email of the way to sign in an entry is about, `key` what the key it's on is called. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
-    // Its items are the entries (2 read, 8 written: the row, its six indexes and the sequence) and the
+    // Its items are the entries (2 read, 9 written: the row, its six indexes, a seventh that has entries of secrets only, and the sequence) and the
     // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
     // the emails of how a person signs in and the names of keys, the same: an entry has
     // one of those two, never both.
@@ -253,7 +253,7 @@ const TENANT_ROUTES: readonly Route[] = [
       // The day's check of the names, queued with the first (audit-names.ts), and the word that a Claude
       // secret was saved (claude-saved-actor.ts).
       written: 8,
-      each: { read: 3, written: 8, most: 3 * AUDIT_COPIES },
+      each: { read: 3, written: 9, most: 3 * AUDIT_COPIES },
     },
   },
   {

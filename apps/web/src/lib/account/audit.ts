@@ -1424,7 +1424,12 @@ export function rowOf(
     what: e.what,
     whatWords: whatWords(e.what),
     why,
-    whyWords: why === null ? null : whyWords(why),
+    whyWords:
+      why === null
+        ? null
+        : why === "already-there" && e.what === "secret"
+          ? "already there when recording began, so its value is at least that old"
+          : whyWords(why),
     through:
       e.by?.kind !== "user" || e.through === null
         ? null
