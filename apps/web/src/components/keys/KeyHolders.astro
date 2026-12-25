@@ -75,7 +75,7 @@ const same = taken !== null && !taken.transferred && held.saved.at <= taken.at;
                     <p class="set-row-h">{h.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(h.login, "Bot")}>{h.login}</a>}</p>
                     {h.stopped ? <p class="set-row-d key-fact">It's stopped, so it can't use it until it's started again.</p>
                       : outOfReach(h.runsOn) !== undefined && <p class="set-row-d key-fact"><b>Can't use it now.</b> {outOfReach(h.runsOn)}.</p>}
-                    <p class="set-row-d key-fact">{h.used[0] === undefined ? <><KeyUnused givenAt={h.givenAt} />.</> : <>Used it {h.used.slice(0, FEW).map((u, i) => <>{i > 0 && (i === Math.min(h.used.length, FEW) - 1 ? " and " : ", ")}<Time at={u.at} /><KeyUsedIn at={u.in} /></>)}.</>}</p>
+                    <p class="set-row-d key-fact">{h.atWork && "At work now. "}{h.used[0] === undefined ? <><KeyUnused givenAt={h.givenAt} />.</> : <>Used it {h.used.slice(0, FEW).map((u, i) => <>{i > 0 && (i === Math.min(h.used.length, FEW) - 1 ? " and " : ", ")}<Time at={u.at} /><KeyUsedIn at={u.in} /></>)}.</>}</p>
                     {notSetText(h.there, h.used[0]?.at ?? null) !== undefined && <p class="set-row-d key-fact">{notSetText(h.there, h.used[0]?.at ?? null)}</p>}
                     {h.instead.map((k) => {
                       const other = k.level === "repository" ? `that repository's ${held.name}` : `${k.of === undefined ? "another account" : k.of}'s ${held.name}`;
@@ -112,7 +112,7 @@ const same = taken !== null && !taken.transferred && held.saved.at <= taken.at;
                             <div class="set-row-main">
                               <p class="set-row-h">{x.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(x.login, "Bot")}>{x.login}</a>}</p>
                               {x.stopped && <p class="set-row-d key-fact">It's stopped, so it can't use it until it's started again.</p>}
-                              <p class="set-row-d key-fact">{x.used[0] === undefined ? <><KeyUnused givenAt={x.givenAt} />.</> : <>Used it <Time at={x.used[0].at} /><KeyUsedIn at={x.used[0].in} />.</>}</p>
+                              <p class="set-row-d key-fact">{x.atWork && "At work now. "}{x.used[0] === undefined ? <><KeyUnused givenAt={x.givenAt} />.</> : <>Used it <Time at={x.used[0].at} /><KeyUsedIn at={x.used[0].in} />.</>}</p>
                               <p class="set-row-d">Passed on by {x.from ?? "an agent that's gone"}</p>
                             </div>
                           </div>

@@ -8,6 +8,7 @@
 import { MAX_LOOKUP } from "@githost/directory/read";
 import { candidates } from "@githost/rest/bodies";
 import { HttpError } from "@githost/lib/http-error";
+import { withTick } from "@githost/lib/merge-list";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import * as PullsClient from "@githost/repo/pulls-client";
@@ -172,6 +173,30 @@ export function repoIssueWrites(
         IssuesClient.promote(a, repo.repoId, number, { item }),
       );
       return { number: made.number, refused: made.parentRefused };
+    },
+    async tick(box, done) {
+      // Written over the text just read, or refused: an agent may be rewriting it at the same moment. Then it's read once more.
+      for (let again = true; ; again = false) {
+        const { body } = await onRepo(s, "repo issue", (a) =>
+          IssuesClient.get(a, repo.repoId, number),
+        );
+        const next = withTick(body, box, done);
+        if (next === undefined) return false;
+        if (next === body) return true;
+        const told = await mentionsOf(s, repo.full, [next]);
+        try {
+          await onRepo(s, "repo issue edit", (a) =>
+            IssuesClient.edit(a, repo.repoId, number, {
+              body: next,
+              bodyWas: body,
+              ...told,
+            }),
+          );
+          return true;
+        } catch (e) {
+          if (!again || !(e instanceof HttpError) || e.status !== 409) throw e;
+        }
+      }
     },
     async changeDependency(side, other, on) {
       // One link has one write, on the blocked issue, whichever end's page asks.

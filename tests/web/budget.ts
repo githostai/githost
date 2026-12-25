@@ -203,7 +203,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/environments/index.astro": 8, // the shell's and the repository's, the environments, their reviewers and teams
   "[owner]/[repo]/settings/environments/[...path].astro": 11, // the shell's and the repository's, the environment, its secrets, the organization's teams, who administers here, and the names of reviewers and teams; a save, at most 3
   "[owner]/[repo]/settings/index.astro": 15, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams; and who reaches it at the new owner: its account, its base permission and its agents on every repository
-  "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
+  "[owner]/[repo]/settings/keys/index.astro": 9, // +1 once a key is removed: where else its name is saved; the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
   "[owner]/[repo]/settings/keys/asks/[id].astro": 12, // the ask, with the key of its name, and the names, the agent (1), who can direct it (2) and what it's working on (2), plus the shell's and page's fixed calls; answering or declining one more
   "[owner]/[repo]/settings/hooks/index.astro": 6, // the shell's 3 (6 measured signed in), the repository (2), its webhooks (1)
   "[owner]/[repo]/settings/hooks/[id].astro": 8, // the shell's 3 (8 measured with a delivery open), the repository (2), the hook, a page of its deliveries, and the one opened; a ping, redelivery or delete is 1
@@ -213,7 +213,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/security/secret-scanning/unblock-secret/[placeholder].astro": 7, // the shell's and the repository's, the placeholder, and taking its bypass
   "[owner]/[repo]/settings/mirror.astro": 10, // the mirror, then the keys and the names (or, with none, the keys to choose from), plus the shell's; a change one more
   "[owner]/[repo]/settings/keys/new.astro": 7, // a save, and the list once more when its name is taken
-  "[owner]/[repo]/settings/keys/[number].astro": 17, // who can have an agent use it, on press (7 at most: the agent, its chain, the tokens of 4 above it, their names); the key and its names; giving it, the agent by login and the write; and once that's refused, the agents to choose from and their names
+  "[owner]/[repo]/settings/keys/[number].astro": 18, // which agents are at work (1); who can have an agent use it, on press (7 at most: the agent, its chain, the tokens of 4 above it, their names); the key and its names; giving it, the agent by login and the write; and once that's refused, the agents to choose from and their names
   "[owner]/[repo]/fork.astro": 14, // the repository (2), the owners you may fork into (2), and making it: rest's createFork (7), plus the shell's
   "[owner]/[repo]/forks.astro": 9, // the repository (2) and a page of its forks (4: its name, the list, which the viewer reads, their names), plus the shell's
   "[owner]/[repo]/rules/[...id].astro": 6, // the repository (2) and its rules (1), plus the shell's
@@ -398,8 +398,8 @@ export const CEILINGS: Record<string, number> = {
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   "codespaces/[name]/settings.astro": 7, // and whether a limit stops it (1)
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
-  "settings/keys/[...path].astro": 14, // a key and its names (3), with the form that gives it (the agents, 1) and who can have an agent use it, on press (7 at most), plus the shell's; the list 8: the keys and their names, the asks and theirs, auth's claim and the Claude credentials; an ask 3 and its answer 1
-  "orgs/[org]/settings/keys/[...path].astro": 19, // as a person's, with the organization's repositories to choose from (1), the org (3) and the sign-in switches (1)
+  "settings/keys/[...path].astro": 15, // a key, its names and which agents are at work (4), with the form that gives it (the agents, 1) and who can have an agent use it, on press (7 at most), plus the shell's; the list 8: the keys and their names, the asks and theirs, auth's claim and the Claude credentials; an ask 3 and its answer 1
+  "orgs/[org]/settings/keys/[...path].astro": 20, // as a person's, with the organization's repositories to choose from (1), the org (3) and the sign-in switches (1)
   "settings/codespaces/[...path].astro": 14, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 16, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
   "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 9, // the repository's page reads; a secret's form: it and the key (2), plus the shell's; a save and its reply, 2
