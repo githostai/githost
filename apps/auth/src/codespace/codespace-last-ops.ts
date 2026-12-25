@@ -26,7 +26,7 @@ import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import type { MachineState } from "@githost/lib/machine-state";
-import { inWords } from "@githost/lib/machine-unpushed";
+import { inAgentFolder, inWords } from "@githost/lib/machine-unpushed";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountOps from "../account/account-ops.ts";
@@ -452,6 +452,15 @@ async function answer(
 const counted = (n: number, one: string): string =>
   String(n) + " " + one + (n === 1 ? "" : "s");
 
+/** A repository githost doesn't know, by its folder: in an agent's, as "its folder notes" where that agent left it. */
+function folderNamed(path: string, agent: string | null): string {
+  const at = inAgentFolder(path);
+  if (at === undefined) return path;
+  return agent === null
+    ? at.rest + " in " + at.agent + "'s folder"
+    : "its folder " + at.rest;
+}
+
 /** "builder-7 left 3 commits and 2 files in heron/atlas". */
 function named(d: Codespace.Download, login: string): string {
   const what = [
@@ -464,7 +473,7 @@ function named(d: Codespace.Download, login: string): string {
     (what.length === 0 ? "work" : inWords(what)) +
     (d.path === null
       ? " in no repository"
-      : " in " + (d.repository ?? d.path)) +
+      : " in " + (d.repository ?? folderNamed(d.path, d.agent))) +
     (d.filesOnly
       ? ", whose commits couldn't be read, so all its files are saved without them"
       : "")
