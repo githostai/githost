@@ -436,6 +436,15 @@ async function tenantKeyNames(
 const accountKeyPath = (key: number | string): string =>
   "/account-keys/" + encodeURIComponent(String(key));
 
+/** A home still on the release before doesn't say when a value was saved, or by whom: then neither is known. */
+const placeOf = (
+  p: Older<NamesKept.Place, "at" | "byId">,
+): NamesKept.Place => ({
+  ...p,
+  at: p.at ?? null,
+  byId: p.byId ?? null,
+});
+
 /** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
 const accountKeys = {
   list: async (
@@ -460,22 +469,28 @@ const accountKeys = {
     ref: Tenant.Ref,
     name: string,
     except: string | null,
-  ): Promise<NamesKept.Answer> =>
-    (
+  ): Promise<NamesKept.Answer> => {
+    const answer = await (
       await callTenant(
         access,
         ref,
         "GET",
         "/account-keys/names/" + encodeURIComponent(name) + query({ except }),
       )
-    ).json<NamesKept.Answer>(),
+    ).json<
+      Omit<NamesKept.Answer, "places"> & {
+        readonly places: readonly Older<NamesKept.Place, "at" | "byId">[];
+      }
+    >();
+    return { ...answer, places: answer.places.map(placeOf) };
+  },
   /** Every name saved there and in its repositories, a page from `after`; `find`, part of a name. */
   names: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
     q: { readonly find: string; readonly after: string | null },
-  ): Promise<NamesKept.List> =>
-    (
+  ): Promise<NamesKept.List> => {
+    const list = await (
       await callTenant(
         access,
         ref,
@@ -483,7 +498,16 @@ const accountKeys = {
         "/names-kept" +
           query({ find: q.find === "" ? null : q.find, after: q.after }),
       )
-    ).json<NamesKept.List>(),
+    ).json<
+      Omit<NamesKept.List, "entries"> & {
+        readonly entries: readonly Older<NamesKept.Entry, "at" | "byId">[];
+      }
+    >();
+    return {
+      ...list,
+      entries: list.entries.map((e) => ({ ...placeOf(e), name: e.name })),
+    };
+  },
   used: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
@@ -1368,10 +1392,10 @@ async function writersBring(
 async function baseOnly(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-): Promise<Older<Reach.BaseOnlyAnswer, "keep" | "losses">> {
-  return (await callTenant(access, ref, "GET", "/reach/base/only")).json<
-    Older<Reach.BaseOnlyAnswer, "keep" | "losses">
-  >();
+): Promise<Reach.BaseOnlyAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/reach/base/only")
+  ).json<Reach.BaseOnlyAnswer>();
 }
 
 /** `PUT /reach/writers-bring` (an org owner): yes or no, and the setting as it then stands. */

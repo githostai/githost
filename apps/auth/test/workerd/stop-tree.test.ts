@@ -1269,6 +1269,8 @@ describe("stopping an agent with everyone under it", () => {
     await move(2, "ended", "stopped");
     const before = Date.now();
     await take();
+    // Still a member, and no owner: an owner's message would start it (githost#902).
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
     const at = Date.now() + 1000;
     const judged = async (
       wrote: readonly object[],

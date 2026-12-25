@@ -8,7 +8,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as KeyPlace from "@githost/lib/key-place";
 import type * as Keys from "../../keys/keys.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
-import type * as SavedNames from "../../saved-names/saved-names.ts";
+import * as SavedNames from "../../saved-names/saved-names.ts";
 import * as AccountKeysOps from "../account-keys/account-keys-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import * as NamesKept from "./names-kept.ts";
@@ -35,12 +35,14 @@ async function ownIn(
           name,
           kind: "key" as const,
           number,
+          ...SavedNames.changeOf(kept, "key", name),
         })),
         ...kept.secrets.map((name) => ({
           ...own,
           name,
           kind: secrets,
           number: null,
+          ...SavedNames.changeOf(kept, "secret", name),
         })),
       ],
       unread: [],
@@ -85,9 +87,11 @@ const unknownOf = (
 const placeOf = ({
   kind,
   place,
+  at,
+  byId,
   repoId,
   repoName,
-}: {
+}: SavedNames.Change & {
   readonly kind: SavedNames.Kind;
   readonly place: string;
   readonly repoId: number;
@@ -97,6 +101,8 @@ const placeOf = ({
   repository: { repoId, name: repoName },
   number: kind === "key" ? Number(place) : null,
   environment: kind === "environment" ? place : null,
+  at,
+  byId,
 });
 
 const keyOf = (e: NamesKept.Entry): NamesKept.Key => [
@@ -181,12 +187,23 @@ async function places(
   const all = [
     ...own.entries
       .filter((e) => e.name.toUpperCase() === name)
-      .map(({ kind, repository, number, environment }): NamesKept.Place => ({
-        kind,
-        repository,
-        number,
-        environment,
-      })),
+      .map(
+        ({
+          kind,
+          repository,
+          number,
+          environment,
+          at,
+          byId,
+        }): NamesKept.Place => ({
+          kind,
+          repository,
+          number,
+          environment,
+          at,
+          byId,
+        }),
+      ),
     ...rows.map(placeOf),
   ].filter(
     (p) =>

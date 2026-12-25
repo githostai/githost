@@ -149,6 +149,8 @@ interface Fake {
   covered: boolean;
   covers: number;
   coversOwed: number;
+  /** What it asked auth about a budget. */
+  coverAsked: Inbox.WakeMessage[];
   /** A repository the Tenant says no one reads (every pair on it left out). */
   readable: Map<number, boolean>;
   /** A pair's role, as `<repoId>:<accountId>`; any other pair on a readable repository is read. */
@@ -202,6 +204,7 @@ const freshFake = (): Fake => ({
   covered: true,
   covers: 0,
   coversOwed: 0,
+  coverAsked: [],
   readable: new Map(),
   roles: new Map(),
   readableThrows: false,
@@ -253,6 +256,7 @@ const ports: Ctx.Ports = {
       if (fake.wakeThrows) throw new Error("the wake queue is down");
       if (message.kind === "cover") {
         fake.covers++;
+        fake.coverAsked.push(message);
         fake.coversOwed++;
       } else fake.wakes.push(message);
     },
@@ -9132,6 +9136,61 @@ describe("who's asking", () => {
       expect(said).not.toMatch(/Old\.|New 2/);
     });
 
+    it("is woken by the one message auth names, an organization owner's, and not by a stranger's beside it (githost#902)", async () => {
+      const name = await gone();
+      given(null);
+      const at = now();
+      const written = (
+        id: string,
+        by: number,
+        when: number,
+      ): Inbox.Delivery => ({
+        ...delivery(when, {
+          event: id,
+          actor: { accountId: by, kind: "User", ownerId: null },
+          reason: "message",
+        }),
+        repo: null,
+        subject: { type: "Message", id, title: id, url: "" },
+        at: when,
+      });
+      await deliver(name, written("strangers", A.stranger, at));
+      await deliver(name, written("owners", A.member, at + 1));
+      // A stranger's again, from the same moment as the owner's.
+      await deliver(name, written("strangers-too", A.stranger, at + 1));
+      await settle(name);
+      expect(wakes()).toEqual([]);
+      // Asked once, of each writer's newest: nobody writing often hides another.
+      expect(fake.coverAsked).toHaveLength(1);
+      const [asked] = fake.coverAsked;
+      if (asked?.kind !== "cover") throw new Error("auth wasn't asked");
+      expect(isWakeQueueMessage(asked)).toBe(true);
+      expect(new Set(asked.wrote)).toEqual(
+        new Set([
+          { by: A.stranger, at: at + 1, on: null },
+          { by: A.member, at: at + 1, on: null },
+        ]),
+      );
+      expect(asked.wrote).toHaveLength(2);
+      const letIn = (by: number, when: number): Promise<unknown> =>
+        ok(name, "POST", "/let-in/messages", auth("let-in"), {
+          messages: [{ by, at: when }],
+        });
+      // Named with another's time, it's nobody's.
+      await letIn(A.member, at);
+      await settle(name);
+      expect(wakes()).toEqual([]);
+      await letIn(A.member, at + 1);
+      await settle(name);
+      // The strangers' lines are no cause of it: they go in with the turn it starts, as anything held does.
+      expect(wakes()).toEqual([[A.member]]);
+      expect(titles(await take(name))).toEqual([
+        "owners",
+        "strangers",
+        "strangers-too",
+      ]);
+    });
+
     it("tells an outsider their message may wait, budget or none, and its own people nothing", async () => {
       await addAccount(env.directory, { id: A.person, login: LOGINS.person });
       await env.directory
@@ -10322,8 +10381,9 @@ describe("what an agent's line says changed", () => {
     );
     // A review is an answer to whoever opened it, so an agent wakes for it (githost#1028).
     expect(asked).toEqual([["answered_you", "changes requested"]]);
+    const heard = await fresh("agent");
     const merged = await lines(
-      await fresh("agent"),
+      heard,
       await told((access) => {
         PullsOps.recordMerged(
           access,
@@ -10340,6 +10400,11 @@ describe("what an agent's line says changed", () => {
       }),
     );
     expect(merged).toEqual([["state_change", "merged"]]);
+    // Marked as its own, so githost's plugin starts a turn for it as a wake would (githost#1074).
+    const [line] = (await threadsOf(heard, "agent", "?all=true")).threads;
+    expect(line?.change?.items).toEqual([
+      { kind: "state", to: "merged", own: true },
+    ]);
   });
 });
 
@@ -12684,6 +12749,13 @@ describe("what each of the Inbox's uses costs", () => {
     {
       key: "POST /let-in",
       run: (n) => ok(n, "POST", "/let-in", auth("let-in")),
+    },
+    {
+      key: "POST /let-in/messages",
+      run: (n) =>
+        ok(n, "POST", "/let-in/messages", auth("let-in"), {
+          messages: [{ by: A.stranger, at: now() }],
+        }),
     },
     {
       key: "POST /forwarded/deliveries",

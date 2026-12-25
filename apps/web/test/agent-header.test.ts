@@ -484,6 +484,40 @@ void test("its box says when it reads what's written: working, resting, and noth
     }),
     "Once you send this, scout tries Claude again. If its usage isn't back yet, it reads this when it is.",
   );
+  // Somebody ended its session: a message from whoever may start it does, and it spends from then on (githost#902).
+  const ended = (over: Partial<typeof head>): string | null =>
+    waitsFor({
+      ...head,
+      stateKnown: true,
+      ...over,
+      state: { ...head.state, state: "none", why: null, by: "ada" },
+    });
+  assert.equal(
+    ended({ startsByWriting: true }),
+    "scout's session has ended. Sending this starts it again.",
+  );
+  assert.equal(
+    ended({ startsByWriting: false }),
+    "scout reads this once it's started again.",
+  );
+  assert.equal(
+    ended({
+      startsByWriting: true,
+      budget: {
+        budget: 20,
+        spent: 20,
+        allotted: 0,
+        headroom: 0,
+        exhausted: true,
+        exhaustedAt: 5,
+        unpriced: [],
+        low: null,
+        spentBelow: 0,
+        below: null,
+      },
+    }),
+    "scout's budget is spent. It reads this once it's funded and started again.",
+  );
   // Closed or cut off on its person's machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);
   assert.equal(waitsFor({ ...head, stateKnown: false }), null);

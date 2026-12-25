@@ -232,6 +232,8 @@ type Change =
   | {
       readonly kind: "state";
       readonly to: "open" | "closed" | "merged";
+      /** Told as the subject's author: a merge of the agent's own pull request (githost#1074). */
+      readonly own?: true | undefined;
     }
   | { readonly kind: "draft"; readonly on: boolean }
   /** A pull request merges into another branch now. */
@@ -610,6 +612,14 @@ interface PersonSaid {
   readonly text: string;
 }
 
+/**
+ * `POST /let-in/messages` (auth): these messages from outside wake the agent as the rest does, by who wrote each and
+ * when, as the cover named them (githost#902). What else is held stays held.
+ */
+interface LetInMessages {
+  readonly messages: readonly Inbound.WakeAsked[];
+}
+
 /** `POST /question-answered` (auth): somebody answered a question the agent's session asked (githost#841). */
 interface QuestionAnsweredBody {
   /** The session that asked, as its credential names it. */
@@ -876,8 +886,14 @@ type WakeMessage =
       /** It's the agent's live window, named by its generation: its session's own. */
       readonly window?: true | undefined;
     }
-  /** Lines only others asked for wait: let in if a budget covers the agent. */
-  | { readonly kind: "cover"; readonly agentId: number; readonly at: number };
+  /** Lines only others asked for wait: let in if a budget covers the agent, or else what an owner of its organization wrote. */
+  | {
+      readonly kind: "cover";
+      readonly agentId: number;
+      /** Each writer's newest message among them, newest first (lib's Inbound.CoverMessage). */
+      readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
+      readonly at: number;
+    };
 
 /** What a client needs to call an Inbox (backend-client): the namespace, and the caller's seal for this call. */
 interface InboxDomainAccess {
@@ -1313,6 +1329,7 @@ export type {
   AgainAnswer,
   TakeAnswer,
   Waiter,
+  LetInMessages,
   PersonSaid,
   QuestionAnsweredBody,
   QuestionAnsweredAnswer,

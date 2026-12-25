@@ -301,6 +301,18 @@ const INBOX_FIXTURES = {
     answer: null,
     match: [],
   } satisfies Fixture<null, null>,
+  anOwnersMessageIsLetIn: {
+    name: "the wake consumer lets in what an owner of the agent's organization wrote, and nothing else",
+    method: "POST",
+    route: "/let-in/messages",
+    path: "/let-in/messages",
+    object: inbox("agent"),
+    caller: { kind: "service", iss: "auth", purpose: "let-in", for: null },
+    body: { messages: [{ by: ACCOUNTS.stranger, at: 1_700_000_000_000 }] },
+    status: 204,
+    answer: null,
+    match: [],
+  } satisfies Fixture<Inbox.LetInMessages, null>,
   theAgentTakesWhatsReady: {
     name: "the agent takes what's ready, with no wait",
     method: "POST",

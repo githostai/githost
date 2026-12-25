@@ -626,6 +626,72 @@ describe("RepoService POST /git/fetch", () => {
     expect(calls.uploadPack).toEqual([]);
   });
 
+  it("clones a commit the default branch has moved forward from as it does its tip, and has any other checked", async () => {
+    const OLD = "8".repeat(40);
+    const log = (repoId: number, ref: string, replaced: number) =>
+      runInDurableObject(
+        stub(repoId),
+        (_: RepoDomain, state: DurableObjectState) => {
+          const sql = state.storage.sql;
+          sql.exec("DELETE FROM ref_log WHERE new IN (?, ?)", OLD, MAIN);
+          for (const [old, next, r] of [
+            ["0".repeat(40), OLD, 0],
+            [OLD, MAIN, replaced],
+          ] as const)
+            sql.exec(
+              "INSERT INTO ref_log (ref, old, new, at, act, reason, replaced) VALUES (?, ?, ?, 1, 1, 'push', ?)",
+              ref,
+              old,
+              next,
+              r,
+            );
+        },
+      );
+    const ask = async (name: string, more: Partial<FetchHead> = {}) => {
+      const { engine, calls } = fakeEngine();
+      await postFetch(
+        await gitClaim(true),
+        fetchHead(name, { wants: [OLD], ...more }),
+        engine,
+      );
+      return {
+        stored: calls.concat.map((c) => c.packs),
+        checked: calls.uploadPack.map((c) => c.head.readable?.ids),
+        granted: calls.uploadPack.map((c) => c.head.scope.keys),
+      };
+    };
+    const main = "refs/heads/main";
+    await log(921, main, 0);
+    const stored = [[pack(921, 1, null).key, pack(921, 2, null).key]];
+    expect(await ask("widgets")).toEqual({ stored, checked: [], granted: [] });
+    // Beside a commit nothing here is at, both are checked.
+    const OTHER = "9".repeat(40);
+    const both = await ask("widgets", { wants: [OLD, OTHER] });
+    expect([both.stored, both.checked]).toEqual([[], [[OLD, OTHER]]]);
+    // Forced away from it, or only another branch's: its log doesn't say the default branch holds it.
+    await log(921, main, 1);
+    expect((await ask("widgets")).checked).toEqual([[OLD]]);
+    await log(921, "refs/heads/base", 0);
+    expect((await ask("widgets")).checked).toEqual([[OLD]]);
+    // A hidden pack holds nothing the branch reaches, so it isn't filled for it, nor in its way.
+    await log(924, main, 0);
+    const visible = [pack(924, 1, null).key];
+    expect((await ask("rewritten")).stored).toEqual([visible]);
+    const few = await ask("rewritten", { deepen: 1 });
+    expect([few.checked, few.granted]).toEqual([[undefined], [visible]]);
+    for (const repoId of [921, 924])
+      await runInDurableObject(
+        stub(repoId),
+        (_: RepoDomain, state: DurableObjectState) => {
+          state.storage.sql.exec(
+            "DELETE FROM ref_log WHERE new IN (?, ?)",
+            OLD,
+            MAIN,
+          );
+        },
+      );
+  });
+
   it("grants the engine no hidden pack unless the wants may reach one", async () => {
     const visible = pack(924, 1, null).key;
     const hidden = pack(924, 2, null).key;

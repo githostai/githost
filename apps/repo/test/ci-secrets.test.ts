@@ -3,6 +3,8 @@
 // who may read and write each.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
@@ -205,7 +207,7 @@ async function sealed(
 }
 
 describe("Actions secrets (/ci/secrets)", () => {
-  it("keeps a value sealed, shows names and dates only, and refuses GitHub's bad names", async () => {
+  it("keeps a value sealed, shows its name, when and by whom only, and refuses GitHub's bad names", async () => {
     const r = await repository();
     expect(
       (
@@ -246,7 +248,18 @@ describe("Actions secrets (/ci/secrets)", () => {
       "createdAt",
       "name",
       "updatedAt",
+      "valueBy",
     ]);
+    // Who saved this value (#1072); a release that doesn't keep who moves the date, and then nobody is named.
+    expect(one.body["valueBy"]).toBe(OWNER);
+    await inRepo(r, ({ sql, storage }) =>
+      AuditSql.act(storage, { actor: Audit.NOBODY, now: 1, homes: [] }, () =>
+        sql.exec("UPDATE ci_secrets SET updated_at = updated_at + 1"),
+      ),
+    );
+    expect(
+      (await call(r, "GET", "/ci/secrets/NPM_TOKEN", OWNER)).body,
+    ).not.toHaveProperty("valueBy");
     // At rest: sealed, never the value.
     await inRepo(r, (c) => {
       const stored = c.sql

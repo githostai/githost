@@ -12,8 +12,10 @@
 // HANGS_MS, and names the repository. `--most <n>` stops after asking n, to look at a page before the rest go, and
 // `--except <id>`, as often as needed, leaves a repository alone. `--owner <login>` asks only that account's.
 //
-// It prints counts, and the ids of those that didn't answer: a repository the token can't manage keys in, which its own
-// people reach by opening its Settings › Keys. One that's deleted answers nobody. If it's restored, it says how
+// It prints counts and ids. `asked_not_readable` answered 404: the token's account isn't a member there, so it can't be
+// shown the keys, but the request reached the repository, which tells its owner's home after any request. This count
+// can't show that it did: the home's own rows do. `no_answer` is any other answer that isn't 200, and is worth
+// looking into. One that's deleted answers nobody. If it's restored, it says how
 // many it has at the first request about its keys. Never a name, or anything about a key.
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -76,12 +78,20 @@ interface Listed {
 let after = whole("after", values.after ?? "0");
 const seen = { asked: 0, answered: 0, deleted: 0, left_alone: 0, others: 0 };
 const silent: number[] = [];
+const unreadable: number[] = [];
 
 /** What it did, and how to go on from here when it isn't over. */
 function say(over: boolean): void {
   console.log(
     JSON.stringify(
-      { ...seen, no_answer: silent.length, no_answer_ids: silent, over },
+      {
+        ...seen,
+        asked_not_readable: unreadable.length,
+        no_answer: silent.length,
+        asked_not_readable_ids: unreadable,
+        no_answer_ids: silent,
+        over,
+      },
       null,
       2,
     ),
@@ -125,6 +135,7 @@ try {
           throw new Error(`githost kept answering ${String(answer.status)}`);
         seen.asked++;
         if (answer.status === 200) seen.answered++;
+        else if (answer.status === 404) unreadable.push(repo.id);
         else silent.push(repo.id);
       } else seen.deleted++;
       after = repo.id;

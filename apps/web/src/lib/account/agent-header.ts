@@ -166,8 +166,8 @@ export interface AgentHead {
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
   /**
-   * What they write starts it if it has never been at work: they may start it, and not only as an administrator,
-   * whose message starts nothing (githost#813).
+   * What they write starts it if it has never been at work, and again after its session was ended: they may start it,
+   * and not only as an administrator, whose message starts nothing (githost#813, githost#902).
    */
   readonly startsByWriting: boolean;
   /**
@@ -764,6 +764,13 @@ export function waitsFor(
   if (h.state.sendWaits === true)
     return `${h.short} reads this once it's started again.`;
   if (!h.stateKnown || h.state.why !== null) return null;
+  // Somebody ended its session: a message starts it again, and it spends from then on, so it's said before they send (githost#902).
+  if (h.state.state === "none" && h.state.by !== null)
+    return !h.startsByWriting
+      ? `${h.short} reads this once it's started again.`
+      : h.budget?.exhausted === true
+        ? `${h.short}'s budget is spent. It reads this once it's funded and started again.`
+        : `${h.short}'s session has ended. Sending this starts it again.`;
   // Asleep, woken and not started, or at work as githost last heard: its computer isn't there to read it (githost#926).
   if (h.offline !== null)
     return `${isOffline(h.offline, `${h.short}'s`)}. ${h.short} reads this once ${h.offline.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;

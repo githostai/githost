@@ -272,11 +272,22 @@ class KeysDomain extends DurableObject<Env> {
   /** What's kept here, by name. An object nothing was ever saved in stays unmade. */
   private names(): SavedNames.InKeys {
     const { sql } = this.ctx.storage;
+    const keys = this.keysSchema.built() ? KeysSql.selectNames(sql) : [];
+    const secrets = this.codespacesSchema.built()
+      ? CodespacesSql.selectNames(sql)
+      : [];
     return {
-      keys: this.keysSchema.built() ? KeysSql.selectNames(sql) : [],
-      secrets: this.codespacesSchema.built()
-        ? CodespacesSql.selectNames(sql)
-        : [],
+      keys: keys.map(({ number, name }) => ({ number, name })),
+      secrets: secrets.map((s) => s.name),
+      changes: [
+        ...keys.map(({ name, at, byId }) => ({
+          of: "key" as const,
+          name,
+          at,
+          byId,
+        })),
+        ...secrets.map((s) => ({ of: "secret" as const, ...s })),
+      ],
     };
   }
 

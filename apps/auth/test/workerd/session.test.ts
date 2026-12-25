@@ -11826,6 +11826,192 @@ describe("an agent whose session was canceled", () => {
     expect(await newest()).toMatchObject({ startedBy: ACCOUNTS.person });
   });
 
+  describe("of an organization, written to by somebody who isn't above it (#902)", () => {
+    /** The person's account stands for the organization: `stranger` made the agent, and `admin` is an owner. */
+    const inOrganization = async (
+      onLaptop: readonly number[] = [ACCOUNTS.stranger, ACCOUNTS.admin],
+    ): Promise<string> => {
+      await world();
+      expect((await construct("stranger")).status).toBe(201);
+      const id = await canceled();
+      await startedBy(id, ACCOUNTS.stranger);
+      await setChain("agent", ["stranger"]);
+      await setMembers("person", ["admin"], ["admin", "stranger"]);
+      for (const who of onLaptop) await allowOnLaptop(who);
+      return id;
+    };
+    /** Why it didn't start, as the owner's page of it says. */
+    const said = async (): Promise<unknown> =>
+      field(
+        (await call(AGENT, await seal("admin"), "GET", "/session/list", null))
+          .body,
+        "unstarted",
+        "said",
+      );
+    /** Somebody the organization doesn't know. */
+    const OUTSIDER = 7;
+    const message = (
+      by: number,
+      at = Date.now() + 1000,
+    ): Inbound.WakeWrote => ({ by, at, on: null });
+    const wrote = async (
+      ...said: readonly Inbound.WakeWrote[]
+    ): Promise<unknown> => {
+      const answer = await wakeCheck({ wrote: said });
+      await runDurableObjectAlarm(stubOf("agent"));
+      return answer;
+    };
+
+    it("starts again for an owner's message, as the owner", async () => {
+      const id = await inOrganization();
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual({
+        wake: false,
+        why: "started",
+      });
+      expect(await newest()).toMatchObject({
+        state: "starting",
+        resumes: id,
+        startedBy: ACCOUNTS.admin,
+        wokenBy: ACCOUNTS.admin,
+      });
+    });
+
+    it("doesn't start on a computer that the owner may not use, though its starter may, and tells the owner", async () => {
+      await inOrganization([ACCOUNTS.stranger]);
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual(none);
+      expect(await newest()).toMatchObject({ state: "ended" });
+      expect(await said()).toMatch(/^mona\/scout didn't start again: /);
+    });
+
+    it("starts for an owner among others who wrote", async () => {
+      await inOrganization();
+      const at = Date.now() + 1000;
+      expect(
+        await wrote(
+          message(AGENT + 7, at + 2),
+          message(ACCOUNTS.stranger, at + 1),
+          message(ACCOUNTS.admin, at),
+        ),
+      ).toEqual({ wake: false, why: "started" });
+      expect(await newest()).toMatchObject({
+        startedBy: ACCOUNTS.admin,
+        wokenBy: ACCOUNTS.admin,
+      });
+    });
+
+    it("tells the owner who wrote why it couldn't start", async () => {
+      await inOrganization();
+      await inAccount(AGENT, (c) => {
+        Money.given(c, 1_000_000);
+        Money.spent(c, 1_000_000);
+      });
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual({
+        wake: false,
+        why: "budget",
+      });
+      expect(await said()).toMatch(/^mona\/scout didn't start again: /);
+    });
+
+    it("stays ended for an agent, a member, an owner's comment, and an owner's message from before it was ended", async () => {
+      await inOrganization();
+      const at = Date.now() + 1000;
+      expect(await wrote(message(AGENT + 7))).toEqual(none);
+      expect(
+        await wrote({
+          by: ACCOUNTS.admin,
+          at,
+          on: { repoId: PROGRAM, number: 1 },
+        }),
+      ).toEqual(none);
+      expect(await wrote(message(ACCOUNTS.admin, Date.now() - 60_000))).toEqual(
+        none,
+      );
+      // A member, and somebody who was an owner as they wrote and isn't now.
+      await setMembers("person", [], ["admin", "stranger"]);
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual(none);
+      expect(await newest()).toMatchObject({ state: "ended" });
+    });
+
+    it("stays ended where the agent is a person's own, whoever owns an organization with it", async () => {
+      await inOrganization();
+      await setChain("agent", ["person"]);
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual(none);
+      expect(await newest()).toMatchObject({ state: "ended" });
+    });
+
+    /** The lines held for want of a budget, as the wake consumer asks about them; what the Inbox is told to let in. */
+    const held = async (
+      ...said: readonly Inbound.WakeWrote[]
+    ): Promise<unknown> => {
+      const before = (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+        .length;
+      const { batch, outcomes } = batchOf("githost-wake", [
+        {
+          body: { kind: "cover", agentId: AGENT, wrote: said, at: Date.now() },
+          attempts: 1,
+        },
+      ]);
+      await SessionQueue.consumeWakes(workerEnv(), batch);
+      expect(outcomes).toEqual([{ acked: true, retried: null }]);
+      return (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+        .slice(before)
+        .filter((s) => s.path.startsWith("/let-in"))
+        .map((s) => [s.path, s.body]);
+    };
+
+    it("with no budget, has an owner's message let in and nobody else's, which then starts it", async () => {
+      await inOrganization();
+      const at = Date.now() + 1000;
+      const owners = message(ACCOUNTS.admin, at);
+      expect(
+        await held(
+          message(AGENT + 7, at + 2),
+          message(OUTSIDER, at + 1),
+          owners,
+          message(ACCOUNTS.admin, Date.now() - 60_000),
+        ),
+      ).toEqual([
+        ["/let-in/messages", { messages: [{ by: ACCOUNTS.admin, at }] }],
+      ]);
+      expect(await held(message(OUTSIDER))).toEqual([]);
+      expect(await held()).toEqual([]);
+      expect(await wrote(owners)).toEqual({ wake: false, why: "started" });
+      // With a budget, all of it is.
+      await inAccount(AGENT, (c) => {
+        Money.given(c, 1_000_000);
+      });
+      expect(await held(message(OUTSIDER))).toEqual([["/let-in", null]]);
+    });
+
+    it("with no budget, lets in what an owner writes while its session is stopping, and nothing while it only sleeps", async () => {
+      await world();
+      const id = await started();
+      await setChain("agent", ["stranger"]);
+      await setMembers("person", ["admin"], ["admin", "stranger"]);
+      await move(moveOf(id, 1, "running"));
+      expect(await held(message(ACCOUNTS.admin))).toEqual([]);
+      await move(moveOf(id, 2, "asleep"));
+      expect(await held(message(ACCOUNTS.admin))).toEqual([]);
+      await move(moveOf(id, 3, "running"));
+      const before = message(ACCOUNTS.admin, Date.now() - 60_000);
+      await cancel();
+      expect(await newest()).toMatchObject({ state: "stopping" });
+      const after = message(ACCOUNTS.admin);
+      expect(await held(after, before)).toEqual([
+        ["/let-in/messages", { messages: [{ by: after.by, at: after.at }] }],
+      ]);
+    });
+
+    it("stays suspended for an owner's message", async () => {
+      await inOrganization();
+      expect(
+        (await call(AGENT, await seal("admin"), "PUT", "/stop", null)).status,
+      ).toBe(200);
+      expect(await wrote(message(ACCOUNTS.admin))).toEqual(none);
+      expect(await newest()).toMatchObject({ state: "ended" });
+    });
+  });
+
   it("is held back by a suspension and a spent budget, and started once they're gone", async () => {
     await world();
     await canceled();
@@ -14778,7 +14964,7 @@ describe("each route's calls, within its row", () => {
       [
         "POST /session/covered",
         await service("inbox/wake"),
-        (a) => SessionOps.covered(a),
+        (a) => SessionOps.covered(a, {}),
       ],
       [
         "POST /session/heard",

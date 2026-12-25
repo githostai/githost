@@ -2729,12 +2729,12 @@ void describe("server rendering", () => {
     // It isn't stopped, so nothing says that it is.
     assert.doesNotMatch(html, /id="halt-h"/);
     assert.match(note, /write to it then and it starts again/);
-    // Nothing she writes starts one that answers to somebody else, though she may start it herself.
+    // So does what she writes to one that answers to somebody else, where she may start it herself.
     await ending("theirs");
     const theirs = await page();
     assert.match(
       theirs.slice(theirs.indexOf('id="ending"')),
-      /builder-1 isn(?:'|&#39;)t stopped: start it again then, going on with its conversation\./,
+      /builder-1 isn(?:'|&#39;)t stopped: write to it then and it starts again, going on with its conversation\./,
     );
     // Over, both are gone. What she wrote since should have started it, and didn't: it says so, and never to write.
     await ending("over");
@@ -11632,6 +11632,22 @@ void describe("server rendering", () => {
         "/orgs/acceptance/settings/secrets/codespaces?did=deleted&secret=GONE_TOKEN",
       ),
       /End all \d+ sessions/,
+    );
+    // When each one's value was saved, and by whom: that tells a replacement from the one that leaked, and a change of who
+    // gets it isn't one (#1072). Where it isn't known, the page says so.
+    const text = (html: string): string =>
+      html
+        .replaceAll(/<(?:style|script)[^>]*>.*?<\/(?:style|script)>/gs, "")
+        .replaceAll(/<[^>]+>/g, " ")
+        .replaceAll(/\s+/g, " ");
+    assert.match(
+      text(gone),
+      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Updated [^·]{0,40} ; its value may be older /,
+    );
+    // An Actions secret's date is its value's. Where who isn't known, nothing is said of that.
+    assert.match(
+      text(jobs),
+      /DEPLOY_TOKEN Value saved [^·]{0,40} by ada\/builder-1 .*NPM_TOKEN Value saved (?:(?! by )[^·]){0,40}/,
     );
     // Not a green message that sounds finished, while a copy may be left (#1071).
     assert.match(

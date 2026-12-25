@@ -540,6 +540,17 @@ const INBOX_ROUTES: readonly Route[] = [
     rows: { read: 90, written: 8 },
   },
   {
+    aspect: "wake",
+    method: "POST",
+    path: "/let-in/messages",
+    accepts: [service(["auth"], "let-in")],
+    subrequests: READABLE_CALLS,
+    summary:
+      "No budget covers the agent, and an owner of its organization wrote to it after its session was ended: the messages named, by who wrote each and when, at most 20, wake it, and nothing else that's held does. A path of its own, so an older repo refuses it and doesn't let in everything.",
+    // As /let-in, and each message named, by its time.
+    rows: { read: 150, written: 48 },
+  },
+  {
     aspect: "watches",
     method: "GET",
     path: "/watches",

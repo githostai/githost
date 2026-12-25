@@ -1055,9 +1055,18 @@ type SessionWakeCheck =
         | "started";
     };
 
-/** POST /session/covered's answer: whether a budget with something left covers the agent. */
+/** POST /session/covered: the messages among the lines that wait (lib's Inbound.CoverMessage). */
+interface SessionCoveredBody {
+  readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
+}
+
+/**
+ * POST /session/covered's answer: whether a budget with something left covers the agent. Where none does, the
+ * messages by owners of its organization that would start it again after a cancel, if any: only those are let in.
+ */
 interface SessionCovered {
   readonly covered: boolean;
+  readonly messages?: readonly Inbound.WakeAsked[] | undefined;
 }
 
 /** POST /session/heard. */
@@ -2417,6 +2426,7 @@ export type {
   SessionWokenAlso as WokenAlso,
   SessionWakeCheck as WakeCheck,
   SessionCovered as Covered,
+  SessionCoveredBody as CoveredBody,
   SessionHeardBody as HeardBody,
   SessionListedBody as ListedBody,
   SessionListedStop as ListedStop,

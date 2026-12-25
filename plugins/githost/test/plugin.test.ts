@@ -74,7 +74,6 @@ import {
   spentIn,
   Nudge,
   ASK_EVERY_MS,
-  PILE_MS,
   asks,
   parseSince,
   renderAsk,
@@ -235,6 +234,7 @@ void describe("the message", () => {
     message: undefined,
     reach: undefined,
     meantFor: undefined,
+    ownMerge: false,
     writtenAt: undefined,
     tier: "in_it",
     said: [],
@@ -1334,56 +1334,88 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(alone?.text, "githost: a question");
   });
 
-  void test("with no turn for about a minute, the plugin starts one for what piled up", async () => {
+  void test("an idle agent takes no turn for what wouldn't wake it asleep, and hears it all with the next (githost#1074)", async () => {
     const s = await stub();
     const session = new Session();
-    let t = 0;
     const acked: string[] = [];
-    let offers = [
-      {
-        id: "d1",
-        lines: [inIt(1, [comment(1, "acme/ana", "first")])],
-        more: 0,
-      },
+    const d1 = {
+      id: "d1",
+      lines: [inIt(1, [comment(1, "acme/ana", "first")])],
+      more: 0,
+    };
+    // Offered again when its lease ends, as githost does while nothing acknowledges it.
+    const offers: unknown[] = [
+      d1,
       {
         id: "d2",
         lines: [inIt(2, [comment(2, "acme/bo", "second")])],
         more: 0,
       },
+      d1,
     ];
-    const c = new Courier(
-      {
-        ...port(host(s, session)),
-        take: () => Promise.resolve({ delivery: offers.shift() ?? null }),
-        ack: (a) => (acked.push(a), Promise.resolve()),
-      },
-      () => t,
-    );
-    await c.tick();
-    t = 30_000;
-    await c.tick();
-    await c.due();
+    const c = new Courier({
+      ...port(host(s, session)),
+      take: () => Promise.resolve({ delivery: offers.shift() ?? null }),
+      ack: (a) => (acked.push(a), Promise.resolve()),
+    });
+    for (let i = 0; i < 5; i++) await c.tick();
     assert.equal(session.submitted, 0);
-    t = PILE_MS - 1;
-    await c.due();
-    assert.equal(session.submitted, 0, "a minute from the oldest");
-    t = PILE_MS;
-    await c.due();
+    assert.equal(acked.length, 0);
+    offers.push({
+      id: "d3",
+      lines: [{ ...issue(3), reason: "mention" }],
+      more: 0,
+    });
+    await c.tick();
     assert.equal(session.submitted, 1);
     const msg = session.transcript[0] ?? "";
-    assert.match(msg, /githost delivery d1 \(with d2\): 2 subjects/);
+    assert.match(msg, /3 subjects/);
     assert.match(msg, /acme\/ana: first/);
     assert.match(msg, /acme\/bo: second/);
-    assert.deepEqual(acked.toSorted(), ["d1", "d2"]);
-    assert.equal(c.counts.ownTurn, 1);
-    offers = [];
+    assert.deepEqual(acked.toSorted(), ["d1", "d2", "d3"]);
   });
 
-  void test("a goal called done with no words starts no turn, and goes with the next (githost#1070)", async () => {
+  void test("the merge of its own pull request starts an idle agent's turn while it has a goal, as it wakes one asleep (githost#1039)", async () => {
+    const merged = (n: number, own: boolean) => ({
+      id: `m${String(n)}`,
+      lines: [
+        {
+          ...inIt(n, []),
+          reason: "state_change",
+          change: "merged",
+          ...(own ? { own_merge: true } : {}),
+        },
+      ],
+      more: 0,
+    });
+    const s = await startStub();
+    try {
+      const turns = async (own: boolean, goal: boolean) => {
+        const { goal: aim, ...rest } = sessionAt("2026-12-14T09:00:00Z");
+        s.setSession(goal ? { ...rest, goal: aim } : rest);
+        const session = new Session();
+        const offers: unknown[] = [merged(1, own)];
+        const c = new Courier({
+          ...port(host(s, session)),
+          take: () => Promise.resolve({ delivery: offers.shift() ?? null }),
+          ack: () => Promise.resolve(),
+        });
+        await c.begin();
+        const before = session.submitted;
+        await c.tick();
+        return session.submitted - before;
+      };
+      assert.equal(await turns(true, true), 1);
+      assert.equal(await turns(true, false), 0, "nothing is left to do");
+      assert.equal(await turns(false, true), 0, "somebody else's");
+    } finally {
+      await s.close();
+    }
+  });
+
+  void test("a goal called done with no words starts no turn even in a session just woken (githost#1070)", async () => {
     const s = await stub();
     const session = new Session();
-    let t = 0;
-    const acked: string[] = [];
     const over = {
       id: "d1",
       lines: [
@@ -1402,43 +1434,18 @@ void describe("delivery, against githost's wire", () => {
       ],
       more: 0,
     };
-    // Offered again each time its lease ends, as githost does while nothing acknowledges it.
-    const offers: unknown[] = [over, over];
-    const c = new Courier(
-      {
-        ...port(host(s, session)),
-        take: () => Promise.resolve({ delivery: offers.shift() ?? null }),
-        ack: (a) => (acked.push(a), Promise.resolve()),
-      },
-      () => t,
-    );
+    const offers: unknown[] = [over];
+    const c = new Courier({
+      ...port(host(s, session)),
+      take: () => Promise.resolve({ delivery: offers.shift() ?? null }),
+      ack: () => Promise.resolve(),
+    });
     c.justUp = true;
     await c.tick();
-    c.justUp = false;
-    for (t = 0; t <= 10 * PILE_MS; t += PILE_MS) {
-      await c.tick();
-      await c.due();
-    }
     assert.equal(session.submitted, 0);
-    assert.equal(acked.length, 0);
-    // Something else said meanwhile starts a turn a minute later, and it goes along, once.
-    offers.push({
-      id: "d2",
-      lines: [inIt(1, [comment(1, "acme/ana", "first")])],
-      more: 0,
-    });
-    await c.tick();
-    await c.due();
-    assert.equal(session.submitted, 0, "a minute from the comment");
-    t += PILE_MS;
-    await c.due();
-    assert.equal(session.submitted, 1);
-    assert.match(
-      session.transcript[0] ?? "",
-      /called done: Merged acme\/web#2/,
-    );
-    assert.match(session.transcript[0] ?? "", /acme\/ana: first/);
-    assert.deepEqual(acked.toSorted(), ["d1", "d2"]);
+    const p = await c.beside();
+    assert.match(p?.text ?? "", /called done: Merged acme\/web#2/);
+    p?.release();
   });
 
   void test("a session githost just woke hears at once what it was woken for, and waits as ever after its first turn (githost#1039)", async () => {
@@ -1462,7 +1469,6 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(session.submitted, 1);
     c.justUp = false;
     await c.tick();
-    await c.due();
     assert.equal(session.submitted, 1);
   });
 
@@ -1533,7 +1539,6 @@ void describe("delivery, against githost's wire", () => {
       ack: (a) => (acked.push(a), Promise.resolve()),
     });
     await c.tick();
-    await c.due();
     assert.equal(session.submitted, 0);
     const p = await c.beside();
     assert.match(p?.text ?? "", /githost delivery d-kept/);
@@ -1588,7 +1593,6 @@ void describe("delivery, against githost's wire", () => {
     assert.deepEqual(acked, [], "what waited is let go, unacknowledged");
     await c.tick();
     await c.tick();
-    await c.due();
     assert.equal(asked.length, 2, "nothing more is taken");
     assert.equal(session.submitted, 0);
     // Its person typed here: the agent is back, at a later generation, and takes again.
@@ -2273,6 +2277,7 @@ void describe("the goal", () => {
         message: undefined,
         reach: undefined,
         meantFor: undefined,
+        ownMerge: false,
         writtenAt: undefined,
         tier: "in_it",
         said: [],

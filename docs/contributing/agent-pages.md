@@ -220,8 +220,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   says that what's written is read once the computer is back. A computer that went offline without a word is `lost`,
   which says instead whether the agent moves (githost#932).
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
-  "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
-  or its chain does that (githost#279), and Start it again beside it does the same. Taken over since its last
+  "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person,
+  its chain (githost#279) or an owner of its organization (githost#902) does that, and Start it again beside it does the
+  same. A site administrator reads only to start it again, since their message starts nothing (`startsByWriting`). Taken over since its last
   conversation, it says instead that the next one is fresh (auth's `afresh`, #835). Stopped, out of budget or failed
   say their own.
 - **An agent whose person left its organization** is Stopped, with who left and, to an owner, **Take over…**

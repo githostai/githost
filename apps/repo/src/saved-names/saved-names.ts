@@ -4,7 +4,13 @@
 /** A saved key, or a secret: Actions', Codespaces' or one environment's. */
 type Kind = "key" | "actions" | "codespaces" | "environment";
 
-interface Saved {
+/** When its value was last saved, and by whom (githost#1072); null where that isn't known. */
+interface Change {
+  readonly at: number | null;
+  readonly byId: number | null;
+}
+
+interface Saved extends Change {
   readonly kind: Kind;
   readonly name: string;
   /** A saved key's number, or an environment's name; "" for the other two. */
@@ -25,6 +31,23 @@ interface Told {
 interface InKeys {
   readonly keys: readonly { readonly number: number; readonly name: string }[];
   readonly secrets: readonly string[];
+  /** The last change of each: a key's or a secret's, by its name. */
+  readonly changes: readonly (Change & {
+    readonly of: "key" | "secret";
+    readonly name: string;
+  })[];
+}
+
+const UNKNOWN: Change = { at: null, byId: null };
+
+/** The last change of one of what a keys object names. */
+function changeOf(
+  { changes }: InKeys,
+  of: "key" | "secret",
+  name: string,
+): Change {
+  const c = changes.find((x) => x.of === of && x.name === name);
+  return c === undefined ? UNKNOWN : { at: c.at, byId: c.byId };
 }
 
 /** Most environments' secrets one telling carries: each environment keeps at most 100, and there may be any number. */
@@ -35,5 +58,5 @@ const MAX_NAMES = MAX_ENVIRONMENT_NAMES + 300;
 const KINDS: readonly Kind[] = ["key", "actions", "codespaces", "environment"];
 const isKind = (v: unknown): v is Kind => KINDS.some((k) => k === v);
 
-export type { InKeys, Kind, Saved, Told };
-export { isKind, MAX_ENVIRONMENT_NAMES, MAX_NAMES };
+export type { Change, InKeys, Kind, Saved, Told };
+export { changeOf, isKind, MAX_ENVIRONMENT_NAMES, MAX_NAMES };

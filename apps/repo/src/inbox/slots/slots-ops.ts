@@ -1311,6 +1311,10 @@ function changeFor(
       return {
         kind: "state",
         to: to === "closed" || to === "merged" ? to : "open",
+        // As slots-sql.ts MERGED reads it, which wakes a sleeping agent for it.
+        ...(to === "merged" && reason === "state_change"
+          ? { own: true as const }
+          : {}),
       };
     case "draft":
       return { kind: "draft", on: to === "1" };
