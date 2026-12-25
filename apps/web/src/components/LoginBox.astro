@@ -106,7 +106,7 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
     // In a row of fields and a button (.set-add) the line goes under all of them, so the row stays on one line.
     const bar = box.closest<HTMLElement>(".set-add");
     if (bar !== null) bar.insertBefore(picked, bar.querySelector(":scope > .hint"));
-    const hold = (): void => picked.toggleAttribute("data-holds", true);
+    const hold = (): void => picked.setAttribute("data-holds", "");
     if (document.activeElement === input) hold();
     input.addEventListener("focus", hold);
     const orgLogin = box.dataset["orgLogin"];
