@@ -1767,7 +1767,7 @@ void describe("server rendering", () => {
     assert.equal(revoked.status, 303);
     assert.match(
       new URL(revoked.headers.get("location")!, base).searchParams.get("done")!,
-      /is revoked/,
+      /is revoked: githost refuses everything it sends from now on\. Its history stays\. Any secret it was given still works at the secret's own service\./,
     );
     // Retire… (githost#507): in More, then asked first, saying where its work and its agents go.
     assert.match(
