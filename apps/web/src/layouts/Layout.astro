@@ -281,14 +281,17 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
       for (const nav of document.querySelectorAll<HTMLElement>(".underline-nav")) {
         const strip = nav.parentElement;
         const lis = nav.querySelectorAll("li");
-        const mark = () => {
-          // Whether the tabs fit is asked of the whole strip: All tabs takes room of its own once it shows.
+        // Whether the tabs fit is asked of the whole strip: All tabs takes room of its own once it shows. So it's settled
+        // before the current tab is placed in what room is left.
+        const fit = () => {
           const first = lis[0], last = lis[lis.length - 1];
           if (strip !== null && first !== undefined && last !== undefined) {
             const pad = getComputedStyle(strip);
             const room = strip.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
             strip.toggleAttribute("data-over", last.getBoundingClientRect().right - first.getBoundingClientRect().left > room + 1);
           }
+        };
+        const mark = () => {
           const more = nav.scrollWidth - nav.clientWidth;
           const atStart = nav.scrollLeft <= 1, atEnd = nav.scrollLeft >= more - 1;
           if (more <= 1) delete nav.dataset.more;
@@ -302,11 +305,18 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
           cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 1.5 * rem, clear: 2.5 * rem });
         // Center again whenever a tab's width changes (the typeface arrives, a count comes in), and as the window narrows or widens, unless the reader
         // has scrolled the strip themselves.
-        mark();
+        fit();
         let placed = center();
-        const again = () => { if (nav.scrollLeft === placed) placed = center(); mark(); };
+        const again = () => {
+          // The reader's own scroll is told from a strip that All tabs, as it shows, has only made shorter.
+          const theirs = nav.scrollLeft !== placed;
+          fit();
+          if (!theirs) placed = center();
+          mark();
+        };
         const widths = new ResizeObserver(again);
         for (const li of lis) widths.observe(li);
+        widths.observe(nav);
         mark();
         nav.addEventListener("scroll", mark, { passive: true });
         addEventListener("resize", again);
