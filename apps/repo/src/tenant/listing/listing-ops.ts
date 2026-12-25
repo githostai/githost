@@ -568,10 +568,29 @@ async function said(
     null,
     Listing.LED_SCAN + 1,
   );
-  const scanned = places.slice(0, Listing.LED_SCAN).flatMap(({ id }) => {
+  const newest = places.slice(0, Listing.LED_SCAN).flatMap(({ id }) => {
     const row = ListingSql.select(sql, id);
     return row === undefined ? [] : [row];
   });
+  const isNewest = new Set(newest.map((r) => r.accountId));
+  // Nor does one that rests on their word with its goal not done lose its place for a week: a word is all it needs, and
+  // for longer a few forgotten ones would take every place there is (githost#1067).
+  const onWord = (r: Listing.Row): boolean =>
+    (r.held?.answeredAt ?? 0) >= now - Listing.RESTS_ON_WORD_MS;
+  // And past those, the ones that rest on the caller's word, since nothing else reminds them of it (githost#1088).
+  const scanned = [
+    ...newest,
+    ...(places.length > Listing.LED_SCAN
+      ? ListingSql.selectAnswered(
+          sql,
+          caller,
+          now - Listing.RESTS_ON_WORD_MS,
+          Listing.ANSWERED_SCAN,
+        )
+          .filter((r) => onWord(r) && !isNewest.has(r.accountId))
+          .slice(0, led)
+      : []),
+  ];
   // For what it asked, or for whether the goal it says is done is: either way it goes on once they answer.
   const waitsOnCaller = (r: Listing.Row): boolean =>
     Listing.asksOf(r.asks, caller) ||
@@ -584,10 +603,6 @@ async function said(
   const lasts = new Map(
     scanned.map((r) => [r.accountId, lastFrom(access, r.accountId)]),
   );
-  // Nor does one that rests on their word with its goal not done lose its place for a week: a word is all it needs, and
-  // for longer a few forgotten ones would take every place there is (githost#1067).
-  const onWord = (r: Listing.Row): boolean =>
-    (r.held?.answeredAt ?? 0) >= now - Listing.RESTS_ON_WORD_MS;
   const writtenTo = (r: Listing.Row): boolean =>
     (lasts.get(r.accountId)?.at ?? 0) >= now - Listing.QUIET_MS || onWord(r);
   const quiet = (r: Listing.Row): boolean =>

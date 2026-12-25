@@ -2391,6 +2391,76 @@ describe("the owner's listing row", () => {
     expect(up.read).toBeLessThanOrEqual(most.read);
   });
 
+  it("keeps a place for one that rests on the caller's word, however many newer agents they lead (githost#1088)", async () => {
+    const DAY = 24 * 3_600_000;
+    const now = Date.now();
+    const id = (i: number): number => AGENT + 1 + i;
+    // The first made is the last by when each spoke or was made.
+    const LEADS = Listing.LED_SCAN + 5;
+    for (let i = 0; i < LEADS; i++) {
+      await deliver(id(i), [
+        {
+          type: "account/created",
+          seq: 1,
+          at: now,
+          accountId: id(i),
+          login: "mona/lead-" + String(i),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 2,
+          accountId: id(i),
+          chain: [A.person],
+        },
+      ]);
+    }
+    const ask = async (): Promise<Listing.Said> => {
+      const res = await call("GET", "/agents/said?limit=3", await personSeal());
+      expect(res.status).toBe(200);
+      return await res.json<Listing.Said>();
+    };
+    const led = async () => (await ask()).led.agents.map((a) => a.accountId);
+    const wrote = (i: number, state: "idle" | "working", days: number) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = ?, goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = NULL, goal_answered_at = ? WHERE account_id = ?",
+          state,
+          A.person,
+          now - days * DAY,
+          id(i),
+        );
+      });
+    expect(await led()).not.toContain(id(0));
+    await wrote(0, "idle", 6);
+    expect((await led())[0]).toBe(id(0));
+    // More written to since that took their goals up again don't hide it.
+    for (let i = 1; i < LEADS; i++) await wrote(i, "working", 1);
+    expect((await led())[0]).toBe(id(0));
+    const used = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, PAST LED_SCAN", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
+    // At work again, past the week, or somebody else's now, it has no place of its own.
+    await wrote(0, "working", 1);
+    expect(await led()).not.toContain(id(0));
+    await wrote(0, "idle", 8);
+    expect(await led()).not.toContain(id(0));
+    await wrote(0, "idle", 6);
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET creator_id = ? WHERE account_id = ?",
+        id(1),
+        id(0),
+      );
+    });
+    expect(await led()).not.toContain(id(0));
+  });
+
   it("lists agents by when each spoke whichever range their ids are from, and an agent reads all those below it", async () => {
     // Agents' ids started at 2^40 (LEGACY_AGENT_IDS) and now start at 2^30: one team holds both.
     const NEW = AGENT_IDS + 500;

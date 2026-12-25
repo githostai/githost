@@ -121,6 +121,12 @@ const RESTS_ON_WORD_MS = 7 * QUIET_MS;
 /** How long one whose goal a merge made done may still have something of it for its person to do. */
 const KEEPS_FINISHED_MS = 7 * QUIET_MS;
 
+/**
+ * Past LED_SCAN, how many of those last written to about their goal Home's read looks at for the few that rest on that
+ * word: most have taken their goal up again since, and keep when they were written to.
+ */
+const ANSWERED_SCAN = 40;
+
 /** How many of the newest calls on the owner's goals Home's read looks at for those: one row each. */
 const FINISHED_SCAN = 40;
 
@@ -841,6 +847,7 @@ export {
   tryingOf,
 };
 export {
+  ANSWERED_SCAN,
   FINISHED_SCAN,
   KEEPS_FINISHED_MS,
   LED_SCAN,
