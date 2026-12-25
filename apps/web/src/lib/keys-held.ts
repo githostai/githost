@@ -116,6 +116,12 @@ export interface KeyHolder {
   readonly instead: readonly OtherKey[];
 }
 
+/** Said right after an agent is given a key: whoever typed its name may not have known what it had before. */
+export const passOnText = (mayPassOn: boolean): string =>
+  mayPassOn
+    ? "It may let agents below it use the key too."
+    : "It may not let agents below it use the key.";
+
 /** An agent another one passed the key on to. */
 export interface KeyPassed {
   readonly agentId: number;
@@ -124,6 +130,8 @@ export interface KeyPassed {
   readonly from: string | undefined;
   /** It passed the key on in its turn, so others lose it with it. */
   readonly passedOn: boolean;
+  /** It may pass the key on in its turn. */
+  readonly mayPassOn: boolean;
   readonly stopped: boolean;
   readonly givenAt: number;
   readonly atWork: boolean;

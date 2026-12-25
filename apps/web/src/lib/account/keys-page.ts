@@ -11,6 +11,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { formText } from "../form";
 import {
   ended,
+  passOnText,
   type AccountKey,
   type AccountKeyRow,
   type KeysElsewhere,
@@ -376,12 +377,13 @@ function gave(
   title: string,
   agents: readonly string[],
   repositories: readonly string[],
+  mayPassOn: boolean,
 ): Did {
   const [only] = agents;
   if (only !== undefined && agents.length === 1 && repositories.length === 0)
     return {
       title,
-      text: `If ${only} is at work, it has the key within seconds and is told. Otherwise it has it when it next starts, and a message starts it.`,
+      text: `If ${only} is at work, it has the key within seconds and is told. Otherwise it has it when it next starts, and a message starts it. ${passOnText(mayPassOn)}`,
       tell: only,
     };
   const all = [
@@ -413,7 +415,12 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
             title: "Saved.",
             text: "Nobody has it until you give it to an agent.",
           }
-        : gave("Saved.", agents, repositories);
+        : gave(
+            "Saved.",
+            agents,
+            repositories,
+            key.agents.some((h) => !ended(h, now) && h.mayPassOn),
+          );
     }
     case "gave": {
       const agents = key.agents.filter(
@@ -424,7 +431,12 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
       );
       return agents.length + repositories.length === 0
         ? undefined
-        : gave("Done.", agents.map(nameOf), repositories.map(placeOf));
+        : gave(
+            "Done.",
+            agents.map(nameOf),
+            repositories.map(placeOf),
+            agents.some((h) => h.mayPassOn),
+          );
     }
     case "took-all":
       return {
@@ -489,7 +501,12 @@ async function keyView(
   if (!to.startsWith(IN)) to = ownedBy(p.login, to);
   let until = q.get("until") ?? "";
   // The form sent to see who could use it (?reach=1) says it as a box does: absent where it's unticked.
-  let passOn = q.get("reach") !== "1" || q.has("pass");
+  // For one that had the key, it starts as that was: giving it again isn't taking back a no.
+  let passOn =
+    q.get("reach") === "1"
+      ? q.has("pass")
+      : (key.agents.find((h) => h.login !== undefined && h.login === to)
+          ?.mayPassOn ?? true);
   let problems: KeyProblems = {};
   let stale = false;
 

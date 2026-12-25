@@ -120,6 +120,7 @@ void test("beforeTakingAll: who used it this week, passed on or not, and same-na
         login: "ada/agent-2",
         from: "ada/agent-1",
         passedOn: false,
+        mayPassOn: true,
         stopped: false,
         givenAt: 1,
         atWork: false,

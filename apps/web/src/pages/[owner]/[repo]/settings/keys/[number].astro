@@ -31,7 +31,7 @@ import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyP
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
 import { ownedBy } from "../../../../../lib/people-box/login-text";
-import { latelyOf, notSetText, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
+import { latelyOf, notSetText, passOnText, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pageAt } from "../../../../../lib/caught-page";
 
@@ -70,7 +70,8 @@ let about = key.about;
 let agent = open === "give" ? ownedBy(owner, q.get("to") ?? "") : "";
 let until = open === "give" ? (q.get("until") ?? "") : "";
 // The form sent to see who could use it (?reach=1) leaves an unticked box out.
-let passOn = q.get("reach") !== "1" || q.has("pass");
+// For one that had the key, it starts as that was: giving it again isn't taking back a no.
+let passOn = q.get("reach") === "1" ? q.has("pass") : (key.users.find((u) => u.login !== undefined && u.login === agent)?.mayPassOn ?? true);
 let problems: KeyProblems = {};
 let stale = false;
 let noAccess = false;
@@ -186,7 +187,7 @@ const shown = (u: KeyUser) => u.login ?? "an agent that's gone";
 const did: { title: string; text: string } | undefined =
   posted !== undefined ? undefined
   : didOf === "saved" ? { title: "Saved.", text: key.workflows === null ? "Nothing may use it until you let it." : `Workflows in ${repo} may use it. No agent may until you let one.` }
-  : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."}` }
+  : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."} ${passOnText(gaveTo.mayPassOn)}` }
   : didOf === "took-all" ? { title: "Taken from everyone.", text: "The next use of it fails, wherever it is. If somebody may have the key itself, end it at the service too." }
   : didOf === "took" ? { title: "Taken away.", text: "The next use of it there fails." }
   : didOf === "gave-workflows" && key.workflows !== null ? { title: "Done.", text: `Workflows in ${repo} may use it, by the name ${key.name}, from their next job.` }

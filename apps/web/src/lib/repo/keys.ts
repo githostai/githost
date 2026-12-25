@@ -636,7 +636,10 @@ export async function keyAsked(
         : {
             number: key.number,
             hosts: key.where.hosts,
-            has: has === undefined ? undefined : { there: has.there },
+            has:
+              has === undefined
+                ? undefined
+                : { there: has.there, mayPassOn: has.mayPassOn },
           },
   };
 }
@@ -653,6 +656,7 @@ export const answerAsk = (
     readonly value: string | null;
     readonly where: KeyPlace.Place | null;
     readonly until: number | null;
+    readonly mayPassOn: boolean;
     /** The person saw that the key looks like another service's and sends it there anyway. */
     readonly sure?: boolean;
   },

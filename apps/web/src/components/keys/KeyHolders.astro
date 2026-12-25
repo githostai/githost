@@ -118,7 +118,7 @@ const same = taken !== null && !taken.transferred && held.saved.at <= taken.at;
                               <p class="set-row-h">{x.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(x.login, "Bot")}>{x.login}</a>}</p>
                               {x.stopped && <p class="set-row-d key-fact">It's stopped, so it can't use it until it's started again.</p>}
                               <p class="set-row-d key-fact">{x.atWork && "At work now. "}{x.used[0] === undefined ? <><KeyUnused givenAt={x.givenAt} />.</> : <>Used it <Time at={x.used[0].at} /><KeyUsedIn at={x.used[0].in} />.</>}</p>
-                              <p class="set-row-d">Passed on by {x.from ?? "an agent that's gone"}</p>
+                              <p class="set-row-d">Passed on by {x.from ?? "an agent that's gone"}{x.mayPassOn && " · May pass it on"}</p>
                             </div>
                           </div>
                           {!asksOf && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(x.agentId)}#take`} aria-label={`Take away from ${shown(x)}`}>Take away…</Button></div>}

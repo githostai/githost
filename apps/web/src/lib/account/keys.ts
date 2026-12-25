@@ -212,6 +212,7 @@ const holderOf = (
     login: n.login(x.agentId),
     from: x.fromId === null ? undefined : n.login(x.fromId),
     passedOn: passed.some((y) => y.fromId === x.agentId),
+    mayPassOn: x.mayPassOn,
     stopped: x.stopped === true,
     givenAt: x.givenAt,
     atWork: busy.has(x.agentId),
@@ -508,7 +509,10 @@ export async function accountAsked(
         : {
             number: key.number,
             hosts: key.where.hosts,
-            has: has === undefined ? undefined : { there: has.there },
+            has:
+              has === undefined
+                ? undefined
+                : { there: has.there, mayPassOn: has.mayPassOn },
           },
   };
 }
@@ -522,6 +526,7 @@ export async function answerAccountAsk(
     readonly value: string | null;
     readonly where: KeyPlace.Place | null;
     readonly until: number | null;
+    readonly mayPassOn: boolean;
     readonly sure?: boolean;
   },
 ): Promise<void> {

@@ -143,6 +143,10 @@ export default async function walk(w: Walk): Promise<void> {
     !/May pass it on/.test(await main()),
     (await main()).slice(0, 1200),
   );
+  await says("and it's said", /It may not let agents below it use the key\./);
+  await open(`${key}?give=1&to=mara/scout`);
+  check("given again, a no is still a no", !(await passOn.isChecked()));
+  await open(key);
   await press(/^See who could use the key through mara\/scout$/);
   await says(
     "who can have it used is beside the one that has it",
@@ -229,7 +233,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says("taken from the repository", /Taken away/);
   await press(/^Give it to another$/);
   await page.fill("#key-agent", "Any agent working in harbor/host");
-  await press(/^See who could use/);
+  await press(/^See who could use the key$/);
   await says(
     "who can have it used in a repository",
     /Any agent that can write in harbor\/host can use the key while it works there/,
