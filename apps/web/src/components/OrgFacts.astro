@@ -17,4 +17,4 @@ const roles = { none: "No access", read: "Read", write: "Write", admin: "Admin" 
 ---
 {o.createdAt && <><dt>Created</dt><dd><Time at={o.createdAt} format="long" /></dd></>}
 {o.viewerRole && <><dt>You</dt><dd>{o.viewerRole === "owner" ? "Owner" : "Member"}</dd></>}
-{o.baseRole && <><dt>Base permissions</dt><dd>{o.viewerRole === "owner" ? <a href={`${orgSettingsPath(o.login)}/member-privileges`}>{roles[o.baseRole]}</a> : roles[o.baseRole]}</dd></>}
+{o.baseRole && <><dt>Base permissions</dt><dd class="ink-links">{o.viewerRole === "owner" ? <a href={`${orgSettingsPath(o.login)}/member-privileges`}>{roles[o.baseRole]}</a> : roles[o.baseRole]}</dd></>}
