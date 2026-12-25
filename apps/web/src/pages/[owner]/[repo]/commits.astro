@@ -26,7 +26,7 @@ const cursor = Astro.url.searchParams.get("cursor") ?? undefined;
 const merges = Astro.url.searchParams.get("merges") === "1" ? "1" : undefined;
 const PAGE = 50;
 // An empty repository has no default branch to list: show the empty state, not a 404.
-const found = await repoPage(Astro, name);
+const found = await repoPage(Astro, name, undefined, path === undefined ? undefined : "changes");
 if (found instanceof Response) return found;
 const code = await Astro.locals.services.code();
 const data = await load(Astro, () => Promise.all([

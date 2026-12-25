@@ -9,13 +9,23 @@ import type * as Members from "./members.ts";
 import type * as Pitr from "./pitr.ts";
 import type * as Repo from "./repo.ts";
 
-/** `GET /`: the repository, the caller's permission, its protected patterns and open pulls. One subrequest. */
+/**
+ * `GET /`: the repository, the caller's permission, its protected patterns and open pulls. One subrequest.
+ * `page`: `changes` for a page that goes on to read a comparison, a commit or blame, which somebody who isn't signed in
+ * may be told to try again (503 `visitors-busy`, code/code-door.ts).
+ */
 async function getRepo(
   access: CollabAccess,
   repoId: number,
+  page?: "changes",
 ): Promise<Repo.View> {
   const view = await (
-    await callRepo(access, repoId, "GET", "/")
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      page === undefined ? "/" : "/?page=" + page,
+    )
   ).json<Older<Repo.View, "protects">>();
   return {
     ...view,

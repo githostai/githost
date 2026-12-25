@@ -18,6 +18,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Pitr from "../src/repo/pitr.ts";
 import { endPitr, goBack, momentOf } from "./fixtures/recovery.ts";
 import * as PitrOps from "../src/repo/pitr-ops.ts";
+import { MOST } from "../src/code/code-door.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -493,6 +494,38 @@ describe("Repo shell", () => {
     expect(f.calls).toEqual([`role ${String(OTHER)}`]);
     const anonymous = await stub.fetch("https://repo/");
     expect(anonymous.status).toBe(404);
+  });
+
+  it("tells a page of changes to try again when there's no place for it: only where nobody's signed in, and never of a repository they can't read", async () => {
+    const page = "https://repo/?page=changes";
+    /** As many as there are places for, none of which goes on to its code. */
+    const fill = (stub: DurableObjectStub<RepoDomain>): Promise<number[]> =>
+      Promise.all(
+        Array.from({ length: MOST }, async () => {
+          const r = await stub.fetch(page);
+          await r.text();
+          return r.status;
+        }),
+      );
+    const open = (await repo("public", fakes())).stub;
+    expect(new Set(await fill(open))).toEqual(new Set([200]));
+    const busy = await open.fetch(page);
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get("retry-after")).toBe("15");
+    expect(await busy.json()).toMatchObject({ type: "visitors-busy" });
+    expect((await open.fetch("https://repo/")).status).toBe(200);
+    expect((await open.fetch(page, { headers: await as(OWNER) })).status).toBe(
+      200,
+    );
+    const hidden = (await repo("private", fakes())).stub;
+    const before = await hidden.fetch(page);
+    await fill(hidden);
+    const after = await hidden.fetch(page);
+    expect([after.status, await after.text()]).toEqual([
+      before.status,
+      await before.text(),
+    ]);
+    expect(after.status).toBe(404);
   });
 
   it("says who is inside, keeps no record before a pass, and gives only an administrator the payer's usage", async () => {

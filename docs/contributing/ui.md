@@ -284,6 +284,9 @@ and scripts read the status and not the words.
 **During a deploy** a Worker may briefly answer 503 with a `claims-*` type. A page waits it out once, then says "githost is
 updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it wasn't saved, and isn't reloaded away.
 
+**When a repository has more visitors than its engine has room for,** a page somebody signed out is opening says so, and opens
+by itself once there's room (`pages/-/busy.astro`). Nobody signed in is turned away.
+
 **When part of githost doesn't answer,** the rest still works: now and then the storage under one repository or account is
 silent for a few minutes. A page being opened gives each call a few seconds to begin its answer, and code longer (`lib/unanswered.ts`,
 through `lib/services/timed.ts`) and then says what isn't answering, and opens by itself once it can

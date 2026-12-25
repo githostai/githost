@@ -20,8 +20,10 @@ import * as CiReviewsSql from "../ci/ci-reviews-sql.ts";
 import * as CiSecretsSql from "../ci/ci-secrets-sql.ts";
 import * as CiSql from "../ci/ci-sql.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
+import { mayEnter } from "../code/code-door.ts";
 import * as CodeFront from "../code/code-front.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
+import { signedOut } from "../git/git.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as TemplatesOps from "../templates/templates-ops.ts";
 import type * as Templates from "../templates/templates.ts";
@@ -43,6 +45,7 @@ import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as WatchesOps from "../watches/watches-ops.ts";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
+import { visitorsBusy } from "@githost/engine/visitors";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -223,10 +226,20 @@ function constructRepo(
 /**
  * GET /: the repository and the caller's permission. At most 2 subrequests: can() (the payer's
  * Tenant for a role, none for the owner) and, for an administrator, the payer's usage for the
- * header's plan warnings. The rest are this object's own rows, each bounded.
+ * header's plan warnings. The rest are this object's own rows, each bounded. `forChanges`: a page that reads code
+ * next, refused where nobody's signed in and there's no place for it (code/code-door.ts).
  */
-async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
+async function viewRepo(
+  access: Repo.ContextAccess,
+  forChanges: boolean,
+): Promise<Repo.View> {
   const answer = await can(access, "metadata:read");
+  if (
+    forChanges &&
+    signedOut(access) &&
+    !mayEnter(access.context.storage, Date.now())
+  )
+    throw visitorsBusy();
   const { sql, entity } = access.context;
   const [usage, everyFork] =
     answer.role === "admin"
