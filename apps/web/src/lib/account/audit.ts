@@ -12,7 +12,7 @@
 import { accountByLogin, agentsNamedEver } from "@githost/directory/read";
 import { modelLabel } from "@githost/lib/agent-model";
 import type * as Audit from "@githost/lib/audit";
-import { readPlace } from "@githost/lib/key-place";
+import { parseKeyId, readPlace } from "@githost/lib/key-place";
 import type * as Issues from "@githost/repo/issues";
 import { bypassParts } from "@githost/repo/merge-bypass";
 import * as Tenant from "@githost/repo/tenant";
@@ -33,6 +33,12 @@ export const AUDIT_PAGE = 50;
 /** The `what`s and `why`s a page filters by: short fixed words. */
 export const auditWord = (w: string): boolean => /^[a-z][a-z-]{0,39}$/.test(w);
 
+/** The saved key a log's address asks for alone, by its id (`?key=r12.3`); null where it asks for none. */
+export function askedKey(url: URL): string | null {
+  const key = url.searchParams.get("key") ?? "";
+  return parseKeyId(key) === undefined ? null : key;
+}
+
 /** What a page with no entries says. The log is looked through a stretch at a time, so a kind of change can be further back. */
 export function emptyWords(q: {
   readonly first: boolean;
@@ -40,9 +46,15 @@ export function emptyWords(q: {
   readonly more: boolean;
   /** Whose acts alone are asked for, as the page calls them. */
   readonly by: string | null;
+  /** One saved key alone is asked for. */
+  readonly ofKey: boolean;
 }): string {
   if (q.more) return "None in this part of the log. Next looks further back.";
   if (!q.first) return "No earlier entries.";
+  if (q.ofKey)
+    return q.by === null && !q.narrowed
+      ? "This log has nothing about that key."
+      : "Nothing like that happened to that key.";
   if (q.by !== null)
     return q.narrowed
       ? `${q.by} changed nothing of this kind.`
@@ -123,6 +135,8 @@ export function narrowedTo(
   const { login, id } = askedFor(url);
   if (login !== "") q.set("by", login);
   if (login !== "" && id !== null) q.set("id", String(id));
+  const key = askedKey(url);
+  if (key !== null) q.set("key", key);
   q.set(name, word);
   return `${url.pathname}?${q.toString()}`;
 }
@@ -1475,6 +1489,8 @@ export async function auditOf(
     by: number | null;
     what: string | null;
     why: string | null;
+    /** A saved key's id. */
+    key: string | null;
   },
   /** Who reads it, by login: they're "you" in its sentences. */
   viewer: string | null,
@@ -1490,6 +1506,7 @@ export async function auditOf(
         by: q.by,
         what: q.what,
         why: q.why,
+        key: q.key,
       },
     );
   });

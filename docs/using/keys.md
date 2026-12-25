@@ -130,7 +130,7 @@ through a repository too, and first names the agents at work now and those that 
 in a repository isn't touched, and the question names it. The key stays saved, so you can give it again to those who need it. If somebody may have the key itself, end it at the service too.
 **Remove it…**, under **The key itself**, deletes the key from githost, and every use of it through githost fails from then on. The key itself still
 works at its service until you end it there, and the page names the service once it's removed. The question before
-names the agents that used the key lately too, and those at work now. The page links to who had it, in your account's or organization's log.
+names the agents that used the key lately too, and those at work now. The page links to who had that key, in your account's or organization's log.
 **If a key leaked,** the question and the page after it also list the other places that save its name: your account's or
 organization's own keys and secrets, and those of each of its repositories and their environments, with a link to each. Only you, or an
 organization's owners, see that list. It names any repository that hasn't told githost yet, and says there's no other place only once

@@ -20,6 +20,7 @@ import {
   isBuiltinBot,
   namedByIdsWithProjects,
 } from "@githost/directory/read";
+import { parseKeyId } from "@githost/lib/key-place";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/audit-read/0001-by-when.sql";
 import migration0002 from "../../migrations/audit-read/0002-by-whom.sql";
@@ -49,7 +50,16 @@ function wordParam(url: URL, name: string): string | undefined {
   return WORD.test(v) ? v : contract(name + " is a short word, as role");
 }
 
-/** `?before=&limit=&by=&what=&why=`: an owner's read, or a site administrator's. */
+/** One saved key's id, as `r12.3` or `a5.1`. */
+function keyParam(url: URL): string | undefined {
+  const v = url.searchParams.get("key");
+  if (v === null || v === "") return undefined;
+  return parseKeyId(v) === undefined
+    ? contract("key is a saved key's id, as r12.3")
+    : v;
+}
+
+/** `?before=&limit=&by=&what=&why=&key=`: an owner's read, or a site administrator's. */
 async function list(
   access: Tenant.ContextAccess,
   url: URL,
@@ -67,6 +77,7 @@ async function list(
     by: url.searchParams.has("by") ? requiredIntParam(url, "by") : undefined,
     what: wordParam(url, "what"),
     why: wordParam(url, "why"),
+    key: keyParam(url),
   });
   if (page === null) return contract("before is the seq of an entry here");
   return { ...page, entries: await named(access.context, page.entries) };
