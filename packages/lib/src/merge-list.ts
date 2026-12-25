@@ -1,7 +1,7 @@
 // What whoever merges a pull request has to do themselves (githost#1057), kept in its description as a task list under
 // a heading of its own, so a person can edit it and any program on GitHub's API reads it.
 
-import type { TaskBox } from "./task-boxes.ts";
+import { fenceAfter, shownLines, type TaskBox } from "./task-boxes.ts";
 
 const HEADINGS = {
   before: "Before you merge",
@@ -30,7 +30,6 @@ interface Section {
 // spaces takes time that grows with its cube, and anybody may write such a line.
 const HEADING = /^ {0,3}#{1,6}[ \t](.*)$/;
 const BOX = /^ {0,3}(?:[-*+]|\d{1,9}[.)]) \[([ xX])\][ \t](.*)$/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
 /** A heading's words, without the #s that may close it; undefined where the line is none. */
 function headingOf(line: string): string | undefined {
@@ -41,35 +40,16 @@ function headingOf(line: string): string | undefined {
   return rest.slice(0, end).trimEnd();
 }
 
-/** The code fence that's open after `line`, `open` being the one before it: only a bare one as long closes it. */
-function fenceAfter(
-  open: string | undefined,
-  line: string,
-): string | undefined {
-  const [, mark, rest = ""] = FENCE.exec(line) ?? [];
-  if (mark === undefined) return open;
-  if (open === undefined) return mark;
-  return mark.startsWith(open) && rest.trim() === "" ? undefined : open;
-}
-
 /** Each list in a description, by its heading at any level: the first with boxes under it. Fenced code is passed over,
  * and so is what an HTML comment hides, as a repository's template may have it. */
 function sectionsOf(lines: readonly string[]): {
   readonly [W in When]?: Section;
 } {
   const found: { [W in When]?: Section } = {};
-  let fence: string | undefined;
-  let hidden = false;
+  const shown = shownLines(lines);
   let open: { readonly when: When; readonly from: number } | undefined;
   for (const [i, l] of lines.entries()) {
-    const inCode = fence !== undefined;
-    fence = fenceAfter(fence, l);
-    if (inCode || fence !== undefined) continue;
-    const wasHidden = hidden;
-    const opens = l.lastIndexOf("<!--");
-    const closes = l.lastIndexOf("-->");
-    if (opens !== -1 || closes !== -1) hidden = opens > closes;
-    if (wasHidden) continue;
+    if (!shown.has(i)) continue;
     const heading = headingOf(l)?.toLowerCase();
     if (heading !== undefined) {
       const when = WHENS.find((w) => HEADINGS[w].toLowerCase() === heading);

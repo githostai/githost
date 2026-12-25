@@ -51,6 +51,15 @@ void test("moved by somebody's edit it's found by its words, and never guessed",
   );
 });
 
+void test("gone from the list, it isn't ticked in code or a comment that says the same", () => {
+  const box = { line: 0, text: "Paint it" };
+  for (const body of [
+    "Like this:\n```md\n- [ ] Paint it\n```",
+    "Two.\n<!--\n- [ ] Paint it\n-->",
+  ])
+    assert.equal(withTick(body, box, true), undefined);
+});
+
 void test("a box whose words have brackets keeps them", () => {
   assert.equal(
     withTick(

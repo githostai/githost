@@ -36,9 +36,40 @@ export function boxOn(
     : { text, done: mark.toLowerCase() === "x" };
 }
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/** The code fence that's open after `line`, `open` being the one before it: only a bare one as long closes it. */
+export function fenceAfter(
+  open: string | undefined,
+  line: string,
+): string | undefined {
+  const [, mark, rest = ""] = FENCE.exec(line) ?? [];
+  if (mark === undefined) return open;
+  if (open === undefined) return mark;
+  return mark.startsWith(open) && rest.trim() === "" ? undefined : open;
+}
+
+/** The lines, by number, that are neither fenced code nor in what an HTML comment hides, as a repository's template may have it. */
+export function shownLines(lines: readonly string[]): ReadonlySet<number> {
+  const shown = new Set<number>();
+  let fence: string | undefined;
+  let hidden = false;
+  for (const [i, l] of lines.entries()) {
+    const inCode = fence !== undefined;
+    fence = fenceAfter(fence, l);
+    if (inCode || fence !== undefined) continue;
+    const wasHidden = hidden;
+    const opens = l.lastIndexOf("<!--");
+    const closes = l.lastIndexOf("-->");
+    if (opens !== -1 || closes !== -1) hidden = opens > closes;
+    if (!wasHidden) shown.add(i);
+  }
+  return shown;
+}
+
 /**
  * The text with the box that says `text` ticked, or not: the one on `line` where it still says so, else the only one that
- * does, since an edit above moves it. Undefined where none does any more, or several do and which was meant can't be told.
+ * does outside code and comments, since an edit above moves it. Undefined where none does any more, or several do and which was meant can't be told.
  */
 export function withTick(
   body: string,
@@ -49,7 +80,7 @@ export function withTick(
   const says = (i: number): boolean => boxOn(lines[i])?.text === box.text;
   const same = says(box.line)
     ? [box.line]
-    : [...lines.keys()].filter((i) => says(i));
+    : [...shownLines(lines)].filter((i) => says(i));
   const [at] = same;
   if (at === undefined || same.length > 1) return undefined;
   lines[at] = (lines[at] ?? "").replace(/\[[ \txX]\]/, done ? "[x]" : "[ ]");
