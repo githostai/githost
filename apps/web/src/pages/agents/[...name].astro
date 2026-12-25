@@ -1439,7 +1439,7 @@ const haltRunner = live === undefined ? null : (() => {
         )) : repoRows.length === 0 ? (
           everywhere || listed.next !== null ? null : a !== null ? <Blankslate icon="repo" title="No repositories you can see">{who} has no role in a repository you can see.</Blankslate> : (
             /* The same whether or not something is left out: the page never looks, so it can't say, or hint. */
-            <Blankslate icon="repo" title="No repositories to list">{isSelf ? OWN_UNLISTED : <>{notListed} To see who can open a repository, choose <b>Everyone with access</b> on its page.</>}</Blankslate>
+            <Blankslate icon="repo" title="No repositories to list">{isSelf ? OWN_UNLISTED : <>{notListed} To see who can open a repository, choose <b>Everyone with access</b> on its Overview.</>}</Blankslate>
           )
         ) : (
           <Box flush>

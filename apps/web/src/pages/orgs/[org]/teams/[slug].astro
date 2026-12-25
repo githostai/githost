@@ -57,7 +57,7 @@ if (Astro.request.method === "POST") {
         return go(`${login} joined ${team.name}.`);
       case "remove-team-member":
         await removeTeamMember(services, o, team.slug, login);
-        return go(form.get("agent") === null ? `${login} is off ${team.name}, and has lost what it gave them. A repository they can reach some other way stays theirs to open.` : `${login} left ${team.name}. What it can reach hasn't changed.`);
+        return go(form.get("agent") === null ? `${login} is off ${team.name}, and has lost what it gave them.` : `${login} left ${team.name}. What it can reach hasn't changed.`, here, form.get("agent") === null ? { off: login } : {});
       case "team-role": {
         const role = form.get("role") === "maintainer" ? "maintainer" : "member";
         await setTeamRole(services, o, team.slug, login, role);
@@ -110,13 +110,21 @@ const taking = owner && q.get("confirm") === "remove-team-repo" ? repos.items.fi
 const note = flash(Astro.url);
 /** The repository just taken from the team: its own page says who can still get in (githost/githost#1071). */
 const taken = note?.kind === "ok" && owner ? /^[\w.-]+$/.exec(q.get("taken") ?? "")?.[0] : undefined;
+/** Who was just taken off it: something else may still let them into its repositories, each a look away (githost/githost#1071). */
+const off = note?.kind === "ok" ? /^[\w-]{1,39}$/.exec(q.get("off") ?? "")?.[0] : undefined;
+/** The team's repositories, as far as a sentence names them. */
+const FEW = 5;
+const gives = repos.items.slice(0, FEW);
+const past = repos.more ? "and more" : repos.items.length > FEW ? `and ${String(repos.items.length - FEW)} more` : undefined;
+/** What's left is said, or may be: so it isn't "Done.", or green. */
+const unsure = taken !== undefined || (off !== undefined && gives.length > 0);
 const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: t.href, icon: t.icon, current: t.key === "teams" }));
 ---
 <ProfileLayout login={o.login} name={o.name} kind="Organization" bio={o.description} title={`${team.name} · Teams · ${o.login}`} tabs={tabs}>
   <OrgFacts slot="facts" org={o} />
   <div class="ot-back"><BackLink href={teamPath(o.login)} to="Teams" /></div>
   <div class="stack-lg">
-  {note && <Flash variant={taken !== undefined ? "default" : note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={taken !== undefined ? undefined : note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}{taken !== undefined && <>{" "}<a href={`${repoSettingsPath(`${o.login}/${taken}`, "access")}#direct-h`}>See who can reach {taken}</a></>}</Flash>}
+  {note && <Flash variant={unsure ? "default" : note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={unsure ? undefined : note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}{taken !== undefined && <>{" "}<a href={`${repoSettingsPath(`${o.login}/${taken}`, "access")}#direct-h`}>See who can reach {taken}</a></>}{off !== undefined && gives.length > 0 && <>{" "}Something else may still let {off} into its repositories{owner ? <>. Check {gives.map((r, i) => <>{i > 0 && ", "}<a href={`${repoSettingsPath(`${o.login}/${r.name}`, "access")}?${new URLSearchParams({ find: off })}#direct-h`}>{r.name}</a></>)}{past !== undefined && `, ${past}, listed below`}.</> : ", listed below."}</>}</Flash>}
   <section class="set-sec" aria-labelledby="members-h">
   <div class="sec-head">
     <h2 id="members-h">{team.name} {members.length > 0 && <Count n={count} quiet one="member" />}</h2>
@@ -148,7 +156,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             </div>
             {removing === m && (
               <Confirm id="remove-team-member" neutral={m.login !== Astro.locals.me?.name} title={`Remove ${m.login} from ${team.name}?`} action={here} value="remove-team-member" confirm={`Remove from ${team.name}`} cancel={back({})}>
-                {m.type === "Bot" ? <>It stops counting as one of the team in rules and code owners. What it can reach stays the same: the team gave it no access. <AgentAccessNote /></> : "They lose what the team gave them at once, and their agents can do no more than they can."}
+                {m.type === "Bot" ? <>It stops counting as one of the team in rules and code owners. What it can reach stays the same: the team gave it no access. <AgentAccessNote /></> : <>{m.login} loses what the team gives at once{gives.length === 0 ? ", which is no repository now" : <>: {gives.map((r, i) => <>{i > 0 && ", "}<strong>{r.name}</strong> ({r.role})</>)}{past !== undefined && `, ${past}`}</>}. Anything they have some other way stays. Their agents can do no more than they can.</>}
                 {m.type === "Bot" && <input slot="fields" type="hidden" name="agent" value="1" />}
                 <input slot="fields" type="hidden" name="login" value={m.login} />
               </Confirm>
