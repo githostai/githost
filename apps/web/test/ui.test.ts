@@ -11513,28 +11513,35 @@ void describe("server rendering", () => {
         said,
         /not started for any one repository, so they could have it: acceptance\/wanderer\.\n/,
       );
-      assert.match(
-        said,
-        /Not named here, but could have it: agents of other owners who can write here, agents that have just been retired, and codespaces already running/,
-      );
-      // What takes it from one, and what a copy there may outlive.
-      assert.match(
-        said,
-        /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,/,
-      );
-      assert.match(said, /and the agent isn't named anymore\./);
-      assert.match(said, /Agents that are asleep wake without it\./);
-      // One in a codespace has its goal's repository's, wherever the codespace is.
-      assert.match(
-        said,
-        /any agent working on acceptance\/atlas in a codespace on one of acceptance's repositories\. Stop the codespaces in acceptance's settings\./,
-      );
       // Not up, or started for another repository.
       assert.doesNotMatch(
         said,
         /night-watch|in-line|resting|elsewhere|long-failed/,
       );
     }
+    // Who else could have it, what takes it from one, and what a copy there may outlive: once it's deleted. The question
+    // only says that there's more to come, so its button isn't pushed off a phone's screen.
+    const after = named(gone).join("\n");
+    assert.match(
+      after,
+      /Not named here, but could have it: agents of other owners who can write here, agents that have just been retired, and codespaces already running/,
+    );
+    // One in a codespace has its goal's repository's, wherever the codespace is.
+    assert.match(
+      after,
+      /any agent working on acceptance\/atlas in a codespace on one of acceptance's repositories\. Stop the codespaces in acceptance's settings\./,
+    );
+    assert.match(after, /Agents that are asleep wake without it\./);
+    assert.match(
+      after,
+      /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,.* and the agent isn't named anymore\./,
+    );
+    const before = named(asked).join("\n");
+    assert.match(
+      before,
+      /Others could have it too\. Once it's deleted, this page says which, and how to take it from an agent\./,
+    );
+    assert.doesNotMatch(before, /Not named here|A renewed agent|To take it/);
     assert.match(gone, /href="\/agents\/acceptance\/keeper"/);
     // Their sessions are ended in one press, asked first, each with a box: not the one whose session is over.
     const gonePath =
@@ -11582,10 +11589,10 @@ void describe("server rendering", () => {
       to,
       `${gonePath}&ended=1&not=acceptance%2Fno-such-agent&not=ada%2Ftern`,
     );
-    const after = await page(to);
-    assert.match(after, /1 session is ending, or already over\./);
+    const answer = await page(to);
+    assert.match(answer, /1 session is ending, or already over\./);
     assert.match(
-      after,
+      answer,
       /2 sessions weren't ended:(?:\s|<[^>]+>)*acceptance\/no-such-agent</,
     );
     // At an organization, most of those named may never have had it, so no one press ends them all.
