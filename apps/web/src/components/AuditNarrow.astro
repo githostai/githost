@@ -3,9 +3,9 @@
  * What an audit log is narrowed to, above it: whose acts, asked in a box, and the kind of change its entries' links ask
  * for. "What did this agent do?" is what somebody comes to a log with after a token leaks, or on any day.
  *
- * @example <AuditNarrow typed="harbor/scribe" whose={whose} what={null} why={null} saved={null} where="harbor and its repositories" />
+ * @example <AuditNarrow typed="harbor/scribe" whose={whose} what={null} why={null} one={null} where="harbor and its repositories" />
  */
-import { whatWords, whyWords, type Whose } from "../lib/account/audit";
+import { narrowedTo, whatWords, whyWords, type OneOf, type Whose } from "../lib/account/audit";
 import { accountPath } from "../lib/format";
 import Button from "./Button.astro";
 import LoginBox from "./LoginBox.astro";
@@ -18,12 +18,12 @@ interface Props {
   whose: Whose | null;
   what: string | null;
   why: string | null;
-  /** The saved key whose entries alone it shows, by its id and as the entries call it; null for everything's. */
-  saved: { readonly id: string; readonly name: string } | null;
+  /** The saved key or the secret whose entries alone it shows; null for everything's. */
+  one: OneOf | null;
   /** Where the log's changes were made, in words. */
   where: string;
 }
-const { typed, whose, what, why, saved, where } = Astro.props;
+const { typed, whose, what, why, one, where } = Astro.props;
 const by = whose?.login ?? null;
 const nobody = typed !== "" && by === null;
 const kinds = [what === null ? null : whatWords(what), why === null ? null : (whyWords(why) ?? why)].filter((x) => x !== null).join(", ");
@@ -34,14 +34,14 @@ const kinds = [what === null ? null : whatWords(what), why === null ? null : (wh
     <LoginBox id="an-by" name="by" value={typed} invalid={nobody} />
   </div>
   {what !== null && <input type="hidden" name="what" value={what} />}
-  {saved !== null && <input type="hidden" name="key" value={saved.id} />}
+  {one !== null && <input type="hidden" name={one.param} value={one.value} />}
   {why !== null && <input type="hidden" name="why" value={why} />}
   <Button type="submit">Show</Button>
 </form>
 {nobody && <p class="an-only">Nothing to show for {typed}. Type a person's login, or an agent's as <code>owner/name</code>. <a href={Astro.url.pathname}>Show everything</a></p>}
-{!nobody && (by !== null || saved !== null || kinds !== "") && (
+{!nobody && (by !== null || one !== null || kinds !== "") && (
   <p class="an-only">
-    {by === null ? <>Only {kinds !== "" && <strong>{kinds}</strong>}{saved !== null && <>{kinds === "" ? "what happened to " : ": "}<strong>{saved.name}</strong></>}.</> : <>Only what <strong>{by}</strong>{whose?.retiredAt !== undefined && <> (retired <Time at={whose.retiredAt} />)</>} changed in {where}, and what followed from it{saved !== null && <>, to <strong>{saved.name}</strong></>}{kinds !== "" && <>: <strong>{kinds}</strong></>}.</>} <a href={Astro.url.pathname}>Show everything</a>
+    {by === null ? <>Only {kinds !== "" && <strong>{kinds}</strong>}{one !== null && <>{kinds === "" ? "what happened to " : ": "}<strong>{one.name}</strong></>}.</> : <>Only what <strong>{by}</strong>{whose?.retiredAt !== undefined && <> (retired <Time at={whose.retiredAt} />)</>} changed in {where}, and what followed from it{one !== null && <>, to <strong>{one.name}</strong></>}{kinds !== "" && <>: <strong>{kinds}</strong></>}.</>} {kinds !== "" && (by !== null || one !== null) && <><a href={narrowedTo(Astro.url, null)}>Show every kind</a> · </>}<a href={Astro.url.pathname}>Show everything</a>
     {by !== null && whose !== null && <><br />Pushes and comments aren't in this log.{whose.isLatest && <> They're in <a href={`${accountPath(by, by.includes("/") ? "agent" : null)}?tab=activity`}>{by}'s activity</a>.</>}</>}
     {whose?.others.map((o) => (
       <><br />{o.retiredAt === undefined ? "The agent at work now has the same name." : <>Another agent had this name, and was retired <Time at={o.retiredAt} />.</>} <a href={`?${new URLSearchParams({ by: whose.login, id: String(o.id) }).toString()}`}>See what it changed</a></>

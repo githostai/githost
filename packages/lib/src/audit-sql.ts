@@ -7,6 +7,7 @@ import type {
 } from "@cloudflare/workers-types";
 import migration0001 from "../migrations/audit/0001-log.sql";
 import type * as Audit from "./audit.ts";
+import * as SecretPlace from "./secret-place.ts";
 import type { Migration } from "./migrate.ts";
 
 const auditMigrations: readonly Migration[] = [
@@ -350,6 +351,8 @@ interface AuditPageQuery {
   readonly why: string | undefined;
   /** Only what happened to this saved key, by the id it has everywhere (`r12.3`), removed or not. */
   readonly key: string | undefined;
+  /** Only what happened to this secret, and to who gets it. With it, `key` isn't looked at. */
+  readonly secret: SecretPlace.Place | undefined;
 }
 
 type AuditPageRow = {
@@ -414,6 +417,30 @@ function keyLatestFirst(
 }
 
 /**
+ * One secret's entries, latest first, by a Tenant's index on them (repo's audit-read), and by seq for the reason a key's
+ * are. Those of another secret with its name in the same place, an environment's or one for something else, are read too
+ * and left to isOf.
+ */
+function secretLatestFirst(
+  sql: SqlStorage,
+  before: number | undefined,
+  { on, name }: SecretPlace.Place,
+): Iterable<AuditPageRow> {
+  return sql.exec<AuditPageRow>(
+    "SELECT seq, origin, entry FROM audit_log INDEXED BY audit_log_secret " +
+      "WHERE json_extract(entry, '$.what') IN ('secret', 'secret-use') " +
+      "AND coalesce(json_extract(entry, '$.after.name'), json_extract(entry, '$.before.name')) = ? " +
+      "AND json_extract(entry, '$.on.kind') = ? AND json_extract(entry, '$.on.id') = ? AND seq < ? " +
+      "ORDER BY seq DESC LIMIT ?",
+    name,
+    on.kind,
+    on.id,
+    before ?? Number.MAX_SAFE_INTEGER,
+    PAGE_SCAN + 1,
+  );
+}
+
+/**
  * A page of a Tenant's entries, the latest to happen first, with the names each needs; null when `before`
  * is no entry of its. It reads at most PAGE_SCAN rows and one more, so a filter that matches few answers
  * a short page, and `next` says where to read on.
@@ -437,9 +464,11 @@ function selectAuditPage(
   let last: number | undefined;
   let read = 0;
   const rows =
-    q.key === undefined
-      ? latestFirst(sql, after, q.by)
-      : keyLatestFirst(sql, after?.seq, q.key);
+    q.secret !== undefined
+      ? secretLatestFirst(sql, after?.seq, q.secret)
+      : q.key === undefined
+        ? latestFirst(sql, after, q.by)
+        : keyLatestFirst(sql, after?.seq, q.key);
   for (const r of rows) {
     // One more than the page: there's more to read.
     if (last !== undefined && (entries.length === limit || read === PAGE_SCAN))
@@ -449,10 +478,11 @@ function selectAuditPage(
     // Written by the audit_entry trigger, or kept as sent by insertCopies.
     const entry = JSON.parse(r.entry) as Audit.Entry;
     if (
-      // latestFirst has read only theirs; keyLatestFirst reads everybody's.
+      // latestFirst has read only theirs; the other two read everybody's.
       (q.by === undefined || entry.by?.id === q.by) &&
       (q.what === undefined || entry.what === q.what) &&
-      (q.why === undefined || entry.from?.why === q.why)
+      (q.why === undefined || entry.from?.why === q.why) &&
+      (q.secret === undefined || SecretPlace.isOf(entry, q.secret))
     ) {
       const repoId = auditRepoId(entry);
       entries.push({

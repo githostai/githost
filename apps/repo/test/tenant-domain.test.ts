@@ -11710,6 +11710,7 @@ describe("the audit log, read (GET /audit)", () => {
             what: more.what,
             why: undefined,
             key: undefined,
+            secret: undefined,
           });
           Reflect.deleteProperty(sql, "exec");
           return cursors.reduce((n, c) => n + c.rowsRead, 0);
@@ -11847,6 +11848,7 @@ describe("the audit log, read (GET /audit)", () => {
           what: "key-use",
           why: undefined,
           key: undefined,
+          secret: undefined,
         });
         Reflect.deleteProperty(sql, "exec");
         return { page, read: cursors.reduce((sum, c) => sum + c.rowsRead, 0) };
