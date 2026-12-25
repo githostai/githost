@@ -4910,8 +4910,15 @@ function requireUnspent(
   { budgetId, spentAt, state }: Budget.Standing,
 ): void {
   if (spentAt === null) return;
+  throw spent(agent, { budgetId, state });
+}
+
+function spent(
+  agent: Account.BotDef & Account.Val,
+  { budgetId, state }: Pick<Budget.Standing, "budgetId" | "state">,
+): HttpError {
   if (budgetId !== agent.accountId)
-    throw new HttpError({
+    return new HttpError({
       status: 422,
       type: "budget",
       message:
@@ -4920,7 +4927,7 @@ function requireUnspent(
         agent.login +
         " a budget of its own",
     });
-  throw new HttpError({
+  return new HttpError({
     status: 422,
     type: "budget",
     message:
@@ -8173,6 +8180,9 @@ async function listSessions(
       ? resumable(context.sql, context.entity.accountId, { resume: true })
       : undefined;
   const waits = WaitingStartSql.selectHere(context.sql)[0];
+  const reader = AccountOps.principalOf(access)?.id;
+  const unstarted =
+    reader === undefined ? undefined : OwedOps.unstartedFor(context, reader);
   return {
     sessions: page.flatMap((row, i) => {
       const detail = details[i];
@@ -8194,6 +8204,7 @@ async function listSessions(
     waitsToStart: waits?.at ?? null,
     waitsOn: waitsOnFor(access),
     ownersTold: waits !== undefined && (await ownersTold(access)),
+    ...(unstarted === undefined ? {} : { unstarted }),
     next,
   };
 }
@@ -10700,12 +10711,12 @@ function afreshRefused(
  *
  * One start for a cancel, however many messages come: the new session is live at once, and only what
  * came after the newest session began counts. A refusal is an answer, not a failure: what's
- * waiting still waits. Calls: the starter's login (1), an organization's people or an agent's limits
+ * waiting still waits, and whoever asked is told why, once for what they wrote (githost#902). Calls: the starter's login (1), an organization's people or an agent's limits
  * (1 each), the budget (wakeCheck's own), the owner's runner pick (1).
  */
 async function wakeCanceled(
   access: Account.ContextAccess,
-  bot: Account.BotDef,
+  bot: Account.BotDef & Account.Val,
   body: Session.WakeCheckBody,
   now: number,
 ): Promise<Session.WakeCheck> {
@@ -10725,6 +10736,22 @@ async function wakeCanceled(
   const { context } = access;
   const asked = askedOf(context, body);
   if (asked === undefined) return not("nobody it answers to asked");
+  const tell = async (error: HttpError): Promise<void> => {
+    // What waits is judged again with each thing that comes: they've heard of this one.
+    if ((OwedOps.unstartedFor(context, asked.by)?.at ?? 0) >= asked.at) return;
+    await TellingOps.tellNotStarted(
+      access,
+      bot,
+      asked.by,
+      {
+        title:
+          bot.login + " didn't start again: " + assignWhy(error, bot.login),
+        url: agentPage(bot.login),
+      },
+      error.type === "revoked",
+      now,
+    );
+  };
   const canceled = goesOnAfter(context, asked);
   if (typeof canceled === "string") return not(canceled);
   // Its person's word since it was stopped has it try.
@@ -10740,8 +10767,10 @@ async function wakeCanceled(
   )
     return not("waiting", { wake: false, why: "waiting" });
   const budget = await BudgetSpendOps.standing(context, access.rid);
-  if (budget.spentAt !== null)
+  if (budget.spentAt !== null) {
+    await tell(spent(bot, budget));
     return not("budget", { wake: false, why: "budget" });
+  }
   const starter = startsFor(context, canceled);
   const by =
     (await standingNow(access, starter)) ??
@@ -10796,9 +10825,10 @@ async function wakeCanceled(
       );
       throw error;
     }
-    return not(
-      (error instanceof HttpError ? error.type : undefined) ?? "refused",
-    );
+    if (!(error instanceof HttpError)) return not("refused");
+    // Started meanwhile: that session reads what they wrote.
+    if (error.type !== "busy") await tell(error);
+    return not(error.type ?? "refused");
   }
 }
 

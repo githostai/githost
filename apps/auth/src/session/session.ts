@@ -900,7 +900,17 @@ interface SessionList {
    * nothing waits, for a person's agent, and until the notice has reached every owner.
    */
   readonly ownersTold: boolean;
+  /** What the reader wrote or assigned was to start the agent, and couldn't; absent where nothing of theirs stands so. */
+  readonly unstarted?: SessionUnstarted;
   readonly next: number | null;
+}
+
+/** A start that somebody's message or assignment asked for, and that was refused. */
+interface SessionUnstarted {
+  /** When it was refused. */
+  readonly at: number;
+  /** Why, in the words they were sent. */
+  readonly said: string;
 }
 
 /** GET /session/token's answer, to the session's runner. */
@@ -2365,6 +2375,7 @@ export type {
   SessionRun as Run,
   SessionTold as Told,
   SessionStartBody as StartBody,
+  SessionUnstarted as Unstarted,
   SessionWaitsOn as WaitsOn,
   SessionStarted as Started,
   SessionShort as Short,

@@ -11853,6 +11853,75 @@ describe("an agent whose session was canceled", () => {
     expect(await asking()).toEqual({ wake: false, why: "started" });
   });
 
+  it("tells whoever wrote why it didn't start again, once for what they wrote, until it starts (#902)", async () => {
+    await world();
+    await canceled();
+    const lines = async (): Promise<readonly unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body)
+        .filter((b) => String(field(b, "event")).startsWith("not-started:"));
+    const over = async (): Promise<number> =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
+        (s) => s.path === "/deliver" && field(s.body, "settled") === true,
+      ).length;
+    const page = async (who: "person" | "admin"): Promise<unknown> =>
+      field(
+        (await call(AGENT, await seal(who), "GET", "/session/list", null)).body,
+        "unstarted",
+      );
+    const wrote = async (at: number): Promise<unknown> => {
+      const answer = await asking(ACCOUNTS.person, at);
+      await runDurableObjectAlarm(stubOf("agent"));
+      return answer;
+    };
+    // Since the cancel, by a clock that has moved on.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const first = Date.now();
+    await inAccount(AGENT, (c) => {
+      Money.given(c, 1_000_000);
+      Money.spent(c, 1_000_000);
+    });
+    expect(await page("person")).toBeUndefined();
+    const spent = { wake: false, why: "budget" };
+    expect(await wrote(first)).toEqual(spent);
+    const said =
+      "mona/scout didn't start again: mona/scout has nothing left of its $1.00 budget: fund it first";
+    expect(await lines()).toMatchObject([{ subject: { title: said } }]);
+    expect(await page("person")).toMatchObject({ said });
+    // Only whoever wrote reads it.
+    expect(await page("admin")).toBeUndefined();
+
+    // The same words judged again say nothing new; what they write after that is answered.
+    expect(await wrote(first)).toEqual(spent);
+    expect(await lines()).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await wrote(Date.now())).toEqual(spent);
+    expect(await lines()).toHaveLength(2);
+
+    // Refused by where it would run, too: nobody's computer is left for it.
+    await inAccount(AGENT, (c) => {
+      Money.given(c, 5_000_000);
+    });
+    await inAccount(ACCOUNTS.person, (c) =>
+      c.sql.exec("DELETE FROM Runner").toArray(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await wrote(Date.now())).toEqual(none);
+    expect(await lines()).toHaveLength(3);
+    expect(field(await page("person"), "said")).toMatch(
+      /^mona\/scout didn't start again: mona\/scout needs an Anthropic API key /,
+    );
+
+    // Started, there's nothing left to put right.
+    await storeRunner("person", false);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const before = await over();
+    expect(await wrote(Date.now())).toEqual({ wake: false, why: "started" });
+    expect(await page("person")).toBeUndefined();
+    expect(await over()).toBe(before + 1);
+  });
+
   it("stays ended when its session ended by itself", async () => {
     await world();
     const id = await started();

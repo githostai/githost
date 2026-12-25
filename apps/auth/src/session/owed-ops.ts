@@ -219,6 +219,23 @@ const stands = (
       over(context, o, open(context)) === undefined,
   );
 
+/**
+ * What `to` wrote or assigned that was to start the agent and couldn't, as they were told, while that still stands: said
+ * to them alone.
+ */
+function unstartedFor(
+  context: Account.Context,
+  to: number,
+): Session.Unstarted | undefined {
+  const owed = owedOf(context).find(
+    (o) =>
+      o.to === to &&
+      o.kind === "not-started" &&
+      over(context, o, open(context)) === undefined,
+  );
+  return owed === undefined ? undefined : { at: owed.at, said: owed.title };
+}
+
 /** Whether `to` has, or is about to have, a line of the agent's own, that its being back at work settles. */
 const hasLine = (context: Account.Context, to: number): boolean =>
   !isAgentId(to) &&
@@ -313,4 +330,14 @@ async function tell(
 }
 
 export type { News };
-export { hasLine, look, lookNow, madeRoom, makerMoved, owe, stands, tell };
+export {
+  hasLine,
+  look,
+  lookNow,
+  madeRoom,
+  makerMoved,
+  owe,
+  stands,
+  tell,
+  unstartedFor,
+};
