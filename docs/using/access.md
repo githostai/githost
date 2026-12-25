@@ -83,6 +83,9 @@ still have a way in. An organization's owner also reads what ending each way wou
 - **Take the team out of this repository,** and everyone on it loses the role it gave them here.
 - **Lower the base permissions,** and every member's access changes, on every repository.
 
+To know before you remove anybody, look at the list on the same page: each person's row names the ways they get in, and what every
+member of the organization has is said above it.
+
 What's left may be just what you wanted. Anyone can still read a public repository.
 
 ### Leave a repository
