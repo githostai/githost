@@ -1189,7 +1189,6 @@ function applyEvent(
       };
       if (e.asks !== null && e.asksAt !== null)
         WaitingActor.askedOne(sql, e.accountId, e.asks, e.asksAt);
-      if (!e.waits) ListingSql.stoppedAgain(sql, e.accountId, run, e.at);
       const changed = ListingSql.setRun(
         sql,
         e.accountId,

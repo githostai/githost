@@ -1,7 +1,8 @@
 // The Inbox's mentions aspect (program#379): when an agent heard each comment that mentioned it, and each
 // assignment and review request to it, and each answer (githost#756, #1028), told to the repository it happened in, which keeps it (issues'
 // mention_heard) for whoever wrote or assigned it to see. A mention's line keeps its comment's event (pend) until the agent's session
-// acknowledges the delivery that carried the line (hear); then mentions/send tells the repository,
+// acknowledges the delivery that carried the line, or the agent reads the
+// subject itself, over the API or MCP (hear, githost#1065); then mentions/send tells the repository,
 // one repository a turn, as the timeline aspect tells an agent's home it heard a note.
 //
 // Bounds: a line keeps the events that mentioned the agent or handed it something since its last

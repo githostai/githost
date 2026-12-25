@@ -499,3 +499,159 @@ export function filesBeside(source: string, frame: string): Beside {
     },
   };
 }
+
+/** A page's doctype as it's written: an old one has a browser lay the page out in its older way. */
+function doctypeOf(is: DocumentType | null): string {
+  if (is === null) return "";
+  const { name, publicId, systemId } = is;
+  const ids = [publicId, systemId]
+    .filter((id) => id !== "")
+    .map((id) => (id.includes('"') ? `'${id}'` : `"${id}"`));
+  const kind = publicId !== "" ? " PUBLIC" : systemId !== "" ? " SYSTEM" : "";
+  return `<!doctype ${name}${kind}${ids.map((id) => ` ${id}`).join("")}>\n`;
+}
+
+/** One file that holds a page and what it shows from beside it (githost/githost#1068). */
+export interface Saved {
+  readonly html: string;
+  /** The files it asks for that aren't in it, by their names: a script beside it, or a picture past a limit. */
+  readonly without: readonly string[];
+  /** It links to other files of the repository, which nothing that's sent has with it. */
+  readonly links: boolean;
+}
+
+/**
+ * The page at `page` as one file to send to somebody: its stylesheets, pictures and fonts are written into it, as it's
+ * committed, with nothing the reader did in it. `read` reads a file of its version. Undefined where the page itself
+ * couldn't be read, or is too large.
+ */
+export async function savedPage(
+  read: (path: string) => Promise<Response>,
+  page: string,
+): Promise<Saved | undefined> {
+  const html = await reader(read, SOURCE_MAX)(page);
+  if (typeof html === "string") return undefined;
+  const root = new DOMParser().parseFromString(
+    new TextDecoder().decode(html),
+    "text/html",
+  );
+  const without = new Set<string>();
+  const miss = (path: string): void => {
+    without.add(path.split("/").at(-1) ?? path);
+  };
+  const files = reader(read);
+  const file = async (path: string): Promise<Got> => {
+    const got = await files(path);
+    if (typeof got === "string") miss(path);
+    return got;
+  };
+  const takes = share();
+  const styling = writing(file, takes);
+  /** `css`, written in the file at `at`, with what it names in it. What had no room keeps its name, and is told of. */
+  const styled = async (css: string, at: string): Promise<string> => {
+    const is = await styleWith(css, at, styling);
+    if (is === "" && css.trim() !== "") miss(at);
+    for (const written of urlsIn(is)) {
+      const path = pathNamed(written, at);
+      if (path !== undefined && typeIn(STYLES, path) === undefined) miss(path);
+    }
+    // One that's imported by a layer, or too deep, is still only named.
+    for (const m of plain(is).matchAll(IMPORT)) {
+      const path = pathNamed(first(m.slice(1, 6)), at);
+      if (path !== undefined && !styling.imported.has(path)) miss(path);
+    }
+    // Its text ends at the first of these, even inside a string.
+    return is.replaceAll(/<\/(?=style)/gi, String.raw`<\/`);
+  };
+  /** A picture as an address with it inside, or undefined where it isn't one of the repository's, or isn't to be had. */
+  const picture = async (written: string): Promise<string | undefined> => {
+    const path = pathNamed(written, page);
+    const type = path === undefined ? undefined : typeIn(PICTURES, path);
+    if (path === undefined || type === undefined) return undefined;
+    const got = await file(path);
+    if (typeof got === "string") return undefined;
+    const is = dataFor(styling.data, path, got, type);
+    if (takes(is.length)) return is;
+    miss(path);
+    return undefined;
+  };
+
+  // However many elements name them, each file is read once, and what's written in has the one share (`takes`).
+  const all = (at: string): readonly Element[] => [
+    ...root.querySelectorAll(at),
+  ];
+  // In the page's order, since of two styles that say the same thing the later one holds.
+  for (const el of all(
+    'link[rel~="stylesheet" i][href]:not([rel~="alternate" i]), style',
+  )) {
+    if (el.localName === "style") {
+      el.textContent = await styled(el.textContent, page);
+      continue;
+    }
+    const path = pathNamed(el.getAttribute("href") ?? "", page);
+    if (path === undefined || typeIn(STYLES, path) === undefined) continue;
+    const got = await file(path);
+    if (typeof got === "string") continue;
+    const style = root.createElement("style");
+    const media = el.getAttribute("media");
+    if (media !== null) style.setAttribute("media", media);
+    style.textContent = await styled(new TextDecoder().decode(got), path);
+    el.replaceWith(style);
+  }
+  for (const el of all('[style*="url(" i]'))
+    el.setAttribute(
+      "style",
+      await styled(el.getAttribute("style") ?? "", page),
+    );
+  for (const [at, attribute] of [
+    ["img[src], input[type=image][src]", "src"],
+    ["video[poster]", "poster"],
+    ["svg image[href]", "href"],
+    ['link[rel~="icon" i][href]', "href"],
+  ] as const)
+    for (const el of all(at)) {
+      const is = await picture(el.getAttribute(attribute) ?? "");
+      if (is !== undefined) el.setAttribute(attribute, is);
+    }
+  for (const el of all("img[srcset], source[srcset]")) {
+    const set = el.getAttribute("srcset") ?? "";
+    const made = new Map<string, string>();
+    for (const written of new Set(setIn(set))) {
+      const is = await picture(written);
+      if (is !== undefined) made.set(written, is);
+    }
+    // "1x,b.png" is a size, and the next one's name.
+    const put = (part: string): string => {
+      const comma = part.indexOf(",");
+      return (
+        made.get(part) ??
+        (comma === -1 || !made.has(part.slice(comma + 1))
+          ? part
+          : `${part.slice(0, comma)}, ${made.get(part.slice(comma + 1)) ?? ""}`)
+      );
+    };
+    el.setAttribute(
+      "srcset",
+      set
+        .split(/(\s+|,(?=\s|$))/)
+        .map(put)
+        .join(""),
+    );
+  }
+  // What it runs, plays or shows inside it from a file of its own is never written in.
+  for (const el of root.querySelectorAll(
+    "script[src], iframe[src], video[src], audio[src], source[src], track[src], embed[src]",
+  )) {
+    const path = pathNamed(el.getAttribute("src") ?? "", page);
+    if (path !== undefined) miss(path);
+  }
+  const links = [...root.querySelectorAll("a[href]")].some(
+    (a) => pathNamed(a.getAttribute("href") ?? "", page) !== undefined,
+  );
+  return {
+    // The mark at its start says how it's written, whatever the page says of itself or forgets to.
+    html: `\uFEFF${doctypeOf(root.doctype)}${root.documentElement.outerHTML}\n`,
+    without: [...without],
+    links,
+  };
+}

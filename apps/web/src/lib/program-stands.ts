@@ -216,15 +216,17 @@ export function doingNow(
 }
 
 /**
- * Whether the lead has stopped with nothing written to its person since they last spoke. What it said last in its session
- * may be all there is to say why (githost#157); otherwise its comment has said it, and those words mostly repeat it.
+ * Whether the lead rests with nothing written to its person since they last spoke. What it said last in its session may be
+ * all there is to say why (githost#157); otherwise its comment has said it, and those words mostly repeat it. One that
+ * waits counts too: told "tomorrow", it may answer only there and then watch the issue (githost#1067).
  */
-export const stoppedUnsaid = (
+export const restsUnsaid = (
   stands: Stands,
   remarks: readonly { readonly by: "lead" | "you" }[],
 ): boolean =>
   (stands === "silent" ||
     stands === "asleep" ||
+    stands === "waits" ||
     stands === "failed" ||
     stands === "ended") &&
   remarks.at(-1)?.by !== "lead";
