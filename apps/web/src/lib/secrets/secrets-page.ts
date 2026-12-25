@@ -628,7 +628,10 @@ async function copiesOf(
   const lately = await deletedLately(s, p);
   return {
     lately,
-    running: lately.length === 0 ? undefined : await stillRunning(s, p),
+    running:
+      lately[0] === undefined
+        ? undefined
+        : await stillRunning(s, p, lately[0].at),
   };
 }
 

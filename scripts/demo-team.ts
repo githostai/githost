@@ -154,30 +154,85 @@ turn.release();
 
 // The runner reports what it holds, as githostd does every few minutes.
 const seeded = JSON.parse(readFileSync(join(work, "seed.json"), "utf8")) as {
+  token: string;
+  machines?: { agent: number }[];
   runner?: { token: string };
   live?: { session: string; agent: string; state: string }[];
 };
-const report = async () => {
-  if (seeded.runner === undefined) return;
-  await fetch(`${base}/api/runner/report`, {
+const runner = async (path: string, body: unknown): Promise<unknown> => {
+  const r = await fetch(`${base}/api/runner${path}`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${seeded.runner.token}`,
+      authorization: `Bearer ${seeded.runner?.token ?? ""}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({
-      sessions: seeded.live ?? [],
-      folders: (seeded.live ?? []).map((l) => ({
-        agent: l.agent,
-        bytes: 60_000_000,
-      })),
+    body: JSON.stringify(body),
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${text}`);
+  return text === "" ? undefined : JSON.parse(text);
+};
+/** Does the jobs waiting for this computer until the one that stops `session` is done, as githostd would. */
+const finishStop = async (session: string): Promise<void> => {
+  for (let i = 0; i < 20; i++) {
+    const { job } = (await runner("/jobs/take", { wait: 1 })) as {
+      job: { id: string; session: string | null } | null;
+    };
+    if (job === null) return;
+    await runner(`/jobs/${job.id}/ack`, { ok: true, kept: [] });
+    if (job.session === session) return;
+  }
+};
+let live = seeded.live ?? [];
+const withMachine = new Set(seeded.machines?.map((m) => m.agent));
+/**
+ * The live sessions of the agents with a made-up machine that are stopped: of those that changed last, as mara's list
+ * of them says. No other's stop is finished here: the walks that look at one do that themselves.
+ */
+const ofStopped = async (): Promise<ReadonlySet<string>> => {
+  const r = await fetch(
+    `${base}/api/v3/orgs/harbor/agents?sort=changed&per_page=100`,
+    { headers: { authorization: `Bearer ${seeded.token}` } },
+  );
+  if (!r.ok) throw new Error(`the team's agents: ${String(r.status)}`);
+  const rows = (await r.json()) as {
+    id: number;
+    run: { id: string; status: string } | null;
+    suspended: { cause: string } | null;
+  }[];
+  return new Set(
+    rows.flatMap(({ id, run, suspended }) =>
+      !withMachine.has(id) ||
+      suspended?.cause !== "suspended" ||
+      run === null ||
+      run.status === "completed"
+        ? []
+        : [run.id],
+    ),
+  );
+};
+/** Those of them that ran here at the last beat. They end at the next, so a stop takes a minute or two. */
+let ending: readonly string[] = [];
+const report = async (): Promise<void> => {
+  if (seeded.runner === undefined) return;
+  try {
+    for (const id of ending) {
+      await finishStop(id);
+      live = live.filter((l) => l.session !== id);
+    }
+    ending = [];
+    await runner("/report", {
+      sessions: live,
+      folders: live.map((l) => ({ agent: l.agent, bytes: 60_000_000 })),
       disk_free: 182_400_000_000,
       budgets: true,
-    }),
-  }).then(
-    (r) => r.body?.cancel(),
-    () => undefined,
-  );
+    });
+    const stopped = await ofStopped();
+    ending = live.map((l) => l.session).filter((id) => stopped.has(id));
+  } catch (error) {
+    // serve may be down for a moment (a walk's whileDown): the next beat reports.
+    console.error("demo-team: the computer's report", error);
+  }
 };
 await report();
 beat = setInterval(() => void report(), 60_000);
