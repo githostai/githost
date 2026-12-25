@@ -308,8 +308,10 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
         fit();
         let placed = center();
         const again = () => {
-          // The reader's own scroll is told from a strip that All tabs, as it shows, has only made shorter.
-          const theirs = nav.scrollLeft !== placed;
+          // The reader's own scroll is told from the browser's: a strip with less left to scroll, as when the window
+          // widens until every tab fits, is moved back to its end, and that isn't the reader.
+          const end = Math.max(0, nav.scrollWidth - nav.clientWidth);
+          const theirs = Math.abs(nav.scrollLeft - Math.min(placed, end)) > 1;
           fit();
           if (!theirs) placed = center();
           mark();
