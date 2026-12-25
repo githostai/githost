@@ -436,7 +436,6 @@ async function tenantKeyNames(
 const accountKeyPath = (key: number | string): string =>
   "/account-keys/" + encodeURIComponent(String(key));
 
-/** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
 /** A home still on the release before doesn't say when a value was saved, or by whom: then neither is known. */
 const placeOf = (
   p: Older<NamesKept.Place, "at" | "byId">,
@@ -446,6 +445,7 @@ const placeOf = (
   byId: p.byId ?? null,
 });
 
+/** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
 const accountKeys = {
   list: async (
     access: Tenant.DomainAccess,

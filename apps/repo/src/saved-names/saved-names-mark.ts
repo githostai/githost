@@ -16,7 +16,7 @@ const TELL: TellMessage = { type: "saved-names/tell" };
 /** Longer than a call to the keys object is waited for. */
 const AFTER_CALL_MS = 60_000;
 
-/** The names changed, in the caller's transaction, or may have. */
+/** The names changed, or the value of one, in the caller's transaction, or may have. */
 function changed(sql: SqlStorage): void {
   QueueSql.replace(sql, TELL, { priority: Queue.PRIORITY_BACKGROUND });
 }

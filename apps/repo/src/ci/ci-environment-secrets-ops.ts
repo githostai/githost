@@ -87,7 +87,7 @@ async function put(
       now,
       by: CiSecretsOps.byOf(access),
     });
-    if (!had) SavedNamesMark.changed(sql);
+    SavedNamesMark.changed(sql);
     return { created: !had };
   });
 }

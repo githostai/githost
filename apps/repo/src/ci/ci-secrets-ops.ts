@@ -227,7 +227,7 @@ async function putSecret(
     if (!had && CiSecretsSql.countSecrets(sql) >= MAX_SECRETS)
       invalid("at most " + String(MAX_SECRETS) + " secrets per repository");
     CiSecretsSql.putSecret(sql, name, sealed, { now, by: byOf(access) });
-    if (!had) SavedNamesMark.changed(sql);
+    SavedNamesMark.changed(sql);
     return { created: !had };
   });
 }
