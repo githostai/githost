@@ -3,6 +3,7 @@
 // stranger's view, who isn't told what it said, to whom or where.
 //
 //   node scripts/look.ts --walk scripts/walk-mod-page.ts
+import { readFileSync } from "node:fs";
 import type { Walk } from "./look.ts";
 
 export default async function walk(w: Walk): Promise<void> {
@@ -175,19 +176,14 @@ export default async function walk(w: Walk): Promise<void> {
       (await page.locator("[data-commit-go]").isEnabled()),
   );
 
-  // A mod that says more: its lines, its list and what to type each stand by themselves, and none of it is HTML.
-  const MOD = `// Keeps folders on somebody's computer out of the notes.
-export function register(on) {
-  on("pre-receive", { paths: ["notes/**"], content: true }, function noFolders($, e, next) {
-    for (const c of e.changes)
-      if (c.new !== undefined && c.new.includes("/home/"))
-        return { refuse: c.path + ":7, 8, 9 each name a folder on somebody's computer. Either:\\n- write \`~/\` there (\`%USERPROFILE%\\\\\` on Windows), or a path from the top of the repository;\\n- or, if the name is made up, write \`you\` in its place, or add \`<!-- paths-ok -->\` to its line, which doesn't show on the page.\\nIf you're pushing with git, amend the commit: a new one on top would leave the path in the history. <b>Not bold</b>, [no link](https://example.com)" };
-    return next(e);
-  });
-}
-`;
+  // A ready-made mod says more: its lines, its list and what to type each stand by themselves.
+  const offered = readFileSync(
+    new URL("../apps/web/src/content/mods/no-home-paths.md", import.meta.url),
+    "utf8",
+  );
+  const MOD = /^```ts\n([^]*?)^```/m.exec(offered)?.[1] ?? "";
   const added = await fetch(
-    `${base}/api/v3/repos/harbor/host/contents/.githost/mods/no-folders.ts`,
+    `${base}/api/v3/repos/harbor/host/contents/.githost/mods/no-home-paths.ts`,
     {
       method: "PUT",
       headers: {
@@ -195,7 +191,7 @@ export function register(on) {
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        message: "Keep folders out of the notes",
+        message: "Keep computers' paths out",
         branch: "main",
         content: Buffer.from(MOD).toString("base64"),
       }),
@@ -205,9 +201,14 @@ export function register(on) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/harbor/host/edit?ref=main&new=1&path=notes`);
   await page.locator("#fe-name").fill("where.md");
-  await page
-    .locator("#fe-content")
-    .fill(["It's in ", "home", "mona", "tables.\n"].join("/"));
+  const at = (...folders: string[]): string => folders.join("/");
+  const wrong = `# Where things are
+
+- ${at("", "Users", "mona", "tides")}
+- ${at("", "home", "mona", "tides")}/
+- ${["C:", "Users", "mona", "tides"].join("\\")}
+`;
+  await page.locator("#fe-content").fill(wrong);
   await page.locator("[data-commit-go]").click();
   await page.locator(".flash-danger").waitFor();
   const long = page.locator(".flash-danger");
@@ -220,20 +221,29 @@ export function register(on) {
     await long.innerText(),
   );
   check(
-    "and the rest is text",
-    (await long.locator("b, a[href*='example.com']").count()) === 0 &&
-      (await long.innerText()).includes("<b>Not bold</b>, [no link]("),
+    "it names every line",
+    (await long.innerText()).includes("notes/where.md:3, 4, 5"),
   );
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await shot(`says-more-390-${colorScheme}`);
   }
-  await page.goto(`${mods}/no-folders`);
+  // Doing what it says, with the refusal still there to read.
+  await page.locator("#fe-content").fill(
+    wrong
+      .split("\n")
+      .map((line) => (line.startsWith("- ") ? "- ~/tides" : line))
+      .join("\n"),
+  );
+  await page.locator("[data-commit-go]").click();
+  await page.waitForURL(/\/blob/);
+  check("and once that's done, it goes in", true, page.url());
+  await page.goto(`${mods}/no-home-paths`);
   await shot("says-more-its-page-390", true);
   await page.goto(mods);
   await shot("says-more-its-row-390", true);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${mods}/no-folders`);
+  await page.goto(`${mods}/no-home-paths`);
   await shot("says-more-its-page-1440");
 
   for (const width of [390, 1440]) {

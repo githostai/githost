@@ -140,8 +140,8 @@ export default async function walk(w: Walk): Promise<void> {
     first,
   );
   check(
-    "and doesn't ask again, or say it never said anything",
-    !/Waiting for you|Answer|hasn't said/.test(first),
+    "and doesn't ask again, or say there's no status",
+    !/Waiting for you|Answer|No status yet/.test(first),
     first,
   );
   const inList = () =>
@@ -161,7 +161,7 @@ export default async function walk(w: Walk): Promise<void> {
   }
   check(
     "for half a minute on, it never asks again",
-    saw.every((s) => !/Waiting for you|Answer|hasn't said/.test(s)),
+    saw.every((s) => !/Waiting for you|Answer|No status yet/.test(s)),
     saw,
   );
   check("her words came", wordsAt !== null, { ms: wordsAt });
