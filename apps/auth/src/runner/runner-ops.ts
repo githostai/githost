@@ -2003,8 +2003,10 @@ function signInAtOf(
       .signedInOnly
   )
     return undefined;
-  return codespacesOf(context).find((c) => c.standingBy && c.signedIn !== true)
-    ?.displayName;
+  return codespacesOf(context).find(
+    // Nobody can sign in where it couldn't start.
+    (c) => c.standingBy && c.signedIn !== true && c.state !== "Failed",
+  )?.displayName;
 }
 
 /** Whether a codespace isn't up, as its queue judges it (repo's MachineOps.isDown). */

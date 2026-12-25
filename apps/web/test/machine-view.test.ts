@@ -57,6 +57,13 @@ void test("a limit's refusal says the server's own reason, as a sentence", () =>
   });
 });
 
+void test("a codespace that couldn't start says why, as a sentence", () => {
+  assert.deepEqual(
+    refusalOf(409, "didnt-start", "this githost runs no containers"),
+    { kind: "didnt-start", line: "This githost runs no containers." },
+  );
+});
+
 void test("an answer says which computer it came from, and one of githost's machines says none", () => {
   const by = (name: string) =>
     answeredBy(new Headers({ "x-computer-id": "r1", "x-computer-name": name }));

@@ -89,7 +89,7 @@ import { expiresSoon } from "../../lib/tokens";
 import { firstStart, onlyOwn } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
-import { claudeKeyPath, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
+import { claudeKeyPath, couldntStartAt, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
 import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
@@ -726,6 +726,8 @@ const inCodespaces = place?.codespaces ?? a?.inCodespaces ?? null;
 const noWay = mayLack && waitsForAWay({ runners, codespaces, inCodespaces, claude: startClaude });
 // A codespace they've made, where signing in to Claude is all that's left.
 const signIn = noWay && startOwner?.mine === true ? signInAt(codespaces) : undefined;
+// Or one that couldn't start, so there's nowhere to sign in yet.
+const couldntStart = noWay && startOwner?.mine === true ? couldntStartAt(codespaces) : undefined;
 // Its organization's Claude credential is for some repositories, and its start waits: it works in none of them.
 const notHere = mayLack ? keyElsewhere(startClaude, sess?.waitsToStart ?? null) : null;
 // Whether this reader may set one up for it: an organization's owner may (3, and only where it's asked).
@@ -1201,7 +1203,16 @@ const haltRunner = live === undefined ? null : (() => {
       </Fragment>
     </Flash>
   )}
-  {noWay && signIn === undefined && (
+  {couldntStart !== undefined && (
+    <Flash title={`${short} is waiting, and ${couldntStart.displayName} couldn't start.`} class="profile-flash">
+      Its page tries again, and says why if it can't. Your own computer or an Anthropic API key will do too.
+      <Fragment slot="actions">
+        <Button size="sm" variant="primary" href={ownCodespacePath(couldntStart.name)}>Open {couldntStart.displayName}</Button>
+        <Button size="sm" href={sessionsPath(name, { start: "1" })}>Other ways</Button>
+      </Fragment>
+    </Flash>
+  )}
+  {noWay && signIn === undefined && couldntStart === undefined && (
     <Flash title={needsAWay(short)} class="profile-flash">
       {startOwner?.org !== true ? "A codespace, your own computer or an Anthropic API key will do." : maySet ? `A computer of ${startOwner.login}'s or an Anthropic API key will do.` : <>An <a href={orgPeoplePath(startOwner.login)}>owner of {startOwner.login}</a> can connect a computer or add an Anthropic API key.</>}{sess !== null && sess.waitsToStart !== null && <>{" "}Then it starts by itself, on what it was asked.{startOwner?.org === true && !maySet && sess.ownersTold && ` ${startOwner.login}'s owners have been told.`}</>}
       <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>{startOwner?.org === true && !maySet ? "What should it do?" : "Set one up"}</Button>

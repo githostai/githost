@@ -6220,6 +6220,20 @@ describe("a person's own codespace", () => {
     expect(f.sent.at(-1)).toMatchObject({ session: "a-1", state: "ended" });
   });
 
+  it("says why each time its container couldn't come, the same as the last time or not", async () => {
+    const f = await fresh(CS);
+    f.booted = { kind: "refused", error: "no containers run here" };
+    for (const time of [1, 2, 3]) {
+      await putOk({ start: true });
+      await later(0);
+      expect(f.machines).toHaveLength(time);
+      expect(f.machines.at(-1)).toMatchObject({
+        state: "Failed",
+        why: "no containers run here",
+      });
+    }
+  });
+
   it("takes a choice made in its terminal, and tells it on", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });

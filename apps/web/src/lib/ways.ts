@@ -74,11 +74,21 @@ export const waitsForAWay = (h: Places): boolean =>
   !h.codespaces.some((c) => c.standingBy && c.signedIn === true) &&
   nowhereToRun({ ...h, codespaces: [], inCodespaces: null });
 
-/** The codespace where signing in to Claude would start an agent that waits so; undefined: none. */
+/** The codespace where signing in to Claude would start an agent that waits so; undefined: none. Nobody can where it couldn't start. */
 export const signInAt = (
   codespaces: readonly WhereCodespace[],
 ): WhereCodespace | undefined =>
-  codespaces.find((c) => c.standingBy && c.signedIn !== true);
+  codespaces.find(
+    (c) => c.standingBy && c.signedIn !== true && c.state !== "Failed",
+  );
+
+/** The codespace an agent would wait for that couldn't start, where there's no other to sign in to; undefined: none. */
+export const couldntStartAt = (
+  codespaces: readonly WhereCodespace[],
+): WhereCodespace | undefined =>
+  signInAt(codespaces) === undefined
+    ? codespaces.find((c) => c.standingBy && c.state === "Failed")
+    : undefined;
 
 /**
  * The ways open to the viewer, the likeliest first: most people have a Claude plan and no API key, and a plan works
@@ -129,7 +139,8 @@ export function waysFor(
         act: "Connect a computer",
       };
   // A codespace is one person's, so only their own agents work in it.
-  const made = signInAt(h.codespaces);
+  const failed = couldntStartAt(h.codespaces);
+  const made = signInAt(h.codespaces) ?? failed;
   const codespace: readonly Way[] = owner.org
     ? []
     : made !== undefined
@@ -137,7 +148,10 @@ export function waysFor(
           {
             icon: "terminal",
             where: `In ${made.displayName}`,
-            how: "Sign in to Claude in its terminal, with your plan.",
+            how:
+              failed === undefined
+                ? "Sign in to Claude in its terminal, with your plan."
+                : "It couldn't start. Its page tries again, and says why if it can't.",
             href: ownCodespacePath(made.name),
             act: `Open ${made.displayName}`,
           },

@@ -712,12 +712,19 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       return Response.json({
         refused: (await this.ctx.storage.get("refused")) ?? null,
       });
-    // The refusal a test set (`portsRefuse`, any status), for what listens in its machine and for its tunnel.
+    // The refusal a test set (`portsRefuse`, any status, or as the engine says nothing runs there), for what listens in its machine and for its tunnel.
     if (
       request.method === "GET" &&
       (url.pathname === "/machine/ports" || url.pathname === "/machine/tunnel")
     ) {
-      const status = await this.ctx.storage.get<number>("portsRefuse");
+      const status = await this.ctx.storage.get<
+        number | "not-running" | "service-refused"
+      >("portsRefuse");
+      if (typeof status === "string")
+        return Response.json(
+          { type: status, message: "Nothing runs there" },
+          { status: status === "not-running" ? 409 : 403 },
+        );
       if (status !== undefined)
         return Response.json(
           {
