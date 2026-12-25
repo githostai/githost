@@ -4875,32 +4875,33 @@ const teamRow = (
  * revoked.
  */
 /** acceptance's agents with a machine: up or not, and started for atlas (7), another repository, or none that's named (#902). */
-const WITH_MACHINES: readonly Listing.Listed[] = (
-  [
-    ["keeper", "Available", 7],
-    ["night-watch", "Shutdown", 7],
-    ["going-down", "ShuttingDown", 7],
-    ["in-line", "Queued", 7],
-    ["wanderer", "Available", null],
-    ["resting", "Shutdown", null],
-    ["elsewhere", "Available", 8],
-    // Made since LEAKED_TOKEN was deleted, so it never had it.
-    ["made-since", "Available", 7, 2 * 60_000],
-  ] as const
-).map(([login, state, repoId, age], i) =>
-  teamRow(2 ** 40 + 9020 + i, login, 0, {
-    createdAt: now - (age ?? 90 * H),
-    name: `The ${login}`,
-    machine: {
-      size: "standard-1",
-      state,
-      since: now - H,
-      idleMinutes: 30,
-      repoId,
-      mayOpen: true,
-    },
-  }),
-);
+const withMachines = (): readonly Listing.Listed[] =>
+  (
+    [
+      ["keeper", "Available", 7],
+      ["night-watch", "Shutdown", 7],
+      ["going-down", "ShuttingDown", 7],
+      ["in-line", "Queued", 7],
+      ["wanderer", "Available", null],
+      ["resting", "Shutdown", null],
+      ["elsewhere", "Available", 8],
+      // Made since LEAKED_TOKEN was deleted (DELETED_SECRETS, by the real clock too), so it never had it.
+      ["made-since", "Available", 7, Date.now() - 2 * 60_000],
+    ] as const
+  ).map(([login, state, repoId, made], i) =>
+    teamRow(2 ** 40 + 9020 + i, login, 0, {
+      createdAt: made ?? now - 90 * H,
+      name: `The ${login}`,
+      machine: {
+        size: "standard-1",
+        state,
+        since: now - H,
+        idleMinutes: 30,
+        repoId,
+        mayOpen: true,
+      },
+    }),
+  );
 const DELETED_SECRETS = () =>
   (
     [
@@ -7387,7 +7388,7 @@ export class TenantDomain {
     ) {
       const repo = url.searchParams.get("repo");
       return json({
-        agents: WITH_MACHINES.filter(
+        agents: withMachines().filter(
           (a) => repo === null || String(a.machine?.repoId) === repo,
         ),
         next: null,

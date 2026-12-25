@@ -11455,18 +11455,21 @@ void describe("server rendering", () => {
         said,
         /not started for any one repository, so they could have it: acceptance\/wanderer\.\n/,
       );
-      assert.match(said, /Agents of other owners who can write here could/);
+      assert.match(
+        said,
+        /Not named here, but could have it: agents of other owners who can write here, and codespaces already running/,
+      );
       // What takes it from one, and what a copy there may outlive.
       assert.match(
         said,
-        /press Renew, End session or Stop\. A renewed agent goes on with its work without it\./,
+        /To take it from an agent: open the agent and press Renew, End session or Stop\.\nA renewed agent goes on with its work without it\. It stays named here because its machine stays on,/,
       );
-      assert.match(said, /named here until its machine is off/);
+      assert.match(said, /and the agent isn't named anymore\./);
       assert.match(said, /Agents that are asleep wake without it\./);
       // One in a codespace has its goal's repository's, wherever the codespace is.
       assert.match(
         said,
-        /working on acceptance\/atlas in a codespace on any of acceptance's repositories may have it too, and isn't named here\. Stop the codespaces in acceptance's settings\./,
+        /any agent working on acceptance\/atlas in a codespace on one of acceptance's repositories\. Stop the codespaces in acceptance's settings\./,
       );
       // Not up, or started for another repository.
       assert.doesNotMatch(said, /night-watch|in-line|resting|elsewhere/);
@@ -11483,7 +11486,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(later, /OLD_TOKEN|HELD_TOKEN/);
     assert.match(
       named(later).join("\n"),
-      /probably have it: acceptance\/keeper, acceptance\/going-down, acceptance\/made-since\.\n/,
+      /probably have it: acceptance\/keeper, acceptance\/going-down\.\n/,
     );
     // Another repository had none.
     assert.doesNotMatch(
