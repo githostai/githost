@@ -541,7 +541,7 @@ if (Astro.request.method === "POST") {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     if (whyMissing(form)) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "revoke", failed: WHY_MISSING })}#credentials`, 303);
     await agentAct(s, name, { kind: "revoke", reason: whyOf(form) });
-    return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. githost refuses everything it sends from now on, and its history stays. If it was given a secret, that still works at its own service: if it may have leaked, change it there.` })}`, 303);
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works anymore; its history stays.` })}`, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
