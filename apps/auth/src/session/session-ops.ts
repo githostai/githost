@@ -1415,6 +1415,10 @@ function answeredOf(
   );
 }
 
+/** When a wait of its was last over, by a word or a merge: its home hears of either, since what it rests on follows. */
+const lastOver = (rest: Session.Rest | null): number =>
+  Math.max(0, ...(rest?.what.map((w) => w.answeredAt ?? 0) ?? []));
+
 /**
  * What waits for the agent holds words of someone it said it can't go on without, written since it asked:
  * it waits for them no more, whether or not it can go on now (githost#666). Anything they wrote where it
@@ -1542,7 +1546,8 @@ function setRest(
   GoalSql.setRest(context.sql, live, keeps ? { ...next, at: prior.at } : next);
   if (
     !sameAsk(asks, before) ||
-    answeredOf(prior)?.at !== answeredOf(next)?.at
+    answeredOf(prior)?.at !== answeredOf(next)?.at ||
+    lastOver(prior) !== lastOver(next)
   ) {
     if (asks !== null) restsOnAsk(context, live);
     recordNow(context);

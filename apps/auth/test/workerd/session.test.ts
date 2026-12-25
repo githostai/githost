@@ -13332,6 +13332,17 @@ describe("the owner's list", () => {
       await restsOn({ account: person, answeredAt: 6, merged: true }),
     ).toMatchObject({ on: [] });
     expect(await lastRun()).toMatchObject({ answered: null });
+    // Its home hears of that as it's merged: nothing else would tell it that the wait is over.
+    await restsOn({ account: person });
+    expect(await lastRun()).toMatchObject({ rests: { on: ["review"] } });
+    await inAccount(AGENT, (c) => {
+      const merge = { by: person, repoId: 1, number: 7 };
+      SessionOps.takeMerge(c, merge, Date.now());
+    });
+    expect(await lastRun()).toMatchObject({
+      rests: { on: [] },
+      answered: null,
+    });
     // Asleep, it still waits for what it waited for, and what it started is gone (githost#981).
     await restsOn({ account: person });
     await move(moveOf(id, 2, "asleep"));
