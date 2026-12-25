@@ -103,7 +103,7 @@ function parseClaimBody(body: unknown): Goal.ClaimBody {
     "evidence: at most " +
     String(Goal.MAX_EVIDENCE) +
     ", each {kind: " +
-    Goal.GIVEN_KINDS.join(" | ") +
+    Goal.EVIDENCE_KINDS.join(" | ") +
     ", ref}";
   if (
     !isRecord(body) ||
@@ -114,7 +114,7 @@ function parseClaimBody(body: unknown): Goal.ClaimBody {
   const items: readonly unknown[] = list;
   return {
     evidence: items.map((e) => {
-      const kind = Goal.GIVEN_KINDS.find((k) => isRecord(e) && k === e.kind);
+      const kind = Goal.EVIDENCE_KINDS.find((k) => isRecord(e) && k === e.kind);
       const ref = isRecord(e) ? e.ref : undefined;
       if (
         kind === undefined ||

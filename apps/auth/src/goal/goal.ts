@@ -49,22 +49,17 @@ interface GoalShown extends Omit<GoalWords, "body" | "sentence"> {
 const STATES = ["working", "says_done", "idle", "done", "cleared"] as const;
 type GoalState = (typeof STATES)[number];
 
-/** What an agent may give to show its goal is done. */
-const GIVEN_KINDS = [
+const EVIDENCE_KINDS = [
   "pull_request",
   "check_run",
   "deployment",
   "comment",
+  "commit",
 ] as const;
-/**
- * What a stored claim may hold. A commit is read a release before any agent may give one, so that going back
- * to this release still reads a goal that was given one (githost#1090).
- */
-const EVIDENCE_KINDS = [...GIVEN_KINDS, "commit"] as const;
 
 interface GoalEvidence {
   readonly kind: (typeof EVIDENCE_KINDS)[number];
-  /** What it is, as its reader would name it: `owner/name#12`, or its address. */
+  /** What it is, as its reader would name it: `owner/name#12`, `owner/name@6e998f1`, or its address. */
   readonly ref: string;
 }
 
@@ -363,12 +358,11 @@ function doneWords(reason: string, login: string): string {
 const PULL_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
 const PULL_PATH = /^\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)\/?$/;
 
-/** Whether `ref`, as an agent gives evidence, names this pull request here: `owner/name#12`, or its address on `origin`. */
-function namesPull(
+/** The pull request `ref` names, as an agent gives evidence: `owner/name#12`, or its address on `origin`. */
+function pullNamed(
   ref: string,
-  pull: Pick<GoalOnPull, "repo" | "number">,
   origin: string,
-): boolean {
+): Pick<GoalOnPull, "repo" | "number"> | undefined {
   const url = URL.canParse(ref) ? new URL(ref) : null;
   // One comment there isn't the pull request.
   const at =
@@ -376,9 +370,21 @@ function namesPull(
     (url?.origin === origin && url.hash === ""
       ? PULL_PATH.exec(url.pathname)
       : null);
+  return at?.[1] === undefined
+    ? undefined
+    : { repo: at[1], number: Number(at[2]) };
+}
+
+/** Whether `ref`, as an agent gives evidence, names this pull request here. */
+function namesPull(
+  ref: string,
+  pull: Pick<GoalOnPull, "repo" | "number">,
+  origin: string,
+): boolean {
+  const named = pullNamed(ref, origin);
   return (
-    at?.[1]?.toLowerCase() === pull.repo.toLowerCase() &&
-    Number(at[2]) === pull.number
+    named?.repo.toLowerCase() === pull.repo.toLowerCase() &&
+    named.number === pull.number
   );
 }
 
@@ -508,7 +514,6 @@ export type {
 };
 export {
   EVIDENCE_KINDS,
-  GIVEN_KINDS,
   HISTORY_PAGE,
   MAX_BODY,
   MAX_EVIDENCE,
@@ -527,6 +532,7 @@ export {
   leadOf,
   notYetWords,
   ofSession,
+  pullNamed,
   standingNotYet,
   toSession,
   whole,

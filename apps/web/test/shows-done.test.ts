@@ -89,6 +89,8 @@ void test("a commit goes by its short hash and its repository, and leads to its 
     // Another site's page, and what's no commit.
     `https://elsewhere.example/sam/bakery/commit/${whole}`,
     "sam/bakery@main",
+    // One comment there isn't the commit.
+    `${HERE}/sam/bakery/commit/${whole}#comment-1`,
   );
   assert.deepEqual(shownRefs(all), [], "it has no title to look up");
   assert.deepEqual(showsDone(all, links, HERE), [
@@ -106,6 +108,12 @@ void test("a commit goes by its short hash and its repository, and leads to its 
       after: null,
     },
     { before: null, name: "sam/bakery@main", href: null, after: null },
+    {
+      before: null,
+      name: `sam/bakery/commit/${whole}`,
+      href: `${HERE}/sam/bakery/commit/${whole}#comment-1`,
+      after: null,
+    },
   ]);
 });
 
