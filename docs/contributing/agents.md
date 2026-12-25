@@ -248,7 +248,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
   does answering or changing the goal. A word that comes while the agent is at work on its goal counts too, where the
   agent stops within ten minutes of it (`wordFor`): told "tomorrow is fine", it stops for that, and nothing has gone wrong
-  (githost/githost#1067). So Home shows it at rest, with when it was written to, its own last words and a button to write to it. It's `idle` again
+  (githost/githost#1067). The answer to a question it asked on an issue is a word too, whether or not it mentions the agent. So Home shows it at rest, with when it was written to, its own last words and a button to write to it. It's `idle` again
   once it has taken its goal up and stopped. While it's in a turn or starting, it isn't `idle` whoever woke it, though
   its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so that none waits for you stays true.
   The message

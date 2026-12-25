@@ -50,19 +50,22 @@ function ask(
   );
 }
 
-/** `accountId` wrote there: whoever had mentioned it has its answer. */
+/** `accountId` wrote there: whoever had mentioned it has its answer. Those that had asked it something, by id. */
 function answered(
   sql: SqlStorage,
   repoId: number,
   number: number,
   accountId: number,
-): void {
-  sql.exec(
-    "DELETE FROM mention_asked WHERE repo_id = ? AND number = ? AND account_id = ?",
-    repoId,
-    number,
-    accountId,
-  );
+): readonly number[] {
+  return sql
+    .exec<{ askerId: number; asks: number }>(
+      "DELETE FROM mention_asked WHERE repo_id = ? AND number = ? AND account_id = ? RETURNING asker_id AS askerId, asks",
+      repoId,
+      number,
+      accountId,
+    )
+    .toArray()
+    .flatMap((r) => (r.asks === 1 ? [r.askerId] : []));
 }
 
 /** Closed, or gone: nobody is waited for there. With no number, the whole repository. */

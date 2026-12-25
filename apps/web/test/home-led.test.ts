@@ -1198,6 +1198,20 @@ void test("one that rests on its person's word with its goal not done says so an
   assert.deepEqual(first.rests.word, { at: word, yours: true });
   // Whoever set the goal may have written instead.
   assert.equal(led(rested(word, 7))[0]?.rests?.word?.yours, false);
+  // Nor is it at work where it watches the issue for more, unless that's for the viewer's own word there.
+  const watches = (who?: number) => {
+    const a = rested(word);
+    const rests = {
+      on: [who === undefined ? "watch" : "review"],
+      until: null,
+      started: null,
+      ...(who === undefined ? {} : { who }),
+    };
+    return led({ ...a, run: { ...a.run, rests } }).find((r) => r.agentId === 1)
+      ?.rests;
+  };
+  assert.deepEqual(watches()?.word, { at: word, yours: true });
+  assert.equal(watches(1)?.word, null);
   // An answer from the version before doesn't say (githost#931).
   const before = led(rested(undefined));
   assert.equal(before[0]?.agentId, 2);

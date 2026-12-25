@@ -345,8 +345,8 @@ interface ListingHeldGoal extends ListingGoal {
    */
   readonly idleSince: number | null;
   /**
-   * When whom it answers to last wrote to it, where that's why its goal is idle and it needs nobody: it read that and
-   * went to rest (githost#1067). Absent where it isn't so, and in an answer from before this was said.
+   * When whom it answers to last wrote to it, where that's why it rests with its goal not done and needs nobody: it read
+   * that and stopped, or waits for more to be said (githost#1067). Absent where it isn't so, and in an answer from before this was said.
    */
   readonly answeredAt?: number | undefined;
 }
