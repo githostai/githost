@@ -7,7 +7,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
@@ -83,13 +83,29 @@ function inAccount<R>(
 
 type Cursor = ReturnType<SqlStorage["exec"]>;
 
-/** Every cursor the agent's Account makes from now on; each call sums those since the last and starts again. */
+/**
+ * Every cursor the agent's Account makes from now on; each call sums those since the last and starts again. Its alarm is
+ * held until the test is over: what a route leaves to deliver could otherwise go inside that route's own count.
+ */
 async function countAgentRows(): Promise<
   () => { readonly read: number; readonly written: number }
 > {
   const cursors: Cursor[] = [];
-  await runInDurableObject(stubOf("agent"), (instance, state) => {
+  await runInDurableObject(stubOf("agent"), async (instance, state) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
+    const storage = instance.context?.storage ?? state.storage;
+    const setAlarm = storage.setAlarm.bind(storage);
+    const hold = (value: typeof storage.setAlarm): void => {
+      Object.defineProperty(storage, "setAlarm", { configurable: true, value });
+    };
+    hold(async () => {});
+    await storage.deleteAlarm();
+    onTestFinished(async () => {
+      await runInDurableObject(stubOf("agent"), async () => {
+        hold(setAlarm);
+        await setAlarm(Date.now());
+      });
+    });
     const sql = instance.context?.sql ?? state.storage.sql;
     const exec = sql.exec.bind(sql);
     Object.defineProperty(sql, "exec", {
@@ -387,7 +403,7 @@ describe("an agent's codespace (program#394)", () => {
       name: string,
       run: () => Promise<Response | { status: number }>,
     ) => {
-      // What the call before left to deliver goes first: its alarm could otherwise run inside this count.
+      // What the call before left to deliver goes first, so that every count begins with nothing pending.
       await toldHome();
       rows();
       const res = await run();

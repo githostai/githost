@@ -279,7 +279,16 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
 
       // Tabs that overflow: show the current one, and fade whichever side has more.
       for (const nav of document.querySelectorAll<HTMLElement>(".underline-nav")) {
+        const strip = nav.parentElement;
+        const lis = nav.querySelectorAll("li");
         const mark = () => {
+          // Whether the tabs fit is asked of the whole strip: All tabs takes room of its own once it shows.
+          const first = lis[0], last = lis[lis.length - 1];
+          if (strip !== null && first !== undefined && last !== undefined) {
+            const pad = getComputedStyle(strip);
+            const room = strip.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+            strip.toggleAttribute("data-over", last.getBoundingClientRect().right - first.getBoundingClientRect().left > room + 1);
+          }
           const more = nav.scrollWidth - nav.clientWidth;
           const atStart = nav.scrollLeft <= 1, atEnd = nav.scrollLeft >= more - 1;
           if (more <= 1) delete nav.dataset.more;
@@ -287,22 +296,20 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
         };
         const cur = nav.querySelector<HTMLElement>("[aria-current=page]");
         // Bring the current tab toward the middle, clear of both fades, with a tab's start where the
-        // start side's fade ends (2.5rem hidden, seen in full from 5.5rem: underline-nav.css).
+        // start side's fade ends (1.5rem, the end side's 2.5rem: underline-nav.css).
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
         const center = () =>
-          cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 2.5 * rem, clear: 5.5 * rem });
+          cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 1.5 * rem, clear: 2.5 * rem });
         // Center again whenever a tab's width changes (the typeface arrives, a count comes in), and as the window narrows or widens, unless the reader
         // has scrolled the strip themselves.
+        mark();
         let placed = center();
         const again = () => { if (nav.scrollLeft === placed) placed = center(); mark(); };
         const widths = new ResizeObserver(again);
-        for (const li of nav.querySelectorAll("li")) widths.observe(li);
+        for (const li of lis) widths.observe(li);
         mark();
         nav.addEventListener("scroll", mark, { passive: true });
         addEventListener("resize", again);
-        // The chevrons over the faded sides scroll the strip by most of its width.
-        for (const b of nav.parentElement?.querySelectorAll<HTMLButtonElement>(":scope > .tabstrip-more") ?? [])
-          b.addEventListener("click", () => nav.scrollBy({ left: (b.dataset.dir === "start" ? -0.7 : 0.7) * nav.clientWidth, behavior: "smooth" }));
       }
 
       // Rendered Markdown: a code block, table or formula that scrolls sideways takes focus, so

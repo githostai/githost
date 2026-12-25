@@ -25,6 +25,7 @@ import * as OrgVariablesClient from "../org-variables/org-variables-client.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import type * as Ci from "./ci.ts";
+import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import * as CiSecretsSql from "./ci-secrets-sql.ts";
 import { b64, sealOpen, sealTo, unb64 } from "./secret-seal.ts";
 
@@ -221,6 +222,7 @@ async function putSecret(
     if (!had && CiSecretsSql.countSecrets(sql) >= MAX_SECRETS)
       invalid("at most " + String(MAX_SECRETS) + " secrets per repository");
     CiSecretsSql.putSecret(sql, name, sealed, now);
+    if (!had) SavedNamesMark.changed(sql);
     return { created: !had };
   });
 }
@@ -254,7 +256,9 @@ function deleteSecret(
     // What let the mods send it goes too (pushhooks-secrets.ts): a value set under this name later is theirs only
     // once an administrator grants it.
     sql.exec("DELETE FROM push_hook_secrets WHERE name = ?", name);
-    return CiSecretsSql.deleteSecret(sql, name);
+    const had = CiSecretsSql.deleteSecret(sql, name);
+    if (had) SavedNamesMark.changed(sql);
+    return had;
   });
   if (!gone) notFound("secret");
 }

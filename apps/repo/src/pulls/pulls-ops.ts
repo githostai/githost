@@ -30,6 +30,7 @@ import * as MergeSql from "../merge/merge-sql.ts";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { withMergeLists } from "@githost/lib/merge-list";
 import { recorded } from "../repo/acting.ts";
 import { matchesAny } from "../repo/patterns.ts";
 import type * as Notify from "../notify/notify.ts";
@@ -1044,13 +1045,18 @@ function editPull(
       const why = whyNotInto(context.sql, here, row, issue.authorId, base);
       if (why !== null) invalid(why);
     }
+    // From the description as it is now: a tick made since the agent read it is kept.
+    const body =
+      patch.mergeLists === undefined
+        ? patch.body
+        : withMergeLists(issue.body, patch.body, patch.mergeLists);
     // Reopening's merged and MAX_TRACKING checks are applyIssueEdit's, for every route.
     IssuesOps.applyIssueEdit(
       access,
       acting,
       {
         number: edit.number,
-        patch: { title: patch.title, body: patch.body, state: patch.state },
+        patch: { title: patch.title, body, state: patch.state },
         mentions: edit.mentions,
         teamMentions: edit.teamMentions,
       },

@@ -796,6 +796,10 @@ function failRepoTransfer(
     .one().failures;
 }
 
+/** Whether a move is still being finished: a step of its saga is left. */
+const isMoving = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM repo_transfer LIMIT 1").toArray().length > 0;
+
 function deleteRepoTransfer(sql: SqlStorage, generation: number): void {
   sql.exec("DELETE FROM repo_transfer WHERE generation = ?", generation);
 }
@@ -851,4 +855,5 @@ export {
   markRepoTransferPart as markTransferPart,
   failRepoTransfer as failTransfer,
   deleteRepoTransfer as deleteTransfer,
+  isMoving,
 };

@@ -143,7 +143,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const own = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     check(
       "it starts with what the mod told them",
-      own.includes("It refused your push") && own.includes("setup.md:1"),
+      own.includes("It refused your change") && own.includes("setup.md:1"),
       own.slice(0, 900),
     );
     await shot("own-page", true);

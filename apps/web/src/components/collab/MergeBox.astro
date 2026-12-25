@@ -16,7 +16,7 @@ import { checkingMerge } from "../../lib/checking-merge";
 import { readyMerges } from "../../lib/ready-merges";
 import GroupCheckNames from "./GroupCheckNames.astro";
 import type { PutOut } from "../../lib/left-queue";
-import { blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentence, sentenceName, type PageNaming } from "../../lib/collab";
+import { askedBy, blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentence, sentenceName, type PageNaming } from "../../lib/collab";
 import { branchesPath, checkHref, commitPath, groupCheckHref, ordinal, pageWhere, pullCommitPath, queuePath, repoSettingsPath, short, treePath } from "../../lib/format";
 import type { IconName } from "../icons";
 import MergeNote from "./MergeNote.astro";
@@ -74,6 +74,8 @@ interface Props {
   orChanges?: boolean;
   /** Merging it is the viewer's Done for this agent's goal, by its name: said beside the button (lib/goal-on-pull.ts). */
   tells?: string | undefined;
+  /** What's asked of whoever merges that they haven't ticked, in a sentence (lib/merge-asks.ts); the list is the slot `asks`. */
+  asksFirst?: string | undefined;
   /** The repository is archived: nobody can merge. */
   archived?: boolean;
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
@@ -81,8 +83,10 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
+/** What its author asks of whoever merges it, as boxes: by the button, or, until there's one, under what holds it. */
+const asksHtml = await filled(Astro.slots, "asks");
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
 const REF = "\u0000";
@@ -146,7 +150,7 @@ const rowOf = (b: Blocker): Row =>
   b.rule === "required_check_source"
     ? sourceRow()
     : b.rule === "required_status_checks"
-    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: unreported(b) && !held && unstarted === undefined ? "Nothing has reported it at this head yet." : "" }
+    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: [unreported(b) && !held && unstarted === undefined ? "Nothing has reported it at this head yet." : "", askedBy(b)].filter((t) => t !== "").join(" ") }
     : b.rule === "strict"
       ? { cls: "wait", icon: "alert", lead: "", names: [], tail: headRuled ? `The rule for ${headBranch(pull) ?? "its branch"} doesn't let it be updated from here: bring ${REF} into it by a pull request, so checks run on what will merge.` : pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
       : b.rule === "unknown" && checkingMerge(pull)
@@ -240,7 +244,7 @@ const unfinished = checks.some((c) => c.conclusion === null) || statuses.some((x
 const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: since?.headline ?? "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : held ? { headline: "A run is waiting for approval", sub: "Its checks haven't run. None of them is required here, so it can still merge." } : unfinished ? { headline: "Some checks haven't finished", sub: "None of them is required here, so it can still merge." } : null;
 const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changesHold ? (since?.headline ?? "Changes requested") : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
 const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || (changesHold && since === undefined) ? "bad" : "wait";
-const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? (since?.waits ?? "Merging waits for new commits, and for whoever asked to review them.") : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
+const sub = caveat !== null ? caveat.sub : met ? `All requirements are met.${asksFirst === undefined ? "" : ` ${asksFirst}`}` : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? (since?.waits ?? "Merging waits for new commits, and for whoever asked to review them.") : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
 // repository, to whoever may push it; one in a fork, to the author, whose branch it is, and to whoever
@@ -319,6 +323,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
     <p class="mb-merged" {...(landed ? { "data-landed": "", tabindex: "-1", "data-focus-on-load": "" } : {})}><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind /> merged this into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}{bypass && <Bypassed bypass={bypass} />}.</p>
     )}
     <slot name="out" />
+    {asksHtml !== "" && <Fragment set:html={asksHtml} />}
     <slot name="told" />
     {pull.done_with && (
       <form method="post" class="mb-done" data-live-key="delete-branch">
@@ -502,6 +507,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
     </ul>
     {/* Merge takes what's there now, which isn't what they approved. */}
     {earlier !== undefined && (direct || qa?.enqueue.ok === true) && <p class="mb-why ink-links"><Icon name="info" /> <span>You approved an earlier commit, <span class="mono">{short(earlier.at)}</span>: {earlier.since}. Merging takes those too. <a href={earlier.href}>See what's new</a></span></p>}
+    {asksHtml !== "" && !(direct && methods.length > 0) && <div class="mb-form" set:html={asksHtml} />}
     {qa && entry ? (
         <div class="mb-form mb-queue ink-links">
           {qa.dequeue.ok ? (
@@ -563,6 +569,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         {skips.length > 0 && (
           <label class="choice mb-bypass"><input type="checkbox" name="bypass" value="1" required /><span class="mb-choice-t">Merge without meeting the rule on <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> <span class="hint">You may, as someone it lets through. It skips what isn't met: {parts(heldBy(skips)).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}. This pull request, Activity and the audit log will say you bypassed it.</span></span></label>
         )}
+        {asksHtml !== "" && <Fragment set:html={asksHtml} />}
         <div class="mb-go">{skips.length > 0
           ? <button type="submit" class="btn btn-danger"><Icon name="git-merge" />Bypass the rule and merge</button>
           : <button type="submit" class:list={["btn", { "btn-merge": caveat === null }]}><Icon name="git-merge" />Merge into {pull.base.ref}</button>}{orChanges && <a class="btn" href="#review" data-request-changes>Request changes</a>}</div>

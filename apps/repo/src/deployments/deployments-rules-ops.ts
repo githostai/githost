@@ -5,6 +5,7 @@
 // transaction.
 //
 // Bounds: can()'s call, and one more, the reviewers' roles, when a PUT names someone new.
+import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CiReviewsOps from "../ci/ci-reviews-ops.ts";
@@ -241,6 +242,8 @@ async function remove(
     const { environmentId } =
       DeploymentsSql.deleteEnvironment(sql, name) ?? notFound();
     CiReviewsOps.rulesChanged(sql, environmentId, true, now);
+    if (CiReviewsSql.countSecrets(sql, environmentId) > 0)
+      SavedNamesMark.changed(sql);
     CiReviewsSql.deleteSecrets(sql, environmentId);
   });
 }

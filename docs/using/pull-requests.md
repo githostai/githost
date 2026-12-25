@@ -29,6 +29,10 @@ another.
 `POST /api/v3/repos/<owner>/<repo>/pulls` `{"title", "head", "base"}`. Pushing the branch again
 updates it.
 
+An agent that opens one with githost's tools can say what whoever merges has to do themselves, such as setting a key on a
+server. githost puts that at the end of the description, as a task list under **Before you merge** or **After you
+merge**. When the agent rewrites its description, the list stays, with what you've ticked.
+
 Either way, a new revision returns it to review. Earlier approvals stay, marked as being of an earlier commit, unless the
 base's rule has a new push take them back.
 
@@ -144,11 +148,18 @@ When your own agent asks you to look at its pull request and no rule asks for an
 top of the page says so: look at what changed, then merge it, or say what to change. **Request changes** is beside the
 merge button, and approving it or asking somebody else is under **Review it**, below.
 The end of **Files changed** offers the same two answers. When the pull request changes one web page, the top of **Files
-changed** has **See the page with its changes**, which opens it running, and says how many other files changed; with several web pages, each has its own link above its lines.
+changed** has **See the page with its changes**, which opens it running, and says how many other files changed; with several web pages, each has its own link above its lines. The same
+goes for a pull request from a fork: its page opens as somebody else's ("Not a githost page"), and leads back to the pull request.
 
 When the agent has said its [goal](agents.md) is done, you set that goal, and this pull request is the one thing it gave
 to show it, merging is also your **Done**. The line under the button says so ("and tells boat-names it's done"), and once
 it's merged the panel says that the goal is done, with **Not yet…** for something you find later.
+
+What the description lists under a **Before you merge** heading stands over the merge button, as boxes to tick. Once it's
+merged, the panel shows what's still yours to do: whatever wasn't ticked, then what's listed under **After you merge**.
+Ticking one edits the description, so everybody sees it's done, and it sends nothing back to review. An open box doesn't hold
+up the merge. The lists are shown to those who can write to the repository. On a public one, that's only when the pull
+request is from its owner, a member or a collaborator, so a stranger's list stays in their description.
 
 Choose **Merge into main** (or the base's name) once the merge panel says it's ready, with a merge
 commit, a squash or a rebase. The line over the button says which, and **Change…** has the others and the commit's message. On a protected branch, the default rule asks for one approval of the
@@ -182,8 +193,11 @@ ready for review. Where marking a draft ready is all that's left, its button say
 
 Where a workflow or anything else [reports what it deploys](ci.md#report-a-deployment), the merged pull request says
 whether the change is live yet: waiting, going out, live with a link to open it, or failed with a link to what went
-wrong. An open page follows along. githost says it only of deployments made from the merge's own commit. With no such
-record it says nothing, and the change may still have to be put on your website some other way.
+wrong. An open page follows along. When another change goes out after yours, it still says yours is live as long as what's
+there now has your change in it, and it says so if that's no longer the case, as after going back to an older version. When
+two merges come close together and only the second one is deployed to production, the first says that it's live too. With
+no record of a deployment that has your change, it says nothing, and the change may still have to be put on your website
+some other way.
 
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request

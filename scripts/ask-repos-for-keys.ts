@@ -1,13 +1,16 @@
-// Has every repository on an instance say how many keys are saved in it, once, after the deploy that brought
-// `keys-count.ts` (githost#902). A repository says so after any request about its keys, so one that nobody has touched
-// since is missing from its owner's Keys page, which then looks complete and isn't. This asks each for its keys' asks.
+// Has every repository on an instance say what it keeps for its owner's pages, once, after a deploy that brought something
+// new to say: how many keys are saved in it (`keys-count.ts`, githost#902), and every name it saves a key or a secret under
+// (`saved-names`, githost#1058). A repository says so after any request, so one that nobody has touched since hasn't
+// said: its owner's Keys page misses its keys, or names it as not heard from. This asks each for its keys' asks.
 // It changes no key and no ask. A repository whose keys nobody has ever asked about gets the storage they'd be kept in,
 // empty, as it does when somebody opens its Settings › Keys.
 //
 //   GITHOST_URL=https://githost.ai GITHOST_TOKEN=<the instance admin's token> node scripts/ask-repos-for-keys.ts
 //
 // Stopped, or failing, it says how to carry on: `--after <id>`, the last repository it asked. Asking one twice is
-// harmless. One at a time, so nothing it asks grows with the instance.
+// harmless. One at a time, so nothing it asks grows with the instance. It stops at the first call that takes longer than
+// HANGS_MS, and names the repository. `--most <n>` stops after asking n, to look at a page before the rest go, and
+// `--except <id>`, as often as needed, leaves a repository alone. `--owner <login>` asks only that account's.
 //
 // It prints counts, and the ids of those that didn't answer: a repository the token can't manage keys in, which its own
 // people reach by opening its Settings › Keys. One that's deleted answers nobody. If it's restored, it says how
@@ -18,6 +21,8 @@ import { env } from "./env.ts";
 
 const PAGE = 100;
 const TRIES = 6;
+/** A call this long isn't slow, it hangs: asked again, it would only be held up again. */
+const HANGS_MS = 60_000;
 
 const need = (name: string): string => {
   const v = env(name);
@@ -29,16 +34,34 @@ const need = (name: string): string => {
 };
 const base = need("GITHOST_URL").replace(/\/$/, "");
 const token = need("GITHOST_TOKEN");
-const { values } = parseArgs({ options: { after: { type: "string" } } });
+const { values } = parseArgs({
+  options: {
+    after: { type: "string" },
+    most: { type: "string" },
+    owner: { type: "string" },
+    except: { type: "string", multiple: true },
+  },
+});
 
-/** A GET, tried again while githost is busy, as long as it says to wait. */
+/** An option's whole number, or a stop: one misread would ask what was to be left alone. */
+function whole(name: string, value: string): number {
+  if (/^\d+$/.test(value)) return Number(value);
+  console.error(`--${name} takes a whole number, not "${value}"`);
+  process.exit(2);
+}
+const most = values.most === undefined ? Infinity : whole("most", values.most);
+const except = new Set((values.except ?? []).map((v) => whole("except", v)));
+
+/** A GET, tried again while githost is busy, as long as it says to wait; one that fails is tried once more. */
 async function ask(path: string): Promise<Response> {
   for (let tries = 1; ; tries++) {
     const r = await fetch(base + path, {
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+      signal: AbortSignal.timeout(HANGS_MS),
     });
-    const busy = r.status === 429 || r.status >= 500;
-    if (!busy || tries === TRIES) return r;
+    const again =
+      r.status === 429 ? tries < TRIES : r.status >= 500 && tries < 2;
+    if (!again) return r;
     await r.body?.cancel();
     await sleep(1000 * Number(r.headers.get("retry-after") ?? 2 ** tries));
   }
@@ -50,8 +73,8 @@ interface Listed {
   readonly deletedAt: number | null;
 }
 
-let after = Number(values.after ?? 0);
-const seen = { asked: 0, answered: 0, deleted: 0 };
+let after = whole("after", values.after ?? "0");
+const seen = { asked: 0, answered: 0, deleted: 0, left_alone: 0, others: 0 };
 const silent: number[] = [];
 
 /** What it did, and how to go on from here when it isn't over. */
@@ -71,8 +94,11 @@ process.on("SIGINT", () => {
   process.exit(130);
 });
 
+/** The repository being asked, for whoever reads why it stopped. */
+let asking: number | undefined;
+
 try {
-  for (;;) {
+  walk: for (;;) {
     const r = await ask(
       `/api/admin/repos?limit=${String(PAGE)}&after=${String(after)}`,
     );
@@ -82,9 +108,19 @@ try {
       );
     const page = (await r.json()) as readonly Listed[];
     for (const repo of page) {
-      if (repo.deletedAt === null) {
+      const theirs =
+        values.owner === undefined ||
+        repo.full_name
+          .toLowerCase()
+          .startsWith(values.owner.toLowerCase() + "/");
+      if (except.has(repo.id)) seen.left_alone++;
+      else if (!theirs) seen.others++;
+      else if (repo.deletedAt === null) {
+        if (seen.asked >= most) break walk;
+        asking = repo.id;
         const answer = await ask(`/api/repos/${repo.full_name}/keys/asks`);
         await answer.body?.cancel();
+        asking = undefined;
         if (answer.status === 429 || answer.status >= 500)
           throw new Error(`githost kept answering ${String(answer.status)}`);
         seen.asked++;
@@ -96,9 +132,11 @@ try {
     if (page.length < PAGE) break;
     console.error(`… ${String(seen.asked)} asked so far`);
   }
-  say(true);
+  say(seen.asked < most);
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
+  if (asking !== undefined)
+    console.error(`it stopped while asking repository ${String(asking)}`);
   say(false);
   process.exitCode = 1;
 }

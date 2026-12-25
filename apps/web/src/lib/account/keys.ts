@@ -3,7 +3,7 @@
 // person themself, or an owner in person. Nothing here ever holds a key but the body of the call that saves it.
 //
 // Bounds, in subrequests: accountKeys 3 (the keys, then the names and the repositories the viewer may open);
-// accountKey 3 (the key, then the same); accountKeyUses 2 (the record, the names); saveAccountKey 1, and 1 before it
+// accountKey 4 (the key, then the same, and who is at work); accountKeyUses 2 (the record, the names); saveAccountKey 1, and 1 before it
 // for the agents' owners; giveToAgent 2 (the agent by login, the write); giveToRepository 2 (the repository by name, the
 // write); every other change 1; keyChoices 2 for an organization (its agents, its repositories), 1 for a person;
 // claudeKept 2 (auth's claim, the secrets).
@@ -20,7 +20,7 @@ import type * as KeyPlace from "@githost/lib/key-place";
 import type * as Keys from "@githost/repo/keys";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
-import { orgSettingsPath, repoSettingsPath, settingsPath } from "../format";
+import { orgSettingsPath, repoSettingsPath } from "../format";
 import { KEEPING_SHOWN } from "../keys-held";
 import type {
   AccountKey,
@@ -33,6 +33,7 @@ import type {
   OtherKey,
   UsedIn,
 } from "../keys-held";
+import { atWork } from "./at-work";
 import { agentGone, type AskedKey, type KeyAsk } from "../keys-asked";
 import type { KeyUses } from "../repo/keys";
 import {
@@ -42,18 +43,10 @@ import {
   repoChoices,
 } from "../secrets/secrets";
 import type { Services } from "../services/request";
+import { keysPath, type KeysPlace } from "./keys-place";
 import { claudeKeyPath } from "../ways";
 
-/** Whose keys: the viewer's own, or those of an organization they own. */
-export interface KeysPlace {
-  readonly kind: "user" | "organization";
-  readonly id: number;
-  readonly login: string;
-}
-
-/** The list's page. */
-export const keysPath = (p: KeysPlace): string =>
-  p.kind === "user" ? settingsPath("keys") : `${orgSettingsPath(p.login)}/keys`;
+export { keysPath, type KeysPlace };
 
 type Client = typeof Tenant.accountKeys;
 type View = Awaited<ReturnType<Client["view"]>>;
@@ -200,6 +193,7 @@ const holderOf = (
   u: User,
   last: Keys.LastUse | null,
   passed: readonly User[],
+  busy: ReadonlySet<number>,
 ): KeyHolder => ({
   agentId: u.agentId,
   login: n.login(u.agentId),
@@ -208,6 +202,7 @@ const holderOf = (
   until: u.until,
   stopped: u.stopped === true,
   givenAt: u.givenAt,
+  atWork: busy.has(u.agentId),
   runsOn: undefined,
   used: usedOf(n, u, last),
   there: u.there,
@@ -218,6 +213,7 @@ const holderOf = (
     passedOn: passed.some((y) => y.fromId === x.agentId),
     stopped: x.stopped === true,
     givenAt: x.givenAt,
+    atWork: busy.has(x.agentId),
     used: usedOf(n, x, last),
   })),
   instead: u.instead.map((o) => otherOf(n, o)),
@@ -286,7 +282,7 @@ export async function accountKeys(
         about: k.about,
         hosts: k.where.hosts,
         lastUsed: lastOf(n, k.lastUse),
-        agents: k.users.map((u) => holderOf(s, n, u, k.lastUse, [])),
+        agents: k.users.map((u) => holderOf(s, n, u, k.lastUse, [], new Set())),
         repositories: k.repositories.map((r) => repositoryOf(s, n, r)),
         moreAgents: Math.max(0, k.userCount - k.endedCount - live.length),
         moreRepositories: Math.max(0, k.openCount - open.length),
@@ -338,18 +334,25 @@ export async function accountKey(
   });
   if (k === undefined) return undefined;
   const { taken } = k;
-  const n = await named(
-    s,
-    [
-      ...idsOf(k),
-      k.savedBy,
-      k.changedBy,
-      ...(taken === null || taken.by === null ? [] : [taken.by]),
-      ...(taken?.who.kind === "agent" ? [taken.who.id] : []),
-      ...(taken?.all?.agents ?? []),
-    ],
-    [...repoIdsOf(k), ...(taken?.all?.repositories ?? [])],
-  );
+  const [n, busy] = await Promise.all([
+    named(
+      s,
+      [
+        ...idsOf(k),
+        k.savedBy,
+        k.changedBy,
+        ...(taken === null || taken.by === null ? [] : [taken.by]),
+        ...(taken?.who.kind === "agent" ? [taken.who.id] : []),
+        ...(taken?.all?.agents ?? []),
+      ],
+      [...repoIdsOf(k), ...(taken?.all?.repositories ?? [])],
+    ),
+    atWork(
+      s,
+      p.id,
+      k.users.map((u) => u.agentId),
+    ),
+  ]);
   const act = (by: number, at: number): KeyAct => ({
     by: n.login(by),
     byViewer: by === s.viewerId,
@@ -367,7 +370,9 @@ export async function accountKey(
     // Under whoever passed it on, not beside them: it goes when theirs does.
     agents: k.users
       .filter((u) => u.fromId === null)
-      .map((u) => holderOf(s, n, u, k.lastUse, passedBy(k.users, u.agentId))),
+      .map((u) =>
+        holderOf(s, n, u, k.lastUse, passedBy(k.users, u.agentId), busy),
+      ),
     repositories: k.repositories.map((r) => repositoryOf(s, n, r)),
     lastUsed: lastOf(n, k.lastUse),
     taken:

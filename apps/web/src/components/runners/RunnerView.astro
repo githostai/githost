@@ -23,7 +23,7 @@ import { sessionPath, whoDid, plural } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { inWords } from "../../lib/account/computer-name";
 import { names, onIt } from "../../lib/account/removal";
-import { sentences, theirsOf } from "../../lib/account/taking-off";
+import { beforeOff, theirsOf } from "../../lib/account/taking-off";
 import { runnerState } from "../../lib/runner-state";
 import { bytesWords, RUNNER_KIND } from "../../lib/sessions";
 import { versionNotices, versionRows } from "../../lib/account/runner-versions";
@@ -158,7 +158,8 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                         <button class="btn btn-primary" type="submit" name="action" value="disallow-stop">{stops === 1 ? `Remove ${who} and stop that agent` : `Remove ${who} and stop those ${String(stops)}`}</button>
                       </form>
                     )}
-                    {sentences(who, theirs, on).join(" ")}
+                    {beforeOff(who, theirs, on).said}
+                    <Fragment slot="facts">{beforeOff(who, theirs, on).facts.map((f) => <li><strong>{f.lead}</strong> {f.text}</li>)}</Fragment>
                   </Confirm>
                 )}
               </li>

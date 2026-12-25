@@ -2,15 +2,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  beforeOff,
   idsOf,
   offWords,
-  sentences,
   stoppedWords,
   theirsOf,
 } from "../src/lib/account/taking-off.ts";
 
 const MAYA = 7;
 const LEAD = 2 ** 40 + 1;
+const lines = (...of: Parameters<typeof beforeOff>): string[] => {
+  const { said, facts } = beforeOff(...of);
+  return [said, ...facts.map((f) => `${f.lead} ${f.text}`)];
+};
 const at = (agentId: number, agent: string, state = "running") => ({
   agentId,
   agent,
@@ -29,7 +33,7 @@ void test("nothing of theirs there: one short sentence", () => {
     unknown: [],
     itself: false,
   });
-  assert.deepEqual(sentences("maya", theirs, true), [
+  assert.deepEqual(lines("maya", theirs, true), [
     "maya can't start anything more on this computer.",
   ]);
 });
@@ -46,14 +50,22 @@ void test("names those they started, asleep ones too, and never one that has end
     MAYA,
   );
   assert.equal(theirs.stoppable, 2);
+  assert.deepEqual(lines("maya", theirs, true), [
+    "maya can't start agents here anymore.",
+    "Started by maya and still here: tides, charts, and names.",
+    "If you leave them running, they go on doing what maya asks, and can start others here.",
+    "If you stop them, they push their work first.",
+  ]);
   assert.equal(
-    sentences("maya", theirs, true).join(" "),
-    "maya can't start agents here anymore. The 3 agents that maya started are still here: tides, charts, and names. " +
-      "Left running, they go on doing what maya asks, and can start others here. Stopping them pushes their work first.",
+    lines("maya", theirs, false).at(-1),
+    "This computer is offline, so they can't be stopped from here until it's back.",
   );
-  assert.match(
-    sentences("maya", theirs, false).join(" "),
-    /This computer is offline, so they can't be stopped from here until it's back\.$/,
+  assert.deepEqual(
+    lines("maya", { ...theirs, agents: ["ada/names"], stoppable: 0 }, true),
+    [
+      "maya can't start agents here anymore.",
+      "Started by maya and still here: names. It's stopping now.",
+    ],
   );
 });
 
@@ -71,10 +83,10 @@ void test("says so of an agent githost doesn't know the starter of, and of the o
   assert.equal(theirs.itself, true);
   // It's never among those it started, so stopping those leaves it be.
   assert.deepEqual(idsOf(on, LEAD), []);
-  assert.match(
-    sentences("ada/lead", theirs, true).join(" "),
-    /^lead comes off the list\. It's at work here itself.* githost doesn't know who started 2 other agents here: tides and one that's gone\.$/,
-  );
+  assert.deepEqual(lines("ada/lead", theirs, true), [
+    "lead comes off the list. It's at work here itself, so it can start others beside it until its own session ends.",
+    "Also here, and githost doesn't know who started: tides and one that's gone.",
+  ]);
 });
 
 void test("after: how many were asked to stop", () => {

@@ -128,7 +128,9 @@ export function besideIn(said: unknown, src: string): string | undefined {
   if (to !== "" && /(?:^|\/)\.{0,2}$/.test(to)) from.push("index.html");
   const path = from.join("/");
   frame.searchParams.set("path", path);
-  return `${frame.pathname.replace(/\/frame$/, isWebPage(path) ? "/open" : "/blob")}${frame.search}`;
+  // A commit that's only in a pull request's fork has no file's page here, so any other file is itself.
+  const other = frame.searchParams.has("pull") ? "/raw" : "/blob";
+  return `${frame.pathname.replace(/\/frame$/, isWebPage(path) ? "/open" : other)}${frame.search}`;
 }
 
 /** The page to print, as its own text; undefined when that isn't what was said, or is more than is copied. */
@@ -460,7 +462,12 @@ function run(section: HTMLElement): void {
       setTimeout(() => {
         if (ups >= loads || !frame.isConnected) return;
         stop();
-        if (up === 0) say("This page couldn't be loaded. Reload to try again.");
+        if (up === 0)
+          say(
+            new URL(src, location.origin).searchParams.has("pull")
+              ? "This page couldn't be loaded. If its pull request has changed since, go back there for the newest one."
+              : "This page couldn't be loaded. Reload to try again.",
+          );
         else if (loaded - up < AGAIN_MS)
           say(
             "This page went somewhere it can't go from here, so it was stopped.",

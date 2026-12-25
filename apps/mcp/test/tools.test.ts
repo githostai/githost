@@ -55,6 +55,7 @@ import {
 import { PROPOSAL } from "./proposal.ts";
 import { at, callTool, rpc } from "./rpc.ts";
 import { reads } from "@githost/directory/read";
+import { DEFAULT_RUNS_ON } from "@githost/lib/agent-model";
 import type { Principal } from "@githost/lib/claims";
 import { around, aroundView } from "../src/tools/around-kit.ts";
 import { matchRoute } from "../../repo/src/route-guard.ts";
@@ -5332,6 +5333,55 @@ describe("the pull request tools", () => {
     expect(none.repoCalls().filter((s) => s.path === "/pulls")).toEqual([]);
   });
 
+  it("open_pull_request puts what whoever merges has to do at the description's end (githost#1057)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const open = (more: Record<string, unknown>) =>
+      callTool(w, w.accounts.agent.token, "open_pull_request", {
+        repo: "mona/kiosk",
+        head: "fix",
+        base: "main",
+        title: "Fix",
+        body: "Closes #7.",
+        ...more,
+      });
+    const bodies = () =>
+      w
+        .repoCalls()
+        .filter((c) => c.path === "/pulls")
+        .map((c) => at(c.body, "body"));
+    await open({
+      before_merge: ["Set MAIL_PASSWORD on the server"],
+      after_merge: ["Tell the volunteers"],
+    });
+    await open({});
+    expect(bodies()).toEqual([
+      "Closes #7.\n\n### Before you merge\n\n- [ ] Set MAIL_PASSWORD on the server\n\n### After you merge\n\n- [ ] Tell the volunteers",
+      "Closes #7.",
+    ]);
+    const many = await open({ before_merge: Array(6).fill("One more") });
+    expect(at(many.body, "result", "isError")).toBe(true);
+    expect(bodies()).toHaveLength(2);
+  });
+
+  it("update_pull_request has githost keep the lists for whoever merges, and leaves them be where it changes no words", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const update = (more: Record<string, unknown>) =>
+      callTool(w, w.accounts.agent.token, "update_pull_request", {
+        repo: "mona/kiosk",
+        number: 7,
+        ...more,
+      });
+    await update({ body: "Closes #7." });
+    await update({ before_merge: [], after_merge: ["Tell the volunteers"] });
+    await update({ title: "Fix it" });
+    expect(
+      w
+        .repoCalls()
+        .filter((c) => c.method === "PATCH")
+        .map((c) => at(c.body, "mergeLists")),
+    ).toEqual([{}, { before: [], after: ["Tell the volunteers"] }, undefined]);
+  });
+
   it("open_pull_request asks whom it names to look, and says it's open though they were refused", async () => {
     const open = async (
       w: ReturnType<typeof fakeWorld>,
@@ -7365,6 +7415,46 @@ describe("the supervisor tools", () => {
     expect(await said({})).toContain(
       "is starting on runner be96bf6fa6684cd9 and runs when",
     );
+  });
+
+  it("start_agent says what an agent will run on, or that nobody chose (#1060)", async () => {
+    const start = async (model: string | null, effort: string | null) => {
+      const w = making(undefined, {
+        status: 202,
+        body: {
+          id: "s1",
+          state: "starting",
+          runner: "be96bf6fa6684cd9",
+          resumes: null,
+          pending: ["job"],
+          model,
+          effort,
+        },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "start_agent", {
+        agent: "worker",
+        new: NEW,
+        model,
+        effort,
+      });
+      return {
+        said: String(at(r.body, "result", "content", 0, "text")),
+        held: at(r.body, "result", "structuredContent"),
+      };
+    };
+    const unchosen = await start(null, null);
+    expect(unchosen.said).toContain(
+      "Nobody chose its model: it gets its role's, else its maker's, else " +
+        DEFAULT_RUNS_ON.model +
+        ".",
+    );
+    expect(unchosen.held).toMatchObject({ model: null, effort: null });
+    const chosen = await start("claude-haiku-5-5", "low");
+    expect(chosen.said).not.toContain("Nobody chose its model");
+    expect(chosen.held).toMatchObject({
+      model: "claude-haiku-5-5",
+      effort: "low",
+    });
   });
 
   it("start_agent says so when the agent was made but didn't start", async () => {

@@ -58,6 +58,7 @@ import past0001 from "../../migrations/session-past/0001-past.sql";
 import failedTurn0001 from "../../migrations/session-failed-turn/0001-failed-turn.sql";
 import setup0001 from "../../migrations/session-setup/0001-setup.sql";
 import earlyTry0001 from "../../migrations/session-early-try/0001-early-try.sql";
+import earlyTry0002 from "../../migrations/session-early-try/0002-answered.sql";
 import wakeAgain0001 from "../../migrations/session-wake-again/0001-wake-again.sql";
 import pruned0001 from "../../migrations/session-pruned/0001-gone.sql";
 import * as Ending from "./ending.ts";
@@ -220,6 +221,12 @@ const fromMigrations: readonly Migration[] = [
     name: "early-try",
     sql: earlyTry0001,
   },
+  {
+    aspect: "session-early-try",
+    version: 2,
+    name: "answered",
+    sql: earlyTry0002,
+  },
 ];
 
 /**
@@ -256,7 +263,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup, questionSince, failedTurn, offlineAt, earlyTry";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup, questionSince, failedTurn, offlineAt, earlyTry, wokeFrom, answerToldAt";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -903,7 +910,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1139,7 +1146,13 @@ function moveSession(
         // Asleep or ended, a try before its limit's reset is over, whatever came of it.
         (to === "asleep" || to === "ended" ? "earlyTry = NULL, " : "") +
         // One that never came up before the reset isn't what this wake is.
-        (wakes ? "earlyTry = CASE WHEN earlyTry > ? THEN earlyTry END, " : "") +
+        // As it stood before this move.
+        (wakes
+          ? "earlyTry = CASE WHEN earlyTry > ? THEN earlyTry END, " +
+            "wokeFrom = CASE WHEN waitsUntil > ? THEN waitsUntil END, " +
+            // Told since it fell asleep, that was of this waking: a quick turn is over before it's said to run.
+            "answerToldAt = CASE WHEN answerToldAt > since THEN answerToldAt END, "
+          : "") +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
         "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
         "WHERE accountId = ? AND id = ? RETURNING " +
@@ -1161,7 +1174,7 @@ function moveSession(
       ...(doingSince ? [now] : []),
       said === undefined ? 0 : 1,
       asleep ? (said?.until ?? null) : null,
-      ...(wakes ? [now] : []),
+      ...(wakes ? [now, now] : []),
       said !== undefined && asleep ? 1 : 0,
       said?.refused ?? null,
       to === "ended" || (said !== undefined && asleep) ? 1 : 0,
@@ -1589,6 +1602,18 @@ function setEarlyTry(
     .exec(
       "UPDATE Session SET earlyTry = ? WHERE accountId = ? AND id = ? RETURNING id",
       earlyTry,
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
+}
+
+/** Its home is told that Claude answered it (Session.Val.answerToldAt). */
+function setAnswerTold(sql: SqlStorage, ref: Session.Ref, at: number): void {
+  sql
+    .exec(
+      "UPDATE Session SET answerToldAt = ? WHERE accountId = ? AND id = ? RETURNING id",
+      at,
       ref.accountId,
       ref.id,
     )
@@ -2805,6 +2830,7 @@ export {
   setWaitsUntil,
   setWakeAgainAt,
   setEarlyTry,
+  setAnswerTold,
   upsertGuide,
   writeState,
   selectMachine,

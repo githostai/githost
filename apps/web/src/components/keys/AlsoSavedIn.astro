@@ -1,0 +1,72 @@
+---
+/**
+ * Where else a key's name is saved, for whoever is ending one that leaked: in the question before it's removed, and
+ * under what the list says after. It says there's no other only when every place has been heard from.
+ *
+ * @example <AlsoSavedIn name="NPM_TOKEN" of="harbor" saved={saved} />
+ */
+import { nowhereElse, type AlsoSaved } from "../../lib/account/also-saved";
+import { plural } from "../../lib/format";
+
+interface Props {
+  name: string;
+  /** Whose: an organization's login; undefined for the reader's own. */
+  of: string | undefined;
+  saved: AlsoSaved | "unread";
+}
+const { name, of, saved } = Astro.props;
+/** As many as show before the rest are a press away. */
+const FEW = 5;
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+const whose = of === undefined ? "your" : `${of}'s`;
+---
+{saved === "unread" ? (
+  <p class="as-line">githost couldn't look for other places that save {name} just now. Look again in a moment, by opening this page again.</p>
+) : nowhereElse(saved) ? (
+  <p class="as-line">No other key or secret in {of === undefined ? "your account or your" : `${of} or its`} repositories has this name. The same key may still be saved under another name{of !== undefined && ", or in somebody's own settings"}.</p>
+) : (
+  <div class="as">
+    {saved.places.length > 0 && (
+      <>
+        <p class="as-h">This name is also saved in:</p>
+        <ul class="as-list">
+          {saved.places.slice(0, FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where}</a> · {x.what}</li>)}
+        </ul>
+        {saved.places.length > FEW && (
+          <details class="as-more">
+            <summary>{saved.places.length - FEW} more</summary>
+            <ul class="as-list">
+              {saved.places.slice(FEW).map((x) => <li><a href={x.href}>{x.where === "you" ? "Your own" : x.where}</a> · {x.what}</li>)}
+            </ul>
+          </details>
+        )}
+        {saved.more !== 0 && <p class="as-line">{saved.more === null ? "There are more than githost counts." : `And ${plural(saved.more, "more place", "more places")} not listed here.`} Remove some of these, and look again.</p>}
+      </>
+    )}
+    {(saved.unheard.length > 0 || saved.moreUnheard !== 0 || saved.unread.length > 0) && (
+      <>
+        <p class="as-h">githost hasn't checked these yet. Look for this name in each one's keys, Actions and Codespaces secrets, and environments:</p>
+        <ul class="as-list">
+          {saved.unread.length > 0 && <li>{whose} {list.format(saved.unread)}, which couldn't be read just now</li>}
+          {saved.unheard.slice(0, FEW).map((x) => <li><a href={x.href}>{x.name}</a></li>)}
+        </ul>
+        {saved.unheard.length > FEW && (
+          <details class="as-more">
+            <summary>{saved.unheard.length - FEW} more</summary>
+            <ul class="as-list">{saved.unheard.slice(FEW).map((x) => <li><a href={x.href}>{x.name}</a></li>)}</ul>
+          </details>
+        )}
+        {saved.moreUnheard !== 0 && <p class="as-line">{saved.moreUnheard === null ? "There are more repositories than githost looks through." : `And ${plural(saved.moreUnheard, "more repository", "more repositories")}.`}</p>}
+      </>
+    )}
+    <p class="as-line">The same key may be saved under another name too{of !== undefined && ", or in somebody's own settings"}.</p>
+  </div>
+)}
+<style>
+  .as { display: grid; gap: var(--space-inline); }
+  .as-h, .as-line { margin: 0; text-wrap: pretty; }
+  .as-h { font-weight: var(--fw-semibold); }
+  .as-line { font-size: var(--text-sm); color: var(--fg-muted); }
+  .as-list { display: grid; gap: var(--space-pair); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .as-more summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--fw-medium); min-height: 1.5rem; }
+</style>
