@@ -115,6 +115,8 @@ interface SessionRestOn {
   readonly at?: number | undefined;
   /** When whom it asked wrote back since (session-ops takeAnswers): it waits for them no more. */
   readonly answeredAt?: number | undefined;
+  /** What answered it was the pull request's merge (session-ops takeMerge), by `account`, who may have written nothing. */
+  readonly merged?: true | undefined;
 }
 
 /**

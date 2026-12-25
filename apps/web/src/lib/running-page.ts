@@ -2,7 +2,13 @@
 // remembers, and says what the page can't. Whatever the frame sends is a stranger's: it's taken from that frame alone,
 // and as text and nothing else.
 import { COPY_MAX, KEEPS_MAX } from "./code/page-frame.ts";
-import { filesBeside, HANDED_MAX, type Outcome } from "./page-files.ts";
+import {
+  filesBeside,
+  HANDED_MAX,
+  type Outcome,
+  type Saved,
+  savedPage,
+} from "./page-files.ts";
 import { LEFT, PAGES, keptBeside } from "./page-store.ts";
 import { isWebPage } from "./repo/file-names.ts";
 
@@ -288,6 +294,47 @@ export function backTo(referrer: string, here: string): string | undefined {
   return from.origin !== at.origin || again ? undefined : from.href;
 }
 
+/** The most files named where a copy hasn't got them. */
+const WITHOUT_SAID = 3;
+
+/** What's said once a page has been saved to send: what the copy hasn't got too, so that nobody carries a broken one. */
+export function savedWords(
+  file: string,
+  { without, links }: Pick<Saved, "without" | "links">,
+  /** This browser holds what the reader did in the page. */
+  filledIn: boolean,
+): string {
+  const named = without.slice(0, WITHOUT_SAID).map(nameSaid);
+  const more = without.length - named.length;
+  const all = more > 0 ? [...named, `${String(more)} more`] : named;
+  const last = all.at(-1) ?? "";
+  const list =
+    all.length < 2 ? last : `${all.slice(0, -1).join(", ")} and ${last}`;
+  return [
+    `Saved a copy as ${nameSaid(file)}. You can send it to anybody, and it opens without githost.`,
+    ...(without.length === 0
+      ? []
+      : [
+          `${list} ${without.length === 1 ? "isn't" : "aren't"} in the copy, so it may not look or work as it should.`,
+        ]),
+    ...(links ? ["Its links to other files don't work in the copy."] : []),
+    ...(filledIn ? ["What you've filled in here isn't in the copy."] : []),
+  ].join(" ");
+}
+
+/** Has the browser save `html` as `file`. */
+function download(html: string, file: string): void {
+  const href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = file;
+  a.click();
+  // Some browsers read it only once somebody has said where to put it.
+  setTimeout(() => {
+    URL.revokeObjectURL(href);
+  }, COPY_STAYS_MS);
+}
+
 function run(section: HTMLElement): void {
   const { running: src, remembers, title, source, frame: at } = section.dataset;
   const place = section.querySelector<HTMLElement>("[data-page]");
@@ -490,6 +537,35 @@ function run(section: HTMLElement): void {
     });
     say("Everything this page has saved in this browser will be gone. ", yes);
     yes.focus();
+  });
+  const copy = section.querySelector<HTMLButtonElement>("[data-save]");
+  if (copy !== null) copy.hidden = false;
+  let saving = false;
+  copy?.addEventListener("click", () => {
+    if (saving) return;
+    saving = true;
+    const from = new URL(source, location.origin);
+    say("Making a copy of the page…");
+    savedPage(
+      (path) => {
+        const beside = new URL(from);
+        beside.searchParams.set("path", path);
+        return fetch(beside);
+      },
+      from.searchParams.get("path") ?? "",
+    )
+      .then((page) => {
+        if (page === undefined) throw new Error("the page wasn't read");
+        const file = title ?? "page.html";
+        download(page.html, file);
+        say(savedWords(file, page, held !== null));
+      })
+      .catch(() => {
+        say("The page couldn't be saved just now. Try again.");
+      })
+      .finally(() => {
+        saving = false;
+      });
   });
   shown(held !== null);
   const back = section.querySelector<HTMLAnchorElement>("[data-back]");

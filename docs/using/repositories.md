@@ -156,6 +156,9 @@ phone it's under **⋯**. When you make or change one on githost, the page it op
 files, on a phone too.
 
 - **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
+- **To send it to somebody who can't,** choose **Save the page to send it** under **⋯**. You get one file with the page's
+  pictures, stylesheets and fonts in it, which opens on any device with a browser, without githost: mail it, or put it on
+  a stick. githost says what isn't in it, such as a script in a file of its own. What you've filled in isn't.
 - **The line above it says who put it there,** and **⋯** has every name whole. The page can look like
   anything, so check that line before you type anything private into it. "From your agent" means every change came
   from your agents. "Put here by you" means your account pushed it, which isn't the same as having read it: it may
