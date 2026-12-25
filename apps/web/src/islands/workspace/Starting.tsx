@@ -40,6 +40,8 @@ interface Props {
   down: boolean;
   /** Starting it was refused for a limit reached this month: that, in place of "isn't running". */
   limit: Omit<LimitWords, "lift"> | undefined;
+  /** Why its last start failed, as a sentence; undefined where nothing said. */
+  why: string | undefined;
   onStart: () => void;
 }
 
@@ -58,7 +60,8 @@ const NONE: ReadonlySet<string> = new Set();
 const UNCHANGED: ReadonlyMap<string, boolean> = new Map();
 
 export default function Starting(props: Props): ReactNode {
-  const { whose, short, login, standIn, secs, cloning, down, limit } = props;
+  const { whose, short, login, standIn, secs, cloning, down, limit, why } =
+    props;
   const base = `/${standIn.repo}`;
   // A tab the workspace kept may name the clone's own folder first, where the machine's folder holds the clone.
   const clone = `${standIn.repo.slice(standIn.repo.indexOf("/") + 1)}/`;
@@ -340,7 +343,13 @@ export default function Starting(props: Props): ReactNode {
         {down ? (
           <>
             {limit === undefined ? (
-              <b role="status">{short} isn't running.</b>
+              <span role="status">
+                <b>
+                  {short} {why === undefined ? "isn't running" : "didn't start"}
+                  .
+                </b>{" "}
+                {why}
+              </span>
             ) : (
               <span role="status">
                 {limit.line} {limit.who}

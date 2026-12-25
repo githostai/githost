@@ -32,6 +32,7 @@ import {
 } from "@githost/lib/held-words";
 import {
   nowhereToRun,
+  couldntStartAt,
   signInAt,
   waitsForAWay,
   keysNotThere,
@@ -789,6 +790,17 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
       "Connect a computer",
       "Add an API key",
     ]);
+    // Nobody can sign in where it couldn't start: its page is where that's said, unless another is there to sign in to.
+    const broken = { ...made, id: "broken", state: "Failed" as const };
+    assert.equal(waitsForAWay({ ...h, codespaces: [broken] }), true);
+    assert.equal(signInAt([broken]), undefined);
+    assert.equal(couldntStartAt([broken])?.id, "broken");
+    assert.equal(signInAt([broken, made])?.id, made.id);
+    assert.equal(couldntStartAt([broken, made]), undefined);
+    assert.match(
+      ways({ codespaces: [broken], first: true })?.[0]?.how ?? "",
+      /couldn't start/,
+    );
     // One that has run, or whose place somebody chose, can be sent there to wait.
     assert.equal(ways({ codespaces: [made] }), null);
     const signed = { ...made, signedIn: true };

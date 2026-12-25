@@ -1440,6 +1440,60 @@ describe("opening its machine", () => {
     ]);
   });
 
+  it("says why it couldn't start, while nothing answers there", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const told = async (
+      state: "Failed" | "Shutdown",
+      why: string | null,
+    ): Promise<void> => {
+      await sql((s) => {
+        CodespaceSql.setState(s, c.id, {
+          state,
+          at: Date.now(),
+          why,
+          stoppedBy: null,
+          limited: false,
+        });
+      });
+    };
+    const ask = async (): Promise<unknown> => {
+      const response = await stubOf("person").fetch(
+        "https://auth/codespaces/" + c.name + "/machine/ports",
+        {
+          headers: {
+            Authorization:
+              "Bearer " + (await principalSeal("person", "session")),
+          },
+        },
+      );
+      const { type, message } = await response.json<{
+        type?: string;
+        message?: string;
+      }>();
+      return { status: response.status, type, message };
+    };
+    await told("Failed", "no containers run here");
+    // It came up after all: what answers there is what's said.
+    expect(await ask()).toMatchObject({ status: 200 });
+    // A refusal of what runs there is its own, such as a file that isn't there.
+    for (const status of [404, 409]) {
+      await set(queueOf(c.id), { portsRefuse: status });
+      expect(await ask()).toMatchObject({ type: "status-" + String(status) });
+    }
+    for (const type of ["not-running", "service-refused"]) {
+      await set(queueOf(c.id), { portsRefuse: type });
+      expect(await ask()).toEqual({
+        status: 409,
+        type: "didnt-start",
+        message: "no containers run here",
+      });
+    }
+    await told("Shutdown", null);
+    expect(await ask()).toMatchObject({ status: 403, type: "service-refused" });
+  });
+
   it("is let in on web's claim for its person", async () => {
     await world();
     const c = await makeOne();

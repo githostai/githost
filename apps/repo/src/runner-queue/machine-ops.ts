@@ -46,12 +46,10 @@ async function noteMachine(
   state: MachineState,
   idleMinutes: number | null,
   now: number,
-  /** Why it failed, in words its person reads. */
-  why: string | null = null,
 ): Promise<void> {
   const { machineState, machineIdleMinutes } = context.entity;
   if (state === machineState && idleMinutes === machineIdleMinutes) return;
-  await tell(context, state, idleMinutes, now, why);
+  await tell(context, state, idleMinutes, now, null);
 }
 
 /** What's told of it: to its agent's Account, or its codespace's person's; undefined for a computer. */
@@ -329,20 +327,30 @@ function foldersMoved(
   return true;
 }
 
-/** Its container is gone, or never came. */
+/** Its container is gone. */
 async function noteGone(
   context: Ctx.Context,
   failed: boolean,
   now: number,
-  why: string | null = null,
 ): Promise<void> {
   await noteMachine(
     context,
     failed ? "Failed" : "Shutdown",
     context.entity.machineIdleMinutes,
     now,
-    why,
   );
+}
+
+/**
+ * Its container didn't come. Told even where the last one hadn't either: asked for since, its Account says it's on
+ * its way, and would go on saying so (githost/githost#1082).
+ */
+async function noteFailed(
+  context: Ctx.Context,
+  now: number,
+  why: string,
+): Promise<void> {
+  await tell(context, "Failed", context.entity.machineIdleMinutes, now, why);
 }
 
 /**
@@ -420,6 +428,7 @@ export {
   machinePolicies as policies,
   noteAsked,
   noteCrashed,
+  noteFailed,
   noteGone,
   noteLimited,
   noteQueued,
