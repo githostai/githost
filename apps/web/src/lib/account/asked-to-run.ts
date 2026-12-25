@@ -37,7 +37,7 @@ function unusedWhy(why: Unused, by: AnsweredBy, short: string): string {
         ? `, and your yes ended because you can't open ${short}'s machine any more`
         : `, and that yes ended because whoever gave it can't open ${short}'s machine any more`;
     case "suspended":
-      return `, and that yes ended when ${short} was suspended`;
+      return `, and that yes ended when ${short} was stopped`;
     case "left":
       return ", and that yes has ended";
   }

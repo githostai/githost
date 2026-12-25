@@ -2297,6 +2297,31 @@ void describe("server rendering", () => {
       /class="ah-unheard"[^>]*>its machine is still on</,
     );
     assert.doesNotMatch(ended.html, /still finishing/);
+    // A command it asked for on githost's own machine outlives the stop: shown, with a no and no Allow (githost#841).
+    const words = ended.html.replace(/<\/?span[^>]*>/g, "");
+    const asked = words.slice(
+      words.indexOf('<section class="ask"'),
+      words.indexOf("</section>", words.indexOf('id="question"')),
+    );
+    assert.match(asked, /make deploy ENV=staging/);
+    assert.match(
+      asked,
+      /builder-1 is stopped, so this can(?:'|&#39;)t run, and can(?:'|&#39;)t be allowed now\. Once builder-1 is started again, you can allow it here\./,
+    );
+    assert.match(asked, /Don(?:'|&#39;)t allow…/);
+    assert.doesNotMatch(asked, /Allow once|data-awaits|If you allow this/);
+    // Pressed on a page read before the stop, a yes is refused in the page's own words.
+    const refused = await post({
+      question: "q1",
+      read: "digest-q1",
+      answer: "allow",
+    });
+    assert.equal(
+      new URL(refused.headers.get("location")!, base).searchParams.get(
+        "failed",
+      ),
+      "Nothing was allowed: builder-1 is stopped. Once it's started again, you can allow this here.",
+    );
     assert.match(ended.html, /Start it again/);
     // Its own computer went quiet: it may still have what it was given, and can be stopped there.
     await post({ action: "again" });
