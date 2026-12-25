@@ -315,11 +315,11 @@ async function subscribeIssue(
   ).json<Issues.Subscription>();
 }
 
-/** `GET /subscriptions`: a page of the caller's subscriptions here, by number after `after`. */
+/** `GET /subscriptions`: a page of the caller's subscriptions here, newest first, from below number `before`. */
 async function listSubscriptions(
   access: CollabAccess,
   repoId: number,
-  after: number,
+  before: number | undefined,
   limit: number,
 ): Promise<{
   readonly subscriptions: readonly Issues.Subscription[];
@@ -330,7 +330,9 @@ async function listSubscriptions(
       access,
       repoId,
       "GET",
-      "/subscriptions?after=" + String(after) + "&limit=" + String(limit),
+      "/subscriptions?limit=" +
+        String(limit) +
+        (before === undefined ? "" : "&before=" + String(before)),
     )
   ).json();
 }

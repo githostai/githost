@@ -595,6 +595,19 @@ describe("a question nothing holds", () => {
     const short = await asked({ step: "d", input: push });
     expect(await open()).toEqual(new Set([elsewhere, forced, short]));
     expect(await kept(whole)).toMatchObject({ ended: "left", input: null });
+    // One that goes there first, asked from above, gives way as well.
+    const above = await asked({
+      step: "h",
+      input: input("cd app && npm test && npm run tides; echo $?"),
+      folder: "/srv",
+    });
+    const there = await asked({
+      step: "i",
+      input: input("npm run tides"),
+      folder: "/srv/app",
+    });
+    expect(await open()).toEqual(new Set([elsewhere, forced, short, there]));
+    expect(await kept(above)).toMatchObject({ ended: "left", input: null });
     // Nobody can say yes to it now.
     expect(
       await press(whole, "yes", { digest: await digestOf(long) }),

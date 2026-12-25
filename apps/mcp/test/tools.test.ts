@@ -5053,6 +5053,58 @@ describe("the watch tools", () => {
     ]);
   });
 
+  it("watches lists what you follow in a repository newest first, and says where to read on (githost#1076)", async () => {
+    const w = fakeWorld({
+      inbox: () => ({ status: 200, body: { watches: [], next: null } }),
+      repo: (s) =>
+        s.path.startsWith("/subscriptions")
+          ? {
+              status: 200,
+              body: {
+                subscriptions: [
+                  { number: 700, subscribed: true, reason: "comment", at: 0 },
+                ] satisfies Issues.Subscription[],
+                next: s.path.includes("before") ? null : 700,
+              },
+            }
+          : repoAnswer(s),
+    });
+    const ask = async (more: object) =>
+      at(
+        (
+          await callTool(w, w.accounts.agent.token, "watches", {
+            repo: "mona/kiosk",
+            ...more,
+          })
+        ).body,
+        "result",
+        "structuredContent",
+      );
+    expect(await ask({})).toEqual({
+      watches: [],
+      next: false,
+      subscriptions: [
+        {
+          repo: "mona/kiosk",
+          number: 700,
+          reason: "comment",
+          since: "1970-01-01T00:00:00.000Z",
+        },
+      ],
+      subscriptions_next: 700,
+    });
+    expect(at(await ask({ before: 700 }), "subscriptions_next")).toBeNull();
+    expect(
+      w
+        .repoCalls()
+        .filter((s) => s.to === "repo")
+        .map((s) => s.path),
+    ).toEqual([
+      "/subscriptions?limit=100",
+      "/subscriptions?limit=100&before=700",
+    ]);
+  });
+
   it("refuses to wait without a why, on two things, or on a short sha, before any call", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     for (const args of [
