@@ -641,7 +641,11 @@ async function save(
     requireRoomFor(sql, body.name);
   };
   judge();
-  if (body.agents.some((a) => a.until !== null && a.until <= now))
+  if (
+    [body.reposUntil, ...body.agents.map((a) => a.until)].some(
+      (until) => until !== null && until <= now,
+    )
+  )
     throw invalid("until: a time still to come");
   await admitToAccount(context, body.agents, null);
   const number = storage.transactionSync(() => {
@@ -692,7 +696,7 @@ async function save(
         repoId,
         givenBy: by,
         givenAt: now,
-        until: null,
+        until: body.reposUntil,
       });
     return viewOf(context, key, KeysSql.selectUsers(sql, { number }));
   });

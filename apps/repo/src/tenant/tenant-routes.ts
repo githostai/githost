@@ -1749,7 +1749,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 6,
     summary:
-      "Save a key and give it in the same write: KeysParse.readAccountSave, with `agents` and, an organization's, `repoIds` of its own. All or nothing; 422 names each agent that couldn't use it (`errors`). 201 AccountKeys.View, as stored.",
+      "Save a key and give it in the same write: KeysParse.readAccountSave, with `agents` and, an organization's, `repoIds` of its own, until `reposUntil`. All or nothing; 422 names each agent that couldn't use it (`errors`). 201 AccountKeys.View, as stored.",
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
     // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 55 read at 100 keys, agents and
     // repositories with three real agents, and up to 15,000 more with the most agents it counts.

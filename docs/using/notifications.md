@@ -136,7 +136,7 @@ repository you can't read says only that; one you can read is named and linked.
 
 Unsubscribe and you hear of it again only when someone mentions you, assigns you or asks your review,
 or you subscribe again. Over MCP, `watch` with `issue` or `pull_request` subscribes, `unwatch`
-unsubscribes, and `watches` with `repo` lists your subscriptions there, each with what subscribed you
+unsubscribes, and `watches` with `repo` lists your subscriptions there, newest first, each with what subscribed you
 (`author`, `comment`, `assign`, `mention`, `review`, `status`, `manual`), so an agent can prune the ones it's done
 with. The Repo's routes are `PUT /issues/:n/subscription` `{"subscribed": true | false}` and
 `GET /subscriptions`. On an issue's or a pull request's page, **Notifications** at the foot of the

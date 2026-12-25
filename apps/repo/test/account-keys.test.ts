@@ -98,6 +98,7 @@ const save = (
     readonly name?: string;
     readonly agents?: readonly Agent[];
     readonly repoIds?: readonly number[];
+    readonly reposUntil?: number;
   } = {},
 ): Promise<Answered<AccountKeys.View>> =>
   at(account, "POST", "", {
@@ -109,6 +110,7 @@ const save = (
       ownerId: a.ownerId,
     })),
     repoIds: part.repoIds ?? [],
+    ...(part.reposUntil === undefined ? {} : { reposUntil: part.reposUntil }),
   });
 
 type Key = Pick<AccountKeys.View, "id" | "number" | "name">;
@@ -542,6 +544,25 @@ describe("an organization's key", () => {
       keys: [],
       left: [{ name: key.name, repoId: here }],
     });
+  });
+
+  it("given to a repository as it's saved, until a time, ends there then", async () => {
+    const here = await makeRepo(ORG);
+    const agent = await makeAgent(here, { ownerId: ORG });
+    const reposUntil = Date.now() + 2_000;
+    const { body: key } = await save(ORG, { repoIds: [here], reposUntil });
+    expect(key.repositories).toMatchObject([
+      { repoId: here, until: reposUntil },
+    ]);
+    expect(await use(ORG, key, agent, here)).toMatchObject(yes);
+    await vi.waitUntil(() => Date.now() > reposUntil, 5_000);
+    expect(await use(ORG, key, agent, here)).toMatchObject(no);
+    // Left out, there's no end, and a time that's past is refused.
+    const { body: open } = await save(ORG, { repoIds: [here] });
+    expect(open.repositories).toMatchObject([{ repoId: here, until: null }]);
+    expect(
+      await save(ORG, { repoIds: [here], reposUntil: Date.now() - 1 }),
+    ).toMatchObject({ status: 422 });
   });
 
   it("answers each repository by itself, asked at the same moment for one agent", async () => {

@@ -678,8 +678,8 @@ async function routeIssues(
     case "GET /subscriptions": {
       const who = await subscriber(access, "issues:read");
       const limit = Math.min(Parse.queryLimit(url, DEFAULT_LIMIT), MAX_PAGE);
-      const after = Parse.queryInt(url, "after") ?? 0;
-      const page = IssuesSql.selectSubscribedBy(sql, who, after, limit);
+      const before = Parse.queryInt(url, "before");
+      const page = IssuesSql.selectSubscribedBy(sql, who, before, limit);
       const last = page.at(-1);
       return json({
         subscriptions: page,

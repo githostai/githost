@@ -4676,7 +4676,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "Save a key and give it in the same write: {name, value, where: {hosts, headers, calls (null for any)}, about?, agents?: [login], repositories?: [name] (an organization's own)}. All or nothing: 422 with `errors` names each agent that couldn't use it. 201 the key as stored, with who has it. The agents (1) and the repositories (1): the account (1), its Tenant (1), the names in the answer (1).",
+      "Save a key and give it in the same write: {name, value, where: {hosts, headers, calls (null for any)}, about?, agents?: [login], repositories?: [name] (an organization's own), until? (ms: when all of their uses end), mayPassOn? (whether the agents may pass it on; yes unless false)}. All or nothing: 422 with `errors` names each agent that couldn't use it. 201 the key as stored, with who has it. The agents (1) and the repositories (1): the account (1), its Tenant (1), the names in the answer (1).",
   },
   {
     aspect: "rest",

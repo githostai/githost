@@ -158,6 +158,7 @@ const readSave = (body: Body): Saved => {
         : invalid("workflows: true to give it to this repository's workflows"),
     agents: [],
     repoIds: [],
+    reposUntil: null,
   };
 };
 
@@ -175,7 +176,8 @@ const mayPassOnOf = (value: unknown): boolean =>
     ? (value ?? true)
     : invalid("mayPassOn: true or false");
 
-/** A save above one repository: who gets it, `agents: [{agentId, ownerId, until?, mayPassOn?}]` and `repoIds`, once each. */
+/** A save above one repository: who gets it, `agents: [{agentId, ownerId, until?, mayPassOn?}]` and `repoIds`, once each, the
+ * repositories until `reposUntil`. */
 function readAccountSave(body: Body): Saved {
   const agents = body.agents ?? [];
   const repoIds = body.repoIds ?? [];
@@ -207,6 +209,7 @@ function readAccountSave(body: Body): Saved {
     ...readSave(body),
     agents: [...named.values()],
     repoIds: [...new Set(repoIds.map((id: unknown) => idOf(id, "repoId")))],
+    reposUntil: untilOf(body.reposUntil),
   };
 }
 
