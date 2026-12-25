@@ -113,7 +113,7 @@ export default async function walk(w: Walk): Promise<void> {
   await remove("confirm=remove&login=ruth", /^Remove ruth$/);
   await says(
     "ruth is still in, by two teams",
-    /^ruth still has Write here\. The role they were given here is gone\. What they have now comes from the gauge team and the pilots team\. To end that too, take them off the teams, and they lose everything those give them, in other repositories too\. Or take the teams out of this repository, and everyone on them loses that role here\.$/,
+    /^ruth still has Write here\. The role ruth was given here is gone\. What's left comes from the gauge team and the pilots team\. To end that too, take ruth off the teams, which also ends what the teams give ruth in other repositories\. Or take the teams out of this repository, which ends that role here for everyone on those teams\.$/,
     false,
   );
   await four("person-still-in");
@@ -179,4 +179,42 @@ export default async function walk(w: Walk): Promise<void> {
     false,
   );
   await four("from-the-team");
+
+  // Taking somebody off the team: what the team gives is in the question, and each repository is a look away after.
+  await give("gauge", "push");
+  await page.goto(
+    `${base}/orgs/harbor/teams/gauge?confirm=remove-team-member&login=ruth`,
+  );
+  const leaving = (
+    await page.locator("#remove-team-member").innerText()
+  ).replaceAll(/\s+/g, " ");
+  check(
+    "the question names what the team gives",
+    /ruth loses what the team gives at once: soundings \(Write\)\./.test(
+      leaving,
+    ),
+    leaving,
+  );
+  await four("off-asked");
+  await page
+    .locator("main")
+    .getByRole("button", { name: /^Remove from gauge$/i })
+    .click();
+  await page.waitForLoadState("load");
+  await says(
+    "off the team, something else may let ruth in",
+    /ruth is off gauge, and has lost what it gave them\. Something else may still let ruth into its repositories\. Check soundings\.$/i,
+    false,
+  );
+  await four("off");
+  await page
+    .locator("main .flash")
+    .getByRole("link", { name: "soundings" })
+    .click();
+  await page.waitForLoadState("load");
+  check(
+    "and the link looks ruth up there",
+    /ruth/.test(await page.locator('input[name="find"]').inputValue()),
+    page.url(),
+  );
 }

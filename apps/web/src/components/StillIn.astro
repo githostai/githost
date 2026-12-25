@@ -49,11 +49,11 @@ const find = (login: string) => `${list}?${new URLSearchParams({ find: login })}
     <Flash variant="success" title="Done." focus>{isPublic ? `${who.login} has no role here anymore. ${anyone}` : `${who.login} can't open this repository anymore.`}</Flash>
   ) : (
     <Flash title={`${who.login} still has ${roleName(who.left.role)} here.`} focus>
-      {again ? "Somebody has given them a role here again since." : <>The role they were given here is gone. {isOwner ? <>As an owner of {org}, they can do everything in all of its repositories.</> : (
+      {again ? "Somebody has given them a role here again since." : <>The role {who.login} was given here is gone. {isOwner ? <>As an owner of {org}, they can do everything in all of its repositories.</> : (
         <>
-          What they have now comes from {ways.map((s, i) => <>{sep(i, ways.length)}<LiftedBy by={s} org={org} link={owns} /></>)}.{" "}
+          What's left comes from {ways.map((s, i) => <>{sep(i, ways.length)}<LiftedBy by={s} org={org} link={owns} /></>)}.{" "}
           {owns
-            ? <>{teams > 0 && <>To end that too, take them off the {teams === 1 ? "team, and they lose everything it gives" : "teams, and they lose everything those give"} them, in other repositories too. Or <a href="#teams-h">take the {teams === 1 ? "team" : "teams"} out of this repository</a>, and everyone on {teams === 1 ? "it" : "them"} loses that role here.</>}
+            ? <>{teams > 0 && <>To end that too, take {who.login} off the {teams === 1 ? "team" : "teams"}, which also ends what {teams === 1 ? "it gives" : "the teams give"} {who.login} in other repositories. Or <a href="#teams-h">take the {teams === 1 ? "team" : "teams"} out of this repository</a>, which ends that role here for everyone on {teams === 1 ? "the team" : "those teams"}.</>}
                 {fromBase && <>{" "}{teams > 0 ? "The base permissions would have to be lowered as well" : "To end that too, lower the base permissions"}, which changes them for every member, on every repository.</>}</>
             : `An owner of ${org} can change that.`}
         </>
