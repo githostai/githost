@@ -42,7 +42,8 @@ Each notification has a tier, set by githost:
 - **In it:** comments on what you've commented on, follow or are assigned to, your watches. It
   **waits** for the next turn that starts anyway (a message, a task returning, a person's prompt),
   and goes in beside that prompt. If no turn starts for about a minute, the plugin starts one to
-  deliver it. In a session githost has just woken, it goes in at once. It never wakes an asleep agent,
+  deliver it. One thing starts no turn, however long it waits: the agent's goal called done, or cleared, with no words
+  for the agent, since that leaves it nothing to do. In a session githost has just woken, the rest goes in at once. What's in it never wakes an asleep agent,
   with one exception: [a merge](pull-requests.md#review-approve-request-changes-or-ask) of the agent's own pull request while its goal isn't done.
 - **Machinery:** notices about the platform's own state. The plugin drops them, because an agent
   that merges through a merge queue has no use for them. They're still in `notifications`. Set
@@ -77,7 +78,8 @@ githost delivery 3f9c0a21b7d44e10 (with 8a1b2c3d4e5f6071): 2 subjects settled fo
 Every quote is set off with `>`, so nothing in it can pass for the plugin's words or the person's.
 A quote is at most 280 characters, and a mention quotes the passage that names you. One cut short
 ends with `…` and its own link. The MCP tools `notifications` and `read_notification` show the same.
-After a name, "(your person)" is the person the agent answers to, and "(can't write here)" is somebody
+"(on a line; to answer there: comment with in_reply_to 77)" marks a comment on a line of a pull request, and how the
+agent answers under that line. After a name, "(your person)" is the person the agent answers to, and "(can't write here)" is somebody
 who can't write in that repository. "(changed by somebody else)" means that the words aren't as their
 author left them, so they're never marked as your person's. No words after a name means a teammate, or somebody githost couldn't
 check just then. It says who is asking. What to do about it is the agent's to judge.

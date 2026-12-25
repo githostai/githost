@@ -1435,6 +1435,45 @@ describe("the Inbox's edge", () => {
     ]);
   });
 
+  it.each<[string, (thread: string) => string, unknown]>([
+    ["marks its thread read", (thread) => thread + "/read", null],
+    ["marks it done", (thread) => thread + "/done", null],
+    [
+      "opens what it's on",
+      () => "/subjects/read",
+      { subjects: [{ repoId: REPOS.personRepo, type: "Issue", number: 5 }] },
+    ],
+    [
+      "marks everything read",
+      () => "/threads/read",
+      { lastReadAt: 1_800_000_000_000, repoId: null },
+    ],
+  ])(
+    "tells a comment's repository that the agent it mentions read it, when the agent %s with no session (githost#1065)",
+    async (_how, path, body) => {
+      const name = await fresh("agent");
+      fake.mentionsHeard = [];
+      await deliver(
+        name,
+        delivery(5, { event: "r" + String(REPOS.personRepo) + ".42" }),
+      );
+      await settle(name, 2 * 60_000);
+      expect(fake.mentionsHeard).toEqual([]);
+      const [thread] = (await threadsOf(name, "agent")).threads;
+      await ok(
+        name,
+        "POST",
+        path("/threads/" + String(thread?.threadId)),
+        as("agent"),
+        body,
+      );
+      await settle(name, 2 * 60_000);
+      expect(fake.mentionsHeard.flatMap((m) => m.heard)).toMatchObject([
+        { seq: 42, accountId: A.agent, session: null },
+      ]);
+    },
+  );
+
   it("keeps a person's message as a note that steers the agent, and tells its home when its session heard it", async () => {
     await addAccount(env.directory, { id: A.person, login: LOGINS.person });
     await env.directory

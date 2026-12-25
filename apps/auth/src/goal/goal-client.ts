@@ -1,5 +1,6 @@
 // The goal aspect's typed client (backend-client): one function per route in routes.ts, each one
 // subrequest. The caller passes the credential the route accepts as `access.token`.
+import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import { query } from "../client.ts";
 import type * as Account from "../account/account.ts";
@@ -105,7 +106,8 @@ async function endTurn(
   const response = await Client.callAccount(access, ref, "POST", "/goal/turn", {
     json: body,
   });
-  return await response.json<Goal.Turn>();
+  const turn = await response.json<Older<Goal.Turn, "stepAsked">>();
+  return { ...turn, stepAsked: turn.stepAsked ?? false };
 }
 
 /** `POST /goal/rest`: the agent rests, its goal unmet. */
