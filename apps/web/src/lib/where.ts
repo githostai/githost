@@ -462,6 +462,15 @@ export function startsWhere(
   return `${on} once ${could.length === 1 ? "it's" : "one is"} online`;
 }
 
+/** Whether a start could go to somebody's own computer, where saved keys don't work (ways.ts keysNotThere). */
+export const mayStartOnComputer = (
+  { next }: Pick<Place.View, "next">,
+  codespaces: readonly WhereCodespace[],
+): boolean =>
+  next !== "no-computer" &&
+  (next.place === "computer" || next.place === "computer-or-githost") &&
+  !codespaces.some((c) => c.id === next.runner);
+
 /** Where a session is or was, after "started by ada"; null where the viewer isn't told of that computer. */
 export function ranWhere(
   session: { readonly runner: string; readonly place: string | null },

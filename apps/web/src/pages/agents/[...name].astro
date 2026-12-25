@@ -95,7 +95,7 @@ import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
-import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, ranAt, ranWhere, startsWhere, stillThere, whereChoices } from "../../lib/where";
+import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, ranAt, ranWhere, mayStartOnComputer, startsWhere, stillThere, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
@@ -979,7 +979,9 @@ const waitingFor = st.waiting === true && a !== null && halt === null && confirm
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
 const startsOn = firstWords && place !== null ? startsWhere(place, runners, codespaces, whose) : null;
-const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn);
+const waitsOnly = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn);
+/** Sending may start it on somebody's own computer, so what its saved keys can't do there is said before it (githost#1081). */
+const waits = waitsOnly !== null && startsOn !== null && keysOff !== undefined && place !== null && mayStartOnComputer(place, codespaces) ? `${waitsOnly} ${keysOff}` : waitsOnly;
 /** End session was pressed, and its computer hasn't ended it yet. A stop has a panel that says as much. */
 const ending = retired === null && halt === null && live?.state === "stopping";
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);

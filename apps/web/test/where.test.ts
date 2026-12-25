@@ -10,6 +10,7 @@ import {
   overflowWords,
   placeWords,
   ranWhere,
+  mayStartOnComputer,
   startsWhere,
   stillThere,
   usualPlace,
@@ -891,6 +892,18 @@ void describe("where an agent's first words start it, and where its session is (
   });
   void it("says nothing with nowhere to start", () => {
     assert.equal(says("no-computer"), null);
+  });
+  void it("knows a start that could go to somebody's own computer, where saved keys don't work (githost#1081)", () => {
+    const on = (next: Place.View["next"]) =>
+      mayStartOnComputer(view(next), [wren]);
+    assert.equal(mayStartOnComputer(view(any), []), true);
+    assert.equal(on({ place: "computer", runner: laptop.id }), true);
+    assert.equal(on({ place: "computer", runner: wren.id }), false);
+    assert.equal(on(any), true);
+    assert.equal(on({ place: "computer-or-githost", runner: null }), true);
+    assert.equal(on({ place: "codespaces", runner: null }), false);
+    assert.equal(on({ place: "githost", runner: null }), false);
+    assert.equal(on("no-computer"), false);
   });
   void it("names where a session is only to whoever is told of the computer", () => {
     const on = { runner: laptop.id, place: "computer" };
