@@ -43,6 +43,8 @@ const { agents, more = false, repositories, of, to, chosen, whose, why, until, u
 const picked = new Set(chosen.agents);
 /** Those listed: with a field that finds any, only what a link chose besides. */
 const listed = more ? agents.filter((a) => picked.has(a.id)) : agents;
+/** The field alone is offered, which takes one. */
+const one = more && listed.length === 0;
 const pickedRepos = new Set(chosen.repositories);
 ---
 <fieldset class="key-choice" aria-describedby={why === undefined ? undefined : "key-gets-why"}>
@@ -61,7 +63,7 @@ const pickedRepos = new Set(chosen.repositories);
       {listed.map((a) => <li><label><input type="checkbox" name="agent" value={a.id} checked={picked.has(a.id)} /> <span><span class="mono">{a.name}</span>{outOfReach(a.runsOn) !== undefined && <span class="wg-out">{outOfReach(a.runsOn)}</span>}</span></label></li>)}
     </ul>
   )}
-  <p class="hint">They have it in whatever repository they work. With none chosen, nobody has it{repositories === null ? "." : ", unless you choose a repository."}</p>
+  <p class="hint">{one ? "It has the key in whatever repository it works." : "They have it in whatever repository they work."} With none chosen, nobody has it{repositories === null ? "." : ", unless you choose a repository."}</p>
   {repositories !== null && repositories.length > 0 && (
   <details class="key-more" open={pickedRepos.size > 0}>
     <summary>Or any agent working in a repository</summary>
@@ -75,7 +77,7 @@ const pickedRepos = new Set(chosen.repositories);
   </details>
   )}
 </fieldset>
-{agents.length > 0 && <KeyPassOn checked={passOn} who={more && listed.length === 0 ? "The agent" : "They"} />}
+{agents.length > 0 && <KeyPassOn checked={passOn} who={one ? "The agent" : "They"} />}
 {(agents.length > 0 || (repositories ?? []).length > 0) && (
   <div class="field">
     <label for="key-until">Until <span class="key-optional">(optional)</span></label>

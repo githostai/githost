@@ -98,4 +98,10 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-key", "not-a-real-key-1");
   await press(/^Save$/);
   await says("named as it's saved, it has both", row);
+  await page.goto(`${base}${KEYS}`);
+  await says(
+    "the list says until when, without opening either",
+    /shots-lead (\(agent\) )?until January 31, 2031.*shots-lead (\(agent\) )?until January 31, 2031/,
+  );
+  await four("list");
 }

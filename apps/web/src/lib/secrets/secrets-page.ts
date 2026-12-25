@@ -706,6 +706,16 @@ export async function secretsPage(
         orgSecrets(s, p),
         copiesOf(s, p, astro.url),
       ]);
+      // Asked about one that's gone, as Back does after a delete: there's nothing to ask, and the page alone says
+      // which were deleted lately and who may still have them (githost#1072).
+      const q = astro.url.searchParams;
+      const asked = q.get("confirm") === "delete" ? q.get("name") : null;
+      if (
+        asked !== null &&
+        failed === undefined &&
+        !secrets.some((x) => x.name === asked)
+      )
+        return astro.redirect(pagePath(p), 303);
       return { mode: "list", secrets, fromOrg, lately, running, failed };
     } catch (e) {
       if (e instanceof HttpError && (e.status === 403 || e.status === 404))

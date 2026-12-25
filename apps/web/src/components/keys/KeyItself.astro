@@ -48,7 +48,7 @@ const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.wher
   ) : (
     <div class="set-sheet">
       <div class="set-body">
-        <p class="key-plain">{who(key.saved)} saved it on <Time at={key.saved.at} format="long" />. Nobody can read it back here, you included.{key.changed.at > key.saved.at && <> {who(key.changed)} last changed where it may go on <Time at={key.changed.at} format="long" />.</>}{log !== undefined && <> <a href={log}>See this key's history</a></>}</p>
+        <p class="key-plain">{who(key.saved)} saved it on <Time at={key.saved.at} format="long" />. Nobody can read it back here, you included.{key.changed.at > key.saved.at && <> {who(key.changed)} last changed where it may go on <Time at={key.changed.at} format="long" />.</>}{log !== undefined && <> <a href={log} class="key-log">See this key's history</a></>}</p>
         {key.restored && <p class="key-plain">It came back with this repository from a backup, still sealed. It works only on the githost it was saved on: if its uses are refused here, replace it with the key itself.</p>}
         {!removing && <div class="key-acts"><Button href={`${here}?edit=key#key`}>Replace it</Button><Button href={`${here}?confirm=remove#remove`}>Remove it…</Button></div>}
         {!removing && inUse && <p class="key-meta">Remove it, and the next use of this key fails.</p>}

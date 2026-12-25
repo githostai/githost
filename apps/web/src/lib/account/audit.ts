@@ -84,10 +84,12 @@ export function emptyWords(q: {
 }): string {
   if (q.more) return "None in this part of the log. Next looks further back.";
   if (!q.first) return "No earlier entries.";
-  if (q.of !== null)
-    return q.by === null && !q.narrowed
+  if (q.of !== null) {
+    if (q.narrowed) return `Nothing like that happened to ${q.of.name}.`;
+    return q.by === null
       ? `This log has nothing about ${q.of.name}.`
-      : `Nothing like that happened to ${q.of.name}.`;
+      : `${q.by} changed nothing about ${q.of.name}.`;
+  }
   if (q.by !== null)
     return q.narrowed
       ? `${q.by} changed nothing of this kind.`
