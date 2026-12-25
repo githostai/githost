@@ -146,7 +146,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
     for (const name of ["lamp", "wick"]) {
       const a = await mine("POST", `/orgs/${org}/agents`, {
         name,
-        repositories: [repo],
+        // Every one: an organization's agent with only some isn't shown its teams, and gh looks there for one.
+        repositories: "all",
         role: "write",
       });
       agents.push(name);
