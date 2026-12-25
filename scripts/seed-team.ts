@@ -2826,7 +2826,8 @@ if (MORNING) held();
 // ---- SEED_ACCESS=1: who can change what, and who has which key, once nobody remembers handing it out, for trying the
 // pages that show it and take it away (githost/githost#388):
 //
-//   people      tomas administers harbor/host, ines writes there and has an agent of her own, noor and ruth read it
+//   people      tomas administers harbor/host, ines writes there and has an agent of her own, noor and ruth read it.
+//               jo is in no organization, for trying what somebody from outside is asked
 //   roles       of the crews in harbor/host, some only read or triage, the docs agents write under docs/ on their own
 //               branches, and box-trial-9 has Admin, which nobody meant it to keep; release-notes-old has Admin on
 //               every repository of harbor's, new ones included, and no-budget Write on them all
@@ -2917,6 +2918,14 @@ function access(): void {
         text: "Reading what ines asked for before she does.",
       });
     });
+
+  at(29, "jo signs in, and joins nothing", async () => {
+    await call("PUT", "/api/admin/accounts/jo", maraToken, { token: false });
+    const link = await call("POST", "/api/admin/signin/links", maraSession, {
+      login: "jo",
+    });
+    await signInByLink(BASE, String(link.url), "jo", "jo");
+  });
 
   // Look-alikes, and the ones a list finds hard to draw.
   const named: readonly (readonly [string, string, string | undefined])[] = [
