@@ -3086,7 +3086,21 @@ export class RepoDomain {
         changedBy: 101,
         changedAt: Date.now() - 86_400_000,
         lastUsedAt: null,
-        users: [],
+        // ledger-bot has it twice: from builder-1, and since then from ada, who said it may not pass it on.
+        users: [
+          { fromId: BUILDER, givenBy: BUILDER, daysAgo: 3, mayPassOn: true },
+          { fromId: null, givenBy: 101, daysAgo: 1, mayPassOn: false },
+        ].map(({ daysAgo, ...u }) => ({
+          ...u,
+          agentId: 2 ** 40 + 5,
+          ownerId: 101,
+          givenAt: Date.now() - daysAgo * 86_400_000,
+          until: null,
+          lastUsedAt: null,
+          usedIn: [],
+          nearer: null,
+          there: null,
+        })),
         workflows: null,
         mirror: null,
         taken: null,

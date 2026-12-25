@@ -2429,6 +2429,17 @@ void describe("server rendering", () => {
       box(await (await fetch(`${at}&reach=1&pass=1`, { headers })).text()),
       / checked/,
     );
+    // ada's no holds, though ledger-bot had the key from builder-1 first.
+    const key = `${base}/acceptance/atlas/settings/keys/2`;
+    const again = await fetch(`${key}?give=1&to=ada%2Fledger-bot`, { headers });
+    assert.match(box(await again.text()), /name="pass"(?!.* checked)/);
+    const done = await fetch(`${key}?did=gave&agent=${String(2 ** 40 + 5)}`, {
+      headers,
+    });
+    assert.match(
+      await done.text(),
+      /also has the key from ada\/builder-1, and may still let agents below it use the key that way/,
+    );
   });
 
   void test("an agent's page says how long machines were up and how much CI it set going (githost#456)", async () => {

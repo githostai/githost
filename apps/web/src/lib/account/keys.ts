@@ -21,7 +21,7 @@ import type * as Keys from "@githost/repo/keys";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
 import { orgSettingsPath, repoSettingsPath } from "../format";
-import { KEEPING_SHOWN } from "../keys-held";
+import { KEEPING_SHOWN, personsUse } from "../keys-held";
 import type {
   AccountKey,
   AccountKeyRow,
@@ -211,6 +211,7 @@ const holderOf = (
     agentId: x.agentId,
     login: n.login(x.agentId),
     from: x.fromId === null ? undefined : n.login(x.fromId),
+    until: x.until,
     passedOn: passed.some((y) => y.fromId === x.agentId),
     mayPassOn: x.mayPassOn,
     stopped: x.stopped === true,
@@ -489,7 +490,11 @@ export async function accountAsked(
     [ask.agentId, ...(by === null ? [] : [by])],
     workOf(ask),
   );
-  const has = key?.users.find((u) => u.agentId === ask.agentId);
+  const has =
+    key === null
+      ? undefined
+      : (personsUse(key.users, ask.agentId) ??
+        key.users.find((u) => u.agentId === ask.agentId));
   return {
     ask: askOf(n, ask),
     over:

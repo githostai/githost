@@ -23,7 +23,13 @@ import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
 import { atWork } from "../account/at-work";
 import { agentGone, type AskedKey, type KeyAsk } from "../keys-asked";
-import type { KeyAct, KeyTaken, KeyThere, UsedIn } from "../keys-held";
+import {
+  personsUse,
+  type KeyAct,
+  type KeyTaken,
+  type KeyThere,
+  type UsedIn,
+} from "../keys-held";
 import type { FoundRepo } from "./page";
 
 type Access = Parameters<typeof KeysClient.list>[0];
@@ -45,6 +51,8 @@ export interface KeyUser {
   readonly agentId: number;
   /** `owner/name`; undefined when the directory has it no more. */
   readonly login: string | undefined;
+  /** The agent that passed it on; null where a person gave it. */
+  readonly fromId: number | null;
   /** Who it got the key from: a person, or the agent that passed it on. */
   readonly from: string | undefined;
   readonly fromViewer: boolean;
@@ -96,6 +104,7 @@ const userOf = (
 ): KeyUser => ({
   agentId: u.agentId,
   login: loginOf(n, u.agentId),
+  fromId: u.fromId,
   from: loginOf(n, u.fromId ?? u.givenBy),
   fromViewer: u.fromId === null && u.givenBy === s.viewerId,
   until: u.until,
@@ -616,7 +625,11 @@ export async function keyAsked(
   const { ask, over, key } = a;
   const by = over?.by ?? null;
   const n = await names(s, [ask.agentId, ...(by === null ? [] : [by])]);
-  const has = key?.users.find((u) => u.agentId === ask.agentId);
+  const has =
+    key === null
+      ? undefined
+      : (personsUse(key.users, ask.agentId) ??
+        key.users.find((u) => u.agentId === ask.agentId));
   return {
     ask: askOf(n, ask),
     over:

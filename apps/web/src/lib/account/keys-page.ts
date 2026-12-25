@@ -11,6 +11,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { formText } from "../form";
 import {
   ended,
+  passableFrom,
   passOnText,
   type AccountKey,
   type AccountKeyRow,
@@ -377,13 +378,14 @@ function gave(
   title: string,
   agents: readonly string[],
   repositories: readonly string[],
-  mayPassOn: boolean,
+  /** Whether the one agent may pass it on, in words. */
+  passing: string,
 ): Did {
   const [only] = agents;
   if (only !== undefined && agents.length === 1 && repositories.length === 0)
     return {
       title,
-      text: `If ${only} is at work, it has the key within seconds and is told. Otherwise it has it when it next starts, and a message starts it. ${passOnText(mayPassOn)}`,
+      text: `If ${only} is at work, it has the key within seconds and is told. Otherwise it has it when it next starts, and a message starts it. ${passing}`,
       tell: only,
     };
   const all = [
@@ -419,7 +421,10 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
             "Saved.",
             agents,
             repositories,
-            key.agents.some((h) => !ended(h, now) && h.mayPassOn),
+            passOnText(
+              key.agents.some((h) => !ended(h, now) && h.mayPassOn),
+              [],
+            ),
           );
     }
     case "gave": {
@@ -435,7 +440,16 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
             "Done.",
             agents.map(nameOf),
             repositories.map(placeOf),
-            agents.some((h) => h.mayPassOn),
+            passOnText(
+              agents.some((h) => h.mayPassOn),
+              agents.flatMap((h) =>
+                passableFrom(
+                  key.agents.flatMap((x) => x.passedTo),
+                  h.agentId,
+                  now,
+                ),
+              ),
+            ),
           );
     }
     case "took-all":
