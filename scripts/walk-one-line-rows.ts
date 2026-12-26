@@ -210,4 +210,21 @@ export default async function walk(w: Walk): Promise<void> {
     await toMerge();
     await shot(as);
   });
+
+  // The front page draws the same row, opened: whose branch it is, is what its picture is for.
+  await page.context().clearCookies();
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const as = `front-${String(width)}-${colorScheme}`;
+      await page.setViewportSize({ width, height: HEIGHT });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.goto(base);
+      const drawn = page.locator("figure.overlap");
+      check(
+        `${as}: it shows whose branch`,
+        await drawn.getByText("backend/goals").isVisible(),
+      );
+      await drawn.scrollIntoViewIfNeeded();
+      await shot(as);
+    }
 }

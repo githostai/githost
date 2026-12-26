@@ -76,6 +76,8 @@ interface Props {
   overlaps?: PullOverlap[];
   /** More work shares these files than `overlaps` holds (repo reads a capped number of rows). */
   overlapsMore?: boolean | undefined;
+  /** Its row stands open: the front page draws it, where nobody can press. */
+  overlapsOpen?: boolean;
   /** The base's required checks with their sources (…/pulls/:n/page): who reported one githost must run. */
   required?: RequiredCheck[];
   /** The viewer may change it (its author, or triage): a draft offers "Ready for review". */
@@ -97,7 +99,7 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, awaits = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread, goesOn, checks = [], statuses = [], checksUnread = false, counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, awaits = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread, goesOn, checks = [], statuses = [], checksUnread = false, counts = false, overlaps = [], overlapsMore = false, overlapsOpen = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 /** What its author asks of whoever merges it, as boxes: by the button, or, until there's one, under what holds it. */
 const asksHtml = await filled(Astro.slots, "asks");
@@ -507,7 +509,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
       {overlaps.length > 0 && (
         <li class="also" data-overlaps={overlaps.length}>
           <span class="disc" aria-hidden="true"><Icon name="people" /></span>
-          <details class="mb-row mb-fold">
+          <details class="mb-row mb-fold" open={overlapsOpen}>
             <summary class="mb-row-t mb-one">{overlaps.length}{overlapsMore && " or more"} other {overlaps.length === 1 && !overlapsMore ? "branch changes" : "branches change"} the same files<span class="mb-then">, so {overlaps.length === 1 && !overlapsMore ? "it" : "they"} may need updating if this merges first</span></summary>
             <ul class="also-list">
               {alsoShown.map((o) => (
