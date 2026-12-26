@@ -257,8 +257,9 @@ by then. Until githost sees production get something that has your change, the m
 seen this go out**, and when it last saw anything go out there. githost sees only what's reported to it, so open the
 website before you ask what's keeping it: somebody may have put your change there by hand. Where something did go out
 since, but from a branch with a history of its own, such as one kept for releases, githost can't tell whether your change
-was in it, and says so. With no deployment to production on record at all, it says nothing. A commit on the default branch
-says the same on its own page.
+was in it, and says so. With no deployment to production on record at all, it says nothing. A commit that was pushed or
+merged straight to the default branch says the same on its own page. For one that came with a pull request, the pull
+request says it.
 
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request
