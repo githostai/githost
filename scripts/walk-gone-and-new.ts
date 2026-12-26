@@ -161,9 +161,10 @@ export default async function walk(w: Walk): Promise<void> {
           [rates, hours, prices],
         ),
         (t) =>
-          t.includes("Mostly rewritten") &&
           t.includes(LOST) &&
-          t.includes("From November"),
+          t.includes("prices.csv 20 lines gone, 20 new") &&
+          t.includes("index.html every sentence still there, 1 new") &&
+          !t.includes("From November"),
       ],
     ];
   const retold = await propose(

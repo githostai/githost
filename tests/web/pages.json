@@ -226,8 +226,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/620d875a37d815d6c09c77b7bc25c21c35f37f50 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/620d875a37d815d6c09c77b7bc25c21c35f37f50 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/9200284fc7ec43f8365456c90ac0783175efa02a renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/9200284fc7ec43f8365456c90ac0783175efa02a renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -344,7 +344,7 @@
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
     "a reader sees issues without triage or close controls, and is told why",
-    "an issue fixed by a pull request: the issue's timeline says where it was mentioned and that the merge closed it, with links",
+    "an issue fixed by a pull request: the pull request shows what it asked, and the issue's timeline says where it was mentioned and that the merge closed it, with links",
     "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls",
     "left off: a conversation opens at the first comment after where its reader got to, and says how many are new",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
@@ -457,6 +457,7 @@
     "a review whose author owes an answer is 'waiting on the author', not 'awaiting a verdict', until the author pushes again",
     "a review whose required check fails waits on its author, with the check named, and isn't offered for approval",
     "a suggestion from the files tab, applied with its button: the pull request gets a new head with the change",
+    "an issue fixed by a pull request: the pull request shows what it asked, and the issue's timeline says where it was mentioned and that the merge closed it, with links",
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
     "comment through the UI reaches the review and the author's feed",
     "merge queue: Add to merge queue and Remove from queue through the PR page's forms; a reader is told why; the queue page empties as it lands; axe-clean",

@@ -3,7 +3,7 @@ import { answering } from "../../../../../lib/answering";
 import { askedPart } from "../../../../../lib/asked-part";
 import TickForm from "../../../../../components/collab/TickForm.astro";
 import { linksToChanges } from "../../../../../lib/links-to-changes";
-import { approvalsOf, saidYes, testedBy } from "../../../../../lib/merge-says";
+import { approvalsOf, besideOverlaps, saidYes, testedBy } from "../../../../../lib/merge-says";
 import { withTickBoxes } from "../../../../../lib/tick-boxes";
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
 import { hearsUnnamed } from "../../../../../lib/hears-unnamed";
@@ -631,7 +631,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
               {asks !== undefined && <MergeAsks slot="asks" asks={asks} html={data.html.asks} merged={pull.merged} who={asker} can={can.can_edit.ok} />}
               {data.places.length > 0 && <WentOut slot="out" repo={name} places={data.places} />}
               {goalSays !== null && goalSays.kind !== "tells" && goalSays.kind !== "goes-on" && me !== null && "accountId" in page.pull.issue.author && <GoalTold slot="told" told={goalSays} agent={{ id: page.pull.issue.author.accountId, login: pull.user.login, shown: sentenceName(pull.user, naming) }} viewer={me.name} repo={name} />}
-              {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
+              {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={overlaps.length > 0 ? besideOverlaps(checks?.check_runs ?? [], requiredChecks) : (checks?.check_runs ?? [])} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
             {asks !== undefined && can.can_edit.ok && <TickForm at="merge" action={here} />}
             {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} plain title={headTitle} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}

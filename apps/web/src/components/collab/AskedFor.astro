@@ -89,6 +89,9 @@ const changed = (w: AskedWords, entry: string, by: string) =>
   .asked-title a { color: inherit; text-decoration: none; }
   .asked-title a:hover { color: var(--fg-accent); text-decoration: underline; }
   .asked-n { color: var(--fg-muted); font-weight: var(--fw-normal); }
+  /* The title and the name under it are both links: each has a line of 24px, and a gap keeps them apart under a thumb. */
+  .asked-one header { display: flex; flex-direction: column; gap: var(--space-pair); }
+  .asked-title, .asked-by { line-height: 24px; }
   .asked-by { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .asked-by a { color: inherit; }
   .asked-says { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
