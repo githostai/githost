@@ -736,6 +736,10 @@ function parseEvent(v: unknown): StreamEvent | null {
             accountId: v.accountId,
             state,
             sentence: v.sentence,
+            // Never a reason to refuse the goal: search goes by its first line then.
+            ...(isStr(v.words) && v.words.length <= ListingGoal.MAX_WHOLE
+              ? { words: v.words }
+              : {}),
             setBy: v.setBy,
             setAt: v.setAt,
             claim,
@@ -1115,7 +1119,7 @@ function parseDeliver(body: unknown): ParsedBatch {
 /** An agent's listing row goes, and what it had spent that wasn't added up yet is, in the same transaction. */
 function unlist(context: Tenant.Context, accountId: number): void {
   const waiting = ListingSql.remove(context.sql, accountId);
-  AskedForOps.gone(context, accountId);
+  AskedForOps.unlisted(context, accountId);
   if (waiting !== undefined) SpendOps.addUp(context.sql, [waiting], Date.now());
 }
 
@@ -1289,29 +1293,27 @@ function applyEvent(
         e.at,
       );
       return true;
-    case "account/goal":
-      ListingSql.setGoal(
-        sql,
-        e.accountId,
-        {
-          state: e.state,
-          sentence: e.sentence,
-          setBy: e.setBy,
-          setAt: e.setAt,
-          claim: e.claim,
-          lastCall: e.lastCall,
-          version: e.version,
-        },
-        e.at,
-      );
-      AskedForOps.follow(context, e.accountId);
+    case "account/goal": {
+      const goal: Listing.Goal = {
+        state: e.state,
+        sentence: e.sentence,
+        setBy: e.setBy,
+        setAt: e.setAt,
+        claim: e.claim,
+        lastCall: e.lastCall,
+        version: e.version,
+      };
+      ListingSql.setGoal(sql, e.accountId, goal, e.at);
+      AskedForOps.told(context, e.accountId, goal, e.words);
       return true;
+    }
     case "account/machine":
       ListingSql.setMachine(sql, e.accountId, e.machine, e.at);
       return true;
     case "account/deleted":
       AgentTimeOps.leaving(sql, e.accountId, Date.now());
       unlist(context, e.accountId);
+      AskedForOps.deleted(context, e.accountId);
       RetiredSql.remove(sql, e.accountId);
       DirectorySql.removeAccount(sql, e.accountId);
       ReachSql.deleteAgentKeys(sql, e.accountId);
@@ -1392,7 +1394,7 @@ function applyEvent(
       );
       if (e.chain !== "unreadable")
         ListingSql.setChain(sql, owner, e.accountId, e.chain);
-      AskedForOps.follow(context, e.accountId);
+      AskedForOps.chained(context, e.accountId);
       MadeOps.chained(
         context,
         e.accountId,

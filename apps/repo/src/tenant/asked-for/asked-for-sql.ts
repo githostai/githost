@@ -1,62 +1,110 @@
-// The asked-for aspect's tables (migrations/asked-for): an entry an agent in FTS5, and which are an issue's title.
+// The asked-for aspect's tables (migrations/asked-for): a row for each goal, and its words in FTS5.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/asked-for/0001-tables.sql";
+import migration0002 from "../../../migrations/asked-for/0002-jobs.sql";
 import type * as AskedFor from "./asked-for.ts";
 
 const askedForMigrations: readonly Migration[] = [
   { aspect: "asked-for", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "asked-for", version: 2, name: "jobs", sql: migration0002 },
 ];
 
-function selectEntry(
+/** How many goals set in one millisecond have an id of their own (0002-jobs.sql). */
+const IN_ONE_MS = 512;
+
+type Row = Omit<AskedFor.Kept, "now"> & { readonly now: number };
+
+const COLUMNS =
+  "j.id, j.account_id AS accountId, j.set_at AS setAt, j.set_by AS setBy, j.words, j.repo_id AS repoId, j.number, " +
+  "j.title, j.now, j.state, j.claim, j.called, j.said_id AS saidId";
+
+const keptOf = (row: Row): AskedFor.Kept => ({ ...row, now: row.now === 1 });
+
+function select(
   sql: SqlStorage,
   accountId: number,
-): AskedFor.Entry | undefined {
-  return sql
-    .exec<{ asked: string; chain: string }>(
-      "SELECT asked, chain FROM asked_for WHERE rowid = ?",
+  setAt: number,
+): AskedFor.Kept | undefined {
+  const row = sql
+    .exec<Row>(
+      "SELECT " + COLUMNS + " FROM job j WHERE account_id = ? AND set_at = ?",
       accountId,
+      setAt,
     )
     .toArray()[0];
+  return row === undefined ? undefined : keptOf(row);
 }
 
-function selectOnIssue(
+/** The goals of `accountId` set after `after` and by `until`, oldest first. */
+const selectBetween = (
   sql: SqlStorage,
   accountId: number,
-): AskedFor.OnIssue | undefined {
-  return sql
-    .exec<{ repoId: number; number: number; title: string; named: string }>(
-      "SELECT repo_id AS repoId, number, title, named FROM asked_for_issue WHERE account_id = ?",
+  after: number,
+  until: number,
+): readonly AskedFor.Kept[] =>
+  sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM job j WHERE account_id = ? AND set_at > ? AND set_at <= ? ORDER BY set_at",
+      accountId,
+      after,
+      until,
+    )
+    .toArray()
+    .map(keptOf);
+
+/** The agent's present goal: one, or none. */
+const selectNow = (
+  sql: SqlStorage,
+  accountId: number,
+): readonly AskedFor.Kept[] =>
+  sql
+    .exec<Row>(
+      "SELECT " + COLUMNS + " FROM job j INDEXED BY job_now WHERE account_id = ? AND now = 1",
       accountId,
     )
-    .toArray()[0];
-}
+    .toArray()
+    .map(keptOf);
 
-/** The goal it has or last finished, as its listing row says it; undefined with none, or no row. */
-function selectGoal(sql: SqlStorage, accountId: number): string | undefined {
-  return sql
-    .exec<{ goal: string }>(
-      "SELECT goal_sentence AS goal FROM agent_listing WHERE account_id = ? AND goal_state <> 'cleared' AND goal_sentence <> ''",
+/** Whether the agent was given another goal after the one set at `setAt`. */
+const hadLater = (
+  sql: SqlStorage,
+  accountId: number,
+  setAt: number,
+): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM job WHERE account_id = ? AND set_at > ? LIMIT 1",
       accountId,
+      setAt,
     )
-    .toArray()[0]?.goal;
-}
+    .toArray().length > 0;
 
-/** The issue that `goal` names in one of this owner's repositories, its title '' until it's told; undefined for another owner's. */
+/** An id for a goal set at `setAt`: after every other set by then. */
+const nextId = (sql: SqlStorage, setAt: number): number =>
+  sql
+    .exec<{ id: number }>(
+      "SELECT COALESCE(max(id) + 1, ?1) AS id FROM job WHERE id BETWEEN ?1 AND ?1 + ?2",
+      setAt * IN_ONE_MS,
+      IN_ONE_MS - 1,
+    )
+    .one().id;
+
+/** The issue that a goal names in one of this owner's repositories, its title '' until it's told; undefined for another owner's. */
 function selectNamed(
   sql: SqlStorage,
   ownerId: number,
-  goal: string,
   { owner, name, number }: AskedFor.Named,
 ): AskedFor.OnIssue | undefined {
   return sql
-    .exec<{ repoId: number; number: number; title: string; named: string }>(
-      "SELECT r.repo_id AS repoId, CAST(?1 AS INTEGER) AS number, COALESCE(v.title, '') AS title, ?2 AS named " +
-        "FROM accounts o CROSS JOIN repos r ON r.owner_id = o.account_id AND r.name_lc = lower(?3) " +
+    .exec<{ repoId: number; number: number; title: string }>(
+      "SELECT r.repo_id AS repoId, CAST(?1 AS INTEGER) AS number, COALESCE(v.title, '') AS title " +
+        "FROM accounts o CROSS JOIN repos r ON r.owner_id = o.account_id AND r.name_lc = lower(?2) " +
         "LEFT JOIN reviews v ON v.repo_id = r.repo_id AND v.number = ?1 " +
-        "WHERE o.account_id = ?4 AND lower(o.login) = ?5",
+        "WHERE o.account_id = ?3 AND lower(o.login) = ?4",
       number,
-      goal,
       name,
       ownerId,
       owner,
@@ -64,86 +112,144 @@ function selectNamed(
     .toArray()[0];
 }
 
-/** Its entry as it stands now, replacing what it had. */
-function put(
-  sql: SqlStorage,
-  accountId: number,
-  entry: AskedFor.Entry,
-  on: AskedFor.OnIssue | undefined,
-): void {
-  remove(sql, accountId);
+/** The goal as it stands now, in place of what was kept of it. */
+function put(sql: SqlStorage, job: AskedFor.Kept): void {
   sql.exec(
-    "INSERT INTO asked_for (rowid, asked, chain) VALUES (?, ?, ?)",
-    accountId,
-    entry.asked,
-    entry.chain,
+    "INSERT INTO job (id, account_id, set_at, set_by, words, repo_id, number, title, now, state, claim, called, said_id) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET set_by = excluded.set_by, " +
+      "words = excluded.words, repo_id = excluded.repo_id, number = excluded.number, title = excluded.title, " +
+      "now = excluded.now, state = excluded.state, claim = excluded.claim, called = excluded.called, " +
+      "said_id = excluded.said_id",
+    job.id,
+    job.accountId,
+    job.setAt,
+    job.setBy,
+    job.words,
+    job.repoId,
+    job.number,
+    job.title,
+    job.now ? 1 : 0,
+    job.state,
+    job.claim,
+    job.called,
+    job.saidId,
   );
-  if (on !== undefined)
+}
+
+/** Its words in the index as these; null: it has none there. Written only where that changes something. */
+function index(
+  sql: SqlStorage,
+  id: number,
+  entry: { readonly asked: string; readonly who: string } | null,
+): void {
+  const held = sql
+    .exec<{ asked: string; who: string }>(
+      "SELECT asked, who FROM job_words WHERE rowid = ?",
+      id,
+    )
+    .toArray()[0];
+  if (held?.asked === entry?.asked && held?.who === entry?.who) return;
+  if (held !== undefined)
+    sql.exec("DELETE FROM job_words WHERE rowid = ?", id);
+  if (entry !== null)
     sql.exec(
-      "INSERT INTO asked_for_issue (account_id, repo_id, number, title, named) VALUES (?, ?, ?, ?, ?)",
-      accountId,
-      on.repoId,
-      on.number,
-      on.title,
-      on.named,
+      "INSERT INTO job_words (rowid, asked, who) VALUES (?, ?, ?)",
+      id,
+      entry.asked,
+      entry.who,
     );
 }
 
-function remove(sql: SqlStorage, accountId: number): void {
-  sql.exec("DELETE FROM asked_for WHERE rowid = ?", accountId);
-  sql.exec("DELETE FROM asked_for_issue WHERE account_id = ?", accountId);
+function remove(sql: SqlStorage, id: number): void {
+  sql.exec("DELETE FROM job_words WHERE rowid = ?", id);
+  sql.exec("DELETE FROM job WHERE id = ?", id);
 }
 
+/** The agent's newest status since `since`: nothing where it said none, or took it back. */
+const lastSaid = (
+  sql: SqlStorage,
+  accountId: number,
+  since: number,
+): number | null =>
+  sql
+    .exec<{ seq: number; at: number; gone: number }>(
+      "SELECT seq, at, removed_at IS NOT NULL AS gone FROM status INDEXED BY status_agent WHERE agent_id = ? ORDER BY seq DESC LIMIT 1",
+      accountId,
+    )
+    .toArray()
+    .find((s) => s.at >= since && s.gone === 0)?.seq ?? null;
+
+/** What the agent said since `since`, newest first, but for what was taken back: one range of its statuses. */
+const saidSince = (
+  sql: SqlStorage,
+  accountId: number,
+  since: number,
+): readonly { readonly id: number; readonly at: number }[] =>
+  sql
+    .exec<{ id: number; at: number }>(
+      "SELECT seq AS id, at FROM status INDEXED BY status_agent WHERE agent_id = ? AND at >= ? AND removed_at IS NULL ORDER BY seq DESC",
+      accountId,
+      since,
+    )
+    .toArray();
+
+function setSaid(sql: SqlStorage, id: number, saidId: number): void {
+  sql.exec("UPDATE job SET said_id = ? WHERE id = ?", saidId, id);
+}
+
+/** When the agent's first goal after `after` was set; undefined for none. */
+const selectNextAt = (
+  sql: SqlStorage,
+  accountId: number,
+  after: number,
+): number | undefined =>
+  sql
+    .exec<{ at: number }>(
+      "SELECT set_at AS at FROM job WHERE account_id = ? AND set_at > ? ORDER BY set_at LIMIT 1",
+      accountId,
+      after,
+    )
+    .toArray()[0]?.at;
+
 /**
- * The issue `number` of `repoId`, or every one of its issues (null), changed, went or came back: the words of each agent
- * whose goal it is are its title as `reviews` holds it now, and none while it's gone. What's held there decides, never
- * the delivery, which may be an older one.
+ * The issue `number` of `repoId`, or every one of its issues (null), changed, went or came back: the words of each goal
+ * that is it are its title as `reviews` holds it now, and none while it's gone. What's held there decides, never the
+ * delivery, which may be an older one.
  */
 function retitle(sql: SqlStorage, repoId: number, number: number | null): void {
   const stale = sql
     .exec<{ id: number; title: string }>(
-      "SELECT i.account_id AS id, COALESCE(v.title, '') AS title FROM asked_for_issue i " +
-        "LEFT JOIN reviews v ON v.repo_id = i.repo_id AND v.number = i.number WHERE i.repo_id = ? " +
-        (number === null ? "" : "AND i.number = ? ") +
-        "AND i.title <> COALESCE(v.title, '')",
+      "SELECT j.id, COALESCE(v.title, '') AS title FROM job j INDEXED BY job_issue " +
+        "LEFT JOIN reviews v ON v.repo_id = j.repo_id AND v.number = j.number WHERE j.repo_id = ? " +
+        (number === null ? "" : "AND j.number = ? ") +
+        "AND j.title <> COALESCE(v.title, '')",
       repoId,
       ...(number === null ? [] : [number]),
     )
     .toArray();
   for (const { id, title } of stale) {
-    sql.exec(
-      "UPDATE asked_for_issue SET title = ? WHERE account_id = ?",
-      title,
-      id,
-    );
-    sql.exec("UPDATE asked_for SET asked = ? WHERE rowid = ?", title, id);
+    sql.exec("UPDATE job SET title = ? WHERE id = ?", title, id);
+    sql.exec("UPDATE job_words SET asked = ? WHERE rowid = ?", title, id);
   }
 }
 
-type Matched = {
-  readonly accountId: number;
-  /** The repository of the issue whose title matched; null where the goal's own words did. */
-  readonly repoId: number | null;
-  /** When it was asked. */
-  readonly at: number;
-};
-
-/** The agents whose entry matches: at most `limit`, the newest made. */
+/** The goals whose entry matches: at most `limit`, those asked last, newest first. */
 const matching = (
   sql: SqlStorage,
   match: string,
   limit: number,
-): readonly Matched[] =>
+): readonly AskedFor.Kept[] =>
   sql
-    .exec<Matched>(
-      "SELECT asked_for.rowid AS accountId, i.repo_id AS repoId, COALESCE(l.goal_set_at, 0) AS at FROM asked_for " +
-        "CROSS JOIN agent_listing l ON l.account_id = asked_for.rowid " +
-        "LEFT JOIN asked_for_issue i ON i.account_id = asked_for.rowid " +
-        "WHERE asked_for MATCH ? ORDER BY asked_for.rowid DESC LIMIT ?",
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM job_words CROSS JOIN job j ON j.id = job_words.rowid " +
+        "WHERE job_words MATCH ? ORDER BY job_words.rowid DESC LIMIT ?",
       match,
       limit,
     )
-    .toArray();
+    .toArray()
+    .map(keptOf);
 
 /** Those of `ids` whose entry matches. */
 const matchingOf = (
@@ -153,7 +259,7 @@ const matchingOf = (
 ): readonly number[] =>
   sql
     .exec<{ id: number }>(
-      "SELECT rowid AS id FROM asked_for WHERE asked_for MATCH ? AND rowid IN (SELECT value FROM json_each(?))",
+      "SELECT rowid AS id FROM job_words WHERE job_words MATCH ? AND rowid IN (SELECT value FROM json_each(?))",
       match,
       JSON.stringify(ids),
     )
@@ -162,13 +268,20 @@ const matchingOf = (
 
 export {
   askedForMigrations as migrations,
+  hadLater,
+  index,
+  lastSaid,
   matching,
   matchingOf,
+  nextId,
   put,
   remove,
   retitle,
-  selectEntry,
-  selectGoal,
+  select,
+  selectBetween,
   selectNamed,
-  selectOnIssue,
+  saidSince,
+  selectNextAt,
+  selectNow,
+  setSaid,
 };

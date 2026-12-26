@@ -2484,7 +2484,8 @@ async function tenantListingRows(
 async function tenantAskedFor(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  { q, limit }: AskedFor.Query,
+  { q, limit, earlier = 0 }: Pick<AskedFor.Query, "q" | "limit"> &
+    Partial<Pick<AskedFor.Query, "earlier">>,
 ): Promise<AskedFor.Found> {
   return (
     await callTenant(
@@ -2492,9 +2493,22 @@ async function tenantAskedFor(
       ref,
       "GET",
       "/agents/asked-for?" +
-        new URLSearchParams({ q, limit: String(limit) }).toString(),
+        new URLSearchParams({
+          q,
+          limit: String(limit),
+          earlier: String(earlier),
+        }).toString(),
     )
   ).json<AskedFor.Found>();
+}
+
+/** An agent's account tells the goals it was given between two moments again, as auth's replication seal. */
+async function tenantTellGoals(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: AskedFor.ToldAgain,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/agents/goals", body);
 }
 
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
@@ -3274,6 +3288,7 @@ export {
   tenantSpent as spent,
   tenantListingRows as listingRows,
   tenantAskedFor as askedFor,
+  tenantTellGoals as tellGoals,
   tenantFeedAgentsNow as feedAgentsNow,
   tenantFeedEvents as feedEvents,
   tenantFeedHead as head,

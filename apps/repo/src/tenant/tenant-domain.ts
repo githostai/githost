@@ -1249,6 +1249,13 @@ class TenantDomain extends DurableObject<Env> {
             );
       case "feed":
         return this.feed(access, key, url);
+      case "goals": {
+        const goals = AskedForOps.toldAgainOf(await readObject(request));
+        this.transact(() => {
+          AskedForOps.toldAgain(access.context, goals);
+        });
+        return new Response(null, { status: 204 });
+      }
       case "asked-for":
         return json(
           await AskedForOps.find(access, AskedForOps.queryOf(url.searchParams)),
