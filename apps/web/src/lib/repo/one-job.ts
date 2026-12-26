@@ -3,6 +3,7 @@
 // the last push, a reader would see one deleted file, and the rule that's gone would be in the push before it.
 import type * as Goal from "@githost/auth/goal";
 import { closingReferences } from "@githost/lib/closing-words";
+import { onlyRef } from "../status-refs.ts";
 
 export interface Pushed {
   readonly old: string;
@@ -27,7 +28,7 @@ export interface Job<C> {
   readonly mine: number;
   /** Which of them says what they're for; undefined when none does. */
   readonly names: number | undefined;
-  /** No commit says what it's for: its issue is the goal the agent had. With neither, `steps` is the commit's own push. */
+  /** No commit says what it's for: it's what was pushed under the goal the agent had. With neither, `steps` is the commit's own push. */
   readonly byGoal: boolean;
   /** The issues it's for, as `owner/name#3`. */
   readonly issues: readonly string[];
@@ -54,10 +55,30 @@ export function issuesOf(message: string, repo: string): string[] {
   ];
 }
 
+/** A goal as whoever set it gave it, for a reader who may read the agent's goals. */
+export interface GoalSaid {
+  /** Its act's number, which the agent's page of goals has it by. */
+  readonly seq: number;
+  readonly by: number;
+  readonly at: number;
+  /** Undefined where it was only an issue's name. */
+  readonly words: string | undefined;
+  /** The brief under it; undefined where there's none, or this reader isn't given it. */
+  readonly body: string | undefined;
+  /** Its issue in another repository: never shown before that issue is read as the viewer. */
+  readonly elsewhere:
+    | { readonly repo: string; readonly number: number }
+    | undefined;
+}
+
 /** The goal an agent had at some time. */
 export interface GoalThen {
-  /** The same for two times when it was at the same thing: its issue, or else which goal it was. */
+  /**
+   * The same for two times when it was at the same thing: its issue, or else which goal it was. Only for telling one from
+   * another: it can hold the name of a repository that the viewer may not see, so it never reaches a page or a log.
+   */
   readonly key: string;
+  readonly said: GoalSaid;
   /**
    * As `owner/name#3`; undefined where it was set in words, or its issue is in another repository: whoever may read the
    * agent's goals may not be able to read that one, and mustn't be told its name.
@@ -90,16 +111,34 @@ export function goalAt(
 }
 
 function goalOf(
-  { seq, goal }: Extract<Goal.ActShown, { readonly kind: "set" }>,
+  { seq, by, at, goal }: Extract<Goal.ActShown, { readonly kind: "set" }>,
   repo: string,
 ): GoalThen | undefined {
   if (goal === null) return undefined;
-  if (goal.issue === null)
-    return { key: `goal ${String(seq)}`, issue: undefined };
-  const { repository, number } = goal.issue;
-  const key = `${repository.toLowerCase()}#${String(number)}`;
-  const here = repository.toLowerCase() === repo.toLowerCase();
-  return { key, issue: here ? key : undefined };
+  const { issue } = goal;
+  const key =
+    issue === null
+      ? `goal ${String(seq)}`
+      : `${issue.repository.toLowerCase()}#${String(issue.number)}`;
+  const here = issue?.repository.toLowerCase() === repo.toLowerCase();
+  const sentence = goal.sentence?.trim() ?? "";
+  const body = goal.body?.trim() ?? "";
+  return {
+    key,
+    issue: here ? key : undefined,
+    said: {
+      seq,
+      by,
+      at,
+      words:
+        sentence === "" || onlyRef(sentence) !== null ? undefined : sentence,
+      body: body === "" ? undefined : body,
+      elsewhere:
+        issue === null || here
+          ? undefined
+          : { repo: issue.repository, number: issue.number },
+    },
+  };
 }
 
 /**
@@ -151,7 +190,7 @@ export function jobOf<C extends Told>(
       : all.findLastIndex(
           (s, i) => i >= start && i < mine && s.issues.length > 0,
         );
-  const byGoal = named < 0 && goal?.issue !== undefined;
+  const byGoal = named < 0 && goal !== undefined;
   const names = byGoal ? mine : named;
   if (names < 0)
     return {
@@ -162,7 +201,11 @@ export function jobOf<C extends Told>(
       issues: [],
       beside: run.filter((_, i) => i !== mine && i >= start && i < end),
     };
-  const ours = byGoal ? [goal.issue] : (all[names]?.issues ?? []);
+  const ours = !byGoal
+    ? (all[names]?.issues ?? [])
+    : goal.issue === undefined
+      ? []
+      : [goal.issue];
   const another = (s: (typeof all)[number]): boolean =>
     s.issues.length > 0
       ? !s.issues.some((n) => ours.includes(n))

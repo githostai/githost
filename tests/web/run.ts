@@ -5628,6 +5628,101 @@ jobs:
     });
   });
   await check(
+    "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
+    async () => {
+      const agent = await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "by-goal",
+        ownerToken: ada.token,
+      });
+      const auth = `Bearer ${ada.token}`;
+      const R = "/api/v3/repos/ada/by-goal-site";
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "by-goal-site", private: false, auto_init: true },
+      });
+      await grant("ada/by-goal-site", agent, "push", ada);
+      const goal = (body: object): Promise<unknown> =>
+        api("PUT", "/api/v3/users/ada%2Fby-goal/goal", { auth, body });
+      const push = async (path: string): Promise<string> =>
+        (
+          await api<{ commit: { sha: string } }>(
+            "PUT",
+            `${R}/contents/${path}`,
+            {
+              auth: `Bearer ${agent.token}`,
+              body: { message: `Write ${path}`, content: btoa("Words.\n") },
+            },
+          )
+        ).commit.sha;
+      const words = "Say when the ferry leaves";
+      const brief = "Keep the winter times, whatever the old page says.";
+      await goal({ sentence: words, body: brief });
+      const at = `/ada/by-goal-site/commit/${await push("ferry.md")}`;
+      const hers = await b.get(at);
+      expect(
+        hers.status === 200 &&
+          hers.html.includes("You asked for") &&
+          hers.html.includes(words) &&
+          hers.html.includes(brief),
+        `ada isn't told what she asked for: ${String(hers.status)}`,
+      );
+      const v = await audit(at, hers.html);
+      expect(v.length === 0, v.join("\n    "));
+      const visitor = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "on-the-quay",
+      });
+      const them = browser();
+      await them.post("/signin", {
+        name: visitor.name,
+        token: visitor.token,
+      });
+      for (const [who, as] of [
+        ["signed out", browser()],
+        ["passing by", them],
+      ] as const) {
+        const r = await as.get(at);
+        expect(r.status === 200, `${who}: ${String(r.status)}`);
+        for (const never of [words, brief, "goal when it pushed"])
+          expect(!r.html.includes(never), `${who} reads "${never}"`);
+        expect(
+          r.html.includes("This doesn&#39;t say which request it&#39;s for.") ||
+            r.html.includes("This doesn't say which request it's for."),
+          `${who} isn't told that nothing says what it's for`,
+        );
+      }
+      // Another repository's issue: by its title to her, who can read it, and to nobody else.
+      const title = "The harbormaster's own list";
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "by-goal-plans", private: true },
+      });
+      const { number } = await api<{ number: number }>(
+        "POST",
+        "/api/v3/repos/ada/by-goal-plans/issues",
+        { auth, body: { title } },
+      );
+      await goal({
+        sentence: `ada/by-goal-plans#${String(number)}`,
+        issue: { repository: "ada/by-goal-plans", number },
+      });
+      const next = `/ada/by-goal-site/commit/${await push("list.md")}`;
+      const told = await b.get(next);
+      expect(
+        told.html.includes("The harbormaster") && !told.html.includes(words),
+        "ada isn't told the issue in her other repository, or reads the goal before it",
+      );
+      for (const as of [browser(), them]) {
+        const { html } = await as.get(next);
+        expect(
+          !html.includes("harbormaster") && !html.includes("by-goal-plans"),
+          "somebody who can't read the private repository is told its name",
+        );
+      }
+    },
+  );
+  await check(
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     async () => {
       await adaBot();

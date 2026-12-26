@@ -1,0 +1,95 @@
+/* What the work was asked for, beside it: an issue's words (collab/AskedFor.astro), or a goal's (collab/AskedByGoal.astro). */
+.asked {
+  border: 1px solid var(--border-surface);
+  border-radius: var(--radius-container);
+  background: var(--bg-canvas);
+  box-shadow: var(--shadow-card);
+}
+.asked-h {
+  margin: 0;
+  padding: var(--space-inline) var(--pad-inline);
+  border-bottom: 1px solid var(--border-muted);
+  font-size: var(--text-md);
+  font-weight: var(--fw-semibold);
+  overflow-wrap: anywhere;
+}
+.asked-one,
+.asked-line {
+  padding: var(--space-parts) var(--pad-inline);
+}
+.asked-one,
+.asked-later,
+.asked-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-inline);
+}
+.asked-line + .asked-one {
+  padding-block-start: 0;
+}
+.asked-one + :is(.asked-one, .asked-line) {
+  border-top: 1px solid var(--border-muted);
+}
+.asked-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--fw-semibold);
+  overflow-wrap: anywhere;
+}
+.asked-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.asked-title a:hover {
+  color: var(--fg-accent);
+  text-decoration: underline;
+}
+.asked-n {
+  color: var(--fg-muted);
+  font-weight: var(--fw-normal);
+}
+/* The title and the name under it are both links: each has a line of 24px, and a gap keeps them apart under a thumb. */
+.asked-one header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-pair);
+}
+.asked-title,
+.asked-by {
+  line-height: 24px;
+}
+.asked-by {
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--fg-muted);
+}
+.asked-by a {
+  color: inherit;
+}
+.asked-says {
+  margin: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.asked-quiet {
+  color: var(--fg-muted);
+}
+.asked-changed {
+  font-weight: var(--fw-medium);
+}
+.asked-k {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+}
+.asked blockquote {
+  margin: 0;
+  padding-inline-start: var(--space-parts);
+  border-inline-start: 2px solid var(--border-default);
+  max-inline-size: var(--measure);
+  min-width: 0;
+}
+.asked-words {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
