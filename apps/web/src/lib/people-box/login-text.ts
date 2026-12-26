@@ -24,10 +24,20 @@ export const ownedBy = (owner: string, typed: string): string => {
   return t === "" || t.includes("/") ? t : `${owner}/${t}`;
 };
 
+/** The most suggested at once: fewer is everybody there is. */
+export const MOST = 10;
+
 /** Which agents a box offers, where it asks for an agent alone. */
 export type AgentsFrom =
-  /** Who can work in this repository (`owner/name`); with `readers`, whoever has any access to it. */
-  | { readonly in: string; readonly readers?: boolean }
+  /**
+   * Who can work in this repository (`owner/name`); with `readers`, whoever has any access to it, and with `people`,
+   * the people who have too.
+   */
+  | {
+      readonly in: string;
+      readonly readers?: boolean;
+      readonly people?: boolean;
+    }
   /** This account's own. */
   | { readonly of: string };
 
@@ -126,4 +136,15 @@ export function standingWords(
           : `Not in ${org}.`,
   ].filter((x) => x !== "");
   return said.length === 0 ? undefined : said.join(" ");
+}
+
+/** `all`, an agent that's stopped or out of budget after the rest, unless `near` names it. */
+export function hearersFirst(
+  all: readonly Suggestion[],
+  near: readonly string[],
+): Suggestion[] {
+  const close = new Set(near.map((l) => l.toLowerCase()));
+  const hears = (one: Suggestion): boolean =>
+    one.held === undefined || close.has(one.login.toLowerCase());
+  return [...all.filter(hears), ...all.filter((one) => !hears(one))];
 }

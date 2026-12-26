@@ -40,6 +40,20 @@ interface GithubAbout {
   readonly description: string;
   readonly homepage: string;
   readonly topics: readonly string[];
+  /** Whether only some may read it; undefined where GitHub didn't say. */
+  readonly private?: boolean | undefined;
+}
+
+/**
+ * A host whose putting a website online can be told from GitHub's record of deployments: Vercel, whose app writes there as
+ * itself, and GitHub Pages. Netlify's and Cloudflare's apps mostly don't write there (githost#1115).
+ */
+type GithubSiteHost = "vercel" | "github-pages";
+
+interface GithubSite {
+  readonly host: GithubSiteHost;
+  /** When it last put something online. */
+  readonly at: number;
 }
 
 type GithubList =
@@ -313,6 +327,10 @@ const latestAddress = ({ owner, name }: GithubRepository): string =>
 const aboutAddress = ({ owner, name }: GithubRepository): string =>
   `${API}/repos/${owner}/${name}`;
 
+/** The newest deployments: enough to meet one of the site itself among a day's previews. */
+const deploymentsAddress = ({ owner, name }: GithubRepository): string =>
+  `${API}/repos/${owner}/${name}/deployments?per_page=30`;
+
 /** The newest issue or pull request alone, whose number is the highest: a page of `issues`. */
 const newestPage = ({ owner, name }: GithubRepository): string =>
   `${API}/repos/${owner}/${name}/issues?state=all&sort=created&direction=desc&per_page=1`;
@@ -352,7 +370,7 @@ function nextOf(
 }
 
 /**
- * The address to fetch for `url` where it's one a copy reads: a page of a list, a repository's latest release, or the repository itself.
+ * The address to fetch for `url` where it's one a copy reads: a page of a list, a repository's latest release, its newest deployments, or the repository itself.
  * auth asks for nothing else as githost's own app (its github-page-ops.ts).
  */
 function copied(url: string): string | undefined {
@@ -360,6 +378,7 @@ function copied(url: string): string | undefined {
   return at !== undefined &&
     (at.rest === "" ||
       at.rest === "releases/latest" ||
+      at.rest === "deployments" ||
       Object.values(LISTS).some(({ path }) => path.test(at.rest)))
     ? at.href
     : undefined;
@@ -771,14 +790,58 @@ async function readAbout(
     });
     const about: unknown = text === null ? null : JSON.parse(text);
     const homepage = textOf(at(about, "homepage")) ?? "";
+    const closed = at(about, "private");
+    const isPrivate = typeof closed === "boolean" ? closed : undefined;
     return {
       description: textOf(at(about, "description")) ?? "",
       // GitHub keeps whatever was typed there.
       homepage: /^https?:\/\//i.test(homepage) ? homepage : "",
       topics: listOf(at(about, "topics")).map(textOf).filter(present),
+      private: isPrivate,
     };
   } catch {
     return nothing;
+  }
+}
+
+/** Which host a deployment is one of; undefined for any other's. */
+function siteHostOf(deployment: unknown): GithubSiteHost | undefined {
+  // Only the app itself has a login with brackets, so nobody else's deployment reads as Vercel's.
+  if (textOf(at(at(deployment, "creator"), "login")) === "vercel[bot]")
+    return "vercel";
+  return textOf(at(deployment, "environment")) === "github-pages"
+    ? "github-pages"
+    : undefined;
+}
+
+/**
+ * What puts the repository's website online, by its newest deployment there: undefined where none is by a host that can
+ * be told, or GitHub won't say (a token that may not read them), or not now. One call.
+ */
+async function readSite(
+  send: GithubSend,
+  repository: GithubRepository,
+  token: string | null,
+  now: number,
+): Promise<GithubSite | undefined> {
+  const got = await ask(send, deploymentsAddress(repository), token, now);
+  if (got.kind !== "answer") return undefined;
+  try {
+    const text = await textWithin(got.res, MAX_PAGE_BYTES, {
+      status: 413,
+      type: "too-large",
+      message: "GitHub's deployments are too large",
+    });
+    const sites = listOf(text === null ? null : JSON.parse(text)).flatMap(
+      (deployment): GithubSite[] => {
+        const host = siteHostOf(deployment);
+        const made = timeOf(at(deployment, "created_at"));
+        return host === undefined || made === null ? [] : [{ host, at: made }];
+      },
+    );
+    return sites.toSorted((a, b) => b.at - a.at)[0];
+  } catch {
+    return undefined;
   }
 }
 
@@ -800,6 +863,8 @@ export type {
   GithubReview as Review,
   GithubAnswer as Answer,
   GithubSend as Send,
+  GithubSite as Site,
+  GithubSiteHost as SiteHost,
 };
 export {
   copied,
@@ -809,6 +874,7 @@ export {
   readAbout,
   readLatest,
   readPage,
+  readSite,
   repositoryOf,
   reviewedAt,
   reviewsPage,

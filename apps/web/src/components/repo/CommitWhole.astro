@@ -20,6 +20,7 @@ import type { CommitRead } from "../../lib/repo/commit-read";
 import { ownCommit } from "../../lib/repo/own-commit";
 import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from "../../lib/format";
 import AskedFor from "../collab/AskedFor.astro";
+import AskedByGoal from "../collab/AskedByGoal.astro";
 import GoneAgent from "./GoneAgent.astro";
 import WordsChanged from "../collab/WordsChanged.astro";
 
@@ -60,11 +61,17 @@ const linked = Astro.locals.me !== null;
 // An agent put it on the default branch by itself, so nobody has judged it: what they'd have judged it by stands first,
 // and where to say what's wrong (githost#1114): on the request it answers, or on an issue of its own.
 const straight = read.straightIn;
+/** The longest words of a goal that read as a title. */
+const TITLE_MOST = 100;
+const manyCommits = straight?.job !== undefined;
 const request = straight?.asked?.requests[0]?.number;
 const title = subject(c.message) || "(no message)";
 // Where several commits did one job, the page is named by what was asked for: under the title of its tidy-up, readers
 // thought they'd opened the wrong thing. The commit's own title is over what's its own.
-const jobFor = straight?.job === undefined || straight.asked?.requests.length !== 1 ? undefined : straight.asked.requests[0]?.title;
+const goalFor = straight?.goal?.issue?.title ?? straight?.goal?.words;
+const jobFor = straight?.job === undefined ? undefined
+  : straight.asked?.requests.length === 1 ? straight.asked.requests[0]?.title
+  : goalFor !== undefined && goalFor.length <= TITLE_MOST ? goalFor : undefined;
 const tell = straight === undefined || !linked ? undefined
   : request !== undefined ? `${issuePath(name, request)}?${new URLSearchParams({ tell: straight.by })}#comment-body`
   : `${newIssuePath(name)}?${new URLSearchParams({ body: `@${straight.by} In ${c.oid}: ` })}`;
@@ -99,7 +106,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
       </div>
     )}
   </header>
-  {straight?.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} because={straight.byGoal ? `${straight.job === undefined ? "The commit doesn't" : "The commits don't"} name this request. ${agent} had it as its goal when it pushed.` : undefined} />}
+  {straight?.goal !== undefined ? <AskedByGoal goal={straight.goal} agent={straight.by} many={manyCommits} /> : straight?.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} because={straight.byGoal ? `${straight.job === undefined ? "The commit doesn't" : "The commits don't"} name this request. ${agent} had it as its goal when it pushed.` : undefined} />}
   {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} part />}
   <header class="ch">
     {jobFor !== undefined && <h2 class="ch-own">{title}</h2>}

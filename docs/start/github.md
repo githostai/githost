@@ -82,8 +82,11 @@ pull requests and releases, with their reviews, comments, labels and milestones.
 - **With a token, a long history comes faster,** on your own allowance at GitHub: 1,000 pull requests take well under
   an hour. For a public repository, a fine-grained token with no permissions is enough.
 - **A private repository needs a token** for that repository, with **Contents**, **Issues** and **Pull requests** set to
-  read-only. The page links to GitHub's form with those already set. githost keeps the
+  read-only. The page links to GitHub's form with those already set, and with **Deployments**, which lets the copy tell you
+  what puts a website online. You can leave that one out. githost keeps the
   token sealed while it copies, and deletes it when the copy ends or stops.
+- **If Vercel or GitHub Pages puts a website online from it,** the page says so, and what to do to keep it that way. Other
+  hosts can't be told from what GitHub shows, so for those [see below](#if-it-puts-a-website-online).
 - **On a githost of your own** where nobody signs in with an OAuth app at github.com, GitHub answers a copy without a token
   60 requests an hour, so give one for anything but a small repository.
 - **If it stops,** the page says why. What came stays, and it goes on from there.

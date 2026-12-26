@@ -103,8 +103,11 @@ const set = (at: number, version: number, number?: number): Act => ({
   ...act(at, version),
   kind: "set",
   goal: {
-    sentence: "Make it shorter",
-    body: "",
+    sentence:
+      number === undefined
+        ? "Make it shorter"
+        : `Harbor/host#${String(number)}`,
+    body: number === undefined ? "Keep every rule." : null,
     issue: number === undefined ? null : { repository: "Harbor/host", number },
   },
 });
@@ -202,10 +205,17 @@ void test("a goal that is another repository's issue is never named: its reader 
   const there = goalAt(history, 100, "harbor/site");
   assert.ok(there !== undefined, "it still tells one goal from the next");
   assert.equal(there.issue, undefined);
-  const all = made(["Shorter"]);
-  const job = jobOf(all.run, all.commits, "1", "harbor/site", (at) =>
-    goalAt(history, at, "harbor/site"),
-  );
-  assert.deepEqual(job?.issues, []);
-  assert.equal(job.byGoal, false);
+  assert.equal(there.said.words, undefined, "nor said as its words");
+  assert.deepEqual(there.said.elsewhere, { repo: "Harbor/host", number: 3 });
+});
+
+void test("a goal set in words: what was pushed under it is the job, and its words are said", () => {
+  const all = made(["Before"], ["Shorter"], ["Tidy"], ["The next thing"]);
+  const history = [set(350, 3), set(150, 2), set(50, 1)];
+  for (const oid of ["2", "3"])
+    assert.deepEqual(under(all, oid, history), [["2", "3"], [], true]);
+  const said = goalAt(history, 200, "harbor/host")?.said;
+  assert.equal(said?.words, "Make it shorter");
+  assert.equal(said.body, "Keep every rule.");
+  assert.equal(said.at, 150);
 });

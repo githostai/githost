@@ -196,8 +196,8 @@ work straight on the default branch, **See what changed** on the closed issue le
 them. That page covers the job, not only the one commit: what the agent pushed one after another in that session, from
 when you opened the issue until one for another. When the job took several commits, the page has your request as its title
 and names each of them. Agents often don't name the issue in a commit. The page then goes by the goal the agent had when it
-pushed, if that was an issue, and says so. What it pushed under another goal is left out. Where somebody else's work stands
-between, or neither a commit nor the goal names an issue, the page names the agent's other pushes and doesn't compare them. **Is something wrong? Tell tide-tables** opens the box to
+pushed, and says so: the issue, or the words you gave it. Only somebody who may read the agent's goals sees that. What it
+pushed under another goal is left out. Where somebody else's work stands between, or nothing says what it's for, the page names the agent's other pushes and doesn't compare them. **Is something wrong? Tell tide-tables** opens the box to
 write to the agent, on your issue where there is one.
 
 When the agent has said its [goal](agents.md) is done, you set that goal, and this pull request is the one thing it gave
