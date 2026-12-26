@@ -180,7 +180,7 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
     <Follow on={mirror !== null && mirror.pending && cant === undefined} now={mirror === null ? undefined : mirror.pending ? "A push is on its way" : failure !== undefined ? "Last push failed" : "Pushed"}>
     <div class="stack-lg">
       {did === "set" && <div data-live-part="pressed">{failure !== undefined
-        ? <Flash variant="danger" title="Set up, but the first push failed." focus>Why is below. It tries again after every push here.</Flash>
+        ? <Flash variant="danger" title="Set up, but the first push failed." focus>Why is below.</Flash>
         : <Flash variant="success" title={mirror?.pending === true ? "Set up. The first push is on its way." : "Mirrored."} focus>It pushes there after every push here.</Flash>}</div>}
       {did === "pushing" && <div data-live-part="pressed">{failure !== undefined
         ? <Flash variant="danger" title="Not pushed." focus>Why is below.</Flash>

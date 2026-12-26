@@ -503,8 +503,7 @@ describe("the setting", () => {
     expect(await access()).toMatchObject({ visibility: "disabled", total: 0 });
     expect(await also([MEMBER])).toBe(204);
     expect(await also([OUTSIDE])).toBe(204);
-    const { visibility, total } = await access();
-    expect({ visibility, total }).toEqual({
+    expect(await access()).toMatchObject({
       visibility: "selected_members",
       total: 2,
     });
