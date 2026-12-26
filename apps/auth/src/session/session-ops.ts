@@ -30,6 +30,9 @@ import {
   causeRow,
   isCause,
   type Cause,
+  NOT_RUNNING,
+  NOT_RUNNING_SPENT,
+  NOT_RUNNING_START,
   QUESTION_OPEN,
   type HeldOnPerson,
 } from "@githost/lib/causes";
@@ -696,7 +699,8 @@ function recompact(
     context.entity.type === "Bot" &&
     context.entity.retiredAt === null &&
     StopSql.selectMark(sql, accountId) !== undefined;
-  const { stopped, trying } = againstOf(context, heldAt, open, marked);
+  const against = againstOf(context, heldAt, open, marked);
+  const { stopped, trying } = against;
   const offline = offlineTold(stopped, open, marked);
   const said =
     offline !== null || trying !== null
@@ -708,7 +712,7 @@ function recompact(
   tellWaitsIfChanged(
     context,
     row,
-    waitsOf(context, stopped, marked, standing(ask, open), open),
+    waitsOf(context, against, marked, standing(ask, open), open),
     marked,
   );
   // No session for a Remote Control link to be of, or none wanted: the line that said it was down is
@@ -791,13 +795,15 @@ function offlineTold(
 /**
  * Why a message to the agent would wait now (githost#200): stopped by someone (a stop mark on it or
  * a tree above it), or what keeps its session from working as its home is told it (`stopped`: a
- * spent budget, its provider's limit, a lost machine...), or else its start held on a person, on their
+ * spent budget, its provider's limit, a lost machine...), or that its session is over and githost isn't about to try
+ * again, which only whoever may start it changes, with whether its budget is spent too (githost#1144: its home counts
+ * neither as a stop where somebody ended the session), or else its start held on a person, on their
  * machine (`held`), or a question open in it (`live`; one it slept on is over, githost#760). `why` is null while what's sent to it is taken
  * up, and for a retired agent, whose messages go to who stands in for it.
  */
 function waitsOf(
   context: Account.Context,
-  stopped: Ingest.AgentStopped | null,
+  { stopped, retries, spent }: ReturnType<typeof againstOf>,
   marked: boolean,
   held: Session.MachineAsk | null,
   live: Session.Val | undefined,
@@ -806,6 +812,19 @@ function waitsOf(
   if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
   if (marked) return { why: "stopped" };
   const cause = stopped?.cause;
+  const over =
+    live === undefined &&
+    !retries &&
+    SessionSql.selectNewest(context.sql, entity.accountId) !== undefined;
+  if (over && held === null && (cause === undefined || cause === "budget")) {
+    if (spent || cause === "budget") return { why: NOT_RUNNING_SPENT };
+    // One that never began is started by its person's message, whatever its last start came to (startByMessage).
+    const starts =
+      !SessionSql.everBegan(context.sql, entity.accountId) ||
+      typeof goesOnAfter(context, { by: entity.ownerId, at: Infinity }) !==
+        "string";
+    return { why: starts ? NOT_RUNNING : NOT_RUNNING_START };
+  }
   // Its last turn failed and it's still up: what's sent to it begins another (githost#915).
   const up = live !== undefined && live.failedTurn !== null;
   if (
@@ -969,6 +988,8 @@ function runnerOf(session: Session.Val | undefined): string | null {
  * above it is known spent here by what it refused: its last turn, or a wake (`heldAt`). Its own being
  * spent is enough by itself, with a session still open or none yet: no call of its goes until it's funded.
  * While githost is going to try again by itself, it hasn't stopped (gaveUpOn): `trying` says what for, and when.
+ * `retries`: it's going to, with or without a time known. `spent`: its own budget is, whatever stopped it, somebody's
+ * End session included.
  */
 function againstOf(
   context: Account.Context,
@@ -980,8 +1001,15 @@ function againstOf(
 ): {
   readonly stopped: Ingest.AgentStopped | null;
   readonly trying: NonNullable<Ingest.AccountRunEvent["trying"]> | null;
+  readonly retries: boolean;
+  readonly spent: boolean;
 } {
-  const nothing = { stopped: null, trying: null };
+  const nothing = {
+    stopped: null,
+    trying: null,
+    retries: false,
+    spent: false,
+  };
   const { sql, entity } = context;
   const { accountId } = entity;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return nothing;
@@ -992,6 +1020,7 @@ function againstOf(
     budgetId === accountId
       ? Ledger.spentAt(LedgerSql.booksOf(context))
       : heldAt;
+  const spent = budgetId === accountId && spentAt !== null;
   const ending =
     session === undefined
       ? null
@@ -1006,7 +1035,7 @@ function againstOf(
           cause: session.stopCause,
           failedTurn: session.failedTurn,
         });
-  if (ending === null && budgetId === accountId && spentAt !== null)
+  if (ending === null && spent)
     return {
       stopped: {
         cause: "budget",
@@ -1015,9 +1044,11 @@ function againstOf(
         until: null,
       },
       trying: null,
+      retries: false,
+      spent,
     };
   if (session === undefined || ending === null || !Ending.folds(ending.cause))
-    return nothing;
+    return { ...nothing, spent };
   const { cause, until } = ending;
   const since =
     cause === "budget" && spentAt !== null
@@ -1027,6 +1058,8 @@ function againstOf(
     return {
       stopped: null,
       trying: until === null ? null : { cause, since, until },
+      retries: true,
+      spent,
     };
   return {
     stopped: {
@@ -1036,6 +1069,8 @@ function againstOf(
       until,
     },
     trying: null,
+    retries: false,
+    spent,
   };
 }
 
