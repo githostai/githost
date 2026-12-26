@@ -87,13 +87,20 @@ export default async function walk(w: Walk): Promise<void> {
   await four("on-an-issue");
   await ask("Make our tide page shorter.");
   await done();
-  // Its message in Notifications leads to the goal, where there's something to look at.
-  await page.goto(`${base}/notifications`);
-  const see = page.getByRole("link", {
-    name: /^See its goal: .*tide page shorter/,
-  });
-  const group = page.locator("details", { has: see }).first();
-  if (!(await see.isVisible())) await group.locator("summary").first().click();
+  // Its message in Notifications, a moment later, leads to the goal, where there's something to look at.
+  const see = page.locator(
+    'a[aria-label^="See its goal"][aria-label*="tide page shorter"]',
+  );
+  for (let i = 0; i < 20; i++) {
+    await page.goto(`${base}/notifications`);
+    if ((await see.count()) > 0) break;
+    await page.waitForTimeout(1_000);
+  }
+  // Folded under its sender's name.
+  await page
+    .locator(".nt-sender > details", { has: see })
+    .locator("> summary")
+    .click();
   await see.waitFor();
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
