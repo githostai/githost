@@ -161,8 +161,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
       text: `The hours are right in ${repo}#${String(pull)}. Waiting for you to merge it.`,
     });
     await stops(HOURS, hours.token);
-    await until("it has stopped with its goal not done", (m) =>
-      m.includes("ended its turn with its goal not done"),
+    await until(
+      "it waits for whoever may merge it",
+      (m) =>
+        m.includes("Put the hours right in ") &&
+        m.includes("asked nobody to look"),
     );
     await four("before-the-merge");
     await merges(pull);
@@ -172,7 +175,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const over = await words();
     check(
       "and nothing says that it waits for the merge",
-      !over.includes("ended its turn") && !over.includes("Waiting for you to"),
+      !/ended its turn/i.test(over) && !over.includes("Waiting for you to"),
       over,
     );
     await four("after-the-merge");

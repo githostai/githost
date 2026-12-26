@@ -424,7 +424,7 @@ describe("the owner's listing row", () => {
     });
   });
 
-  it("reads a page in one index range, flat as the team grows; a spend tick writes the row and its place among those to add up", async () => {
+  it("reads a page in one index range, flat as the team grows; a spend tick writes the row and its places among those to add up and those with no budget", async () => {
     const pagesAt = (size: number) =>
       within((raw) => {
         raw.exec("DELETE FROM agent_listing");
@@ -561,11 +561,12 @@ describe("the owner's listing row", () => {
       };
     });
     console.log("LISTING WRITES", JSON.stringify(writes));
-    // The row (1); for a spend, its entry among those with some to add up (1); for a change the page orders by,
+    // The row (1); for a spend, its entry among those with some to add up (1), and among those with no budget that are
+    // up (1); for a change the page orders by,
     // its entry in the changed index out and in (2);
     // for a session that starts, its entry among those with one up, too (1);
     // for a status, its entries among the team's and among its maker's (4).
-    expect(writes.spendTick).toBe(2);
+    expect(writes.spendTick).toBe(3);
     expect(writes.runTransition).toBeLessThanOrEqual(4);
     expect(writes.statusSet).toBeLessThanOrEqual(5);
   });
@@ -877,7 +878,7 @@ describe("the owner's listing row", () => {
       days: [0, 3_000_000],
       lastHour: 3_000_000,
       left: 9_000_000,
-      unlimited: 0,
+      noLimit: { agents: 0, more: false, who: [] },
       // One made by a person spent today: the leads are those right below it.
       leads: [{ accountId: below, login: "below", days: [0, 2_000_000] }],
     });
@@ -2982,6 +2983,157 @@ describe("the owner's listing row", () => {
       );
     });
     expect((await wrote()).get(2)).toBeUndefined();
+  });
+
+  it("quotes what each that wrote to the caller and stopped wrote, from a message or a comment that names them (githost#1129)", async () => {
+    const now = Date.now();
+    const at = now - 3_600_000;
+    const id = (i: number): number => AGENT + 1 + i;
+    const REPO = 70_600;
+    for (let i = 0; i < Listing.MAX_LED; i++)
+      await deliver(id(i), [
+        {
+          type: "account/created",
+          seq: 1,
+          at: now,
+          accountId: id(i),
+          login: "mona/wrote-" + String(i),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 2,
+          accountId: id(i),
+          chain: [A.person],
+        },
+      ]);
+    const told = (
+      sql: SqlStorage,
+      i: number,
+      on: "message" | "mention",
+      setAt: number,
+    ) =>
+      sql.exec(
+        "UPDATE agent_listing SET run_state = 'asleep', run_since = ?, run_last = 's1', run_rests = ?, goal_state = 'working', goal_sentence = ?, goal_set_by = ?, goal_set_at = ? WHERE account_id = ?",
+        now,
+        JSON.stringify({
+          on: [on],
+          until: null,
+          started: null,
+          who: A.person,
+        }),
+        "mona/wrote-" + String(i) + "#4",
+        A.person,
+        setAt,
+        id(i),
+      );
+    const comment = (
+      sql: SqlStorage,
+      seq: number,
+      i: number,
+      when: number,
+      text: string,
+      kind = "issues.comment_created",
+    ) =>
+      sql.exec(
+        "INSERT INTO feed_events (seq, at, repo_id, actor_id, kind, payload, involved, subject_kind, subject_id) VALUES (?, ?, ?, ?, ?, ?, '[]', 'issue-comment', ?)",
+        seq,
+        when,
+        REPO + i,
+        id(i),
+        kind,
+        JSON.stringify({
+          issue: 4,
+          isPull: false,
+          excerpt: { text, truncated: false },
+        }),
+        String(seq),
+      );
+    await within((sql) => {
+      for (let i = 0; i < Listing.MAX_LED; i++) {
+        sql.exec(
+          "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, ?, ?, 'private', 1, 1, 1)",
+          REPO + i,
+          "wrote-" + String(i),
+          A.person,
+        );
+        told(sql, i, i === 2 ? "message" : "mention", at - 60_000);
+      }
+      // 0 named them, then said something to somebody else; 1 only others with a name like theirs; 3 before this goal.
+      comment(sql, 900_201, 0, at, "@Mona pick a host?");
+      comment(sql, 900_202, 0, at + 5, "Noted for the next one.");
+      comment(sql, 900_203, 1, at, "@mona-lisa and @mona/quill, a look?");
+      comment(sql, 900_204, 3, at - 90_000, "@mona is this the page?");
+      for (let n = 0; n < Listing.WORDS_SCAN; n++)
+        for (const i of [1, 3, 4, 5])
+          comment(
+            sql,
+            900_300 + n * 10 + i,
+            i,
+            at - 80_000,
+            "x",
+            "issues.labeled",
+          );
+      TimelineSql.insertMessage(sql, {
+        id: "from-wrote-2",
+        at: at + 2,
+        accountId: id(2),
+        direction: "sent",
+        fromId: id(2),
+        fromKind: "agent",
+        toId: A.person,
+        toKind: "user",
+        text: "Which host?",
+        session: null,
+        via: null,
+        steering: false,
+      });
+    });
+    const ask = async (): Promise<Listing.Said> => {
+      const res = await call("GET", "/agents/said?limit=3", await personSeal());
+      expect(res.status).toBe(200);
+      return await res.json<Listing.Said>();
+    };
+    const wrote = async () =>
+      new Map(
+        (await ask()).led.agents.map((a) => [a.accountId - id(0), a.wroteYou]),
+      );
+    const said = await wrote();
+    expect(said.size).toBe(Listing.MAX_LED);
+    expect(said.get(0)).toEqual({
+      text: "@Mona pick a host?",
+      cut: false,
+      at,
+      on: {
+        repo: "mona/wrote-0",
+        number: 4,
+        isPull: false,
+        comment: 900_201,
+      },
+    });
+    expect(said.get(2)).toEqual({
+      text: "Which host?",
+      cut: false,
+      at: at + 2,
+      on: null,
+    });
+    for (const i of [1, 3, 4, 5]) expect(said.get(i)).toBeUndefined();
+    const used = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, ALL WROTE IN A COMMENT", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
+    // At work again, it's no longer what it stopped at.
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET run_state = 'running', run_rests = NULL, run_resting = NULL WHERE account_id = ?",
+        id(0),
+      );
+    });
+    expect((await wrote()).get(0)).toBeUndefined();
   });
 
   it("lists agents by when each spoke whichever range their ids are from, and an agent reads all those below it", async () => {

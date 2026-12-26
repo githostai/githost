@@ -179,16 +179,36 @@ interface ListingIncidents {
   readonly total: { readonly incidents: number; readonly agents: number };
 }
 
+/**
+ * The agents nothing limits (githost#1134): made by a person, with no budget. Those they made spend without a limit
+ * too, unless they have a budget of their own.
+ */
+interface ListingNoLimit {
+  readonly agents: number;
+  /** There are more than that. */
+  readonly more: boolean;
+  /** The few that spent most lately, by their name in this Tenant. */
+  readonly who: readonly {
+    readonly accountId: number;
+    readonly login: string;
+    /** It's stopped, and those it made weren't stopped with it. */
+    readonly stopped: boolean;
+  }[];
+}
+
+/** How the team's spending ends, in micro-dollars. */
+interface ListingBudgets {
+  /** What's left of the budgets its agents hold; null when none holds one. */
+  readonly left: number | null;
+  readonly noLimit: ListingNoLimit;
+}
+
 /** GET /agents/spend's answer, in micro-dollars. */
-interface ListingSpending {
+interface ListingSpending extends ListingBudgets {
   /** The team's spend in each of the reader's days asked. */
   readonly days: readonly number[];
   /** The team's spend in the hour to now: its pace. */
   readonly lastHour: number;
-  /** What's left of the budgets its agents hold; null when none holds one. */
-  readonly left: number | null;
-  /** Agents made by a person with no budget of their own. */
-  readonly unlimited: number;
   /** When counting began; null before anything was heard. */
   readonly since: number | null;
   readonly leads: readonly {
@@ -758,12 +778,30 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
    * Said as heardYou is; absent too where those words aren't here, as of a comment in another owner's repository.
    */
   readonly youWrote?: ListingYouWrote | undefined;
+  /**
+   * The start of what it last wrote to the reader, and when, where it stopped there with its goal not done (standing.ts
+   * `wroteTo`): whether it needs them is quickest told by its own words (githost#1129). Said as heardYou is; absent where
+   * those words aren't here, or where a comment names the reader only further down.
+   */
+  readonly wroteYou?: ListingWroteYou | undefined;
 }
 
 /** `cut`: it went on. */
 interface ListingYouWrote {
   readonly text: string;
   readonly cut: boolean;
+}
+
+interface ListingWroteYou extends ListingYouWrote {
+  readonly at: number;
+  /** The issue or pull request it wrote that on, and which comment; null for a message. */
+  readonly on: {
+    /** `owner/name`. */
+    readonly repo: string;
+    readonly number: number;
+    readonly isPull: boolean;
+    readonly comment: number | null;
+  } | null;
 }
 
 /** `wroteAt`: null where it hasn't sent them anything since. It may still have answered as its turn ended. */
@@ -987,6 +1025,8 @@ export type {
   ListingPushed as Pushed,
   ListingUnasked as Unasked,
   ListingTeam as Team,
+  ListingBudgets as Budgets,
+  ListingNoLimit as NoLimit,
   ListingSpending as Spending,
   ListingStatus as Status,
   ListingStartableAnswer as StartableAnswer,
@@ -995,6 +1035,7 @@ export type {
   ListingStartableWho as StartableWho,
   ListingStop as Stop,
   ListingHeardYou as HeardYou,
+  ListingWroteYou as WroteYou,
   ListingYouWrote as YouWrote,
   ListingWithMe as WithMe,
 };

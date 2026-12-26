@@ -31,6 +31,7 @@ import listingMachineEnded0001 from "../../../migrations/listing-machine-ended/0
 import listingMachineOff0001 from "../../../migrations/listing-machine-off/0001-index.sql";
 import listingMachineLive0001 from "../../../migrations/listing-machine-live/0001-index.sql";
 import listingMachineLive0002 from "../../../migrations/listing-machine-live/0002-drop.sql";
+import listingNoLimit0001 from "../../../migrations/listing-no-limit/0001-index.sql";
 import listingTeamLive0001 from "../../../migrations/listing-team-live/0001-index.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
@@ -317,6 +318,13 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "index",
     sql: listingMachineOff0001,
+  },
+  // The agents nothing limits: an index of agent_listing, after its stopped_at and budget.
+  {
+    aspect: "listing-no-limit",
+    version: 1,
+    name: "index",
+    sql: listingNoLimit0001,
   },
 ];
 
@@ -1198,11 +1206,6 @@ function setChain(
     held.path === path
   )
     return;
-  SpendSql.moveMoney(
-    sql,
-    SpendSql.moneyOf(held),
-    SpendSql.moneyOf({ ...held, path }),
-  );
   sql
     .exec(
       "UPDATE agent_listing SET creator_id = ?, head_id = ?, path = ? WHERE account_id = ? " +
