@@ -196,6 +196,15 @@ export default async function walk(w: Walk): Promise<void> {
     "unseen",
     "githost hasn't seen this go out to production yet. The last time it saw anything go out there was",
   );
+  await page.goto(`${base}/harbor/host/deployments`);
+  const row = page.locator("tr", { hasText: "production" });
+  const count = flat(await row.innerText());
+  check(
+    "Deployments counts what's on main and not in it",
+    /\d+ commits? on main (isn't|aren't) in this deployment/.test(count),
+    count,
+  );
+  await four("not-in-it", "table");
   await api("git/refs", { ref: "refs/heads/release", sha: was });
   await stands(
     await deployAt(await commitFile("fix.md", "A fix", "release")),
