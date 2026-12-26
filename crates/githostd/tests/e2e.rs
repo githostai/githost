@@ -210,6 +210,22 @@ fn recorded(r: &Runner, is: impl Fn(&serde_json::Value) -> bool) -> serde_json::
     }
 }
 
+/// Whether a session's rules deny it githost-runner's own keys, and nothing else.
+fn denies_keys_alone(settings: &serde_json::Value) -> bool {
+    let keys = [
+        "/state.json)",
+        "/runner-token)",
+        "/sessions/*/settings.json)",
+    ];
+    settings["permissions"]["deny"].as_array().is_some_and(|d| {
+        !d.is_empty()
+            && d.iter().all(|r| {
+                let r = r.as_str().unwrap();
+                r.starts_with("Read(") && keys.iter().any(|k| r.ends_with(k))
+            })
+    })
+}
+
 #[test]
 fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     let fake = Fake::start();
@@ -293,20 +309,20 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         settings["sandbox"]["filesystem"]["allowWrite"],
         json!([folder.display().to_string(), tmp.display().to_string()])
     );
-    // Claude Code as it is: nothing hidden, denied or allowed by githost, and the one hook that stops
-    // it once githostd is gone.
+    // Claude Code as it is: nothing hidden or denied by githost but githost-runner's own folder and its keys, and the
+    // one hook that stops it once githostd is gone, and holds the same.
     let fs = &settings["sandbox"]["filesystem"];
-    for k in ["denyRead", "allowRead", "denyWrite"] {
-        assert!(fs.get(k).is_none(), "{fs}");
-    }
+    assert_eq!(
+        fs["denyRead"],
+        json!([r.home.canonicalize().unwrap()]),
+        "{fs}"
+    );
+    assert!(fs.get("denyWrite").is_none(), "{fs}");
     for k in ["allowUnsandboxedCommands", "failIfUnavailable"] {
         assert!(settings["sandbox"].get(k).is_none(), "{settings}");
     }
-    assert_eq!(
-        settings["permissions"],
-        json!({ "allow": ["mcp__githost"] }),
-        "{settings}"
-    );
+    assert_eq!(settings["permissions"]["allow"], json!(["mcp__githost"]));
+    assert!(denies_keys_alone(&settings), "{settings}");
     assert!(
         settings["env"]
             .get("CLAUDE_CODE_DISABLE_FILE_MENTIONS")
@@ -4953,11 +4969,14 @@ fn in_a_codespace_a_session_begins_in_the_clone() {
     assert_eq!(mcp["mcpServers"]["notes"]["command"], "node", "{mcp}");
     assert_eq!(mcp["mcpServers"]["githost"]["type"], "http", "{mcp}");
     let settings = settings_of(&there);
+    let mut rules = settings["permissions"].clone();
+    rules.as_object_mut().unwrap().remove("deny");
     assert_eq!(
-        settings["permissions"],
+        rules,
         json!({ "allow": ["mcp__githost"], "additionalDirectories": [folder], "ask": ["Bash(git push:*)"] }),
         "the clone's own settings hold its `allow`"
     );
+    assert!(denies_keys_alone(&settings), "{settings}");
     assert_eq!(settings["disableAllHooks"], false, "{settings}");
     let state = std::fs::read_to_string(person.join(".claude/.claude.json")).unwrap();
     let state: serde_json::Value = serde_json::from_str(&state).unwrap();
@@ -5103,7 +5122,7 @@ fn an_agent_with_several_repositories_hears_their_rules_arent_used() {
         "repos": [{ "url": work }, { "url": other }] }),
     );
     assert!(there["prompt"].to_string().contains(words), "{there}");
-    assert!(settings_of(&there)["permissions"]["deny"].is_null());
+    assert!(denies_keys_alone(&settings_of(&there)), "{there}");
     said_of("wren");
 
     fake.agent("robin", "x");

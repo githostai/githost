@@ -606,6 +606,9 @@ fn run(home: PathBuf, in_container: bool) {
         (cfg, Some(memory))
     };
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
+    if let Some(w) = r.agents_open() {
+        warn!("githost-runner: {w}.");
+    }
     r.restore_behind();
     on_stop();
     if let Some(cfg) = &said_as {
@@ -710,6 +713,7 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     let home = opt("--home").map(PathBuf::from);
     let socket = opt("--socket");
     let word = opt("--word").map(PathBuf::from);
+    let apart = opt("--apart").map(PathBuf::from);
     let nonce = std::env::var("GITHOST_SESSION").ok();
     #[cfg(unix)]
     let shell = opt("--shell");
@@ -749,7 +753,19 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 );
                 std::process::exit(2);
             }
-            if let Some(said) = word.and_then(|w| helper::left_word(&w, std::io::stdin().lock())) {
+            if apart.is_none() && word.is_none() {
+                return;
+            }
+            let asked = serde_json::from_reader(std::io::stdin().lock());
+            if let Some(f) = apart
+                && let Some(why) = githostd::apart::refused(&f, asked.as_ref().ok())
+            {
+                warn!("{why}");
+                std::process::exit(2);
+            }
+            if let (Some(w), Ok(asked)) = (word, asked)
+                && let Some(said) = helper::left_word(&w, &asked)
+            {
                 println!("{said}");
             }
         }
