@@ -27,8 +27,10 @@ interface Props {
   changed: WordsChanged | "unread";
   /** The Files changed tab. */
   files: string;
+  /** What's compared may not be all that was done: then nothing says that every sentence is still there (githost#1114). */
+  part?: boolean | undefined;
 }
-const { changed, files } = Astro.props;
+const { changed, files, part = false } = Astro.props;
 const file = (path: string): string => path.split("/").at(-1) ?? path;
 const pages = changed === "unread" ? [] : changed.pages;
 const open = pages.find((p) => p.is === "compared");
@@ -51,7 +53,7 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
         {x.all.map((p) => p.is === "compared" && p !== open ? (
           <details class="words-page words-short">
             <summary><h3 class="words-file" title={p.path}>{file(p.path)}</h3> <span>{p.also.length > 0 && <>and {plural(p.also.length, "more page")}: </>}{inShort(p.words, p.byLine)}</span></summary>
-            <div class="words-in"><Same also={p.also} /><WordsOfPage page={p} files={files} /></div>
+            <div class="words-in"><Same also={p.also} /><WordsOfPage page={p} files={files} part={part} /></div>
           </details>
         ) : (
           <div class="words-page">
@@ -60,7 +62,7 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
               <p class="words-says">This deletes the whole file.</p>
             ) : p.is === "unread" ? (
               <p class="words-says">githost can't tell: the file is too long to compare, or isn't text.</p>
-            ) : <><Same also={p.also} /><WordsOfPage page={p} files={files} /></>}
+            ) : <><Same also={p.also} /><WordsOfPage page={p} files={files} part={part} /></>}
           </div>
         ))}
       </Wrap>

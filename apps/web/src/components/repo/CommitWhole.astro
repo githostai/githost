@@ -80,7 +80,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     )}
   </header>
   {straight?.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} />}
-  {straight?.words !== undefined && <WordsChanged changed={straight.words} files="#changes-h" />}
+  {straight?.words !== undefined && <WordsChanged changed={straight.words} files="#changes-h" part />}
   <header class="ch">
     <div class="ch-card">
       <div class="ch-who">

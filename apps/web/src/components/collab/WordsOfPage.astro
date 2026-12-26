@@ -18,8 +18,10 @@ interface Props {
   page: PageWords & { is: "compared" };
   /** The Files changed tab. */
   files: string;
+  /** What's compared may not be all that was done to it. */
+  part: boolean;
 }
-const { page, files } = Astro.props;
+const { page, files, part } = Astro.props;
 /**
  * How many sentences of each list stand open. A rule put wholly another way is under Gone, so the new words that keep it
  * have to be in sight, or it looks lost; and a lost one can resemble a new sentence, so what's gone does too: folded after
@@ -49,7 +51,8 @@ const folded = changed.slice(0, past(changed));
 const nothing = gone.length + changed.length === 0;
 ---
 {rewritten && <p class="words-says">Mostly rewritten: {gone.length.toLocaleString("en-US")} of its {counted(page.was, noun)} are gone, and {fresh.length.toLocaleString("en-US")} are new.</p>}
-{nothing && <p class="words-says">Every {noun} that was in the file is still in it{fresh.length === 0 ? ", and none is new" : ""}.</p>}
+{nothing && part && fresh.length === 0 && <p class="words-says">No {noun} changed in this commit.</p>}
+{nothing && !part && <p class="words-says">Every {noun} that was in the file is still in it{fresh.length === 0 ? ", and none is new" : ""}.</p>}
 {plain.map((l) => (
   <>
     {l.says === "Gone" && changed.length > 0 && (
