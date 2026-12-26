@@ -92,6 +92,9 @@ Bytes live in R2 (`assets/r<repo id>/<release>/<asset>`: renames move nothing); 
   - An upload that sends nothing for an hour is removed, its name freed and its bytes uncounted; so
     is one deleted (`DELETE …/releases/assets/{asset}`). Its parts already in R2 go by the bucket's
     lifecycle rule, which aborts an incomplete multipart upload after 7 days by default.
+- An upload that's cut off can leave its asset `starter`, which only those who can write see. Sending the file again is
+  then `422`, with a message that says an earlier upload hasn't finished. Delete that asset and send it again. After an
+  hour a new upload simply replaces it.
 - `GET …/releases/{id}/assets` → the release's assets.
 - `GET …/releases/assets/{asset}` → the asset as JSON; with `Accept: application/octet-stream`, its
   bytes (200, streamed from one R2 get; GitHub redirects, we answer directly).
