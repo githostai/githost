@@ -471,6 +471,23 @@ describe("what a job's token writes", () => {
     expect(kept).toEqual([[of], [of]]);
   });
 
+  it("is told the line its workflow's permissions lack, as a workflow spells it", async () => {
+    const w = await world();
+    const seal = await token(w, { issues: "write" });
+    const pull = {
+      title: "Bump",
+      head: { ref: "bump", oid: "b".repeat(40), repoId: w.repoId },
+      base: { ref: "main", oid: HEAD, repoId: w.repoId },
+    };
+    expect(await ask(w, seal, "POST", "/pulls", pull)).toMatchObject({
+      status: 403,
+      body: {
+        message:
+          "this job's token lacks pull_requests:write (add `pull-requests: write` to its workflow's `permissions`)",
+      },
+    });
+  });
+
   it("does nothing that takes an account: no reaction, no approval of a run", async () => {
     const w = await world();
     const seal = await token(w, WRITES);
