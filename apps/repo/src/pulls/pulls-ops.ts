@@ -173,6 +173,7 @@ interface WaitingFacts {
  * on a merger (its approvers); otherwise turn-taking: whoever spoke last waits on the other side.
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
  * hands it back even after a change request, and so does asking for a review again, with no words.
+ * A comment is a turn only for a person here, or an agent asked to review it or that has reviewed it (IssuesSql.TAKES_TURN).
  * A dismissed review asks nothing of the author any more: it's its giver's again.
  * Once somebody has reviewed, it's reviewers it goes back to, and not whoever else commented (githost#157).
  * An approval asks nothing of the author, so one that doesn't count (a reader's) hands nothing over,
@@ -226,12 +227,13 @@ function waitingOn(
       )
       .map((s) => s.authorId),
   );
-  const lastComment = IssuesSql.selectLastCommentAt(
+  const asked = PullsSql.selectReviewers(sql, number);
+  const reviewing = [...asked.accounts, ...said.map((s) => s.authorId)];
+  const lastComment = IssuesSql.selectLastTurnAt(
     sql,
     number,
     author,
-    true,
-    Number.MAX_SAFE_INTEGER,
+    reviewing,
   );
   const latest = (of: readonly PullsSql.Spoke[]): number =>
     Math.max(lastSpoke(of, author, true, Number.MAX_SAFE_INTEGER), lastComment);
@@ -258,7 +260,6 @@ function waitingOn(
   const reviewed = lastSpoke(spoken, author, true, Number.MAX_SAFE_INTEGER);
   const round = reviewed > 0 ? reviewed : other;
   const since = round > 0 ? lastAuthor(round) : 0;
-  const asked = PullsSql.selectReviewers(sql, number);
   // Handing it on holds until the author answers: what they say then is for whoever they answer.
   const passedOn = new Set(
     other > 0
@@ -273,7 +274,14 @@ function waitingOn(
         .map((s) => s.authorId),
       ...(reviewed > 0
         ? []
-        : IssuesSql.selectCommenters(sql, number, author, since, round)),
+        : IssuesSql.selectCommenters(
+            sql,
+            number,
+            author,
+            reviewing,
+            since,
+            round,
+          )),
     ].filter((id) => !approved.has(id) && !passedOn.has(id)),
   ]);
   if (

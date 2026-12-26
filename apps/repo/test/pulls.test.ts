@@ -9,7 +9,7 @@ import type {
   CodeActions,
   Granted,
 } from "@githost/engine/contract";
-import { AGENT_IDS } from "@githost/directory/read";
+import { AGENT_IDS, MODS_ID } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import { describe, expect, it } from "vitest";
@@ -1631,6 +1631,51 @@ describe("pulls: reviews", () => {
       asks: reviewer,
       told: author,
       done: reviewer,
+    });
+  });
+
+  it("a mod's comment, or a remark of an agent nobody asked, takes no turn: whoever is to look still is (githost#1113)", async () => {
+    const HOST = AGENT_IDS + 9_001;
+    const host = acting(HOST, "read", OTHER);
+    const mods = acting(MODS_ID, "read");
+    const other = acting(OTHER, "write");
+    /** Whose move it is after each of `by` comments in turn, where `asked` was asked to review. */
+    const after = (asked: number | null, ...by: readonly Issues.Acting[]) =>
+      withCollab((access) => {
+        const n = open(access).number;
+        if (asked !== null)
+          PullsOps.requestReviewers(
+            access,
+            agent,
+            { number: n, accounts: [asked], teams: [], mode: "add" },
+            T0 + 1,
+          );
+        return by.map((who, i) => {
+          IssuesOps.commentOn(
+            access,
+            who,
+            { number: n, body: "Preview: https://x.test", mentions: [] },
+            PullsOps.turnAt(access, n, T0 + 2 + i),
+          );
+          PullsOps.refreshWaiting(access, n);
+          return PullsSql.select(access.context.sql, 1001, n)?.waitingOn;
+        });
+      });
+    const out = {
+      // Its author's own next word doesn't hand it to either.
+      nobody: await after(null, mods, host, agent),
+      // A person's word is one for the author, asked or not.
+      person: await after(OWNER, mods, host, other),
+      // An agent that was asked answers in plain words, and that's for the author.
+      agent: await after(HOST, host),
+    };
+    const author = { kind: "author", accounts: [AGENT] };
+    const none = { kind: "reviewers", accounts: [] };
+    const owners = { kind: "reviewers", accounts: [OWNER] };
+    expect(out).toEqual({
+      nobody: [none, none, none],
+      person: [owners, owners, author],
+      agent: [author],
     });
   });
 
