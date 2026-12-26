@@ -183,8 +183,8 @@ export function unheardPieces(
     {
       text:
         others.length === 0
-          ? ` has this ${noun}, and reads this when it next works.${hears.writes ? ` To have it look now, write @${first}.` : ""}`
-          : ` have this ${noun}, and read this when they next work.${hears.writes ? " To have one look now, write its @name." : ""}`,
+          ? ` is assigned to this ${noun}, and reads this when it next works.${hears.writes ? ` To have it look now, write @${first}.` : ""}`
+          : ` are assigned to this ${noun}, and read this when they next work.${hears.writes ? " To have one look now, write its @name." : ""}`,
     },
   ];
 }

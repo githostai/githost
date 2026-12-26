@@ -75,7 +75,7 @@ export default async function walk(w: Walk): Promise<void> {
     "one that names an agent: that one reads it, and the other when it next works",
     (await rows.count()) === 1 &&
       one.includes(
-        `${other} has this issue, and reads this when it next works`,
+        `${other} is assigned to this issue, and reads this when it next works`,
       ),
     one,
   );

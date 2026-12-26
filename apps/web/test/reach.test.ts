@@ -645,20 +645,20 @@ void test("the box says which agents have this and don't read it now", () => {
       .join("");
   const theirs = { assigned: ["ines/lead"] };
   const waits =
-    "ines/lead has this issue, and reads this when it next works. To have it look now, write @ines/lead.";
+    "ines/lead is assigned to this issue, and reads this when it next works. To have it look now, write @ines/lead.";
   assert.equal(says("It's broken on my phone", theirs), waits);
   // Somebody whose @name has no agent look isn't told to write one.
   assert.equal(
     says("It's broken", { ...theirs, writes: false }, [], "pull"),
-    "ines/lead has this pull request, and reads this when it next works.",
+    "ines/lead is assigned to this pull request, and reads this when it next works.",
   );
   assert.equal(
     says("Hm", { assigned: ["ines/a", "ines/b"] }),
-    "ines/a and ines/b have this issue, and read this when they next work. To have one look now, write its @name.",
+    "ines/a and ines/b are assigned to this issue, and read this when they next work. To have one look now, write its @name.",
   );
   assert.equal(
     says("Hm", { assigned: ["ines/a", "ines/b", "ines/c"], writes: false }),
-    "ines/a and 2 more agents have this issue, and read this when they next work.",
+    "ines/a and 2 more agents are assigned to this issue, and read this when they next work.",
   );
   // One that a plain comment wakes waits once the comment is for somebody else, and not while a name is being typed.
   const mine = { ...theirs, now: ["ines/lead"] };
