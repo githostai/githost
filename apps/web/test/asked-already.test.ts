@@ -49,7 +49,7 @@ const still = (
   },
 });
 
-test("one that finished days ago is named by when it last spoke, with what it was asked for", () => {
+void test("one that finished days ago is named by when it last spoke, with what it was asked for", () => {
   const { shown, more } = askedOf(
     { agents: [listed(1, 30), listed(2, 10)], quietIds: [3, 4] },
     [still(3, 20, "done"), still(4, 5, "cleared")],
@@ -66,7 +66,7 @@ test("one that finished days ago is named by when it last spoke, with what it wa
   assert.equal(more, false);
 });
 
-test("it says there are more past the five, and where some couldn't be read", () => {
+void test("it says there are more past the five, and where some couldn't be read", () => {
   const six = [1, 2, 3, 4, 5, 6].map((n) => listed(n, n));
   const past = askedOf({ agents: six, quietIds: [] }, []);
   assert.deepEqual(

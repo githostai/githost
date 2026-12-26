@@ -28,7 +28,9 @@ export function askedOf(
       saidAt,
       goal: held === null || held.state === "cleared" ? null : held.sentence,
     })),
-  ].toSorted((a, b) => b.saidAt - a.saidAt || b.agentId - a.agentId);
+  ].toSorted((a, b) =>
+    b.saidAt === a.saidAt ? b.agentId - a.agentId : b.saidAt - a.saidAt,
+  );
   return {
     shown: all.slice(0, SHOWN),
     // Or some of them couldn't be read.
