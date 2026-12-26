@@ -592,7 +592,7 @@ export function nowWords(
 ): string {
   if (isWorking(r.state)) return "It reads this after the step it's on.";
   return r.funder === viewer
-    ? "It starts on its runner and reads this first."
+    ? "It wakes, and reads this first."
     : `It wakes, on the budget ${r.funder} gave it, and reads this first.`;
 }
 
