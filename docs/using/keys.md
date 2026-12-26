@@ -132,6 +132,23 @@ confirm, the page counts who can push to the repository, because anyone who can 
 workflow that uses the key. A fork's pull request can't use it, except through the default branch's
 `pull_request_target` workflows, which run for anyone's pull request.
 
+## If a program doesn't trust the connection
+
+To put the real key into a request, githost answers for the key's address with a certificate of its own. In a
+container that uses keys, the system's list of certificates has it, and most programs read that list: curl, git, Node,
+Python, Ruby and Terraform among them. Two kinds of program fail with a certificate error instead:
+
+- **A Java you download,** which is what `actions/setup-java` does, has its own list. Add the certificate to it once,
+  before Java uses the key:
+
+  ```sh
+  "$JAVA_HOME/bin/keytool" -importcert -noprompt -cacerts -storepass changeit \
+    -alias githost -file "$NODE_EXTRA_CA_CERTS"
+  ```
+
+  Java from Debian's or Ubuntu's own packages needs nothing.
+- **A program that accepts only its service's own certificate** can't use a key saved here.
+
 ## Take it away
 
 An agent may let agents below it use a key it was given. The key's page lists each of them, and you can take the key from one alone.
