@@ -5372,10 +5372,15 @@ function codespacesAccess(
       next: null,
     });
   if (url.pathname === "/codespaces/access" && method === "PUT") {
-    const to = body as { visibility: string; chosen?: number[] };
-    if (to.chosen?.includes(103) === true) return notHere();
+    const to = body as {
+      visibility: string;
+      chosen?: number[];
+      also?: number[];
+    };
+    const also = to.also ?? [];
+    if ([...(to.chosen ?? []), ...also].includes(103)) return notHere();
     at.visibility = to.visibility;
-    if (to.chosen !== undefined) at.chosen = [...to.chosen];
+    at.chosen = [...new Set([...(to.chosen ?? at.chosen), ...also])];
     return new Response(null, { status: 204 });
   }
   if (url.pathname === "/codespaces/list")

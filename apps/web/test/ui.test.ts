@@ -8895,7 +8895,7 @@ void describe("server rendering", () => {
         who: "selected_members",
         first: "@ada",
       }),
-      /Only ada may use codespaces/,
+      /ada is on the list, and only people on it may use codespaces/,
     );
     // The codespaces on them: whose, where, and what an owner would look for. Stop asks first, and only what's up has it.
     assert.match(
@@ -9719,7 +9719,7 @@ void describe("server rendering", () => {
       if (path.endsWith("/s4"))
         assert.match(
           waiting,
-          /Restarting ends this session and starts another that goes on with the same conversation\.[\s\S]*Restart it from its page/,
+          /Most agents get them again by themselves within minutes\. Restarting ends this session and starts another that goes on with the same conversation\.[\s\S]*Restart it from its page/,
         );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {

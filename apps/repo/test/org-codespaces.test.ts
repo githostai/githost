@@ -492,6 +492,24 @@ describe("the setting", () => {
     );
   });
 
+  it("adds somebody with the setting, and takes off nobody chosen since", async () => {
+    const also = (ids: readonly number[]) =>
+      status(OWNER, "PUT", "/codespaces/access", {
+        visibility: "selected_members",
+        also: ids,
+      });
+    expect(await set("disabled", [])).toBe(204);
+    expect(await also([STRANGER])).toBe(400);
+    expect(await access()).toMatchObject({ visibility: "disabled", total: 0 });
+    expect(await also([MEMBER])).toBe(204);
+    expect(await also([OUTSIDE])).toBe(204);
+    const { visibility, total } = await access();
+    expect({ visibility, total }).toEqual({
+      visibility: "selected_members",
+      total: 2,
+    });
+  });
+
   it("forgets whoever leaves or loses their last role, so being added back doesn't choose them", async () => {
     expect(await set("selected_members", [MEMBER, OUTSIDE])).toBe(204);
     expect(

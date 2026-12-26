@@ -86,7 +86,7 @@ export const setVisibility = (
     Tenant.setCodespacesAccess(t, { tenantId: org.id }, { visibility }),
   );
 
-/** Keeps them to people chosen, the one who goes by `login` first: one change, so nobody's shut out in between. */
+/** Keeps them to people chosen, the one who goes by `login` among them: one change, so nobody's shut out in between. */
 export async function chooseFirst(
   s: Services,
   org: OrgRef,
@@ -97,7 +97,7 @@ export async function chooseFirst(
     Tenant.setCodespacesAccess(
       t,
       { tenantId: org.id },
-      { visibility: "selected_members", chosen: [id] },
+      { visibility: "selected_members", also: [id] },
     ),
   );
 }

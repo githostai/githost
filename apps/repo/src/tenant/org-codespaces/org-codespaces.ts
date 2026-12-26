@@ -31,10 +31,14 @@ interface AccessPage {
   readonly next: number | null;
 }
 
-/** PUT /codespaces/access. `chosen` replaces who is chosen; absent, they stay as they are. */
+/**
+ * PUT /codespaces/access. `chosen` replaces who is chosen; absent, they stay as they are. `also` are chosen
+ * besides, so a page that saw nobody chosen takes off nobody another owner has chosen since.
+ */
 interface AccessSet {
   readonly visibility: AccessVisibility;
   readonly chosen?: readonly number[] | undefined;
+  readonly also?: readonly number[] | undefined;
 }
 
 /**

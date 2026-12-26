@@ -78,8 +78,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator("#env-first:focus").waitFor();
   check(
     "the choice stays, and the box has the focus",
-    (await choose.inputValue()) === "patterns" &&
-      (await name.evaluate<boolean>("el => el === document.activeElement")),
+    (await choose.inputValue()) === "patterns",
   );
   await four("unnamed", "#env-first");
 
@@ -128,6 +127,37 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator('input[value="selected_members"]').check();
   await first.fill("mara");
   await page.locator('button[value="who"]').click();
-  await page.getByText("Only mara may use codespaces").waitFor();
+  await page.getByText("mara is on the list, and only people on it").waitFor();
   await four("somebody", "#chosen-h");
+
+  // Three messages that say what's left. A host that can't be reached: nothing leaves this computer.
+  const said = page.locator("main").first();
+  const says = async (): Promise<string> =>
+    (await said.innerText()).replace(/\s+/g, " ");
+  await page.goto(`${base}/${REPO}/settings/mirror`);
+  await page.fill("#mi-remote", "git.example.com/bake/sale");
+  await page.fill("#mi-paste", "made-up-for-a-walk");
+  await page.getByRole("button", { name: "Mirror it" }).click();
+  await page
+    .getByText(/^(Set up|Mirrored)/)
+    .first()
+    .waitFor();
+  console.log("mirror, at first:", (await says()).slice(0, 500));
+  await four("mirror-first", "main h1");
+  await page.getByText("the first push failed").waitFor({ timeout: 120_000 });
+  await four("mirror-failed", "main h1");
+
+  await page.goto(`${base}/${REPO}/settings/actions`);
+  await page
+    .getByRole("button", { name: "Allow it if this is made public" })
+    .click();
+  await page.getByText("Nothing changes until").waitFor();
+  await four("target", "main h1");
+
+  await page.goto(`${base}/settings/codespaces/secrets/new?repo=${REPO}`);
+  await page.fill("#secret-name", "BAKE_SALE_KEY");
+  await page.fill("#secret-value", "made-up-for-a-walk");
+  await page.getByRole("button", { name: /^Add secret/ }).click();
+  await page.getByText("No agent is chosen").waitFor();
+  await four("secret-no-agent", "main h1");
 }

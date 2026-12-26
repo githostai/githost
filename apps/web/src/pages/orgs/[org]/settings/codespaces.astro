@@ -59,7 +59,7 @@ if (Astro.request.method === "POST") {
           nobody = { login: first, why: "Name somebody, or nobody could use them, you included. Nothing is saved yet." };
           if (first === "") break;
           await chooseFirst(services, o, first);
-          return back({ done: `Only ${first} may use codespaces on private repositories. Add anybody else below.` });
+          return back({ done: `${first} is on the list, and only people on it may use codespaces on private repositories. Add anybody else below.` });
         }
         await setVisibility(services, o, to.key);
         return back({ done: to.done });
@@ -139,8 +139,9 @@ function unpushed(c: OrgCodespace): string | null {
           {asksFirst && (
             <div class="field oc-first">
               <label for="oc-first">Who first?</label>
-              <LoginBox id="oc-first" name="first" value={nobody?.login} invalid={nobody !== undefined} describedby={nobody === undefined ? "oc-first-hint" : "oc-first-why oc-first-hint"} org={o} />
+              {/* Above the box: the line under it keeps its room for who's named. */}
               {nobody !== undefined && <p class="oc-why" id="oc-first-why">{nobody.why}</p>}
+              <LoginBox id="oc-first" name="first" value={nobody?.login} invalid={nobody !== undefined} describedby={nobody === undefined ? "oc-first-hint" : "oc-first-why oc-first-hint"} org={o} />
               <span class="hint" id="oc-first-hint">Their username, or your own. You can add more once it's saved. They have to be a member, or a collaborator on one of {o.login}'s repositories.</span>
             </div>
           )}

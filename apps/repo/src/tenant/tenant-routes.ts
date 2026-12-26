@@ -1965,7 +1965,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "{visibility, chosen?} (an owner): the setting, and exactly the people chosen where `chosen` is given (≤ 100, each a member or a collaborator here, 400 otherwise). 204.",
+      "{visibility, chosen?, also?} (an owner): the setting, and exactly the people chosen where `chosen` is given, and those in `also` besides whoever is (≤ 100 each, all members or collaborators here, 400 otherwise; 422 past 1,000 chosen). 204.",
     rows: {
       read: 60,
       written: 20,
