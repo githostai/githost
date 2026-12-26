@@ -5498,6 +5498,56 @@ describe("the pull request tools", () => {
     );
   });
 
+  it("open_pull_request tells an agent that asked nobody whom to ask, and nobody else (githost#1113)", async () => {
+    const PULL = {
+      repo: "mona/kiosk",
+      head: "fix",
+      base: "main",
+      title: "Fix",
+    };
+    const says = async (
+      w: ReturnType<typeof fakeWorld>,
+      who: "agent" | "person",
+      more: Record<string, unknown> = {},
+    ) => {
+      const r = await callTool(w, w.accounts[who].token, "open_pull_request", {
+        ...PULL,
+        ...more,
+      });
+      expect(at(r.body, "result", "isError")).not.toBe(true);
+      return String(at(r.body, "result", "structuredContent", "says"));
+    };
+    const world = () => fakeWorld({ repo: repoAnswer, account: accountAnswer });
+    expect(await says(world(), "agent")).toBe(
+      "opened #7. You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask @mona, who set your goal: update_pull_request with `reviewers`: [\"mona\"]",
+    );
+    expect(await says(world(), "agent", { reviewers: ["mona"] })).toBe(
+      "opened #7",
+    );
+    expect(await says(world(), "person")).toBe("opened #7");
+    const draft = fakeWorld({
+      repo: (s) =>
+        s.path === "/pulls"
+          ? {
+              status: 201,
+              body: { ...Object(repoAnswer(s).body), draft: true },
+            }
+          : repoAnswer(s),
+    });
+    expect(await says(draft, "agent", { draft: true })).toBe("opened #7");
+    // Open all the same when its goal can't be read, or it has none.
+    for (const answer of [
+      { status: 500, body: {} },
+      { status: 200, body: { goal: null } },
+    ]) {
+      const w = fakeWorld({
+        repo: repoAnswer,
+        account: (s) => (s.path === "/goal" ? answer : accountAnswer(s)),
+      });
+      expect(await says(w, "agent")).toContain("ask whoever gave you the work");
+    }
+  });
+
   it("update_pull_request sends a new base with its tip; review_pull_request needs a body to ask for changes", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     await callTool(w, w.accounts.person.token, "update_pull_request", {

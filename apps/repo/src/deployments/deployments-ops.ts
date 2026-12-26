@@ -24,6 +24,7 @@ import * as DeploymentsSql from "./deployments-sql.ts";
 import { addStatus } from "./deployments-status-ops.ts";
 import type * as Deployments from "./deployments.ts";
 import {
+  MAX_COMMITS,
   MAX_CONTEXTS,
   MAX_DESCRIPTION,
   MAX_NAME,
@@ -116,12 +117,38 @@ async function reachedOf(
   return reach?.kind === "commit" ? ref : undefined;
 }
 
-/** `GET /deployments`: newest first by id, narrowed by sha, ref, task and environment. */
+/** At most `limit` deployments of each of `commits`, all newest first: one index range a commit. */
+function ofCommits(
+  access: Repo.ContextAccess,
+  commits: readonly string[],
+  limit: number,
+): Repo.Page<Deployments.Val> {
+  if (commits.length > MAX_COMMITS || !commits.every((c) => OID.test(c)))
+    invalid(`commits must be at most ${String(MAX_COMMITS)} commit ids`);
+  const items = [...new Set(commits)]
+    .flatMap((sha) =>
+      DeploymentsSql.listDeployments(access.context.sql, {
+        sha,
+        ref: undefined,
+        task: undefined,
+        environment: undefined,
+        before: undefined,
+        limit,
+        skip: 0,
+      }),
+    )
+    .toSorted((a, b) => b.deploymentId - a.deploymentId);
+  countItems(items.length);
+  return { items, next: null };
+}
+
+/** `GET /deployments`: newest first by id, narrowed by sha, ref, task and environment, or of each of a few commits. */
 async function listDeployments(
   access: Repo.ContextAccess,
   q: Deployments.ListQuery & Deployments.Span,
 ): Promise<Repo.Page<Deployments.Val>> {
   await can(access, "deployments:read");
+  if (q.commits !== undefined) return ofCommits(access, q.commits, q.limit);
   const items = DeploymentsSql.listDeployments(access.context.sql, {
     sha: q.sha,
     ref: q.ref,
@@ -366,6 +393,7 @@ async function createStatus(
         targetUrl,
         logUrl,
         environmentUrl: create.environmentUrl ?? "",
+        byJob: false,
         autoInactive: create.autoInactive !== false,
       },
       actor,
