@@ -412,13 +412,14 @@ To keep a copy of a repository somewhere else, such as on GitHub, an administrat
 **Mirror**, under **Settings**. githost pushes its default branch and its `v*` tags there when the
 mirror is set up and after every push here. On **Mirror**, give where it pushes, as `github.com/owner/name`, paste a key
 that may push there, and press **Mirror it**. For GitHub, the page links to where you make one, with what it needs filled in: you
-choose the one repository it's for. githost [saves the key](keys.md#save-a-key) for that repository alone, and only to push
+choose the one repository it's for. One of those permissions lets it change workflow files. Whoever can change the default
+branch here can then change the workflows on GitHub too, and those run with that repository's secrets there. githost [saves the key](keys.md#save-a-key) for that repository alone, and only to push
 there. Where a key here is already given to the mirror, you can choose that instead. The page says when it
 last pushed, or, if a push didn't go, why and when it tries again; **Push now** doesn't wait.
 A mirror only adds to what's there: it never forces a push or moves a tag, so where the other side
 has changed, the push doesn't go, and the page says so. Whoever set it up gets a notification when its pushes stop going,
 once each time: at once when only a person can mend it, or after an hour of trying again. **Stop mirroring…** pushes nothing more and leaves what's
-there. Only a person sets one up, never an agent.
+there. The key stays saved too, until you remove it. Only a person sets one up, never an agent.
 
 **A private repository goes only where strangers can't read it.** Before each push, githost asks the other host for the
 repository without the key. If the answer is anything but a clear no, nothing is sent, and the page says why. A mirror you

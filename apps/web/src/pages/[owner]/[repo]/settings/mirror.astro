@@ -43,6 +43,9 @@ const isPublic = found.detail.visibility === "public";
 
 let remote = "";
 let keyName = "";
+/** A pasted key that was saved, though the mirror wasn't set up. */
+let kept = false;
+let brokeOff = false;
 let why: { remote?: string; key?: string; pasted?: string; form?: string } = {};
 /** Repo's words for a field ("key: the name of …") as a sentence. */
 const sentence = (m: string) => {
@@ -56,7 +59,9 @@ if (Astro.request.method === "POST" && !shut) {
   if (action === "remove") {
     try {
       await removeMirror(services, found);
-      return Astro.redirect(`${here}?did=removed`, 303);
+      // The key it pushed with, by number, so the page can say it's still here.
+      const key = /^\d{1,9}$/.exec(Astro.url.searchParams.get("key") ?? "")?.[0];
+      return Astro.redirect(`${here}?did=removed${key === undefined ? "" : `&key=${key}`}`, 303);
     } catch (e) {
       if (refusedBy(e)) refused = true;
       else if (!(e instanceof HttpError) || e.status !== 404) throw e;
@@ -82,7 +87,6 @@ if (Astro.request.method === "POST" && !shut) {
     else if (pasted !== undefined && "problem" in pasted) why.pasted = pasted.problem;
     else if (pasted !== undefined && Astro.locals.me?.kind === "agent") why.form = "Only a person sets up a mirror: not an agent.";
     else if (pasted !== undefined) {
-      let kept = false;
       try {
         await mirrorWithKey(services, found, parts, pasted.key, (n) => {
           kept = true;
@@ -90,11 +94,15 @@ if (Astro.request.method === "POST" && !shut) {
         });
         return Astro.redirect(`${here}?did=set`, 303);
       } catch (e) {
-        if (!(e instanceof HttpError) || (e.status >= 500 && e.type !== "unavailable")) throw e;
+        const broke = !(e instanceof HttpError) || (e.status >= 500 && e.type !== "unavailable");
+        if (broke && !kept) throw e;
+        if (broke) brokeOff = true;
+        else {
         const no = refusal(e, { repo: name, key: "that name" });
         if (no.hosts !== undefined) why.remote = no.hosts;
         else if (no.key !== undefined) why.pasted = no.key;
         else why.form = kept ? `The key is saved as ${keyName}, but the mirror isn't set up: ${no.form ?? sentence(e.message)}` : (no.form ?? (refusedBy(e) ? refusedWords : sentence(e.message)));
+        }
       }
     } else if (keyName === "") why.key = "Choose the key it pushes with.";
     else {
@@ -114,7 +122,7 @@ if (Astro.request.method === "POST" && !shut) {
       }
     }
     // What was pasted isn't in the form that comes back, unless it's kept by now.
-    if (pasted !== undefined && !("problem" in pasted) && keyName === "") why.pasted ??= PASTE_AGAIN;
+    if (pasted !== undefined && !("problem" in pasted) && !kept) why.pasted ??= PASTE_AGAIN;
     Astro.response.status = 422;
   }
 }
@@ -133,7 +141,11 @@ const saved = !refused && !shut && mirror === null ? await keysList(services, fo
 shut = shut || refused;
 if (shut) Astro.response.status = 403;
 const keys = saved.filter((k) => k.mirror);
+// The key is safe and the rest didn't finish: say so, and what's left to do.
+if (brokeOff) why.form = `The key is saved as ${keyName}, but something went wrong before the mirror was set up. ${keys.some((k) => k.name === keyName) ? "Press Mirror it to try again with that key." : "Give it to the mirror on the key's page, then choose it here."}`;
 const did = Astro.request.method === "POST" ? null : Astro.url.searchParams.get("did");
+/** The key a mirror just stopped pushed with, still saved here. */
+const left = did === "removed" ? saved.find((k) => String(k.number) === Astro.url.searchParams.get("key")) : undefined;
 const removing = Astro.url.searchParams.get("confirm") === "remove";
 const short = (sha: string) => sha.slice(0, 7);
 const who = (login: string | undefined, viewer: boolean) => (viewer ? "you" : (login ?? "someone who's gone"));
@@ -169,7 +181,7 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
       {did === "pushing" && <div data-live-part="pressed">{failure !== undefined
         ? <Flash variant="danger" title="Not pushed." focus>Why is below.</Flash>
         : <Flash variant="success" title={mirror?.pending === true ? "Pushing." : "Pushed."} focus>{mirror?.pending === true ? "It's on its way." : "What it pushed is below."}</Flash>}</div>}
-      {did === "removed" && <Flash variant="success" title="Stopped." focus>Nothing more is pushed there. What's there already stays.</Flash>}
+      {did === "removed" && <Flash variant="success" title="Stopped." focus>Nothing more is pushed there. What's there already stays.{left !== undefined && <> Its key, <a href={`${repoSettingsPath(name, "keys")}/${String(left.number)}`}><code>{left.name}</code></a>, is still saved here. If nothing else needs it, remove it on its page.</>}</Flash>}
 
       {mirror === null ? (
         (
@@ -227,7 +239,7 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
                 </div>
               )}
               {removing && (
-                <Confirm id="remove" title={`Stop mirroring to ${mirror.remote.host}/${mirror.remote.path}?`} action={here} value="remove" confirm="Stop mirroring" cancel={here}>
+                <Confirm id="remove" title={`Stop mirroring to ${mirror.remote.host}/${mirror.remote.path}?`} action={mirror.key.number === undefined ? here : `${here}?key=${String(mirror.key.number)}`} value="remove" confirm="Stop mirroring" cancel={here}>
                   Nothing more is pushed there. What's there already stays. Setting it up again needs whoever gives the key to the mirror.
                 </Confirm>
               )}

@@ -743,11 +743,12 @@ interface MirrorUseBody extends UseBody {
 }
 
 /**
- * GET /mirror/:name, from Repo's mirror: the key `name` as a stand-in takes it, and who gave it to the mirror;
- * both null unless a key of that name is here and given to the mirror now.
+ * GET /mirror/:name, from Repo's mirror: the key `name` as a stand-in takes it, where it may go, and who gave it to the
+ * mirror; all null unless a key of that name is here and given to the mirror now.
  */
 interface MirrorKeyAnswer {
   readonly key: KeyHeld | null;
+  readonly place: KeyPlace.Place | null;
   readonly givenBy: number | null;
 }
 

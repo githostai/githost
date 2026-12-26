@@ -9,5 +9,5 @@ interface Props { why?: string | undefined; required?: boolean }
 const { why, required = true } = Astro.props;
 ---
 <KeyPaste id="mi-paste" label="A key that may push there" why={why} required={required} focus={why !== undefined}>
-  <Fragment slot="hint">For GitHub, <a href={GITHUB_TOKEN_PAGE} target="_blank" rel="noopener">make a token there</a>: choose <b>Only select repositories</b> and that one repository, and leave the permissions as they're filled in. githost keeps it to push there and for nothing else, and nobody can read it back here, you included.</Fragment>
+  <Fragment slot="hint">For GitHub, <a href={GITHUB_TOKEN_PAGE} target="_blank" rel="noopener">make a token there</a>: if an organization has the repository, choose it as the resource owner first. Then choose <b>Only select repositories</b> and that one repository, and leave the permissions as they're filled in. githost keeps it to push there and for nothing else, and nobody can read it back here, you included.</Fragment>
 </KeyPaste>
