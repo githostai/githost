@@ -2,7 +2,7 @@
 // (components/collab/WordsChanged.astro). githost reads both versions itself, so it rests on nobody's account of the work.
 //
 // Calls: none where its page read knows that it changes no page of words; else the comparison's list of files
-// (1) and both versions of at most COMPARED of them (2 each), whatever its size.
+// (1) and then the old and the new versions of at most COMPARED of them, all of each at once (2), whatever its size.
 import { failureLine } from "@githost/lib/failure-line";
 import type { CodeDiffFile } from "@githost/engine/contract";
 import { CAP_PATHS } from "@githost/repo/overlaps";
@@ -14,13 +14,16 @@ import {
   textKind,
 } from "../gone-and-new.ts";
 
-/** How many files are compared: the ones that lose the most lines, since what's gone is what nobody sees. */
-const COMPARED = 3;
+/**
+ * How many files are compared: the ones that lose the most lines, since what's gone is what nobody sees. A page that
+ * lost one rule loses one line and so comes last (githost#1108), which is why it's many more than most changes touch.
+ */
+const COMPARED = 20;
+/** The most text compared in all, in characters: a small page takes under a millisecond, and 256 KB of one about 100. */
+const MOST = 2 * 1024 * 1024;
 const TURNED = 0.7;
 /** How many of the rest are named. */
 const NAMED = 5;
-/** The longest version read. A page of words is far shorter, and what's longer is data. */
-const MOST = 512 * 1024;
 
 export type PageWords =
   | {
@@ -72,10 +75,11 @@ export interface Reads {
     >[];
     mergeBase: string | null;
   }>;
-  readonly text: (
+  /** Each file's text at a commit, by its path: none for one that's too long or isn't text. */
+  readonly texts: (
     repo: string,
-    q: { ref: string; path: string; pull: number; most: number },
-  ) => Promise<string | undefined>;
+    q: { ref: string; paths: readonly string[]; pull: number },
+  ) => Promise<ReadonlyMap<string, string>>;
 }
 
 /**
@@ -122,33 +126,55 @@ export async function wordsChanged(
         (a, b) => (b.deletions ?? Infinity) - (a.deletions ?? Infinity),
       );
     if (all.length === 0) return undefined;
-    const at = (ref: string, path: string) =>
-      code.text(repo, { ref, path, pull: pull.number, most: MOST });
-    const pages = await Promise.all(
-      all.slice(0, COMPARED).map(async (f): Promise<PageWords> => {
-        const { path } = f;
-        if (f.status === "deleted") return { is: "deleted", path };
-        const [before, after] = await Promise.all([
-          at(mergeBase, f.oldPath ?? path),
-          at(pull.head, path),
-        ]);
+    const asked = all.slice(0, COMPARED);
+    const kept = asked.filter((f) => f.status !== "deleted");
+    const at = (
+      ref: string,
+      paths: readonly string[],
+    ): Promise<ReadonlyMap<string, string>> =>
+      paths.length === 0
+        ? Promise.resolve(new Map())
+        : code.texts(repo, { ref, paths, pull: pull.number });
+    const [old, now] = await Promise.all([
+      at(
+        mergeBase,
+        kept.map((f) => f.oldPath ?? f.path),
+      ),
+      at(
+        pull.head,
+        kept.map((f) => f.path),
+      ),
+    ]);
+    const pages: PageWords[] = [];
+    const left: string[] = [];
+    let read = 0;
+    for (const { path, oldPath, status } of asked) {
+      const before = old.get(oldPath ?? path);
+      const after = now.get(path);
+      if (status === "deleted") pages.push({ is: "deleted", path });
+      else if (before === undefined || after === undefined)
+        pages.push({ is: "unread", path });
+      else if (read + before.length + after.length > MOST) left.push(path);
+      else {
+        read += before.length + after.length;
         const kind = textKind(path) ?? "lines";
-        return before === undefined || after === undefined
-          ? { is: "unread", path }
-          : {
-              is: "compared",
-              path,
-              ...marked(goneAndNew(before, after, kind)),
-              byLine: kind === "lines",
-            };
-      }),
-    );
+        pages.push({
+          is: "compared",
+          path,
+          ...marked(goneAndNew(before, after, kind)),
+          byLine: kind === "lines",
+        });
+      }
+    }
     const lost = (p: PageWords): number =>
       p.is === "deleted" ? 2 : p.is === "compared" ? likelyLost(p) : 0;
     return {
       pages: pages.toSorted((a, b) => lost(b) - lost(a)),
       more: all.length - pages.length,
-      others: all.slice(COMPARED, COMPARED + NAMED).map((f) => f.path),
+      others: [...left, ...all.slice(COMPARED).map((f) => f.path)].slice(
+        0,
+        NAMED,
+      ),
     };
   } catch (e) {
     console.error(
