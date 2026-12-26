@@ -948,7 +948,7 @@ export interface CodeActions {
       next: string | null;
       scanned: number;
       skipped?: number;
-      /** Asked with `whose`: the version read is one the default branch got by a recorded push or merge, and still holds. */
+      /** Asked with `whose`: the version read has been the default branch's tip, which still holds it (code-ops.ts `hasLanded`). */
       landed?: true | undefined;
     };
   };

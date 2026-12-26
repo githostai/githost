@@ -582,17 +582,13 @@ function cameBy(
 }
 
 /**
- * Whether the default branch holds commit `oid`, as far as its own record says (githost#1142): a push or a merge brought
- * it there first, and nothing has replaced that branch's tip since. Anybody can open a commit at a repository's address,
- * a fork's too, so one without that record isn't said to be there: it was pushed to another branch first, say, or
- * before githost had the repository. Two seeks, commit_pushes and ref_log_replaced.
+ * Whether the default branch has had commit `oid` as its tip and still holds it, by the ref log alone (githost#1142).
+ * Anybody can open a commit at a repository's address, a fork's too, so one that the log doesn't show isn't said to be
+ * there. Not by commit_pushes: a push that moved one branch and was refused another records all of its commits as the
+ * one's. Rather a page that says "maybe" of a commit below a push's tip than one that vouches for a stranger's.
  */
-function hasLanded({ sql, entity }: Repo.Context, oid: Repo.Oid): boolean {
-  const ref = "refs/heads/" + entity.defaultBranch;
-  const row = ProvenanceSql.selectCommitPushes(sql, [oid]).get(oid);
-  // A push's commits have the number of its last update, so one that itself replaced the tip isn't later than its own.
-  return row?.ref === ref && row.seq >= RefsSql.selectLastReplaced(sql, ref);
-}
+const hasLanded = ({ sql, entity }: Repo.Context, oid: Repo.Oid): boolean =>
+  RefsSql.hasHeld(sql, "refs/heads/" + entity.defaultBranch, oid);
 
 type BlameCommits = CodeActions["blame"]["answer"]["commits"];
 
