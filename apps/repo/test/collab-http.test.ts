@@ -2535,6 +2535,45 @@ describe("a program's start, for the person who pressed it", () => {
     expect((await start(OWNER, "/issues", words)).status).toBe(422);
   });
 
+  it("gives its lead the issue as the person's own act, and starts nobody by it (githost#1106)", async () => {
+    const LEAD = AGENT_IDS + 7;
+    const { stub } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [LEAD, "write"],
+          [OTHER, null],
+        ]),
+      ),
+    );
+    const start = starts(stub);
+    const words = { title: "A bird guide", body: "A bird guide, please." };
+    await start(OWNER, "/issues", { ...words, since: Date.now() });
+    const path = "/issues/1/assignees";
+    const assignees = { assignees: [LEAD] };
+    expect((await start(OTHER, path, assignees)).status).toBe(404);
+    expect(
+      (await start(OWNER, path, assignees, "session")).status,
+    ).toBeGreaterThanOrEqual(401);
+    // Its answer lost, it's asked again: one assignment.
+    for (let i = 0; i < 2; i++)
+      expect(await start(OWNER, path, assignees)).toMatchObject({
+        status: 200,
+        body: { assignees: [LEAD] },
+      });
+    const kept = await runInDurableObject(stub, (_instance, state) => ({
+      by: state.storage.sql
+        .exec(
+          "SELECT a.account_id AS accountId FROM issue_assignees i JOIN acts a ON a.id = i.act WHERE i.number = 1",
+        )
+        .toArray(),
+      starts: state.storage.sql
+        .exec("SELECT id FROM actor_queue WHERE type = 'issues/assign-start'")
+        .toArray(),
+    }));
+    expect(kept).toEqual({ by: [{ accountId: OWNER }], starts: [] });
+  });
+
   it("does nothing for somebody who couldn't by hand, or on another claim", async () => {
     const { stub } = await repo("private", fakes(new Map([[OTHER, null]])));
     const start = starts(stub);
