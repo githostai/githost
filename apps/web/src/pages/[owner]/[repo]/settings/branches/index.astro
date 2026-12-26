@@ -80,11 +80,11 @@ if (Astro.request.method === "POST") {
     <form method="post" class="bp-add">
       <div class="field">
         <label for="bp-pattern">Add a rule</label>
-        <input id="bp-pattern" name="pattern" type="text" class="mono" required autocomplete="off" spellcheck="false" placeholder="release/*" value={tooLong} aria-describedby={tooLong === "" ? "bp-pattern-hint" : "bp-pattern-why bp-pattern-hint"} {...(tooLong === "" ? {} : { "aria-invalid": "true", "data-focus-on-load": "" })} />
+        <input id="bp-pattern" name="pattern" type="text" class="mono" required autocomplete="off" spellcheck="false" value={tooLong} aria-describedby={tooLong === "" ? "bp-pattern-hint" : "bp-pattern-why bp-pattern-hint"} {...(tooLong === "" ? {} : { "aria-invalid": "true", "data-focus-on-load": "" })} />
       </div>
       <Button type="submit">Add rule</Button>
       {/* Under the row, so the button lines up with the input, not the hint. */}
-      <span class="hint bp-hint" id="bp-pattern-hint">A branch name or a pattern. Its rule opens; nothing is protected until you save it.</span>
+      <span class="hint bp-hint" id="bp-pattern-hint">A branch name such as <code>main</code>, or a pattern such as <code>release/*</code>. Its rule opens; nothing is protected until you save it.</span>
     </form>
   </section>
 </SettingsLayout>

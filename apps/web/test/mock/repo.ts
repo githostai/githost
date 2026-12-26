@@ -5347,6 +5347,17 @@ const orgSpaces = () => {
   ];
 };
 const codespacesSetting = { visibility: "selected_members", chosen: [102] };
+/** Whoever is chosen for codespaces has to have a standing in the organization. */
+const notHere = (): Response =>
+  json(
+    {
+      type: "not-here",
+      message:
+        "Everyone chosen has to be a person who is a member of the organization or a collaborator on one of its repositories",
+    },
+    400,
+  );
+
 function codespacesAccess(
   method: string,
   url: URL,
@@ -5361,7 +5372,15 @@ function codespacesAccess(
       next: null,
     });
   if (url.pathname === "/codespaces/access" && method === "PUT") {
-    at.visibility = (body as { visibility: string }).visibility;
+    const to = body as {
+      visibility: string;
+      chosen?: number[];
+      also?: number[];
+    };
+    const also = to.also ?? [];
+    if ([...(to.chosen ?? []), ...also].includes(103)) return notHere();
+    at.visibility = to.visibility;
+    at.chosen = [...new Set([...(to.chosen ?? at.chosen), ...also])];
     return new Response(null, { status: 204 });
   }
   if (url.pathname === "/codespaces/list")
@@ -5381,15 +5400,7 @@ function codespacesAccess(
   }
   if (url.pathname !== "/codespaces/access/users") return undefined;
   const { ids } = body as { ids: number[] };
-  if (ids.includes(103))
-    return json(
-      {
-        type: "not-here",
-        message:
-          "Everyone chosen has to be a person who is a member of the organization or a collaborator on one of its repositories",
-      },
-      400,
-    );
+  if (ids.includes(103)) return notHere();
   at.chosen = at.chosen.filter((id) => !ids.includes(id));
   if (method === "POST") at.chosen.push(...ids);
   return new Response(null, { status: 204 });

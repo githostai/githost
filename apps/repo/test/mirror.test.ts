@@ -17,6 +17,7 @@ import type {
 import { HttpError } from "@githost/lib/http-error";
 import type * as KeyPlace from "@githost/lib/key-place";
 import type * as KeysClient from "../src/keys/keys-client.ts";
+import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
 import * as MirrorOps from "../src/mirror/mirror-ops.ts";
 import * as MirrorSql from "../src/mirror/mirror-sql.ts";
@@ -317,6 +318,32 @@ describe("mirror", () => {
       bytes: 4096,
       ms: 900,
       error: null,
+    });
+  });
+
+  it("is pending until how the push went is recorded", async () => {
+    const started: JobRequest[] = [];
+    await repository(9699, "public", started);
+    await inRepo(9699, (c) =>
+      MirrorOps.put(
+        c,
+        { remote: "github.com/c9r/x", key: "GITHUB_MIRROR" },
+        11,
+      ),
+    );
+    await pushNow(9699);
+    const jobId = started[0]?.job_id ?? "";
+    await inRepo(9699, async (c) => {
+      const pending = () => {
+        const v = MirrorOps.view(c.sql, "main", Date.now());
+        return { pending: v?.pending, ok: v?.lastPush?.ok };
+      };
+      const report = JSON.stringify({ ok: false, error: "no way there" });
+      expect(PacksSql.reportJob(c.sql, jobId, report)).toBe(true);
+      // Reported, and its swap still to come: a page read now would say that nothing was pushed, for good.
+      expect(pending()).toEqual({ pending: true, ok: undefined });
+      await JobsOps.swap(c, { type: "packs/swap", jobId });
+      expect(pending()).toEqual({ pending: false, ok: false });
     });
   });
 

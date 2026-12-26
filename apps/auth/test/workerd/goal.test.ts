@@ -317,6 +317,33 @@ describe("an agent's goal", () => {
     const again = await next();
     expect(await told(again)).toEqual([byPerson(11)]);
     expect(await queued()).toBe(0);
+    // Its storage goes back to when its goal was another issue, and what it had told goes back with it: they agree,
+    // though notes has heard since that this goal ended. Asked to tell again, it does.
+    const back = await inAgent((c) => GoalSql.selectIssueTold(c.sql, AGENT));
+    const was = await inAgent(
+      (c) =>
+        c.sql
+          .exec("SELECT * FROM Goal WHERE accountId = ?", AGENT)
+          .toArray()[0],
+    );
+    await set(on(12));
+    expect(await told()).toEqual([byPerson(12)]);
+    await inAgent((c) => {
+      const columns = Object.keys(was ?? {});
+      c.sql.exec(
+        `INSERT OR REPLACE INTO Goal (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+        ...Object.values(was ?? {}),
+      );
+      GoalSql.setIssueTold(c.sql, AGENT, back);
+      GoalIssueOps.changed(c);
+    });
+    expect(await queued()).toBe(0);
+    await inAgent((c) => {
+      GoalIssueOps.askTellAgain(c);
+    });
+    expect(await queued()).toBe(1);
+    expect(await told()).toEqual([byPerson(11)]);
+    expect(await queued()).toBe(0);
     // Retired with its goal standing: nothing written there is for it any more.
     await inAgent((c) => {
       c.sql.exec("UPDATE Account SET retiredAt = 5");

@@ -3,7 +3,7 @@
 // to choose somebody who has nothing to do with the organization.
 //
 // Bounds, in subrequests: codespacesAccess 2 (the setting with a page of the people chosen, then their
-// names; 1 when there are none); setVisibility 1; choose 2 (the directory's id for a login, then the
+// names; 1 when there are none); setVisibility 1; chooseFirst and choose 2 (the directory's id for a login, then the
 // Tenant); unchoose 1. orgCodespaces 2 (the Tenant's page, then its people's and repositories' names
 // together; 1 when there are none); stopCodespace 2 (the Tenant, which checks the owner and signs for that one alone,
 // then its person's Account, which takes that and nothing else).
@@ -85,6 +85,22 @@ export const setVisibility = (
   onTenant(s, "tenant codespaces access set", (t) =>
     Tenant.setCodespacesAccess(t, { tenantId: org.id }, { visibility }),
   );
+
+/** Keeps them to people chosen, the one who goes by `login` among them: one change, so nobody's shut out in between. */
+export async function chooseFirst(
+  s: Services,
+  org: OrgRef,
+  login: string,
+): Promise<void> {
+  const id = await accountIdOf(s, login);
+  await onTenant(s, "tenant codespaces access set", (t) =>
+    Tenant.setCodespacesAccess(
+      t,
+      { tenantId: org.id },
+      { visibility: "selected_members", also: [id] },
+    ),
+  );
+}
 
 /** Chooses the person who goes by `login` too. */
 export async function choose(

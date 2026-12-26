@@ -12,6 +12,7 @@ import {
   beganFresh,
   notHeard,
   restartWords,
+  soonBackWords,
   TRYING_READS,
   questionWords,
 } from "../src/lib/account/agent-state.ts";
@@ -775,6 +776,12 @@ void test("a refused key is told from its other failures, asleep or ended, so it
   assert.equal(asleep({ ...why, cause: "turn-refused" }).keyRefused, undefined);
   const saved = asleep({ ...why, cause: "sign-in-refused" });
   assert.deepEqual([saved.keyRefused, saved.signInRefused], [undefined, true]);
+});
+
+void test("One that stopped getting messages is given twenty minutes to get them again by itself", () => {
+  const minutes = (n: number) => soonBackWords(0, n * 60_000);
+  assert.match(minutes(19) ?? "", /by themselves within minutes/);
+  assert.equal(minutes(20), null);
 });
 
 void test("Restart says what it keeps, and a session that couldn't go on with its conversation says so for a day", () => {

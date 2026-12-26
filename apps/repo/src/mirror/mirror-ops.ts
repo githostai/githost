@@ -180,7 +180,7 @@ function afterJob(sql: SqlStorage, now: number): void {
 }
 
 /**
- * GET /mirror's answer at `now`. A push is pending while it runs or is wanted within DELAY_MS; a try
+ * GET /mirror's answer at `now`. A push is pending until how it went is recorded, or is wanted within DELAY_MS; a try
  * again after a failure isn't pending but `retryAt`, so the failure is what it shows.
  */
 function view(
@@ -190,7 +190,8 @@ function view(
 ): Mirror.View | null {
   const row = MirrorSql.select(sql);
   if (row === undefined) return null;
-  const running = PacksSql.selectRunningKind(sql) === "mirror";
+  // Reported and not yet recorded too: until then nothing here says how it went (githost#1128).
+  const running = PacksSql.selectJobUnderWay(sql)?.kind === "mirror";
   const soon = row.dueAt !== null && row.dueAt <= now + DELAY_MS;
   return {
     remote: row.remote,

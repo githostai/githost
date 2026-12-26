@@ -48,8 +48,11 @@ if (area !== undefined && mode === undefined) return Astro.rewrite("/404");
 const secrets = mode === undefined ? undefined : await secretsPage(Astro, place, mode);
 if (secrets instanceof Response) return secrets;
 
+const policyIn = (text: (k: string) => string) => ({ name: text("pattern"), type: text("type") === "tag" ? ("tag" as const) : ("branch" as const) });
 const UNITS = { minutes: 1, hours: 60, days: 1440 } as const;
 let failed: string | undefined;
+/** What was chosen of the branches and tags where the first name wasn't given, or can't be one: kept, and asked for again. */
+let unnamed: { readonly name: string; readonly type: "branch" | "tag"; readonly why: string } | undefined;
 if (mode === undefined && Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const text = (k: string): string => String(form.get(k) ?? "").trim();
@@ -79,10 +82,21 @@ if (mode === undefined && Astro.request.method === "POST") {
       return await save({ kind: "wait", waitMinutes: minutes }, minutes === 0 ? "Jobs don't wait." : `Each job waits ${waitFor(minutes)}.`);
     } else if (action === "refs") {
       const which = text("refs");
-      const refs = which === "protected" || which === "patterns" ? which : null;
-      return await save({ kind: "refs", refs }, refs === null ? "Any branch or tag can deploy." : refs === "protected" ? "Only protected branches can deploy." : "Only the branches and tags named below can deploy.");
+      // The first name comes with the choice: until there's one nothing can deploy, and Done would say otherwise (githost#1128).
+      const first = which === "patterns" && form.has("pattern") ? policyIn(text) : undefined;
+      if (first?.name === "") {
+        unnamed = { ...first, why: "Name one, such as main. Nothing is saved yet." };
+        Astro.response.status = 422;
+      } else if (first !== undefined) {
+        unnamed = { ...first, why: "" };
+        return await save({ kind: "refs", refs: first }, `Only ${first.type === "tag" ? "the tag " : ""}${first.name} can deploy to ${environment}.`);
+      } else {
+        const refs = which === "protected" || which === "patterns" ? which : null;
+        const none = refs === "protected" && repo.protected.length === 0 ? " None is protected yet, so nothing can deploy until one is." : "";
+        return await save({ kind: "refs", refs }, refs === null ? "Any branch or tag can deploy." : refs === "protected" ? `Only protected branches can deploy.${none}` : "Only the branches and tags named below can deploy.");
+      }
     } else if (action === "add-ref") {
-      const policy = { name: text("pattern"), type: text("type") === "tag" ? ("tag" as const) : ("branch" as const) };
+      const policy = policyIn(text);
       await addRef(services, found.repoId, environment, policy);
       return done(`${policy.name} can deploy to ${environment}.`);
     } else if (action === "remove-ref") {
@@ -95,7 +109,9 @@ if (mode === undefined && Astro.request.method === "POST") {
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.status === 404 && action !== "remove-ref") return Astro.rewrite("/404");
-    failed = `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.`;
+    const why = `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.`;
+    if (unnamed !== undefined && e.status === 422) unnamed = { ...unnamed, why: `${why} Nothing is saved yet.` };
+    else failed = why;
     Astro.response.status = e.status;
   }
 }
@@ -111,6 +127,9 @@ const wait = rules?.waitMinutes ?? 0;
 const unit = wait > 0 && wait % 1440 === 0 ? "days" : wait > 0 && wait % 60 === 0 ? "hours" : "minutes";
 const refs = rules?.refs ?? null;
 const policies = refs === null || refs === "protected" ? null : refs.policies;
+/** The form asks for the first name itself: there's none yet. */
+const asksFirst = policies === null || policies.length === 0;
+const chosen = unnamed !== undefined || policies !== null ? "patterns" : refs === null ? "any" : "protected";
 const agents = view?.admins.filter((a) => a.type === "Bot") ?? [];
 const teams = view?.teams ?? [];
 ---
@@ -195,7 +214,7 @@ const teams = view?.teams ?? [];
       <section class="set-sec" aria-labelledby="refs-h">
         <div class="set-head">
           <h2 id="refs-h">Which branches and tags</h2>
-          <p class="set-count">{refs === null ? "Any" : refs === "protected" ? "Protected branches" : policies?.length === 0 ? "None yet" : `Only ${oneOfThem((policies ?? []).slice(0, 3).map((p) => p.name))}${(policies?.length ?? 0) > 3 ? " …" : ""}`}</p>
+          <p class="set-count">{refs === null ? "Any" : refs === "protected" ? "Protected branches" : policies?.length === 0 ? "None yet, so nothing can deploy" : `Only ${oneOfThem((policies ?? []).slice(0, 3).map((p) => p.name))}${(policies?.length ?? 0) > 3 ? " …" : ""}`}</p>
         </div>
         <div class="set-sheet">
           <form method="post" action={here}>
@@ -203,12 +222,24 @@ const teams = view?.teams ?? [];
               <div class="field">
                 <label for="env-refs">What can deploy here</label>
                 <select id="env-refs" name="refs" aria-describedby="env-refs-hint">
-                  <option value="any" selected={refs === null}>Any branch or tag</option>
-                  <option value="protected" selected={refs === "protected"}>Branches that a branch rule protects</option>
-                  <option value="patterns" selected={policies !== null}>Only the branches and tags I name</option>
+                  <option value="any" selected={chosen === "any"}>Any branch or tag</option>
+                  <option value="protected" selected={chosen === "protected"}>Branches that a branch rule protects</option>
+                  <option value="patterns" selected={chosen === "patterns"}>Only the branches and tags I name</option>
                 </select>
                 <span class="hint" id="env-refs-hint">A job of a run for anything else fails, saying so. A pull request's own run is for neither a branch nor a tag. {refs === "protected" && repo.protected.length === 0 && "No branch is protected yet, so nothing can deploy here."}</span>
               </div>
+              {/* Beside the choice it completes, and there as soon as it's made, in CSS alone. */}
+              {asksFirst && (
+                <div class="field env-field env-first">
+                  <label for="env-first">Name the first one</label>
+                  <div class="env-line">
+                    <input id="env-first" name="pattern" type="text" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false" value={unnamed?.name ?? ""} aria-describedby={unnamed === undefined ? "env-first-hint" : "env-first-why env-first-hint"} {...(unnamed === undefined ? {} : { "aria-invalid": "true", "data-focus-on-load": "" })} />
+                    <select name="type" class="env-kind" aria-label="Branch or tag"><option value="branch">Branch</option><option value="tag" selected={unnamed?.type === "tag"}>Tag</option></select>
+                  </div>
+                  {unnamed !== undefined && <p class="env-why" id="env-first-why">{unnamed.why}</p>}
+                  <span class="hint" id="env-first-hint">Such as <code>main</code>, or a pattern such as <code>release/*</code>. You can add more once it's saved.</span>
+                </div>
+              )}
             </div>
             <div class="set-foot"><Button type="submit" name="action" value="refs">Save</Button></div>
           </form>
@@ -226,12 +257,12 @@ const teams = view?.teams ?? [];
               ))}
             </ul>
           )}
-          {policies !== null && (
+          {!asksFirst && (
             <form method="post" action={here} class="set-add">
               <div class="field env-field">
                 <label for="env-pattern">Add a branch or tag</label>
                 <div class="env-line">
-                  <input id="env-pattern" name="pattern" type="text" class="mono" required autocomplete="off" spellcheck="false" placeholder="release/*" aria-describedby="env-pattern-hint" />
+                  <input id="env-pattern" name="pattern" type="text" class="mono" required autocomplete="off" spellcheck="false" aria-describedby="env-pattern-hint" />
                   <select name="type" class="env-kind" aria-label="Branch or tag"><option value="branch">Branch</option><option value="tag">Tag</option></select>
                   <Button type="submit" name="action" value="add-ref">Add</Button>
                 </div>
@@ -322,6 +353,9 @@ const teams = view?.teams ?? [];
   .env-team { display: inline-flex; align-items: center; gap: var(--space-inline); font-weight: var(--fw-medium); }
   .env-ref { font-weight: var(--fw-medium); }
   .env-field { flex: 1 1 100%; }
+  /* Asked for only with the choice it belongs to. Every browser we serve knows :has(). */
+  form:not(:has(option[value="patterns"]:checked)) .env-first { display: none; }
+  .env-why { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); }
   /* The button beside the field it acts on; the hint under both. */
   .env-line { display: flex; align-items: center; gap: var(--space-inline); }
   .env-line > input, .env-line > select { flex: 1 1 auto; min-width: 0; }

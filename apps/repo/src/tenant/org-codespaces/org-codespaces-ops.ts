@@ -257,11 +257,17 @@ function set(access: Tenant.ContextAccess, to: OrgCodespaces.Set): void {
   requireOrg(context);
   TenantAuth.requireOwner(access, "write");
   const { sql } = context;
-  const { visibility, chosen } = to;
+  const { visibility, chosen, also } = to;
   AuditActs.byCaller(access, Date.now(), () => {
     if (chosen !== undefined) {
       requireHere(context, chosen);
       replaceChosen(sql, chosen);
+    }
+    if (also !== undefined) {
+      requireHere(context, also);
+      countItems(also.length);
+      OrgCodespacesSql.choose(sql, also);
+      requireRoom(context);
     }
     OrgCodespacesSql.putVisibility(sql, visibility);
   });

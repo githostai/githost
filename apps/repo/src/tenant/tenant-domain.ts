@@ -2989,7 +2989,7 @@ class TenantDomain extends DurableObject<Env> {
           ),
         );
       case "PUT /codespaces/access": {
-        const { visibility, chosen } = await readObject(request);
+        const { visibility, chosen, also } = await readObject(request);
         if (!OrgCodespaces.isVisibility(visibility))
           return contract(
             "visibility must be one of " +
@@ -2998,6 +2998,7 @@ class TenantDomain extends DurableObject<Env> {
         OrgCodespacesOps.set(access, {
           visibility,
           chosen: chosen === undefined ? undefined : namedOf(chosen),
+          also: also === undefined ? undefined : namedOf(also),
         });
         return noContent();
       }
