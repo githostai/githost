@@ -348,6 +348,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
   }
   // An account's caps (admin-caps.ts), plan (admin-account.ts), places and machines: each a
   // GET and a PUT.
+  if (
+    s.length === 3 &&
+    what === "accounts" &&
+    named !== undefined &&
+    of === "retell"
+  )
+    return get
+      ? await AdminAccount.getAdminRetell(call, named)
+      : method === "POST"
+        ? await AdminAccount.postAdminRetell(call, named)
+        : notAllowed();
   if (s.length === 3 && what === "accounts" && named !== undefined) {
     const pair =
       of === "caps"

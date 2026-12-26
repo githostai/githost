@@ -4,6 +4,7 @@ import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import type * as Goal from "./goal.ts";
 import * as GoalOps from "./goal-ops.ts";
+import * as GoalToldOps from "./goal-told-ops.ts";
 
 /** Tell `to` something `from` did about this agent's goal; `attempt`: failures before it. */
 interface GoalMessage {
@@ -43,7 +44,15 @@ interface GoalLook {
   readonly at: number;
 }
 
-type Message = GoalAnswered | GoalMessage | GoalLook;
+/** Tell its home the goals it was given before the act `before` and by `until` (null: all by now); `attempt`: failures before it. */
+interface GoalTellAgain {
+  readonly type: "goal/tell-again";
+  readonly before: number | null;
+  readonly until: number | null;
+  readonly attempt?: number | undefined;
+}
+
+type Message = GoalAnswered | GoalMessage | GoalLook | GoalTellAgain;
 
 const goalPolicies: Queue.Policies<Message> = {
   "goal/answered": {
@@ -69,17 +78,28 @@ const goalPolicies: Queue.Policies<Message> = {
     // The message itself, or its successor queued: the word goes to its reader's Inbox.
     rows: { read: 5, written: 5 },
   },
+  "goal/tell-again": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Search finds an agent's earlier goals in its home's copy, and only this fills one that lacks them, or puts right one from after a moment the account went back to. Queued because an agent may have had more goals than one call carries, and its home may not be reached at once. The receiver never throws: a failed call queues its own successor. A page told twice changes nothing.",
+    cost: 1,
+    // A page of 50 goals, and what was said and answered on each.
+    rows: { read: 2_000, written: 5 },
+  },
 };
 
 async function receiveGoalMessage(
   access: Queue.ReceiveAccess<Account.Context>,
   message: Message,
 ): Promise<void> {
-  if (message.type === "goal/look") GoalOps.lookAgain(access.context, message);
+  if (message.type === "goal/tell-again")
+    await GoalToldOps.tellAgain(access.context, message);
+  else if (message.type === "goal/look")
+    GoalOps.lookAgain(access.context, message);
   else if (message.type === "goal/answered")
     await GoalOps.tellAnswered(access.context, message);
   else await GoalOps.tellMessage(access.context, message);
 }
 
-export type { GoalAnswered, GoalLook, GoalMessage, Message };
+export type { GoalAnswered, GoalLook, GoalMessage, GoalTellAgain, Message };
 export { goalPolicies as policies, receiveGoalMessage as receive };

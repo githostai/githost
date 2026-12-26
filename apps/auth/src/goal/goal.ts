@@ -303,6 +303,11 @@ interface GoalHistory {
   readonly next: number | null;
 }
 
+/** GET and POST /goal/told: whether its home is still being told every goal it was given. */
+interface GoalTelling {
+  readonly telling: boolean;
+}
+
 /** Whether the agent has this goal now. */
 const isHeld = (state: GoalState): boolean =>
   state !== "done" && state !== "cleared";
@@ -496,6 +501,7 @@ export type {
   GoalOnPull as OnPull,
   GoalPullBody as PullBody,
   GoalHistory as History,
+  GoalTelling as Telling,
   GoalIssue as Issue,
   GoalLastCall as LastCall,
   GoalRestBody as RestBody,

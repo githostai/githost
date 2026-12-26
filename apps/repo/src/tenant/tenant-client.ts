@@ -2484,7 +2484,11 @@ async function tenantListingRows(
 async function tenantAskedFor(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  { q, limit, earlier = 0 }: Pick<AskedFor.Query, "q" | "limit"> &
+  {
+    q,
+    limit,
+    earlier = 0,
+  }: Pick<AskedFor.Query, "q" | "limit"> &
     Partial<Pick<AskedFor.Query, "earlier">>,
 ): Promise<AskedFor.Found> {
   return (

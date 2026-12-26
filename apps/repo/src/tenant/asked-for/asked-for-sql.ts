@@ -62,18 +62,16 @@ const selectNow = (
 ): readonly AskedFor.Kept[] =>
   sql
     .exec<Row>(
-      "SELECT " + COLUMNS + " FROM job j INDEXED BY job_now WHERE account_id = ? AND now = 1",
+      "SELECT " +
+        COLUMNS +
+        " FROM job j INDEXED BY job_now WHERE account_id = ? AND now = 1",
       accountId,
     )
     .toArray()
     .map(keptOf);
 
 /** Whether the agent was given another goal after the one set at `setAt`. */
-const hadLater = (
-  sql: SqlStorage,
-  accountId: number,
-  setAt: number,
-): boolean =>
+const hadLater = (sql: SqlStorage, accountId: number, setAt: number): boolean =>
   sql
     .exec(
       "SELECT 1 FROM job WHERE account_id = ? AND set_at > ? LIMIT 1",
@@ -149,8 +147,7 @@ function index(
     )
     .toArray()[0];
   if (held?.asked === entry?.asked && held?.who === entry?.who) return;
-  if (held !== undefined)
-    sql.exec("DELETE FROM job_words WHERE rowid = ?", id);
+  if (held !== undefined) sql.exec("DELETE FROM job_words WHERE rowid = ?", id);
   if (entry !== null)
     sql.exec(
       "INSERT INTO job_words (rowid, asked, who) VALUES (?, ?, ?)",
@@ -251,17 +248,21 @@ const matching = (
     .toArray()
     .map(keptOf);
 
-/** Those of `ids` whose entry matches. */
-const matchingOf = (
+/**
+ * The ids from `from` on whose entry matches. A range, never a list of ids: FTS5 would go through the whole match again
+ * for each of those, seconds for a few hundred (githost#1127). Cast, since a number is bound as a float, and FTS5 takes
+ * only a whole one as where to begin.
+ */
+const matchingFrom = (
   sql: SqlStorage,
   match: string,
-  ids: readonly number[],
+  from: number,
 ): readonly number[] =>
   sql
     .exec<{ id: number }>(
-      "SELECT rowid AS id FROM job_words WHERE job_words MATCH ? AND rowid IN (SELECT value FROM json_each(?))",
+      "SELECT rowid AS id FROM job_words WHERE job_words MATCH ? AND rowid >= CAST(? AS INTEGER)",
       match,
-      JSON.stringify(ids),
+      from,
     )
     .toArray()
     .map((r) => r.id);
@@ -272,7 +273,7 @@ export {
   index,
   lastSaid,
   matching,
-  matchingOf,
+  matchingFrom,
   nextId,
   put,
   remove,

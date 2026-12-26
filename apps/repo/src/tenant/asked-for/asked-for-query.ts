@@ -52,7 +52,7 @@ function nearlySame(a: string, b: string): boolean {
   if (a === b) return true;
   const of = new Set(tokenize(a));
   const other = new Set(tokenize(b));
-  const both = of.intersection(other).size;
+  const both = [...of].filter((w) => other.has(w)).length;
   return both > 0 && both >= SAME * (of.size + other.size - both);
 }
 

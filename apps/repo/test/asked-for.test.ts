@@ -9,6 +9,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import { beforeAll, expect, it } from "vitest";
 import tables from "../migrations/asked-for/0001-tables.sql";
+import jobs from "../migrations/asked-for/0002-jobs.sql";
 import type * as AskedFor from "../src/tenant/asked-for/asked-for.ts";
 import * as AskedForSql from "../src/tenant/asked-for/asked-for-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
@@ -118,6 +119,20 @@ const goalOf = (
   version: asked,
 });
 
+/** The same goal as `goal`, said to stand otherwise. */
+const now = (
+  goal: Readonly<Record<string, unknown>>,
+  changed: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> => ({ ...goal, ...changed });
+
+const doneBy = (reason: string): Readonly<Record<string, unknown>> => ({
+  verdict: "done",
+  by: A.person,
+  at: ++asked,
+  reason,
+  evidence: [],
+});
+
 const chainOf = (accountId: number, chain: readonly number[]) => ({
   type: "account/chain",
   accountId,
@@ -179,9 +194,29 @@ const titled = (repoId: number, number: number, title: string) => ({
   },
 });
 
-const pathOf = (q: string, limit = 30): string =>
+const pathOf = (q: string, limit = 30, earlier = 0): string =>
   "/agents/asked-for?" +
-  new URLSearchParams({ q, limit: String(limit) }).toString();
+  new URLSearchParams({
+    q,
+    limit: String(limit),
+    earlier: String(earlier),
+  }).toString();
+
+/** What `seal` is answered for `q` with earlier jobs too, as it's sent. */
+async function saidAll(seal: string, q: string, earlier = 10): Promise<string> {
+  const { status, text } = await answer("GET", pathOf(q, 30, earlier), seal);
+  expect(status, text).toBe(200);
+  return text;
+}
+/** The earlier jobs `q` finds: whose, and in which words. */
+const earlierOf = async (
+  seal: string,
+  q: string,
+  earlier?: number,
+): Promise<(readonly [number, string])[]> =>
+  (foundIn(await saidAll(seal, q, earlier)).earlier?.jobs ?? []).map(
+    (j) => [j.accountId, j.title ?? j.words] as const,
+  );
 
 /** What `seal` is answered for `q`, as it's sent. */
 async function said(seal: string, q: string, limit?: number): Promise<string> {
@@ -300,7 +335,7 @@ it("finds an agent by any word of what it was asked, in another form of it too, 
 it("answers whoever may not read a goal as if nobody had it", async () => {
   await agentOf([MINE], "Polish the zephyrium lamp");
   const nothing = await said(owner, "wordnobodywrote");
-  expect(foundIn(nothing)).toEqual({ agents: [], more: false });
+  expect(foundIn(nothing)).toEqual({ agents: [], more: false, whole: {} });
   expect(await ids(mine, "zephyrium")).toHaveLength(1);
   // The organization's owner answers for every agent in it.
   expect(await ids(owner, "zephyrium")).toHaveLength(1);
@@ -411,8 +446,8 @@ it("goes by the title an issue has, whatever order it's told in, and by none onc
     AskedForSql.retitle(sql, HELD, null);
     const held = (from: string): number =>
       sql.exec(from + " LIKE '%theorbo%'").toArray().length;
-    expect(held("SELECT 1 FROM asked_for WHERE asked")).toBe(0);
-    expect(held("SELECT 1 FROM asked_for_issue WHERE title")).toBe(0);
+    expect(held("SELECT 1 FROM job_words WHERE asked")).toBe(0);
+    expect(held("SELECT 1 FROM job WHERE title")).toBe(0);
   });
 });
 
@@ -478,21 +513,385 @@ it("fills itself from the goals an owner's agents have as it writes them after",
   await agentOf([MINE], "docs/how/to#3");
   const kept = (sql: DurableObjectState["storage"]["sql"]) => ({
     entries: sql
-      .exec("SELECT rowid AS id, asked, chain FROM asked_for ORDER BY rowid")
+      .exec(
+        "SELECT j.account_id, w.asked, w.who FROM job_words w JOIN job j ON j.id = w.rowid WHERE j.now = 1 ORDER BY 1",
+      )
       .toArray(),
-    issues: sql
-      .exec("SELECT * FROM asked_for_issue ORDER BY account_id")
+    jobs: sql
+      .exec(
+        "SELECT account_id, set_at, set_by, words, repo_id, number, title, state, claim, called, said_id FROM job WHERE now = 1 ORDER BY account_id",
+      )
       .toArray(),
   });
   await inOrg((sql) => {
     const written = kept(sql);
     expect(written.entries.length).toBeGreaterThan(10);
-    sql.exec("DROP TABLE asked_for");
-    sql.exec("DROP TABLE asked_for_issue");
+    for (const table of ["asked_for", "asked_for_issue", "job", "job_words"])
+      sql.exec("DROP TABLE " + table);
     sql.exec(tables);
+    sql.exec(jobs);
     expect(kept(sql)).toEqual(written);
   });
 });
+
+/** An agent asked `first`, then `then`: what stood while it had the first is `during`. */
+async function movedOn(
+  chain: readonly number[],
+  first: string,
+  then: string,
+  during: Readonly<Record<string, unknown>> = {},
+): Promise<{ readonly id: number; readonly setAt: number }> {
+  const id = await agentOf(chain, "Stand by");
+  const goal = goalOf(id, first);
+  await deliver("account", id, goal, now(goal, during), goalOf(id, then));
+  return { id, setAt: Number(goal["setAt"]) };
+}
+
+it("finds a job its agent has moved on from, with what came of it, and never as its present one", async () => {
+  // Answered after it was asked.
+  const call = { ...doneBy("Renewed until June."), at: asked + 50 };
+  const { id, setAt } = await movedOn(
+    [MINE],
+    "Renew the insurance on the barge",
+    "Paint the railings",
+    { state: "done", lastCall: call },
+  );
+  const found = foundIn(await saidAll(mine, "insurance"));
+  expect(found.agents).toEqual([]);
+  expect(found.earlier).toEqual({
+    more: false,
+    jobs: [
+      {
+        accountId: id,
+        setAt,
+        setBy: A.person,
+        words: "Renew the insurance on the barge",
+        title: null,
+        ended: "done",
+        retired: false,
+        claim: null,
+        called: call,
+        said: null,
+      },
+    ],
+  });
+  // Asked for only the agents' present jobs, it says nothing of those before.
+  expect(foundIn(await said(mine, "insurance")).earlier).toBeUndefined();
+  // Its present one leads, and the earlier one is beside it.
+  const at = await agentOf([MINE], "Ask about the insurance again");
+  const both = foundIn(await saidAll(mine, "insurance"));
+  expect(both.agents.map((a) => a.accountId)).toEqual([at]);
+  expect(both.earlier?.jobs.map((j) => j.accountId)).toEqual([id]);
+});
+
+it("says how each earlier job ended: replaced, taken away, or its agent retired first", async () => {
+  const endings = async (q: string) =>
+    (foundIn(await saidAll(mine, q)).earlier?.jobs ?? []).map((j) => [
+      j.accountId,
+      j.ended,
+      j.retired,
+    ]);
+  const one = await movedOn([MINE], "Caulk the coracle", "Something else");
+  expect(await endings("coracle")).toEqual([[one.id, "replaced", false]]);
+  const two = await agentOf([MINE], "Caulk the dinghy");
+  await deliver("account", two, goalOf(two, "Caulk the dinghy", "cleared"));
+  expect((await endings("dinghy"))[0]).toEqual([two, "taken-away", false]);
+  const three = await movedOn([MINE], "Caulk the skiff", "Caulk the punt");
+  await deliver("account", three.id, {
+    type: "account/retired",
+    accountId: three.id,
+  });
+  expect(await endings("punt")).toEqual([[three.id, "retired", true]]);
+  expect(await endings("skiff")).toEqual([[three.id, "replaced", true]]);
+  // Nobody else learns of any of them, retired or not.
+  for (const q of ["coracle", "dinghy", "punt", "skiff"])
+    expect(await saidAll(theirs, q), q).toBe(
+      await saidAll(theirs, "wordnobodywrote"),
+    );
+  expect(await earlierOf(owner, "punt")).toHaveLength(1);
+});
+
+it("finds an earlier job for whoever answers for its agent now, and no more for whoever did", async () => {
+  const { id } = await movedOn([MINE], "Gild the binnacle", "Rest");
+  const nothing = await saidAll(theirs, "wordnobodywrote");
+  expect(await saidAll(theirs, "binnacle")).toBe(nothing);
+  await deliver("account", id, chainOf(id, [THEIRS]));
+  expect(await saidAll(mine, "binnacle")).toBe(
+    await saidAll(mine, "wordnobodywrote"),
+  );
+  expect(await earlierOf(theirs, "binnacle")).toEqual([
+    [id, "Gild the binnacle"],
+  ]);
+  const narrow = await person(THEIRS, {
+    id: "t3",
+    repos: "all",
+    scopes: { issues: "read" },
+    refs: null,
+    paths: null,
+    expiresAt: null,
+    agentsOrg: null,
+  });
+  expect(await saidAll(narrow, "binnacle")).toBe(nothing);
+  // Retired, it's still theirs; its account deleted, it's nobody's, and kept nowhere.
+  await deliver("account", id, { type: "account/retired", accountId: id });
+  expect(await earlierOf(theirs, "binnacle")).toHaveLength(1);
+  await deliver("account", id, { type: "account/deleted", accountId: id });
+  expect(await saidAll(owner, "binnacle")).toBe(
+    await saidAll(owner, "wordnobodywrote"),
+  );
+  await inOrg((sql) => {
+    for (const from of [
+      "SELECT 1 FROM job WHERE words",
+      "SELECT 1 FROM job_words WHERE asked",
+    ])
+      expect(sql.exec(from + " LIKE '%binnacle%'").toArray()).toEqual([]);
+  });
+});
+
+it("lets a hidden earlier job change nothing: not what's found, its order, how many, or whether it's only some", async () => {
+  await movedOn([MINE], "Tar the gunwale", "a");
+  await movedOn([MINE], "Tar the gunwale and the thwart", "b");
+  const answers = () =>
+    Promise.all(
+      [
+        ["gunwale", 1],
+        ["gunwale thwart", 10],
+        ["gunwale thwart zarf", 10],
+        ["thwart", 1],
+      ].map(([q, n]) => saidAll(mine, String(q), Number(n))),
+    );
+  const before = await answers();
+  expect(foundIn(before[0] ?? "").earlier?.more).toBe(true);
+  expect(foundIn(before[2] ?? "")).toMatchObject({ some: true });
+  expect(foundIn(before[3] ?? "").earlier?.more).toBe(false);
+  await movedOn([THEIRS], "A zarf for the gunwale and the thwart", "c");
+  for (let i = 0; i < 5; i++)
+    await movedOn([THEIRS], "One thwart more", "Another thwart");
+  // On an issue of a repository this reader can't open, by their own agent.
+  await deliver("repo", SHUT, titled(SHUT, 40, "Zarf, gunwale, thwart"));
+  await movedOn([MINE], "octo-org/shut#40", "d");
+  expect(await answers()).toEqual(before);
+});
+
+it("follows an earlier job's issue as its repository is today", async () => {
+  await deliver("repo", HELD, titled(HELD, 41, "Splice the hawser"));
+  const { id } = await movedOn([MINE], "octo-org/held#41", "e");
+  expect(await earlierOf(mine, "hawser")).toEqual([[id, "Splice the hawser"]]);
+  const role = (sql: DurableObjectState["storage"]["sql"], on: boolean) => {
+    if (on)
+      sql.exec(
+        "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'read')",
+        HELD,
+        MINE,
+      );
+    else
+      sql.exec(
+        "DELETE FROM access WHERE repo_id = ? AND account_id = ?",
+        HELD,
+        MINE,
+      );
+  };
+  await inOrg((sql) => {
+    role(sql, false);
+  });
+  expect(await saidAll(mine, "hawser")).toBe(
+    await saidAll(mine, "wordnobodywrote"),
+  );
+  await inOrg((sql) => {
+    role(sql, true);
+  });
+  await deliver("repo", HELD, {
+    type: "review/removed",
+    repoId: HELD,
+    number: 41,
+    purged: true,
+  });
+  expect(await earlierOf(mine, "hawser")).toEqual([]);
+});
+
+it("finds a word past the first line, and says the goal whole", async () => {
+  const whole =
+    "Look after the pier.\n" + "And more. ".repeat(60) + "Order the shackles.";
+  const id = await agentOf([MINE], "Stand by");
+  await deliver(
+    "account",
+    id,
+    now(goalOf(id, "Look after the pier."), { words: whole }),
+  );
+  const found = foundIn(await said(mine, "shackles"));
+  expect(found.agents.map((a) => a.accountId)).toEqual([id]);
+  expect(found.whole).toEqual({ [String(id)]: whole });
+  await deliver("account", id, goalOf(id, "Rest"));
+  expect(await earlierOf(mine, "shackles")).toEqual([[id, whole]]);
+});
+
+it("says a job asked again in nearly the same words once, the later one", async () => {
+  const words = (day: string) =>
+    "Send the harbor's newsletter to everybody who signed up by " + day;
+  const { id } = await movedOn([MINE], words("Monday"), words("Friday"));
+  const found = foundIn(await saidAll(mine, "newsletter"));
+  expect(found.agents.map((a) => a.accountId)).toEqual([id]);
+  expect(found.earlier?.jobs).toEqual([]);
+  // What only the first said still finds it.
+  expect(await earlierOf(mine, "newsletter monday")).toEqual([
+    [id, words("Monday")],
+  ]);
+});
+
+const toldAgain = (
+  accountId: number,
+  goals: readonly (readonly [number, string])[],
+  [after, until]: readonly [number, number] = [0, 1e12],
+): Promise<void> =>
+  send("PUT", "/agents/goals", replication, {
+    accountId,
+    after,
+    until,
+    goals: goals.map(([setAt, words]) => ({
+      setAt,
+      setBy: A.person,
+      words,
+      state: "done",
+      claim: null,
+      called: null,
+    })),
+  });
+
+it("takes an agent's goals told again: the ones it lacked, the same twice, and none that aren't so any more", async () => {
+  const { id, setAt } = await movedOn([MINE], "Dredge the sluice", "Rest now");
+  const present = asked;
+  const all = [
+    [present, "Rest now"],
+    [setAt, "Dredge the sluice"],
+    [20, "Chart the shoals"],
+  ] as const;
+  const rows = (): Promise<unknown> =>
+    runInDurableObject(org, (_i: TenantDomain, state: DurableObjectState) =>
+      state.storage.sql
+        .exec("SELECT * FROM job WHERE account_id = ? ORDER BY id", id)
+        .toArray(),
+    );
+  await toldAgain(id, all);
+  expect(await earlierOf(mine, "shoals")).toEqual([[id, "Chart the shoals"]]);
+  expect(await ids(mine, "rest now")).toContain(id);
+  const once = await rows();
+  await toldAgain(id, all);
+  expect(await rows()).toEqual(once);
+  // Its account went back to before the sluice: only what's in the stretch told goes.
+  await toldAgain(id, [[20, "Chart the shoals"]], [0, setAt - 1]);
+  expect(await earlierOf(mine, "sluice")).toHaveLength(1);
+  await toldAgain(id, [[present, "Rest now"]], [setAt - 1, 1e12]);
+  expect(await earlierOf(mine, "sluice")).toEqual([]);
+  expect(await earlierOf(mine, "shoals")).toHaveLength(1);
+  // Only its account tells it, and only of an agent that's homed here.
+  const body = { accountId: id, after: 0, until: 9, goals: [] };
+  expect(
+    (await answer("PUT", "/agents/goals", owner, body)).status,
+  ).toBeGreaterThanOrEqual(400);
+  expect(
+    (
+      await answer("PUT", "/agents/goals", replication, {
+        ...body,
+        accountId: FIRST + 999_999,
+      })
+    ).status,
+  ).toBe(404);
+});
+
+it("says what the agent last said while it had the job, until that's taken back", async () => {
+  const id = await agentOf([MINE], "Stand by");
+  const goal = goalOf(id, "Count the oars");
+  await deliver("account", id, goal);
+  const say = (at: number, text: string) =>
+    inOrg((sql) => {
+      sql.exec(
+        "INSERT INTO status (at, agent_id, text) VALUES (?, ?, ?)",
+        at,
+        id,
+        text,
+      );
+    });
+  await say(Number(goal["setAt"]), "Nine oars, one cracked.");
+  await deliver("account", id, goalOf(id, "Rest"));
+  await say(asked + 1, "Resting.");
+  const saidOf = async () =>
+    foundIn(await saidAll(mine, "oars")).earlier?.jobs[0]?.said?.text;
+  expect(await saidOf()).toBe("Nine oars, one cracked.");
+  // The same from a copy made again.
+  await inOrg((sql) => {
+    sql.exec("UPDATE job SET said_id = NULL");
+  });
+  await toldAgain(id, [
+    [asked, "Rest"],
+    [Number(goal["setAt"]), "Count the oars"],
+  ]);
+  expect(await saidOf()).toBe("Nine oars, one cracked.");
+  await inOrg((sql) => {
+    sql.exec(
+      "UPDATE status SET text = '', removed_at = 1, removed_by = 1 WHERE text LIKE 'Nine%'",
+    );
+  });
+  expect(await saidOf()).toBeUndefined();
+});
+
+it("costs what it declares with thousands of earlier jobs, and a handover what its agent had", async () => {
+  // As many as a busy organization's agents have had, all but a member's three somebody else's.
+  const few = await Promise.all(
+    [1, 2, 3].map(() => movedOn([MINE], "Weigh the tungsten here", "Rest")),
+  );
+  const busy = await agentOf([THEIRS], "Rest");
+  const many = 6_000;
+  await inOrg((sql) => {
+    sql.exec(
+      "INSERT INTO job (id, account_id, set_at, set_by, words, now, state) " +
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
+        "SELECT (1000000 + i) * 512, ? + (i % 6), 1000000 + i, ?, 'Weigh the tungsten, feldspar and gypsum, and list ' || i, 0, 'done' FROM n",
+      many,
+      busy,
+      A.person,
+    );
+    sql.exec(
+      "INSERT INTO job_words (rowid, asked, who) SELECT id, words, 'xwas c' || account_id || ' c' || ? FROM job WHERE set_at > 1000000",
+      THEIRS,
+    );
+  });
+  const most = declared(TENANT_ROUTES, "GET", "/agents/asked-for").read;
+  for (const [who, seal] of [
+    ["owner", owner],
+    ["member", mine],
+    ["colleague", theirs],
+  ] as const)
+    for (const q of [
+      "tungsten",
+      "tungsten feldspar gypsum weigh list here marzipan barge",
+      "wordnobodywrote",
+    ]) {
+      const at = performance.now();
+      const cost = await ownRowsOf(org, () => saidAll(seal, q));
+      console.log(
+        "EARLIER",
+        who,
+        q,
+        JSON.stringify(cost),
+        Math.round(performance.now() - at) + "ms",
+      );
+      expect(cost.read, who + " " + q).toBeLessThanOrEqual(most);
+    }
+  expect((await earlierOf(mine, "tungsten")).map(([id]) => id).sort()).toEqual(
+    few.map((f) => f.id).sort(),
+  );
+  // 1,000 jobs of one agent, handed on.
+  const at = performance.now();
+  const handed = await ownRowsOf(org, () =>
+    deliver("account", busy, chainOf(busy, [MINE])),
+  );
+  console.log(
+    "HANDED ON 1,000",
+    JSON.stringify(handed),
+    Math.round(performance.now() - at) + "ms",
+  );
+  expect(await earlierOf(mine, "feldspar", 100)).toHaveLength(100);
+}, 60_000);
 
 it("costs what it declares, however many agents have the words", async () => {
   for (let i = 0; i < 540; i++)

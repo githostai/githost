@@ -1,10 +1,34 @@
 // The agent's goal as its home Tenant hears it (account/goal, docs/contributing/agents.md#the-row-every-list-reads listing row): what it
 // is, where it stands, the claim on it and the last call. Its brief stays here, and a long sentence or reason
-// is cut to a line.
+// is cut to a line. Search has the goal's own words whole, beside that line (githost#1127).
+//
+// Its home keeps every goal it was given, as a copy to search. This account can tell them all again (goal/tell-again):
+// asked by an administrator, where the copy lacks some, and by itself once its storage went back to a moment before.
+import { failureLine } from "@githost/lib/failure-line";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
+import * as Session from "../session/session.ts";
+import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
+import type * as GoalActor from "./goal-actor.ts";
 import * as Goal from "./goal.ts";
 import * as GoalSql from "./goal-sql.ts";
+
+/** An answer to a goal, as its home hears it. */
+const callTold = (
+  call: Goal.Called & { readonly by: number; readonly at: number },
+): TenantClient.Listing.GoalCall => ({
+  verdict: call.verdict,
+  by: call.by,
+  at: call.at,
+  reason: Goal.leadOf(call.reason),
+  evidence: call.evidence,
+  ...(call.pull === undefined
+    ? {}
+    : { pull: { repo: call.pull.repo, number: call.pull.number } }),
+});
 
 /** Its goal changed: its home hears it as it stands. In the transaction of the change; never set, nothing. */
 function changed(context: Account.Context, now: number): void {
@@ -19,24 +43,11 @@ function changed(context: Account.Context, now: number): void {
       accountId,
       state: goal.state,
       sentence: Goal.leadOf(goal.sentence),
+      words: goal.sentence,
       setBy: goal.setBy,
       setAt: goal.setAt,
       claim: goal.claim,
-      lastCall:
-        call === null
-          ? null
-          : {
-              verdict: call.verdict,
-              by: call.by,
-              at: call.at,
-              reason: Goal.leadOf(call.reason),
-              evidence: call.evidence,
-              ...(call.pull === undefined
-                ? {}
-                : {
-                    pull: { repo: call.pull.repo, number: call.pull.number },
-                  }),
-            },
+      lastCall: call === null ? null : callTold(call),
       version: goal.version,
     },
     now,
@@ -44,4 +55,116 @@ function changed(context: Account.Context, now: number): void {
   StreamOps.schedulePending(context, now);
 }
 
-export { changed };
+/** A goal it was given, with what came of it, from its acts: `after` are those on it since it was set, newest first. */
+function toldOf(
+  set: Goal.Act & { readonly kind: "set"; readonly goal: Goal.Words },
+  after: readonly Goal.Act[],
+): TenantClient.AskedFor.Told {
+  const call = after.find((a) => a.kind === "call");
+  const claim = after.find((a) => a.kind === "claim");
+  const claimed = claim !== undefined && claim.seq > (call?.seq ?? 0);
+  return {
+    setAt: set.at,
+    setBy: set.by,
+    words: set.goal.sentence,
+    state: after.some((a) => a.kind === "set")
+      ? "cleared"
+      : claimed
+        ? "says_done"
+        : call?.verdict === "done"
+          ? "done"
+          : "working",
+    claim: claimed ? { at: claim.at, evidence: claim.evidence } : null,
+    called: call === undefined ? null : callTold(call),
+  };
+}
+
+/** Whether an act gave the agent a goal, rather than took one away. */
+const isGiven = (
+  act: Goal.Act,
+): act is Goal.Act & { readonly kind: "set"; readonly goal: Goal.Words } =>
+  act.kind === "set" && act.goal !== null;
+
+/** Tell its home every goal it was given again, from its queue. One under way starts over. */
+function askTellAgain(context: Account.Context): void {
+  if (context.entity.type !== "Bot") return;
+  QueueSql.enqueue<GoalActor.GoalTellAgain>(
+    context.sql,
+    { type: "goal/tell-again", before: null, until: null },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
+/** Whether some of that is still to be told. */
+const isTelling = (context: Account.Context): boolean =>
+  QueueSql.pending(context.sql, "goal/tell-again");
+
+/**
+ * goal/tell-again: a page of its goals, newest first, to its home (1), and then the next. Each page says which stretch of
+ * time it has every goal of, so one kept there that isn't so any more goes. Never throws: a failed call queues its own
+ * successor.
+ */
+async function tellAgain(
+  context: Account.Context,
+  message: GoalActor.GoalTellAgain,
+): Promise<void> {
+  const { sql, entity, env } = context;
+  const { accountId } = entity;
+  // Read in the same moment as the goals, so none of them was set after it.
+  const until = message.until ?? Date.now();
+  const { acts, more } = GoalSql.selectGoalsPage(
+    sql,
+    accountId,
+    message.before,
+    TenantClient.AskedFor.MAX_TOLD,
+  );
+  const goals: TenantClient.AskedFor.Told[] = [];
+  let since: Goal.Act[] = [];
+  for (const act of acts) {
+    if (isGiven(act)) {
+      goals.push(toldOf(act, since));
+      since = [];
+    } else since.push(act);
+  }
+  const after = more ? (acts.at(-1)?.at ?? 0) - 1 : 0;
+  const attempt = message.attempt ?? 0;
+  try {
+    const token = await signService({
+      keys: env.SERVICE_KEYS,
+      purpose: "replication",
+      aud: ["repo"],
+      acting: { for: accountId },
+      rid: crypto.randomUUID(),
+    });
+    await TenantClient.tellGoals(
+      { TenantDomain: env.TenantDomain, token },
+      { tenantId: StreamOps.homeOf(entity) },
+      { accountId, after, until, goals },
+    );
+  } catch (error) {
+    console.error(failureLine("goal/tell-again: failed", error));
+    context.storage.transactionSync(() => {
+      QueueSql.enqueue(
+        sql,
+        { ...message, attempt: attempt + 1 },
+        {
+          priority: Queue.PRIORITY_BACKGROUND,
+          scheduled: Date.now() + Session.listedRetryMs(attempt),
+          failing: true,
+        },
+      );
+    });
+    return;
+  }
+  const last = acts.at(-1);
+  if (!more || last === undefined) return;
+  context.storage.transactionSync(() => {
+    QueueSql.enqueue<GoalActor.GoalTellAgain>(
+      sql,
+      { type: "goal/tell-again", before: last.seq, until: after },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
+  });
+}
+
+export { askTellAgain, changed, isTelling, tellAgain };

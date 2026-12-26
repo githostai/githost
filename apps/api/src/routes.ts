@@ -405,6 +405,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:name/retell",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Every goal an agent (`owner%2Fname`) was given told to its owner's search again, a page at a time from its queue: how an operator puts right a search that lacks an agent's earlier jobs. Nobody is notified and nothing else changes. After the caller and auth's site-admin (1): the directory (1), the Account's POST /goal/told with S(api, admin) (1). 202 {telling: true}; 404 for no such account, or anyone not a site administrator; 422 for an account that isn't an agent.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:name/retell",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Whether the agent's goals are still being told. After the caller and auth's site-admin (1): the directory (1), the Account's GET /goal/told with S(api, admin) (1). 200 {telling}, false once its owner's search has taken them all; 404 and 422 as POST.",
+  },
+  {
+    aspect: "admin",
     method: "GET",
     path: "/api/admin/accounts/:login/refused",
     accepts: [raw],

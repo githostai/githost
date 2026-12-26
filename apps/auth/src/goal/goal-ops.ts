@@ -514,7 +514,7 @@ function wholeFor(access: Account.ContextAccess): Goal.View {
   };
 }
 
-/** GET /goal/history?before=&limit=. */
+/** GET /goal/history?before=&limit=, or ?set_at=&limit= for the page with the goal set then first. */
 async function history(
   access: Account.ContextAccess,
   url: URL,
@@ -540,10 +540,18 @@ async function history(
     throw invalid(
       "before: an act's number; limit: 1 to " + String(Goal.MAX_HISTORY),
     );
+  const { sql, entity } = access.context;
+  const setAt = url.searchParams.get("set_at");
+  if (setAt !== null && (!/^\d{1,15}$/.test(setAt) || before !== null))
+    throw invalid("set_at: when a goal was set, in ms, and no before");
   const rows = GoalSql.selectActs(
-    access.context.sql,
-    access.context.entity.accountId,
-    before === null ? null : Number(before),
+    sql,
+    entity.accountId,
+    setAt !== null
+      ? GoalSql.selectAfterGoal(sql, entity.accountId, Number(setAt))
+      : before === null
+        ? null
+        : Number(before),
     limit + 1,
   );
   const acts = rows.slice(0, limit);

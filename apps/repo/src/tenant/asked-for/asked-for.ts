@@ -18,6 +18,8 @@ interface Query {
 interface Found {
   readonly agents: readonly Listing.Listed[];
   readonly more: boolean;
+  /** The goals whose row has only their start, whole, by account id: the words typed may be further on. */
+  readonly whole: Readonly<Record<string, string>>;
   /** No goal they may read, earlier ones included where they're asked for, has every word: these have some, those with the most of them first. */
   readonly some?: true;
   /** Where they're asked for: goals the agents had before, those asked last first. */

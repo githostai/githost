@@ -155,12 +155,14 @@ function readable(
     JUDGED,
   );
   const has = new Map(matched.map((m) => [m.id, 0]));
-  if (any && matched.length > 0)
+  // They're the newest that have any of the words, so each word alone finds no more than these from the oldest of them on.
+  const oldest = matched.at(-1)?.id;
+  if (any && oldest !== undefined)
     for (const word of words)
-      for (const id of AskedForSql.matchingOf(
+      for (const id of AskedForSql.matchingFrom(
         sql,
         matchOf([word], false, which, above),
-        [...has.keys()],
+        oldest,
       ))
         has.set(id, (has.get(id) ?? 0) + 1);
   const reads = new Map<number, boolean>();
@@ -194,7 +196,7 @@ function jobOf(sql: Tenant.Context["sql"], kept: AskedFor.Kept): AskedFor.Job {
   const { accountId, setAt, setBy, words, title, state, saidId } = kept;
   const claim = jsonOf(kept.claim);
   const called = jsonOf(kept.called);
-  const retired = DirectorySql.selectRetiredAt(sql, accountId) !== undefined;
+  const retired = DirectorySql.selectRetiredAt(sql, accountId) !== null;
   const said = saidId === null ? undefined : StatusSql.select(sql, saidId);
   return {
     accountId,
@@ -249,6 +251,15 @@ async function find(
             )
           ).agents,
     more: now.length > limit,
+    whole: Object.fromEntries(
+      now
+        .slice(0, limit)
+        .filter(
+          (j) =>
+            j.words.length > ListingGoal.MAX_WORDS || j.words.includes("\n"),
+        )
+        .map((j) => [String(j.accountId), j.words]),
+    ),
     ...(some ? { some: true } : {}),
     ...(earlier === 0
       ? {}

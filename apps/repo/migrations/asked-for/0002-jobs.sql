@@ -9,6 +9,9 @@
 -- that isn't there. now: it's the last the agent was asked for, and the agent is in agent_listing. state, claim and called
 -- are as last told: called is the answer to this goal, never to one before it. said_id: the agent's last status as it
 -- stopped being its goal, where it said one since it was set.
+--
+-- asked_for and asked_for_issue (0001) are read and written no more. They stay for one release, so that going back to the
+-- one before still finds them there.
 CREATE TABLE job (
   id INTEGER PRIMARY KEY,
   account_id INTEGER NOT NULL,
@@ -54,6 +57,3 @@ FROM job j
 WHERE j.repo_id IS NOT NULL OR NOT (j.words GLOB '?*/?*#[0-9]*'
   AND j.words NOT GLOB '*#*[^0-9]*' AND j.words NOT GLOB '*[^A-Za-z0-9_./#-]*' AND j.words NOT GLOB '*/*/*')
 ORDER BY j.id;
-
--- asked_for and asked_for_issue (0001) are read and written no more. They stay for one release, so that going back to the
--- one before still finds them there.
