@@ -121,7 +121,7 @@ interface Search {
   readonly repo: (id: number) => boolean;
 }
 
-/** Failing branches whose agents one read looks for, as many as Home shows; the goals looked at for each; the agents named. */
+/** Failing branches whose agents one read looks for, as many as Home shows; the agents looked at for each; those named. */
 const WORKING = { repos: 3, look: 10, named: 3 } as const;
 
 /**
@@ -141,21 +141,26 @@ function withWorking(
     return repos;
   const reads = readsRepo(access);
   const failing = repos
-    .flatMap(({ repoId, checks }) =>
+    .flatMap(({ repoId, ownerLogin, name, checks }) =>
       checks?.state === "failing" && checks.on !== null
-        ? [{ repoId, number: checks.on.number, since: checks.since ?? 0 }]
+        ? [
+            {
+              repoId,
+              issue: `${ownerLogin}/${name}#${String(checks.on.number)}`,
+              since: checks.since ?? 0,
+            },
+          ]
         : [],
     )
     .toSorted((a, b) => a.since - b.since)
     .slice(0, WORKING.repos);
   const working = new Map(
-    failing.flatMap(({ repoId, number }) => {
+    failing.flatMap(({ repoId, issue }) => {
       if (!reads(repoId)) return [];
       const found: Directory.NamedWorker[] = [];
-      for (const a of AskedForSql.selectWorking(
+      for (const a of ListingSql.selectOnIssue(
         access.context.sql,
-        repoId,
-        number,
+        issue,
         WORKING.look,
       )) {
         if (ListingOps.readsStatus(access, a.accountId)) found.push(a);

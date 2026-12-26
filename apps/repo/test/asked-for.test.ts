@@ -1158,12 +1158,13 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
         repos: { working?: { accountId: number }[] }[];
       }
     ).repos.map((r) => r.working?.map((a) => a.accountId));
-  /** Its session is up, or it has none. */
-  const run = (accountId: number, up: boolean) =>
+  /** Its session is up, on `issue`, or it has none. */
+  const run = (accountId: number, issue: string | null) =>
     inOrg((sql) => {
       sql.exec(
-        "UPDATE agent_listing SET run_state = ? WHERE account_id = ?",
-        up ? "running" : "none",
+        "UPDATE agent_listing SET run_state = ?, goal = ? WHERE account_id = ?",
+        issue === null ? "none" : "running",
+        issue,
         accountId,
       );
     });
@@ -1242,11 +1243,12 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
     before.set(who, await byName(seal));
   expect(await working(mine)).toEqual([undefined]);
 
-  const goal = goalOf(helper, "octo-org/held#23");
+  // In words of its own, as a lead asks: the issue is beside them.
+  const goal = goalOf(helper, "Get main passing again");
   await deliver("account", helper, goal);
   // It has the goal and no session: nobody is at work on it.
   expect(await working(mine)).toEqual([undefined]);
-  await run(helper, true);
+  await run(helper, "Octo-Org/held#23");
   for (const [who, seal] of Object.entries({
     person: mine,
     owner,
@@ -1279,13 +1281,14 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
   expect(await working(mine)).toEqual([[helper]]);
   await deliver("account", helper, now(goal, { state: "says_done" }));
   expect(await working(mine)).toEqual([undefined]);
-  await deliver("account", helper, goalOf(helper, "octo-org/held#24"));
+  await deliver("account", helper, goalOf(helper, "Something else"));
+  await run(helper, "octo-org/held#24");
   expect(await working(mine)).toEqual([undefined]);
 
   // Many at it, and more that were: three are named, within what the route declares.
   for (let i = 0; i < 25; i++) {
     const id = await agentOf([MINE], "octo-org/held#23");
-    await run(id, true);
+    await run(id, "octo-org/held#23");
   }
   expect(await working(mine)).toEqual([
     [expect.any(Number), expect.any(Number), expect.any(Number)],
