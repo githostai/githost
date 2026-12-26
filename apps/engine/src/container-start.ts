@@ -218,17 +218,21 @@ export class StartOnce {
    */
   ready<Egress>(c: Startable<Egress>, plan: StartPlan<Egress>): Promise<void> {
     if (this.#up && !c.running) this.forget();
-    if (this.#starting === null) this.#runs++;
-    this.#starting ??= startContainer(c, plan).then(
+    if (this.#starting !== null) return this.#starting;
+    this.#runs++;
+    // Only while it's still the start in flight: its Container may have been stopped since (forget), as `end` does,
+    // and another begun by a call that waited for the stop, which every later call must share.
+    const starting: Promise<void> = startContainer(c, plan).then(
       () => {
-        this.#up = true;
+        if (this.#starting === starting) this.#up = true;
       },
       (e: unknown) => {
-        this.#starting = null;
+        if (this.#starting === starting) this.#starting = null;
         throw e;
       },
     );
-    return this.#starting;
+    this.#starting = starting;
+    return starting;
   }
 
   /** The Container is being stopped: the next call starts it. */

@@ -72,6 +72,8 @@ import { meterRows } from "@githost/lib/row-meter";
 const PORT = 8080;
 /** How long the runner may take to answer: it takes a job or a cancel at once, and works after. */
 const SEND_MS = 60_000;
+/** How long it has to answer each ask of its health: with no job yet, nothing keeps it busy. */
+const HEALTH_LIMIT_MS = 5_000;
 /** The runner's answers that mean never. 409: this Container has had its one job, and it wasn't this one. */
 const FINAL_STATUSES: ReadonlySet<number> = new Set([
   400, 404, 405, 409, 413, 415, 422,
@@ -580,7 +582,11 @@ export class JobDomain extends DurableObject<EngineEnv> {
       },
       idleMs: RUNNER_IDLE_MS,
       healthy: async () =>
-        (await container.getTcpPort(PORT).fetch("http://runner/health")).ok,
+        (
+          await container.getTcpPort(PORT).fetch("http://runner/health", {
+            signal: AbortSignal.timeout(HEALTH_LIMIT_MS),
+          })
+        ).ok,
       waitsMs: HEALTH_WAITS_MS,
       // It has no job yet, so nothing is lost with it.
       end: () => this.destroy(),

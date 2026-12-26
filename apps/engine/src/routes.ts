@@ -50,9 +50,11 @@ const HEALTH_TRIES = HEALTH_WAITS_MS.length;
 /**
  * One call to the Container (engine-domain.ts send): the call, after a start's three control calls
  * (interceptOutboundHttp, start, setInactivityTimeout; counted, though Cloudflare may not) and its
- * health checks. Locally the native stand-in takes 1.
+ * health checks. Or, where a Container that was already running answers none of those, its end in place of
+ * the call and the start: whether it's busy, asked again until it's drained, and the end (container-start.ts
+ * `end`). Locally the native stand-in takes 1.
  */
-const SEND = 1 + 3 + HEALTH_TRIES;
+const SEND = HEALTH_TRIES + Math.max(1 + 3, BUSY_WAITS_MS.length + 1);
 
 /** A forwarded call (engine-domain.ts forward): the packs to forget, when any, then the call. */
 const FORWARD = 2 * SEND;

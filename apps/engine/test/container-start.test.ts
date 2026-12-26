@@ -337,6 +337,30 @@ void describe("a Container's start (container-start.ts)", () => {
     );
   });
 
+  void it("shares the start that follows an end with every later call", async () => {
+    const c = new FakeContainer();
+    await assert.rejects(new StartOnce().ready(c, plan(c, false)));
+    const starts = new StartOnce();
+    // As the engine's object ends one: a call that waited for the stop starts another as soon as it's done,
+    // before the wait that ended it has failed (githost/githost#1125).
+    let waited: Promise<void> | undefined;
+    const ended = starts.ready(c, {
+      ...plan(c, false),
+      end: async () => {
+        c.exit();
+        starts.forget();
+        waited = starts.ready(c, plan(c));
+        await Promise.resolve();
+      },
+    });
+    await assert.rejects(ended);
+    assert.ok(waited !== undefined);
+    const runs = starts.runs;
+    await Promise.all([waited, starts.ready(c, plan(c))]);
+    assert.equal(starts.runs, runs);
+    assert.equal(c.starts, 1);
+  });
+
   void it("starts once when two calls race to start it", async () => {
     const c = new FakeContainer();
     const starts = new StartOnce();
