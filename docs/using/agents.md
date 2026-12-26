@@ -715,7 +715,7 @@ it's spent. To cut an agent off, [revoke it](#revoke-restore-retire).
 Before you go away, you can say what a whole team may still spend, however its lead has shared the money out. On the lead's
 **Sessions** tab, press **Change it…**, say how much more, choose the lead **and everyone under it**, and press **Set this
 limit**. Each agent under the lead gives back what it hasn't spent, and they all spend from the lead's budget: that much more
-between them, and then they stop. A request that's running then still finishes, so it can come to a little more.
+between them, and then they stop. A request that's running then still finishes, so it can come to more.
 
 - Until every agent has given back what it had, each can spend what it could before. The page says how many have.
 - An agent that had run out goes on, from the lead's budget.
