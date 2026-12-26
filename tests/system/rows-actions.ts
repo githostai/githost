@@ -53,6 +53,7 @@ try {
     );
   const per = (total: number): string => String(Math.round(total / REPEAT));
   for (const { name, act, rows, design, apart, idle } of priced) {
+    await world.renewTokens();
     const answer = await act(); // warm: a first use's own costs (a cache's fill) aren't the action's
     if (answer !== undefined && answer !== "")
       answers.push(`${name}: ${JSON.stringify(answer).slice(0, 600)}`);
