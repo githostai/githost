@@ -1,0 +1,554 @@
+// Everybody under an agent made to spend from its one budget (githost#1139), in workerd and end to end:
+// agents that made each other, the queues that carry the money between them, and what each of them hears.
+// Whatever happens halfway, what the team can spend afterward is the number a person asked for.
+import { reads } from "@githost/directory/d1";
+import * as QueueSql from "@githost/lib/queue-sql";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import * as Account from "../../src/account/account.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import type * as Agents from "../../src/agents/agents.ts";
+import type * as Budget from "../../src/budget/budget.ts";
+import * as GatherOps from "../../src/budget/gather-ops.ts";
+import * as GatherSql from "../../src/budget/gather-sql.ts";
+import * as Gather from "../../src/budget/gather.ts";
+import * as Ledger from "../../src/budget/ledger.ts";
+import * as LedgerSql from "../../src/budget/ledger-sql.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
+import * as TreeSql from "../../src/tree/tree-sql.ts";
+import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
+import {
+  ACCOUNTS,
+  type Account as FixtureAccount,
+} from "../fixtures/fixture.ts";
+import * as Money from "./money.ts";
+import { makeWorld, principalSeal, sentTo } from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
+
+const USD = 1e6;
+
+const stub = (id: number) =>
+  env.AccountDomain.getByName(Account.objectName({ accountId: id }));
+
+function field(value: unknown, ...path: string[]): unknown {
+  let at: unknown = value;
+  for (const key of path) at = Reflect.get(Object(at), key);
+  return at;
+}
+
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+async function send(
+  id: number,
+  bearer: string,
+  method: string,
+  path: string,
+  body: unknown = null,
+): Promise<Answer> {
+  const response = await stub(id).fetch("https://auth" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + bearer,
+      ...(body === null ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === null ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+const as = async (
+  who: FixtureAccount,
+  id: number,
+  method: string,
+  path: string,
+  body: unknown = null,
+): Promise<Answer> =>
+  await send(id, await principalSeal(who, "session"), method, path, body);
+
+const within = <R>(
+  id: number,
+  run: (context: Account.Context) => R,
+): Promise<R> => Money.inAccount(id, run);
+
+interface Agent {
+  readonly id: number;
+  readonly token: string;
+}
+
+const asked = (name: string, dollars: number | null): Agents.CreateBody => ({
+  name,
+  displayName: null,
+  budget: dollars === null ? null : dollars * USD,
+  given: null,
+  models: null,
+  effort: null,
+  mayStart: true,
+  secrets: [],
+});
+
+function madeOf({ status, body }: Answer): Agent {
+  expect([status, field(body, "message")]).toEqual([201, undefined]);
+  const id = field(body, "agent", "accountId");
+  const token = field(body, "token", "token");
+  if (typeof id !== "number" || typeof token !== "string")
+    throw new Error("no agent");
+  return { id, token };
+}
+
+/** The seal an agent acts on. */
+async function sealOf({ id, token }: Agent): Promise<string> {
+  const { body } = await send(id, token, "POST", "/verify", {
+    aud: ["auth"],
+    rid: "t",
+    meter: null,
+  });
+  const seal = field(body, "seal");
+  if (typeof seal !== "string") throw new Error(JSON.stringify(body));
+  return seal;
+}
+
+const makes = async (
+  maker: Agent,
+  name: string,
+  dollars: number | null,
+): Promise<Agent> =>
+  madeOf(
+    await send(
+      ACCOUNTS.person,
+      await sealOf(maker),
+      "POST",
+      "/agents",
+      asked(name, dollars),
+    ),
+  );
+
+/** `funder` hands `to`, one it made, `dollars` of the budget it spends from. */
+const hands = async (
+  funder: Agent,
+  to: Agent,
+  dollars: number,
+): Promise<number> =>
+  (
+    await send(
+      funder.id,
+      await sealOf(funder),
+      "PUT",
+      "/budget/children/" + String(to.id),
+      { amount: dollars * USD },
+    )
+  ).status;
+
+const stateOf = (id: number): Promise<Budget.State> =>
+  within(id, Money.stateOf);
+
+/** What can still be spent from the budgets of `agents`, their own, in dollars. */
+async function canSpend(agents: readonly Agent[]): Promise<number> {
+  let sum = 0;
+  for (const { id } of agents)
+    sum += await within(id, (c) =>
+      c.entity.retiredAt === null &&
+      LedgerSql.from(c) === c.entity.accountId &&
+      LedgerSql.booksOf(c).limited
+        ? Math.max(0, Ledger.leftOf(LedgerSql.booksOf(c)) ?? 0)
+        : 0,
+    );
+  return sum / USD;
+}
+
+/** Run what `id` has queued about money and moves, due or not. False: it had nothing. */
+async function turn(id: number): Promise<boolean> {
+  const queued = await runInDurableObject(stub(id), async (_i, state) => {
+    const { length } = state.storage.sql
+      .exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type LIKE 'budget/%' OR type LIKE 'tree/%' OR type = 'queue/group' RETURNING type",
+      )
+      .toArray();
+    if (length > 0) await state.storage.setAlarm(Date.now());
+    return length > 0;
+  });
+  if (queued) await runDurableObjectAlarm(stub(id));
+  return queued;
+}
+
+const isGathering = (id: number): Promise<boolean> =>
+  within(id, (c) => GatherSql.select(c.sql, id) !== undefined);
+
+/** Run everybody's queues until none has anything. */
+async function settle(agents: readonly Agent[]): Promise<void> {
+  for (let round = 0; round < 60; round++) {
+    let ran = false;
+    for (const { id } of agents) ran = (await turn(id)) || ran;
+    if (!ran) return;
+  }
+  throw new Error("it never settles");
+}
+
+/** The budget's lines each has heard. */
+const heardOf = async (id: number): Promise<unknown[]> =>
+  (await sentTo(env.InboxDomain, "i" + String(id)))
+    .filter(({ path }) => path === "/deliver")
+    .map(({ body }) => field(body, "subject", "title"))
+    .filter((t) => typeof t === "string" && t.startsWith("Budget:"));
+
+/** `id`'s session, in `state`: at work, or asleep because its budget ran out. */
+const stands = (id: number, state: "running" | "asleep"): Promise<void> =>
+  within(id, (c) => {
+    SessionSql.insert(
+      c.sql,
+      {
+        accountId: id,
+        id: "s1",
+        runner: "r1",
+        runnerOwnerId: ACCOUNTS.person,
+        startedBy: ACCOUNTS.person,
+        goal: null,
+        message: null,
+        renews: null,
+        resumes: null,
+        metered: false,
+        place: "computer",
+      },
+      Date.now(),
+    );
+    c.sql.exec(
+      "UPDATE Session SET state = ?, why = ? WHERE id = 's1'",
+      state,
+      state === "asleep" ? "budget" : null,
+    );
+  });
+
+/**
+ * lead, with $100 from its person, over scout ($40) and relay ($20, and $5 more from the person); deep under
+ * scout, with $10 of scout's; and plain under relay, with none of its own.
+ */
+async function team() {
+  const lead = madeOf(
+    await as("person", ACCOUNTS.person, "POST", "/agents", asked("lead", 100)),
+  );
+  const scout = await makes(lead, "scout", 40);
+  const relay = await makes(lead, "relay", 20);
+  const deep = await makes(scout, "deep", 10);
+  const plain = await makes(relay, "plain", null);
+  expect(
+    (await as("person", relay.id, "POST", "/budget/fund", { amount: 5 * USD }))
+      .status,
+  ).toBe(200);
+  const all = [lead, scout, relay, deep, plain];
+  await settle(all);
+  expect(await canSpend(all)).toBe(105);
+  return { lead, scout, relay, deep, plain, all };
+}
+
+/** The person makes everyone under `lead` spend from it: `dollars` more in all. */
+const presses = async (lead: Agent, dollars: number): Promise<Answer> =>
+  await as("person", lead.id, "PUT", "/budget", {
+    more: dollars * USD,
+    was: (await stateOf(lead.id)).budget,
+    takeBack: true,
+  });
+
+const gatheringOf = async (id: number): Promise<unknown> =>
+  field((await as("person", id, "GET", "/budget")).body, "gathering");
+
+beforeEach(async () => {
+  await makeWorld(AGENTS_FIXTURES.create);
+});
+
+describe("everybody under an agent made to spend from its one budget (githost#1139)", () => {
+  it("takes back what each has left, whoever gave it, and then sets the number: what's gone, and that much more", async () => {
+    const { lead, scout, relay, deep, plain, all } = await team();
+    await within(scout.id, (c) => {
+      Money.spent(c, 4 * USD);
+    });
+    await within(deep.id, (c) => {
+      Money.spent(c, 3 * USD);
+    });
+    // It had run out.
+    await within(relay.id, (c) => {
+      Money.spent(c, 25 * USD);
+    });
+    const answer = await presses(lead, 10);
+    expect(answer).toMatchObject({
+      status: 200,
+      body: { set: true, gathering: true, state: { budget: 100 * USD } },
+    });
+    expect(await gatheringOf(lead.id)).toEqual({
+      more: 10 * USD,
+      by: "mona",
+      at: expect.any(Number) as unknown,
+      agents: 2,
+      waiting: 2,
+      kept: 0,
+      silent: [],
+    });
+    await settle(all);
+    expect(await gatheringOf(lead.id)).toBeUndefined();
+    expect(await canSpend(all)).toBe(10);
+    // $4 and $3 below scout's, and relay's $25, $5 of it the person's own.
+    const { budget, spent, allotted } = await stateOf(lead.id);
+    expect((budget ?? 0) - spent - allotted).toBe(10 * USD);
+    for (const { id } of [scout, relay, deep, plain])
+      expect(await within(id, (c) => LedgerSql.booksOf(c).limited)).toBe(false);
+    // What it says next is what the lead has: everyone's to share.
+    const above = await as("person", deep.id, "GET", "/budget/above");
+    expect(above.body).toEqual({
+      next: { budgetId: lead.id, left: 10 * USD },
+    });
+  });
+
+  it("tells each that's at work, or waits for money, once, with what there is to share at the end", async () => {
+    const { lead, scout, relay, deep, plain, all } = await team();
+    await stands(lead.id, "running");
+    await stands(scout.id, "running");
+    await within(relay.id, (c) => {
+      Money.spent(c, 25 * USD);
+    });
+    // Both had run out, plain by spending from relay's.
+    await stands(relay.id, "asleep");
+    await stands(plain.id, "asleep");
+    await settle(all);
+    const before = new Map<number, number>();
+    for (const { id } of all) before.set(id, (await heardOf(id)).length);
+    await presses(lead, 12);
+    await settle(all);
+    const since = async ({ id }: Agent) =>
+      (await heardOf(id)).slice(before.get(id));
+    const shares =
+      "Budget: you and everyone under mona/lead spend from its budget now, $12.00 left to share";
+    expect(await since(scout)).toEqual([shares]);
+    expect(await since(relay)).toEqual([shares]);
+    expect(await since(plain)).toEqual([shares]);
+    // At rest, and short of nothing.
+    expect(await since(deep)).toEqual([]);
+    expect(await since(lead)).toEqual([
+      "Budget: set to $32.00, for you and everyone under you, $12.00 left to share",
+    ]);
+  });
+
+  it("asked for nothing more, it stops them all", async () => {
+    const { lead, scout, all } = await team();
+    await stands(scout.id, "running");
+    await presses(lead, 0);
+    await settle(all);
+    expect(await canSpend(all)).toBe(0);
+    expect((await stateOf(lead.id)).exhaustedAt).not.toBeNull();
+    expect((await heardOf(scout.id)).at(-1)).toBe(
+      "Budget: you and everyone under mona/lead spend from its budget now. It's spent, so nothing more is sent to the model until it's raised. Save your work now",
+    );
+  });
+
+  // What can happen while it goes on, at each point it can: once `after` of the queues have had a turn.
+  type Team = Awaited<ReturnType<typeof team>>;
+  const MEANWHILE: Readonly<
+    Record<string, (t: Team) => Promise<readonly Agent[]>>
+  > = {
+    "an agent with one below it retires": async ({ scout }) => {
+      const { status } = await as("person", scout.id, "POST", "/retire", {
+        reason: null,
+      });
+      expect(status).toBe(202);
+      return [];
+    },
+    "the lowest retires": async ({ deep }) => {
+      await as("person", deep.id, "POST", "/retire", { reason: null });
+      return [];
+    },
+    "one is handed to another beside it": async ({ lead, scout, relay }) => {
+      const { status } = await send(
+        lead.id,
+        await sealOf(lead),
+        "POST",
+        "/tree/children/" + String(scout.id) + "/reassign",
+        { to: relay.id },
+      );
+      expect(status).toBe(202);
+      return [];
+    },
+    "one below makes another, with a budget": async ({ relay }) => [
+      await makes(relay, "fresh", 3),
+    ],
+    "one hands more to one below it": async ({ scout, deep }) => {
+      expect(await hands(scout, deep, 2)).toBe(200);
+      return [];
+    },
+    "it's pressed again": async ({ lead }) => {
+      expect(await presses(lead, 10)).toMatchObject({ status: 200 });
+      return [];
+    },
+  };
+  for (const [what, happens] of Object.entries(MEANWHILE))
+    it(`comes to the same number though, halfway, ${what}`, async () => {
+      for (const after of [0, 1, 2, 3, 5, 8, 12]) {
+        await makeWorld(AGENTS_FIXTURES.create);
+        const t = await team();
+        await within(t.deep.id, (c) => {
+          Money.spent(c, 1 * USD);
+        });
+        await presses(t.lead, 10);
+        for (let i = 0; i < after; i++)
+          await turn(t.all[i % t.all.length]?.id ?? 0);
+        const wasDone = !(await isGathering(t.lead.id));
+        const all = [...t.all, ...(await happens(t))];
+        await settle(all);
+        expect(await isGathering(t.lead.id)).toBe(false);
+        expect(
+          await canSpend(all),
+          `after ${String(after)}${wasDone ? ", once it was done" : ""}`,
+        ).toBe(10);
+      }
+    });
+
+  it("adds what a person gives meanwhile, and stops at a number they set by hand", async () => {
+    const { lead, all } = await team();
+    await presses(lead, 10);
+    await turn(lead.id);
+    await as("person", lead.id, "POST", "/budget/fund", { amount: 7 * USD });
+    await settle(all);
+    expect(await canSpend(all)).toBe(17);
+
+    await makeWorld(AGENTS_FIXTURES.create);
+    const next = await team();
+    await presses(next.lead, 10);
+    const { budget } = await stateOf(next.lead.id);
+    const set = await as("person", next.lead.id, "PUT", "/budget", {
+      budget: 90 * USD,
+      was: budget,
+    });
+    expect(set.body).toMatchObject({ set: true, state: { budget: 90 * USD } });
+    await settle(next.all);
+    expect((await stateOf(next.lead.id)).budget).toBe(90 * USD);
+  });
+
+  it("waits for one that doesn't answer, says which, and sets the number once it does", async () => {
+    const { lead, relay, all } = await team();
+    const others = all.filter((a) => a !== relay);
+    // It can't say whose budget it spends from: a 503.
+    const rows = await within(relay.id, (c) => {
+      const kept = c.sql
+        .exec<{ since: number; budgetId: number }>(
+          "SELECT since, budgetId FROM SpendsFrom",
+        )
+        .toArray();
+      c.sql.exec("DELETE FROM SpendsFrom");
+      return kept;
+    });
+    await presses(lead, 10);
+    for (let round = 0; round < 6; round++)
+      for (const { id } of others) await turn(id);
+    expect(await gatheringOf(lead.id)).toMatchObject({
+      waiting: 1,
+      silent: [
+        {
+          id: relay.id,
+          why: expect.stringContaining("isn't set up") as unknown,
+        },
+      ],
+    });
+    expect((await stateOf(lead.id)).budget).toBeGreaterThan(50 * USD);
+    await within(relay.id, (c) => {
+      for (const { since, budgetId } of rows)
+        c.sql.exec(
+          "INSERT INTO SpendsFrom (accountId, since, budgetId) VALUES (?, ?, ?)",
+          relay.id,
+          since,
+          budgetId,
+        );
+    });
+    await settle(all);
+    expect(await canSpend(all)).toBe(10);
+  });
+
+  it("counts what a retired agent sent back of a person's money too, which came to the lead with nobody's name on it", async () => {
+    const { lead, relay, all } = await team();
+    await as("person", relay.id, "POST", "/budget/fund", { amount: 200 * USD });
+    await as("person", relay.id, "POST", "/retire", { reason: null });
+    await settle(all);
+    await presses(lead, 10);
+    await settle(all);
+    expect(await canSpend(all)).toBe(10);
+  });
+
+  it("is a person's to do, one who may fund it; an agent, a stranger and a stale number are refused", async () => {
+    const { lead, scout } = await team();
+    const body = { more: USD, was: 100 * USD, takeBack: true };
+    expect(
+      (await send(lead.id, await sealOf(lead), "PUT", "/budget", body)).status,
+    ).toBe(403);
+    expect(
+      (await send(scout.id, await sealOf(lead), "PUT", "/budget", body)).status,
+    ).toBe(403);
+    expect((await as("stranger", lead.id, "PUT", "/budget", body)).status).toBe(
+      403,
+    );
+    expect(
+      (await as("person", lead.id, "PUT", "/budget", { ...body, was: USD }))
+        .body,
+    ).toMatchObject({ set: false, state: { budget: 100 * USD } });
+    expect(await isGathering(lead.id)).toBe(false);
+  });
+
+  it("sets what may still be spent, whatever is gone, with nobody else's touched", async () => {
+    const { lead, scout, all } = await team();
+    await within(lead.id, (c) => {
+      Money.spent(c, 6 * USD);
+    });
+    const set = await as("person", lead.id, "PUT", "/budget", {
+      more: 9 * USD,
+      was: 100 * USD,
+      takeBack: false,
+    });
+    expect(set.body).toMatchObject({
+      set: true,
+      state: { budget: 75 * USD, spent: 6 * USD, allotted: 60 * USD },
+    });
+    await settle(all);
+    expect((await stateOf(scout.id)).budget).toBe(40 * USD);
+  });
+
+  it("asks the same few at a time however wide the team is", async () => {
+    const wide = madeOf(
+      await as("person", ACCOUNTS.person, "POST", "/agents", asked("wide", 50)),
+    );
+    await within(wide.id, (c) => {
+      for (let i = 0; i < 300; i++)
+        TreeSql.insertChild(c.sql, 2_000_000_000 + i, 1);
+    });
+    const press = await principalSeal("person", "session");
+    const spent = await countRowsAt(stub(wide.id), () =>
+      send(wide.id, press, "PUT", "/budget", {
+        more: USD,
+        was: 50 * USD,
+        takeBack: true,
+      }),
+    );
+    expectWithinRoute("PUT /budget", spent, 300);
+    const read = await countRowsAt(stub(wide.id), () =>
+      send(wide.id, press, "GET", "/budget"),
+    );
+    expectWithinRoute("GET /budget", read, 300);
+    expect(GatherOps.STEP_COST).toBe(Gather.STEP_PAGE);
+    // None of them was ever made: each is let go, STEP_PAGE a step, and the number is set.
+    let steps = 0;
+    while (await isGathering(wide.id)) {
+      await within(wide.id, (c) => GatherOps.step(c)).then((p) => p);
+      steps++;
+      if (steps > 60) throw new Error("it never ends");
+    }
+    expect(steps).toBeGreaterThanOrEqual(300 / Gather.STEP_PAGE);
+    expect(
+      await within(wide.id, (c) => QueueSql.pending(c.sql, "budget/land")),
+    ).toBe(false);
+    expect(await canSpend([wide])).toBe(1);
+  });
+});

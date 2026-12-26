@@ -3100,8 +3100,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456).",
-    // What it spent itself is carried by model: a row for each.
-    rows: { read: 20, written: 0 },
+    // What it spent itself is carried by model: a row for each. While what its agents haven't spent is taken
+    // back, a row for each of them.
+    rows: { read: 20, written: 0, each: { read: 2, written: 0, most: 1000 } },
   },
   {
     aspect: "budget",
@@ -3229,13 +3230,39 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "budget")],
     subrequests: 8,
     summary:
-      "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
+      "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell). `more` in place of `budget`: what it may still spend, whatever is gone as it's set. With `takeBack`, a person's alone, everyone under it gives back what they haven't spent first and spends from this one (githost#1139): its queue asks them (budget/gather), and the number is set once it's all back; GET /budget says how far that is (`gathering`).",
     // Taken away from three funders, measured at 51 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
     // queued for its home, the act each return carries (githost#732), and the looks that recompact takes
     // for an open question (githost#841), for one that nothing holds (githost#918) and for one that can still be
     // answered late (githost#1004).
-    rows: { read: 51, written: 22 },
+    // `takeBack` writes a row and two index entries for each agent it made itself.
+    rows: {
+      read: 51,
+      written: 22,
+      each: { read: 4, written: 6, most: 1000 },
+    },
+  },
+  {
+    aspect: "budget",
+    method: "POST",
+    path: "/budget/gather",
+    accepts: [service(["auth"], "budget")],
+    subrequests: 1,
+    summary:
+      "At an agent, from the queue of one above it whose team is to spend from its one budget (auth `budget`, for that one; githost#1139): this agent's own budget is taken away as PUT /budget with null does it, and it names a page of the agents it made (Gather.TakeBody). Asked again, it says whether what it gave back has landed. 404 once it's out from under that one with nothing on the way. With another owner than that one's, it judges whoever asked itself (its organization's Tenant, 1), and keeps its budget if they may not take it.",
+    // PUT /budget's, and a page of 50 agents.
+    rows: { read: 110, written: 22 },
+  },
+  {
+    aspect: "budget",
+    method: "POST",
+    path: "/budget/gathered",
+    accepts: [service(["auth"], "budget")],
+    subrequests: 0,
+    summary:
+      "At an agent, from the same queue once the number is set: at work, or waiting for money, it hears on its Inbox, from its queue (budget/tell), that it spends from that one's budget and what's left to share. 204.",
+    rows: { read: 30, written: 8 },
   },
   {
     aspect: "budget",

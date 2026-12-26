@@ -19,6 +19,7 @@ import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as BudgetSpendOps from "./budget-spend-ops.ts";
 import * as Budget from "./budget.ts";
+import * as GatherSql from "./gather-sql.ts";
 import * as Ledger from "./ledger.ts";
 import * as LedgerSql from "./ledger-sql.ts";
 
@@ -387,6 +388,7 @@ async function getBudget(
       .map((p) => ({ by: p.by, part: p.microUsd })),
     spendsFrom: LedgerSql.from(context),
     time,
+    gathering: GatherSql.view(context.sql, context.entity.accountId),
   };
 }
 

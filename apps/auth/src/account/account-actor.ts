@@ -102,6 +102,7 @@ async function receiveAccountMessage(
     case "billing/end":
       return await BillingActor.receive(access, message);
     case "budget/close":
+    case "budget/gather":
     case "budget/land":
     case "budget/low":
     case "budget/raised":

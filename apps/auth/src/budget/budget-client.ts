@@ -8,6 +8,7 @@ import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import type * as Budget from "./budget.ts";
+import type * as Gather from "./gather.ts";
 
 /** `GET /budget`: the budget, spend and allotments, with a page of the ledger. */
 async function getBudget(
@@ -308,6 +309,33 @@ async function raisedAbove(
   });
 }
 
+/** `POST /budget/gather`, at an agent: give back what's left of its own budget (auth `budget`). */
+async function gather(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Gather.TakeBody,
+): Promise<Gather.Taken> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/budget/gather",
+    { json: body },
+  );
+  return response.json<Gather.Taken>();
+}
+
+/** `POST /budget/gathered`, at an agent: it and those beside it share one budget now (auth `budget`). */
+async function gathered(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Gather.ToldBody,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/budget/gathered", {
+    json: body,
+  });
+}
+
 export {
   allotBudget,
   ask,
@@ -315,6 +343,8 @@ export {
   fundBudget,
   fundBy,
   fundable,
+  gather,
+  gathered,
   getBudget,
   getReader,
   getReaders,

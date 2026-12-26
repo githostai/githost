@@ -8,10 +8,12 @@ import * as BudgetLowOps from "./budget-low-ops.ts";
 import * as BudgetMoneyOps from "./budget-money-ops.ts";
 import * as BudgetOps from "./budget-ops.ts";
 import * as BudgetSpendOps from "./budget-spend-ops.ts";
+import * as GatherOps from "./gather-ops.ts";
 import * as BudgetToldOps from "./budget-told-ops.ts";
 
 type BudgetMessage =
   | Budget.CloseMessage
+  | Budget.GatherMessage
   | Budget.LandMessage
   | Budget.LowMessage
   | Budget.RaisedMessage
@@ -27,6 +29,14 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
     why: "Money that left one budget and hasn't reached the other: lost, it's in neither. Queued in the transaction that took it out. Landing is by the entry's id, so a retry counts once. The receiver never throws, and queues itself again until it lands.",
     cost: Budget.MAX_PASSES,
     rows: { read: 20, written: 4 },
+  },
+  "budget/gather": {
+    kind: "must-not-be-lost",
+    ifStuck: "money",
+    why: "A person said the most a whole team may still spend, and it holds only once this has asked them all: until then they can spend what they could before. Queued because a team is too wide for a request, and money it gives back lands from each agent's own queue. The receiver never throws, and queues its own successor until everyone has given back and heard.",
+    cost: GatherOps.STEP_COST,
+    // Each of the agents it asks may name a page of those it made, a row and two index entries each.
+    rows: { read: 2400, written: 1900 },
   },
   "budget/spend": {
     kind: "must-not-be-lost",
@@ -87,6 +97,8 @@ async function receiveBudgetMessage(
   switch (message.type) {
     case "budget/land":
       return await BudgetMoneyOps.receiveLand(context, message);
+    case "budget/gather":
+      return await GatherOps.step(context);
     case "budget/spend":
       return BudgetSpendOps.receiveSpend(context, message);
     case "budget/low":
