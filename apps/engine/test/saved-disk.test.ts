@@ -236,6 +236,25 @@ void describe("a codespace's saved disk", () => {
     assert.equal(p.made, 3);
   });
 
+  void it("doesn't keep a save answered after it was let go of, though nothing has started since", async () => {
+    const p = new Platform();
+    const disk = p.open(10_000);
+    p.disk = "one";
+    await disk.save();
+    p.disk = "cut short";
+    const held = Promise.withResolvers<void>();
+    p.holdNext = held.promise;
+    const saving = disk.save();
+    await tick();
+    disk.letGo();
+    held.resolve();
+    await assert.rejects(saving, /too late/);
+    await p.restart(disk);
+    assert.equal(p.disk, "one");
+    await p.listAll(disk);
+    assert.deepEqual(p.listed, ["s2"]);
+  });
+
   void it("doesn't save the next container's disk for a save let go of before it began", async () => {
     const p = new Platform();
     const disk = p.open();
