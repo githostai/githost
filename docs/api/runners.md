@@ -1346,7 +1346,8 @@ or lower its roles.
     minutes the number is set without it. You're told, and `taken_back_without` has how much it is (`usd`), of
     how many `agents`, and one of them (`agent`), until the budget is set again. It may come back on top.
   - An agent of another owner's keeps its budget where you may not set it, and so does one a person gave a
-    budget after you asked. Those under it spend from that.
+    budget after you asked. Those under it spend from that. The later one holds here too: `take_back` asked for
+    at an agent under this one ends if it was asked for before yours, and counts beside yours if after.
   - Funded meanwhile, that's added to `more_usd`. Set to a number by a person, that number stands and
     nobody else is asked. Asked again, it begins again with the new `more_usd`.
 - **Taken away.** The same `PUT` (or `set_budget`) with `"budget_usd": null`, by whoever may set it. The
