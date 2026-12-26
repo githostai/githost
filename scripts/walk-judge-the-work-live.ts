@@ -1,0 +1,304 @@
+// Somebody judges their agent's finished work on its pull request, on a deployed githost: what they asked for, what's
+// gone from a page (githost#1095), a link that opens the work with its changes (githost#1097), a merge box that hands
+// the judging over (githost#1099) in a line each (githost#1104), a table read whole (githost#1100), and who changed
+// their request's words (githost#1101). Its agent is played and no model runs, so nobody pays for it.
+//
+//   LOOK_OUT=<folder> node scripts/live-here.ts scripts/walk-judge-the-work-live.ts
+//   LOOK_OUT=<folder> GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-judge-the-work-live.ts
+//
+// Everything it makes is named walk-judge-…, and goes at the end.
+import type { LiveWalk } from "./live.ts";
+import { tool, type Team } from "./play-agent.ts";
+
+export const minutes = 15;
+
+const TAG = `walk-judge-${Date.now().toString(36).slice(-5)}`;
+const AGENT = `${TAG}-tide`;
+const LOST = "Children under 12 wear a life jacket and go with an adult.";
+const NEW = "From November, we open at ten.";
+const ASKED =
+  "The rates are hard to read on a phone. Keep every rule, in our words.";
+const HEIGHT = 844;
+const rates = (...says: readonly string[]): string =>
+  `<!doctype html><title>Rates</title><h1>Rates</h1>${says.map((s) => `<p>${s}</p>`).join("")}\n`;
+const TABLE = `
+| Boat | Half day | Day | Member half day | Member day |
+| --- | ---: | ---: | ---: | ---: |
+| Marigold | $49.50 | $88.00 | $44.50 | $79.00 |
+| Kittiwake | $62.00 | $110.00 | $56.00 | $99.00 |
+`;
+
+const field = (v: unknown, name: string): unknown =>
+  typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
+const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+export default async function walk(w: LiveWalk): Promise<void> {
+  const { page, base, api, step, check, shot } = w;
+  page.setDefaultTimeout(45_000);
+  const must = async (
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<unknown> => {
+    const r = await api(method, path, body);
+    if (r.status >= 300)
+      throw new Error(`${method} ${path}: ${String(r.status)}`);
+    return r.body;
+  };
+  const four = async (
+    look: (as: string, width: number) => Promise<void>,
+  ): Promise<void> => {
+    for (const width of [390, 1440])
+      for (const colorScheme of ["light", "dark"] as const) {
+        const as = `${String(width)}-${colorScheme}`;
+        await page.setViewportSize({ width, height: HEIGHT });
+        await page.emulateMedia({ colorScheme });
+        await look(as, width);
+        const over = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${as}: the page fits`, over <= 0, over);
+      }
+  };
+
+  const me = String(field(await must("GET", "/user"), "login"));
+  const repo = `${me}/${TAG}`;
+  const playing: Team = { base, runner: "", sessions: {} };
+  let made = false;
+  let agent = false;
+  try {
+    step("makes a repository and an agent");
+    await must("POST", "/user/repos", {
+      name: TAG,
+      private: true,
+      auto_init: true,
+    });
+    made = true;
+    const token = String(
+      field(
+        await must("POST", "/user/agents", {
+          name: AGENT,
+          repositories: [repo],
+          role: "write",
+        }),
+        "token",
+      ),
+    );
+    agent = true;
+    const propose = async (
+      branch: string,
+      title: string,
+      body: string,
+      edits: readonly object[],
+    ): Promise<number> => {
+      await tool(playing, token, "commit_files", {
+        repo,
+        branch,
+        from: "main",
+        message: title,
+        edits,
+      });
+      const opened = await tool(playing, token, "open_pull_request", {
+        repo,
+        head: branch,
+        base: "main",
+        title,
+        body,
+        reviewers: [me],
+      });
+      return Number(opened["number"]);
+    };
+    const at = (n: number): string => `${base}/${repo}/pull/${String(n)}`;
+
+    step("takes in the first pages");
+    const first = await propose("first", "The boat hire's pages", "Both.", [
+      {
+        path: "rates.html",
+        base: null,
+        content: rates(
+          "Bring the boat back by six.",
+          LOST,
+          "Dogs are welcome.",
+        ),
+      },
+      { path: "hours.html", base: null, content: rates("Open 9 to 6.") },
+    ]);
+    await page.goto(at(first));
+    await page.locator("#merge .btn-merge").click();
+    await page.locator(".merge-box.merged").waitFor();
+
+    step("asks for a change, and the agent edits the request");
+    const issue = Number(
+      field(
+        await must("POST", `/repos/${repo}/issues`, {
+          title: "Rates on a phone",
+          body: ASKED,
+        }),
+        "number",
+      ),
+    );
+    await tool(playing, token, "update_issue", {
+      repo,
+      number: issue,
+      markdown: `${ASKED} The hours too.`,
+    });
+    await four(async (as) => {
+      await page.goto(`${base}/${repo}/issues/${String(issue)}`);
+      const head = flat(
+        await page.locator("#issue-body .comment-head").innerText(),
+      );
+      check(
+        `${as}: their request says their agent edited it`,
+        head.includes(`edited by ${AGENT}`),
+        head,
+      );
+      await shot(`edited-${as}`);
+    });
+
+    step("the agent proposes work that has lost a rule");
+    const n = await propose(
+      "phone",
+      "The rates are easier to read on a phone",
+      `You can now read [the rates](${base}/${repo}/blob/main/rates.html) on a phone. Every rule is still there.\n${TABLE}\nFixes #${String(issue)}`,
+      [
+        {
+          path: "rates.html",
+          content: rates("Bring the boat back by six.", "Dogs are welcome."),
+        },
+        { path: "hours.html", content: rates("Open 9 to 6.", NEW) },
+      ],
+    );
+    await propose("dogs", "Dogs in the rates", "Dogs.", [
+      {
+        path: "rates.html",
+        content: rates(
+          "Bring the boat back by six.",
+          LOST,
+          "Dogs are very welcome.",
+        ),
+      },
+    ]);
+    const sha = field(
+      field(await must("GET", `/repos/${repo}/pulls/${String(n)}`), "head"),
+      "sha",
+    );
+    for (const name of ["links", "spelling"])
+      await must("POST", `/repos/${repo}/check-runs`, {
+        name,
+        head_sha: sha,
+        status: "completed",
+        conclusion: "success",
+      });
+    // githost's own note that another branch changes the same file comes a moment after the push.
+    let noted = false;
+    for (let i = 0; i < 30 && !noted; i++) {
+      const runs = field(
+        await must("GET", `/repos/${repo}/commits/${String(sha)}/check-runs`),
+        "check_runs",
+      );
+      noted =
+        Array.isArray(runs) &&
+        runs.some((r: unknown) => field(r, "name") === "overlaps");
+      if (!noted) await page.waitForTimeout(2_000);
+    }
+    check("githost noted who else changes the file", noted);
+
+    step("judges it");
+    const box = page.locator("#merge");
+    await four(async (as, width) => {
+      await page.goto(at(n));
+      await box.getByText("Nothing blocks merging").waitFor();
+      const asked = flat(await page.locator(".asked").innerText());
+      check(
+        `${as}: it says what they asked for, and that the agent changed it`,
+        asked.includes("You asked for") &&
+          asked.includes(ASKED) &&
+          asked.includes("changed these words"),
+        asked,
+      );
+      const words = flat(await page.locator(".words").innerText());
+      check(`${as}: it says which rule is gone`, words.includes(LOST), words);
+      check(
+        `${as}: a page that lost nothing takes a line`,
+        words.includes("every sentence still there, 1 new") &&
+          !words.includes(NEW),
+        words,
+      );
+      const says = flat(await box.innerText());
+      check(
+        `${as}: the box hands the judging over`,
+        says.includes("Whether the work is right is for you to judge.") &&
+          !/requirements|Ready to merge/.test(says),
+        says,
+      );
+      check(
+        `${as}: a line each`,
+        says.includes(`2 checks passed · reported by ${me}`) &&
+          says.includes("No conflicts with main"),
+        says,
+      );
+      await shot(`page-${as}`, true);
+      await page.evaluate(
+        `document.querySelector("#merge .mb-go").scrollIntoView({ block: "end" })`,
+      );
+      const top = await page.evaluate<number>(
+        `[...document.querySelectorAll(".words q")].find((q) => q.textContent === ${JSON.stringify(LOST)})?.getBoundingClientRect().top ?? -1`,
+      );
+      check(
+        `${as}: the lost rule and Merge share the screen`,
+        top >= 0 && top < HEIGHT,
+        top,
+      );
+      await shot(`merge-${as}`);
+
+      const table = page.locator("#issue-body table").first();
+      const past = await table.evaluate((t) => t.scrollWidth - t.clientWidth);
+      const more = page.locator("#issue-body .table-goes-on:visible").first();
+      const goesOn = (await more.count()) === 1;
+      check(
+        `${as}: the table is whole, or says what's past its edge`,
+        width > 640 || past <= 1 || goesOn,
+        past,
+      );
+      if (goesOn) {
+        await more.click();
+        await page.waitForTimeout(700);
+        const left = await table.evaluate(
+          (t) => t.scrollWidth - t.clientWidth - t.scrollLeft,
+        );
+        check(`${as}: a press shows its last column`, left <= 1, left);
+        await table.scrollIntoViewIfNeeded();
+        await shot(`table-${as}`);
+      }
+
+      await page.locator("#issue-body a", { hasText: "the rates" }).click();
+      const shown = page.frameLocator("iframe").locator("body");
+      await shown.getByText("Dogs are welcome.").waitFor();
+      const said = await shown.innerText();
+      check(
+        `${as}: the link opens the page with its changes`,
+        !said.includes(LOST),
+        said,
+      );
+      const note = flat(await page.locator(".rp-in").first().innerText());
+      check(
+        `${as}: and says so`,
+        note.includes(
+          `With pull request #${String(n)}'s changes, not in ${repo} until merged`,
+        ),
+        note,
+      );
+      await shot(`landed-${as}`);
+    });
+  } finally {
+    step("takes away what it made");
+    if (agent) {
+      const gone = await api("POST", `/users/${me}/${AGENT}/retire`);
+      check("its agent is retired", gone.status < 300, gone.status);
+    }
+    if (made) {
+      const gone = await api("DELETE", `/repos/${repo}`);
+      check("the repository is gone", gone.status < 300, gone.status);
+    }
+  }
+}
