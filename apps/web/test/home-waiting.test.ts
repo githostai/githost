@@ -60,6 +60,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   said: null,
   opened: null,
   unasked: null,
+  pushed: null,
   left: null,
   saidAt: 0,
   goal: null,
@@ -687,6 +688,79 @@ void test("what an agent says a command is for is said beside it, as its own wor
   );
   assert.equal(row("")?.why, undefined);
   assert.equal(row("Pick one", "ask you something")?.why, undefined);
+});
+
+void test("one that says it's done and gave nothing that shows it leads to what it last pushed since it was asked (githost#1114)", () => {
+  const says = (
+    ref: string | null,
+    byYou: boolean,
+    over: Partial<WaitingFrom["led"][number]> = {},
+  ) =>
+    waitingOf(
+      from({
+        led: [
+          led("mara/ebb", {
+            asksYou: null,
+            ask: null,
+            saysDone: T0,
+            goal: {
+              sentence: "Shorten the page",
+              state: "says_done",
+              doneBy: null,
+              ...(byYou ? { byYou: true as const } : {}),
+              shows: ref === null ? [] : [{ kind: "commit", ref }],
+            },
+            pushed: {
+              repoId: 5,
+              repo: "mara/tides",
+              branch: "main",
+              oid: "a".repeat(40),
+              title: "Make our page shorter",
+              at: T0,
+            },
+            ...over,
+          }),
+        ],
+      }),
+    )[0];
+  assert.deepEqual(says(null, true)?.pushed, {
+    title: "Make our page shorter",
+    href: `/mara/tides/commit/${"a".repeat(40)}`,
+    branch: "main",
+    repo: "mara/tides",
+    at: T0,
+    byYou: true,
+  });
+  assert.equal(says(null, false)?.pushed?.byYou, false);
+  // What it gave is what to look at, and so is work it left open.
+  assert.equal(says("mara/tides@aaaaaaa", true)?.pushed, undefined);
+  const left = says(null, true, {
+    unasked: {
+      repoId: 5,
+      repo: "mara/tides",
+      number: 2,
+      title: "Tides",
+      since: T0,
+    },
+  });
+  assert.equal(left?.on?.href, "/mara/tides/pull/2");
+  assert.equal(left.pushed, undefined);
+  // With nothing pushed, what it found may be in its words on the issue it was set on.
+  const words = says(null, true, {
+    pushed: null,
+    goal: {
+      sentence: "Find the best boat",
+      state: "says_done",
+      doneBy: null,
+      shows: [],
+      on: { repo: "mara/tides", number: 7 },
+    },
+  });
+  assert.equal(words?.pushed, undefined);
+  assert.deepEqual(words?.saidOn, {
+    title: "Find the best boat",
+    href: "/mara/tides/issues/7",
+  });
 });
 
 void test("one job is one row: work an agent says is done, or asks about, and asks to have looked at (githost#1038)", () => {

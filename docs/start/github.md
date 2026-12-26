@@ -93,17 +93,49 @@ a copy from one moment: what changes on GitHub afterward isn't brought over.
 
 ### If it puts a website online
 
-**Your site stays online as it was, and may stop updating once you work here.** What puts it online on GitHub doesn't
-follow the repository to githost:
+**Your site stays online as it was, and stops updating once you work here,** unless GitHub hears of your changes. What puts it
+online is on GitHub's side, and doesn't follow the repository to githost.
 
-- **A host that watches your repository on GitHub,** such as Vercel, Netlify or Cloudflare, goes on watching it there. It
-  doesn't hear of what you push or merge here.
-- **GitHub Pages** serves what's on GitHub. githost has nothing like it yet.
-- **A workflow that deploys** comes along with your files, and its secrets don't, since GitHub gives them to nobody. Add
-  them here, or the workflow runs without them. One that deploys to GitHub Pages has no Pages here to deploy to.
+**Is your site online already? Keep the host you have.** Keep the repository on GitHub too, and let githost pass each change
+on to it, so that whatever puts your site online there hears of it. If your host is Vercel and the repository is private,
+[read this first](#a-private-repository-on-vercel).
 
-To have each merge here update the site, ask your agent to [put it online from githost](../using/put-a-site-online.md).
-Keep the repository on GitHub until that works: until then, it's what your site is made from.
+1. On githost, open the repository's **Settings › Mirror**.
+2. Give the repository on GitHub, as `github.com/<owner>/<name>`.
+3. Follow the link there to make a key on GitHub. Choose **Only select repositories** and that one repository.
+4. Paste the key and press **Mirror it**.
+
+From then on, whatever reaches the default branch here is pushed there
+([how a mirror works](../using/repositories.md#settings)). Make your changes here from now on: a mirror never
+overwrites what's on GitHub, so it stops if somebody merges there. It stops too when the key runs out, after a year at most.
+If it stops, you get a notification that says why.
+
+**We haven't yet seen GitHub take one of these pushes.** So after your first merge, look at the mirror's page, which says
+whether the push went, and at your site.
+
+What that means for each way a site goes online:
+
+- **A host that watches your repository on GitHub,** such as Vercel, Netlify or Cloudflare, goes on watching it there, and
+  hears of each merge through the mirror. It doesn't hear of pull requests here, so it makes no previews of them.
+- **GitHub Pages** goes on serving what's on GitHub. githost has nothing like it yet.
+- **A workflow that deploys** goes on running on GitHub, with its secrets there. It came here along with your files too, and
+  its secrets didn't, so here it runs without them and usually fails. [Turn it off here](../using/ci.md#turn-a-workflow-off) while the
+  mirror is on. Don't add its secrets here, or both would put the site online.
+
+To put the site online from githost instead, with no repository on GitHub, ask your agent to
+[set that up](../using/put-a-site-online.md). Keep the repository on GitHub until that works: until then, it's what your
+site is made from.
+
+#### A private repository on Vercel
+
+**Vercel may refuse what you merge here.** From a private repository, it puts a commit online only
+[when the commit's author is on your team there](https://vercel.com/docs/deployments/troubleshoot-project-collaboration),
+or, on the Hobby plan, owns it. It goes by the email address on the commit. Commits made on githost carry a githost address,
+which GitHub can't match to you. Vercel's page for the deployment then says it was blocked because of the commit's author,
+and your site stays as it was. We've read this in Vercel's documentation and on its forum, and haven't tried it.
+
+Until githost can put your own address on what you merge ([#1123](https://githost.ai/githost/githost/issues/1123)), go on
+merging a site like that on GitHub.
 
 ## What works
 

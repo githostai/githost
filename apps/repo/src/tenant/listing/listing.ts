@@ -253,12 +253,29 @@ interface ListingLed {
    * caller's to judge, however old (githost#1113). They're in `agents` too, past the MAX_LED others there, so none takes a place from one at work. Absent from an answer by a release before it.
    */
   readonly unasked?: readonly ListingUnasked[] | undefined;
+  /**
+   * Of `agents`, the newest push of each that says its goal is done and gave nothing that shows it, where the caller may
+   * call it done: made since they were last asked, whatever it was for (githost#1114). Absent from an answer by a release before it.
+   */
+  readonly pushed?: readonly ListingPushed[] | undefined;
 }
 
 /** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */
 interface ListingTeam {
   readonly accountId: number;
   readonly working: boolean | null;
+}
+
+/** What an agent last pushed to a branch. */
+interface ListingPushed {
+  readonly accountId: number;
+  readonly repoId: number;
+  /** The branch's own name, without refs/heads/. */
+  readonly branch: string;
+  readonly oid: string;
+  /** What its commit says it did; null where that isn't kept. */
+  readonly title: string | null;
+  readonly at: number;
 }
 
 /** An agent's newest open pull request that's ready to be looked at, with nobody asked. */
@@ -954,6 +971,7 @@ export type {
   ListingSaid as Said,
   ListingLed as Led,
   ListingOpened as Opened,
+  ListingPushed as Pushed,
   ListingUnasked as Unasked,
   ListingTeam as Team,
   ListingSpending as Spending,

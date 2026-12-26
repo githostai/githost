@@ -84,6 +84,16 @@ export interface Unasked {
   readonly since: number;
 }
 
+/** What an agent last pushed to a branch since it was asked; `repo` is its name where the viewer reads it. */
+export interface Pushed {
+  readonly repoId: number;
+  readonly repo: string | null;
+  readonly branch: string;
+  readonly oid: string;
+  readonly title: string | null;
+  readonly at: number;
+}
+
 /** The goal an agent was set, in the words it was set in. */
 export interface LedGoal {
   readonly sentence: string;
@@ -352,6 +362,8 @@ export interface LedAgent extends AgentSaid {
    * answers to them (githost#1113). Null for none.
    */
   readonly unasked: Unasked | null;
+  /** It says it's done and gave nothing that shows it: what it last pushed since it was asked, whatever that was for (githost#1114). Null for none. */
+  readonly pushed: Pushed | null;
   /** What a merge of its work still leaves the viewer to do; null for nothing, or nothing said (leftOf). */
   readonly left: Left | null;
   /** When it last spoke, or was made where it never has: the order they're shown in. */
@@ -535,6 +547,15 @@ export function unaskedReadable(
   return now?.closedAt !== undefined || (now?.changesByYou ?? 0) > u.since
     ? null
     : { ...u, repo };
+}
+
+/** What it pushed, by the name its repository has now; null where the viewer doesn't read that one. */
+export function pushedReadable(
+  p: Pushed | null,
+  names: ReadonlyMap<number, string>,
+): (Pushed & { readonly repo: string }) | null {
+  const repo = p === null ? undefined : names.get(p.repoId);
+  return p === null || repo === undefined ? null : { ...p, repo };
 }
 
 /** Since when it has waited for the viewer: for their answer, or their Done or Not yet. Null where it doesn't, or was stopped. */
@@ -1075,6 +1096,11 @@ export function ledOf(
       (p.unasked ?? []).map(({ accountId, ...u }) => [accountId, u] as const),
     ),
   );
+  const pushed = new Map(
+    pages.flatMap((p) =>
+      (p.pushed ?? []).map(({ accountId, ...o }) => [accountId, o] as const),
+    ),
+  );
   const teams = new Map(
     pages.flatMap((p) => p.teams.map((t) => [t.accountId, t] as const)),
   );
@@ -1083,6 +1109,7 @@ export function ledOf(
     const st = a.status;
     const o = opened.get(a.accountId);
     const u = unasked.get(a.accountId);
+    const push = pushed.get(a.accountId);
     const rests = notAtWork(a, viewerId, now);
     return {
       heardYou: heardYouOf(a, rests?.wrote != null, viewerId, now),
@@ -1123,6 +1150,7 @@ export function ledOf(
       rests,
       since: [],
       unasked: u === undefined ? null : { ...u, repo: null },
+      pushed: push === undefined ? null : { ...push, repo: null },
       left: null,
       team: teamOf(teams.get(a.accountId)),
       working:
