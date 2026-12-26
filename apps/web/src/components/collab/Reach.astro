@@ -41,7 +41,7 @@ const viewer = Astro.locals.me?.name ?? "";
 <script>
   import { critter } from "../../lib/critters";
   import { agentPath } from "../../lib/format";
-  import { MAX_READS, MAX_ROWS, moreWords, reachUrl, readersOf, statePieces, cantLook, unheardPieces, waitersOf, type OutsideRead, type ReachHere, type ReachRead } from "../../lib/reach";
+  import { MAX_READS, MAX_ROWS, moreWords, reachUrl, readersOf, statePieces, cantLook, mentions, soonestFirst, unheardPieces, waitersOf, type OutsideRead, type ReachHere, type ReachRead } from "../../lib/reach";
   import { localizeAll } from "../../lib/local-times";
   import { draw } from "../../lib/reach-draw";
 
@@ -143,6 +143,7 @@ const viewer = Astro.locals.me?.name ?? "";
       const agents = got.filter((g): g is readonly [string, ReachRead | OutsideRead] => g[1] !== null);
       // "@lead" and "@harbor/lead" are one agent: one row, by its whole name.
       const each = [...new Map(agents.map(([, r]) => [r.login, r] as const))];
+      if (mentions(text.value, 0).length === 0) each.splice(0, each.length, ...soonestFirst(each));
       // Those it leaves waiting: one that couldn't look now either, stopped say, has a row that says how it stands.
       const waits = waitersOf(text.value, caret, here, each.map(([login]) => login));
       const stand = await Promise.all((waits ?? []).filter((l) => reads.has(l.toLowerCase()) || reads.size < MAX_READS).map((l) => read(l.toLowerCase())));
@@ -161,7 +162,7 @@ const viewer = Astro.locals.me?.name ?? "";
           rows.set(login, node);
           fresh.push(node);
         }
-        box.insertBefore(node, more); // in the draft's order
+        box.insertBefore(node, more); // in the draft's order, or the soonest first
       }
       const rest = each.length - shown.length;
       more.hidden = rest <= 0;

@@ -157,6 +157,21 @@ export function waitersOf(
   return hears.assigned.filter((l) => !has(told, l));
 }
 
+/**
+ * Rows for a draft that names nobody, the agent that reads it soonest first: at work, then one that it wakes or starts,
+ * then those that something else holds up. The one at work is likeliest the one they're writing to (githost#1131).
+ */
+export function soonestFirst<R extends ReachRead | OutsideRead>(
+  rows: readonly (readonly [string, R])[],
+): (readonly [string, R])[] {
+  const rank = (r: ReachRead | OutsideRead): number => {
+    if (r.state === "uncertain" || cantLook(r)) return 2;
+    if (isWorking(r.state)) return r.asks || r.unheard_since !== null ? 2 : 0;
+    return r.limited_until !== null ? 2 : 1;
+  };
+  return rows.toSorted(([, a], [, b]) => rank(a) - rank(b));
+}
+
 /** It can't look now though a comment names it, so where it waits, how it stands is what there is to say. */
 export const cantLook = (r: ReachRead | OutsideRead): boolean =>
   r.state === "exhausted" ||
@@ -372,15 +387,19 @@ export function statePieces(
       break;
     case "asleep":
       if (r.limited_until !== null)
-        return [
-          ...limitPieces("", r.limited_until),
-          {
-            // What its person writes has it try once, whatever date Claude gave (auth's personAskedSince).
-            text: r.manage
-              ? " Once you post this, it tries Claude again. If its usage isn't back yet, it reads this once the limit resets."
-              : " It reads this then.",
-          },
-        ];
+        // What its person writes has it try once, whatever date Claude gave (auth's personAskedSince).
+        return r.manage
+          ? [
+              {
+                text: " is waiting for its Claude usage limit. It reads this ",
+              },
+              { text: "", at: r.limited_until },
+              { text: ", or right away if its usage is already back." },
+            ]
+          : [
+              ...limitPieces("", r.limited_until),
+              { text: " It reads this then." },
+            ];
       // Nothing wakes it before then, whoever writes (githost#1089).
       if (r.offline !== null)
         return [

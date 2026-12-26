@@ -14,6 +14,7 @@ import {
   nextPieces,
   nowWords,
   readersOf,
+  soonestFirst,
   statePieces,
   unheardPieces,
   unreadPieces,
@@ -594,7 +595,7 @@ void test("next: an agent that can't go on for now says what gets it going, and 
   // Its person's words have it try sooner (githost#1049).
   assert.equal(
     words("builder-7", read({ state: "asleep", manage: true, ...until }), pull),
-    "builder-7 is waiting for its Claude usage limit, which resets . Once you post this, it tries Claude again. If its usage isn't back yet, it reads this once the limit resets.",
+    "builder-7 is waiting for its Claude usage limit. It reads this , or right away if its usage is already back.",
   );
   // It can go on, or this reader isn't told: the page's own sentence stands.
   for (const state of ["working", "elsewhere", "asleep", "away"] as const)
@@ -789,4 +790,22 @@ void test("a posted comment asked only whom it names: one that names nobody aske
   ]);
   assert.deepEqual(askedByName({ body: "Look again, @builder-7" }), []);
   assert.deepEqual(askedByName({ body: null, reach }), []);
+});
+
+void test("where a comment names nobody, the agent that reads it soonest comes first", () => {
+  const rows = [
+    ["a/stopped", read({ state: "stopped" })],
+    [
+      "a/limit",
+      read({ state: "asleep", limited_until: "2026-12-26T21:00:00Z" }),
+    ],
+    ["a/resting", read({ state: "asleep" })],
+    ["a/asks", read({ state: "working", asks: true })],
+    ["a/works", read({ state: "working" })],
+    ["a/starts", read({ state: "stopped", starts_again: true })],
+  ] as const;
+  assert.deepEqual(
+    soonestFirst(rows).map(([login]) => login),
+    ["a/works", "a/resting", "a/starts", "a/stopped", "a/limit", "a/asks"],
+  );
 });

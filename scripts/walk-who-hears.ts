@@ -170,5 +170,21 @@ export default async function walk(w: Walk): Promise<void> {
       await flat(),
     );
     if (i !== 1) await four(`its-goal-${String(i + 1)}`);
+    // On a phone, how far the lines push Comment from the words: a keyboard leaves about 410 of its 844.
+    await page.setViewportSize({ width: 390, height: 410 });
+    await text.evaluate("el => el.scrollIntoView({ block: 'start' })");
+    const [box, press] = await Promise.all([
+      text.boundingBox(),
+      page
+        .locator(".composer")
+        .getByRole("button", { name: "Comment", exact: true })
+        .boundingBox(),
+    ]);
+    const from = (press?.y ?? 0) + (press?.height ?? 0) - (box?.y ?? 0);
+    console.log(
+      `${String(i + 1)} agents: the button ends ${String(from)} px below the box's top`,
+    );
+    await shot(`keyboard-${String(i + 1)}`);
+    await page.setViewportSize({ width: 390, height: 844 });
   }
 }
