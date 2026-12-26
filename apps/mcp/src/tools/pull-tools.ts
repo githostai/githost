@@ -593,7 +593,7 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
           ...(day === undefined ? [] : [`${where} speaks of "${day}".`]),
           ...(confirm === undefined ? [] : [`You wrote: “${confirm}”`]),
         ].join(" ") +
-        " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, leave it out",
+        " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, or if it's about something else, leave it out",
     );
   else if (it.alone && !it.listed)
     parts.push(
@@ -604,11 +604,12 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
       `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? If you don't know, ask your person. If they can't, tell your person so, and list it in \`after_merge\`. How to put it online: ${ctx.links}/docs/using/put-a-site-online`,
     );
   if (parts.length === 0) return "";
-  // Shown whole, as it's to be sent: agents given several things to do each did one or two of them.
+  // Shown whole, as it's to be sent: agents given several things to do each did one or two of them. Whom to ask is always
+  // in it, with a blank to fill in where nobody's known: one told to leave out what doesn't apply left that out.
   const call = {
     repo: full,
     number: it.number,
-    ...(setter === undefined ? {} : { reviewers: [setter] }),
+    ...(it.alone ? { reviewers: [setter ?? "<their login>"] } : {}),
     ...(waits.length === 0 ? {} : { before_merge: waits }),
     ...(it.site
       ? {
@@ -621,7 +622,9 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
   return (
     ". " +
     parts.join(". ") +
-    ". Say what applies in one call, and leave out what doesn't: update_pull_request " +
+    (waits.length > 0 || it.site
+      ? ". Send it in one call, without the `before_merge` or `after_merge` lines that don't apply: update_pull_request "
+      : ": update_pull_request ") +
     JSON.stringify(call)
   );
 }

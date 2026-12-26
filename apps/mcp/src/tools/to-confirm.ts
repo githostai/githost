@@ -13,7 +13,13 @@ const NOT_THEIRS =
   /```[\s\S]*?(?:```|$)|`[^`\n]*`|"[^"\n]*"|“[^”\n]*”|\]\([^)\s]*\)|https?:\/\/\S+/gu;
 
 const ASKS =
-  /\bplease (?:\w+ )?(?:confirm|double-check|verify|check(?! out\b))\b|\b(?:confirm|double-check|verify|check)\b.*\bbefore (?:merging|you merge|(?:it|this)(?:'s| is) merged|the merge)\b/iu;
+  /\bplease (?:\w+ )?(?:confirm|double-check|verify|check(?! out\b))\b/iu;
+/** Or it begins with the verb: "Check the phone number before you merge". What the writer or CI checks first asks nobody. */
+const BEGINS = /^\W*(?:confirm|double-check|verify|check)\b/iu;
+const BEFORE =
+  /\bbefore (?:merging|you merge|(?:it|this)(?:'s| is) merged|the merge)\b/iu;
+const asks = (sentence: string): boolean =>
+  ASKS.test(sentence) || (BEGINS.test(sentence) && BEFORE.test(sentence));
 
 /** A line over a list that asks the same of each: "Choices to check:", "Judgment calls, for review:". */
 const HEADS =
@@ -51,8 +57,7 @@ export function toConfirm(text: string): string | undefined {
     let from = 0;
     for (const end of [...looked.matchAll(/[.!?]\s+(?=[^\sa-z\d])|$/gu)]) {
       const to = end.index + end[0].length;
-      if (ASKS.test(looked.slice(from, to)))
-        return cut(bare(line.slice(from, to)));
+      if (asks(looked.slice(from, to))) return cut(bare(line.slice(from, to)));
       from = to;
     }
   }

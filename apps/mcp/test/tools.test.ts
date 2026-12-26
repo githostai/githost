@@ -5606,7 +5606,10 @@ describe("the pull request tools", () => {
 
   /** The one call an agent is shown, with the arguments that apply (githost#1110). */
   const oneCall = (more: Record<string, unknown>): string =>
-    ". Say what applies in one call, and leave out what doesn't: update_pull_request " +
+    ("before_merge" in more || "after_merge" in more
+      ? ". Send it in one call, without the `before_merge` or `after_merge` lines that don't apply"
+      : "") +
+    ": update_pull_request " +
     JSON.stringify({ repo: "mona/kiosk", number: 7, ...more });
 
   it("open_pull_request tells an agent that asked nobody whom to ask, and nobody else (githost#1113)", async () => {
@@ -5664,7 +5667,11 @@ describe("the pull request tools", () => {
         repo: repoAnswer,
         account: (s) => (s.path === "/goal" ? answer : accountAnswer(s)),
       });
-      expect(await says(w, "agent")).toContain("ask whoever gave you the work");
+      const said = await says(w, "agent");
+      expect(said).toContain("ask whoever gave you the work");
+      expect(said.endsWith(oneCall({ reviewers: ["<their login>"] }))).toBe(
+        true,
+      );
     }
   });
 
@@ -5773,7 +5780,7 @@ describe("the pull request tools", () => {
     const asks = (quoted: string, before_merge: readonly string[]) =>
       "opened #7. Is there something your person has to know or do before this is merged? " +
       quoted +
-      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, leave it out" +
+      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, or if it's about something else, leave it out" +
       oneCall({ before_merge });
     const wait = "Wait until " + day;
     const hint = (where: string) =>

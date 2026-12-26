@@ -51,6 +51,8 @@ it("passes over what's quoted, code, what was already checked and a heading over
     "Run `please check`.",
     "```\nplease confirm\n```",
     "I checked every page before merging main.",
+    "I'll check it before merging.",
+    "CI will verify the build before it's merged.",
     "Please check out the new page.",
     "How to confirm:\n- Open the page",
     "To check: `node build.js`, then open the page.",
