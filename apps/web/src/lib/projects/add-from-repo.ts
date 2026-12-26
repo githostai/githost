@@ -4,19 +4,19 @@
 // (`repo=owner/name`), the words (`q`), the state (`state=open|closed|all`, open first) and the
 // column's or group's values the page was opened from (`v=<fieldId>:<key>`, as Add item's form).
 //
-// Bounds, in subrequests: the Project's number (1); then the viewer's recent repositories (1) with
-// none chosen, or the repository as the viewer may read it (2, lib/projects/readable-repo.ts; one
-// they can't read answers as a missing one), its issues and pull requests (1) and which of them
-// are already the Project's items (1): at most 5.
+// Bounds, in subrequests: the Project, by its number and as the viewer sees it (2); then the viewer's
+// recent repositories (1) with none chosen, or the repository as the viewer may read it (2,
+// lib/projects/readable-repo.ts; one they can't read answers as a missing one), its issues and pull
+// requests (1) and which of them are already the Project's items (1): at most 6.
 
 import * as ProjectsClient from "@githost/repo/projects-client";
+import type { ProjectVal } from "@githost/repo/projects";
 import * as ReadsClient from "@githost/repo/reads";
-import type { DirectoryProject } from "@githost/directory/project-reads";
 import type { Services } from "../services/request";
 import { recentRepos } from "../search/read";
 import { keySetOf, MAX_ADD_BATCH, keySetText } from "./moves";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { readable, type ProjectRoute } from "./project-page";
 import { readableRepo } from "./readable-repo";
 
 /** The most the page lists at once: one "Add selected items" adds them all. */
@@ -37,7 +37,7 @@ export interface AddRow {
 }
 
 export interface AddFromRepo {
-  readonly project: DirectoryProject;
+  readonly project: ProjectVal;
   /** The view's path, where the page goes back to and posts. */
   readonly viewPath: string;
   /** The repository asked for, as typed; "" for none. */
@@ -71,8 +71,9 @@ export async function addFromRepo(
   url: URL,
 ): Promise<AddFromRepo | undefined> {
   if (!/^[1-9]\d{0,9}$/.test(viewNumber)) return undefined;
-  const project = await located(s, route);
-  if (project === undefined) return undefined;
+  const seen = await readable(s, route);
+  if (seen === undefined) return undefined;
+  const { project } = seen;
   const p = url.searchParams;
   const repo = (p.get("repo") ?? "").trim();
   const q = (p.get("q") ?? "").trim().slice(0, 256);

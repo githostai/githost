@@ -61,7 +61,7 @@ const q = { labels: searched("labels"), milestones: searched("milestones"), assi
 
 // Started from a Project's "Create new issue…" (lib/projects/view-back.ts): that Project ticked, the
 // title typed there, and once it's open the issue joins the Project in the column it was started
-// from, and the view is where it lands. Only then: one read, of that Project.
+// from, and the view is where it lands. Only then: that Project, read as the viewer sees it.
 const fromAt = posted === undefined ? Astro.url.searchParams : undefined;
 const asked = backAsked(
   (k) => {
@@ -72,9 +72,8 @@ const asked = backAsked(
 );
 const from = asked === undefined ? undefined : await viewBack(s, asked);
 if (from !== undefined && fromAt !== undefined) values = { ...values, title: (fromAt.get("title") ?? "").trim().slice(0, 1024), projects: [from.back.projectId] };
-// The column or group it goes into, named on the form as it's first drawn (one read; a redrawn form,
-// past a post's own calls, leaves it out).
-const place = from !== undefined && fromAt !== undefined ? await placeName(s, from.back) : undefined;
+// The column or group it goes into, named on the form as it's first drawn.
+const place = from !== undefined && fromAt !== undefined ? placeName(from) : undefined;
 
 // Create more (GitHub's): ticked, an issue opened comes back to this form, its title and text empty
 // and still ticked, saying which it opened. What the sidebar chose stays chosen, so a batch shares its
