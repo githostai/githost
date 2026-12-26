@@ -176,6 +176,34 @@ async function live(
   );
   return last;
 }
+/** The same walk, and whoever read what it printed goes after the first lines, as `| head` does. */
+async function cutShort(body: string): Promise<number | null> {
+  const walk = join(folder, `walk-${randomBytes(4).toString("hex")}.ts`);
+  writeFileSync(
+    walk,
+    `export default async function walk({ step }) {\n${body}\n}\n`,
+  );
+  const child = spawn(process.execPath, [LIVE, walk], {
+    env: {
+      ...process.env,
+      GITHOST_WALK_TOKEN: secret.admin,
+      GITHOST_WALK_ORIGIN: origin,
+      LOOK_OUT: join(folder, "pictures"),
+    },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const reader = child.stdout;
+  let out = "";
+  reader.on("data", (chunk) => {
+    out += String(chunk);
+    if (out.includes("signed in")) reader.destroy();
+  });
+  const code = await new Promise<number | null>((done) =>
+    child.on("exit", done),
+  );
+  last = { code, signal: null, out };
+  return code;
+}
 /** Whatever a case was about, it printed no secret. */
 afterEach(() => {
   for (const [what, value] of Object.entries(secret) as [string, string][])
@@ -187,6 +215,20 @@ const signedOut = (): void => {
 };
 
 void describe("a walk of a deployed githost", () => {
+  void it(
+    "signs out and ends when whoever read its output has gone",
+    { timeout: 60_000 },
+    async () => {
+      const code = await cutShort(`
+        for (let i = 0; i < 200; i++) {
+          console.log("line", i);
+          await new Promise((next) => setTimeout(next, 5));
+        }`);
+      assert.equal(signedIn, false, "still signed in");
+      assert.equal(code, 0);
+    },
+  );
+
   void it("runs signed in, keeps its picture, and signs out", async () => {
     const { code, out } = await live(`
       step("opens a page");
