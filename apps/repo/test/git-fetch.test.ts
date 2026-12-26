@@ -1430,6 +1430,7 @@ describe("whether a followed clone's reader may still read", () => {
           tags: [],
           deepenNot: [],
           protocol: 2,
+          bytes: 0,
         },
       });
       const out = answer([piped]);

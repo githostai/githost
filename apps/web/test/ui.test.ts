@@ -5424,6 +5424,22 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Something went wrong/);
   });
 
+  void test("a page that needs all of a repository too large to open says so, and what still opens", async () => {
+    await failRead("code", "POST", "/code/tree", 422);
+    try {
+      const res = await fetch(
+        `${base}/acceptance/atlas/tree?ref=refs/heads/main&path=src`,
+        { headers: { cookie: `githost_session=${SESSION}` } },
+      );
+      const page = await res.text();
+      assert.match(page, /This repository is too large for this page/);
+      assert.match(page, /href="\/acceptance\/atlas"[^>]*>\s*Back to/);
+      assert.doesNotMatch(page, /Trying again often works|Try again/);
+    } finally {
+      await failRead("code", "POST", "/code/tree", null);
+    }
+  });
+
   void test("a repository that doesn't answer: its reader is told by name, anyone else reads not found, and Home opens", async () => {
     const ask = async (path: string, session: string | null) => {
       const res = await fetch(base + path, {

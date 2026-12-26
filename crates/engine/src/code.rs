@@ -280,7 +280,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     let out = match first {
         // The backstop: by the hidden packs' rule (nothing visible depends on one) this never runs.
         // If it does, it's a bug to hear about, and the reader still gets an answer.
-        Err(e) if narrowed.get() && !e.is::<readable::SetChanged>() => {
+        Err(e) if narrowed.get() && !e.is::<readable::SetChanged>() && !e.is::<super::evict::TooLarge>() => {
             eprintln!("code {action}: failed on the visible packs alone ({e}); BUG: run again with the hidden ones");
             run(true)
         }
@@ -304,7 +304,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
                 return Out::ReachChanged(changed.clone());
             }
             eprintln!("code {action}: failed: {e}");
-            Out::Json(500, json!({"error": e.to_string()}))
+            api::failed(&*e)
         }
     }
 }

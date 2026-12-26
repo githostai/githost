@@ -638,6 +638,14 @@ pub(crate) fn upload_pack(cfg: &Cfg, repo: &str, keys: &[String], body: &[u8], v
     crate::upload_pack_from(cfg, &store, &crate::Objects::Range(&store, opened, &fill), repo, body, v2, tags, not, judge.as_ref(), follow, req)
 }
 
+/// Whether an upload-pack body asks for everything: a clone with nothing to start from, neither shallow nor partial.
+pub(crate) fn is_whole_clone(body: &[u8]) -> bool {
+    // Each as a line of its own, after its length's digits. An older client names the first among its capabilities
+    // too, after a space, for a clone that uses none.
+    let line = |w: &str| memchr::memmem::find_iter(body, w.as_bytes()).any(|i| i > 0 && body[i - 1].is_ascii_hexdigit());
+    !has_haves(body) && !["deepen", "shallow ", "filter "].iter().any(|w| line(w))
+}
+
 /// Whether an upload-pack body says what the client has: only a fetch with haves is read by range.
 pub(crate) fn has_haves(body: &[u8]) -> bool {
     body.windows(5).any(|w| w == b"have ")
@@ -914,6 +922,18 @@ mod tests {
             }
             let all = std::fs::read(&self.path)?;
             Ok((all[start as usize..all.len().min(end as usize)].to_vec(), all.len() as u64))
+        }
+    }
+
+    #[test]
+    fn a_whole_clone_is_told_from_a_shallow_or_partial_one() {
+        let ask = |lines: &[&str]| {
+            let want = format!("want {} multi_ack_detailed side-band-64k ofs-delta deepen-since deepen-not agent=git/2.50\n", "a".repeat(40));
+            std::iter::once(want.as_str()).chain(lines.iter().copied()).flat_map(|l| githost_wire::pkt(l.as_bytes())).collect::<Vec<u8>>()
+        };
+        assert!(super::is_whole_clone(&ask(&["done\n"])));
+        for one in ["deepen 1", "deepen-since 1798000000", "filter blob:none", "shallow bbbb", "have cccc"] {
+            assert!(!super::is_whole_clone(&ask(&[one, "done\n"])), "{one}");
         }
     }
 

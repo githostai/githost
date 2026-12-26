@@ -59,6 +59,7 @@ import {
   holdsUnreadable,
   MAX_STREAM_PACKS,
   objectsOf,
+  sizeOf,
   planStream,
   reheadDeclined,
 } from "./plan.ts";
@@ -794,6 +795,7 @@ async function reach(
   try {
     const granted = {
       ...(await grantFor(context, "code", null, asked.packs)),
+      ...sizeOf(asked.packs),
       lazy: lazyFor(context, asked.packs),
     };
     for (const row of asked.rows) {

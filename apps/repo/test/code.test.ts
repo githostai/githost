@@ -342,6 +342,17 @@ describe("RepoService /code", () => {
     const first = await read("lazy-first");
     expect(first.granted.scope.keys).toEqual([visible, hidden]);
     expect(first.granted.lazy).toEqual([hidden]);
+    // With what they hold: this may be the first call the repository's engine gets, as in a fork of a large one.
+    const listed = await runInDurableObject(
+      stub(3191),
+      (_: RepoDomain, state: DurableObjectState) =>
+        PacksSql.select(state.storage.sql),
+    );
+    expect(first.granted.bytes).toBe(listed.reduce((n, p) => n + p.bytes, 0));
+    expect(first.granted.bytes).toBeGreaterThan(2000);
+    expect(first.granted.objects).toBe(
+      listed.reduce((n, p) => n + p.objects, 0),
+    );
     // An API write (a web commit, a merge, a revert) moves a ref through applyRefs, which marks the
     // hidden packs: the new tip may reach into one, so a cold read fills them all again.
     await runInDurableObject(
