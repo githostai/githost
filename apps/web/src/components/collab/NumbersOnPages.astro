@@ -3,6 +3,7 @@
  * Pages where the same sentence changed and only in its numbers (WordsChanged): one of the sentences, and under it each page
  * with what the number was and what it is now, so somebody can run down twenty prices and see the one that's wrong.
  *
+ * Beside each price is how far it moved, since nobody in a hurry does twenty sums (six of six readers asked for it).
  * It says what changed in that sentence and never that nothing else did. Nothing is marked as odd: githost doesn't know
  * which price is right.
  *
@@ -17,21 +18,27 @@ interface Props {
 const { list } = Astro.props;
 ---
 <h3 class="nums-h">Numbers changed on {plural(list.pages, "page")}</h3>
-{list.sentences.map((s) => (
+{list.sentences.map((s) => {
+  // Where all of them moved by one amount, a line says so, and a column of it would only be more to read.
+  const by = s.each === undefined && s.rows.some((r) => r.by !== undefined);
+  return (
   <table class="nums">
-    {s.such !== undefined && <caption>In {s.rows.length > 1 && "sentences such as "}<q><MarkedWords runs={s.such} /></q></caption>}
-    <thead><tr><th scope="col">Page</th><th scope="col" class="nums-n">Was</th><th scope="col" class="nums-n">Now</th></tr></thead>
+    {s.such !== undefined && <caption>In {s.rows.length > 1 && "sentences such as "}<q><MarkedWords runs={s.such} /></q>{s.each !== undefined && <span class="nums-each">All {list.pages.toLocaleString("en-US")} {s.each}.</span>}</caption>}
+    {s.such === undefined && s.each !== undefined && <caption>All {list.pages.toLocaleString("en-US")} {s.each}.</caption>}
+    <thead><tr><th scope="col">Page</th><th scope="col" class="nums-n">Was</th><th scope="col" class="nums-n">Now</th>{by && <th scope="col" class="nums-n">Change</th>}</tr></thead>
     <tbody>
       {s.rows.map((r) => (
         <tr>
           <th scope="row">{r.pages.map((p, i) => <>{i > 0 && ", "}<span title={p.path}>{p.name}</span></>)}{r.also !== "" && <span class="nums-also"> ({r.also})</span>}</th>
           <td class="nums-n">{r.was}</td>
           <td class="nums-n nums-now">{r.now}</td>
+          {by && <td class="nums-n nums-by">{r.by}</td>}
         </tr>
       ))}
     </tbody>
   </table>
-))}
+  );
+})}
 {list.fresh.length > 0 && (
   <div class="nums-new">
     <p>New on each of them</p>
@@ -50,6 +57,8 @@ const { list } = Astro.props;
   .nums .nums-n { padding-inline-start: var(--gap-columns); text-align: end; font-variant-numeric: tabular-nums; }
   .nums td { color: var(--fg-muted); }
   .nums .nums-now { color: var(--fg-default); font-weight: var(--fw-semibold); }
+  .nums .nums-by { color: var(--fg-default); }
+  .nums-each { display: block; }
   .nums-also { color: var(--fg-muted); }
   .nums-new, .nums-new p { margin: 0; font-size: var(--text-sm); }
   .nums-new ul { list-style: none; margin: 0; padding: 0; }
