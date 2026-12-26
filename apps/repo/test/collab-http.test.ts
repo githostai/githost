@@ -2800,7 +2800,10 @@ describe("references over HTTP", () => {
         body: `${word} ${beside}`,
       });
       await send("PATCH", "/issues/comments/" + n, { body: `${word}, mended` });
-      await send("PATCH", "/issues/" + n, { title: word + " x", body: word });
+      await send("PATCH", "/issues/" + n, {
+        title: word + " x",
+        body: n === "1" ? word : word + " still fixes #1",
+      });
       await send("POST", `/issues/${n}/reactions`, { content: "heart" });
     }
     await send("POST", "/pulls/2/reviews", {
@@ -2903,16 +2906,29 @@ describe("references over HTTP", () => {
     ];
     // What each read looks for in its query, so an option nobody tried shows.
     const looked = new Set<string>();
-    for (const m of ["get", "getAll", "has"] as const) {
-      const real = URLSearchParams.prototype[m];
-      vi.spyOn(URLSearchParams.prototype, m).mockImplementation(function (
-        this: URLSearchParams,
-        name: string,
-      ) {
-        looked.add(name);
-        return Reflect.apply(real, this, [name]);
-      });
-    }
+    const query = URLSearchParams.prototype;
+    const valuesOf = (asked: URLSearchParams, name: string): string[] => {
+      looked.add(name);
+      return [...asked].flatMap(([k, v]) => (k === name ? [v] : []));
+    };
+    vi.spyOn(query, "get").mockImplementation(function (
+      this: URLSearchParams,
+      name: string,
+    ) {
+      return valuesOf(this, name)[0] ?? null;
+    });
+    vi.spyOn(query, "getAll").mockImplementation(function (
+      this: URLSearchParams,
+      name: string,
+    ) {
+      return valuesOf(this, name);
+    });
+    vi.spyOn(query, "has").mockImplementation(function (
+      this: URLSearchParams,
+      name: string,
+    ) {
+      return valuesOf(this, name).length > 0;
+    });
     const get = async (seal: string, path: string) => {
       const res = await stub.fetch("https://repo" + path, {
         headers: { Authorization: "Bearer " + seal },
@@ -2987,6 +3003,7 @@ describe("references over HTTP", () => {
       "/issues/similar",
       "/issues/comments",
       "/issues/comments/:commentId(\\d+)",
+      "/issues/:number(\\d+)/closing",
       "/issues/versions",
       "/issues/texts",
       "/project-items/projects",
