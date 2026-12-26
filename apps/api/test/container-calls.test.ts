@@ -108,6 +108,24 @@ describe("the engine's call for a container", () => {
       );
   });
 
+  it("reaches no owner's keys but those of the owner it was asked for", async () => {
+    const w = fakeWorld({
+      account: (s) => {
+        const a = account(s);
+        return s.path.startsWith("/claude/spend") && a?.status === 200
+          ? { status: 200, body: { ...(a.body as object), ownerId: OWNER + 1 } }
+          : a;
+      },
+      keys: () => ({ status: 200, body: { runtime } }),
+    });
+    const r = await call(w, "POST", "/api/runner/claude", {
+      auth: CLAIM,
+      headers: { "x-githost-owner": String(OWNER) },
+    });
+    expect(r.status).toBe(404);
+    expect(w.sent.filter((s) => s.to === "keys")).toEqual([]);
+  });
+
   it("says to auth which ask is a start, with no body, and which call is a message", async () => {
     for (const [body, path, passed] of [
       [{ start: true }, "/claude/spend?start=1", null],
