@@ -545,6 +545,45 @@ describe("mirror", () => {
     expect(started[0]?.job).not.toHaveProperty("remote");
   });
 
+  it("never carries a yes to sending private code over to a remote set up since", async () => {
+    const started: JobRequest[] = [];
+    await repository(9615, "private", started);
+    const as = (
+      c: Repo.Context,
+      visibility: "public" | "private",
+    ): Repo.Context => ({ ...c, entity: { ...c.entity, visibility } });
+    // Private, and set up: a yes, for this remote.
+    await inRepo(9615, async (c) => {
+      await MirrorOps.put(
+        c,
+        { remote: "github.com/b/x", key: "GITHUB_MIRROR" },
+        11,
+      );
+      // Its own first push would be on its way, and hold the next one back.
+      MirrorSql.clearDue(c.sql);
+    });
+    expect(await inRepo(9615, (c) => MirrorSql.select(c.sql)?.forPrivate)).toBe(
+      true,
+    );
+    // Made public, and set up again for another remote, a moment later.
+    await new Promise((r) => setTimeout(r, 5));
+    await inRepo(9615, (c) =>
+      MirrorOps.put(
+        as(c, "public"),
+        { remote: "github.com/contractor/x", key: "GITHUB_MIRROR" },
+        11,
+      ),
+    );
+    // Private again: nobody said yes to that one.
+    await inRepo(9615, async (c) => {
+      c.sql.exec("UPDATE mirror SET due_at = 0");
+      await MirrorOps.start(as(c, "private"));
+    });
+    expect(started).toHaveLength(0);
+    const row = await inRepo(9615, (c) => MirrorSql.select(c.sql));
+    expect(row?.lastPush?.error).toMatch(/isn't public/);
+  });
+
   it("tells whoever set it up when the repository stops being public", async () => {
     await repository(9610, "public", []);
     await inRepo(9610, (c) =>

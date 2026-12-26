@@ -43,7 +43,7 @@ export function pushFailure(error: string, host: string): PushFailure {
       return `${host} has commits this one doesn't, and a mirror never overwrites them. Bring them here, or remove them there.`;
     if (/has this tag at another commit/.test(details))
       return `A tag on ${host} points at another commit, and a mirror doesn't move tags.`;
-    if (/isn't public, and was/.test(details))
+    if (/isn't public/.test(details) && !/nothing was sent/.test(details))
       return "This repository is private now, and the mirror was set up when it was public. To go on, press Push now on the mirror's page.";
     if (
       /isn't given to the mirror|given to the mirror by someone else/.test(

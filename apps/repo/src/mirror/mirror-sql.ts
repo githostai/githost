@@ -25,7 +25,7 @@ interface Val {
   readonly failingSince: number | null;
   /** When whoever set it up was told that it stopped; null when they haven't been, this time. */
   readonly toldAt: number | null;
-  /** Whether somebody set it up, or asked for a push, while the repository wasn't public. */
+  /** Whether somebody set it up as it is now, or has asked for a push since, while the repository wasn't public. */
   readonly forPrivate: boolean;
 }
 
@@ -45,7 +45,7 @@ type Row = {
   last_refs: string | null;
   failing_since: number | null;
   told_at: number | null;
-  for_private: number;
+  private_at: number | null;
 };
 
 /** Our own JSON, written by recordPush: read back as written. */
@@ -58,7 +58,7 @@ const listOf = <T>(text: string | null): T[] => {
 function select(sql: SqlStorage): Val | undefined {
   const row = sql
     .exec<Row>(
-      "SELECT host, path, key_name, set_by, set_at, due_at, last_at, last_sha, last_ok, last_bytes, last_ms, last_error, last_refs, failing_since, told_at, for_private FROM mirror WHERE id = 1",
+      "SELECT host, path, key_name, set_by, set_at, due_at, last_at, last_sha, last_ok, last_bytes, last_ms, last_error, last_refs, failing_since, told_at, private_at FROM mirror WHERE id = 1",
     )
     .toArray()[0];
   if (row === undefined) return undefined;
@@ -82,7 +82,7 @@ function select(sql: SqlStorage): Val | undefined {
           },
     failingSince: row.failing_since,
     toldAt: row.told_at,
-    forPrivate: row.for_private === 1,
+    forPrivate: row.private_at !== null && row.private_at >= row.set_at,
   };
 }
 
@@ -164,9 +164,9 @@ function recordPush(sql: SqlStorage, push: Mirror.LastPush): void {
   );
 }
 
-/** Somebody had it push while the repository wasn't public, so it goes on when private. */
-function markForPrivate(sql: SqlStorage): void {
-  sql.exec("UPDATE mirror SET for_private = 1 WHERE id = 1");
+/** Somebody had it push while the repository wasn't public, so it goes on when private, until it's set up again. */
+function markForPrivate(sql: SqlStorage, now: number): void {
+  sql.exec("UPDATE mirror SET private_at = ? WHERE id = 1", now);
 }
 
 /** Whoever set it up has been told that it stopped. */

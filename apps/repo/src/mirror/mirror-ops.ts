@@ -13,7 +13,7 @@
 // **A private repository goes only where strangers can't read it.** Before each of its pushes the engine asks the
 // other side for it with no key, at the address it's about to push to, and sends nothing unless a stranger is turned
 // away (push.rs, `closed_to_strangers`). A mirror set up while the repository was public doesn't go on by itself once
-// it's private: somebody sets it up again, or presses Push now (for_private).
+// it's private: somebody sets it up again, or presses Push now (private_at).
 //
 // A start that fails is recorded and tried again RETRY_MS on, unless nothing would change by then
 // (the key not given, the repository private since it was set up). Whoever set the mirror up is told when it stops, once each
@@ -204,7 +204,8 @@ async function put(
   const { sql } = context;
   return context.storage.transactionSync(() => {
     const created = MirrorSql.put(sql, remote, name, setBy, now);
-    if (context.entity.visibility !== "public") MirrorSql.markForPrivate(sql);
+    if (context.entity.visibility !== "public")
+      MirrorSql.markForPrivate(sql, now);
     wantAt(sql, now);
     const v = view(sql, context.entity.defaultBranch, now);
     if (v === null) throw new Error("mirror: not kept");
@@ -227,7 +228,8 @@ function pushNow(context: Repo.Context): Mirror.View {
   const { sql } = context;
   return context.storage.transactionSync(() => {
     const now = Date.now();
-    if (context.entity.visibility !== "public") MirrorSql.markForPrivate(sql);
+    if (context.entity.visibility !== "public")
+      MirrorSql.markForPrivate(sql, now);
     wantAt(sql, now);
     const v = view(sql, context.entity.defaultBranch, now);
     if (v === null)

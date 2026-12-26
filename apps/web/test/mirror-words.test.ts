@@ -55,10 +55,12 @@ void test("a private repository's mirror says why nothing was sent", () => {
       said(`couldn't tell whether the remote is private: ${why}`),
       "githost couldn't tell whether that repository on github.com is private, so nothing was sent.",
     );
-  assert.match(
-    said("the repository isn't public, and was when the mirror was set up"),
-    /^This repository is private now/,
-  );
+  // The second is as releases before githost#1115 recorded it.
+  for (const stored of [
+    "the repository isn't public, and was when the mirror was set up",
+    "the repository isn't public, so it isn't mirrored",
+  ])
+    assert.match(said(stored), /^This repository is private now/);
   assert.match(
     said("the remote answered 301 to discovery: "),
     /has moved\. Set the mirror up again/,
