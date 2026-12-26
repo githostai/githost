@@ -7,6 +7,7 @@ import {
   missingLine,
   moreElsewhere,
   readingWords,
+  siteThere,
   unreadYet,
 } from "../src/lib/repo/github-import-words.ts";
 
@@ -63,4 +64,30 @@ void test("says what a stopped copy hadn't read yet", () => {
     unreadYet({ list: "issues", came: {}, stopped: "too-large" }).why,
     /can't go on/,
   );
+});
+
+void test("what puts the website online there, and when it may refuse what's made here", () => {
+  const now = Date.UTC(2026, 11, 26);
+  const at = Date.UTC(2026, 11, 20);
+  const of = (host: "vercel" | "github-pages", closed?: boolean) =>
+    siteThere({ site: { host, at, private: closed } }, now);
+  assert.deepEqual(of("vercel", false), {
+    host: "Vercel",
+    at,
+    mayRefuse: false,
+  });
+  assert.equal(of("vercel", true)?.mayRefuse, true);
+  // Not known to be public: the careful words.
+  assert.equal(of("vercel")?.mayRefuse, true);
+  assert.deepEqual(of("github-pages", true), {
+    host: "GitHub Pages",
+    at,
+    mayRefuse: false,
+  });
+  // Nothing for over a year: it may be somewhere else by now.
+  assert.equal(
+    siteThere({ site: { host: "vercel", at: Date.UTC(2025, 10, 1) } }, now),
+    undefined,
+  );
+  assert.equal(siteThere({}, now), undefined);
 });

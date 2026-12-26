@@ -19,9 +19,9 @@ import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { kindOf } from "../../../lib/collab";
 import { formText } from "../../../lib/form";
-import { githubImportPath, repoIssuesPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
+import { githubImportPath, repoIssuesPath, repoSettingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
-import { cameWords, count, missedWords, moreElsewhere, readingWords, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
+import { cameWords, count, missedWords, moreElsewhere, readingWords, siteThere, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -56,6 +56,8 @@ const came = copied === undefined ? [] : cameWords(copied.came);
 const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [unreadYet(copied)] : []), ...missedWords(copied.missed)];
 const there = copied === undefined ? "" : `https://github.com/${copied.repository}`;
 // A copy made before pull requests or releases came can go on for them.
+// For whoever can set a mirror up.
+const site = copied === undefined || !admin ? undefined : siteThere(copied, Date.now());
 const lacksPulls = copied?.state === "done" && copied.pulls !== true;
 const lacks = lacksPulls || (copied?.state === "done" && copied.releases !== true);
 const elsewhere = (copied?.missed["open-pull-requests"] ?? 0) > 0 ? await stillOpenThere(s, found) : [];
@@ -98,6 +100,19 @@ const has = (found.view.openIssues ?? 0) > 0;
             )}
             {copied.state === "stopped" && copied.stopped !== null && (
               <Flash variant="attention" title="It stopped before the end.">{STOPPED[copied.stopped]} What came is here{copied.stopped !== "too-large" && ", and going on starts from there"}.</Flash>
+            )}
+            {site !== undefined && (
+              <section aria-labelledby="gi-site">
+                <h2 id="gi-site">Your website</h2>
+                <div class="set-sheet">
+                  <div class="set-body">
+                    <p class="gi-p">{site.host} puts this site online from GitHub, and last did <Time at={site.at} />. {site.mayRefuse
+                      ? <>It may refuse changes made here, so keep that repository, and go on merging this site there for now. <a href="/docs/start/github#a-private-repository-on-vercel">Why it may refuse them</a></>
+                      : <>Keep that repository, and let githost pass each change on to it.</>}</p>
+                  </div>
+                  {!site.mayRefuse && <div class="set-foot"><Button size="sm" href={`${repoSettingsPath(name, "mirror")}?to=${encodeURIComponent(`github.com/${copied.repository}`)}`}>Set up the mirror</Button></div>}
+                </div>
+              </section>
             )}
             {copied.state !== "running" && (
               <section aria-labelledby="gi-came">
@@ -143,7 +158,7 @@ const has = (found.view.openIssues ?? 0) > 0;
               <div class="field">
                 <label for="gi-token">GitHub token, for a private repository</label>
                 <input id="gi-token" name="token" type="password" class="mono" autocomplete="off" spellcheck="false" aria-describedby="gi-token-hint" />
-                <span class="hint" id="gi-token-hint">A public repository needs none. With one, a long history comes faster, on your own allowance at GitHub in place of a share of githost's. A private repository needs one: <a href="https://github.com/settings/personal-access-tokens/new?name=Copy+to+githost&contents=read&issues=read&pull_requests=read">make a token on GitHub</a>, where Contents, Issues and Pull requests are already set to read-only, and choose that repository. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
+                <span class="hint" id="gi-token-hint">A public repository needs none. With one, a long history comes faster, on your own allowance at GitHub in place of a share of githost's. A private repository needs one: <a href="https://github.com/settings/personal-access-tokens/new?name=Copy+to+githost&contents=read&issues=read&pull_requests=read&deployments=read">make a token on GitHub</a>, where what it needs is already set to read-only, and choose that repository. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
               </div>
               <p class="gi-p"><code>#12</code> means the same here as there. Merged and closed pull requests come with what was said on them, and without their commits. One still open comes if you've pushed both its branches here first; the others are listed for you afterward. Releases come with their notes, and link to their files on GitHub. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
             </div>

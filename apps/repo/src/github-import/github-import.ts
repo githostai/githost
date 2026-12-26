@@ -2,7 +2,7 @@
 // its pull requests with their line comments and reviews, and its releases, copied into a repository here that
 // has no issues or pull requests of its own (githost#605).
 import type * as Repo from "../repo/repo.ts";
-import type { List, Refusal } from "./github-read.ts";
+import type { List, Refusal, SiteHost } from "./github-read.ts";
 
 /**
  * The order it reads them in: what an issue names is there before it, and so is the pull request it's part of.
@@ -87,8 +87,21 @@ interface GithubImportView {
   readonly releases?: boolean | undefined;
   /** How many pull requests' reviews were read, of those that came. */
   readonly reviewed?: number | undefined;
+  /**
+   * What puts its website online on GitHub's side, where GitHub's record of deployments says; missing where it doesn't,
+   * and where it's private there and anybody may read it here.
+   */
+  readonly site?: GithubImportSite | undefined;
   /** Those still open on GitHub that didn't come: the first MAX_ELSEWHERE. */
   readonly elsewhere?: readonly GithubImportElsewhere[] | undefined;
+}
+
+/** What puts a repository's website online from GitHub, and when it last did. */
+interface GithubImportSite {
+  readonly host: SiteHost;
+  readonly at: Repo.Millis;
+  /** Whether the repository is private on GitHub; undefined where it didn't say. */
+  readonly private?: boolean | undefined;
 }
 
 /** As the repository's own answer has it, which reading its metadata opens: no pull request's title. */
@@ -109,6 +122,7 @@ export type {
   GithubImportCounts as Counts,
   GithubImportElsewhere as Elsewhere,
   GithubImportMissed as Missed,
+  GithubImportSite as Site,
   GithubImportStanding as Standing,
   GithubImportStart as Start,
   GithubImportStopped as Stopped,
