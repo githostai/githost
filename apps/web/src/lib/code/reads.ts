@@ -386,7 +386,7 @@ export function codeReads(d: CodeReadDeps) {
         path: string;
         limit?: number | undefined;
         cursor?: string | undefined;
-        /** Say of each change how it came to be here (`came`). */
+        /** Say of each change how it came to be here (`came`), and whether the version has `landed`. */
         whose?: boolean | undefined;
       },
     ) => {
@@ -402,7 +402,7 @@ export function codeReads(d: CodeReadDeps) {
           whose: q.whose,
         }),
       );
-      return { commits: h.commits, next: h.next };
+      return { commits: h.commits, next: h.next, landed: h.landed === true };
     },
     tree: (
       r: string,

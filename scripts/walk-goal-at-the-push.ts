@@ -131,6 +131,50 @@ export default async function walk(w: Walk): Promise<void> {
     page.url().includes("rates.html") && page.url().includes(tidy),
     page.url(),
   );
+  // Its line says whose page it is, and doubts only what githost hasn't recorded on main (githost#1142).
+  const barOf = async (): Promise<string> =>
+    (await page.locator(".rp-who").innerText()).replace(/\s+/g, " ");
+  const finished = page.url();
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const as = `the-page-${String(width)}-${colorScheme}`;
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(finished);
+      await page.waitForTimeout(800);
+      await shot(as);
+      const said = await barOf();
+      check(
+        `${as}: its line says that it's in the repository, as of that commit`,
+        said.includes(`in ${REPO}, as of commit ${tidy.slice(0, 7)}`) &&
+          !said.includes("maybe"),
+        said,
+      );
+    }
+  const aside = String(
+    (
+      await tool(team, token, "commit_files", {
+        repo: REPO,
+        branch: `aside-${HIRE}`,
+        from: "main",
+        message: "Another one",
+        edits: [
+          { path: `${HIRE}/aside.html`, content: pageOf(RULES), base: null },
+        ],
+      })
+    )["commit"],
+  );
+  await page.goto(
+    `${base}/${REPO}/blob?ref=${aside}&path=${encodeURIComponent(`${HIRE}/aside.html`)}`,
+  );
+  await shot("aside");
+  check(
+    "a commit that's only on another branch may not be part of it, as before",
+    (await barOf()).includes(
+      `From commit ${aside.slice(0, 7)}, maybe not part of ${REPO}`,
+    ),
+    await barOf(),
+  );
   await page.goto(`${base}/${REPO}/commit/${map}`);
   const t = (await page.locator("main").innerText()).replace(/\s+/g, " ");
   await shot("next-goal", true);
