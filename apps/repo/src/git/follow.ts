@@ -10,13 +10,19 @@
 // part, with each part's own GET, and at most PART_LOOKS GETs of a part not there yet.
 //
 // Bounded by construction (tests/api/budget.ts): per clone, 1 + FOLLOW_REOPENS follow calls, one
-// check of its reader at each of READ_CHECKS_MS, one GET per part (at most PARTS_MAX), and at most PART_LOOKS GETs that find nothing, however large the
-// pack or long the build. A part read is streamed, never held: the memory is one part's stream
-// being relayed and the next one's opened.
+// check of its reader at each of READ_CHECKS_MS, one GET per part (at most PARTS_MAX), and at most
+// PART_LOOKS GETs that find nothing, however large the pack or long the build.
+//
+// Memory is bounded too: each part's body is piped by the runtime straight into the answer, so none
+// of the pack passes through JavaScript. Every clone in the isolate shares its 128 MB, and a
+// JavaScript stream piped into a native one keeps about 100 bytes for each 4 KiB chunk until it
+// ends, 25 MiB for each GiB relayed (githost#1116, apps/git/test/node/relay-memory.test.ts).
 //
 // Every fault ends the stream in an error, which git's Worker says on band 3 ("cut short; fetch
-// again"): a part missing, a length other than planned, a total or trailer that doesn't add up, a
-// failed build, a reader who may no longer read the repository, the follow lost, or past FOLLOW_CAP_MS waiting on the build. Never a short pack that looks whole.
+// again"): a part missing, a length other than planned, a total or trailer that doesn't add up (said before
+// any of that part is sent), a failed build, a reader who may no longer read the repository, the follow
+// lost, or past FOLLOW_CAP_MS waiting on the build. Never a short pack that looks whole.
+// What the bytes themselves hash to is git's own check: it hashes every pack it takes.
 import { failureLine } from "@githost/lib/failure-line";
 import type {
   R2Bucket,
@@ -32,6 +38,7 @@ import {
   PARTS_MAX,
   READ_CHECKS_MS,
 } from "@githost/engine/flights";
+import { type Piped, put } from "./git-answer.ts";
 import { Lines } from "./git-lines.ts";
 
 /** How many times a cut follow is opened again: every open but the first. */
@@ -133,30 +140,6 @@ const timed: Sleep = (ms, off) =>
     off?.addEventListener("abort", () => clearTimeout(timer), { once: true });
   });
 
-/** The followed pack's raw bytes, as a stream: an error in it is a cut. */
-export function followPack(f: Follow): ReadableStream<Uint8Array> {
-  const parts = follow(f);
-  return new ReadableStream<Uint8Array>(
-    {
-      async pull(c) {
-        try {
-          for (;;) {
-            const r = await parts.next();
-            if (r.done === true) return c.close();
-            if (r.value instanceof Uint8Array) return c.enqueue(r.value);
-          }
-        } catch (e) {
-          c.error(e);
-        }
-      },
-      async cancel() {
-        await parts.return(undefined);
-      },
-    },
-    { highWaterMark: 0 },
-  );
-}
-
 /** How a follow's answer frames what isn't the pack: git's Worker reads them as lines. */
 export interface Framing {
   /** A progress line, which git's Worker gives git on band 2 (none to a client that asked for none). */
@@ -173,93 +156,96 @@ export interface Framing {
 /**
  * The follow as the answer's tail: while the engine is still counting, git's own "Counting
  * objects: n" (most of a large clone's wait, eng-flight /3), then the pack line and the pack's raw
- * bytes. An error in it is a cut, said on band 3.
+ * bytes, written into the answer. A failure in it is a cut, said on band 3.
  */
-export function followAnswer(
-  f: Follow,
-  framing: Framing,
-): ReadableStream<Uint8Array> {
-  const parts = follow(f);
-  const clock = f.now ?? Date.now;
-  const began = clock();
-  /** The last count said, so `done` closes the line git keeps rewriting; undefined while none was. */
-  let said: number | undefined;
-  let packed = false;
-  return new ReadableStream<Uint8Array>(
-    {
-      async pull(c) {
-        try {
-          const r = await parts.next();
-          if (r.done === true) {
-            if (!packed) c.enqueue(framing.pack);
-            return c.close();
-          }
-          if (!(r.value instanceof Uint8Array)) {
-            // Nothing new for KEEPALIVE_MS. Before the engine has counted anything (a cover or a
-            // pack still in its gate, or counting a large repository's first commits), git hears
-            // how long it has waited, as git-routes' own wait lines tick; once it counts, the count
-            // says it's alive, and git's Worker gives an empty line as a keepalive.
-            if ("alive" in r.value)
-              return c.enqueue(
-                framing.progress(
-                  said === undefined && !packed
-                    ? `githost: waiting for the pack to be built, ${String(Math.round((clock() - began) / 1000))} s so far\r`
-                    : "",
-                ),
-              );
-            if ("filling" in r.value) {
-              const f = r.value.filling;
-              return c.enqueue(
-                framing.progress(
-                  `githost: filling the cache: ${String(f.packs)} of ${String(f.of)} packs, ${mib(f.bytes)}\r`,
-                ),
-              );
-            }
-            said = r.value.counted;
-            return c.enqueue(
-              framing.progress(`Counting objects: ${String(said)}\r`),
-            );
-          }
-          if (!packed) {
-            packed = true;
-            if (said !== undefined)
-              c.enqueue(
-                framing.progress(`Counting objects: ${String(said)}, done.\n`),
-              );
-            if (framing.timed === true)
-              c.enqueue(
-                framing.progress(
-                  `githost: first pack byte ${((clock() - began) / 1000).toFixed(1)} s after the engine's answer\n`,
-                ),
-              );
-            c.enqueue(framing.pack);
-          }
-          c.enqueue(r.value);
-        } catch (e) {
-          // A cover's follow that ended before its pack: nothing said that a new plan can't follow.
-          if (f.once === true && !packed)
-            return c.error(
-              e instanceof NotFollowed
-                ? e
-                : new NotFollowed(e instanceof Error ? e.message : String(e), {
-                    cause: e,
-                  }),
-            );
-          // In pack mode before the error, so git's Worker says it on band 3 whatever it does with a
-          // line that breaks.
-          if (!packed) {
-            packed = true;
-            c.enqueue(framing.pack);
-          }
-          c.error(e);
+export function followAnswer(f: Follow, framing: Framing): Piped {
+  return async (into) => {
+    const parts = follow(f);
+    const clock = f.now ?? Date.now;
+    const began = clock();
+    /** The last count said, so `done` closes the line git keeps rewriting; undefined while none was. */
+    let said: number | undefined;
+    let packed = false;
+    /** What comes before the pack's first byte, once. */
+    const opening = async (): Promise<void> => {
+      if (packed) return;
+      packed = true;
+      if (said !== undefined)
+        await put(
+          into,
+          framing.progress(`Counting objects: ${String(said)}, done.\n`),
+        );
+      if (framing.timed === true)
+        await put(
+          into,
+          framing.progress(
+            `githost: first pack byte ${((clock() - began) / 1000).toFixed(1)} s after the engine's answer\n`,
+          ),
+        );
+      await put(into, framing.pack);
+    };
+    /** What the follow says next. One that fails before its pack says so for whoever reads the answer. */
+    const step = async () => {
+      try {
+        return await parts.next();
+      } catch (e) {
+        if (packed) throw e;
+        // A cover's follow that ended before its pack: nothing said that a new plan can't follow.
+        if (f.once === true)
+          throw e instanceof NotFollowed
+            ? e
+            : new NotFollowed(e instanceof Error ? e.message : String(e), {
+                cause: e,
+              });
+        // In pack mode before the error, so git's Worker says it on band 3 whatever it does with a
+        // line that breaks.
+        await put(into, framing.pack);
+        throw e;
+      }
+    };
+    try {
+      for (let got = await step(); got.done !== true; got = await step()) {
+        const r = got.value;
+        if (r instanceof Uint8Array) {
+          await opening();
+          await put(into, r);
+        } else if ("part" in r) {
+          await opening();
+          await r.part.pipeTo(into, { preventClose: true, signal: r.until });
+        } else if ("alive" in r) {
+          // Nothing new for KEEPALIVE_MS. Before the engine has counted anything (a cover or a
+          // pack still in its gate, or counting a large repository's first commits), git hears
+          // how long it has waited, as git-routes' own wait lines tick; once it counts, the count
+          // says it's alive, and git's Worker gives an empty line as a keepalive.
+          await put(
+            into,
+            framing.progress(
+              said === undefined
+                ? `githost: waiting for the pack to be built, ${String(Math.round((clock() - began) / 1000))} s so far\r`
+                : "",
+            ),
+          );
+        } else if ("filling" in r) {
+          await put(
+            into,
+            framing.progress(
+              `githost: filling the cache: ${String(r.filling.packs)} of ${String(r.filling.of)} packs, ${mib(r.filling.bytes)}\r`,
+            ),
+          );
+        } else {
+          said = r.counted;
+          await put(
+            into,
+            framing.progress(`Counting objects: ${String(said)}\r`),
+          );
         }
-      },
-      async cancel() {
-        await parts.return(undefined);
-      },
-    },
-    { highWaterMark: 0 },
-  );
+      }
+      await opening();
+    } finally {
+      // Whoever reads the answer may have gone: the follow lets go of its events.
+      await parts.return(undefined);
+    }
+  };
 }
 
 /** The engine's count of the objects going into the pack, while it has written none of it. */
@@ -285,8 +271,11 @@ interface Filling {
  */
 export const KEEPALIVE_MS = 5_000;
 
-/** How much of a part is left to relay when the next part's GET starts. */
-export const PREFETCH_BYTES = 8 * 1024 * 1024;
+/** A part of the pack, its length already checked: its body, and what ends it early (its reader's checks). */
+interface Relayed {
+  part: R2ObjectBody["body"];
+  until: AbortSignal;
+}
 
 interface End {
   total: number;
@@ -306,7 +295,7 @@ type Event =
 
 async function* follow(
   f: Follow,
-): AsyncGenerator<Uint8Array | Counted | Alive | Filling, void> {
+): AsyncGenerator<Uint8Array | Relayed | Counted | Alive | Filling, void> {
   const now = f.now ?? Date.now;
   const sleep = f.sleep ?? timed;
   /**
@@ -320,8 +309,15 @@ async function* follow(
   const began = now();
   /** How many of READ_CHECKS_MS have passed. */
   let checks = 0;
+  /** Whether a check said no. Kept, since its answer may come as a part ends, with nothing left to cut. */
+  let refused = false;
+  /** Cuts whichever part is being relayed when a check says no. */
+  const cut = new AbortController();
+  const ended = (): FollowError =>
+    new FollowError("this repository can no longer be read by you");
   /** Ends the follow once its reader may no longer read: one call for every check now due. */
   const allowed = async (): Promise<void> => {
+    if (refused) throw ended();
     if (f.still === undefined) return;
     const due = READ_CHECKS_MS.filter((ms) => now() - began >= ms).length;
     if (due <= checks) return;
@@ -332,8 +328,10 @@ async function* follow(
       );
       return true;
     });
-    if (!may)
-      throw new FollowError("this repository can no longer be read by you");
+    if (!may) {
+      refused = true;
+      throw ended();
+    }
   };
   if (!ownPrefix(f.repo, f.prefix))
     throw new FollowError(
@@ -345,14 +343,14 @@ async function* follow(
   let end: End | undefined;
   let next = 0;
   let relayed = 0;
-  let tail = new Uint8Array(0);
   let reopens = 0;
   /** GETs of a part R2 didn't have yet, once the engine forgot the flight. */
   let misses = 0;
   let events: Lines | "unknown" | "cut" = await opened(f, 0);
   /** Whether the engine has said anything of the flight but that it's there (`{}`). */
   let known = false;
-  let ahead: { n: number; got: Promise<R2ObjectBody | null> } | undefined;
+  /** A part fromR2 found as it looked for it, kept for the relay. */
+  let ahead: { n: number; got: R2ObjectBody } | undefined;
   let gets = 0;
   /** The last count yielded, so a count the engine says again isn't said again. */
   let counted0 = 0;
@@ -476,7 +474,7 @@ async function* follow(
       await sleep(LAST_RESORT_EVERY_MS);
       return { kind: "quiet" };
     }
-    if (ahead === undefined) ahead = { n, got: Promise.resolve(got) };
+    if (ahead === undefined) ahead = { n, got };
     else await got.body.cancel().catch(() => undefined);
     return { kind: "stored", n };
   };
@@ -495,8 +493,8 @@ async function* follow(
     return undefined;
   };
 
-  /** Part n, from the GET started ahead for it, or now. */
-  const part = (n: number): Promise<R2ObjectBody | null> => {
+  /** Part n, from the GET that found it, or now. */
+  const part = async (n: number): Promise<R2ObjectBody | null> => {
     if (ahead !== undefined && ahead.n === n) {
       const got = ahead.got;
       ahead = undefined;
@@ -505,33 +503,32 @@ async function* follow(
     return get(n);
   };
 
-  /** The next part's GET, started near this one's end (PREFETCH_BYTES), so a part costs no round trip. */
-  const prefetch = (): void => {
-    const n = next + 1;
-    if (ahead !== undefined || n > stored) return;
-    if (end !== undefined && n >= end.parts) return;
-    const got = get(n);
-    got.catch(() => undefined);
-    ahead = { n, got };
-  };
-
-  /** The bytes relayed, and the last TRAILER_BYTES of them, copied only from a chunk's end. */
-  const counted = (bytes: Uint8Array): void => {
-    relayed += bytes.byteLength;
-    if (bytes.byteLength >= TRAILER_BYTES) {
-      tail = bytes.slice(bytes.byteLength - TRAILER_BYTES);
-      return;
+  /**
+   * Each check still to come of READ_CHECKS_MS, when it's due, while a part is relayed: a reader who
+   * may no longer read ends the relay where it is. A bounded number of waits, let go of with `off`.
+   * The runtime tells whoever reads a pipe ended this way only that a connection was lost, so the
+   * reason is logged; git is told to fetch again, and that fetch is refused.
+   */
+  const watching = async (off: AbortSignal) => {
+    if (f.still === undefined) return;
+    for (const ms of READ_CHECKS_MS.slice(checks)) {
+      await sleep(Math.max(0, began + ms - now()), off);
+      if (off.aborted) return;
+      try {
+        await allowed();
+      } catch (e) {
+        console.log(failureLine(`follow ${f.prefix}: ended mid-part`, e));
+        cut.abort(e);
+        return;
+      }
     }
-    const joined = new Uint8Array(tail.byteLength + bytes.byteLength);
-    joined.set(tail);
-    joined.set(bytes, tail.byteLength);
-    tail = joined.slice(Math.max(0, joined.byteLength - TRAILER_BYTES));
   };
 
   try {
     for (;;) {
       if (end !== undefined && next === end.parts) {
-        whole(end, relayed, tail);
+        // Every part was checked against the end as it was read; a flight of no parts has nothing to.
+        adds(end, relayed);
         return;
       }
       if (next > stored) {
@@ -560,8 +557,14 @@ async function* follow(
         if (inline !== undefined) {
           if (end === undefined)
             throw new FollowError("an inline pack ends nothing");
-          counted(inline);
-          whole(end, relayed, tail);
+          adds(end, inline.byteLength);
+          if (
+            end.total > 0 &&
+            hex(inline.slice(-TRAILER_BYTES)) !== end.trailer
+          )
+            throw new FollowError(
+              "the pack's trailer isn't the one the engine built",
+            );
           yield inline;
           return;
         }
@@ -571,6 +574,7 @@ async function* follow(
         throw new FollowError(
           `the pack has more than ${String(PARTS_MAX)} parts`,
         );
+      await allowed();
       const got = await part(next);
       if (got === null)
         throw new FollowError(`part ${String(next)} of the pack is missing`);
@@ -586,6 +590,17 @@ async function* follow(
           trailer: meta.trailer,
           parts: next + 1,
         };
+      // The engine may have built the pack again since the follow said its end: not the same bytes.
+      if (
+        end !== undefined &&
+        meta.trailer !== undefined &&
+        meta.trailer !== end.trailer
+      ) {
+        await got.body.cancel().catch(() => undefined);
+        throw new FollowError(
+          "the pack's trailer isn't the one the engine built",
+        );
+      }
       const planned = flightPartSize(f.plan, next);
       if (got.size !== planned) {
         // Only the last part runs short of its plan: relayed once the end says it is the last.
@@ -610,44 +625,28 @@ async function* follow(
           );
         }
       }
-      const reader = got.body.getReader();
-      let read = 0;
-      try {
-        for (;;) {
-          const r = await reader.read();
-          if (r.done) break;
-          const chunk: unknown = r.value;
-          if (!(chunk instanceof Uint8Array))
-            throw new FollowError(`part ${String(next)} isn't bytes`);
-          read += chunk.byteLength;
-          if (read > got.size)
-            throw new FollowError(`part ${String(next)} runs past its length`);
-          // The next part's GET once this one is nearly relayed, if it's known stored by then: its
-          // round trip hidden behind the last PREFETCH_BYTES, never a body left unread while a slow
-          // client takes this one. Events are read only as parts are needed, so that's seldom (the
-          // end known, a reopen); otherwise the next part costs one round trip, which is all.
-          if (got.size - read <= PREFETCH_BYTES) prefetch();
-          await allowed();
-          counted(chunk);
-          yield chunk;
+      // A last part of just its planned size is held to the total here, before any of it goes.
+      if (end !== undefined && next === end.parts - 1)
+        try {
+          adds(end, relayed + got.size);
+        } catch (e) {
+          await got.body.cancel().catch(() => undefined);
+          throw e;
         }
-      } catch (e) {
-        await reader.cancel().catch(() => undefined);
-        throw e;
+      const off = new AbortController();
+      void watching(off.signal);
+      try {
+        yield { part: got.body, until: cut.signal };
       } finally {
-        reader.releaseLock();
+        off.abort();
       }
-      if (read !== got.size)
-        throw new FollowError(
-          `part ${String(next)} ended at ${String(read)} of its ${String(got.size)} bytes`,
-        );
+      relayed += got.size;
       next++;
     }
   } finally {
     if (events instanceof Lines)
       await events.cancel("done").catch(() => undefined);
-    if (ahead !== undefined)
-      await ahead.got.then((b) => b?.body.cancel()).catch(() => undefined);
+    await ahead?.got.body.cancel().catch(() => undefined);
   }
 }
 
@@ -780,46 +779,33 @@ function eventOf(v: unknown, stored: number): Event {
   return { kind: "quiet" };
 }
 
-/** The pack as relayed adds up: its length and its trailer, as the engine said them. */
-function whole(end: End, relayed: number, tail: Uint8Array): void {
-  if (relayed !== end.total)
+/** The pack's bytes add up to what the engine said. */
+function adds(end: End, bytes: number): void {
+  if (bytes !== end.total)
     throw new FollowError(
-      `${String(relayed)} of the pack's ${String(end.total)} bytes`,
+      `${String(bytes)} of the pack's ${String(end.total)} bytes`,
     );
-  const hex = [...tail].map((b) => b.toString(16).padStart(2, "0")).join("");
-  if (end.total > 0 && hex !== end.trailer)
-    throw new FollowError("the pack's trailer isn't the one the engine built");
+}
+
+function hex(bytes: Uint8Array): string {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**
- * `primary`'s bytes, or, when it fails with NotFollowed (before any of its pack was said), the
- * bytes of `fallback()`. Any other failure ends the answer, as it would have.
+ * `primary`, or, when it fails with NotFollowed (before any of its pack was said), what
+ * `fallback()` comes to. Any other failure ends the answer, as it would have.
  */
-export function orElse(
-  primary: ReadableStream<Uint8Array>,
-  fallback: () => Promise<ReadableStream<Uint8Array>>,
-): ReadableStream<Uint8Array> {
-  let reader: ReadableStreamDefaultReader<Uint8Array> = primary.getReader();
-  let fell = false;
-  return new ReadableStream<Uint8Array>({
-    async pull(c) {
-      // Until a chunk or the end: a pull that enqueues nothing isn't called again.
-      for (;;) {
-        try {
-          const r = await reader.read();
-          if (r.done) return c.close();
-          return c.enqueue(r.value);
-        } catch (e) {
-          if (fell || !(e instanceof NotFollowed)) return c.error(e);
-          fell = true;
-          reader = (await fallback()).getReader();
-        }
-      }
-    },
-    cancel(reason) {
-      return reader.cancel(reason);
-    },
-  });
+export function orElse(primary: Piped, fallback: () => Promise<Piped>): Piped {
+  return async (into) => {
+    try {
+      await primary(into);
+    } catch (e) {
+      if (!(e instanceof NotFollowed)) throw e;
+      await (
+        await fallback()
+      )(into);
+    }
+  };
 }
 
 /** A whole number a progress line may carry. */

@@ -27,6 +27,7 @@ import {
 } from "@githost/lib/claims";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { readPrefixes } from "../src/git/git-fetch.ts";
+import { answer } from "../src/git/git-answer.ts";
 import { coverFollowed } from "../src/git/git-service.ts";
 import * as GitSql from "../src/git/git-sql.ts";
 import { unusedForks } from "./fixtures/forks-port.ts";
@@ -1419,7 +1420,7 @@ describe("whether a followed clone's reader may still read", () => {
         clock.mockRestore();
       });
       const { engine } = fakeEngine();
-      const out = coverFollowed(env, engine.domain, "r921", {
+      const piped = coverFollowed(env, engine.domain, "r921", {
         reader,
         prefix: "r921/cover-1700000000000-00000000-0000-4000-8000-000000000000",
         plan: { hash: "d".repeat(64), part0: 8, size: 16, count: 2 },
@@ -1431,7 +1432,8 @@ describe("whether a followed clone's reader may still read", () => {
           protocol: 2,
         },
       });
-      const ended = await new Response(out).arrayBuffer().then(
+      const out = answer([piped]);
+      const ended = await out.arrayBuffer().then(
         () => "whole",
         (e: unknown) => String(e),
       );
