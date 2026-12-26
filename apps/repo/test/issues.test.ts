@@ -2182,11 +2182,36 @@ describe("who last changed the words (githost#1101)", () => {
         { thingId: `issue/${String(takenOut)}/body`, version: 2 },
         T0 + 17,
       );
+      // And a tick after that, which takes the number of the wording that's gone, so none seems to be missing.
+      const thenTicked = open("- [ ] Paint it");
+      edit(owner, thenTicked, "- [ ] Paint it red", 18);
+      edit(person, thenTicked, "- [ ] Paint it blue", 19);
+      IssuesOps.deleteRevision(
+        access,
+        person,
+        { thingId: `issue/${String(thenTicked)}/body`, version: 2 },
+        T0 + 20,
+      );
+      edit(owner, thenTicked, "- [x] Paint it blue", 21);
+      const unnamed = say(untouched, "Yes");
+      reword(owner, unnamed, "No", 22);
+      IssuesOps.deleteRevision(
+        access,
+        owner,
+        { thingId: `comment/${String(unnamed)}`, version: 1 },
+        T0 + 23,
+      );
       const read = () => ({
-        issues: [untouched, ticked, theirs, own, restored, takenOut].map(
-          (n) => IssuesSql.select(sql, 1001, n)?.edited,
-        ),
-        comments: [plain, changed, boxed, back].map(
+        issues: [
+          untouched,
+          ticked,
+          theirs,
+          own,
+          restored,
+          takenOut,
+          thenTicked,
+        ].map((n) => IssuesSql.select(sql, 1001, n)?.edited),
+        comments: [plain, changed, boxed, back, unnamed].map(
           (id) => IssuesSql.selectComment(sql, 1001, id)?.edited,
         ),
       });
@@ -2213,12 +2238,17 @@ describe("who last changed the words (githost#1101)", () => {
         by(PERSON, 6),
         by(OWNER, 8),
         by(PERSON, 16),
+        by(PERSON, 19),
       ],
-      comments: [undefined, by(OWNER, 10), undefined, undefined],
+      comments: [undefined, by(OWNER, 10), undefined, undefined, by(OWNER, 22)],
     });
     expect(out.filled).toEqual({
-      issues: [...out.kept.issues.slice(0, -1), undefined],
-      comments: [{ at: T0 + 14, by: undefined }, ...out.kept.comments.slice(1)],
+      issues: [...out.kept.issues.slice(0, -2), undefined, undefined],
+      comments: [
+        { at: T0 + 14, by: undefined },
+        ...out.kept.comments.slice(1, -1),
+        { at: T0 + 22, by: undefined },
+      ],
     });
   });
 });
