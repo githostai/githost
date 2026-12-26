@@ -31,7 +31,14 @@ const loginOf = (names: Names, id: number): string =>
  */
 function stoppedJson(s: Stopped, names: Names) {
   if (s.reason === "stopped")
-    return { reason: s.reason, by: s.by, at: iso(s.at), why: s.why };
+    return {
+      reason: s.reason,
+      by: s.by,
+      at: iso(s.at),
+      why: s.why ?? null,
+      // They said why, and this token doesn't read it.
+      ...(s.whyWithheld === true ? { why_withheld: true } : {}),
+    };
   if (s.reason === "creator_left")
     return { reason: s.reason, org: loginOf(names, s.orgId) };
   return { reason: s.reason };

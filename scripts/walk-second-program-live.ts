@@ -62,7 +62,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   step("adds a made-up computer");
   const computer = await playComputer(w, me, "jo-desk", 6);
   try {
-    const start = async (n: string): Promise<string> => {
+    const start = async (n: string): Promise<void> => {
       step(`fills in the ${n} program's form`);
       await page.goto(`${base}/new/program`);
       check(
@@ -91,21 +91,20 @@ export default async function walk(w: LiveWalk): Promise<void> {
         (await text()).slice(0, 400),
       );
       await four(`${n}-next`);
-      return lead;
     };
     for (const n of ["first", "second"]) {
-      const lead = await start(n);
+      const known = new Set(Object.keys(computer.team.sessions));
+      await start(n);
       step(`the ${n} lead starts`);
-      for (let i = 0; i < 90 && !(lead in computer.team.sessions); i++)
-        await page.waitForTimeout(1_000);
-      check(`${lead} has started`, lead in computer.team.sessions);
+      const lead = await computer.next(known);
       await turn(
         computer.team,
         await sessionToken(computer.team, lead),
         lead,
         "working",
       );
-      await page.reload();
+      // The page finds out by itself: a reload of ours could meet its own.
+      await page.getByText(lead).first().waitFor();
       check(`${n}: the page once it runs`, true, (await text()).slice(0, 700));
       await four(`${n}-running`);
     }
@@ -165,6 +164,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.locator("#write-text").pressSequentially(ask);
     await page.locator(".write-when a").first().click();
     await page.locator("#start-message").waitFor();
+    // The page's own script puts it there, a moment after the box.
+    for (
+      let i = 0;
+      i < 20 && (await page.inputValue("#start-message")) === "";
+      i++
+    )
+      await page.waitForTimeout(250);
     check(
       "what was typed came along",
       (await page.inputValue("#start-message")) === ask,

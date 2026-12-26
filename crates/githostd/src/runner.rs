@@ -14643,6 +14643,10 @@ const GH_LINE: &str = "\n`gh` is signed in to githost as you, so a script can ca
 /// Told only of the conversation, small agents wrote "Screenshots" on a pull request and left the pictures in their
 /// session, where nobody deciding on the work looks (githost#1112).
 ///
+/// Not asked for pictures of a site's pages, none of five small agents took one (githost#1112). Which page comes first is
+/// said because they pictured the easy one. It's said here because most never load a tool's description (githost#1113),
+/// and only where there's Chrome to take one with.
+///
 /// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914). Not told that the
 /// browser can sign in (web_door.rs), one told its person it couldn't open the link it was handing them.
 fn to_show(kept: bool, chrome: bool) -> String {
@@ -14657,7 +14661,9 @@ fn to_show(kept: bool, chrome: bool) -> String {
             "\nThis machine has Chrome and Playwright, so there's nothing to install: `import {{ chromium }} from \
              \"{PLAYWRIGHT}\"`, then `chromium.connectOverCDP(process.env.GITHOST_BROWSER)`. To see a private page of \
              githost's in it, such as one you made, open `${{process.env.GITHOST_SIGNIN}}?next=${{encodeURIComponent(\"/its/path\")}}`: \
-             that signs the browser in as you and goes there."
+             that signs the browser in as you and goes there.\nWhen you've changed a website's pages, put pictures of \
+             them on the pull request, with `images`: first the page least like the others you changed, then an \
+             ordinary one."
         );
     }
     p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
@@ -15134,6 +15140,11 @@ mod tests {
         assert!(!to_show(true, false).contains("Chrome"));
         // Where work is judged, a picture in the conversation isn't seen (githost#1112); the plugin says the same.
         assert!(told.contains("put the picture there too, with `images`"));
+        // A site's pages are pictured unasked, the odd one first, only where there's a browser to do it with.
+        let site = "put pictures of them on the pull request, with `images`: first the page least like the others";
+        assert!(told.contains(site));
+        assert!(to_show(false, true).contains(site));
+        assert!(!to_show(true, false).contains("website's pages"));
         // The image keeps it there: it's installed in that folder, and nothing takes it out.
         let image = include_str!("../Dockerfile");
         assert!(

@@ -733,16 +733,16 @@ async function stoppedOf(
       at: mark.at,
       by: mark.by.login,
       rank: mark.by.rank,
-      why: words ? mark.why : undefined,
+      why: mark.why,
     };
     // The stop its creator's leaving put says so, as the organization's agents list does.
     return StopOps.isCreatorLeft(access.context)
       ? { reason: "creator_left", orgId: ownerId }
       : {
           reason: "stopped",
-          ...stop,
+          ...(words ? stop : TenantClient.Listing.stopUnsaid(stop)),
           stops: StopOps.standingStops(access.context).map((s) =>
-            words ? s : { ...s, why: undefined },
+            words ? s : TenantClient.Listing.stopUnsaid(s),
           ),
         };
   }
@@ -2192,7 +2192,8 @@ async function listedOf(
         words || row?.goal?.startsWith('"') !== true
           ? (row?.goal ?? null)
           : null,
-      stop: words || stop === null ? stop : { ...stop, why: undefined },
+      stop:
+        words || stop === null ? stop : TenantClient.Listing.stopUnsaid(stop),
       // A service or nobody signed in is no reader the machine is told to: 0 is nobody's id.
       asks:
         !reads || row === undefined

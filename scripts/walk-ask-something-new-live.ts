@@ -57,12 +57,10 @@ export default async function walk(w: LiveWalk): Promise<void> {
       step(`starts: ${words}`);
       await page.goto(`${base}/new/program`);
       await page.locator("#sp-words").pressSequentially(words, { delay: 5 });
-      const lead = await page.inputValue("#sp-lead");
+      const known = new Set(Object.keys(computer.team.sessions));
       await page.locator("[data-sp-go]").click();
       await page.waitForURL((u) => u.pathname !== "/new/program");
-      for (let i = 0; i < 90 && !(lead in computer.team.sessions); i++)
-        await page.waitForTimeout(1_000);
-      check(`${lead} has started`, lead in computer.team.sessions);
+      const lead = await computer.next(known);
       await turn(
         computer.team,
         await sessionToken(computer.team, lead),

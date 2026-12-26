@@ -789,6 +789,8 @@ export function listedShape(
             cause: "suspended" as const,
             by: a.stop.by,
             reason: a.stop.why ?? null,
+            // They gave one, and this token doesn't read it.
+            ...(a.stop.whyWithheld === true ? { reason_withheld: true } : {}),
             // The agent, or person, it was suspended with; null for a suspension of its own.
             top: a.stop.top ?? null,
           }
