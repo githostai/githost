@@ -729,6 +729,8 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
         };
         let mut r = ReceiveReq {
             body_len: req.body_length().map(|n| n as u64),
+            // One stored in R2 already sends only its commands here.
+            coming: req.body_length().filter(|_| header(&req, "x-githost-stored") != Some("1")).map_or(MAX_PUSH, |n| n as u64),
             key: header(&req, "x-githost-key").unwrap_or("").to_owned(),
             skip: header(&req, "x-githost-skip").and_then(|v| v.parse().ok()).unwrap_or(0),
             packs: head_packs.unwrap_or_else(|| list("x-githost-packs")),
@@ -2265,10 +2267,15 @@ fn fill_one(cfg: &Cfg, repo: &str, k: &str, until: std::time::Instant, room: &Ro
     Ok(filled)
 }
 
+/// The most a push whose length isn't said can be: what githost takes in one request (100 MB).
+const MAX_PUSH: u64 = 100_000_000;
+
 #[derive(Default)]
 struct ReceiveReq {
     /// The request body's declared length, if any (the pack's length follows from it).
     body_len: Option<u64>,
+    /// Bytes of the pack that's coming, as nearly as its sender said: what the disk needs room for.
+    coming: u64,
     /// Bytes of the body already read as the command list (`x-githost-parse`).
     skip_parsed: u64,
     /// Key to store the pushed pack under in R2.
@@ -2869,6 +2876,8 @@ fn has_workflows(db: impl Find, id: &gix::oid) -> Res<bool> {
 /// older history. Only then is the pack stored in R2.
 fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res<ReceiveRes> {
     let t0 = std::time::Instant::now();
+    // Before anything here uses the repository: its own copies may have to go.
+    evict::make_room_for(cfg, repo, r.coming)?;
     // Only what this process already has is taken into the cache here; a pack it lacks is read from
     // R2 by range (ranged.rs), never filled for a push.
     let _using = Using::new(cfg, repo);
@@ -2958,7 +2967,8 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
                     delete_object(cfg, &r.key);
                 }
                 std::fs::remove_dir_all(&stage).ok();
-                return Err(e);
+                // Two coming at once can each be told there's room.
+                return Err(if evict::disk_full(e.as_ref()) { evict::NoRoom::Now.into() } else { e });
             }
         };
         eprintln!("receive {repo} {}: pack received and indexed in {:?} ({permit:?})", r.key, ti.elapsed());
@@ -4453,6 +4463,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let resp = gateway_http().get(format!("{}/internal/imports/{}", cfg.gateway, r.object))
         .header("x-githost-egress", &cfg.egress)
         .call()?;
+    let coming = resp.body().content_length().unwrap_or(0);
     let mut reader = BufReader::with_capacity(1 << 20, resp.into_body().into_reader());
     // The checks a push gets that need the objects: force pushes and merges on protected refs
     // (protect.rs) and a path-limited writer's scopes (pathgrant.rs). A bad spec is the gateway's
@@ -4502,7 +4513,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let protect = all.iter().filter(|(_, o, n)| !zero(o) && !zero(n)).take(protect::MAX_REFS).cloned().collect();
     let head_ref = head.as_ref().map(|(n, t)| (n.as_str(), *t));
     let grant = grant_spec.map(|spec| (spec, pathgrant::wants(&all, head_ref)));
-    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
+    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
     // One that githost's own tokens refused answers which, beside the refs it asked for, so the Repo has them
     // revoked and says so for each ref, as for a push. Any other failure is the caller's to answer.
     let res = match res {

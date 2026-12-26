@@ -11,10 +11,8 @@ const API_IMPORTS: Accept = { iss: ["api"], purpose: "imports" };
 
 /** A part's most bytes, and every part's but the last: R2's multipart parts are all one size. */
 const PART = 64 << 20;
-/** R2 allows 10,000 parts. */
+/** R2 allows 10,000 parts: 640 GB, far past what an import may be (repo/too-large.ts). */
 const MAX_PARTS = 10_000;
-/** An import's most bytes: as many parts as R2 allows, each of PART. */
-const MAX_IMPORT_BYTES = PART * MAX_PARTS;
 
 /** How many parts an import of `size` bytes is uploaded in. */
 const partsOf = (size: number): number => Math.ceil(size / PART);
@@ -167,7 +165,6 @@ export {
   IMPORT_UPLOAD_MS,
   importKey,
   importObject,
-  MAX_IMPORT_BYTES,
   MAX_PARTS,
   PART,
   PART_URL_SECONDS,
