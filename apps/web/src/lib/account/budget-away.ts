@@ -2,7 +2,7 @@
 // (auth's PUT /budget). Without a budget of its own, an agent an agent made spends from its maker's, or
 // the nearest above that has one, and where none has, nothing limits it, as for one a person made. auth
 // says which is so now (GET /budget/above), so whoever is about to agree reads only that.
-import { usd } from "../money.ts";
+import { usd, usdDown, usdExact } from "../money.ts";
 
 /** What each gave it, less what went back to them, oldest first; not less what it spent. `by` null for people. */
 export interface Gave {
@@ -136,6 +136,50 @@ export function givingItOne(b: {
       ? [
           `The ${usd(b.gone)} it has already spent or given to its agents counts, so ${usd(b.gone)} or less leaves it nothing to spend.`,
         ]
+      : []),
+  ].join(" ");
+}
+
+/**
+ * Under the field that says how much more it may spend, in dollars: what's `left` now, what it `spent`, and what it `gave`
+ * its agents, which stays theirs whatever this one is set to. People mean an amount from now on, so that's what's asked
+ * for, and the total is githost's to work out (githost#1134).
+ */
+export function changingIt(b: {
+  readonly short: string;
+  readonly left: number;
+  readonly spent: number;
+  readonly gave: number;
+}): string {
+  return [
+    `${b.short} has ${b.left > 0 ? `${usdDown(b.left)} left` : "nothing left"} now, and has spent ${usdDown(b.spent)}.`,
+    ...(b.gave >= 0.005
+      ? [
+          `Its agents keep the ${usd(b.gave)} it gave them: change theirs on their own pages.`,
+        ]
+      : []),
+  ].join(" ");
+}
+
+/** What came of changing it, as auth did: what's `left`, and what went `back` of a lowered one, in dollars. */
+export function changedIt(
+  login: string,
+  r: {
+    readonly budget: number;
+    readonly left: number;
+    readonly back: number;
+    readonly resumed: boolean;
+  },
+): string {
+  return [
+    r.left > 0
+      ? `${login} may spend ${usdDown(r.left)} more. Its budget is ${usdExact(r.budget)}, with what's gone.`
+      : `${login} has nothing left to spend: more has gone since you opened this.`,
+    ...(r.back >= 0.005
+      ? [`${usd(r.back)} went back to the budgets it came from.`]
+      : []),
+    ...(r.resumed
+      ? ["It had run out: it's going on in the same session, with its memory."]
       : []),
   ].join(" ");
 }
