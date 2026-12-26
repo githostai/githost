@@ -8211,9 +8211,7 @@ async function listSessions(
   const waits = WaitingStartSql.selectHere(context.sql)[0];
   const reader = AccountOps.principalOf(access)?.id;
   const unstarted =
-    reader === undefined || !reading.words
-      ? undefined
-      : OwedOps.unstartedFor(context, reader);
+    reader === undefined ? undefined : OwedOps.unstartedFor(context, reader);
   return {
     sessions: page.flatMap((row, i) => {
       const detail = details[i];
@@ -8235,7 +8233,11 @@ async function listSessions(
     waitsToStart: waits?.at ?? null,
     waitsOn: waitsOnFor(access, reading),
     ownersTold: waits !== undefined && (await ownersTold(access)),
-    ...(unstarted === undefined ? {} : { unstarted }),
+    ...(unstarted === undefined
+      ? {}
+      : {
+          unstarted: reading.words ? unstarted : { ...unstarted, said: null },
+        }),
     next,
   };
 }

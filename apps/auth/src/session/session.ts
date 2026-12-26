@@ -932,8 +932,8 @@ interface SessionList {
 interface SessionUnstarted {
   /** When it was refused. */
   readonly at: number;
-  /** Why, in the words they were sent. */
-  readonly said: string;
+  /** Why, in the words they were sent; null where the reader's token doesn't read what's said to an agent. */
+  readonly said: string | null;
   /** What it waits for, where the agent starts by itself once it's there: a budget with something left. */
   readonly waits?: "budget" | undefined;
 }

@@ -12184,6 +12184,19 @@ describe("an agent whose session was canceled", () => {
       Money.spent(c, 1_000_000);
     });
     expect(await said()).toMatch(/fund it first$/);
+    // Their token that doesn't read what an agent is told still says it wasn't started.
+    const narrow = await call(
+      AGENT,
+      await principalSeal("person", "fine-grained"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(narrow.body, "unstarted")).toEqual({
+      at: expect.any(Number) as number,
+      said: null,
+      waits: "budget",
+    });
     await inAccount(AGENT, (c) => {
       Money.given(c, 5_000_000);
     });

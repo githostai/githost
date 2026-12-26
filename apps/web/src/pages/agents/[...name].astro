@@ -858,7 +858,7 @@ const goalShort = tab === "overview" && canAct && a !== null && !gone && a.halt 
 /** Why what its reader wrote or assigned couldn't start it, once auth has tried and told them, whether it has run before or not: what they've written since is tried anew. */
 const refusedStart = live === undefined ? (sess?.unstarted ?? null) : null;
 /** The same on its own page, where it goes by its short name: a notice, which these words are too, has to say whose it is. */
-const whyRefused = refusedStart === null ? null : refusedStart.said.replaceAll(`${login} `, `${short} `).replaceAll(`${login}'s `, `${short}'s `);
+const whyRefused = refusedStart === null || refusedStart.said === null ? null : refusedStart.said.replaceAll(`${login} `, `${short} `).replaceAll(`${login}'s `, `${short}'s `);
 /** What its reader wrote to one that has never had a session, and it hasn't read: it has something to do. */
 const firstUnread = sessions.length > 0 ? [] : (a?.stream?.entries ?? []).filter((e) => e.kind === "note" && e.from === me.name && e.heard === null);
 const firstSent = firstUnread[0];
