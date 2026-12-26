@@ -229,7 +229,7 @@ void test("while it's under way: how far it has got, and what holds until then",
   );
   assert.match(
     gatheringSaid("lead", { ...g, kept: 1, silent: ["ada/scout"] }).rest,
-    /No answer yet from ada\/scout: githost asks again by itself\. 1 keeps a budget of its own, on top of that\.$/,
+    /It still waits for ada\/scout, and keeps trying by itself\. 1 keeps a budget of its own, on top of that\.$/,
   );
 });
 

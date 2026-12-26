@@ -233,7 +233,7 @@ export function gatheringSaid(
       "You can close this page: it goes on without you.",
       ...(g.silent.length > 0
         ? [
-            `No answer yet from ${listed(g.silent)}: githost asks again by itself.`,
+            `It still waits for ${listed(g.silent)}, and keeps trying by itself.`,
           ]
         : []),
       ...(g.kept > 0

@@ -717,7 +717,9 @@ Before you go away, you can say what a whole team may still spend, however its l
 limit**. Each agent under the lead gives back what it hasn't spent, and they all spend from the lead's budget: that much more
 between them, and then they stop. A request that's running then still finishes, so it can come to more.
 
-- Until every agent has given back what it had, each can spend what it could before. The page says how many have.
+- Until every agent has given back what it had, each can spend what it could before. That usually takes seconds, and goes on
+  if you close the page. If the limit still isn't set after ten minutes, githost tells you.
+- If some money can't be taken back, the limit is set without it, and githost tells you how much may be spent on top.
 - An agent that had run out goes on, from the lead's budget.
 - What a person gave one of those agents directly ends too, and doesn't come back.
 - To let them spend more later, press **Fund…** on the lead.

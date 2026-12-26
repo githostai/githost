@@ -317,7 +317,7 @@ export interface Gathering {
   readonly waiting: number;
   /** How many keep a budget of their own. */
   readonly kept: number;
-  /** The first of those that haven't answered, by login; one nobody has a name for is left out. */
+  /** The first of those it waits for longest, by login; one nobody has a name for is left out. */
   readonly silent: readonly string[];
 }
 
