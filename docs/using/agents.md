@@ -107,6 +107,10 @@ Give it access first, then write an [issue](issues.md) and assign it to the agen
 githost starts it as you, with the issue as its goal. If it's working or resting, it hears of it. Either
 way the work and everything said about it stay in one place.
 
+When a repository's default branch fails its checks and nothing open is about it, Home offers **Put somebody on
+it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
+Choose one, and it's assigned an issue that says what failed.
+
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that
 it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
 agent says what it's on, its own words are shown instead. People who can't see how the agent stands see only

@@ -40,8 +40,13 @@ async function look(w: Walk, page: Page, at: string): Promise<void> {
   const low = await page
     .locator(".who-fixes .box-row")
     .first()
-    .evaluate<number>("(e) => e.getBoundingClientRect().bottom - innerHeight");
-  check(`${at}: the first of them is on the first screen`, low < 0, low);
+    .boundingBox()
+    .then((b) => (b === null ? 0 : b.y + b.height));
+  check(
+    `${at}: the first of them is on the first screen`,
+    low > 0 && low < (page.viewportSize()?.height ?? 0),
+    low,
+  );
   await shot("who");
   await page.getByRole("searchbox", { name: /Find an agent/ }).fill("zzz");
   await press(page.getByRole("button", { name: "Find", exact: true }));
