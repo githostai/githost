@@ -26,6 +26,8 @@ import type * as Tenant from "../tenant.ts";
 import { EXCERPT_CHARS } from "../../events/excerpt.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as ViewsSql from "../views/views-sql.ts";
+import * as Needs from "../needs/needs.ts";
+import * as NeedsSql from "../needs/needs-sql.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
 import * as Listing from "./listing.ts";
 import * as IncidentSql from "./incident-sql.ts";
@@ -669,8 +671,14 @@ async function said(
   const onWord = (r: Listing.Row): boolean =>
     (r.held?.answeredAt ?? 0) >= now - Listing.RESTS_ON_WORD_MS;
   // And past those, the ones that rest on the caller's word, since nothing else reminds them of it (githost#1088).
+  const alsoAsking = askingOf(sql, caller).flatMap((id) =>
+    isNewest.has(id) ? [] : (ListingSql.select(sql, id) ?? []),
+  );
+  const seen = new Set<number>();
   const scanned = [
     ...newest,
+    // And the ones that have waited for the caller longest, which lead on Home (githost#1124).
+    ...alsoAsking.filter((r) => r.creatorId === caller).slice(0, led),
     ...(places.length > Listing.LED_SCAN
       ? ListingSql.selectAnswered(
           sql,
@@ -681,7 +689,7 @@ async function said(
           .filter((r) => onWord(r) && !isNewest.has(r.accountId))
           .slice(0, led)
       : []),
-  ];
+  ].filter((r) => !seen.has(r.accountId) && seen.add(r.accountId).size > 0);
   // For what it asked, or for whether the goal it says is done is: either way it goes on once they answer.
   const waitsOnCaller = (r: Listing.Row): boolean =>
     Listing.asksOf(r.asks, caller) ||
@@ -814,7 +822,10 @@ async function said(
       ),
       unasked: unasked.filter((u) => isShown.has(u.accountId)),
       askedFor: readsWords(access)
-        ? scanned.flatMap((r) =>
+        ? [
+            ...scanned,
+            ...alsoAsking.filter((r) => !seen.has(r.accountId)),
+          ].flatMap((r) =>
             !isShown.has(r.accountId) &&
             waitsOnCaller(r) &&
             r.held !== null &&
@@ -841,6 +852,16 @@ async function said(
       ),
     },
   };
+}
+
+/** The agents that wait for `person`'s answer, as they were last told of them: at most Needs.MAX_NAMED, whoever has waited longest first. */
+function askingOf(sql: SqlStorage, person: number): readonly number[] {
+  const sent = NeedsSql.selectSent(sql, person);
+  return sent === null
+    ? []
+    : (Needs.standingOf(JSON.parse(sent))?.agents ?? []).flatMap((a) =>
+        a.need === "asks" ? [a.agentId] : [],
+      );
 }
 
 const HEADS = "refs/heads/";

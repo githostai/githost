@@ -48,6 +48,12 @@ const MORE = [
   "Order rope for the jetty",
   "List the boats that need paint",
   "Check the first-aid box",
+  "Paint the lines in the car park",
+  "Renew the harbor's insurance",
+  "Mow the grass by the slipway",
+  "Label the keys in the office",
+  "Fix the light on the pier",
+  "Write down how to start the pump",
 ];
 
 export default async function walk(w: LiveWalk): Promise<void> {
@@ -106,10 +112,16 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const says = flat(await page.locator("main").innerText());
     console.log(`SAID ${name}: ${says}`);
     const text = flat((await page.locator("main").textContent()) ?? "");
-    const missing = titles.filter((t) => !text.includes(t));
+    // At most twenty are named (Needs.MAX_NAMED), whoever has waited longest first.
+    const missing = titles.slice(0, 20).filter((t) => !text.includes(t));
     check(`${name}: Home says what each was asked for`, missing.length === 0, {
       missing,
     });
+    check(
+      `${name}: the first line counts them all`,
+      says.startsWith(`${String(titles.length)} of your agents are waiting`),
+      says.slice(0, 60),
+    );
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 844 });
@@ -130,7 +142,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       auto_init: true,
     });
     made = true;
-    computer = await playComputer(w, me, `${TAG}-desk`, 20);
+    computer = await playComputer(w, me, `${TAG}-desk`, 24);
     for (const job of JOBS) await waits(computer, job);
     await look(
       "nine",
@@ -142,12 +154,15 @@ export default async function walk(w: LiveWalk): Promise<void> {
     check("the hall's leads to its agent", page.url().includes(`${TAG}-hal`));
     await shot("hall", true);
 
-    step("fifteen do");
+    step("twenty-one do");
     for (const [i, title] of MORE.entries())
       await waits(computer, { name: `more-${String(i)}`, title });
-    await look("fifteen", [...JOBS.map((j) => j.title), ...MORE]);
-    await page.locator(".wt-rest > summary").click();
-    await shot("fifteen-open", true);
+    await look("many", [...JOBS.map((j) => j.title), ...MORE]);
+    const more = page.locator(".wt-rest > summary");
+    if ((await more.count()) > 0) {
+      await more.click();
+      await shot("many-open", true);
+    }
   } finally {
     step("takes away what was made");
     for (const name of agents) {

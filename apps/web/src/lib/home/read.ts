@@ -87,6 +87,8 @@ export interface Home {
   readonly needs: HomeRest.Needs | Unread | null;
   /** Everything that waits for the viewer, of what was read: their agents, and what their Inbox holds (./waiting.ts). */
   readonly waiting: readonly WaitingRow[];
+  /** How many more of their agents wait: only the first of them are named to Home (githost#1124). */
+  readonly waitingUnnamed: number;
   /** More may wait than those: the rest are on Notifications. */
   readonly waitingMore: boolean;
   /** On how many issues and pull requests something is unread for them, a mention or anything on one assigned to them, where nobody says they wait for an answer. */
@@ -466,6 +468,14 @@ export async function readHome(
       self: s.viewerId,
       reader: viewer ?? "",
     }),
+    waitingUnnamed:
+      needs === null || needs === UNREAD
+        ? 0
+        : Math.max(
+            0,
+            needs.asks_count -
+              needs.agents.filter((a) => a.need === "asks").length,
+          ),
     waitingMore: ready !== UNREAD && ready.more,
     mentioned: ready === UNREAD ? 0 : ready.mentioned,
     news: ready === UNREAD ? [] : ready.news,

@@ -2189,6 +2189,8 @@ const TENANT_ROUTES: readonly Route[] = [
     // of those listed as the led are, past them (githost#1113).
     // For each of the at most twice MAX_LED listed that says it's done and gave nothing that shows it, the last pull request it merged and its 4 newest pushes, by index, and
     // when the branch of each last had something taken back, by key; then their repositories, ranked for the caller (githost#1114).
+    // What the caller was last told waits for them, in one row, the at most 20 agents it names, by key, and at most MAX_LED of those
+    // looked at as the ones past the LED_SCAN are (githost#1124).
     rows: {
       read:
         812 +
@@ -2199,7 +2201,10 @@ const TENANT_ROUTES: readonly Route[] = [
         6 * (1 + 4 + 2 * 20) +
         26 * 6 +
         6 * (11 + 4 + 1 + 4 + 2 * 20 + 40) +
-        12 * (2 + 2 * 4 + 4 + 4),
+        12 * (2 + 2 * 4 + 4 + 4) +
+        1 +
+        20 +
+        6 * (11 + 4 + 1 + 4 + 2 * 20 + 40),
       written: 0,
       each: { read: 11, written: 0, most: 100 },
     },

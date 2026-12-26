@@ -2716,7 +2716,7 @@ describe("the owner's listing row", () => {
 
   it("says what each that waits past the places was asked for, to whoever reads its words (githost#1124)", async () => {
     const id = (i: number): number => AGENT + 1 + i;
-    const LEADS = Listing.MAX_LED + 2;
+    const LEADS = Listing.LED_SCAN + 2;
     for (let i = 0; i < LEADS; i++) {
       await deliver(id(i), [
         {
@@ -2739,18 +2739,56 @@ describe("the owner's listing row", () => {
       ]);
       await within((sql) => {
         sql.exec(
-          "UPDATE agent_listing SET goal_state = 'says_done', goal_sentence = ?, goal_set_by = ?, goal_set_at = 1, claimed_at = 2 WHERE account_id = ?",
+          "UPDATE agent_listing SET goal_state = 'says_done', goal_sentence = ?, goal_set_by = ?, goal_set_at = 1, claimed_at = ? WHERE account_id = ?",
           "Job " + String(i),
           A.person,
+          10 + i,
           id(i),
         );
       });
     }
+    // Those past the scan are here from what their person was last told, one of them another agent's own.
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET creator_id = ? WHERE account_id = ?",
+        id(2),
+        id(1),
+      );
+      sql.exec(
+        "INSERT INTO needs_sent (person_id, body) VALUES (?1, ?2) ON CONFLICT (person_id) DO UPDATE SET body = excluded.body",
+        A.person,
+        JSON.stringify({
+          agents: [0, 1].map((i) => ({
+            agentId: id(i),
+            need: "asks",
+            why: "goal",
+            since: 10 + i,
+            until: null,
+            lead: null,
+            working: false,
+            startedBy: null,
+            on: null,
+            message: null,
+          })),
+          groups: [],
+          more: false,
+        }),
+      );
+    });
     const res = await call("GET", "/agents/said?limit=3", await personSeal());
     const { led } = await res.json<Listing.Said>();
     const shown = new Set(led.agents.map((a) => a.accountId));
-    expect(shown.size).toBe(Listing.MAX_LED);
-    expect(led.askedFor).toHaveLength(2);
+    // Whoever has waited longest has a place, however many are newer.
+    expect([...shown].map((a) => a - id(0)).toSorted((a, b) => a - b)).toEqual([
+      0, 2, 3, 4, 5, 6,
+    ]);
+    expect(led.askedFor).toHaveLength(LEADS - Listing.MAX_LED);
+    const used = await routeRows(env.TenantDomain.getByName(T), async () =>
+      call("GET", "/agents/said?limit=3", await personSeal()),
+    );
+    expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
     for (const { accountId, sentence } of led.askedFor ?? []) {
       expect(shown.has(accountId)).toBe(false);
       expect(sentence).toBe("Job " + String(accountId - id(0)));

@@ -3,7 +3,7 @@
  * Everything that waits for the reader, on Home, in one list (lib/home/waiting.ts): who, for how long, the question in
  * their own words, and the one way to do it. The heading says that they're waiting, so no row does.
  *
- * @example <Waiting rows={home.waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />
+ * @example <Waiting rows={home.waiting} unnamed={home.waitingUnnamed} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />
  */
 import { briefOf, endOf, wholeRows, type WaitingRow } from "../../lib/home/waiting";
 import type { News } from "../../lib/home/ready";
@@ -23,6 +23,8 @@ import Time from "../Time.astro";
 
 interface Props {
   rows: readonly WaitingRow[];
+  /** How many more agents wait than `rows` has: the Agents page has them. */
+  unnamed: number;
   /** More may wait in the reader's Inbox than was read. */
   more: boolean;
   /** Some of it couldn't be read. */
@@ -32,14 +34,14 @@ interface Props {
   /** The newest of those: who wrote, and how their words begin. */
   news: readonly News[];
 }
-const { rows, more, unread, mentioned, news } = Astro.props;
+const { rows, unnamed, more, unread, mentioned, news } = Astro.props;
 const isAgent = (login: string) => login.includes("/");
 const pageOf = (login: string) => accountPath(login, isAgent(login) ? "agent" : "user");
 const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
 const shown = rows.slice(0, wholeRows(rows.length));
 const rest = rows.slice(shown.length);
-/** So many in a line each before the others are folded away: about a screen of a phone. */
-const LINES = 8;
+/** So many in a line each before the others are folded away: a fold doesn't say what's in it, and a list with titles is soon looked through. */
+const LINES = 15;
 const lines = [rest.length > LINES + 2 ? rest.slice(0, LINES) : rest, rest.length > LINES + 2 ? rest.slice(LINES) : []] as const;
 /** What leads to the other thing it has for them: what it asks them to look at, or left open without asking (githost#1113). */
 const alsoWords = ({ done, shows }: WaitingRow, { unasked }: NonNullable<WaitingRow["also"]>) =>
@@ -81,7 +83,7 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
               {r.rest !== undefined && <p class="wt-on">{r.rest}</p>}
               {r.shows !== undefined && r.shows.length > 0 && <p class="wt-words ink-links">To check it, see <ShownDone shows={r.shows} />.</p>}
               {r.pushed !== undefined && <p class="wt-words ink-links">It didn't say how to check it. After {r.pushed.byYou ? "you asked" : "it was asked"}, it {r.pushed.branch === null ? "merged" : "pushed"} <a href={r.pushed.href}>{r.pushed.title}</a>{r.pushed.branch === null ? " itself" : ` to ${r.pushed.branch}`} in <a href={repoPath(r.pushed.repo)}>{r.pushed.repo}</a> <Time at={r.pushed.at} format="words" />.</p>}
-              {r.saidOn !== undefined && <p class="wt-words ink-links">It didn't say how to check it. It may have said more on <a href={r.saidOn.href}>{r.saidOn.title}</a>{endOf(r.saidOn.title)}</p>}
+              {r.saidOn !== undefined && <p class="wt-words ink-links">It didn't say how to check it. It may have said more on <a href={r.saidOn.href}>the issue<span class="sr-only">, {r.saidOn.title}</span></a>.</p>}
               {r.heardYou !== undefined && r.who !== null && name !== null && <p class="wt-words ink-links"><HeardYou heard={r.heardYou} login={r.who} shown={name} /></p>}
               {r.act !== null && (
                 <div class="wt-act">
@@ -114,7 +116,8 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
                   return (
                     <li>
                       <a href={b.href}>{b.title === r.who ? nameOf(r.who) : b.title}</a>
-                      <p>{name !== null && <span class="wt-by">{name}</span>} {b.says}{r.others > 0 && ` (${plural(r.others, "more question")})`}{r.since !== null && <>{(name !== null || b.says !== "") && " · "}<Time at={r.since} format="words" /></>}</p>
+                      {/* When, first: a long question is cut at its end. */}
+                      <p>{r.since !== null && <><Time at={r.since} format="words" />{(name !== null || b.says !== "") && " · "}</>}{r.others > 0 && `${plural(r.others + 1, "question")} · `}{name} {b.says}</p>
                     </li>
                   );
                 })}
@@ -122,6 +125,7 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
             );
             return k === 0 ? list : some.length > 0 && <details class="wt-rest" data-live-key="rest"><summary>{some.length} more waiting for you</summary>{list}</details>;
           })}
+          {unnamed > 0 && <p class="ink-links wt-unnamed"><a href="/agents#day-asking">{plural(unnamed, "more agent")}</a> on the Agents page</p>}
         </li>
       )}
     </ul>
@@ -170,5 +174,6 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
   .wt-lines :is(a, p) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .wt-lines a { font-size: var(--text-body); line-height: 1.4; overflow-wrap: anywhere; }
   .wt-lines p { font-size: var(--text-sm); color: var(--fg-muted); }
+  .wt .wt-unnamed { padding-top: var(--space-inline); font-size: var(--text-sm); }
   .wt-rest > summary { padding-block: var(--space-inline); cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>
