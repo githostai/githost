@@ -10,7 +10,7 @@ import * as IssuesSql from "../issues/issues-sql.ts";
 import * as IssuesTypes from "../issues/issues-types.ts";
 import * as Projects from "../projects/projects.ts";
 import { actingOf } from "../repo/acting.ts";
-import { can } from "../repo/can.ts";
+import { can, canEither } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import { PROJECT_ITEMS_ROUTES } from "./project-items-routes.ts";
@@ -353,7 +353,7 @@ async function routeProjectItems(
       );
     }
     case "GET /project-items/projects": {
-      await can(access, "issues:read");
+      const { withheld } = await canEither(access, true);
       const numbers = (url.searchParams.get("numbers") ?? "")
         .split(",")
         .filter((n) => n !== "")
@@ -367,7 +367,13 @@ async function routeProjectItems(
             String(ProjectItemsClient.PROJECTS_OF_MAX) +
             " issue numbers, comma-separated",
         );
-      return json({ projects: ProjectItemsSql.projectsOf(sql, numbers) });
+      const read =
+        withheld.length === 0
+          ? numbers
+          : IssuesSql.selectLinkFacts(sql, numbers).issues.flatMap((i) =>
+              withheld.includes(i.pull ? "pulls" : "issues") ? [] : [i.number],
+            );
+      return json({ projects: ProjectItemsSql.projectsOf(sql, read) });
     }
     case "POST /project-items/batch": {
       const b = await batchOf(request);
