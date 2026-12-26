@@ -24,6 +24,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as CommentOrder from "./comment-order.ts";
 import * as IssuesClosing from "./issues-closing.ts";
 import * as IssuesFinished from "./issues-finished.ts";
+import * as IssuesAsked from "./issues-asked.ts";
 import * as IssuesSimilar from "./issues-similar.ts";
 import * as IssuesFromTemplate from "./issues-from-template.ts";
 import * as IssuesTemplates from "./issues-templates.ts";
@@ -418,6 +419,27 @@ async function routeIssues(
           now,
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
+        ),
+      );
+    }
+    case "GET /issues/asked": {
+      await can(access, "issues:read");
+      const text = url.searchParams.get("text") ?? "";
+      if (text.length > Issues.MAX_ASKED_TEXT)
+        throw new HttpError({
+          status: 400,
+          type: "contract",
+          message:
+            "text must have at most " +
+            String(Issues.MAX_ASKED_TEXT) +
+            " characters",
+        });
+      return json(
+        IssuesAsked.askedFor(
+          access,
+          undefined,
+          text,
+          url.searchParams.get("as") ?? "",
         ),
       );
     }

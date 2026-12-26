@@ -2976,6 +2976,7 @@ describe("references over HTTP", () => {
         "?numbers=1,2",
         "?numbers=1,2&pulls=true",
       ],
+      "/issues/asked": ["?text=Fixes+%231&as=acme/web"],
       "/issues/similar": ["?title=issueword+pullword+x"],
       "/issues/comments": ["", "?sort=updated&direction=desc", "?since=1"],
       "/issues/link-facts": ["?numbers=1,2"],

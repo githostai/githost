@@ -324,6 +324,8 @@ export function codeReads(d: CodeReadDeps) {
         after?: string | undefined;
         /** Leave merge commits out of the list (they're still walked through). */
         noMerges?: boolean | undefined;
+        /** Leave out what this one has: the commits of one push. */
+        not?: string | undefined;
       } = {},
     ) => {
       try {
@@ -336,6 +338,7 @@ export function codeReads(d: CodeReadDeps) {
             limit: q.limit ?? 50,
             after: q.after,
             noMerges: q.noMerges === true ? true : undefined,
+            not: q.not,
           }),
         );
       } catch (e) {
@@ -666,7 +669,7 @@ export function codeReads(d: CodeReadDeps) {
     /** Which files a pull request changes, from the merge base of `base` and its head: at most 100, unhighlighted. One subrequest. */
     changedFiles: async (
       r: string,
-      q: { base: string; head: string; pull: number },
+      q: { base: string; head: string; pull: number | undefined },
     ) => {
       const out = await json(
         d,
@@ -683,7 +686,7 @@ export function codeReads(d: CodeReadDeps) {
      */
     texts: async (
       r: string,
-      q: { ref: string; paths: readonly string[]; pull: number },
+      q: { ref: string; paths: readonly string[]; pull: number | undefined },
     ): Promise<ReadonlyMap<string, string>> => {
       const out = await json(
         d,

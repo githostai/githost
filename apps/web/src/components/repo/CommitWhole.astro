@@ -12,12 +12,15 @@ import Time from "../Time.astro";
 import Session from "../Session.astro";
 import Who from "../Who.astro";
 import Icon from "../Icon.astro";
-import { bodyOf, commitColorsPath, pullCommitPath, comparePath, pullPath, subject, treePath } from "../../lib/format";
+import { bodyOf, commitColorsPath, commitPath, pullCommitPath, comparePath, pullPath, subject, treePath } from "../../lib/format";
 import { shownOwner } from "../../lib/collab";
 import { withParam } from "../../lib/paging";
 import { withView, type DiffChoice } from "../../lib/diff-view";
 import type { CommitRead } from "../../lib/repo/commit-read";
 import { ownCommit } from "../../lib/repo/own-commit";
+import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from "../../lib/format";
+import AskedFor from "../collab/AskedFor.astro";
+import WordsChanged from "../collab/WordsChanged.astro";
 
 interface Props {
   /** owner/name. */
@@ -26,8 +29,10 @@ interface Props {
   from: number | undefined;
   dv: DiffChoice;
   read: CommitRead;
+  /** The default branch, for what an agent put there by itself. */
+  branch: string | undefined;
 }
-const { name, from, dv, read } = Astro.props;
+const { name, from, dv, read, branch } = Astro.props;
 const { commit: c, pulls, checks: checksWin } = read;
 const body = bodyOf(c.message);
 // The pull request this commit landed as (merge, squash or rebase), linked by the title.
@@ -51,6 +56,15 @@ const pushedTo: string | null =
   pushedRef === null ? null : pushedRef.replace(/^refs\/(heads|tags)\//, "");
 const sessionUrl = p?.sessions.at(-1)?.url ?? null;
 const linked = Astro.locals.me !== null;
+// An agent put it on the default branch by itself, so nobody has judged it: what they'd have judged it by stands first,
+// and where to say what's wrong (githost#1114): on the request it answers, or on an issue of its own.
+const straight = read.straightIn;
+const request = straight?.asked?.requests[0]?.number;
+const tell = straight === undefined || !linked ? undefined
+  : straight.gone !== undefined ? `${newIssuePath(name)}?${new URLSearchParams({ body: `In ${c.oid}${request === undefined ? "" : `, for #${request}`}: ` })}`
+  : request !== undefined ? `${issuePath(name, request)}?${new URLSearchParams({ tell: straight.by })}#comment-body`
+  : `${newIssuePath(name)}?${new URLSearchParams({ body: `@${straight.by} In ${c.oid}: ` })}`;
+const agent = straight === undefined ? "" : agentNamed(straight.by, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me).shown;
 // A file the diff budget left out loads alone on compare's fragment URL, parent to commit.
 const parent = c.parents[0];
 // Compare reads this repository alone, so a commit read from a pull request leaves such a file out.
@@ -62,6 +76,18 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   <header class="ch">
     <h1 class="ch-title">{subject(c.message) || "(no message)"}</h1>
     {mergedIn !== undefined && <p class="ch-merged"><Icon name="git-merge" size={16} />Merged in <a href={pullPath(name, mergedIn)}>#{mergedIn}</a></p>}
+    {straight !== undefined && (
+      <div class="ch-straight">
+        <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this on <span class="mono">{shortRef(branch ?? "")}</span> itself{straight.job !== undefined && <>, with <a href={comparePath(name, straight.job.old, straight.job.new)}>{straight.job.atLeast ? "at least " : ""}{plural(straight.job.others, "other commit")}</a></>}. Nobody else reviewed it first.</p>
+        {straight.job !== undefined && straight.words !== undefined && <p>What's gone and what's new is from all of them together.</p>}
+        {straight.apart.length > 0 && <p>It put more there in the same session, which isn't compared here: {straight.apart.map((oid, i) => <>{i > 0 && ", "}<Oid oid={oid} href={commitPath(name, oid)} quiet /></>)}{straight.apartMore > 0 && <> and {straight.apartMore} more</>}.</p>}
+        {tell !== undefined && <p class="ink-links">{straight.gone === undefined ? <a href={tell}>Is something wrong? Tell {agent}</a> : <>{agent} was {straight.gone}, so it won't read what you write to it. To have something put right, <a href={tell}>open an issue</a> for another agent.</>}</p>}
+      </div>
+    )}
+  </header>
+  {straight?.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} />}
+  {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} part />}
+  <header class="ch">
     <div class="ch-card">
       <div class="ch-who">
         {/* What the commit itself claims: who wrote it and when, and when it was committed (into
@@ -100,6 +126,8 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   .ch { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .ch-merged { margin: 0; display: flex; align-items: baseline; gap: var(--space-pair); color: var(--fg-muted); font-size: var(--text-sm); }
   .ch-merged > :global(svg) { color: var(--fg-done); align-self: center; } /* global: an icon this page draws (Icon's svg carries no scope) */
+  .ch-straight { display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); }
+  .ch-straight p { margin: 0; }
   .ch-title { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: -0.02em; line-height: 1.2; text-wrap: balance; }
   .ch-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap-rows) var(--gap-section); padding: var(--pad-sheet); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .ch-who { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }

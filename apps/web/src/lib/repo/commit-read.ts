@@ -1,17 +1,189 @@
 // What a commit's page reads: the commit with its changes, the pull request it landed as, its checks.
 import { commitChecks, type CommitChecks } from "../ci/read.ts";
 import type { CodeReads } from "../code/reads.ts";
+import { isGone } from "../cant-act.ts";
 import type { Services } from "../services/request.ts";
+import { HttpError } from "@githost/lib/http-error";
+import { ApiError } from "../api-error.ts";
+import * as IssuesClient from "@githost/repo/issues-client";
+import {
+  type AskedFor,
+  askedBodies,
+  askedIds,
+  askedOnPage,
+} from "./asked-for.ts";
+import { bodies, onRepo, people } from "./collab.ts";
+import { issuesOf, jobOf, since } from "./one-job.ts";
 import { commitPulls } from "./read.ts";
+import { type WordsChanged, wordsChanged } from "./words-changed.ts";
+
+/**
+ * What somebody would have judged a commit by, had its agent asked first (githost#1114): it put this on the default branch
+ * by itself, and no pull request brought it.
+ */
+export interface StraightIn {
+  /** The agent, as `owner/name`. */
+  readonly by: string;
+  /** "retired" or "revoked", when it is: it won't read what's written to it. */
+  readonly gone: string | undefined;
+  /** The rest of the job, where it took more than this commit: how many others, "at least" where there may be more, and its ends. */
+  readonly job?:
+    | {
+        readonly others: number;
+        readonly atLeast: boolean;
+        readonly old: string;
+        readonly new: string;
+      }
+    | undefined;
+  /**
+   * Its other pushes in that session, by the commit each left there, and how many more: other work stands between, or
+   * nothing says they were for the same thing, so they aren't compared.
+   */
+  readonly apart: readonly string[];
+  readonly apartMore: number;
+  /** Undefined where its reader may not read issues, or they can't be read now. */
+  readonly asked: AskedFor | undefined;
+  readonly words: WordsChanged | "unread" | undefined;
+}
 
 export interface CommitRead {
   readonly commit: Awaited<ReturnType<CodeReads["commit"]>>;
   readonly pulls: Awaited<ReturnType<typeof commitPulls>>;
   /** Null when they couldn't be read: the page shows none. */
   readonly checks: CommitChecks | null;
+  readonly straightIn?: StraightIn | undefined;
 }
 
-/** The commit's page reads, side by side: at most eight calls. */
+/** The commits of a job that are read. */
+const PUSHED = 50;
+/** The pushes named beside it. */
+const APART = 5;
+/** How much of what their messages say is sent to ask what they're for, and how many issues they name. */
+const MESSAGE = 2_000;
+const CLOSED = 20;
+const NOTHING = /^0+$/;
+
+/** At most 9 calls, and none for a commit that a person pushed, or a pull request brought. */
+async function straightIn(
+  s: Services,
+  at: { readonly name: string; readonly repoId: number },
+  commit: CommitRead["commit"],
+): Promise<StraightIn | undefined> {
+  const { push } = commit;
+  const [parent, ...others] = commit.parents;
+  if (
+    push === undefined ||
+    push.by.kind !== "agent" ||
+    parent === undefined ||
+    others.length > 0
+  )
+    return undefined;
+  const code = await s.code();
+  const [first] = push.run;
+  const last = push.run.at(-1);
+  const alone =
+    first === undefined ||
+    last === undefined ||
+    NOTHING.test(first.old) ||
+    (last.new === commit.oid && first.old === parent);
+  // Their commits: whether this is one of them, which others came with it, and what they say they're for.
+  const together = alone
+    ? []
+    : await code
+        .commits(at.name, { ref: last.new, not: first.old, limit: PUSHED })
+        .catch((e: unknown) => {
+          // Taken back since, and let go of: what's known is this commit.
+          if (e instanceof HttpError || e instanceof ApiError) return [];
+          throw e;
+        });
+  const job = jobOf(push.run, together, commit.oid, at.name);
+  // Brought by some other push than the clock says, whose maker isn't known.
+  if (job === undefined && push.new !== commit.oid) return undefined;
+  const told =
+    job === undefined
+      ? [commit]
+      : since(job, undefined).flatMap((step) => step.commits);
+  const named = (job?.issues ?? issuesOf(commit.message, at.name))
+    .slice(0, CLOSED)
+    .map((n) => `Fixes ${n}`)
+    .join("\n");
+  const said = told.map((c) => c.message).join("\n\n");
+  // First, since when they were asked for says where the job starts.
+  const read = await readAsked(
+    s,
+    at,
+    `${said.slice(0, MESSAGE - named.length - 1)}\n${named}`,
+    push.by.id,
+  ).catch((e: unknown) => {
+    if (e instanceof HttpError) return undefined;
+    throw e;
+  });
+  const asked = read?.asked;
+  const opened = (asked?.requests ?? []).map((r) => r.at);
+  const asking = opened.length === 0 ? undefined : Math.min(...opened);
+  const steps = job === undefined ? [] : since(job, asking);
+  const [from] = steps;
+  const to = steps.at(-1);
+  const count = steps.reduce((n, step) => n + step.commits.length, 0);
+  const whole =
+    from !== undefined && to !== undefined && count > 1
+      ? { old: from.push.old, new: to.push.new }
+      : undefined;
+  const words = await wordsChanged(code, at.name, {
+    number: undefined,
+    base: whole?.old ?? parent,
+    head: whole?.new ?? commit.oid,
+    paths: whole === undefined ? commit.files.map((f) => f.path) : undefined,
+  });
+  // Before the issue was opened, it was at something else.
+  const apart = [...push.apart, ...(job?.beside ?? [])]
+    .filter((p) => asking === undefined || p.at >= asking)
+    .map((p) => p.new);
+  return {
+    by: push.by.login,
+    gone: read?.gone,
+    asked,
+    words,
+    apart: apart.slice(-APART),
+    apartMore: Math.max(0, apart.length - APART),
+    job:
+      whole === undefined
+        ? undefined
+        : {
+            others: count - 1,
+            atLeast: together.length === PUSHED && whole.old === first?.old,
+            ...whole,
+          },
+  };
+}
+
+/** What the issues that `text` closes asked for, and whether agent `by` is gone: that (1), then the people it names (1) and its words as HTML (3). */
+async function readAsked(
+  s: Services,
+  at: { readonly name: string; readonly repoId: number },
+  text: string,
+  by: number | null,
+): Promise<{ readonly asked: AskedFor; readonly gone: string | undefined }> {
+  const asked = await onRepo(s, "repo asked for", (a) =>
+    IssuesClient.askedFor(a, at.repoId, {
+      text,
+      as: at.name,
+    }),
+  );
+  const [who, html] = await Promise.all([
+    people(s, [...askedIds(asked), ...(by === null ? [] : [by])]),
+    asked.requests.length === 0
+      ? []
+      : bodies(s, { repoId: at.repoId, full: at.name }, askedBodies(asked)),
+  ]);
+  const waits = by === null ? undefined : who(by).waits;
+  return {
+    asked: askedOnPage(asked, who, html),
+    gone: isGone(waits?.why) ? waits?.why : undefined,
+  };
+}
+
+/** The commit's page reads, side by side: at most eight calls; and for one an agent put on the default branch, straightIn's. */
 export async function readCommit(
   s: Services,
   at: {
@@ -37,5 +209,13 @@ export async function readCommit(
     commitPulls(s, at.name, at.oid),
     commitChecks(s, at.repoId, at.oid, at.checksAfter).catch(() => null),
   ]);
-  return { commit, pulls, checks };
+  return {
+    commit,
+    pulls,
+    checks,
+    straightIn:
+      at.from === undefined && pulls.length === 0
+        ? await straightIn(s, at, commit)
+        : undefined,
+  };
 }

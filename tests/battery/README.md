@@ -76,7 +76,7 @@ line is the total.
 | `BATTERY_SKIP_LARGE`       | unset                                    | `1` skips the large-repo phase.                                                                                                              |
 | `BATTERY_PHASES`           | unset                                    | Only these phases, comma-separated by name (e.g. `large,import` to time the import); setup always runs.                                      |
 | `BATTERY_FLOWS`            | `real` with `--serve`, else `acceptance` | How the host is set up: `real` flows (below) or `/acceptance`.                                                                               |
-| `BATTERY_ADMIN_SESSION`    | unset                                    | Real flows without `--serve`: a site administrator's `githost_session` there.                                                           |
+| `BATTERY_ADMIN_SESSION`    | unset                                    | Real flows without `--serve`: a site administrator's `githost_session` there.                                                                |
 | `BATTERY_SERVE_SCRIPT`     | `serve:system`                           | The pnpm script `--serve` starts.                                                                                                            |
 | `BATTERY_STRICT`           | `1` with `--serve`, else unset           | `1`: the host enforces the 100 MB request cap, so the single large push is skipped and the large repository arrives by import; `0`: push it. |
 | `BATTERY_CONCURRENCY`      | `5`                                      | Writers in the concurrency phase.                                                                                                            |
