@@ -12,7 +12,12 @@ import { formText } from "../form";
 import {
   ended,
   passableFrom,
+  losesBelow,
+  lostQuery,
+  lostText,
+  passersOf,
   passOnText,
+  usesOf,
   type AccountKey,
   type AccountKeyRow,
   type KeysElsewhere,
@@ -168,6 +173,7 @@ export interface KeyView {
         readonly to: string;
         readonly until: string;
         readonly passOn: boolean;
+        readonly passers: ReturnType<typeof passersOf>;
         readonly steers:
           | { readonly agent: string; readonly by: readonly Steerer[] | null }
           | { readonly repository: string }
@@ -487,7 +493,7 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
             "Done.",
             agents.map(nameOf),
             repositories.map(placeOf),
-            passOnText(
+            `${passOnText(
               agents.some((h) => h.mayPassOn),
               agents.flatMap((h) =>
                 passableFrom(
@@ -496,7 +502,7 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
                   now,
                 ),
               ),
-            ),
+            )}${lostText(q, usesOf(key.agents), now)}`,
           );
     }
     case "took-all":
@@ -651,7 +657,12 @@ async function keyView(
               ends.until,
               passOn,
             );
-            return done("gave", { agent: String(id) });
+            return done("gave", {
+              agent: String(id),
+              ...(passOn
+                ? {}
+                : lostQuery(losesBelow(usesOf(held.agents), id, Date.now()))),
+            });
           }
           if (edit === "about")
             await changeAccountKey(services, p, number, { version, about });
@@ -714,6 +725,7 @@ async function keyView(
       to: typedTo ?? to,
       until,
       passOn,
+      passers: passersOf(usesOf(held?.agents ?? []), to, now),
       steers:
         by !== undefined
           ? { agent: to, by }

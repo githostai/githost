@@ -2517,7 +2517,7 @@ void describe("server rendering", () => {
       assert.equal(put.status, 204);
     };
     const why =
-      /ada\/tern wasn(?:'|&#39;)t started by your message: tidepool is a computer whose list doesn(?:'|&#39;)t have ada on it\. What you sent is kept, and tern reads it first\./;
+      /<p class="ah-need"[^>]*>tern wasn(?:'|&#39;)t started by your message: tidepool is a computer whose list doesn(?:'|&#39;)t have ada on it\. What you sent is kept, and tern reads it first\./;
     const read = async (at: string) =>
       (await fetch(`${base}${at}`, { headers })).text();
     assert.doesNotMatch(await read("/agents/ada/tern"), why);
@@ -2842,7 +2842,7 @@ void describe("server rendering", () => {
     const refused = await page();
     assert.match(
       refused,
-      /You wrote to it <time[^>]*>[^<]+<\/time>, and ada\/builder-1 didn(?:'|&#39;)t start again: ada has no computer connected to run it on\. What you sent is kept: once that(?:'|&#39;)s put right, start builder-1 again, and builder-1 reads it first\./,
+      /You wrote to it <time[^>]*>[^<]+<\/time>, and builder-1 didn(?:'|&#39;)t start again: ada has no computer connected to run it on\. What you sent is kept: once that(?:'|&#39;)s put right, start builder-1 again, and builder-1 reads it first\./,
     );
     assert.doesNotMatch(
       refused,
