@@ -19,7 +19,7 @@ import { opening } from "../opening.ts";
 import { bodies, onRepo, people, type People } from "./collab.ts";
 import { onAccount } from "../account/sessions.ts";
 import { readStatusLinks } from "../status-links.ts";
-import { type Closing, closingOf, onlyRef, refKey } from "../status-refs.ts";
+import { type Closing, closingOf, issueOnly, refKey } from "../status-refs.ts";
 import {
   claimed,
   daysStanding,
@@ -194,11 +194,13 @@ async function mayAnswer(
       goal.issue === null
         ? undefined
         : { repo: goal.issue.repository, number: goal.issue.number };
-    const only = sentence.trim() === "" ? issue : onlyRef(sentence);
+    const only = issueOnly({ sentence, issue });
     const links =
-      only == null
+      only === undefined
         ? new Map<string, never>()
-        : await readStatusLinks(s, [{ text: "", issue: only }]);
+        : await readStatusLinks(s, [{ text: "", issue: only }], {
+            closing: [only],
+          });
     return { sentence, closing: closingOf({ sentence, issue }, links, login) };
   } catch (e) {
     if (e instanceof HttpError) return undefined;

@@ -9,6 +9,7 @@
 // What each one points to (its title, and whether it's open, closed or merged) is read for a whole
 // page at once (lib/status-links.ts). One the viewer can't see and one that doesn't exist are both
 // left as words, alike.
+import type * as Reads from "@githost/repo/reads";
 import type * as Said from "@githost/repo/said";
 import { accountPath, issuePath } from "./format.ts";
 
@@ -38,7 +39,7 @@ export interface RefNow {
   /** With it, the reader's agents that have the issue as their goal, by login. */
   readonly goalOf?: readonly string[] | undefined;
   /** What landed for an issue, where the page asked. */
-  readonly landed?: Said.Landed | undefined;
+  readonly landed?: Reads.NamedLanded | undefined;
   /** Whether the reader merged this pull request, where the page asked. */
   readonly mergedByYou?: boolean | undefined;
   /** When the reader asked for changes on this open pull request, where the page asked and that's their review of it. */
@@ -110,17 +111,27 @@ export interface Closing {
   readonly alsoOf: readonly string[];
 }
 
+/** The issue a goal is and nothing more: its words are only an issue's name, or it has none of its own beside `issue`. */
+export const issueOnly = (goal: {
+  readonly sentence: string;
+  readonly issue?: StatusRef | undefined;
+}): StatusRef | undefined =>
+  goal.sentence.trim() === ""
+    ? goal.issue
+    : (onlyRef(goal.sentence) ?? undefined);
+
 /**
  * What Done on agent `login`'s goal can close: the goal is only an issue's name, or was set on `issue` with no words of
- * its own, that issue is open, and the reader may close it. A goal in other words may be one part of its issue.
+ * its own, that issue is open, and the reader may close it. A goal in other words may be one part of its issue. `links`
+ * were read with that issue as one to close (readStatusLinks's `closing`).
  */
 export function closingOf(
   goal: { readonly sentence: string; readonly issue?: StatusRef | undefined },
   links: RefsNow,
   login: string,
 ): Closing | undefined {
-  const ref = goal.sentence.trim() === "" ? goal.issue : onlyRef(goal.sentence);
-  if (ref == null) return undefined;
+  const ref = issueOnly(goal);
+  if (ref === undefined) return undefined;
   const now = links.get(refKey(ref));
   if (now?.mayClose !== true) return undefined;
   return {

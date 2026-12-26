@@ -1197,6 +1197,7 @@ async function named(
               ask.refs.flatMap(issueOf),
               landedSince,
               leftSince,
+              ask.refs.some((ref) => refs[ref]?.closing === true),
             )
           ).map((x) => [x.issue.number, x]),
         );
@@ -1247,7 +1248,7 @@ async function named(
     }),
   );
   return {
-    found: await goalsNamed(
+    found: await agentsNamed(
       directory,
       answers.flatMap((a) => a.found),
     ),
@@ -1255,43 +1256,68 @@ async function named(
   };
 }
 
-/** What `named` found, with the agents whose goal an issue is by id, as its repository keeps them. */
+/** What `named` found, with the agents whose goal an issue is, and whose words it has, by id, as its repository keeps them. */
 interface NamedById {
-  readonly found: readonly (Omit<Reads.NamedAnswer["found"][number], "goalOf"> &
-    Pick<Said.IssueNow, "goalOf">)[];
+  readonly found: readonly (Omit<
+    Reads.NamedAnswer["found"][number],
+    "goalOf" | "landed"
+  > &
+    Partial<Pick<Said.IssueNow, "goalOf" | "landed">>)[];
   readonly unread: Reads.NamedAnswer["unread"];
 }
 
 /**
- * Those agents by login (1 call to the directory, and none where there are none), without any retired since. Where their
- * names can't be read, the issue isn't offered for closing: it would be closed under an agent nobody was told of.
+ * Those agents by login, and the ones whose last words an issue has (1 call to the directory, and none where there are
+ * none). One that's retired has no goal any more. Where names can't be read, the issue isn't offered for closing: it
+ * would be closed under an agent nobody was told of.
  */
-async function goalsNamed(
+async function agentsNamed(
   directory: DirectoryRead.Reads,
   found: NamedById["found"],
 ): Promise<Reads.NamedAnswer["found"]> {
-  const ids = [...new Set(found.flatMap((f) => f.goalOf ?? []))].slice(
-    0,
-    MAX_NAMED,
+  const ids = new Set(
+    [
+      ...new Set([
+        ...found.flatMap((f) => f.goalOf ?? []),
+        ...found.flatMap((f) => f.landed?.said?.by ?? []),
+      ]),
+    ].slice(0, MAX_NAMED),
   );
-  const agents = await DirectoryRead.agentsByIdsNow(directory, ids).catch(
+  const agents = await DirectoryRead.agentsByIdsNow(directory, [...ids]).catch(
     (error: unknown) => {
-      console.error(failureLine("reads: whose goals", error));
+      console.error(failureLine("reads: agents' names", error));
       return undefined;
     },
   );
-  return found.map(({ goalOf, mayClose, ...f }) => {
-    const may = mayClose === undefined ? {} : { mayClose };
-    if (goalOf === undefined) return { ...f, ...may };
-    if (agents === undefined || !goalOf.every((id) => ids.includes(id)))
-      return f;
+  return found.map(({ goalOf = [], mayClose, landed, ...f }) => {
+    const said = landed?.said;
+    const login = said === undefined ? undefined : agents?.get(said.by)?.login;
+    const named = {
+      ...f,
+      ...(landed === undefined
+        ? {}
+        : {
+            landed:
+              said === undefined || login === undefined
+                ? landed
+                : { ...landed, said: { ...said, login } },
+          }),
+    };
+    if (mayClose === undefined) return named;
+    if (goalOf.length === 0) return { ...named, mayClose };
+    if (agents === undefined || !goalOf.every((id) => ids.has(id)))
+      return named;
     const logins = goalOf.flatMap((id) => {
       const a = agents.get(id);
       return a === undefined || a.retiredAt !== undefined || a.revoked
         ? []
         : [a.login];
     });
-    return { ...f, ...may, ...(logins.length === 0 ? {} : { goalOf: logins }) };
+    return {
+      ...named,
+      mayClose,
+      ...(logins.length === 0 ? {} : { goalOf: logins }),
+    };
   });
 }
 
@@ -1314,14 +1340,15 @@ function namedBodyOf(v: unknown): Reads.NamedBody {
       const owner = get("owner");
       const name = get("name");
       const [number, repoId] = [idOf(get("number")), idOf(get("repoId"))];
+      const closing = get("closing") === true ? { closing: true as const } : {};
       if (number !== undefined && repoId !== undefined)
-        return { repoId, number };
+        return { repoId, number, ...closing };
       return number !== undefined &&
         typeof owner === "string" &&
         typeof name === "string" &&
         owner !== "" &&
         name !== ""
-        ? { owner, name, number }
+        ? { owner, name, number, ...closing }
         : contract(
             "each reference is {owner, name, number} or {repoId, number}",
           );

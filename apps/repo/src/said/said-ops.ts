@@ -344,7 +344,8 @@ function landedOf(
 /**
  * `GET /statuses/issues`, without what's `withheld` from the caller, and which open issues they may close: with `since`, what landed for the first of them since then, and
  * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered,
- * and when the caller asked for changes on the first open ones.
+ * and when the caller asked for changes on the first open ones. With `closing`, `caller` is their exact role, and the
+ * first ones they may close say whose goal they are.
  */
 function issues(
   { context }: Repo.ContextAccess,
@@ -360,6 +361,7 @@ function issues(
         readonly caller: Pick<CanAnswer, "pushes" | "subject">;
       }
     | undefined,
+  closing: boolean,
 ): Said.IssueNow[] {
   const { sql, entity } = context;
   const { withheld, role, subject } = caller;
@@ -416,7 +418,9 @@ function issues(
     (rank(role) >= rank("triage") || subject.accountId === authorId);
   // Whoever is about to close it hears which of their agents it would be closed under (githost#1142).
   const goalOf = (number: number): Pick<Said.IssueNow, "goalOf"> => {
-    if (subject.accountId === null || !first.has(number)) return {};
+    if (!closing || subject.accountId === null || !first.has(number)) return {};
+    // A goal is told only to a credential that reads both kinds, as what an agent said is (landedOf).
+    if (caller.lacks.length > 0) return {};
     const held = GoalsHeld.answering(
       sql,
       number,

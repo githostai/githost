@@ -138,7 +138,7 @@ interface SaidIssueNow {
   /** Only of an open issue the caller may close, by their role or as its author. */
   readonly mayClose?: true | undefined;
   /**
-   * With `mayClose`, of the first MAX_LANDED asked for: agents whose goal it is, at most MAX_GOAL_OF, where they answer to
+   * Only where it was asked for, with `mayClose`, of the first MAX_LANDED: agents whose goal it is, at most MAX_GOAL_OF, where they answer to
    * the caller (goals-held.ts): closing it would close it under them. Absent where there's none to tell.
    */
   readonly goalOf?: readonly number[] | undefined;

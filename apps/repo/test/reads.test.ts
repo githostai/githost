@@ -1899,7 +1899,7 @@ describe("the merged reads", () => {
       "POST",
       "/reads/named",
       await readsClaim("member"),
-      { refs: [{ owner: "mona", name: "kiosk", number: 4 }] },
+      { refs: [{ owner: "mona", name: "kiosk", number: 4, closing: true }] },
     );
     const [found] = (await mine.json<Reads.NamedAnswer>()).found;
     expect(found?.mayClose).toBe(true);

@@ -1557,19 +1557,22 @@ async function profileOf(
   );
   // What its statuses and its goal name, each with its title and state: 1. Which of them the viewer sees is that
   // read's own to say.
-  const linksRead = readStatusLinks(s, [
-    // Its goal's issue first, which the goal's line names by its title.
-    ...[goal?.issue ?? met?.issue ?? null].flatMap((on) =>
-      on === null
-        ? []
-        : [{ text: "", issue: { repo: on.repository, number: on.number } }],
-    ),
-    ...[
-      ...shownRefs(shows ?? []),
-      ...(calledOn === null ? [] : [calledOn]),
-    ].map((issue) => ({ text: "", issue })),
-    ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
-  ]);
+  const goalOn = goal?.issue ?? met?.issue ?? null;
+  const itsIssue =
+    goalOn === null ? [] : [{ repo: goalOn.repository, number: goalOn.number }];
+  const linksRead = readStatusLinks(
+    s,
+    [
+      // Its goal's issue first, which the goal's line names by its title.
+      ...itsIssue.map((issue) => ({ text: "", issue })),
+      ...[
+        ...shownRefs(shows ?? []),
+        ...(calledOn === null ? [] : [calledOn]),
+      ].map((issue) => ({ text: "", issue })),
+      ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
+    ],
+    { closing: itsIssue },
+  );
   const readable = await readableOf(s, [
     // First, so a long list never cuts it: the role's line is shown only where this one is read.
     ...shownSessions.slice(0, 1).flatMap((x) => x.role?.program ?? []),
