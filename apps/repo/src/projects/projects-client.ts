@@ -6,6 +6,7 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import { pathSegment as seg } from "../client-url.ts";
 import { gridParams, roadmapParams } from "./projects-params.ts";
 import * as Projects from "./projects.ts";
@@ -909,15 +910,19 @@ async function assignableOf(
   ).json<Projects.AssignableAnswer>();
 }
 
-/** PUT /base-role: what every member of the organization may do here. */
+/**
+ * PUT /base-role: what every member of the organization may do here. A Project on the version before told nobody whether
+ * the lists have it: `listed` is false there, since they may not.
+ */
 async function setBaseRole(
   access: Projects.ProjectAccess,
   projectId: number,
   role: Projects.ProjectRole | "none",
 ): Promise<Projects.BaseRoleSet> {
-  return (
+  const set = await (
     await callProject(access, projectId, "PUT", "/base-role", { role })
-  ).json<Projects.BaseRoleSet>();
+  ).json<Older<Projects.BaseRoleSet, "listed">>();
+  return { ...set, listed: set.listed ?? false };
 }
 
 /**

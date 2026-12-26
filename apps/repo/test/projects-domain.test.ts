@@ -246,7 +246,7 @@ describe("a Project", () => {
     const page = await listedProjects(
       reads(env.directory),
       { owner: OWNER },
-      { viewerId: OWNER, insideOf: OWNER },
+      { viewerId: OWNER, insideOf: undefined },
       {
         query: "road",
         closed: undefined,

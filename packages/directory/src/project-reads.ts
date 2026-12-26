@@ -407,12 +407,8 @@ export interface InsideOwner {
 /** An owner's Tenant's answer about the caller (apps/repo's GET /projects/standing), as a list reads it. */
 export interface StandingWord {
   readonly standing: string;
-  /** Absent from a Tenant on older code, which says nothing of teams or names: they show nothing then. */
-  readonly teams?: readonly number[] | undefined;
-  readonly named?:
-    | { readonly accountId: number; readonly since: number }
-    | null
-    | undefined;
+  readonly teams: readonly number[];
+  readonly named: { readonly accountId: number; readonly since: number } | null;
 }
 
 /** Who the caller is inside `ownerId`, by its Tenant's `word`; undefined for somebody outside. */
@@ -425,7 +421,7 @@ export const insideOwner = (
     : {
         ownerId,
         all: word.standing === "owner" || word.standing === "owner-reader",
-        teams: word.teams ?? [],
+        teams: word.teams,
         named: word.named ?? undefined,
       };
 

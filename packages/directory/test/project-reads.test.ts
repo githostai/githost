@@ -838,15 +838,27 @@ void describe("a private Project with no access for members", () => {
   });
 
   void it("gives a member nothing by a Tenant's word that doesn't speak of teams or names", () => {
-    assert.deepEqual(insideOwner(3, { standing: "member" }), {
-      ownerId: 3,
-      all: false,
-      teams: [],
-      named: undefined,
-    });
-    assert.equal(insideOwner(3, { standing: "outside" }), undefined);
-    assert.equal(insideOwner(3, { standing: "owner-reader" })?.all, true);
-    assert.equal(insideOwner(3, { standing: "reader" })?.all, false);
+    assert.deepEqual(
+      insideOwner(3, { standing: "member", teams: [], named: null }),
+      {
+        ownerId: 3,
+        all: false,
+        teams: [],
+        named: undefined,
+      },
+    );
+    assert.equal(
+      insideOwner(3, { standing: "outside", teams: [], named: null }),
+      undefined,
+    );
+    assert.equal(
+      insideOwner(3, { standing: "owner-reader", teams: [], named: null })?.all,
+      true,
+    );
+    assert.equal(
+      insideOwner(3, { standing: "reader", teams: [], named: null })?.all,
+      false,
+    );
   });
 });
 
