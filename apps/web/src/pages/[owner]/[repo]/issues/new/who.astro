@@ -1,0 +1,123 @@
+---
+// Who takes the default branch's failure (githost#1130): Home's "Put somebody on it". The agents who can, each with
+// what it was asked for, first whoever pushed the commit that failed. Choosing one opens an issue about the failure,
+// assigned to them, and lands on it. What the issue says is worked out here from how the branch stands, never taken from
+// the address, so a link can't put words to an agent in the reader's name.
+import Blankslate from "../../../../../components/Blankslate.astro";
+import Box from "../../../../../components/Box.astro";
+import Button from "../../../../../components/Button.astro";
+import Flash from "../../../../../components/Flash.astro";
+import IdentityMark from "../../../../../components/IdentityMark.astro";
+import PageHeader from "../../../../../components/PageHeader.astro";
+import SendId from "../../../../../components/SendId.astro";
+import Layout from "../../../../../layouts/Layout.astro";
+import { viewerCan } from "../../../../../lib/can";
+import { abilities } from "../../../../../lib/collab";
+import { failure } from "../../../../../lib/collab-forms";
+import { agentShown, issuePath, pullPath, repoIssuesPath, repoParam } from "../../../../../lib/format";
+import { failedAt, failingTitle, issueAbout, issueOf } from "../../../../../lib/home/failing";
+import { readableRepos } from "../../../../../lib/home/read";
+import { loadFound } from "../../../../../lib/page";
+import { agentsHere } from "../../../../../lib/people-box/agents-here";
+import { MOST } from "../../../../../lib/people-box/login-text";
+import { openIssue } from "../../../../../lib/repo/collab-writes";
+import { repoPage } from "../../../../../lib/repo/page";
+import { sendIdOf, sendingOf } from "../../../../../lib/sent";
+
+const name = repoParam(Astro.params);
+const s = Astro.locals.services;
+const { me } = Astro.locals;
+if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const repo = found.detail;
+if (!viewerCan(repo, "issues:write")) return Astro.redirect(repoIssuesPath(name), 303);
+const full = repo.full_name ?? name;
+const owner = full.split("/")[0] ?? full;
+const standing = await loadFound(Astro, "How this repository's branch stands", () => readableRepos(s, [found.repoId]));
+if (standing instanceof Response) return standing;
+const failing = standing.failing[0];
+// Somebody who can't assign anyone can still say it's failing.
+const can = abilities(me, repo, { user: { login: me.name, type: "User" }, state: "open", locked: false } as never);
+if (failing !== undefined && !can.can_label.ok) return Astro.redirect(issueAbout(failing, Astro.url.origin), 303);
+
+const posted = Astro.request.method === "POST" ? await Astro.request.formData() : undefined;
+const chosen = posted?.get("who");
+let error: string | null = null;
+// One that was sent before and never answered may be the issue that's there now: the same id finds it.
+const again = posted !== undefined && (sendingOf([...posted.entries()], Astro.url.pathname)?.tries ?? 0) > 0;
+if (posted !== undefined && typeof chosen === "string" && failing !== undefined && (failing.on === null || again)) {
+  try {
+    const number = await openIssue(s, { repoId: found.repoId, full: repo.name }, { ...issueOf(failing, Astro.url.origin), labels: [], assignees: [chosen], milestone: undefined, type: undefined, sendId: sendIdOf(posted) });
+    return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ done: `${agentShown(chosen, owner)} has been given this.` })}`, 303);
+  } catch (e) {
+    error = failure(e);
+  }
+}
+
+const q = (Astro.url.searchParams.get("q") ?? "").trim().slice(0, 100);
+const open = failing !== undefined && failing.on === null ? failing : undefined;
+const code = await s.code();
+/** Who pushed the commit that failed, where it's known. */
+const pusher = open === undefined || open.commit === null ? undefined : await code.commits(name, { ref: open.commit, limit: 1 }).then((l) => l[0]?.pushedBy?.agent, () => undefined);
+const agents = open === undefined ? [] : await loadFound(Astro, "The agents who can take this", () => agentsHere(s, { in: full, asked: true }, q.toLowerCase(), pusher === undefined ? [] : [pusher]));
+if (agents instanceof Response) return agents;
+const isPusher = (login: string) => login.toLowerCase() === pusher?.toLowerCase();
+---
+<Layout title={`Who should fix it? · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
+  <div class="stack-lg who-fixes">
+    {failing === undefined ? (
+      <Blankslate icon="check-circle" title={`Nothing in ${name} needs fixing now`}>Its default branch isn't failing anymore, or it's being checked again. <a href="/">Back to Home</a>.</Blankslate>
+    ) : failing.on !== null ? (
+      <Blankslate icon="issue-opened" title={`${failing.on.isPull ? "A pull request" : "An issue"} is about this already`}><a href={(failing.on.isPull ? pullPath : issuePath)(name, failing.on.number)}>{failing.on.title} #{failing.on.number}</a> says who has it, and you can give it to somebody there.</Blankslate>
+    ) : (
+      <>
+        <PageHeader title="Who should fix it?" />
+        <p class="wf-what ink-links">{failingTitle(failing)}: {failing.check === null ? <a href={failedAt(failing)}>its checks failed</a> : <><a href={failedAt(failing)}>{failing.check.name}</a> failed</>}. Whoever you choose is given an issue about it, from you.</p>
+        {error !== null && <Flash variant="danger" title="Not given to anybody." focus>{error}</Flash>}
+        <form class="wf-find" role="search" method="get">
+          <label for="wf-q" class="sr-only">Find an agent by its name or what it was asked for</label>
+          <input id="wf-q" class="input" type="search" name="q" value={q} placeholder="Name, or what it was asked for" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" />
+          <Button type="submit">Find</Button>
+        </form>
+        {agents.length === 0 ? (
+          q === "" ? <Blankslate level={2} icon="people" title={`No agent can work in ${name} yet`}>Give one access first, or <a href={issueAbout(failing, Astro.url.origin)}>write the issue</a> for a person.</Blankslate>
+          : <Blankslate level={2} icon="search" title={`No agent here matches “${q}”`}>Try another word, or <a href={Astro.url.pathname}>see the latest at work</a>.</Blankslate>
+        ) : (
+          <form method="post">
+            <SendId />
+            <Box flush>
+              <ul class="box-rows">
+                {agents.map((a) => {
+                  const shown = agentShown(a.login, owner);
+                  return (
+                    <li class="box-row">
+                      <IdentityMark name={a.login} kind="agent" size={20} />
+                      <div class="box-row-main">
+                        <span class="wf-name">{shown}</span>{a.held !== undefined && <span class="wf-held"> {a.held}</span>}
+                        {isPusher(a.login) && <div class="box-row-meta wf-pushed">Pushed the commit that failed</div>}
+                        {a.asked !== undefined ? <div class="box-row-meta wf-on">{a.asked.yours ? "You asked" : "Asked for"}: {a.asked.words}</div>
+                        : a.doing !== undefined && <div class="box-row-meta wf-on">Last said: {a.doing}</div>}
+                      </div>
+                      <div class="box-row-side"><Button type="submit" name="who" value={a.login} aria-label={`Choose ${shown}`}>Choose</Button></div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Box>
+          </form>
+        )}
+        <p class="hint ink-links">{agents.length >= MOST && "These are the first ten. Find others by name above. "}Is it for a person, or is there more to say? <a href={issueAbout(failing, Astro.url.origin)}>Write the issue yourself</a>.</p>
+      </>
+    )}
+  </div>
+</Layout>
+<style>
+  .who-fixes { max-width: 48rem; }
+  .wf-what { margin-bottom: 0; }
+  .wf-find { display: flex; gap: var(--space-pair); }
+  .wf-find .input { flex: 1 1 auto; min-width: 0; }
+  .wf-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
+  .wf-held { color: var(--fg-attention); font-size: var(--text-xs); }
+  .wf-on { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+</style>

@@ -146,6 +146,94 @@ describe("where the money went", () => {
     await made(HELPER, "helper", [LEAD, A.person]);
   });
 
+  it("says how it ends: what's left of every budget once, and who has none", async () => {
+    const now = Date.now();
+    const read = async () => {
+      const res = await send(
+        person(A.person),
+        "GET",
+        "/agents/spent?at=" + daysTo(now, 1).join(","),
+      );
+      expect(res.status).toBe(200);
+      return (await res.json<Spent.Val>()).budgets;
+    };
+    const money = (
+      id: number,
+      seq: number,
+      spentSoFar: number,
+      budget: number | null,
+      allotted: number,
+    ) =>
+      deliver(id, [
+        {
+          type: "account/spend",
+          seq,
+          at: seq,
+          accountId: id,
+          spent: spentSoFar,
+          budget,
+          allotted,
+          exhaustedAt: null,
+          own: spentSoFar,
+          ownSince: null,
+        },
+      ]);
+    const lead = { accountId: LEAD, login: "lead", stopped: false };
+    // Neither has a budget: the lead is named though it never spent, and the one it made is limited by nothing but the lead.
+    expect(await read()).toEqual({
+      left: null,
+      noLimit: { agents: 1, more: false, who: [lead] },
+    });
+    // $100, of which it spent 10 and gave the helper 40, who spent 15: 50 and 25.
+    await money(LEAD, 3, 10, 100, 40);
+    await money(HELPER, 3, 15, 40, 0);
+    expect(await read()).toEqual({
+      left: 75,
+      noLimit: { agents: 0, more: false, who: [] },
+    });
+    // The lead's is taken away: the helper's still stands.
+    await money(LEAD, 4, 10, null, 0);
+    expect(await read()).toEqual({
+      left: 25,
+      noLimit: { agents: 1, more: false, who: [lead] },
+    });
+    // Stopped by itself, it leaves the helper running, which nothing limits once its budget goes too.
+    const stop = (top: string | null) =>
+      within((sql) =>
+        sql.exec(
+          "UPDATE agent_listing SET stopped_at = 5, stopped_top = ? WHERE account_id = ?",
+          top,
+          LEAD,
+        ),
+      );
+    await stop(null);
+    await money(HELPER, 4, 15, null, 0);
+    expect(await read()).toEqual({
+      left: null,
+      noLimit: { agents: 1, more: false, who: [{ ...lead, stopped: true }] },
+    });
+    const helper = (column: "budget" | "stopped_at", to: number | null) =>
+      within((sql) =>
+        sql.exec(
+          `UPDATE agent_listing SET ${column} = ? WHERE account_id = ?`,
+          to,
+          HELPER,
+        ),
+      );
+    const free = async () => (await read()).noLimit.agents;
+    // The helper has a budget of its own again, or is stopped as well: nothing goes on without a limit.
+    await helper("budget", 40);
+    expect(await free()).toBe(0);
+    await helper("budget", null);
+    await helper("stopped_at", 6);
+    expect(await free()).toBe(0);
+    // Stopped with everyone under it, nobody spends, until one of them is started again.
+    await stop("mona/lead");
+    expect(await free()).toBe(0);
+    await helper("stopped_at", null);
+    expect(await free()).toBe(1);
+  });
+
   it("counts all an agent spent, though it's retired before the next step and tells the rest after", async () => {
     const now = Date.now();
     const issue = "mona/site#12";
@@ -559,6 +647,25 @@ describe("where the money went", () => {
     const now = Date.now();
     const goals = 20;
     await within((sql) => {
+      // More stopped leads than are looked at, each with an agent under it that goes on.
+      const put = (id: number, path: string, stopped: number | null) =>
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, created, stopped_at) VALUES (?, ?, '', ?, 0, 1, ?)",
+          id,
+          "s" + String(id),
+          path,
+          stopped,
+        );
+      for (let i = 0; i < 60; i++) {
+        const path = CreatorPath.creatorPath(
+          A.person,
+          [],
+          9_000 + i,
+          () => true,
+        );
+        put(9_000 + i, path, 5);
+        put(9_100 + i, path + CreatorPath.segment(9_100 + i), null);
+      }
       for (let g = 0; g < goals; g++)
         for (const at of [now - DAY, now])
           SpentOps.heard(
