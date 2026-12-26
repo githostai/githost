@@ -2258,6 +2258,16 @@ const TENANT_ROUTES: readonly Route[] = [
       "{lander, reader, agents ≤64}: whether a mod that lander put in place could start each agent now (docs/contributing/mods.md), as {states}: could, lander (who put it in place couldn't start it by hand), retired, stopped, unbudgeted, spent, or unseen, where the reader (null: no one) couldn't start it by hand and is told nothing, the same as for an agent this home doesn't keep. Local SQL only; auth asks again when a hook starts it.",
   },
   {
+    aspect: "asked-for",
+    method: "GET",
+    path: "/agents/asked-for",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "The agents found by the words of what each was asked for (githost#1126): ?q=<as typed, up to 256 characters>&limit=<1 to 100, 30 unless said>: {agents, more, some?}, each a row as /agents/listing/rows has it, whoever was asked last first. Each word matches by its start and in its other forms; `some` where no goal has every word, and these have some of them. A goal that's only an issue here is matched by that issue's title. Whoever reads the Tenant's people, and only among goals they may read: whoever answers for the agent, and for a title whoever reads its repository too. A goal they may not read changes nothing in the answer.",
+    rows: { read: 100, written: 0, each: { read: 40, written: 0, most: 100 } },
+  },
+  {
     aspect: "listing",
     method: "GET",
     path: "/agents/listing/rows",

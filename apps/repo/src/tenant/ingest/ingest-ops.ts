@@ -36,6 +36,8 @@ import * as ReachSql from "../reach/reach-sql.ts";
 import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReviewsActor from "../reviews/reviews-actor.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
+import * as AskedForOps from "../asked-for/asked-for-ops.ts";
+import * as AskedForSql from "../asked-for/asked-for-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import { ADDRESS_MAX } from "@githost/lib/offer";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
@@ -1113,6 +1115,7 @@ function parseDeliver(body: unknown): ParsedBatch {
 /** An agent's listing row goes, and what it had spent that wasn't added up yet is, in the same transaction. */
 function unlist(context: Tenant.Context, accountId: number): void {
   const waiting = ListingSql.remove(context.sql, accountId);
+  AskedForOps.gone(context, accountId);
   if (waiting !== undefined) SpendOps.addUp(context.sql, [waiting], Date.now());
 }
 
@@ -1301,6 +1304,7 @@ function applyEvent(
         },
         e.at,
       );
+      AskedForOps.follow(context, e.accountId);
       return true;
     case "account/machine":
       ListingSql.setMachine(sql, e.accountId, e.machine, e.at);
@@ -1388,6 +1392,7 @@ function applyEvent(
       );
       if (e.chain !== "unreadable")
         ListingSql.setChain(sql, owner, e.accountId, e.chain);
+      AskedForOps.follow(context, e.accountId);
       MadeOps.chained(
         context,
         e.accountId,
@@ -1619,6 +1624,7 @@ function applyEvent(
       return true;
     case "review/upsert":
       ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
+      AskedForSql.retitle(sql, e.entry.repoId, e.entry.number, e.entry.title);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
       DeletedIssuesOps.changed(context, e.entry, "restored");
       if (e.entry.state !== "open")

@@ -96,6 +96,8 @@ import { normalizePattern, validPattern } from "../repo/patterns.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import * as ReviewsOps from "./reviews/reviews-ops.ts";
 import * as ReviewsSql from "./reviews/reviews-sql.ts";
+import * as AskedForOps from "./asked-for/asked-for-ops.ts";
+import * as AskedForSql from "./asked-for/asked-for-sql.ts";
 import * as WikiTextQuery from "./wiki-text/wiki-text-query.ts";
 import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
@@ -228,6 +230,8 @@ const MIGRATIONS: readonly Migration[] = [
   // Before the listing's own: filling what its rows need queues a telling, which reads these.
   ...NeedsSql.migrations,
   ...ListingSql.migrations,
+  // After the directory's, the reviews' and the listing's: it fills from the goals, chains and titles they hold.
+  ...AskedForSql.migrations,
   ...LimitLiftedSql.migrations,
   // After the listing's: whether there are agents already says from when it counts.
   ...AgentTimeSql.migrations,
@@ -1245,6 +1249,10 @@ class TenantDomain extends DurableObject<Env> {
             );
       case "feed":
         return this.feed(access, key, url);
+      case "asked-for":
+        return json(
+          await AskedForOps.find(access, AskedForOps.queryOf(url.searchParams)),
+        );
       case "listing":
         if (key === "POST /agents/startable")
           return json(
