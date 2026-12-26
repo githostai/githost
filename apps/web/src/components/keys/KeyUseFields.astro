@@ -8,7 +8,7 @@
  */
 import type * as KeyPlace from "@githost/lib/key-place";
 import { KNOWN_KEYS } from "@githost/lib/known-keys";
-import { callText, headerText, type KeyHow, type KeyProblems, type KeyTyped } from "../../lib/keys-form";
+import { callText, headerText, signInHeaders, type KeyHow, type KeyProblems, type KeyTyped } from "../../lib/keys-form";
 import KeyWhy from "./KeyWhy.astro";
 
 interface Props {
@@ -24,8 +24,13 @@ const { typed, problems, held, focus, asked = false } = Astro.props;
 /** The form's own choice for how a service takes its key: a bearer token wherever it takes one. */
 const howFor = (headers: readonly KeyPlace.Header[]): KeyHow =>
   headers.some((h) => h.how === "bearer") ? "bearer" : headers[0]?.how === "basic" ? "basic" : "header";
+/** How its key goes, in words: each way it's saved with. */
+const sentText = (where: { readonly hosts: readonly string[]; readonly headers: readonly KeyPlace.Header[] }): string => {
+  const how = howFor(where.headers);
+  return (how === "header" ? where.headers.slice(0, 1) : signInHeaders(where.hosts, how === "basic" ? "basic" : "bearer")).map(headerText).join(" or ");
+};
 /** Each service githost knows, by address: its name, what its requests do, those requests, and how its key goes. */
-const known = JSON.stringify(Object.fromEntries(KNOWN_KEYS.filter((k) => k.service !== "Anthropic").flatMap((k) => k.where.hosts.map((h) => [h, [k.service, k.allows, (k.where.calls ?? []).map(callText).join("\n"), howFor(k.where.headers), k.where.headers.length === 1 ? headerText(k.where.headers[0]!) : ""]]))));
+const known = JSON.stringify(Object.fromEntries(KNOWN_KEYS.filter((k) => k.service !== "Anthropic").flatMap((k) => k.where.hosts.map((h) => [h, [k.service, k.allows, (k.where.calls ?? []).map(callText).join("\n"), howFor(k.where.headers), sentText(k.where)]]))));
 const wrong = (field: "header" | "requests") =>
   problems[field] === undefined ? {} : { "aria-invalid": "true" as const, ...(focus === field ? { "data-focus-on-load": "" } : {}) };
 const described = (field: "header" | "requests", hint?: string) =>

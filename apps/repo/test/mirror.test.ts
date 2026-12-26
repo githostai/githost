@@ -542,6 +542,10 @@ describe("mirror", () => {
       expect(
         await wait(`the remote answered ${status} to discovery: `, 0),
       ).toBe(null);
+    // Our own key door's refusal: nothing changes until somebody changes the key.
+    const door =
+      'the remote answered 403 to discovery: {"message":"githost: K goes only in authorization (bearer)"}';
+    expect(await wait(door, 0)).toBe(null);
     // Told at once, since nothing more happens by itself, and once.
     expect(await told(9620)).toHaveLength(1);
     const hour = 60 * 60_000;
