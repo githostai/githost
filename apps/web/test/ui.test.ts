@@ -626,7 +626,7 @@ void describe("server rendering", () => {
     const done = section("done-h");
     assert.match(
       html,
-      /id="done-h"[^>]*>Issues done (?:since you last looked|lately)<\/h2>/,
+      /id="done-h"[^>]*>Issues done (?:since your last visit|lately)<\/h2>/,
     );
     assert.match(
       text(done),
