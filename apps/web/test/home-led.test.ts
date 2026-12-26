@@ -747,6 +747,19 @@ void test("one waiting for its computer isn't stopped, and Home asks nobody to d
   assert.equal(one(away)?.stopped, null);
 });
 
+void test("one that runs on githost's own machine is known from its row, so nobody is sent looking for a computer (githost#1089)", () => {
+  const machine = {
+    size: "standard-1",
+    state: "Shutdown",
+    since: 7,
+    idleMinutes: null,
+    repoId: null,
+    mayOpen: true,
+  } as const;
+  assert.equal(one({ machine })?.onGithost, true);
+  assert.equal(one({ machine: null })?.onGithost, false);
+});
+
 void test("the agents of one computer that's been gone a day are one line, the longest gone first (githost#944)", () => {
   const away = (
     accountId: number,
