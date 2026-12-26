@@ -175,8 +175,9 @@ more words there are. An agent's pull request that closes no issue says **This d
 
 **What's gone, and what's new** stands over the merge panel when a pull request changes pages of words that were there
 before: web pages, Markdown, text files and lists such as `.csv`. It quotes the sentences that are no longer in each file
-and the ones that weren't there before, so a rule that went missing shows, though nobody mentioned it. githost compares
-the files itself and doesn't go by what the agent says. It reads the three files that lose the most:
+and the ones that weren't there before, so a rule that went missing shows, though nobody mentioned it. A sentence with a few words
+changed stands once, with the old words struck through and the new ones in bold. Those where a number, or a word such as
+"not" or "only", changed come last, nearest the button. githost compares the files itself and doesn't go by what the agent says. It reads the three files that lose the most:
 the one likeliest to have lost something stands open, and each of the others is a line that opens. It names others that
 it hasn't compared. It compares what the files say, not how a page looks, so a sentence can still be in the
 file and not be shown on the page.

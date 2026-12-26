@@ -61,7 +61,10 @@ function likeness(
  * the order that files are read in: a rule that went missing matters more than twenty prices that changed. Undefined
  * where nothing is gone.
  */
-export function mostLost({ gone, fresh }: GoneAndNew): number | undefined {
+export function mostLost({
+  gone,
+  fresh,
+}: Pick<GoneAndNew, "gone" | "fresh">): number | undefined {
   if (gone.length === 0) return undefined;
   const like = likeness(gone, fresh);
   return like === undefined ? 0.5 : 1 - Math.min(...like);

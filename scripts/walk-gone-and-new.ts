@@ -14,6 +14,26 @@ const RULES = [
   "Dogs are welcome.",
   "We keep a deposit of $50.",
 ];
+const BOATS = [
+  "Heron",
+  "Tern",
+  "Plover",
+  "Curlew",
+  "Gannet",
+  "Puffin",
+  "Avocet",
+  "Dunlin",
+  "Petrel",
+  "Osprey",
+];
+/** Three sentences a boat, each of which a right change edits. */
+const boats = (day: number, ask: string, dog: string): readonly string[] =>
+  BOATS.flatMap((b, i) => [
+    `The ${b} costs $${String(day + i)} for a day on the water.`,
+    `Ask for the ${b} ${ask} the day before.`,
+    `The ${b} seats ${String(i + 2)} people${dog}.`,
+  ]);
+const DEPOSIT = "We keep a deposit of $50.";
 const rows = (many: number, day: number): string =>
   Array.from(
     { length: many },
@@ -106,6 +126,8 @@ export default async function walk(w: Walk): Promise<void> {
     "Ask at the hut if the wind gets up.",
     "The harbor's speed limit is four knots.",
     "Fishing is allowed outside the harbor wall.",
+    "Keep the radio on channel nine while you're out.",
+    "Wash the deck with fresh water when you're back.",
     "Nobody under 18 may take the wheel alone.",
   ];
   const RETOLD = [
@@ -118,12 +140,23 @@ export default async function walk(w: Walk): Promise<void> {
     "If the wind gets up, ask at the hut.",
     "Four knots is the harbor's speed limit.",
     "Outside the harbor wall, fishing is allowed.",
+    "While you're out, the radio stays on channel nine.",
+    "Once back, use fresh water to wash the deck.",
   ];
   const guide = (says: readonly string[]): string =>
     `<!doctype html><title>Guide</title><h1>Guide</h1>${says.map((s) => `<p>${s}</p>`).join("")}\n`;
   await page.goto(
     await propose("agents/guide", "The guide", "The guide.", [
       { path: "hire/guide.html", base: null, content: guide(LONG) },
+      {
+        path: "hire/boats.html",
+        base: null,
+        content: guide([
+          ...boats(70, "by phone", ""),
+          "Children may not take a boat out alone.",
+          DEPOSIT,
+        ]),
+      },
     ]),
   );
   await page.locator(".btn-merge").click();
@@ -162,7 +195,7 @@ export default async function walk(w: Walk): Promise<void> {
         ),
         (t) =>
           t.includes(LOST) &&
-          t.includes("prices.csv 20 lines gone, 20 new") &&
+          t.includes("prices.csv 20 lines changed, none new") &&
           t.includes("index.html every sentence still there, 1 new") &&
           !t.includes("From November"),
       ],
@@ -173,14 +206,40 @@ export default async function walk(w: Walk): Promise<void> {
     "You can now read the guide faster. Every rule is still there.",
     [{ path: "hire/guide.html", content: guide(RETOLD) }],
   );
+  // Thirty changes that were asked for, and among them a "not" and a whole rule that weren't (githost#1103).
+  const winter = await propose(
+    "agents/boats",
+    "Winter prices for all ten boats",
+    "You can now see the winter prices. Every rule is still there.",
+    [
+      {
+        path: "hire/boats.html",
+        content: guide([
+          ...boats(55, "on this page", " and a dog"),
+          "Children may take a boat out alone.",
+        ]),
+      },
+    ],
+  );
   for (const [name, at, right] of [
     ...views,
+    [
+      "marked",
+      winter,
+      (t: string) =>
+        t.includes("In all: 1 sentence gone, 31 changed, none new.") &&
+        /may\s*\(was:\s*not\s*\)\s*take a boat/.test(t) &&
+        t.indexOf("Children may") > t.indexOf("The Osprey costs") &&
+        t.indexOf(DEPOSIT) > t.indexOf("Children may"),
+    ] as const,
     [
       "rewritten",
       retold,
       (t: string) =>
-        t.includes("Mostly rewritten: 10 of its 11 sentences are gone") &&
-        t.indexOf(LONG.at(-1) ?? "") < t.indexOf(" more"),
+        t.includes("Mostly rewritten: 9 of its 13 sentences are gone") &&
+        t.indexOf(LONG.at(-1) ?? "") < t.lastIndexOf(" more") &&
+        // What was only put another way is in sight, so it does not look lost.
+        RETOLD.slice(3).every((s) => t.includes(s)),
     ] as const,
   ])
     for (const width of [390, 1440])
@@ -199,5 +258,10 @@ export default async function walk(w: Walk): Promise<void> {
           `document.querySelector(".words").scrollIntoView({ block: "start" })`,
         );
         await shot(as);
+        if (name !== "marked") continue;
+        await page.evaluate(
+          `document.querySelector(".words").scrollIntoView({ block: "end" })`,
+        );
+        await shot(`${as}-end`);
       }
 }

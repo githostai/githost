@@ -12,8 +12,9 @@
  *
  * @example <WordsChanged changed={await wordsChanged(code, name, …)} files={pullFilesPath(name, n)} />
  */
-import type { PageWords, WordsChanged } from "../../lib/repo/words-changed";
-import { counted, plural } from "../../lib/format";
+import type { WordsChanged } from "../../lib/repo/words-changed";
+import { plural } from "../../lib/format";
+import { inShort } from "../../lib/words-in-short";
 import WordsOfPage from "./WordsOfPage.astro";
 interface Props {
   changed: WordsChanged | "unread";
@@ -24,12 +25,6 @@ const { changed, files } = Astro.props;
 const file = (path: string): string => path.split("/").at(-1) ?? path;
 const pages = changed === "unread" ? [] : changed.pages;
 const open = pages.find((p) => p.is === "compared");
-/** A page in a line: "prices.csv: 20 lines gone, 20 new". */
-const inShort = ({ words: { gone, fresh }, byLine }: PageWords & { is: "compared" }): string => {
-  const noun = byLine ? "line" : "sentence";
-  const came = fresh.length === 0 ? "none new" : `${fresh.length.toLocaleString("en-US")} new`;
-  return gone.length === 0 ? `every ${noun} still there, ${came}` : `${counted(gone.length, noun)} gone, ${came}`;
-};
 const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: changed.others, unnamed: changed.more - changed.others.length };
 ---
 <section class="words" aria-labelledby="words-h">
@@ -37,7 +32,7 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
   {changed === "unread" && <p class="words-says">githost couldn't compare the words of the pages this changes. <a href={files}>See what changed</a></p>}
   {pages.map((p) => p.is === "compared" && p !== open ? (
     <details class="words-page words-short">
-      <summary><h3 class="words-file" title={p.path}>{file(p.path)}</h3> <span>{inShort(p)}</span></summary>
+      <summary><h3 class="words-file" title={p.path}>{file(p.path)}</h3> <span>{inShort(p.words, p.byLine)}</span></summary>
       <div class="words-in"><WordsOfPage page={p} files={files} /></div>
     </details>
   ) : (

@@ -116,6 +116,21 @@ void test("a rule that's lost comes before a list whose every line was changed",
   );
 });
 
+void test('a page whose sentence lost its "not" stands open before one with other words changed', async () => {
+  const h = host([file("front.html", { deletions: 9 }), file("rates.html")], {
+    "old front.html": "<p>Bring the boat back to the pier by dusk.</p>",
+    "new front.html": "<p>Bring the boat back to the hut by dusk.</p>",
+    "old rates.html": "<p>Children may not take a boat out alone.</p>",
+    "new rates.html": "<p>Children may take a boat out alone.</p>",
+  });
+  const got = await h.read();
+  assert.ok(got !== undefined && got !== "unread");
+  assert.deepEqual(
+    got.pages.map((p) => p.path),
+    ["rates.html", "front.html"],
+  );
+});
+
 void test("however many pages it changes, the reads stay the same, and the rest are counted", async () => {
   const many = Array.from({ length: 40 }, (_, i) => file(`p${String(i)}.md`));
   const h = host(many, {});

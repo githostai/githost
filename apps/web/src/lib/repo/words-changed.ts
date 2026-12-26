@@ -6,6 +6,7 @@
 import { failureLine } from "@githost/lib/failure-line";
 import type { CodeDiffFile } from "@githost/engine/contract";
 import { CAP_PATHS } from "@githost/repo/overlaps";
+import { type ChangedWords, changedWords } from "../changed-words.ts";
 import {
   type GoneAndNew,
   goneAndNew,
@@ -15,6 +16,7 @@ import {
 
 /** How many files are compared: the ones that lose the most lines, since what's gone is what nobody sees. */
 const COMPARED = 3;
+const TURNED = 0.7;
 /** How many of the rest are named. */
 const NAMED = 5;
 /** The longest version read. A page of words is far shorter, and what's longer is data. */
@@ -24,7 +26,9 @@ export type PageWords =
   | {
       readonly is: "compared";
       readonly path: string;
-      readonly words: GoneAndNew;
+      /** How many different sentences it had. */
+      readonly was: number;
+      readonly words: ChangedWords;
       /** It's a list of lines, such as prices: its lines are compared and not its sentences. */
       readonly byLine: boolean;
     }
@@ -40,6 +44,21 @@ export interface WordsChanged {
   /** The paths of the first few of those: a rule may be lost in one, and nothing else says which they are. */
   readonly others: readonly string[];
 }
+
+const marked = ({ gone, fresh, was }: GoneAndNew) => ({
+  words: changedWords(gone, fresh),
+  was,
+});
+
+/**
+ * How surely a page lost something, for which one stands open: by its sentence least like anything new, or for one whose
+ * number, "no" or "only" changed, more surely than a sentence put wholly another way. In a list, numbers just change.
+ */
+const likelyLost = (p: PageWords & { is: "compared" }): number =>
+  Math.max(
+    mostLost(p.words) ?? -1,
+    p.words.telling > 0 && !p.byLine ? TURNED : -1,
+  );
 
 /** What it asks of the code reads (lib/code/reads.ts). */
 export interface Reads {
@@ -119,17 +138,13 @@ export async function wordsChanged(
           : {
               is: "compared",
               path,
-              words: goneAndNew(before, after, kind),
+              ...marked(goneAndNew(before, after, kind)),
               byLine: kind === "lines",
             };
       }),
     );
     const lost = (p: PageWords): number =>
-      p.is === "deleted"
-        ? 2
-        : p.is === "compared"
-          ? (mostLost(p.words) ?? -1)
-          : 0;
+      p.is === "deleted" ? 2 : p.is === "compared" ? likelyLost(p) : 0;
     return {
       pages: pages.toSorted((a, b) => lost(b) - lost(a)),
       more: all.length - pages.length,
