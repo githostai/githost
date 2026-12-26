@@ -161,9 +161,9 @@ export function waitersOf(
  * Rows for a draft that names nobody, the agent that reads it soonest first: at work, then one that it wakes or starts,
  * then those that something else holds up. The one at work is likeliest the one they're writing to (githost#1131).
  */
-export function soonestFirst<R extends ReachRead | OutsideRead>(
-  rows: readonly (readonly [string, R])[],
-): (readonly [string, R])[] {
+export function soonestFirst<
+  Row extends readonly [string, ReachRead | OutsideRead],
+>(rows: readonly Row[]): Row[] {
   const rank = (r: ReachRead | OutsideRead): number => {
     if (r.state === "uncertain" || cantLook(r)) return 2;
     if (isWorking(r.state)) return r.asks || r.unheard_since !== null ? 2 : 0;
