@@ -1143,7 +1143,7 @@ const agent: Tool = {
         ...(list.held === null ? [] : [heldWords(ctx, list.held, named)]),
         ...(list.unstarted === undefined
           ? []
-          : [notStartedWords(list.unstarted)]),
+          : [notStartedWords(report.login, list.unstarted)]),
       ].join(" "),
     );
   },
@@ -1166,14 +1166,24 @@ function notStartedView(
       };
 }
 
-function notStartedWords({ at, said, waits }: Session.Unstarted): string {
+/** What an Inbox line about a refused start opens with: it has to say whose it is and what happened, and here both are said. */
+const LINE_OPENS =
+  /^\S+ (?:didn't start again|wasn't started(?: by your message| on \S+)?): /;
+
+function notStartedWords(
+  login: string,
+  { at, said, waits }: Session.Unstarted,
+): string {
+  const why = said?.replace(LINE_OPENS, "").replace(/\.$/, "");
   return (
     "What you wrote or assigned " +
     agoWords(at) +
     " couldn't start it" +
-    (said === null
+    (why === undefined
       ? ", for a reason your token doesn't read."
-      : ": " + said.replace(/\.$/, "") + ".") +
+      : ": " +
+        (why.startsWith(login + " ") ? "it" + why.slice(login.length) : why) +
+        ".") +
     (waits === "budget" ? " It starts by itself on that once it's funded." : "")
   );
 }
