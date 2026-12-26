@@ -39,6 +39,7 @@ import {
 } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
+import { useTodaysCache } from "./test-cache.ts";
 
 export const BEAT = 5_000;
 export const STALE = 90_000;
@@ -227,8 +228,12 @@ export async function takeTurn({
   };
 }
 
-/** A turn in the tests' line for this whole process and all it starts, held until it exits. */
+/**
+ * What each vitest.config.ts calls before a run: a turn in the tests' line for this whole process and all it starts,
+ * held until it exits, and today's folder for Vitest's cache.
+ */
 export async function testsTurn(): Promise<void> {
+  useTodaysCache();
   const { env } = await takeTurn({
     line: "tests",
     what: "vitest",
