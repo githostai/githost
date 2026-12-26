@@ -2552,7 +2552,7 @@ void describe("server rendering", () => {
       // It may start on a computer of hers, where its key doesn't work: said, with the way to a start that has it (githost#1081).
       assert.match(
         html,
-        /On a computer, tern can(?:'|&#39;)t use its key TILE_CDN_TOKEN\. <a href="\/agents\/ada\/tern\?tab=sessions&(?:amp;|#38;)?start=1"[^>]*>Start it on githost or in a codespace<\/a> to use it\./,
+        /On a computer, tern can(?:'|&#39;)t use its key TILE_CDN_TOKEN\. <a href="\/agents\/ada\/tern\?tab=sessions&(?:amp;|#38;)?start=1&(?:amp;|#38;)?on=keys"[^>]*>Start it on githost or in a codespace<\/a> to use it\./,
       );
       assert.match(
         html,

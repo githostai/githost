@@ -86,6 +86,7 @@ Its header says which. It's also how to make something look days old, when a rou
 
 `scripts/newcomer-program.ts` is somebody's first program, on a test account of a deployed githost or with `live-here.ts` on one served here. They press **Start**
 for real, and a made-up computer is there for the lead to run on, so nobody's Claude plan pays. You play the lead, in what real leads wrote when they were given the same.
+`EARLIER="<words>"` starts a program before they get the window, for a round about somebody's second one.
 Have somebody at home ask them, before the lead has spoken, whether it's being built already: what they answer is what the page told them.
 
 `LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
