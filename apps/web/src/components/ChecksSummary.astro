@@ -20,7 +20,7 @@ import type { CheckRun, CommitCheckState, CommitStatus } from "../lib/api";
 import { exactly, type Tally } from "../lib/paging";
 import MoreRow from "./MoreRow.astro";
 import { RUNNER_APP_ID, type RequiredCheck } from "../lib/collab";
-import { checkHref, ciState, ciWord, DIDNT_START, runPath, took as tookOf } from "../lib/format";
+import { checkHref, ciState, ciWord, DIDNT_START, plural, runPath, took as tookOf } from "../lib/format";
 import Button from "./Button.astro";
 import Box from "./Box.astro";
 import Icon from "./Icon.astro";
@@ -156,13 +156,24 @@ const passing = folding === null ? 0 : cut && rollup !== null ? Math.max(0, roll
 // Without the roll-up a fold can't say what the cut rows are: they stay "N more checks".
 const moreRow = folding !== null && rollup !== null ? null : more;
 const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.test(u)) ? u : null);
+// In the merge box, one line that opens where every check passed (githost#1104). One that's running, was skipped, failed,
+// doesn't count, or can't all be read here keeps the list open: "passed" stands for all of them or isn't said.
+const allPassed = row && !cut && ok === rows.length;
+const Main = allPassed ? "details" : "div";
+// Who says so, beside it: githost ran them, or somebody reported them, who may be whoever did the work.
+const reporters = [...new Set(rows.filter((r) => !r.run).map((r) => r.by.login))];
+const saidBy = reported === 0 ? "run by githost" : `${ran > 0 ? `${ran} run by githost, ${reported} ` : ""}reported by ${reporters.length === 1 ? reporters[0] : `${reporters.length} different people or agents`}`;
 ---
 {rows.length > 0 && row && (
   <div class:list={["checks-req", `checks-${overall}`]} id="checks">
     <span class="disc" aria-hidden="true"><Icon name={overall === "failure" ? "x" : overall === "cancelled" ? "stop" : overall === "in_progress" ? "dot-fill" : overall === "success" ? "check" : "dot-fill"} /></span>
-    <div class="checks-req-main">
-      <h3 class="checks-req-t">Checks</h3>
-      <p class="checks-req-d">{roll}</p>
+    <Main class="checks-req-main">
+      {allPassed ? (
+        <summary class="checks-req-one"><h3 class="checks-req-t">{plural(ok, "check")} passed</h3> <span class="checks-req-d">· {saidBy}</span></summary>
+      ) : (
+        <h3 class="checks-req-t">Checks</h3>
+        <p class="checks-req-d">{roll}</p>
+      )}
     <ul class="checks-req-list" data-more-list="checks">
       {[...shown.map((r) => ({ r, ch: false as false | "first" | "rest" })), ...chunkRows.map((r, i) => ({ r, ch: (i === 0 ? "first" : "rest") as false | "first" | "rest" }))].map(({ r, ch }) => {
         const href = link ? safe(r.href) : null;
@@ -181,7 +192,7 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
       {notPassingCut > 0 && folding !== null && <MoreRow list="checks" n={exactly(notPassingCut)} noun={["check failing or in progress", "checks failing or in progress"]} href={folding.href} kind="elsewhere" />}
       {passing > 0 && folding !== null && <MoreRow list="checks" n={exactly(passing)} noun={["successful or neutral check", "successful or neutral checks"]} href={folding.href} kind="folded" />}
     </ul>
-    </div>
+    </Main>
   </div>
 )}
 {rows.length > 0 && !row && (
@@ -218,6 +229,8 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
   .checks-req-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); }
   .checks-req-t { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-default); }
   .checks-req-d { margin: 0; color: var(--fg-muted); font-size: var(--text-meta); }
+  .checks-req-one { cursor: pointer; padding-block: calc((1.75rem - 1lh) / 2); font-size: var(--text-sm); } /* spacing: centers on the disc, whatever the type's size */
+  .checks-req-one > .checks-req-t { display: inline; }
   .checks-req-list { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-meta); }
   .checks-req-list :global(.state-sm) { background: none; border: 0; padding: 0; min-height: 0; }
   /* In a card that has the frame: only the rule over it. */
