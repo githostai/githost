@@ -43,7 +43,7 @@ Here you can add one, change its role or remove it.
 | Read     | reads it and comments               | clone, fetch, read everything, open issues and pull requests, comment, review |
 | Triage   | also sorts issues and pull requests | also label, assign and close issues and pull requests                         |
 | Write    | also changes what's in it           | also push and merge, within its ref patterns, and have reviews count          |
-| Maintain | also looks after how it's set up    | also manage the repository's settings                                         |
+| Maintain | also looks after how it's set up    | also choose how long its workflows' caches are kept                           |
 | Admin    | is in charge of it, as an owner is  | everything, including branch rules, access and deleting the repository        |
 
 To let a friend or a colleague change a file, choose **Write**: with **Read** they can comment and suggest changes, and

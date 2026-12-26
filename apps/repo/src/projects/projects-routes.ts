@@ -164,6 +164,26 @@ const PROJECTS_ROUTES: readonly Route[] = [
   {
     aspect: "projects",
     method: "POST",
+    path: "/retell",
+    accepts: [service(["api"], "retell")],
+    subrequests: 0,
+    rows: { read: 10, written: 4 },
+    summary:
+      "An administrator's ask, through api's `retell` seal once auth says they're a site administrator: the alarm tells the directory the whole Project again, as it is then. It's how a fact new to the directory's lists is filled for a Project that hasn't changed since. Nothing else changes and nobody is notified. 202 `{telling: true}`; 404 for a deleted Project, which is in no list.",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
+    path: "/retell",
+    accepts: [service(["api"], "retell")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "Whether the directory may still not have what the Project has now, through api's `retell` seal. 200 `{telling}`.",
+  },
+  {
+    aspect: "projects",
+    method: "POST",
     path: "/org-removed",
     accepts: [service(["auth"], "org-removed")],
     whileDeleted: true,
@@ -900,17 +920,17 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/base-role",
     accepts: WRITE,
-    subrequests: 6,
-    rows: { read: 50 + 4 * MAX_COLLABORATORS, written: 20 },
+    subrequests: 7,
+    rows: { read: 50 + 4 * MAX_COLLABORATORS, written: 30 },
     summary:
-      "{role: none | read | write | admin} (an admin's, an organization's Project): what every member may do here, recorded in the audit log → Projects.FramedAccess. 422 on a person's Project. The Tenant (1), and again for who has left or is blocked (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "{role: none | read | write | admin} (an admin's, an organization's Project): what every member may do here, recorded in the audit log → Projects.BaseRoleSet. 422 on a person's Project. The Tenant (1), and again for who has left or is blocked (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory, whose lists show members the Project by it (1).",
   },
   {
     aspect: "projects",
     method: "PUT",
     path: "/collaborators",
     accepts: WRITE,
-    subrequests: 6,
+    subrequests: 7,
     // Every collaborator before and after, and a row and its index each changed: 323 read beside 100
     // (projects-rows.test.ts).
     rows: {
@@ -918,7 +938,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
       written: 20 + 4 * MAX_COLLABORATORS,
     },
     summary:
-      "updateProjectV2Collaborators (an admin's): {collaborators: [{id, login, type, role}]}, each a person's or an agent's role on this Project, or none to take it away → Projects.FramedCollaborators, every collaborator after it. A collaborator's role applies when it's higher than their standing gives. A retired agent's role is deleted first; a revoked one's is kept, unlisted; neither is given one (422), nor is somebody blocked, whose role is kept, unlisted; one of somebody who left the organization since is deleted. The Tenant (1), and again for who left or is blocked (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's agents (1).",
+      "updateProjectV2Collaborators (an admin's): {collaborators: [{id, login, type, role}]}, each a person's or an agent's role on this Project, or none to take it away → Projects.FramedCollaborators, every collaborator after it. A collaborator's role applies when it's higher than their standing gives. A retired agent's role is deleted first; a revoked one's is kept, unlisted; neither is given one (422), nor is somebody blocked, whose role is kept, unlisted; one of somebody who left the organization since is deleted. The Tenant (1), and again for who left or is blocked (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's agents (1), then its lists, which show a member a Project they're named on (1).",
   },
   {
     aspect: "projects",
@@ -927,7 +947,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 7,
     summary:
-      "{teams: [{teamId, role}]} (an admin's, an organization's Project): each of its organization's teams given a role here, or none to take it away; a member of the team holds at least that role, as a person, never an agent → Projects.FramedCollaborators. At most MAX_TEAM_COLLABORATORS teams (422). 422 on a person's Project. The Tenant (1), and again for who has left or is blocked (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's copy for the team's page (1).",
+      "{teams: [{teamId, role}]} (an admin's, an organization's Project): each of its organization's teams given a role here, or none to take it away; a member of the team holds at least that role, as a person, never an agent → Projects.FramedCollaborators. At most MAX_TEAM_COLLABORATORS teams (422). 422 on a person's Project. The Tenant (1), and again for who has left or is blocked (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's copy, for its lists and the team's page (1).",
     // The Project, its fields, collaborators (≤ 100) and teams (≤ 100, read three times); written:
     // each team changed (≤ 100) and its audit entry.
     rows: { read: 800, written: 250 },

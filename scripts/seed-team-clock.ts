@@ -169,6 +169,9 @@ for (const f of files) {
           const t = v[k];
           if (typeof t === "number" && t >= lo && t <= hi) now[k] = toStory(t);
         }
+        // Each thing a rest waits on says when it was asked.
+        const { what } = v;
+        if (Array.isArray(what)) now["what"] = (what as Timed[]).map(told);
         return now;
       };
       const now = Array.isArray(value) ? value.map(told) : told(value);

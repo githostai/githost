@@ -21,4 +21,5 @@ Since December 26, **Done since your last visit**, on Home, also has the issues 
 says it's done but not how to check it, Home and the agent's page lead to what it pushed after you asked.
 
 Also since December 26, when that work changed a web page, **See the page with its changes** opens the finished page. It can't show
-you what was taken out, so look under **What's gone, and what's new** too.
+you what was taken out, so since December 27 a line beside that link says when something
+is gone.

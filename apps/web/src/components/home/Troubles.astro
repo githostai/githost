@@ -15,8 +15,8 @@
  * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
 import { isWrong, moreWords, type Trouble } from "../../lib/home/answer";
-import { FAILING_SHOWN, failingTitle, issueAbout, type Failing } from "../../lib/home/failing";
-import { agentPath, codespaceSecretsPath, commitPath, issuePath, needsPath, pullPath, repoActionsPath, runPath, runnersPath, sessionsPath } from "../../lib/format";
+import { FAILING_SHOWN, failedAt, failingTitle, type Failing } from "../../lib/home/failing";
+import { agentPath, codespaceSecretsPath, issuePath, needsPath, pullPath, runnersPath, sessionsPath, whoFixesPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
@@ -29,12 +29,6 @@ interface Props {
 }
 const { troubles, said } = Astro.props;
 const failing = Astro.props.failing ?? [];
-/** Where the failed check is: its run here, else its own page where that's a web address, else the commit it failed on, which says what it found. */
-const checkHref = (f: Failing) =>
-  f.check?.run != null ? runPath(f.repo, f.check.run)
-  : f.check?.url != null && /^https?:\/\//.test(f.check.url) ? f.check.url
-  : f.commit !== null ? commitPath(f.repo, f.commit)
-  : repoActionsPath(f.repo);
 const branchesShown = failing.slice(0, FAILING_SHOWN);
 const branchesMore = failing.length - branchesShown.length;
 const SHOWN = 3;
@@ -87,13 +81,13 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
           <span class="tr-tile"><Icon name="x-circle" /></span>
           <div class="tr-main">
             <h3>{failingTitle(f)}</h3>
-            <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={checkHref(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
+            <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={failedAt(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
             <p class="tr-said ink-links">{f.on !== null
-              ? <>About it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
+              ? <>{f.working.length === 0 ? "About it" : <>{f.working.map((a, i) => <>{i > 0 && (i === f.working.length - 1 ? " and " : ", ")}<a href={agentPath(a)}><IdentityMark name={a} kind="agent" size={16} /> {nameOf(a)}</a></>)}{f.working.length === 1 ? " is on it" : " are on it"}</>}: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
               : "No open issue or pull request is about it."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
-              : <><a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={issueAbout(f, new URL(checkHref(f), Astro.url).href)}>Put somebody on it</a> <a class="btn btn-sm btn-invisible" href={checkHref(f)}>See why</a></>}</p>
+              : <><a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={whoFixesPath(f.repo)}>Put somebody on it</a> <a class="btn btn-sm btn-invisible" href={failedAt(f)}>See why</a></>}</p>
           </div>
         </li>
       ))}

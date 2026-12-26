@@ -17,6 +17,8 @@ export async function claimProject(
     readonly title: string;
     /** The agent making it; undefined for a person. */
     readonly makerId: number | undefined;
+    /** Its organization's members read it from the start (ProjectListing). */
+    readonly membersRead: boolean;
   },
   at = Date.now(),
 ): Promise<{ readonly id: number; readonly number: number }> {
@@ -29,8 +31,8 @@ export async function claimProject(
     }),
     statement<{ id: number; number: number }[]>({
       sql:
-        "INSERT INTO projects (owner_id, number, title, title_lc, created_at, updated_at, maker_id) " +
-        "SELECT ?, last, ?, ?, ?, ?, ? FROM project_numbers WHERE owner_id = ? RETURNING id, number",
+        "INSERT INTO projects (owner_id, number, title, title_lc, created_at, updated_at, maker_id, members_read) " +
+        "SELECT ?, last, ?, ?, ?, ?, ?, ? FROM project_numbers WHERE owner_id = ? RETURNING id, number",
       params: [
         c.ownerId,
         c.title,
@@ -38,6 +40,7 @@ export async function claimProject(
         at,
         at,
         c.makerId ?? null,
+        c.membersRead ? 1 : 0,
         c.ownerId,
       ],
     }),
@@ -59,7 +62,11 @@ export interface ProjectFacts {
   readonly makerId: number | undefined;
 }
 
-/** The Project's title, visibility and state, as its object has them now. One subrequest. */
+/**
+ * The Project's title, visibility and state, as its object has them now. Never whether members read it: that's said
+ * with whom it's given to, by setListing, so a row with none says the Project has yet to tell the whole. One
+ * subrequest.
+ */
 export async function setProject(
   w: Writer,
   id: number,
@@ -131,6 +138,10 @@ export async function releaseProject(w: Writer, id: number): Promise<void> {
       sql: "DELETE FROM project_teams WHERE project_id = ? RETURNING team_id",
       params: [id],
     }),
+    statement<{ account_id: number }[]>({
+      sql: "DELETE FROM project_people WHERE project_id = ? RETURNING account_id",
+      params: [id],
+    }),
     statement<{ id: number }[]>({
       sql: "DELETE FROM projects WHERE id = ? RETURNING id",
       params: [id],
@@ -154,7 +165,7 @@ export interface ProjectDeletion {
 
 /**
  * The Project is deleted, and kept for a restore: its row moves out of every list (deleted_projects). Its
- * links and its teams stay, since whatever lists them joins `projects`. Told again it changes nothing, and
+ * links, its teams and its people stay, since whatever lists them joins `projects`. Told again it changes nothing, and
  * one the index has let go for good stays gone. One subrequest.
  */
 export async function setDeleted(
@@ -228,29 +239,46 @@ const teamStatements = (
     }),
   ] as const;
 
-/**
- * The teams of its organization the Project gives a role, as it has them now (≤ its 100): the rows
- * it had are replaced. One subrequest.
- */
-export async function setTeams(
-  w: Writer,
+/** Somebody the Project gives a role by name. */
+interface ProjectPerson {
+  readonly accountId: number;
+  /** When the Project gave it, never when it's told here: a role given before they last left counts no more. */
+  readonly givenAt: number;
+}
+
+/** The people the Project names, replaced; none for a Project the index has let go. */
+const peopleStatements = (
   projectId: number,
   ownerId: number,
-  teams: readonly ProjectTeam[],
-): Promise<void> {
-  await write(w, teamStatements(projectId, ownerId, teams));
-}
+  people: readonly ProjectPerson[],
+) =>
+  [
+    statement<{ account_id: number }[]>({
+      sql: "DELETE FROM project_people WHERE project_id = ? RETURNING account_id",
+      params: [projectId],
+    }),
+    statement<{ account_id: number }[]>({
+      sql:
+        "INSERT INTO project_people (account_id, owner_id, project_id, given_at)" +
+        " SELECT x.value ->> '$.accountId', ?, ?, x.value ->> '$.givenAt' FROM json_each(?) x" +
+        " WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?) RETURNING account_id",
+      params: [ownerId, projectId, JSON.stringify(people), projectId],
+    }),
+  ] as const;
 
 /** Everything the index keeps of a Project but its links, as its object has it at `updatedAt`. */
 export interface ProjectListing extends ProjectFacts, StatusFacts {
+  /** Its base role lets its organization's members read it: with none, a list shows it only to whom it's given. */
+  readonly membersRead: boolean;
   readonly items: number;
   readonly fields: number;
   readonly updatedAt: number;
   readonly teams: readonly ProjectTeam[];
+  readonly people: readonly ProjectPerson[];
 }
 
 /**
- * The Project's whole row and its teams, as its object has them now: what a telling that failed left
+ * The Project's whole row, its teams and its people, as its object has them now: what a telling that failed left
  * behind, put right in one. One restored comes back under its number (setDeleted). A
  * Project the index has let go for good stays gone. One subrequest.
  */
@@ -273,7 +301,7 @@ export async function setListing(
     }),
     statement<{ id: number }[]>({
       sql:
-        "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?, maker_id = ?," +
+        "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?, maker_id = ?, members_read = ?," +
         " items = ?, fields = ?, status = ?, target_date = ?, updated_at = ? WHERE id = ? RETURNING id",
       params: [
         l.title,
@@ -284,6 +312,7 @@ export async function setListing(
         l.readme ?? null,
         l.template ? 1 : 0,
         l.makerId ?? null,
+        l.membersRead ? 1 : 0,
         l.items,
         l.fields,
         l.status ?? null,
@@ -293,5 +322,6 @@ export async function setListing(
       ],
     }),
     ...teamStatements(id, ownerId, l.teams),
+    ...peopleStatements(id, ownerId, l.people),
   ] as const);
 }

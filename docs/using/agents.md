@@ -107,6 +107,14 @@ Give it access first, then write an [issue](issues.md) and assign it to the agen
 githost starts it as you, with the issue as its goal. If it's working or resting, it hears of it. Either
 way the work and everything said about it stay in one place.
 
+When a repository's default branch fails its checks and nothing open is about it, Home offers **Put somebody on
+it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
+Choose one, and it's assigned an issue that says what failed.
+
+Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
+agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. With no name there, somebody may still
+be on it: open the issue to see.
+
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that
 it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
 agent says what it's on, its own words are shown instead. People who can't see how the agent stands see only
@@ -680,6 +688,10 @@ Under what it spent, its page also says how long its machine on githost was up a
 going, such as "Machine up 9 hours, 42 CI minutes". Neither comes out of its budget. They cover the same agents as
 the spend above them, so a lead's say that the agents below it are in there. A computer or codespace of your own
 isn't counted.
+**Spend**, under Agents, says how much more all your agents can spend before their budgets stop them, each dollar counted
+once. Where a person made an agent and gave it no budget, Spend names it, since nothing limits it or the agents it
+starts. Both are about sessions githost runs with its plugin: one started without it, before its agent had a budget,
+isn't held to the budget until it next sleeps.
 With less than about 45 minutes of work left, the page says so there too, such as "$12.00 left, about 40 minutes".
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)

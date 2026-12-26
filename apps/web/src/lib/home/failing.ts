@@ -5,7 +5,13 @@
 // Only "failing" is news. Passing says nothing a person needs, and "not known yet" (a repository whose
 // Tenant hasn't worked it out) carries none, so neither shows.
 import type * as ReadsClient from "@githost/repo/reads";
-import { repoPath } from "../format.ts";
+import {
+  commitPath,
+  newIssuePath,
+  repoActionsPath,
+  runPath,
+  short,
+} from "../format.ts";
 
 /** A repository as the readable read answers it. */
 type Found = Awaited<
@@ -34,12 +40,21 @@ export interface Failing {
     readonly title: string;
     readonly isPull: boolean;
   } | null;
+  /**
+   * The agents at work on it: the logins of up to three with that as their goal. Empty where none is, and where the reader
+   * may not know of one, so it never says that nobody is (githost#1132).
+   */
+  readonly working: readonly string[];
   /** A newer commit is still being checked, so it may be fixed already. */
   readonly checking: boolean;
 }
 
 /** The most failing branches Home names; past them, how many more. */
 export const FAILING_SHOWN = 3;
+
+/** How far one is from being mended, as far as anybody knows: nothing is about it, something is, or an agent is on it. */
+const along = (f: Failing): number =>
+  f.on === null ? 0 : f.working.length === 0 ? 1 : 2;
 
 /** Of the repositories read, those whose default branch is failing: first those nobody is known to be on, then the longest failing. */
 export function failingOf(repos: readonly Found[]): Failing[] {
@@ -55,15 +70,17 @@ export function failingOf(repos: readonly Found[]): Failing[] {
           check: c.check,
           commit: c.commit,
           on: c.on,
+          // The owner's own agents: where an agent has the repository, its owner's are its person's.
+          working: (r.working ?? []).map(
+            (a) => `${r.ownerLogin.split("/")[0] ?? r.ownerLogin}/${a.login}`,
+          ),
           checking: c.newer === "checking",
         },
       ];
     })
     .sort((a, b) =>
-      (a.on === null) !== (b.on === null)
-        ? a.on === null
-          ? -1
-          : 1
+      along(a) !== along(b)
+        ? along(a) - along(b)
         : a.since !== b.since
           ? a.since - b.since
           : a.repo.localeCompare(b.repo),
@@ -78,21 +95,40 @@ export function failingTitle(f: Failing): string {
   return `${f.repo}'s ${f.branch} branch is failing`;
 }
 
+/** Where the failed check is: its run here, else its own page where that's a web address, else the commit it failed on, which says what it found. */
+export function failedAt(f: Failing): string {
+  if (f.check !== null && f.check.run !== null)
+    return runPath(f.repo, f.check.run);
+  const url = f.check?.url ?? "";
+  if (/^https?:\/\//.test(url)) return url;
+  return f.commit === null
+    ? repoActionsPath(f.repo)
+    : commitPath(f.repo, f.commit);
+}
+
 /**
- * A new issue about one that nobody is on, filled in as its form's address: from there it's assigned to an agent, and
- * naming the commit is what makes Home say who's on it (the repository's default-checks-ops.ts).
+ * The issue about one that nobody is on, its links whole addresses from `origin`. Linking the commit is what makes Home
+ * say that an issue is about it (the repository's default-checks-ops.ts).
  */
-export function issueAbout(f: Failing, checkAt: string): string {
+export function issueOf(
+  f: Failing,
+  origin: string,
+): { readonly title: string; readonly body: string } {
+  const at = (path: string): string => new URL(path, origin).href;
   const failed = f.check === null ? "Its checks" : `\`${f.check.name}\``;
-  const body =
-    `${failed} failed on \`${f.branch}\`` +
-    (f.commit === null ? "" : `, at ${f.commit}`) +
-    `: ${checkAt}`;
-  return `${repoPath(f.repo)}/issues/new?${new URLSearchParams({
+  const on =
+    f.commit === null
+      ? ""
+      : `, at [${short(f.commit)}](${at(commitPath(f.repo, f.commit))})`;
+  return {
     title:
       f.check === null
         ? `${f.branch} is failing`
         : `${f.branch} is failing: ${f.check.name}`,
-    body,
-  }).toString()}`;
+    body: `${failed} failed on \`${f.branch}\`${on}. [What it said](${at(failedAt(f))}).\n\nFind out why, and get \`${f.branch}\` passing again.`,
+  };
 }
+
+/** The New issue form, filled in with that issue. */
+export const issueAbout = (f: Failing, origin: string): string =>
+  `${newIssuePath(f.repo)}?${new URLSearchParams({ ...issueOf(f, origin) }).toString()}`;

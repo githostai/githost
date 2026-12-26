@@ -113,6 +113,7 @@ const spend = (
   left_usd: null,
   runs_out_at: null,
   unlimited_agents_count: 0,
+  unlimited_agents_more: false,
   leads: [],
   left_out: [],
 });
@@ -593,6 +594,7 @@ const failing = (
   check: { name: "test", url: null, run: 12 },
   commit: null,
   on,
+  working: [],
   checking: false,
 });
 
@@ -618,8 +620,13 @@ void test("one failing branch is said whole, several are counted, and beside any
 });
 
 void test("only a failing branch is news: passing and not known yet show nothing, one that nobody is on first", () => {
-  const repo = (name: string, checks: unknown) =>
+  const repo = (
+    name: string,
+    checks: unknown,
+    working?: readonly { readonly accountId: number; readonly login: string }[],
+  ) =>
     ({
+      ...(working === undefined ? {} : { working }),
       repoId: 1,
       name,
       ownerLogin: "harbor",
@@ -628,6 +635,18 @@ void test("only a failing branch is news: passing and not known yet show nothing
     }) as never;
   const on = { number: 7, title: "Fix the floor", isPull: false };
   const found = failingOf([
+    repo(
+      "in-hand",
+      {
+        state: "failing",
+        since: 2,
+        commit: "d",
+        check: null,
+        newer: null,
+        on: { ...on, number: 8 },
+      },
+      [{ accountId: 5, login: "gate-green" }],
+    ),
     repo("passing", {
       state: "passing",
       since: 1,
@@ -663,10 +682,18 @@ void test("only a failing branch is news: passing and not known yet show nothing
     }),
   ]);
   assert.deepEqual(
-    found.map((f) => [f.repo, f.branch, f.checking, f.on?.number ?? null]),
+    found.map((f) => [
+      f.repo,
+      f.branch,
+      f.checking,
+      f.on?.number ?? null,
+      f.working,
+    ]),
     [
-      ["harbor/later", "trunk", true, null],
-      ["harbor/first", "trunk", false, 7],
+      ["harbor/later", "trunk", true, null, []],
+      ["harbor/first", "trunk", false, 7, []],
+      // The longest failing of the three, and last: an agent is on it.
+      ["harbor/in-hand", "trunk", false, 8, ["harbor/gate-green"]],
     ],
   );
   assert.equal(
@@ -675,14 +702,14 @@ void test("only a failing branch is news: passing and not known yet show nothing
   );
   // The issue it offers names the commit, which is what says afterward that somebody's on it.
   const issue = new URL(
-    issueAbout(found[0]!, "https://githost.ai/harbor/later/commit/b"),
+    issueAbout(found[0]!, "https://githost.ai"),
     "https://githost.ai",
   );
   assert.equal(issue.pathname, "/harbor/later/issues/new");
   assert.equal(issue.searchParams.get("title"), "trunk is failing: lint");
   assert.equal(
     issue.searchParams.get("body"),
-    "`lint` failed on `trunk`, at b: https://githost.ai/harbor/later/commit/b",
+    "`lint` failed on `trunk`, at [b](https://githost.ai/harbor/later/commit/b). [What it said](https://githost.ai/harbor/later/commit/b).\n\nFind out why, and get `trunk` passing again.",
   );
 });
 

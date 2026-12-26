@@ -1888,6 +1888,20 @@ function teamsAmong(
     .map((r) => r.teamId);
 }
 
+/** The teams the account is in here, as teamsAmong has it, with none named: at most 100. */
+function teamsStanding(sql: SqlStorage, accountId: number): number[] {
+  return sql
+    .exec<{ readonly teamId: number }>(
+      "SELECT tm.team_id AS teamId FROM team_members tm JOIN teams t ON t.team_id = tm.team_id" +
+        " WHERE tm.account_id = ? AND " +
+        placeStands("tm") +
+        " LIMIT 100",
+      accountId,
+    )
+    .toArray()
+    .map((r) => r.teamId);
+}
+
 /** The account's teams in this org (for protection's team bypass); empty for a non-member. */
 function teamsOf(sql: SqlStorage, accountId: number): number[] {
   return sql
@@ -3120,6 +3134,20 @@ function removeOrgInvitationOf(
     .toArray()[0];
 }
 
+/** Whether `inviteeId` has an invitation to a repository, live or expired. */
+const isInvitedTo = (
+  sql: SqlStorage,
+  repoId: number,
+  inviteeId: number,
+): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM invitations WHERE invitee_id = ? AND kind = 'repo' AND repo_id = ?",
+      inviteeId,
+      repoId,
+    )
+    .toArray().length > 0;
+
 /** Remove `inviteeId`'s invitation to a repository, if any, live or expired: its id. */
 function removeRepoInvitationOf(
   sql: SqlStorage,
@@ -3950,6 +3978,7 @@ export {
   slugWasAnotherTeams,
   teamsOf,
   teamsAmong,
+  teamsStanding,
   ownsHere,
   hasAccess,
   selectAccessName,
@@ -3979,6 +4008,7 @@ export {
   removeInvitation,
   removeInvitationsOf,
   removeOrgInvitationOf,
+  isInvitedTo,
   removeRepoInvitationOf,
   countRepoInvitations,
   selectBeside,

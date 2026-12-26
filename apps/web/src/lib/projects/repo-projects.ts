@@ -19,11 +19,11 @@ import {
   type DirectoryProject,
   type LinkChoice,
   type ListPage,
+  type ProjectsSeen,
 } from "@githost/directory/project-reads";
 import { HttpError } from "@githost/lib/http-error";
 import * as ProjectItemsClient from "@githost/repo/project-items-client";
 import * as ProjectsClient from "@githost/repo/projects-client";
-import * as TenantClient from "@githost/repo/tenant";
 import { viewerCan } from "../can";
 import { failure } from "../collab-forms";
 import { cursorAt, type CursorAt } from "../cursor-trail";
@@ -32,6 +32,7 @@ import { repoPage, type FoundRepo } from "../repo/page";
 import { projectsPath } from "../format";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
+import { seenBy } from "./seen";
 import { onRepo } from "../repo/collab";
 import {
   cursorOf,
@@ -45,7 +46,6 @@ import {
   sortOf,
   templateOf,
   TITLE_MAX,
-  visibleTo,
   type ListSearch,
 } from "./project-lists";
 
@@ -88,25 +88,6 @@ export interface Linkable {
   readonly more: boolean;
 }
 
-/** Which private Projects the viewer sees: their own, and the owner's when not outside it. */
-export async function seenBy(
-  s: Services,
-  ownerId: number,
-): Promise<{ viewerId: number | undefined; insideOf: number | undefined }> {
-  const viewerId = s.viewerId ?? undefined;
-  if (viewerId === undefined || viewerId === ownerId)
-    return { viewerId, insideOf: undefined };
-  const e = await s.env();
-  const { standing } = await s.withSeal((on) => {
-    s.budget.spend("tenant project standing");
-    return TenantClient.standing(
-      { TenantDomain: e.TenantDomain, token: on ?? undefined },
-      { tenantId: ownerId },
-    );
-  });
-  return { viewerId, insideOf: standing === "outside" ? undefined : ownerId };
-}
-
 /** The most Projects New issue adds an issue to: each is a call of its own. */
 export const MAX_ADDED_TO = 5;
 
@@ -118,7 +99,7 @@ export const MAX_ADDED_TO = 5;
 export async function linkedOpen(
   s: Services,
   repo: { readonly repoId: number; readonly ownerId: number },
-  known?: { viewerId: number | undefined; insideOf: number | undefined },
+  known?: ProjectsSeen,
 ): Promise<readonly DirectoryProject[]> {
   const [dir, seen] = await Promise.all([
     s.directory(),
@@ -144,7 +125,7 @@ export async function namedOpen(
   s: Services,
   repo: { readonly ownerId: number },
   names: readonly string[],
-  known?: { viewerId: number | undefined; insideOf: number | undefined },
+  known?: ProjectsSeen,
 ): Promise<readonly DirectoryProject[]> {
   if (names.length === 0) return [];
   const [dir, seen] = await Promise.all([
@@ -158,8 +139,9 @@ export async function namedOpen(
       owner: n.slice(0, n.indexOf("/")),
       number: Number(n.slice(n.indexOf("/") + 1)),
     })),
+    seen,
   );
-  return projects.filter((p) => !p.closed && visibleTo(seen, p));
+  return projects.filter((p) => !p.closed);
 }
 
 /**
@@ -310,18 +292,15 @@ export async function inOrLinked(
     projectsByIds(
       dir,
       page.rows.map((x) => x.projectId),
+      seen,
     ),
     canAdd ? linkedOpen(s, repo, seen) : [],
   ]);
-  const sees = (p: DirectoryProject): boolean =>
-    p.public ||
-    (seen.viewerId !== undefined && p.ownerId === seen.viewerId) ||
-    (seen.insideOf !== undefined && p.ownerId === seen.insideOf);
   const inIt = page.rows.flatMap((x) => {
     const row = rows.get(x.projectId);
-    return row !== undefined && sees(row)
-      ? [{ row, status: x.status, itemId: x.itemId }]
-      : [];
+    return row === undefined
+      ? []
+      : [{ row, status: x.status, itemId: x.itemId }];
   });
   const held = new Set(page.rows.map((x) => x.projectId));
   return { inIt, could: linked.filter((p) => !held.has(p.id)) };
@@ -463,7 +442,7 @@ export async function repoProjectsTab(
           : undefined;
         const canCreate =
           seen.viewerId !== undefined &&
-          (seen.viewerId === ownerId || seen.insideOf === ownerId);
+          (seen.viewerId === ownerId || seen.insideOf?.ownerId === ownerId);
         // Only an organization has templates: one the viewer is inside, and isn't.
         const offered = canCreate && seen.insideOf !== undefined;
         if (offered) s.budget.spend("directory templates");

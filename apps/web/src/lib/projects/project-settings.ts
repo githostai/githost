@@ -4,7 +4,7 @@
 // the page shows a reader nothing to change and 404s for one who can't see the Project.
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then the Project (1), and for
-// who may change it its deleted fields (1). A write: the directory's number (1), then one PATCH or DELETE (1), then a redirect; one that's refused
+// who may change it its deleted fields (1). A write: the Project (2, `opened`), then one PATCH or DELETE (1), then a redirect; one that's refused
 // reads the Project (1) and shows the page with what was typed.
 
 import { HttpError } from "@githost/lib/http-error";
@@ -16,7 +16,12 @@ import type {
 } from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
-import { located, type Located, type ProjectRoute } from "./project-page";
+import {
+  located,
+  opened,
+  type Located,
+  type ProjectRoute,
+} from "./project-page";
 import { formText } from "../form";
 
 export interface SettingsPage {
@@ -183,7 +188,7 @@ export async function settingsWrite(
   route: ProjectRoute,
   request: Request,
 ): Promise<string | RefusedSave | undefined> {
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const base = projectBase(route, found.number);
   const here = `${base}/settings`;

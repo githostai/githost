@@ -1257,6 +1257,72 @@ void describe("what a credential reaches of a private repository", () => {
     }
     strictEqual((await label("three")).status, 404);
   });
+
+  void it("lets a role change only what it gives, on every route", async (t) => {
+    // From the least up, each doing all it may: a role below never gets to what one above it has used up.
+    const den = `/api/v3/repos/${OWNER}/${DEN}`;
+    // What would leave nothing for the rest to be tried on comes last.
+    const ends = new Set([`DELETE ${V3}`, `POST ${V3}/transfer`]);
+    const writes = REPO_ROUTES.filter((r) => r.method !== "GET").toSorted(
+      (a, b) =>
+        Number(ends.has(`${a.method} ${a.path}`)) -
+        Number(ends.has(`${b.method} ${b.path}`)),
+    );
+    const given = new Set<string>();
+    const did_ = new Set<string>();
+    const told: string[] = [];
+    const settings = async (): Promise<string> => {
+      const all: string[] = [];
+      for (const path of [
+        "",
+        "/topics",
+        "/hooks",
+        "/rulesets",
+        "/collaborators",
+      ])
+        all.push((await ask(ada, "GET", den + path)).text);
+      // What pushes and comments move in the repository's own line isn't a setting.
+      return all
+        .join("\n")
+        .replace(
+          /"(\w+_at|\w*count|\w*issues|size|role_name|forks|watchers)":[^,}]*/g,
+          "",
+        );
+    };
+    let before = "";
+    for (const [permission, also] of ROLES) {
+      await did(ada, "PUT", `${den}/collaborators/${MEMBER}`, { permission });
+      const invited = await did(
+        bob,
+        "GET",
+        "/api/v3/user/repository_invitations",
+      );
+      const id = field(invited, "0", "id");
+      if (id !== undefined)
+        await did(
+          bob,
+          "PATCH",
+          `/api/v3/user/repository_invitations/${Number(id)}`,
+        );
+      for (const route of also) given.add(route);
+      before = permission === "pull" ? await settings() : before;
+      for (const r of writes) {
+        const { query, body } = validFor(r);
+        const what = `${r.method} ${r.path.replace(V3, "")}`;
+        const a = await ask(bob, r.method, fill(r.path, DEN) + query, body);
+        const said = `${permission}: ${what}: ${String(a.status)} ${a.text.slice(0, 160)}`;
+        if (a.status < 400) {
+          did_.add(what);
+          if (!given.has(what)) told.push(said);
+        } else if (a.status !== 403 && !given.has(what)) t.diagnostic(said);
+      }
+      if (permission === "pull")
+        strictEqual(await settings(), before, "a reader changed a setting");
+    }
+    ok(told.length === 0, "a role did more than it gives:\n" + told.join("\n"));
+    // Each is done by somebody here, or the list says more than this has seen.
+    strictEqual([...given].filter((r) => !did_.has(r)).join("\n"), "");
+  });
 });
 
 /** A body with what the other write routes ask for, so each gets as far as asking who may. */
@@ -1426,6 +1492,88 @@ const AREAS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^\/(rulesets|archived-refs|branches)/, ["contents", "administration"]],
 ];
 
+/**
+ * What each role may change that the one below it may not (docs/using/access.md): each route here is one the test sees
+ * that role get through. A new route that changes something belongs in the list of the least role that may.
+ */
+const ROLES: readonly (readonly [string, readonly string[]])[] = [
+  [
+    "pull",
+    [
+      // Their own: notifications, watches, a copy.
+      "PUT /notifications",
+      "PUT /watches/:id",
+      "DELETE /watches/:id",
+      "PUT /subscription",
+      "DELETE /subscription",
+      "POST /forks",
+      // What they say.
+      "POST /issues",
+      "POST /issues/:number/comments",
+      "POST /issues/:number/reactions",
+      "POST /issues/comments/:comment_id/reactions",
+      "POST /pulls/comments/:comment_id/reactions",
+      "POST /pulls/:number/reviews",
+      "POST /pulls/:number/comments/:comment_id/replies",
+      // Only what they armed or queued themselves; with nothing there, there's nothing to refuse.
+      "DELETE /pulls/:number/auto-merge",
+      "DELETE /pulls/:number/queue",
+    ],
+  ],
+  [
+    "triage",
+    [
+      "PATCH /issues/:number",
+      "PATCH /issues/comments/:comment_id",
+      "DELETE /issues/comments/:comment_id",
+      "POST /issues/:number/labels",
+      "PUT /issues/:number/labels",
+      "DELETE /issues/:number/labels",
+      "POST /issues/:number/assignees",
+      "DELETE /issues/:number/assignees",
+      "PUT /issues/:number/lock",
+      "DELETE /issues/:number/lock",
+      "POST /labels",
+      "PATCH /labels/:name",
+      "DELETE /labels/:name",
+      "POST /milestones",
+      "PATCH /milestones/:number",
+      "DELETE /milestones/:number",
+      "PATCH /pulls/:number",
+      "PATCH /pulls/comments/:comment_id",
+      "DELETE /pulls/comments/:comment_id",
+      "POST /pulls/:number/requested_reviewers",
+      "DELETE /pulls/:number/requested_reviewers",
+    ],
+  ],
+  [
+    "push",
+    [
+      "POST /files",
+      "POST /git/refs",
+      "POST /git/blobs",
+      "POST /git/trees",
+      "POST /git/tags",
+      "PUT /pulls/:number/threads/:thread_id/resolution",
+      "DELETE /pulls/:number/threads/:thread_id/resolution",
+      "POST /releases",
+      "POST /releases/generate-notes",
+      "DELETE /releases/:release_id",
+      "DELETE /deployments/:deployment_id",
+      "POST /check-runs",
+      "POST /statuses/:sha",
+      "DELETE /actions/runs/:run_id",
+      "POST /actions/variables",
+      "PUT /actions/workflows/:workflow_id/enable",
+      "PUT /actions/workflows/:workflow_id/disable",
+    ],
+  ],
+  [
+    "maintain",
+    ["PATCH /actions/cache/usage-policy", "PUT /pulls/:number/update-branch"],
+  ],
+];
+
 const QUERIES: Readonly<Record<string, string>> = {
   "DELETE /actions/caches": "?key=k",
   "DELETE /archived-refs": "?all=1",
@@ -1442,6 +1590,15 @@ function bodies(
   const issue = Number(ids.get("issue_id"));
   return {
     "PATCH ": { description: "x" },
+    "PUT /topics": { names: ["x"] },
+    "POST /hooks": { config: { url: "https://example.com/x" } },
+    "PATCH /hooks/:hook_id": { active: true },
+    "POST /transfer": { new_owner: STRANGER },
+    "PUT /actions/permissions/access": { access_level: "user" },
+    "POST /environments/:environment_name/deployment-branch-policies": {
+      name: "main",
+      type: "branch",
+    },
     "PATCH /issues/:number": { title: "t" },
     "PATCH /issues/:number/sub_issues/priority": {
       sub_issue_id: issue,

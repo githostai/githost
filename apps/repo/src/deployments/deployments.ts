@@ -223,6 +223,17 @@ type RefPolicyPut = Omit<RefPolicy, "id">;
 /** Whether a deployment in this state is active: it succeeded and nothing has replaced it. */
 const isActive = (state: State | undefined): boolean => state === "success";
 
+/**
+ * Whether what was deployed has a commit. `before`: it's an earlier point of the same history, so it doesn't. `parted`:
+ * each has what the other hasn't, as with a release cut on a branch of its own, and nobody can tell: a copy of the change
+ * may be in it under another id.
+ */
+type Has = "has" | "before" | "parted";
+
+/** Whether `deployed` has `commit`, by where their histories meet; null where they don't. */
+const has = (commit: string, deployed: string, mergeBase: string | null): Has =>
+  mergeBase === commit ? "has" : mergeBase === deployed ? "before" : "parted";
+
 export type {
   DeploymentRef as Ref,
   DeploymentVal as Val,
@@ -244,6 +255,7 @@ export type {
   Payload,
   Span,
   State,
+  Has,
 };
 export {
   STATES,
@@ -261,4 +273,5 @@ export {
   MAX_REVIEWERS,
   MAX_WAIT_MINUTES,
   isActive,
+  has,
 };

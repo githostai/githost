@@ -20,6 +20,7 @@ import {
   listAfter,
   listCursor,
   listSearchOf,
+  insideOwner,
   listedProjects,
   NEWEST_NUMBER,
   projectByNumber,
@@ -132,8 +133,6 @@ class ProjectData {
       readonly row: DirectoryProject;
     }[];
   }>();
-  /** The caller's account id, for its own Projects; undefined for a stranger or a job. */
-  private readonly viewerId: number | undefined;
   /**
    * The caller's account id when a list may show it its own private Projects without asking its
    * Tenant: a person on a full credential. A fine-grained token stands outside its person's own
@@ -144,7 +143,6 @@ class ProjectData {
   constructor(access: Projects.ProjectAccess, deps: Deps, viewer?: Principal) {
     this.access = access;
     this.deps = deps;
-    this.viewerId = viewer?.id;
     this.ownId =
       access.token !== undefined &&
       viewer?.kind === "user" &&
@@ -286,34 +284,21 @@ class ProjectData {
           number,
           q,
         );
+        if (page.rows.length === 0) return { page, shown: [] };
+        const seen = await this.seen(repo.ownerId);
         const rows = await failing(
           projectsByIds(
             this.deps.directory,
             page.rows.map((r) => r.projectId),
+            seen,
           ),
         );
-        const found = page.rows.flatMap((listed) => {
-          const row = rows.get(listed.projectId);
-          return row === undefined ? [] : [{ listed, row }];
-        });
-        const ownersPrivate = found.some(
-          (f) => !f.row.public && f.row.ownerId === repo.ownerId,
-        );
-        const inside =
-          ownersPrivate &&
-          this.access.token !== undefined &&
-          (await TenantClient.standing(this.deps.tenant, {
-            tenantId: repo.ownerId,
-          }).then((a) => a.standing !== "outside"));
-        const viewer = this.viewerId;
         return {
           page,
-          shown: found.filter(
-            (f) =>
-              f.row.public ||
-              (f.row.ownerId === repo.ownerId && inside) ||
-              (viewer !== undefined && f.row.ownerId === viewer),
-          ),
+          shown: page.rows.flatMap((listed) => {
+            const row = rows.get(listed.projectId);
+            return row === undefined ? [] : [{ listed, row }];
+          }),
         };
       },
     );
@@ -328,12 +313,12 @@ class ProjectData {
     const viewerId = this.ownId;
     if (this.access.token === undefined || viewerId === ownerId)
       return { viewerId, insideOf: undefined };
-    const { standing } = await TenantClient.standing(this.deps.tenant, {
+    const word = await TenantClient.standing(this.deps.tenant, {
       tenantId: ownerId,
     });
     return {
       viewerId,
-      insideOf: standing === "outside" ? undefined : ownerId,
+      insideOf: insideOwner(ownerId, word),
     };
   }
 }

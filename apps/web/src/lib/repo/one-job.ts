@@ -126,13 +126,17 @@ function goalOf(
   repo: string,
 ): GoalThen | undefined {
   if (goal === null) return undefined;
-  const { issue } = goal;
+  const sentence = goal.sentence?.trim() ?? "";
+  // Set as `owner/name#3` and nothing else, by a person or through the API, it has no issue beside its words.
+  const only = onlyRef(sentence);
+  const issue =
+    goal.issue ??
+    (only === null ? null : { repository: only.repo, number: only.number });
   const key =
     issue === null
       ? `goal ${String(seq)}`
       : `${issue.repository.toLowerCase()}#${String(issue.number)}`;
   const here = issue?.repository.toLowerCase() === repo.toLowerCase();
-  const sentence = goal.sentence?.trim() ?? "";
   const body = goal.body?.trim() ?? "";
   return {
     key,
@@ -141,8 +145,7 @@ function goalOf(
       seq,
       by,
       at,
-      words:
-        sentence === "" || onlyRef(sentence) !== null ? undefined : sentence,
+      words: sentence === "" || only !== null ? undefined : sentence,
       body: body === "" ? undefined : body,
       elsewhere:
         issue === null || here

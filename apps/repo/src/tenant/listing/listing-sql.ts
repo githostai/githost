@@ -31,6 +31,8 @@ import listingMachineEnded0001 from "../../../migrations/listing-machine-ended/0
 import listingMachineOff0001 from "../../../migrations/listing-machine-off/0001-index.sql";
 import listingMachineLive0001 from "../../../migrations/listing-machine-live/0001-index.sql";
 import listingMachineLive0002 from "../../../migrations/listing-machine-live/0002-drop.sql";
+import listingNoLimit0001 from "../../../migrations/listing-no-limit/0001-index.sql";
+import listingOnIssue0001 from "../../../migrations/listing-on-issue/0001-index.sql";
 import listingTeamLive0001 from "../../../migrations/listing-team-live/0001-index.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
@@ -318,6 +320,20 @@ const listingMigrations: readonly Migration[] = [
     name: "index",
     sql: listingMachineOff0001,
   },
+  // The agents nothing limits: an index of agent_listing, after its stopped_at and budget.
+  {
+    aspect: "listing-no-limit",
+    version: 1,
+    name: "index",
+    sql: listingNoLimit0001,
+  },
+  // Those at work on an issue, by its name: an index of agent_listing, after its goal's state and its stop.
+  {
+    aspect: "listing-on-issue",
+    version: 1,
+    name: "index",
+    sql: listingOnIssue0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -360,6 +376,28 @@ function selectClaudeWaits(
     .toArray()
     .map((r) => r.id);
 }
+
+/**
+ * The agents at work on `issue` (`owner/name#12`), whoever was asked first first: up, with nothing that stops them. Of at
+ * most `look` whose goal it is and who aren't stopped or out of budget. The conditions inside are the index's own
+ * (migrations/listing-on-issue), as it's written there, or SQLite doesn't use it.
+ */
+const selectOnIssue = (
+  sql: SqlStorage,
+  issue: string,
+  look: number,
+): readonly { readonly accountId: number; readonly login: string }[] =>
+  sql
+    .exec<{ accountId: number; login: string }>(
+      "SELECT account_id AS accountId, login FROM (SELECT account_id, login, run_state, needs, goal_set_at " +
+        "FROM agent_listing INDEXED BY agent_listing_on_issue WHERE goal = ? COLLATE NOCASE AND goal IS NOT NULL " +
+        "AND goal_state = 'working' AND revoked_at IS NULL AND stopped_at IS NULL AND exhausted_at IS NULL " +
+        "ORDER BY account_id LIMIT ?) WHERE run_state IN ('starting', 'running', 'asleep', 'unheard') " +
+        "AND (needs IS NULL OR needs <> 'stuck') ORDER BY goal_set_at, accountId",
+      issue,
+      look,
+    )
+    .toArray();
 
 /** The agents asleep on a Claude limit: agent_listing_limit_waits' condition (migrations/listing-limit-waits), as it's written there. */
 const LIMIT_WAITS =
@@ -1198,11 +1236,6 @@ function setChain(
     held.path === path
   )
     return;
-  SpendSql.moveMoney(
-    sql,
-    SpendSql.moneyOf(held),
-    SpendSql.moneyOf({ ...held, path }),
-  );
   sql
     .exec(
       "UPDATE agent_listing SET creator_id = ?, head_id = ?, path = ? WHERE account_id = ? " +
@@ -2400,6 +2433,7 @@ export {
   teamOf,
   asksMoved,
   selectClaudeWaits,
+  selectOnIssue,
   selectLimitResets,
   selectLimitTrier,
   selectLimitWaits,

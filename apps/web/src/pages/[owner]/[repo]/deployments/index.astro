@@ -4,7 +4,7 @@
  * state, commit, ref, who made it and when, and where it's served), each linking to its history
  * (activity_log, GitHub's page). On repo's deployments client (lib/repo/deployments.ts).
  * Subrequests, at most: the repository (2), the environments with their newest deployments (1),
- * the people (1): 4.
+ * the people (1), and how far the default branch is past what's in production (at most 3): 7.
  */
 import Blankslate from "../../../../components/Blankslate.astro";
 import DataTable from "../../../../components/DataTable.astro";
@@ -15,7 +15,7 @@ import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { viewerCan } from "../../../../lib/can";
-import { commitPath, deploymentsPath, environmentPath, plural, repoParam, repoSettingsPath } from "../../../../lib/format";
+import { commitPath, comparePath, deploymentsPath, environmentPath, plural, repoParam, repoSettingsPath, shortRef } from "../../../../lib/format";
 import { loadFound } from "../../../../lib/page";
 import { readEnvironments, servedAt } from "../../../../lib/repo/deployments";
 import { repoPage } from "../../../../lib/repo/page";
@@ -26,6 +26,7 @@ if (found instanceof Response) return found;
 const data = await loadFound(Astro, "This repository's deployments", () => readEnvironments(Astro.locals.services, found));
 if (data instanceof Response) return data;
 const { items, total } = data;
+const branch = shortRef(found.detail.defaultBranch ?? "");
 // Whoever comes because something broke finds it in the first line; the list stays by name.
 const failed = items.filter((e) => e.newest?.state === "failure" || e.newest?.state === "error");
 const [broken] = failed;
@@ -55,6 +56,7 @@ const [broken] = failed;
                   <StateLabel kind="deployment" state={e.newest.state} size="sm" />
                   {e.newest.statusDescription !== "" && <span class="muted status-text">{e.newest.statusDescription}</span>}
                   {e.standing !== null && <span class="muted stands"><Oid oid={e.standing.sha} href={commitPath(name, e.standing.sha)} /> is still there, from <Time at={e.standing.createdAt} /></span>}
+                  {e.without !== undefined && <span class="muted stands">{e.without === 0 ? <>Everything on <span class="mono">{branch}</span> is in {e.standing === null ? "this deployment" : "it"}</> : <><a href={comparePath(name, (e.standing ?? e.newest).sha, branch)}>{plural(e.without, "commit")}</a> on <span class="mono">{branch}</span> {e.without === 1 ? "isn't" : "aren't"} in {e.standing === null ? "this deployment" : "it"}</>}</span>}
                 </td>
                 <td data-label="Commit" class="small nowrap"><Oid oid={e.newest.sha} href={commitPath(name, e.newest.sha)} /> {e.newest.ref !== "" && <span class="ref"><span class="ref-t">{e.newest.ref}</span></span>}</td>
                 <td data-label="Deployed" class="small nowrap"><Who name={e.newest.creator.login} kind={e.newest.creator.kind} size={16} /> <Time at={e.newest.createdAt} /></td>

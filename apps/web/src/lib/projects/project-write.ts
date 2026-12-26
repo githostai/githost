@@ -15,7 +15,7 @@
 //   `expect`: nobody else has seen it yet).
 // - `op=field`: a date field by its name, as a roadmap with none offers it.
 // - `op=add-batch`: GitHub's "Add item from repository", several of one repository's at once: the
-//   repository from the directory (1), then the Project's batch (1), whatever the count.
+//   repository as the viewer may know it (2), then the Project's batch (1), whatever the count.
 // - `op=archive` and `op=restore`: the items it names, in one write; Undo of an archive is a restore.
 // - `op=view-*`: the view's own writes (viewWrite), through the Project's views (GitHub's
 //   createProjectV2View and updateProjectV2View): New view, Save, Save as a new view and Duplicate,
@@ -24,13 +24,12 @@
 // A 409 (someone changed the item since the page was drawn) changes nothing, and says what the item
 // is now; the redirect's page draws it as it is.
 //
-// Bounds, in subrequests, beside the shell's: the directory's number (1), then one write (1); for
-// `op=set` the fields and the write (2); for `op=add` the draft and its values (2), or the repository, the item and its values (3); for `op=field`
+// Bounds, in subrequests, beside the shell's: the Project (2, `opened`), then one write (1); for
+// `op=set` the fields and the write (2); for `op=add` the draft and its values (2), or the repository, the item and its values (4); for `op=field`
 // the field (1); for `op=archive` and `op=restore` the write (1), whatever the count; for `op=paste` the fields and the write (2), whatever the cells, and the title of one it left (1); for a view's write at most 3 (the view, then a create and its settings, or a delete
 // and the views left). The page the redirect lands on is a request of its own.
 
 import { HttpError } from "@githost/lib/http-error";
-import { repoByName } from "@githost/directory/read";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import type {
   ChangedItem,
@@ -50,7 +49,8 @@ import {
 import type { Services } from "../services/request";
 import type { ViewBack } from "./view-back";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { opened, type ProjectRoute } from "./project-page";
+import { readableRepo } from "./readable-repo";
 import { viewHref } from "./view-href";
 import {
   dayName,
@@ -680,15 +680,15 @@ async function add(
   const what = form.what;
   let made: Awaited<ReturnType<typeof ProjectsClient.addDraft>>;
   if ("ref" in what) {
-    // An issue or pull request it names: its repository from the directory, then the Project adds it
-    // (and answers 404 for one the viewer can't read).
+    // An issue or pull request it names: its repository as the viewer may know it, then the Project adds it. One
+    // they can't read is left here as one that isn't there: the Project refuses for reasons of its own first, their
+    // role in it among them, and would tell the two apart.
     const { owner, repo, number } = what.ref;
-    s.budget.spend("directory repo by name");
-    const found = await repoByName(await s.directory(), owner, repo);
-    if (found === undefined)
-      return refused(
-        `Nothing was added: there's no repository ${owner}/${repo} you can see.`,
-      );
+    const none = refused(
+      `Nothing was added: there's no issue or pull request ${owner}/${repo}#${String(number)} you can see.`,
+    );
+    const found = await readableRepo(s, owner, repo);
+    if (found === undefined) return none;
     try {
       made = await onProject(s, "project item add", (a) =>
         ProjectsClient.addItem(a, projectId, {
@@ -700,9 +700,7 @@ async function add(
       );
     } catch (e) {
       if (!(e instanceof HttpError) || e.status !== 404) throw e;
-      return refused(
-        `Nothing was added: there's no issue or pull request ${owner}/${repo}#${String(number)} you can see.`,
-      );
+      return none;
     }
   } else {
     made = await onProject(s, "project draft add", (a) =>
@@ -912,7 +910,7 @@ const items = (n: number): string =>
   `${String(n)} ${n === 1 ? "item" : "items"}`;
 
 /**
- * GitHub's "Add selected items": the repository from the directory, then the Project adds them all
+ * GitHub's "Add selected items": the repository as the viewer may know it, then the Project adds them all
  * in one write (POST /items/batch), each with the column's or group's values it was opened from.
  */
 async function addBatch(
@@ -922,8 +920,7 @@ async function addBatch(
 ): Promise<Outcome> {
   const v = valueSets(form.values);
   if ("bad" in v) return refused(`Nothing was added: ${v.bad}.`);
-  s.budget.spend("directory repo by name");
-  const found = await repoByName(await s.directory(), form.owner, form.repo);
+  const found = await readableRepo(s, form.owner, form.repo);
   if (found === undefined)
     // Said as the API says an item it can't read, so a private repository's name tells
     // nobody it exists.
@@ -1350,7 +1347,7 @@ export async function projectWrite(
   url: URL,
   request: Request,
 ): Promise<string | undefined> {
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const form = writeFormOf(
     await request.formData().catch(() => new FormData()),
