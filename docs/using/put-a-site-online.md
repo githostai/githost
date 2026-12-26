@@ -58,18 +58,15 @@ it says `<…>`.
 ```markdown
 @<person> <The page> is ready here on githost, but nobody else can see it yet.
 
-**Do you want it online, where anybody with the address can see it?** You'd make an account at one company, and I'd
-take you through it one step at a time. After that, each change goes online by itself.
+**Do you want it online, where anybody with the address can see it?** You'd make an account at one company, and I'd take you through it one step at a time. After that, each change goes online by itself.
 
-If you only want to show somebody today, open [the page](<its address on githost>), and under ⋯ choose **Save the page
-to send it**. That's one file you can mail.
+If you only want to show somebody today, open [the page](<its address on githost>), and under ⋯ choose **Save the page to send it**. That's one file you can mail.
 ```
 
 **2. The account**
 
 ```markdown
-@<person> First, an account at Cloudflare, the company that will show your site to the world. For a site like yours, they
-say that visits are free. I couldn't find out whether they ask for a card. If they do, stop there and tell me.
+@<person> First, an account at Cloudflare, the company that will show your site to the world. For a site like yours, they say that visits are free. I couldn't find out whether they ask for a card. If they do, stop there and tell me.
 
 1. [Sign up at Cloudflare](https://dash.cloudflare.com/sign-up/workers-and-pages), and open the email they send you.
 2. Open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages). Your site will live there.
@@ -83,13 +80,10 @@ say that visits are free. I couldn't find out whether they ask for a card. If th
 ```markdown
 @<person> Thank you. Now a safe place here for the key you'll make next, so that only finished work can use it.
 
-1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). Write `production` as the name, and
-   press **Add environment**. Open `production` if it doesn't open by itself.
-2. Under **Which branches and tags**, choose **Only the branches and tags I name**. Write `main` in the box that appears,
-   and save. If there's no box yet, press **Save** first.
+1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). Write `production` as the name, and press **Add environment**. Open `production` if it doesn't open by itself.
+2. Under **Which branches and tags**, choose **Only the branches and tags I name**. Write `main` in the box that appears, and save. If there's no box yet, press **Save** first.
 
-From then on, whatever is merged goes online by itself. If you'd rather say yes each time, add yourself there under
-**Who approves**.
+From then on, whatever is merged goes online by itself. If you'd rather say yes each time, add yourself there under **Who approves**.
 
 **Is `production` there now, with `main` under it?**
 ```
@@ -99,10 +93,8 @@ From then on, whatever is merged goes online by itself. If you'd rather say yes 
 ```markdown
 @<person> The last step is the key. Cloudflare shows it only once, so it goes straight from their page to ours.
 
-1. Open [a new key at Cloudflare](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name=My%20site%20from%20githost).
-   It's filled in already. Press **Review token**, then **Create token**, and copy what it shows.
-2. Open [its place here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new?name=CLOUDFLARE_API_TOKEN).
-   Its name is filled in. Paste the key as the value, and save.
+1. Open [a new key at Cloudflare](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name=My%20site%20from%20githost). It's filled in already. Press **Review token**, then **Create token**, and copy what it shows.
+2. Open [its place here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new?name=CLOUDFLARE_API_TOKEN). Its name is filled in. Paste the key as the value, and save.
 
 Don't send me the key: I don't need to see it.
 
