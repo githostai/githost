@@ -2568,10 +2568,12 @@ describe("a program's start, for the person who pressed it", () => {
         )
         .toArray(),
       starts: state.storage.sql
-        .exec("SELECT id FROM actor_queue WHERE type = 'issues/assign-start'")
-        .toArray(),
+        .exec<{ n: number }>(
+          "SELECT count(*) AS n FROM actor_queue WHERE type = 'issues/assign-start'",
+        )
+        .one().n,
     }));
-    expect(kept).toEqual({ by: [{ accountId: OWNER }], starts: [] });
+    expect(kept).toEqual({ by: [{ accountId: OWNER }], starts: 0 });
   });
 
   it("does nothing for somebody who couldn't by hand, or on another claim", async () => {
