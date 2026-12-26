@@ -1049,7 +1049,11 @@ interface Written {
  * Of those that rest on the reader's word with their goals not done (githost#1067): the first line is often all that's
  * read, so it can't leave out a job that's still open between the two of them. It says only what githost knows.
  */
-function writtenWords(all: readonly Written[]): string {
+function writtenWords(
+  all: readonly Written[],
+  /** Said after who waits for the reader. */
+  also: boolean,
+): string {
   // Beside one that's the reader's turn, the others are left to their rows: said together, they'd hide it.
   const turns = all.filter((w) => w.then === "but" || w.then === "wrote");
   const written = turns.length > 0 ? turns : all;
@@ -1059,7 +1063,7 @@ function writtenWords(all: readonly Written[]): string {
   const who = n === 1 ? first.name : `${String(n)} of your agents`;
   // Never that it "stopped": that reads as if it had given up, or broken.
   if (turns.length > 0 && turns.every((w) => w.then === "wrote"))
-    return `${who} wrote to you, and ${n === 1 ? "rests until you write to it" : "rest until you write to them"}.`;
+    return `${who} ${also ? "also " : ""}wrote to you, and ${n === 1 ? "rests until you write to it" : "rest until you write to them"}.`;
   if (turns.some((w) => w.then === "wrote"))
     return `${who} rest until you write to them.`;
   if (turns.length > 0)
@@ -1187,7 +1191,16 @@ export function answerOf(i: {
     failing.length === 0 &&
     stuck.length === 0;
   const wrote = calm ? (i.written ?? []) : [];
-  const written = writtenWords(wrote);
+  // One that wrote to them and rests is held up as much as one that asked, which it only didn't say: beside those that wait,
+  // a reader who looks at them alone would feel done (githost#1129).
+  const alsoWrote =
+    waits === "" || stuck.length > 0 || failing.length > 0
+      ? []
+      : (i.written ?? []).filter((w) => w.then === "wrote");
+  const written =
+    alsoWrote.length > 0
+      ? writtenWords(alsoWrote, true)
+      : writtenWords(wrote, false);
   // Right after a yes, that it "isn't working now" reads as if the yes were lost (githost#1089).
   const replied = calm ? (i.answered ?? []) : [];
   const lefts = calm ? (i.left ?? []) : [];
@@ -1225,9 +1238,14 @@ export function answerOf(i: {
   // More than are counted, or not everything asked of the viewer was read: nobody can say it of the rest.
   const past = needs.more || i.waiting?.whole === false;
   const others =
+    // What rests with the reader says more than that the others aren't at work, and is in `news` already.
+    alsoWrote.length > 0 ||
     // Beside agents that wait for a limit, it would seem to say they aren't waiting. And beside what's ready to use, the
     // line is long enough for a phone.
-    waits === "" || goesOn !== "" || past || tries !== ""
+    waits === "" ||
+    goesOn !== "" ||
+    past ||
+    tries !== ""
       ? ""
       : othersMoving(i.moving);
   const begun = notBegun(i.unstarted ?? []);

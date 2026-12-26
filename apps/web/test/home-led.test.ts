@@ -190,6 +190,7 @@ void test("every owner's are one list, whoever spoke last first, and say when th
 void test("its goal is the sentence it was set, and whether it's done; a cleared one, or an issue its session is on, is none", () => {
   assert.deepEqual(one(held("working"))?.goal, {
     sentence: "Orders never fail",
+    setAt: 1,
     state: "open",
     shows: [],
     doneBy: null,
@@ -207,7 +208,7 @@ void test("a goal that's only an issue is said by the issue's title, where the r
     assert.ok(a !== undefined);
     return {
       ...a,
-      goal: { sentence, state: "open" as const, shows: [], doneBy: null },
+      goal: { sentence, setAt: 1, state: "open" as const, shows: [], doneBy: null },
     };
   };
   const a = goal("mona/bakery#1");

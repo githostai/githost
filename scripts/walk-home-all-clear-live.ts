@@ -236,6 +236,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
       both.split(WROTE).length === 2,
       both,
     );
+    check(
+      "and the first line has it beside the review",
+      both.includes(
+        `${hours.name} is waiting for you. ${contact.name} also wrote to you, and rests until you write to it.`,
+      ),
+      both,
+    );
     await four("review");
   } finally {
     step("takes away what was made");

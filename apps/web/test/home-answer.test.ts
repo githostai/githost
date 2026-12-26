@@ -1308,6 +1308,16 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     say(needs([group("budget", 2)]), null, both),
     "2 agents are out of budget.|",
   );
+  // But one that wrote and rests on them is held up too, and says more than that the others aren't at work (githost#1129).
+  const wrote = { written: [{ name: "keeper", then: "wrote" as const }] };
+  assert.equal(
+    says({ ...wrote, ...waiting(["scout"]), moving: only }),
+    "scout is waiting for you.|keeper also wrote to you, and rests until you write to it.",
+  );
+  assert.equal(
+    say(needs([group("budget", 2)]), null, wrote),
+    "2 agents are out of budget.|",
+  );
   // Once what's theirs is named, who works is left to the rows.
   const three = { ...only, not: 3, name: null, last: "11 hours ago" };
   assert.equal(

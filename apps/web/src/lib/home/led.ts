@@ -114,6 +114,8 @@ export interface LedGoal {
   readonly notYet?: NotYet | undefined;
   /** The viewer set it: what they do on the pull request that shows it's done answers it (githost#1038). */
   readonly byYou?: true | undefined;
+  /** When it was set. */
+  readonly setAt: number;
   /** When it was last asked for: as it was set, or as somebody said that it isn't done yet. */
   readonly askedAt?: number | undefined;
   /**
@@ -703,6 +705,7 @@ function goalOf(
     ? null
     : {
         sentence: h.sentence,
+        setAt: h.setAt,
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
         shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
         ...(h.setBy === viewerId ? { byYou: true as const } : {}),
