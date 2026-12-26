@@ -32,7 +32,7 @@ import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyP
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
 import { ownedBy } from "../../../../../lib/people-box/login-text";
-import { latelyOf, notSetText, passableFrom, passOnFact, passOnText, personsUse, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
+import { latelyOf, losesBelow, lostQuery, lostText, notSetText, passableFrom, passersOf, passOnFact, passOnText, personsUse, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pageAt } from "../../../../../lib/caught-page";
 
@@ -170,7 +170,7 @@ if (posted !== undefined) {
         noAccess = e.type === "agent-no-access";
       }
     }
-    if (gave !== undefined) return done("gave", { agent: String(gave) });
+    if (gave !== undefined) return done("gave", { agent: String(gave), ...(passOn ? {} : lostQuery(losesBelow(held.users, gave, Date.now()))) });
     if (saved) return done(action === "where" ? "moved" : action === "key" ? "replaced" : "about");
     if (stale) {
       // As it is now, and none of what they typed: it was about another state of the key.
@@ -191,7 +191,7 @@ const shown = (u: KeyUser) => u.login ?? "an agent that's gone";
 const did: { title: string; text: string } | undefined =
   posted !== undefined ? undefined
   : didOf === "saved" ? { title: "Saved.", text: key.workflows === null ? "Nothing may use it until you let it." : `Workflows in ${repo} may use it. No agent may until you let one.` }
-  : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."} ${passOnText(gaveTo.mayPassOn, passableFrom(users.filter((u) => u.fromId !== null), gaveTo.agentId, Date.now()))}` }
+  : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."} ${passOnText(gaveTo.mayPassOn, passableFrom(users.filter((u) => u.fromId !== null), gaveTo.agentId, Date.now()))}${lostText(q, users, Date.now())}` }
   : didOf === "took-all" ? { title: "Taken from everyone.", text: "The next use of it fails, wherever it is. If somebody may have the key itself, end it at the service too." }
   : didOf === "took" ? { title: "Taken away.", text: "The next use of it there fails." }
   : didOf === "gave-workflows" && key.workflows !== null ? { title: "Done.", text: `Workflows in ${repo} may use it, by the name ${key.name}, from their next job.` }
@@ -364,7 +364,7 @@ const also = removing ? await alsoSaved(services, home, key.name, { scope: `r${S
         {open === "give" ? (choices.length === 0 && !may.more ? (
           <div class="set-add"><p class="key-plain">{may.logins.length === 0 ? `No agent has access to ${repo} yet.` : `Every agent with access to ${repo} may use it already.`} <a href={`${repoSettingsPath(repo, "access")}?add=1#grant`}>Give one access</a> first.</p></div>
         ) : (
-          <KeyGive here={here} name={key.name} any={where.calls === null} agents={{ in: repo, readers: true }} having={[...has].filter((l) => l !== undefined)} agent={agentTyped ?? agent} until={until} passOn={passOn} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
+          <KeyGive here={here} name={key.name} any={where.calls === null} agents={{ in: repo, readers: true }} having={[...has].filter((l) => l !== undefined)} agent={agentTyped ?? agent} until={until} passOn={passOn} passers={passersOf(users, agent, now)} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
         )) : <div class="set-foot key-foot"><Button size="sm" href={`${here}?give=1#give`}>Let an agent use it</Button></div>}
       </div>
       <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.</p>

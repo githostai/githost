@@ -382,7 +382,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await open(`/${mine}`);
     check(
       "the Access card",
-      /You haven't given anybody else access\./.test(await text()),
+      /Added directly to .*\(agent\) writer .*\(agent\) reader/.test(
+        await text(),
+      ),
       (await text()).slice(0, 700),
     );
     await four("access");

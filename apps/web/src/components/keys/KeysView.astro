@@ -47,6 +47,6 @@ const whose = place.kind === "user" ? "your" : `${place.login}'s`;
 ) : (
   <AccountKeyView list={list} held={view.key} log={keyLogPath(place, { scope: `a${String(place.id)}`, number: view.key.number })} uses={view.uses} open={view.open} asking={view.asking} steers={view.steers} typed={view.typed} about={view.about} problems={view.problems} did={view.did} limits={view.limits} stale={view.stale}>
     {view.also !== undefined && <AlsoSavedIn slot="also" name={view.key.name} of={of} saved={view.also} />}
-    {view.give !== undefined && <KeyGive here={`${list}/${String(view.key.number)}`} name={view.key.name} any={view.key.where.calls === null} agents={{ of: place.login }} having={view.give.having} repositories={view.give.repositories} agent={view.give.to} until={view.give.until} passOn={view.give.passOn} problems={view.problems} steers={view.give.steers} cancel={`${list}/${String(view.key.number)}?${new URLSearchParams(limitsQuery(view.limits)).toString()}#who`} />}
+    {view.give !== undefined && <KeyGive here={`${list}/${String(view.key.number)}`} name={view.key.name} any={view.key.where.calls === null} agents={{ of: place.login }} having={view.give.having} repositories={view.give.repositories} agent={view.give.to} until={view.give.until} passOn={view.give.passOn} passers={view.give.passers} problems={view.problems} steers={view.give.steers} cancel={`${list}/${String(view.key.number)}?${new URLSearchParams(limitsQuery(view.limits)).toString()}#who`} />}
   </AccountKeyView>
 )}

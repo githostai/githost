@@ -10,13 +10,26 @@ interface Props {
   checked: boolean;
   /** Whoever is given it: "They", or "The agent". */
   who: "They" | "The agent";
+  /** Those that passed the key on, and who loses it if they're given it again with the box unticked: shown while it is. */
+  passers?: readonly { readonly login: string; readonly lose: string }[];
 }
-const { checked, who } = Astro.props;
+const { checked, who, passers = [] } = Astro.props;
+/** Named before anybody is chosen: more would bury the form. */
+const FEW = 3;
 ---
 <div class="field">
-  <label class="kp-box"><input type="checkbox" name="pass" value="1" checked={checked} aria-describedby="key-pass-hint" /> {who} may let agents below {who === "They" ? "them" : "it"} use the key too</label>
+  <label class="kp-box"><input type="checkbox" name="pass" value="1" checked={checked} aria-describedby={passers.length > 0 ? "key-pass-hint key-pass-lose" : "key-pass-hint"} /> {who} may let agents below {who === "They" ? "them" : "it"} use the key too</label>
   <span class="hint" id="key-pass-hint">Those agents have it for as long as {who === "They" ? "the one it came from" : "this one"} does.</span>
+  {passers.length > 0 && (
+    <div class="kp-lose" id="key-pass-lose">
+      {passers.slice(0, FEW).map((p) => <p>{p.login} passed the key on. Give it to {p.login} again with this unticked, and {p.lose} can't use it anymore.</p>)}
+      {passers.length > FEW && <p>The same goes for the other agents that passed it on.</p>}
+    </div>
+  )}
 </div>
 <style>
   .kp-box { display: flex; gap: var(--space-inline); align-items: baseline; font-weight: var(--fw-normal); min-height: 1.5rem; }
+  .kp-lose { display: grid; gap: var(--space-pair); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .kp-lose p { margin: 0; }
+  .field:has(.kp-box input:checked) .kp-lose { display: none; }
 </style>

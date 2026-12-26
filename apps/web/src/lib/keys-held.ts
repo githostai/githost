@@ -167,9 +167,115 @@ export function passOnFact(
   return `May pass on the one it got from ${names.format([...new Set(also.map((l) => l ?? "an agent that's gone"))])}`;
 }
 
+/** An agent's use of a key, as far as who has it through whom goes: `fromId` null where a person gave it. */
+export interface KeyUse {
+  readonly agentId: number;
+  readonly login: string | undefined;
+  readonly fromId: number | null;
+  readonly until: number | null;
+  readonly mayPassOn: boolean;
+}
+
+/** Every use of an account's key, those passed on included. */
+export const usesOf = (
+  agents: readonly (Omit<KeyUse, "fromId"> & {
+    readonly passedTo: readonly KeyUse[];
+  })[],
+): readonly KeyUse[] =>
+  agents.flatMap((h) => [{ ...h, fromId: null }, ...h.passedTo]);
+
+/**
+ * The agents left without the key when `agentId` is given it again and may not pass it on, by name: what it passed on
+ * ends, and so on down, except for one that has the key some other way too. The server does the same
+ * (apps/repo/src/keys/keys-sql.ts settlePassed).
+ */
+export function losesBelow(
+  uses: readonly KeyUse[],
+  agentId: number,
+  now: number,
+): readonly string[] {
+  const had = uses.filter((u) => !ended(u, now));
+  let has = had.map((u) =>
+    u.agentId === agentId && u.fromId === null ? { ...u, mayPassOn: false } : u,
+  );
+  const settle = (id: number): void => {
+    if (has.some((u) => u.agentId === id && u.mayPassOn)) return;
+    const gone = has.filter((u) => u.fromId === id);
+    has = has.filter((u) => u.fromId !== id);
+    for (const u of gone) settle(u.agentId);
+  };
+  settle(agentId);
+  const left = new Set(has.map((u) => u.agentId));
+  return [
+    ...new Set(
+      had
+        .filter((u) => !left.has(u.agentId))
+        .map((u) => u.login ?? "an agent that's gone"),
+    ),
+  ];
+}
+
+/** Names said at once; the rest are counted. */
+const LOST_NAMED = 5;
+export const namesOf = (all: readonly string[], total = all.length): string => {
+  const named = all.slice(0, LOST_NAMED);
+  const rest = total - named.length;
+  return names.format(
+    rest > 0 ? [...named, `${String(rest)} more`] : [...named],
+  );
+};
+
+/** For the page after: who lost it, in its address, since the key no longer has them. */
+export const lostQuery = (
+  lost: readonly string[],
+): Readonly<Record<string, string>> =>
+  lost.length === 0
+    ? {}
+    : {
+        lost: lost
+          .filter((l) => LOGIN.test(l))
+          .slice(0, LOST_NAMED)
+          .join(","),
+        of: String(lost.length),
+      };
+const LOGIN = /^[\w.-]+\/[\w.-]+$/;
+
+/** What that page says of them, "" for nobody. One that has the key now isn't said to have lost it. */
+export function lostText(
+  q: URLSearchParams,
+  uses: readonly KeyUse[],
+  now: number,
+): string {
+  const has = new Set(
+    uses.filter((u) => !ended(u, now)).map((u) => u.login ?? ""),
+  );
+  const lost = (q.get("lost") ?? "")
+    .split(",")
+    .filter((l) => LOGIN.test(l) && !has.has(l));
+  if (lost.length === 0) return "";
+  const of = Number(q.get("of"));
+  return ` So ${namesOf(lost, Number.isSafeInteger(of) ? Math.max(of, lost.length) : lost.length)} can't use it anymore.`;
+}
+
+/** Beside the box, before it's pressed: each agent that passed the key on, and who loses it if that's taken back. */
+export const passersOf = (
+  uses: readonly KeyUse[],
+  /** The agent named in the form; "" for none yet. */
+  to: string,
+  now: number,
+): readonly { readonly login: string; readonly lose: string }[] =>
+  uses.flatMap((u) => {
+    if (u.fromId !== null || u.login === undefined || ended(u, now)) return [];
+    if (to !== "" && u.login !== to) return [];
+    const lose = losesBelow(uses, u.agentId, now);
+    return lose.length === 0 ? [] : [{ login: u.login, lose: namesOf(lose) }];
+  });
+
 /** An agent another one passed the key on to. */
 export interface KeyPassed {
   readonly agentId: number;
+  /** The agent it got it from. */
+  readonly fromId: number | null;
   readonly login: string | undefined;
   /** The agent it got it from; undefined when the directory has it no more. */
   readonly from: string | undefined;
