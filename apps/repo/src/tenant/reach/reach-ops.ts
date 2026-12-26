@@ -3096,15 +3096,22 @@ const hasToLose = (
   sql: SqlStorage,
   repoId: number,
   accountId: number,
-): boolean =>
-  ReachSql.selectAccess(sql, repoId, accountId) !== undefined ||
-  ReachSql.isInvitedTo(sql, repoId, accountId) ||
-  ReachSql.chainRankOn(
-    sql,
-    repoId,
-    [accountId, ...(DirectorySql.selectChain(sql, accountId) ?? [])],
-    { public: false, direct: true },
-  ) > 0;
+): boolean => {
+  if (
+    ReachSql.selectAccess(sql, repoId, accountId) !== undefined ||
+    ReachSql.isInvitedTo(sql, repoId, accountId)
+  )
+    return true;
+  // With no chain known here yet, nothing says what its person has, so "all of" counts for nothing.
+  const chain = DirectorySql.selectChain(sql, accountId);
+  return (
+    chain !== null &&
+    ReachSql.chainRankOn(sql, repoId, [accountId, ...chain], {
+      public: false,
+      direct: true,
+    }) > 0
+  );
+};
 
 /** Whether the caller holds a role on this repository, its being public left out. */
 const hasRole = (access: Tenant.ContextAccess, repoId: number): boolean =>

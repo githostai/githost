@@ -23436,7 +23436,7 @@ describe("an agent an agent made", () => {
   it("tells a lead of no repository it can't see through an agent of its own with all of them", async () => {
     const repo = REPOS.orgRepo;
     const NOBODYS = 987_654;
-    const known = (id: number, chain: readonly number[]) =>
+    const known = (id: number, chain: readonly number[] | undefined) =>
       deliver(org, { kind: "account", id }, [
         {
           type: "account/created",
@@ -23449,7 +23449,17 @@ describe("an agent an agent made", () => {
           name: "agent-" + String(id),
         },
         standingEvent(2, id, 0),
-        { type: "account/chain", seq: 3, at: 0, accountId: id, chain },
+        ...(chain === undefined
+          ? []
+          : [
+              {
+                type: "account/chain" as const,
+                seq: 3,
+                at: 0,
+                accountId: id,
+                chain,
+              },
+            ]),
       ]);
     const takes = async (
       lead: number,
@@ -23489,12 +23499,22 @@ describe("an agent an agent made", () => {
     const LEAD = 2 ** 40 + 960;
     // Made by an owner, and the lead has a role there, but its token is for no repository.
     const NARROW = 2 ** 40 + 970;
+    // As LEAD, but only the directory knows who made its helper: the chain hasn't come here yet.
+    const EARLY = 2 ** 40 + 980;
+    const agent = env.directory.prepare(
+      "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id) VALUES (?1, ?2, ?3, ?3, ?4)",
+    );
+    await env.directory.batch([
+      agent.bind(EARLY, A.org, "early", A.stranger),
+      agent.bind(EARLY + 1, A.org, "early-helper", EARLY),
+    ]);
     for (const [lead, root] of [
       [LEAD, A.stranger],
       [NARROW, A.person],
+      [EARLY, A.stranger],
     ] as const) {
       await known(lead, [root]);
-      await known(lead + 1, [lead, root]);
+      await known(lead + 1, lead === EARLY ? undefined : [lead, root]);
       await ok(
         org,
         "PUT",
@@ -23514,6 +23534,7 @@ describe("an agent an agent made", () => {
     expect(missing[0]).toBe(404);
     expect(await takes(LEAD, A.stranger, "all", repo)).toEqual(missing);
     expect(await takes(LEAD, A.stranger, "all", repo)).toEqual(missing);
+    expect(await takes(EARLY, A.stranger, "all", repo)).toEqual(missing);
     // One that does reach it is taken off, and then there's nothing left to take.
     expect((await takes(NARROW, A.person, [], repo))[0]).toBe(204);
     expect(await takes(NARROW, A.person, [], repo)).toEqual(missing);
