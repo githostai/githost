@@ -594,6 +594,7 @@ const failing = (
   check: { name: "test", url: null, run: 12 },
   commit: null,
   on,
+  working: [],
   checking: false,
 });
 
@@ -619,8 +620,13 @@ void test("one failing branch is said whole, several are counted, and beside any
 });
 
 void test("only a failing branch is news: passing and not known yet show nothing, one that nobody is on first", () => {
-  const repo = (name: string, checks: unknown) =>
+  const repo = (
+    name: string,
+    checks: unknown,
+    working?: readonly { readonly accountId: number; readonly login: string }[],
+  ) =>
     ({
+      ...(working === undefined ? {} : { working }),
       repoId: 1,
       name,
       ownerLogin: "harbor",
@@ -629,6 +635,18 @@ void test("only a failing branch is news: passing and not known yet show nothing
     }) as never;
   const on = { number: 7, title: "Fix the floor", isPull: false };
   const found = failingOf([
+    repo(
+      "in-hand",
+      {
+        state: "failing",
+        since: 2,
+        commit: "d",
+        check: null,
+        newer: null,
+        on: { ...on, number: 8 },
+      },
+      [{ accountId: 5, login: "gate-green" }],
+    ),
     repo("passing", {
       state: "passing",
       since: 1,
@@ -664,10 +682,18 @@ void test("only a failing branch is news: passing and not known yet show nothing
     }),
   ]);
   assert.deepEqual(
-    found.map((f) => [f.repo, f.branch, f.checking, f.on?.number ?? null]),
+    found.map((f) => [
+      f.repo,
+      f.branch,
+      f.checking,
+      f.on?.number ?? null,
+      f.working,
+    ]),
     [
-      ["harbor/later", "trunk", true, null],
-      ["harbor/first", "trunk", false, 7],
+      ["harbor/later", "trunk", true, null, []],
+      ["harbor/first", "trunk", false, 7, []],
+      // The longest failing of the three, and last: an agent is on it.
+      ["harbor/in-hand", "trunk", false, 8, ["harbor/gate-green"]],
     ],
   );
   assert.equal(

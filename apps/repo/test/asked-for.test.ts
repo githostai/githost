@@ -1128,3 +1128,180 @@ it("costs what it declares, however many agents have the words", async () => {
     expect(none.read).toBeLessThanOrEqual(100);
   }
 }, 60_000);
+
+it("says who's at work on what's about a failing branch, and to whoever may not know, what it says when nobody is", async () => {
+  const checks = (on: number | null) => ({
+    type: "repo/checks",
+    repoId: HELD,
+    checks: {
+      state: "failing",
+      since: 5,
+      commit: "a".repeat(40),
+      check: { name: "test", url: null, run: 7 },
+      newer: null,
+      on: on === null ? null : { number: on, title: "It fails", isPull: false },
+    },
+  });
+  const byName = async (seal: string): Promise<string> => {
+    const { status, text } = await answer(
+      "POST",
+      "/directory/repos/by-name",
+      seal,
+      { names: ["held"] },
+    );
+    expect(status, text).toBe(200);
+    return text;
+  };
+  const working = async (seal: string): Promise<unknown> =>
+    (
+      JSON.parse(await byName(seal)) as {
+        repos: { working?: { accountId: number }[] }[];
+      }
+    ).repos.map((r) => r.working?.map((a) => a.accountId));
+  /** Its session is up, or it has none. */
+  const run = (accountId: number, up: boolean) =>
+    inOrg((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET run_state = ? WHERE account_id = ?",
+        up ? "running" : "none",
+        accountId,
+      );
+    });
+  const token = (
+    id: number,
+    repos: "all" | readonly number[],
+    scopes: Readonly<Record<string, "read">>,
+  ) =>
+    person(id, {
+      id: "t9",
+      repos,
+      scopes: { metadata: "read", checks: "read", ...scopes },
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      agentsOrg: null,
+    });
+  const lead = await agentOf([MINE], "Lead the repairs");
+  const helper = await agentOf([MINE, lead], "Stand by");
+  // A colleague who reads the repository and answers for none of them; and somebody outside who has a role on it.
+  await inOrg((sql) => {
+    for (const id of [THEIRS, A.stranger])
+      sql.exec(
+        "INSERT OR REPLACE INTO access (repo_id, account_id, role) VALUES (?, ?, 'read')",
+        HELD,
+        id,
+      );
+    sql.exec("UPDATE repos SET visibility = 'public' WHERE repo_id = ?", HELD);
+  });
+  await deliver("repo", HELD, titled(HELD, 23, "It fails"), checks(23));
+  const leadSeal = await testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: {
+      kind: "agent",
+      id: lead,
+      login: "octo-org/a" + String(lead),
+      owner: A.org,
+      chain: [MINE],
+      token: null,
+      credential: { kind: "signed-in" },
+      session: null,
+      grantVersion: 1,
+    },
+  });
+  await deliver("account", lead, {
+    type: "account/standing",
+    accountId: lead,
+    version: 1,
+    state: "live",
+    stopped: null,
+    given: null,
+  });
+  await inOrg((sql) => {
+    sql.exec(
+      "INSERT OR REPLACE INTO members (account_id, role) VALUES (?, 'member')",
+      lead,
+    );
+  });
+  const words = { issues: "read", pull_requests: "read" } as const;
+  const others = {
+    colleague: theirs,
+    outside: await person(A.stranger),
+    visitor: await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "resolve", anonymous: true },
+    }),
+    "a token without pull requests": await token(MINE, "all", {
+      issues: "read",
+    }),
+    "a token for one repository": await token(MINE, [HELD], words),
+  };
+  const before = new Map<string, string>();
+  for (const [who, seal] of Object.entries(others))
+    before.set(who, await byName(seal));
+  expect(await working(mine)).toEqual([undefined]);
+
+  const goal = goalOf(helper, "octo-org/held#23");
+  await deliver("account", helper, goal);
+  // It has the goal and no session: nobody is at work on it.
+  expect(await working(mine)).toEqual([undefined]);
+  await run(helper, true);
+  for (const [who, seal] of Object.entries({
+    person: mine,
+    owner,
+    "its lead": leadSeal,
+    "a token for all of it": await token(MINE, "all", words),
+  }))
+    expect(await working(seal), who).toEqual([[helper]]);
+  for (const [who, seal] of Object.entries(others))
+    expect(await byName(seal), who).toBe(before.get(who));
+  expect(before.get("visitor")).toContain('"state":"failing"');
+
+  // Whatever stops it, or ends the job, it isn't on it.
+  for (const [column, value] of [
+    ["stopped_at", 5],
+    ["exhausted_at", 5],
+    ["needs", "stuck"],
+  ] as const) {
+    const set = (to: string | number | null) =>
+      inOrg((sql) => {
+        sql.exec(
+          `UPDATE agent_listing SET ${column} = ? WHERE account_id = ?`,
+          to,
+          helper,
+        );
+      });
+    await set(value);
+    expect(await working(mine), column).toEqual([undefined]);
+    await set(null);
+  }
+  expect(await working(mine)).toEqual([[helper]]);
+  await deliver("account", helper, now(goal, { state: "says_done" }));
+  expect(await working(mine)).toEqual([undefined]);
+  await deliver("account", helper, goalOf(helper, "octo-org/held#24"));
+  expect(await working(mine)).toEqual([undefined]);
+
+  // Many at it, and more that were: three are named, within what the route declares.
+  for (let i = 0; i < 25; i++) {
+    const id = await agentOf([MINE], "octo-org/held#23");
+    await run(id, true);
+  }
+  expect(await working(mine)).toEqual([
+    [expect.any(Number), expect.any(Number), expect.any(Number)],
+  ]);
+  for (const seal of [mine, theirs, owner]) {
+    const used = await ownRowsOf(org, () => byName(seal));
+    console.log("WHO IS ON IT", JSON.stringify(used));
+    // One name, and one failing branch of the three it may look at.
+    expect(used.read).toBeLessThanOrEqual(10 + 14 + 100);
+  }
+  await inOrg((sql) => {
+    sql.exec("UPDATE repos SET visibility = 'private' WHERE repo_id = ?", HELD);
+    sql.exec(
+      "DELETE FROM access WHERE account_id IN (?, ?)",
+      THEIRS,
+      A.stranger,
+    );
+  });
+}, 30_000);

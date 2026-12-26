@@ -186,9 +186,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/directory/repos/by-name",
     accepts: [principal, service(["repo"], "resolve")],
     subrequests: 1,
-    summary: "≤100 names to repositories, ranked for the principal.",
-    // Each name is the rule's own reads, about 13: 70 for five.
-    rows: { read: 10, written: 0, each: { read: 14, written: 0, most: 100 } },
+    summary:
+      "≤100 names to repositories, ranked for the principal; on up to three whose default branch is failing, which of the owner's agents are at work on what's about it, of those whose goals the principal may read.",
+    // Each name is the rule's own reads, about 13: 70 for five. And who's at work on up to three failing branches, at most
+    // 100 rows each (asked-for.test.ts).
+    rows: { read: 310, written: 0, each: { read: 14, written: 0, most: 100 } },
   },
   {
     aspect: "directory",

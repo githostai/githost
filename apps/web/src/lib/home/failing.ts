@@ -40,12 +40,21 @@ export interface Failing {
     readonly title: string;
     readonly isPull: boolean;
   } | null;
+  /**
+   * The agents at work on it: the logins of up to three with that as their goal. Empty where none is, and where the reader
+   * may not know of one, so it never says that nobody is (githost#1132).
+   */
+  readonly working: readonly string[];
   /** A newer commit is still being checked, so it may be fixed already. */
   readonly checking: boolean;
 }
 
 /** The most failing branches Home names; past them, how many more. */
 export const FAILING_SHOWN = 3;
+
+/** How far one is from being mended, as far as anybody knows: nothing is about it, something is, or an agent is on it. */
+const along = (f: Failing): number =>
+  f.on === null ? 0 : f.working.length === 0 ? 1 : 2;
 
 /** Of the repositories read, those whose default branch is failing: first those nobody is known to be on, then the longest failing. */
 export function failingOf(repos: readonly Found[]): Failing[] {
@@ -61,15 +70,17 @@ export function failingOf(repos: readonly Found[]): Failing[] {
           check: c.check,
           commit: c.commit,
           on: c.on,
+          // The owner's own agents: where an agent has the repository, its owner's are its person's.
+          working: (r.working ?? []).map(
+            (a) => `${r.ownerLogin.split("/")[0] ?? r.ownerLogin}/${a.login}`,
+          ),
           checking: c.newer === "checking",
         },
       ];
     })
     .sort((a, b) =>
-      (a.on === null) !== (b.on === null)
-        ? a.on === null
-          ? -1
-          : 1
+      along(a) !== along(b)
+        ? along(a) - along(b)
         : a.since !== b.since
           ? a.since - b.since
           : a.repo.localeCompare(b.repo),

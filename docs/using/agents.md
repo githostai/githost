@@ -111,6 +111,10 @@ When a repository's default branch fails its checks and nothing open is about it
 it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
 Choose one, and it's assigned an issue that says what failed.
 
+Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
+agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. With no name there, somebody may still
+be on it: open the issue to see.
+
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that
 it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
 agent says what it's on, its own words are shown instead. People who can't see how the agent stands see only

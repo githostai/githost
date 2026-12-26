@@ -128,6 +128,30 @@ const issueNow = (
       .toArray()[0]?.title ?? "",
 });
 
+/**
+ * The agents at work on the issue, as their present goal, whoever asked first first: up, with their goal neither done nor
+ * said to be, and with nothing that stops them. Of the newest `look` goals ever set on it, so at most three rows each.
+ */
+const selectWorking = (
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  look: number,
+): readonly { readonly accountId: number; readonly login: string }[] =>
+  sql
+    .exec<{ accountId: number; login: string }>(
+      "SELECT l.account_id AS accountId, l.login AS login FROM (SELECT id, account_id, now, state FROM job " +
+        "INDEXED BY job_issue WHERE repo_id = ? AND number = ? ORDER BY id DESC LIMIT ?) AS j " +
+        "CROSS JOIN agent_listing AS l ON l.account_id = j.account_id " +
+        "WHERE j.now = 1 AND j.state = 'working' AND l.revoked_at IS NULL AND l.stopped_at IS NULL " +
+        "AND l.exhausted_at IS NULL AND l.run_state IN ('starting', 'running', 'asleep', 'unheard') " +
+        "AND (l.needs IS NULL OR l.needs <> 'stuck') ORDER BY j.id",
+      repoId,
+      number,
+      look,
+    )
+    .toArray();
+
 /** It isn't its agent's present goal. Its entry in the index is written with the rest of it, as that's told. */
 function setPast(sql: SqlStorage, id: number): void {
   sql.exec("UPDATE job SET now = 0 WHERE id = ?", id);
@@ -333,6 +357,7 @@ export {
   saidSince,
   selectNextAt,
   selectNow,
+  selectWorking,
   setPast,
   setSaid,
 };
