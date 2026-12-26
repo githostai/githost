@@ -112,6 +112,17 @@ Every repository on the instance, by id, from the directory's primary, those
 that were deleted and can still be restored among them, by themselves or with their organization. `200` `[{"name", "full_name", "id", "createdAt", "deletedAt"}]`:
 `deletedAt` is when the repository or its organization was deleted, or `null` for one that's there. `Link: rel="next"` when the page is full. One D1 query.
 
+### `GET /api/admin/agents?after=<id>&limit=500` (admin)
+
+Every owned agent on the instance, by id, retired ones among them. `200` `[{"name", "id", "retired"}]`. An agent is told from another
+that once had its name by its `id`. `Link: rel="next"` when the page is full. One D1 query.
+
+### `POST /api/admin/accounts/:name/retell` (admin)
+
+An agent, by `owner%2Fname` or its id, retired or not, tells its owner's search every goal it was ever given again, from its queue: `202`
+`{"telling": true}`. `GET` answers `{"telling": false}` once search has them all. For an upgrade that needs it, or a search that lacks
+[an agent's earlier jobs](../selfhost/data.md#and-agents-earlier-jobs). Nobody is notified, and asking twice does no harm.
+
 ### `GET /api/admin/accounts/:login` (admin)
 
 One account's profile: `{"login", "id", "type", "name", "bio", "owner",

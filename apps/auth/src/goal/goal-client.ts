@@ -52,6 +52,8 @@ async function goalHistory(
   ref: Account.Ref,
   q: {
     readonly before: number | null;
+    /** In place of `before`: the page with the goal set at this moment first. */
+    readonly set_at?: number | null | undefined;
     readonly limit: number | null;
   },
 ): Promise<Goal.History> {
@@ -59,10 +61,28 @@ async function goalHistory(
     access,
     ref,
     "GET",
-    "/goal/history" + query(q),
+    "/goal/history" +
+      query({ before: q.before, set_at: q.set_at ?? null, limit: q.limit }),
     null,
   );
-  return response.json<Goal.History>();
+  const history = await response.json<Older<Goal.History, "newest">>();
+  return { ...history, newest: history.newest ?? q.before === null };
+}
+
+/** `GET /goal/told` and `POST /goal/told` (S(api, admin)): whether its home is still being told its goals again, or tell it. */
+async function goalsTold(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  method: "GET" | "POST",
+): Promise<Goal.Telling> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    method,
+    "/goal/told",
+    null,
+  );
+  return await response.json<Goal.Telling>();
 }
 
 /** `POST /goal/claim`: the agent itself says its goal is done. */
@@ -160,6 +180,7 @@ export {
   getGoal,
   goalHistory,
   goalOpens,
+  goalsTold,
   restOnGoal,
   setGoal,
 };

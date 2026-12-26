@@ -312,7 +312,10 @@ interface AccountGoalEvent extends StreamEventBase {
   /** The agent. */
   readonly accountId: number;
   readonly state: Listing.GoalState;
+  /** Its first line, cut to what a list has room for. */
   readonly sentence: string;
+  /** All of it, for search (githost#1127); left out in a fact told before it was carried. */
+  readonly words?: string | undefined;
   readonly setBy: number;
   readonly setAt: number;
   readonly claim: Listing.GoalClaim | null;

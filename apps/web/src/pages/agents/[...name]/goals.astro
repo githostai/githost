@@ -2,7 +2,7 @@
 // The goals an agent has had, under its own header, newest first: what was asked, by whom, and what came of it.
 // For whoever may read its sessions, as its account decides (lib/account/goals-had.ts).
 //
-// Calls: goalsHad's 8 at most, plus the shell's two: 10.
+// Calls: goalsHad's 10 at most, plus the shell's two: 12.
 import AgentHeader from "../../../components/agents/AgentHeader.astro";
 import Time from "../../../components/Time.astro";
 import ProfileLayout from "../../../layouts/ProfileLayout.astro";
@@ -11,6 +11,7 @@ import { goalsHad } from "../../../lib/account/goals-had";
 import type { GoalHad } from "../../../lib/account/goals-of";
 import { agentPath, goalsPath, issuePath, loginParam, profilePath, pullPath } from "../../../lib/format";
 import { load } from "../../../lib/page";
+import { statusInTwo } from "../../../lib/status-html";
 import { refKey } from "../../../lib/status-refs";
 import { readmeHtml } from "@githost/lib/project-markdown";
 
@@ -22,11 +23,16 @@ if (me === null || viewer === null) return Astro.redirect(`/signin?${new URLSear
 const here = goalsPath(name);
 const asked = Astro.url.searchParams.get("before") ?? "";
 const before = /^\d{1,15}$/.test(asked) ? Number(asked) : null;
-const read = await load(Astro, () => goalsHad(services, name, before, true));
+/** One a search found: it comes first, and is marked. */
+const askedAt = /^\d{1,15}$/.exec(Astro.url.searchParams.get("goal") ?? "")?.[0];
+const found = askedAt === undefined || before !== null ? null : Number(askedAt);
+const read = await load(Astro, () => goalsHad(services, name, before, found, true));
 if (read instanceof Response) return read;
-const { about, goals, nameOf, links, older } = read;
+const { about, goals, saidDuring, nameOf, links, older } = read;
 const head = headerOf(about, { id: viewer, login: me.name }, { fundedAt: null, now: Date.now() }, []);
 const { login, short } = head;
+/** Retired or revoked, it works on nothing: the goal it was left with is the last it had. */
+const gone = head.retired || head.revoked;
 /** An issue is named only to a viewer who reads its repository; one set as an issue alone goes by that issue's title. */
 const said = (g: GoalHad) => {
   const ref = g.issue === null ? null : { repo: g.issue.repository, number: g.issue.number };
@@ -51,18 +57,26 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
       <ol class="gh-list" aria-labelledby="gh-h">
         {goals.map((g) => {
           const { words, issue } = said(g);
+          const during = saidDuring.get(g.setAt);
+          const last = during === undefined ? null : statusInTwo(during.text);
           return (
-            <li class="gh-item" id={`goal-${String(g.seq)}`}>
+            <li class:list={["gh-item", { "gh-found": g.setAt === found }]} id={g.setAt === found ? `asked-${String(g.setAt)}` : `goal-${String(g.seq)}`}>
               <h2 class="gh-words">{words}</h2>
               <p class="gh-meta">
-                <strong class:list={["gh-end", { "is-now": g.ended === null }]}>{g.ended === null ? "Its goal now" : COMES_TO[g.ended]}</strong>
+                <strong class:list={["gh-end", { "is-now": g.ended === null && !gone }]}>{g.ended === null ? (gone ? "Its last goal" : "Its goal now") : COMES_TO[g.ended]}</strong>
                 {" · "}Set by {g.setBy === viewer ? "you" : <a href={profilePath(nameOf(g.setBy))}>{nameOf(g.setBy)}</a>} <Time at={g.setAt} />
                 {issue !== null && <> · <a href={issue.href}>{issue.label}</a></>}
               </p>
               {g.answers.map((a) => (
-                <p class="gh-answer">{a.by === viewer ? "You" : <a href={profilePath(nameOf(a.by))}>{nameOf(a.by)}</a>} {a.pull !== null ? <>{a.verdict === "done" ? "merged" : "asked for changes on"} <a href={pullPath(a.pull.repo, a.pull.number)}>{`${a.pull.repo}#${String(a.pull.number)}`}</a></> : a.verdict === "done" ? "called it done" : "said not yet"} <Time at={a.at} />{a.pull !== null && `, so it ${a.verdict === "done" ? "was done" : "wasn't done yet"}.`}{a.pull === null && a.reason.trim() !== "" && <>: <q>{a.reason.trim()}</q></>}</p>
+                <p class="gh-answer">{a.by === viewer ? "You" : <a href={profilePath(nameOf(a.by))}>{nameOf(a.by)}</a>} {a.pull !== null ? <>{a.verdict === "done" ? "merged" : "asked for changes on"} {links.get(refKey(a.pull)) == null ? "its pull request" : <a href={pullPath(a.pull.repo, a.pull.number)}>{`${a.pull.repo}#${String(a.pull.number)}`}</a>}</> : a.verdict === "done" ? "called it done" : "said not yet"} <Time at={a.at} />{a.pull !== null && `, so it ${a.verdict === "done" ? "was done" : "wasn't done yet"}.`}{a.pull === null && a.reason.trim() !== "" && <>: <q>{a.reason.trim()}</q></>}</p>
               ))}
               {g.answers.length === 0 && g.claimedAt !== null && <p class="gh-answer">{short} said it was done <Time at={g.claimedAt} />.{g.ended !== null && " Nobody answered."}</p>}
+              {during !== undefined && last !== null && (
+                <div class="gh-said">
+                  <p>What it last said then, <Time at={during.at} />:</p>
+                  <div class="markdown status-md" set:html={last.lead + last.rest} />
+                </div>
+              )}
               {g.body !== null && g.body.trim() !== "" && (
                 <details class="gh-brief"><summary>Its brief</summary><div class="markdown" set:html={readmeHtml(g.body)} /></details>
               )}
@@ -73,7 +87,7 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
     )}
     <p class="gh-page">
       {older !== null && <a href={`${here}?${new URLSearchParams({ before: String(older) })}`}>Older goals</a>}
-      {before !== null && <a href={here}>The newest goals</a>}
+      {(before !== null || found !== null) && <a href={here}>The newest goals</a>}
       <a href={agentPath(login)}>Back to {short}</a>
     </p>
   </div>
@@ -84,11 +98,18 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
   .gh-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); }
   .gh-item { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--pad-row); overflow-wrap: anywhere; }
   .gh-item + .gh-item { border-top: 1px solid var(--border-muted); }
+  .gh-found { background: var(--bg-selected); scroll-margin-top: var(--space-5); }
+  /* Its color keeps within the card's rounded corners. */
+  .gh-item:first-child { border-start-start-radius: var(--radius-container); border-start-end-radius: var(--radius-container); }
+  .gh-item:last-child { border-end-start-radius: var(--radius-container); border-end-end-radius: var(--radius-container); }
   .gh-words { margin: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); white-space: pre-line; }
   .gh-meta, .gh-answer { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .gh-end { font-weight: var(--fw-medium); color: var(--fg-default); }
   .gh-end.is-now { color: var(--fg-success); }
   .gh-answer { color: var(--fg-default); }
+  .gh-said { font-size: var(--text-sm); }
+  .gh-said p { margin: 0; }
+  .gh-said > p { color: var(--fg-muted); }
   .gh-brief { font-size: var(--text-sm); }
   .gh-brief .markdown { margin-top: var(--space-inline); }
   .gh-page { display: flex; flex-wrap: wrap; gap: var(--space-parts); margin: 0; font-size: var(--text-sm); }

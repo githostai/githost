@@ -241,9 +241,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
     const first = await line();
     check(
-      "what a merge left comes before that nobody else waits",
+      "what a merge left is said, and never that nobody waits",
       first.indexOf("left you something to do") > 0 &&
-        first.endsWith("None of your other agents is waiting for you."),
+        !first.includes("is waiting for you"),
       first,
     );
     await four("two");

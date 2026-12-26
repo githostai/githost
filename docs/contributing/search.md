@@ -96,11 +96,17 @@ A name often says what the work is, so part of one finds an agent only for whoev
 **People remember what they asked for, and seldom which agent has it** ([#1126](https://githost.ai/githost/githost/issues/1126)). So the
 words of a goal find its agent too, whether it's under way, waiting or done (`GET /agents/asked-for`). The names after a comment's `@` ask the same.
 
-- **Each owner's Tenant keeps an entry an agent** (`asked_for`): its goal's words, or the title of the issue here that the goal is.
-  Whoever is above the agent is a word in the entry too, so a member's own are found in the index, however many others match.
+- **Each owner's Tenant keeps an entry for each goal its agents were ever given** (`job`,
+  [#1127](https://githost.ai/githost/githost/issues/1127)): its words whole, or the title of the issue here that the goal is, with who set it,
+  what came of it and which status the agent posted last while it had it. Never the brief. Earlier ones come apart from those agents have now.
+  Whoever is above the agent is a word in the entry too, so a member's own are found in the index, however many others match. Handing an agent
+  on rewrites that word on each of its goals: 1,000 took 135 ms and 2,008 rows.
+- **It's a copy.** An agent's account keeps its goals for good and tells each change (`account/goal`, whose `words` are the goal whole).
+  It can tell them all again, 50 at a time (`goal/tell-again`): asked by an administrator, or by itself after a recovery. Each page says which
+  stretch of time it covers, so a goal the recovery undid goes from the copy.
 - **Every match is judged for the reader before anything is counted, cut or put in order:** a goal is for whoever answers for the agent,
   and an issue's title for whoever reads its repository as well. That includes deciding that no goal has every word. A goal they may not
   read changes nothing in the answer, and `asked-for.test.ts` compares whole answers to hold it.
   That's exact up to 500 matches. Past those, the 500 newest made are judged, so a readable one may be left out.
 - **SQLite's own rank isn't used.** It weighs a word by how many entries have it, other people's goals included. The last asked comes first.
-- **Not found:** a goal that an agent had before the one it has, a retired agent's, and an issue in another owner's repository by its title.
+- **Not found:** the brief beside a goal, and an issue in another owner's repository by its title.

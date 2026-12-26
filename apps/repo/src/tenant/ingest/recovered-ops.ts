@@ -11,7 +11,6 @@
 // only revoked kept its rows, and has them again.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import * as AskedForOps from "../asked-for/asked-for-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
@@ -116,7 +115,7 @@ function startedOver(
     ListingSql.fill(sql, entity.tenantId, id);
     ListingSql.recount(sql);
   }
-  AskedForOps.follow(context, id);
+  // Its goals too, in their own time: its account tells them all again (goal/tell-again).
 }
 
 export { checkBehind, checkVersion, startedOver };

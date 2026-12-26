@@ -1250,6 +1250,15 @@ class TenantDomain extends DurableObject<Env> {
       case "feed":
         return this.feed(access, key, url);
       case "asked-for":
+        if (key === "PUT /agents/goals") {
+          const goals = AskedForOps.toldAgainOf(await readObject(request));
+          access.context.storage.transactionSync(() => {
+            AskedForOps.toldAgain(access.context, goals);
+          });
+          return noContent();
+        }
+        if (key === "GET /agents/goals")
+          return json(AskedForOps.during(access, url.searchParams));
         return json(
           await AskedForOps.find(access, AskedForOps.queryOf(url.searchParams)),
         );

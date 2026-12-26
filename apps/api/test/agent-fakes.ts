@@ -88,8 +88,12 @@ function agentAccount(s: Sent): Answer | undefined {
   if (path === "/goal/history")
     return {
       status: 200,
-      body: { acts: [], next: null } satisfies Goal.History,
+      body: { acts: [], next: null, newest: true } satisfies Goal.History,
     };
+  if (path === "/goal/told")
+    return s.method === "POST"
+      ? { status: 202, body: { telling: true } satisfies Goal.Telling }
+      : { status: 200, body: { telling: false } satisfies Goal.Telling };
   if (path === "/usage/goals" && s.method === "GET")
     return {
       status: 200,

@@ -25,15 +25,36 @@ const termOf = (word: string): string =>
 /** An account as the index's word for it, in its own column. */
 const chainWord = (accountId: number): string => "c" + String(accountId);
 
-/** The goals with every one of `words`, or with `any` of them; under `above` alone, where that's said. */
+/** Which goals: those the agents have now, or those from before. */
+type Which = "now" | "was";
+
+const whichWord = (which: Which): string => "x" + which;
+
+/** The goals of `which` with every one of `words`, or with `any` of them; under `above` alone, where that's said. */
 const matchOf = (
   words: readonly string[],
   any: boolean,
+  which: Which,
   above: number | undefined,
 ): string =>
-  (above === undefined ? "" : "{chain} : (" + chainWord(above) + ") AND ") +
-  "{asked} : (" +
+  "{who} : (" +
+  whichWord(which) +
+  (above === undefined ? "" : " AND " + chainWord(above)) +
+  ") AND {asked} : (" +
   words.map(termOf).join(any ? " OR " : " AND ") +
   ")";
 
-export { chainWord, matchOf, wordsOf };
+/** The least of their words two goals share, of all that either has, to be one job asked twice. */
+const SAME = 0.8;
+
+/** Whether two goals say nearly the same: somebody mended a word and asked again. */
+function nearlySame(a: string, b: string): boolean {
+  if (a === b) return true;
+  const of = new Set(tokenize(a));
+  const other = new Set(tokenize(b));
+  const both = [...of].filter((w) => other.has(w)).length;
+  return both > 0 && both >= SAME * (of.size + other.size - both);
+}
+
+export { chainWord, matchOf, nearlySame, whichWord, wordsOf };
+export type { Which };

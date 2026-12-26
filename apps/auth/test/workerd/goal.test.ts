@@ -5,6 +5,7 @@ import { goalMessageId } from "@githost/lib/inbound";
 import * as ChainSince from "@githost/lib/chain-since";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
+import { AskedFor } from "@githost/repo/tenant";
 import * as RunnerQueueParse from "@githost/repo/runner-queue-parse";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import {
@@ -19,6 +20,7 @@ import * as Goal from "../../src/goal/goal.ts";
 import * as GoalIssueOps from "../../src/goal/goal-issue-ops.ts";
 import * as GoalOps from "../../src/goal/goal-ops.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
+import * as GoalToldOps from "../../src/goal/goal-told-ops.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -34,6 +36,7 @@ import {
 } from "./replay.ts";
 
 const AGENT = ACCOUNTS.agent;
+const { MAX_TOLD } = AskedFor;
 /** mona/notes, where a goal's issue is. */
 const NOTES = 4343;
 /** An agent of the person's, above AGENT in its chain where a test puts it there. */
@@ -313,6 +316,33 @@ describe("an agent's goal", () => {
     await refuse(false);
     const again = await next();
     expect(await told(again)).toEqual([byPerson(11)]);
+    expect(await queued()).toBe(0);
+    // Its storage goes back to when its goal was another issue, and what it had told goes back with it: they agree,
+    // though notes has heard since that this goal ended. Asked to tell again, it does.
+    const back = await inAgent((c) => GoalSql.selectIssueTold(c.sql, AGENT));
+    const was = await inAgent(
+      (c) =>
+        c.sql
+          .exec("SELECT * FROM Goal WHERE accountId = ?", AGENT)
+          .toArray()[0],
+    );
+    await set(on(12));
+    expect(await told()).toEqual([byPerson(12)]);
+    await inAgent((c) => {
+      const columns = Object.keys(was ?? {});
+      c.sql.exec(
+        `INSERT OR REPLACE INTO Goal (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+        ...Object.values(was ?? {}),
+      );
+      GoalSql.setIssueTold(c.sql, AGENT, back);
+      GoalIssueOps.changed(c);
+    });
+    expect(await queued()).toBe(0);
+    await inAgent((c) => {
+      GoalIssueOps.askTellAgain(c);
+    });
+    expect(await queued()).toBe(1);
+    expect(await told()).toEqual([byPerson(11)]);
     expect(await queued()).toBe(0);
     // Retired with its goal standing: nothing written there is for it any more.
     await inAgent((c) => {
@@ -2030,6 +2060,280 @@ describe("an agent's goal", () => {
       expect(told).toHaveLength(hears ? 1 : 0);
     },
   );
+
+  describe("its home keeps every goal it was given, to search (githost#1127)", () => {
+    const HOME = "t" + String(ACCOUNTS.person);
+    const asAdmin = async (method: "GET" | "POST") => {
+      const response = await stubOf("agent").fetch("https://auth/goal/told", {
+        method,
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("api", "admin", { for: ACCOUNTS.admin })),
+        },
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    /** The pages its home was told, in order. */
+    const pages = async () =>
+      (await sentTo(env.TenantDomain, HOME))
+        .filter((s) => s.path === "/agents/goals")
+        .map((s) => s.body as AskedFor.ToldAgain);
+    const drain = async (): Promise<void> => {
+      for (let i = 0; i < 10; i++) {
+        await runInDurableObject(stubOf("agent"), (_i, state) => {
+          state.storage.sql
+            .exec(
+              "UPDATE actor_queue SET scheduled = 0 WHERE type = 'goal/tell-again' RETURNING messageId",
+            )
+            .toArray();
+        });
+        await runDurableObjectAlarm(stubOf("agent"));
+        const { body } = await asAdmin("GET");
+        if ((body as Goal.Telling).telling === false) return;
+      }
+      throw new Error("still telling");
+    };
+    const named = (sentence: string): Goal.Words => ({ ...WORDS, sentence });
+
+    it("hears a goal's own words whole as it's set, beside the line a list shows, and never its brief", async () => {
+      const long = `Pack the van. ${"Then the boxes. ".repeat(30)}And the insurance.`;
+      await set(named(long));
+      await runDurableObjectAlarm(stubOf("agent"));
+      const events = (await sentTo(env.TenantDomain, HOME))
+        .filter((s) => s.path === "/replication/deliver")
+        .flatMap((s) => (s.body as { events: { type: string }[] }).events)
+        .filter((e) => e.type === "account/goal");
+      const told = Object(events.at(-1)) as object;
+      expect(Reflect.get(told, "words")).toBe(long);
+      expect(String(Reflect.get(told, "sentence")).length).toBeLessThanOrEqual(
+        280,
+      );
+      expect(JSON.stringify(events)).not.toContain(WORDS.body);
+    });
+
+    // How each itself stood: that another took its place is for its home to see, which has them all.
+    it("asked to by an administrator, its account tells each again with what came of it, a page at a time", async () => {
+      await set(named("Finished"));
+      await claim();
+      await judge("done");
+      await set(named("Replaced after it said it was done"));
+      await claim();
+      await set(named("Taken away"));
+      await set(null);
+      await set(named("Sent back"));
+      await claim();
+      await judge("not_yet");
+      expect((await asAdmin("GET")).body).toEqual({ telling: false });
+      expect(await asAdmin("POST")).toEqual({
+        status: 202,
+        body: { telling: true },
+      });
+      await drain();
+      const [page, ...more] = await pages();
+      expect(more).toEqual([]);
+      expect(page).toMatchObject({ accountId: AGENT, after: 0 });
+      expect(
+        page?.goals.map((g) => [
+          g.words,
+          g.state,
+          g.claim !== null,
+          g.called?.verdict ?? null,
+        ]),
+      ).toEqual([
+        ["Sent back", "working", false, "not_yet"],
+        ["Taken away", "cleared", false, null],
+        ["Replaced after it said it was done", "says_done", true, null],
+        ["Finished", "done", false, "done"],
+      ]);
+      expect(JSON.stringify(page)).not.toContain(WORDS.body);
+    });
+
+    // One set before its account told repositories so (githost#1131).
+    it("asked to, it tells the repository of the issue it has as a goal too, where that never heard", async () => {
+      const queued = () =>
+        inAgent(
+          (c) =>
+            c.sql
+              .exec("SELECT 1 FROM actor_queue WHERE type = 'goal/issue'")
+              .toArray().length,
+        );
+      await set({ ...WORDS, issue: { repository: "mona/notes", number: 7 } });
+      await inAgent((c) => {
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'goal/issue'");
+        c.sql.exec("DELETE FROM GoalIssueTold");
+      });
+      expect(await queued()).toBe(0);
+      expect((await asAdmin("POST")).status).toBe(202);
+      expect(await queued()).toBe(1);
+    });
+
+    it("a retired agent's account tells its too", async () => {
+      await set(named("The insurance"));
+      expect((await call("person", "POST", "/retire", {})).status).toBe(202);
+      expect((await asAdmin("POST")).status).toBe(202);
+      await drain();
+      expect(
+        (await pages()).flatMap((p) => p.goals.map((g) => g.words)),
+      ).toEqual(["The insurance"]);
+    });
+
+    it("the pages meet with no goal between them left out or told twice", async () => {
+      const many = MAX_TOLD * 2 + 5;
+      await inAgent((c) => {
+        for (let n = 1; n <= many; n++)
+          GoalSql.set(c.sql, AGENT, named(`Job ${String(n)}`), {
+            by: ACCOUNTS.person,
+            now: n * 10,
+          });
+      });
+      await asAdmin("POST");
+      await drain();
+      const told = await pages();
+      expect(told.map((p) => p.goals.length)).toEqual([MAX_TOLD, MAX_TOLD, 5]);
+      expect(told.flatMap((p) => p.goals.map((g) => g.setAt))).toEqual(
+        Array.from({ length: many }, (_, i) => (many - i) * 10),
+      );
+      expect(told.at(-1)?.after).toBe(0);
+      for (const [i, page] of told.entries()) {
+        if (i > 0) expect(page.until).toBe(told[i - 1]?.after);
+        for (const g of page.goals) {
+          expect(g.setAt).toBeGreaterThan(page.after);
+          expect(g.setAt).toBeLessThanOrEqual(page.until);
+        }
+      }
+    });
+
+    it("of two goals given at one moment it tells the later, also where a page ends between them or a clock stepped back", async () => {
+      await inAgent((c) => {
+        const give = (sentence: string, now: number) =>
+          GoalSql.set(c.sql, AGENT, named(sentence), {
+            by: ACCOUNTS.person,
+            now,
+          });
+        give("Oldest", 5);
+        give("Before the clock was put right", 5_000);
+        give("First at 10", 10);
+        give("Second at 10", 10);
+        for (let n = 2; n <= MAX_TOLD; n++) give(`Job ${String(n)}`, n * 10);
+        give("First at 9,000", 9_000);
+        give("Second at 9,000", 9_000);
+      });
+      await asAdmin("POST");
+      await drain();
+      const told = await pages();
+      const goals = told.flatMap((p) => p.goals);
+      expect(goals).toHaveLength(MAX_TOLD + 2);
+      expect(goals[0]?.words).toBe("Second at 9,000");
+      expect(goals.slice(-2).map((g) => g.words)).toEqual([
+        "Second at 10",
+        "Oldest",
+      ]);
+      // As its home takes them: each inside its page's stretch, and no moment twice.
+      for (const page of told)
+        for (const g of page.goals)
+          expect(g.setAt > page.after && g.setAt <= page.until).toBe(true);
+      expect(new Set(goals.map((g) => g.setAt)).size).toBe(goals.length);
+    });
+
+    it("a page overtaken by an answer is told again, as things stand then", async () => {
+      await set(named("Shine the bell"));
+      await claim();
+      const heard: string[] = [];
+      await runInDurableObject(stubOf("agent"), async (instance) => {
+        if (!(instance instanceof AccountDomain)) throw new Error("no context");
+        const context = instance.view(reads(env.directory), reads(env.signin));
+        if (context === undefined) throw new Error("no context");
+        const home = context.env.TenantDomain;
+        // While the page is on its way, the goal is called done.
+        const slow = new Proxy(home, {
+          get: (target, name) =>
+            name === "getByName"
+              ? () => ({
+                  fetch: () => {
+                    const goal = GoalSql.select(context.sql, AGENT);
+                    if (goal === undefined) throw new Error("no goal");
+                    context.storage.transactionSync(() => {
+                      GoalSql.call(
+                        context.sql,
+                        AGENT,
+                        goal,
+                        {
+                          verdict: "done",
+                          reason: "Shiny.",
+                          evidence: [],
+                          overrules: null,
+                        },
+                        { by: ACCOUNTS.person, now: Date.now() },
+                      );
+                    });
+                    heard.push("the page");
+                    return Promise.resolve(new Response(null, { status: 204 }));
+                  },
+                })
+              : (Reflect.get(target, name) as unknown),
+        });
+        await GoalToldOps.tellAgain(
+          { ...context, env: { ...context.env, TenantDomain: slow } },
+          { type: "goal/tell-again", before: null, until: null },
+        );
+      });
+      expect(heard).toEqual(["the page"]);
+      expect((await asAdmin("GET")).body).toEqual({ telling: true });
+      await drain();
+      const again = await pages();
+      expect(again).toHaveLength(1);
+      expect(again[0]?.goals).toMatchObject([
+        {
+          words: "Shine the bell",
+          state: "done",
+          called: { reason: "Shiny." },
+        },
+      ]);
+    });
+
+    it("an account that isn't an agent has none to tell, and nobody but githost's own API asks", async () => {
+      const person = await stubOf("person").fetch("https://auth/goal/told", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("api", "admin", { for: ACCOUNTS.admin })),
+        },
+      });
+      expect(person.status).toBe(422);
+      await person.text();
+      for (const as of ["person", "agent"] as const)
+        expect((await call(as, "POST", "/goal/told")).status).toBe(403);
+    });
+
+    it("its history starts at the goal a search found, with what ended it, and says whether that's the newest", async () => {
+      await inAgent((c) => {
+        const at = (now: number) => ({ by: ACCOUNTS.person, now });
+        GoalSql.set(c.sql, AGENT, named("First"), at(10));
+        GoalSql.set(c.sql, AGENT, named("Second"), at(20));
+        GoalSql.clear(c.sql, AGENT, at(25));
+        GoalSql.set(c.sql, AGENT, named("Third"), at(30));
+      });
+      const from = async (setAt: number) => {
+        const { status, body } = await call(
+          "person",
+          "GET",
+          `/goal/history?set_at=${String(setAt)}`,
+        );
+        expect(status).toBe(200);
+        const { acts, newest } = body as Goal.History;
+        return [acts.map((a) => a.at), newest];
+      };
+      expect(await from(30)).toEqual([[30, 25, 20, 10], true]);
+      expect(await from(20)).toEqual([[25, 20, 10], false]);
+      expect(await from(10)).toEqual([[10], false]);
+      expect(
+        (await call("person", "GET", "/goal/history?set_at=10&before=3"))
+          .status,
+      ).toBe(422);
+    });
+  });
 
   it("writes two rows for each act", async () => {
     const rows = await inAgent((c) => {

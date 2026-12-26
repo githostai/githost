@@ -1,24 +1,35 @@
-// The asked-for aspect's ops (githost#1126): the owner's agents found by the words of what each was asked for, and the
-// index kept as their goals, their chains and their issues' titles change.
+// The asked-for aspect's ops: every goal the owner's agents were given, found by the words it was asked in (githost#1126,
+// #1127), and kept as goals, chains and issues' titles change.
 //
-// A goal's words are for whoever answers for the agent (listing-ops.ts listedOf's `held`), and an issue's title for
-// whoever reads its repository as well. So each match is judged for this reader before anything is counted, cut or
-// put in order, and before it's decided that no goal has every word: what they're answered is what they'd be
-// answered if the goals they may not read weren't there. FTS5's own rank counts words over the whole index, theirs or
-// not, so it isn't used.
+// A goal's words are for whoever answers for the agent now, as on its page of the goals it had, a retired agent's
+// included; an issue's title is for whoever reads its repository as well. So each match is judged for this reader before
+// anything is counted, cut or put in order, and before it's decided that no goal has every word: what they're answered is
+// what they'd be answered if the goals they may not read weren't there. FTS5's own rank counts words over the whole index,
+// theirs or not, so it isn't used.
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
+import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingOps from "../listing/listing-ops.ts";
+import * as ListingSql from "../listing/listing-sql.ts";
 import * as Listing from "../listing/listing.ts";
 import * as StatusOps from "../status/status-ops.ts";
+import * as StatusSql from "../status/status-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
+import { isInt, isObject, isStr } from "../tenant-parse.ts";
 import type * as Tenant from "../tenant.ts";
-import type * as AskedFor from "./asked-for.ts";
-import { chainWord, matchOf, wordsOf } from "./asked-for-query.ts";
+import * as AskedFor from "./asked-for.ts";
+import {
+  chainWord,
+  matchOf,
+  nearlySame,
+  whichWord,
+  wordsOf,
+  type Which,
+} from "./asked-for-query.ts";
 import * as AskedForSql from "./asked-for-sql.ts";
 
-/** The most matches one search puts in order and judges, the newest agents'. A member's are among their own alone. */
+/** The most matches one search puts in order and judges, those asked last. A member's are among their own agents' alone. */
 const JUDGED = 500;
 /** The longest `q` read. */
 const MAX_QUERY = 256;
@@ -31,10 +42,58 @@ function queryOf(params: URLSearchParams): AskedFor.Query {
   const q = params.get("q") ?? "";
   if (q.trim() === "" || q.length > MAX_QUERY)
     throw invalid("q: 1 to " + String(MAX_QUERY) + " characters");
-  const limit = Number(params.get("limit") ?? "30");
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > Listing.MAX_PAGE)
-    throw invalid("limit: 1 to " + String(Listing.MAX_PAGE));
-  return { q, limit };
+  const count = (name: string, unsaid: number, least: number): number => {
+    const n = Number(params.get(name) ?? String(unsaid));
+    if (!Number.isSafeInteger(n) || n < least || n > Listing.MAX_PAGE)
+      throw invalid(
+        name + ": " + String(least) + " to " + String(Listing.MAX_PAGE),
+      );
+    return n;
+  };
+  return { q, limit: count("limit", 30, 1), earlier: count("earlier", 0, 0) };
+}
+
+/** PUT /agents/goals's body. */
+function toldAgainOf(body: unknown): AskedFor.ToldAgain {
+  if (
+    !isObject(body) ||
+    !isInt(body.accountId) ||
+    !isInt(body.after) ||
+    !isInt(body.until) ||
+    !Array.isArray(body.goals) ||
+    body.goals.length > AskedFor.MAX_TOLD
+  )
+    throw invalid(
+      "accountId, after, until, and goals: at most " +
+        String(AskedFor.MAX_TOLD),
+    );
+  const { accountId, after, until } = body;
+  const goals = body.goals.map((g: unknown): AskedFor.Told => {
+    const state = isObject(g)
+      ? ListingGoal.STATES.find((x) => x === g.state)
+      : undefined;
+    const claim =
+      isObject(g) && g.claim !== null ? ListingGoal.claimOf(g.claim) : null;
+    const called =
+      isObject(g) && g.called !== null ? ListingGoal.callOf(g.called) : null;
+    if (
+      !isObject(g) ||
+      !isInt(g.setAt) ||
+      g.setAt <= after ||
+      g.setAt > until ||
+      !isInt(g.setBy) ||
+      !isStr(g.words) ||
+      g.words === "" ||
+      g.words.length > ListingGoal.MAX_WHOLE ||
+      state === undefined ||
+      claim === undefined ||
+      called === undefined
+    )
+      throw invalid("goals: each a goal, set after `after` and by `until`");
+    const { setAt, setBy, words } = g;
+    return { setAt, setBy, words, state, claim, called };
+  });
+  return { accountId, after, until, goals };
 }
 
 /** Whether the reader may read the repository `id`, each asked of the rows once. */
@@ -53,83 +112,219 @@ function readsRepo(access: Tenant.ContextAccess): (id: number) => boolean {
   };
 }
 
+/** What one reader's search is judged by. */
+interface Search {
+  readonly access: Tenant.ContextAccess;
+  readonly words: readonly string[];
+  readonly above: number | undefined;
+  readonly repo: (id: number) => boolean;
+}
+
+/** Whether one is an earlier asking of what a later one of its agent's, in `later`, asks in nearly the same words. */
+const askedAgain = (
+  job: AskedFor.Kept,
+  later: readonly AskedFor.Kept[],
+): boolean =>
+  !job.now &&
+  job.called === null &&
+  later.some(
+    (l) =>
+      l.accountId === job.accountId &&
+      l.setAt > job.setAt &&
+      nearlySame(l.title ?? l.words, job.title ?? job.words),
+  );
+
 /**
- * The first `most` agents whose goal has the words, of those whose goal the reader may read: every word, or (`any`) those
- * with the most of them first, and then whoever was asked last. All that match are put in order before they're judged, so
- * the best isn't cut off, and each one's place rests on its own goal alone.
+ * The first `most` goals with the words, of those the reader may read: every word, or (`any`) those with the most of them
+ * first, and then whichever was asked last. All that match are put in order before they're judged, so the best isn't cut
+ * off, and each one's place rests on itself alone. One that was asked again in nearly the same words, and is in `later` or
+ * here, isn't said twice.
  */
 function readable(
-  access: Tenant.ContextAccess,
-  words: readonly string[],
+  { access, words, above, repo }: Search,
+  which: Which,
   any: boolean,
-  above: number | undefined,
   most: number,
-  repo: (id: number) => boolean,
-): number[] {
+  later: readonly AskedFor.Kept[],
+): readonly AskedFor.Kept[] {
+  if (most === 0) return [];
   const { sql } = access.context;
-  const matched = AskedForSql.matching(sql, matchOf(words, any, above), JUDGED);
-  const has = new Map(matched.map((m) => [m.accountId, 0]));
-  if (any && matched.length > 0)
+  const matched = AskedForSql.matching(
+    sql,
+    matchOf(words, any, which, above),
+    JUDGED,
+  );
+  const has = new Map(matched.map((m) => [m.id, 0]));
+  // They're the newest that have any of the words, so each word alone finds no more than these from the oldest of them on.
+  const oldest = matched.at(-1)?.id;
+  if (any && oldest !== undefined)
     for (const word of words)
-      for (const id of AskedForSql.matchingOf(
+      for (const id of AskedForSql.matchingFrom(
         sql,
-        matchOf([word], false, above),
-        [...has.keys()],
+        matchOf([word], false, which, above),
+        oldest,
       ))
         has.set(id, (has.get(id) ?? 0) + 1);
-  const found: number[] = [];
-  const inOrder = matched.toSorted((a, b) => {
-    const more = (has.get(b.accountId) ?? 0) - (has.get(a.accountId) ?? 0);
-    if (more !== 0) return more;
-    return a.at === b.at ? b.accountId - a.accountId : b.at - a.at;
-  });
-  for (const m of inOrder) {
+  const reads = new Map<number, boolean>();
+  const readsAgent = (id: number): boolean => {
+    const known = reads.get(id) ?? ListingOps.readsStatus(access, id);
+    reads.set(id, known);
+    return known;
+  };
+  const found: AskedFor.Kept[] = [];
+  for (const m of matched.toSorted((a, b) => {
+    const more = (has.get(b.id) ?? 0) - (has.get(a.id) ?? 0);
+    return more === 0 ? b.id - a.id : more;
+  })) {
     if (
-      !ListingOps.readsStatus(access, m.accountId) ||
-      (m.repoId !== null && !repo(m.repoId))
+      !readsAgent(m.accountId) ||
+      (m.repoId !== null && !repo(m.repoId)) ||
+      askedAgain(m, [...later, ...found])
     )
       continue;
-    found.push(m.accountId);
+    found.push(m);
     if (found.length === most) break;
   }
   return found;
 }
 
+/** What was kept as JSON, read again. */
+const jsonOf = (text: string | null): unknown =>
+  text === null ? null : JSON.parse(text);
+
+/** A goal from before, as it's answered. */
+function jobOf(sql: Tenant.Context["sql"], kept: AskedFor.Kept): AskedFor.Job {
+  const { accountId, setAt, setBy, words, title, state, saidId } = kept;
+  const claim = jsonOf(kept.claim);
+  const called = jsonOf(kept.called);
+  const retired = DirectorySql.selectRetiredAt(sql, accountId) !== null;
+  const said = saidId === null ? undefined : StatusSql.select(sql, saidId);
+  return {
+    accountId,
+    setAt,
+    setBy,
+    words,
+    title,
+    ended:
+      state === "done"
+        ? "done"
+        : state === "cleared"
+          ? "taken-away"
+          : retired && !AskedForSql.hadLater(sql, accountId, setAt)
+            ? "retired"
+            : "replaced",
+    retired,
+    claim: ListingGoal.claimOf(claim) ?? null,
+    called: ListingGoal.callOf(called) ?? null,
+    said:
+      said === undefined || said.text === ""
+        ? null
+        : { at: said.at, text: said.text },
+  };
+}
+
 /**
- * GET /agents/asked-for: the owner's agents whose goal has the words typed, or some of them where none has all. For
- * whoever reads the Tenant's people, each agent as every list has it; a reader whose token doesn't read an agent's
- * words finds none.
+ * GET /agents/asked-for: the owner's agents whose goal has the words typed, or some of them where none has all, and
+ * (`earlier`) goals from before that do. For whoever reads the Tenant's people, each agent as every list has it; a reader
+ * whose token doesn't read an agent's words finds none.
  */
 async function find(
   access: Tenant.ContextAccess,
-  { q, limit }: AskedFor.Query,
+  { q, limit, earlier }: AskedFor.Query,
 ): Promise<AskedFor.Found> {
   TenantAuth.requireInside(access);
   const words = wordsOf(q);
+  const answer = async (
+    now: readonly AskedFor.Kept[],
+    was: readonly AskedFor.Kept[],
+    some: boolean,
+  ): Promise<AskedFor.Found> => ({
+    // In the order asked for.
+    agents:
+      now.length === 0
+        ? []
+        : (
+            await ListingOps.rows(
+              access,
+              now.slice(0, limit).map((j) => j.accountId),
+              false,
+              false,
+            )
+          ).agents,
+    more: now.length > limit,
+    whole: Object.fromEntries(
+      now
+        .slice(0, limit)
+        .filter(
+          (j) =>
+            j.words.length > ListingGoal.MAX_WORDS || j.words.includes("\n"),
+        )
+        .map((j) => [String(j.accountId), j.words]),
+    ),
+    ...(some ? { some: true } : {}),
+    ...(earlier === 0
+      ? {}
+      : {
+          earlier: {
+            jobs: was
+              .slice(0, earlier)
+              .map((j) => jobOf(access.context.sql, j)),
+            more: was.length > earlier,
+          },
+        }),
+  });
   if (words.length === 0 || StatusOps.lacksForWords(access).length > 0)
-    return { agents: [], more: false };
+    return await answer([], [], false);
   const p = TenantAuth.principalOf(access);
-  const above = TenantAuth.isOwner(access, p) ? undefined : p.id;
-  const repo = readsRepo(access);
-  const all = readable(access, words, false, above, limit + 1, repo);
-  const some =
-    all.length > 0 || words.length === 1
-      ? []
-      : readable(access, words, true, above, limit + 1, repo);
-  const found = all.length > 0 ? all : some;
-  if (found.length === 0) return { agents: [], more: false };
-  // In the order asked for.
-  const { agents } = await ListingOps.rows(
+  const search: Search = {
     access,
-    found.slice(0, limit),
-    false,
-    false,
-  );
-  return {
-    agents,
-    more: found.length > limit,
-    ...(some.length > 0 ? { some: true } : {}),
+    words,
+    above: TenantAuth.isOwner(access, p) ? undefined : p.id,
+    repo: readsRepo(access),
   };
+  for (const any of words.length === 1 ? [false] : [false, true]) {
+    const now = readable(search, "now", any, limit + 1, []);
+    const was = readable(
+      search,
+      "was",
+      any,
+      earlier === 0 ? 0 : earlier + 1,
+      now,
+    );
+    if (now.length + was.length > 0) return await answer(now, was, any);
+  }
+  return await answer([], [], false);
+}
+
+/**
+ * GET /agents/goals?of=&from=&to=: what the agent last said during each goal it had, for whoever may read what it says
+ * now, as search has it. An agent that isn't here, and one the reader may not read, answer the same: nothing.
+ */
+function during(
+  access: Tenant.ContextAccess,
+  params: URLSearchParams,
+): AskedFor.During {
+  TenantAuth.requireInside(access);
+  const [of, from, to] = ["of", "from", "to"].map((name) => {
+    const n = Number(params.get(name) ?? "");
+    if (!Number.isSafeInteger(n) || n <= 0)
+      throw invalid("of, from and to: each a whole number");
+    return n;
+  });
+  if (of === undefined || from === undefined || to === undefined)
+    throw invalid("of, from and to");
+  return StatusOps.lacksForWords(access).length > 0 ||
+    !ListingOps.readsStatus(access, of)
+    ? { said: [] }
+    : {
+        said: AskedForSql.saidDuring(
+          access.context.sql,
+          of,
+          from,
+          to,
+          AskedFor.MAX_TOLD,
+        ),
+      };
 }
 
 /** The issue a goal is, where it's an issue's name and nothing else, as a page shows its title for it. */
@@ -141,44 +336,234 @@ function namedIn(goal: string): AskedFor.Named | undefined {
     : { owner: owner.toLowerCase(), name, number: Number(number) };
 }
 
-/**
- * What an agent was asked for changed, or who is above it, or its row went: its entry follows, written only where it
- * says something else. In the transaction of the change.
- */
-function follow(context: Tenant.Context, accountId: number): void {
-  const { sql, entity } = context;
-  const goal = AskedForSql.selectGoal(sql, accountId);
-  const held = AskedForSql.selectEntry(sql, accountId);
-  const was = AskedForSql.selectOnIssue(sql, accountId);
-  const named = goal === undefined ? undefined : namedIn(goal);
-  const on =
-    goal === undefined || named === undefined
-      ? undefined
-      : was?.named === goal
-        ? was
-        : AskedForSql.selectNamed(sql, entity.tenantId, goal, named);
-  if (goal === undefined || (named !== undefined && on === undefined)) {
-    if (held !== undefined || was !== undefined)
-      AskedForSql.remove(sql, accountId);
-    return;
-  }
-  const entry = {
-    asked: on?.title ?? goal,
-    chain: [accountId, ...(DirectorySql.selectChain(sql, accountId) ?? [])]
-      .map(chainWord)
-      .join(" "),
-  };
-  if (
-    held?.asked !== entry.asked ||
-    held.chain !== entry.chain ||
-    was?.named !== on?.named
-  )
-    AskedForSql.put(sql, accountId, entry, on);
+/** The agent and each account above it, as the index's words. */
+const chainWords = (sql: Tenant.Context["sql"], accountId: number): string =>
+  [accountId, ...(DirectorySql.selectChain(sql, accountId) ?? [])]
+    .map(chainWord)
+    .join(" ");
+
+/** Keep the goal as `job` says, and its words where the index should have them. */
+function keep(
+  context: Tenant.Context,
+  job: AskedFor.Kept,
+  chain: string,
+): void {
+  const { sql } = context;
+  AskedForSql.put(sql, job);
+  indexed(sql, job, chain);
 }
 
-/** Its row went, as it retired or was deleted: nobody finds it by its goal any more. */
-const gone = ({ sql }: Tenant.Context, accountId: number): void => {
-  AskedForSql.remove(sql, accountId);
+/** Its words where the index should have them, under `chain`. */
+function indexed(
+  sql: Tenant.Context["sql"],
+  job: AskedFor.Kept,
+  chain: string,
+): void {
+  AskedForSql.index(
+    sql,
+    job.id,
+    job.repoId === null && namedIn(job.words) !== undefined
+      ? null
+      : {
+          asked: job.title ?? job.words,
+          who: whichWord(job.now ? "now" : "was") + " " + chain,
+        },
+  );
+}
+
+/** A goal as its account tells it, over what's kept of it. `now`: it's the agent's present one. */
+function toldOne(
+  context: Tenant.Context,
+  accountId: number,
+  told: AskedFor.Told,
+  held: AskedFor.Kept | undefined,
+  now: boolean,
+  chain: string,
+): void {
+  const { sql, entity } = context;
+  const { setAt, setBy, words, state } = told;
+  const named = namedIn(words);
+  // A repository renamed since is still the one it named; the title is as it's held now.
+  const on =
+    named === undefined
+      ? undefined
+      : held !== undefined &&
+          held.words === words &&
+          held.repoId !== null &&
+          held.number !== null
+        ? AskedForSql.issueNow(sql, held.repoId, held.number)
+        : AskedForSql.selectNamed(sql, entity.tenantId, named);
+  keep(
+    context,
+    {
+      id: held?.id ?? AskedForSql.nextId(sql, setAt),
+      accountId,
+      setAt,
+      setBy,
+      words,
+      repoId: on?.repoId ?? null,
+      number: on?.number ?? null,
+      title: on?.title ?? null,
+      now,
+      state,
+      claim: told.claim === null ? null : JSON.stringify(told.claim),
+      called: told.called === null ? null : JSON.stringify(told.called),
+      saidId: now
+        ? null
+        : (held?.saidId ??
+          (held?.now === true
+            ? AskedForSql.lastSaid(sql, accountId, setAt)
+            : null)),
+    },
+    chain,
+  );
+}
+
+/** Those of the agent's goals that were its present one, but for the one set at `but`, are so no more. */
+function passed(
+  context: Tenant.Context,
+  accountId: number,
+  but: number | undefined,
+): void {
+  const { sql } = context;
+  for (const job of AskedForSql.selectNow(sql, accountId))
+    if (job.setAt !== but)
+      keep(
+        context,
+        {
+          ...job,
+          now: false,
+          saidId: AskedForSql.lastSaid(sql, accountId, job.setAt),
+        },
+        chainWords(sql, accountId),
+      );
+}
+
+/** account/goal: the agent's goal as it stands, or as it was when it was cleared. In the transaction of the change. */
+function told(
+  context: Tenant.Context,
+  accountId: number,
+  goal: Listing.Goal,
+  whole: string | undefined,
+): void {
+  const { sql } = context;
+  const { setAt, setBy, state, claim, lastCall } = goal;
+  const words = whole ?? goal.sentence;
+  if (words === "") return;
+  const now =
+    state !== "cleared" && ListingSql.select(sql, accountId) !== undefined;
+  passed(context, accountId, setAt);
+  toldOne(
+    context,
+    accountId,
+    {
+      setAt,
+      setBy,
+      words,
+      state,
+      claim,
+      // One from before this goal was set answered another.
+      called: lastCall !== null && lastCall.at >= setAt ? lastCall : null,
+    },
+    AskedForSql.select(sql, accountId, setAt),
+    now,
+    chainWords(sql, accountId),
+  );
+}
+
+/** PUT /agents/goals: what the agent's account has of them between two moments, in place of what's kept from then. */
+function toldAgain(
+  context: Tenant.Context,
+  { accountId, after, until, goals }: AskedFor.ToldAgain,
+): void {
+  const { sql } = context;
+  const agent = DirectorySql.selectAccount(sql, accountId);
+  if (agent?.kind !== "Bot" || agent.ownerId !== context.entity.tenantId)
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "No such agent here",
+    });
+  const held = new Map(
+    AskedForSql.selectBetween(sql, accountId, after, until).map((j) => [
+      j.setAt,
+      j,
+    ]),
+  );
+  const chain = chainWords(sql, accountId);
+  const theirs = new Set(goals.map((g) => g.setAt));
+  for (const job of held.values())
+    if (!theirs.has(job.setAt)) AskedForSql.remove(sql, job.id);
+  // Which one it has now is the stream's to say, and its row in the list has what that said last. An instance that went
+  // back to a release without these and forward again has others marked so.
+  const listed = ListingSql.select(sql, accountId)?.held;
+  for (const job of AskedForSql.selectNow(sql, accountId))
+    if (job.setAt !== listed?.setAt) AskedForSql.setPast(sql, job.id);
+  for (const goal of goals) {
+    const was = held.get(goal.setAt);
+    toldOne(
+      context,
+      accountId,
+      goal,
+      // What it last said during it is found below.
+      was === undefined ? undefined : { ...was, now: false },
+      listed != null &&
+        listed.setAt === goal.setAt &&
+        listed.state !== "cleared",
+      chain,
+    );
+  }
+  // What it last said during each: the newest before the next one was set.
+  const statuses = AskedForSql.saidSince(sql, accountId, after);
+  const next = AskedForSql.selectNextAt(sql, accountId, until);
+  const kept = AskedForSql.selectBetween(sql, accountId, after, until);
+  kept.forEach((job, i) => {
+    const end = kept[i + 1]?.setAt ?? next;
+    const last = statuses.find(
+      (s) => s.at >= job.setAt && (end === undefined || s.at < end),
+    );
+    if (!job.now && job.saidId === null && last !== undefined)
+      AskedForSql.setSaid(sql, job.id, last.id);
+  });
+}
+
+/** Who is above the agent changed: each of its goals is found by those who are now. */
+function chained(context: Tenant.Context, accountId: number): void {
+  const { sql } = context;
+  const chain = chainWords(sql, accountId);
+  for (const job of AskedForSql.selectBetween(
+    sql,
+    accountId,
+    -1,
+    Number.MAX_SAFE_INTEGER,
+  ))
+    indexed(sql, job, chain);
+}
+
+/** Its row in the list went, as it retired or was deleted: it has no goal now, and had these. */
+const unlisted = (context: Tenant.Context, accountId: number): void => {
+  passed(context, accountId, undefined);
 };
 
-export { find, follow, gone, queryOf };
+/** Its account was deleted: what it was asked for goes with it. */
+function deleted({ sql }: Tenant.Context, accountId: number): void {
+  for (const { id } of AskedForSql.selectBetween(
+    sql,
+    accountId,
+    -1,
+    Number.MAX_SAFE_INTEGER,
+  ))
+    AskedForSql.remove(sql, id);
+}
+
+export {
+  chained,
+  deleted,
+  during,
+  find,
+  queryOf,
+  told,
+  toldAgain,
+  toldAgainOf,
+  unlisted,
+};

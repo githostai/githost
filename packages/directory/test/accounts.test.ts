@@ -23,6 +23,7 @@ import {
 import { Conflict, primary, reads, type Writer } from "../src/d1.ts";
 import {
   AGENT_IDS,
+  instanceAgents,
   GITHOST_ID,
   JOB_ID,
   MODS_ID,
@@ -665,6 +666,23 @@ void describe("accounts' writes", () => {
     await retireAgent(w, at(2));
     await setRetired(w, gone);
     await setRevoked(w, zed, false);
+
+    // Every one there ever was is listed by id, a retired one marked, a page at a time.
+    const ever = await instanceAgents(w.reads, 0, 3);
+    assert.deepEqual(
+      ever.items.map((a) => [a.id, a.login, a.retired]),
+      [
+        [at(0), "Ada/Scout", false],
+        [at(1), "Ada/kid", false],
+        [at(2), "Ada/old", true],
+      ],
+    );
+    assert.equal(ever.next, at(2));
+    const rest = await instanceAgents(w.reads, at(2), 3);
+    assert.deepEqual(
+      [rest.items.map((a) => a.login), rest.next],
+      [["gone/orphan", "zed/helper"], undefined],
+    );
 
     const all = await exportAccounts(w.reads, "", 100);
     assert.deepEqual(
