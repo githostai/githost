@@ -10364,12 +10364,25 @@ const BESIDE = "The githost plugin, with what piled up while you worked: ";
 export const besideText = (text: string): string => BESIDE + text;
 
 /**
- * What a refused Bash command that changes folder and runs git is told. Claude Code holds such a
- * command for a person's approval, and where nobody can approve (don't-ask mode, as githost runs
- * agents) it's refused with no reason the agent can act on, so it retries or gives up.
+ * Said first of any command Claude Code refused where nobody can be asked (githost#1119). Its own words there,
+ * "Permission to use Bash has been denied", read as if the shell were gone: two of five real agents never used it
+ * again, and handed their person work they hadn't run.
  */
-export const CD_GIT_HINT =
-  "githost: Claude Code holds a command that both runs `cd` and runs `git` for a person's approval, since the folder could hold a repository whose hooks git would run, and where nobody can approve, it's refused. It can be written so it runs without approval, so do that rather than stopping: `git -C <absolute path> ...` with absolute paths and no `cd`, or the steps in a script, run with `bash <path to the script>`.";
+export const ONLY_THIS_REFUSED =
+  "githost: only this one command was refused. You still have a shell, and other commands run in it.";
+
+/**
+ * Said where Claude Code's own reason is that it couldn't read a command, and that one deleting nothing may be sent
+ * again. Its guard on deletions stops at a script written in the same command (Claude Code 2.1.354 and 2.1.358). It
+ * reads the commands it's given and not what's in a script they run, so only the file's text goes in the file: every
+ * other step stays where Claude Code and a repository's rules see it.
+ */
+export const SEND_AGAIN =
+  "If it writes a file, make that file with the Write tool. Then run its other steps as commands of their own, as you had them. Don't put a command that deletes something, or a git command, in a script to get it run.";
+
+/** Said where the reason names no other way to send it. Whether to look for one is left to the reason. */
+export const PERSON_DECIDES =
+  "If the work can't go on without it, tell your person what you'd run and why, in a `comment` on the issue you're working on that @names them, or with `send` if there's no issue. Meanwhile do what doesn't depend on it.";
 
 /**
  * The refusal `tool.call` got back, as its text: a hook's `{ deny }`, or core's error result for a
@@ -10388,11 +10401,24 @@ export function refusalOf(done: unknown): string | undefined {
   return text !== undefined && /\bpermission\b/i.test(text) ? text : undefined;
 }
 
-/** A refusal of a Bash command that pairs `cd` with `git`, with why and how to write it instead. */
-export function cdGitRefusal(command: unknown, deny: string): string {
-  if (typeof command !== "string") return deny;
-  if (!/\bcd\b/.test(command) || !/\bgit\b/.test(command)) return deny;
-  return `${deny}\n${CD_GIT_HINT}`;
+/**
+ * What a command Claude Code refused is told, from the refusal it got. In don't-ask mode, as githost runs agents, Claude
+ * Code leaves out why; `reason` is what it would have shown a person, known only where no rule decided. That replaces
+ * its words, as Claude Code's own answer does in its other modes. A rule's refusal says no more than that it was this
+ * command's: its team decided it, so no other way is offered. Any other refusal is answered as it came.
+ */
+export function refusedCommand(
+  refused: string,
+  reason: string | undefined,
+): string {
+  const isUnasked = /\bdon['’]t ask mode\b/i.test(refused);
+  if (!isUnasked && !/^Permission to use Bash with command /.test(refused))
+    return refused;
+  if (!isUnasked || reason === undefined)
+    return `${ONLY_THIS_REFUSED}\n${refused}`;
+  return `${ONLY_THIS_REFUSED} Claude Code holds it for a person's approval, and nobody can give it here. Its reason: ${reason}\n${
+    /\bcan be sent again\b/.test(reason) ? SEND_AGAIN : PERSON_DECIDES
+  }`;
 }
 
 /**
@@ -10406,7 +10432,7 @@ export const ASK_ON_GITHOST_HINT =
 /**
  * Said when a step was refused because a rule in Claude Code's settings there, such as a repository's own, asks a
  * person first and none can be asked (githost#942). Its team wants somebody to decide, so it says not to look for a
- * way round, and the hint for a cd and git, which gives one, is left out.
+ * way round.
  */
 export const askRuleHint = (rule: string): string =>
   `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, and nobody can be asked here. Don't look for another way to do it. Tell your person what you'd run and why, in a \`comment\` on the issue you're working on that @names them, or with \`send\` if there's no issue, and add \`asks: true\` if you can't go on without it. They can run it themselves, or change the rule. Meanwhile do what doesn't depend on it.`;
@@ -10490,8 +10516,23 @@ function keepAskRule(
 const askRuleOf = (e: unknown): string | undefined =>
   askRules.get((isObj(e) ? str(e, "tool_use_id") : undefined) ?? "");
 
-/** What a cd and git came back as has been logged, once a session. */
-let shapeLogged = false;
+/** Why Claude Code wouldn't run a command unasked, where that was its own guard and no rule, by the step's id. */
+const guardReasons = new Map<string, string>();
+
+/** `tool.check`'s verdict on a command, kept where it's such a guard's. */
+function keepGuardReason(
+  id: string,
+  approver: unknown,
+  verdict: unknown,
+): void {
+  if (approver !== undefined || !isObj(verdict) || verdict.decision !== "ask")
+    return;
+  const reason = str(verdict, "reason");
+  if (reason === undefined || str(verdict, "rule") !== undefined) return;
+  guardReasons.set(id, reason);
+  for (const old of guardReasons.keys())
+    if (guardReasons.size > ASK_RULES_KEPT) guardReasons.delete(old);
+}
 
 /**
  * A prompt the person sent themself (Claude Code's `origin`): typed, from Remote Control, or an SDK
@@ -11351,6 +11392,7 @@ export function register(on: On): void {
       );
       // Of this try alone: a rule that asked about the one before says nothing of it.
       askRules.delete(id);
+      guardReasons.delete(id);
       let done: unknown;
       try {
         done = await next(given);
@@ -11358,18 +11400,24 @@ export function register(on: On): void {
         const wasAsked = questions?.asked(id) === true;
         const allowed = questions?.runsInstead(id, done);
         // What a step that ran says of permissions is its own: `make: Permission denied`.
-        const rule = runs === true && !ran ? askRuleOf(given) : undefined;
-        const refused = rule === undefined ? undefined : refusalOf(done);
-        return rule === undefined || refused === undefined
-          ? { answer: done, ran, wasAsked, allowed }
-          : {
-              answer: {
-                deny: `${refused}\n${hintFor(id, rule, str(given, "command"))}`,
-              },
-              ran,
-              wasAsked,
-              allowed,
-            };
+        const refused = ran ? undefined : refusalOf(done);
+        if (refused === undefined)
+          return { answer: done, ran, wasAsked, allowed };
+        const said =
+          str(given, "tool") === "Bash"
+            ? refusedCommand(refused, guardReasons.get(id))
+            : refused;
+        const rule = runs === true ? askRuleOf(given) : undefined;
+        const deny =
+          rule === undefined
+            ? said
+            : `${said}\n${hintFor(id, rule, str(given, "command"))}`;
+        return {
+          answer: deny === refused ? done : { deny },
+          ran,
+          wasAsked,
+          allowed,
+        };
       } finally {
         questions?.ended(id, done);
       }
@@ -11439,6 +11487,7 @@ export function register(on: On): void {
       const verdict = await next(e);
       const id = isObj(e) ? str(e, "tool_use_id") : undefined;
       if (isObj(e) && id !== undefined) {
+        keepGuardReason(id, e.approver, verdict);
         const rule = keepAskRule(id, e.approver, verdict);
         if (rule !== undefined && runs === true && questions !== undefined) {
           const folder = (): Promise<string> => $.session.cwd();
@@ -11668,32 +11717,6 @@ export function register(on: On): void {
       ? result.context
       : [];
     return { ...result, context: [...context, note] };
-  });
-
-  // A refused command that pairs `cd` with `git` says why, and how to write it so it runs. Every
-  // other call, and any that wasn't refused, passes as it came.
-  // A refusal comes back as core's error result: answered as a deny, so the model reads this text.
-  on("tool.call", { tool: "Bash" }, async ($, e, next) => {
-    const done = await next(e);
-    const command = isObj(e) ? e.command : undefined;
-    // Once a session: what a cd and git came back as, its keys and whether an error, to the debug log.
-    if (!shapeLogged && cdGitRefusal(command, "") !== "") {
-      shapeLogged = true;
-      const keys = isObj(done)
-        ? Object.keys(done).sort().join(",")
-        : typeof done;
-      $.ui.log(`a cd and git came back as {${keys}}`, {
-        to: "debug",
-      });
-    }
-    const refused = refusalOf(done);
-    if (refused === undefined || askRuleOf(e) !== undefined) return done;
-    const deny = cdGitRefusal(command, refused);
-    if (deny === refused) return done;
-    $.ui.log(`a refused cd and git, answered with how to write it`, {
-      to: "debug",
-    });
-    return { deny };
   });
 
   // Claude Code's own question. Its person can answer it from githost too, and how it ended is in its result. Refused
