@@ -102,7 +102,6 @@ export interface Answer {
 export interface AskedByGoal {
   readonly by: User;
   readonly at: number;
-  readonly seq: number;
   readonly words: string | undefined;
   /** The first part of its brief, and how many more words there are. */
   readonly brief: ReturnType<typeof opening> | undefined;
@@ -229,7 +228,6 @@ async function byItsGoal(
   return {
     by: who(said.by),
     at: said.at,
-    seq: said.seq,
     words,
     brief: body === undefined ? undefined : opening(body, BRIEF),
     issue,

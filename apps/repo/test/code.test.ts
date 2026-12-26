@@ -38,6 +38,7 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as Rules from "./fixtures/rules.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -853,6 +854,70 @@ describe("RepoService /code", () => {
     ]);
     // Only who asks hears it.
     expect((await read({ path: "a.html" }))[0]).not.toHaveProperty("came");
+  });
+
+  it("says that a commit has landed only where it's been the default branch's tip, which still holds it (githost#1142)", async () => {
+    const oid = (n: number): string => n.toString(16).padStart(40, "0");
+    await repository(3183, "on-main", "public", REFS, () => ({
+      ok: true,
+      value: { commits: [], next: null, scanned: 0 },
+    }));
+    const moved = async (
+      ref: string,
+      old: number,
+      to: number,
+      replaced = 0,
+    ): Promise<void> =>
+      await runInDurableObject(stub(3183), (_o, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO ref_log (ref, old, new, act, reason, at, replaced) VALUES (?, ?, ?, 0, 'push', 6000, ?)",
+          ref,
+          oid(old),
+          oid(to),
+          replaced,
+        );
+      });
+    await moved("refs/heads/main", 0, 1);
+    await moved("refs/heads/next", 1, 2);
+    await moved("refs/heads/main", 1, 3);
+    // A push that moved main and was refused another branch: its record says that main brought both.
+    await runInDurableObject(stub(3183), (_o, state) => {
+      ProvenanceSql.recordCommits(
+        state.storage.sql,
+        [oid(3), oid(4)],
+        {
+          act: actOf(12, null, { login: "bo" }),
+          reason: "push",
+          session: null,
+        },
+        RefsSql.lastLogSeq(state.storage.sql),
+        5_000,
+        "push",
+        "refs/heads/main",
+      );
+    });
+    const landed = async (n: number, whose = true): Promise<unknown> => {
+      const out = await codeClient.read(access(stranger, serviceEngine([])), {
+        repo: { owner: "acme", name: "on-main" },
+        action: "history",
+        params: { path: "a.html", ref: oid(n), ...(whose ? { whose } : {}) },
+      });
+      if (!("ok" in out) || !out.ok) throw new Error("history failed");
+      return out.value.landed;
+    };
+    const all = async (): Promise<unknown[]> =>
+      await Promise.all([1, 2, 3, 4, 5].map((n) => landed(n)));
+    expect(await all()).toEqual([true, undefined, true, undefined, undefined]);
+    expect(await landed(1, false)).toBe(undefined);
+    // Taken back by a force push.
+    await moved("refs/heads/main", 3, 5, 1);
+    expect(await all()).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    ]);
   });
 
   it("hands the engine a history's filters, each kept answer its own, and refuses what isn't one (githost#840)", async () => {

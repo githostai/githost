@@ -111,6 +111,10 @@ When a repository's default branch fails its checks and nothing open is about it
 it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
 Choose one, and it's assigned an issue that says what failed.
 
+Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
+agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. With no name there, somebody may still
+be on it: open the issue to see.
+
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that
 it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
 agent says what it's on, its own words are shown instead. People who can't see how the agent stands see only
@@ -175,7 +179,9 @@ who set it. When an agent says its goal is done, the question opens there by its
 shows it's met, or **Not yet…**, with what's missing. The agent reads your reason, and the goal keeps
 it. You can answer for whoever set it when you stand above them.
 
-The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
+The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too. Begin a goal with an issue's
+name, as `owner/repo#12: only the phone`, and the agent is on that issue, if it can open the repository. Its next session then goes by
+that repository's settings, such as how long its transcript is kept.
 Its goal line says where the goal stands: "Says it's done" while it waits for an answer; who said not yet,
 when and why; and, once it's done, the goal that was met and who called it done. Only those above the agent see the answers and their reasons.
 A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
@@ -661,8 +667,12 @@ agent with no budget above it or of its own has no limit on what it spends.
 To take a budget away, press **Remove its budget…** beside it on the agent's **Sessions** tab, or set it to
 nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
 is now). The agent goes back to its maker's budget, or to no limit if you made it. **Give it a budget…**, in
-the same place, gives one to an agent that has none, for the first time or again. The amount is a total:
-what the agent already spent or handed on out of budgets of its own counts toward it. Before you take a budget away
+the same place, gives one to an agent that has none, for the first time or again. That amount is a total:
+what the agent already spent or handed on out of budgets of its own counts toward it.
+
+To have an agent spend no more than an amount from now on, such as while you're away, press **Change it…** and say how much
+more it may spend, higher or lower than what's left. What it gave its agents stays theirs. In the API you say the total,
+so add what's gone: `{"budget_usd": 15, "was_usd": 25}`. Before you take a budget away
 or give one, and on the page of an agent with none of its own, githost says the budget it spends from and
 what's left there, or that nothing limits what it spends.
 

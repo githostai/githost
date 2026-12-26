@@ -9,7 +9,7 @@
 import { readmeHtml } from "@githost/lib/project-markdown";
 import { askedHeading } from "../../lib/asked-heading";
 import { kindOf } from "../../lib/collab";
-import { agentNamed, goalsPath, issuePath, pageWhere, plural } from "../../lib/format";
+import { agentNamed, goalSetPath, issuePath, pageWhere, plural } from "../../lib/format";
 import type { AskedByGoal } from "../../lib/repo/commit-read";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
@@ -24,7 +24,7 @@ interface Props {
 const { goal, agent, many } = Astro.props;
 const me = Astro.locals.me;
 const named = (login: string): string => agentNamed(login, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown;
-const whole = `${goalsPath(agent)}#goal-${String(goal.seq)}`;
+const whole = goalSetPath(agent, goal.at);
 ---
 <section class="asked" aria-labelledby="asked-h">
   <h2 id="asked-h" class="asked-h">{askedHeading([goal], agent, me?.name, named)}</h2>

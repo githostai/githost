@@ -2,7 +2,7 @@
 // between the caller and R2 here, never through the Repo object, which holds the rows and decides.
 // RepoService proves itself to its own object with its own claim, S(repo, "assets"), which only it
 // mints (mint.ts): on the caller's seal for the reserve and the download, so the object's can()
-// decides as for the caller; for the uploader's id for the complete, which may come after that
+// decides as for the caller; for the uploader for the complete, which may come after that
 // seal expired (an upload of up to 2 GiB). The object's routes take no other claim.
 //
 // Bounds: the upload, 3 subrequests (the object's reserve, R2's put, the object's complete); a part
@@ -20,6 +20,7 @@ import {
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
+import { exactBody } from "../exact-body.ts";
 import type { CollabAccess } from "../issues/issues-client.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -76,6 +77,16 @@ function actingOf(
         : "This route takes other claims",
   });
 }
+
+/**
+ * Whom a complete or an abort is for: the uploader, by the id its row has. A workflow's job uploads as
+ * github-actions[bot], which is no account (JOB_ID) and so no claim can be for: it's told as no one's,
+ * and the object holds that to an asset no account uploaded (githost#1141).
+ */
+const uploaderSub = (uploader: number): ServiceSub =>
+  uploader > 0
+    ? { kind: "service", purpose: PURPOSE, for: uploader }
+    : { kind: "service", purpose: PURPOSE, anonymous: true };
 
 /** The access for one call to the repository's object, under RepoService's claim `sub`. */
 async function objectAccess(env: Env, sub: ServiceSub): Promise<CollabAccess> {
@@ -182,31 +193,12 @@ async function uploadAsset(
     releaseId,
     { name, label, contentType, bytes },
   );
-  const { readable, writable } = new FixedLengthStream(bytes);
-  // The bytes that came: a short body shows as R2's put failing while the pipe ends cleanly.
-  let received = 0;
-  const counted = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      received += chunk.byteLength;
-      controller.enqueue(chunk);
-    },
-  });
-  const piped = body
-    .pipeThrough(counted)
-    .pipeTo(writable)
-    .then(
-      () => received === bytes,
-      () => false,
-    );
+  const { readable, whole: allCame } = exactBody(body, bytes);
   // A failed upload is removed at once (its name free for a retry, its bytes uncounted), within
   // the route's 3 calls: reserve, put, and this in place of the complete.
   const abort = async (): Promise<void> => {
     await ReleasesClient.abortAsset(
-      await objectAccess(env, {
-        kind: "service",
-        purpose: PURPOSE,
-        for: reserved.asset.uploader.accountId,
-      }),
+      await objectAccess(env, uploaderSub(reserved.asset.uploader.accountId)),
       repoId,
       reserved.asset.assetId,
     ).catch((error: unknown) => {
@@ -221,19 +213,15 @@ async function uploadAsset(
     });
   } catch (error) {
     await abort();
-    if (!(await piped)) return shortBody(bytes);
+    if (!(await allCame)) return shortBody(bytes);
     throw error;
   }
-  if (!(await piped)) {
+  if (!(await allCame)) {
     await abort();
     return shortBody(bytes);
   }
   const asset = await ReleasesClient.completeAsset(
-    await objectAccess(env, {
-      kind: "service",
-      purpose: PURPOSE,
-      for: reserved.asset.uploader.accountId,
-    }),
+    await objectAccess(env, uploaderSub(reserved.asset.uploader.accountId)),
     repoId,
     reserved.asset.assetId,
     { bytes: stored.size },
@@ -279,31 +267,17 @@ async function uploadAssetPart(
     repoId,
     assetId,
   );
-  const { readable, writable } = new FixedLengthStream(bytes);
-  let received = 0;
-  const counted = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      received += chunk.byteLength;
-      controller.enqueue(chunk);
-    },
-  });
-  const piped = body
-    .pipeThrough(counted)
-    .pipeTo(writable)
-    .then(
-      () => received === bytes,
-      () => false,
-    );
+  const { readable, whole: allCame } = exactBody(body, bytes);
   let part: R2UploadedPart;
   try {
     part = await env.packs
       .resumeMultipartUpload(target.key, target.uploadId)
       .uploadPart(partNumber, readable);
   } catch (error) {
-    if (!(await piped)) return shortBody(bytes);
+    if (!(await allCame)) return shortBody(bytes);
     throw error;
   }
-  if (!(await piped)) return shortBody(bytes);
+  if (!(await allCame)) return shortBody(bytes);
   return new Response(
     JSON.stringify({ partNumber: part.partNumber, etag: part.etag }),
     { headers: { "Content-Type": "application/json" } },

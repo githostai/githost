@@ -581,6 +581,15 @@ function cameBy(
   return out;
 }
 
+/**
+ * Whether the default branch has had commit `oid` as its tip and still holds it, by the ref log alone (githost#1142).
+ * Anybody can open a commit at a repository's address, a fork's too, so one that the log doesn't show isn't said to be
+ * there. Not by commit_pushes: a push that moved one branch and was refused another records all of its commits as the
+ * one's. Rather a page that says "maybe" of a commit below a push's tip than one that vouches for a stranger's.
+ */
+const hasLanded = ({ sql, entity }: Repo.Context, oid: Repo.Oid): boolean =>
+  RefsSql.hasHeld(sql, "refs/heads/" + entity.defaultBranch, oid);
+
 type BlameCommits = CodeActions["blame"]["answer"]["commits"];
 
 /** Blame's commits: provenance for the first MAX_JOIN, and no raw `sessions` on any. */
@@ -1165,6 +1174,7 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
   return {
     ...h,
     commits: commits.map((c) => ({ ...c, came: came.get(c.oid) })),
+    ...(hasLanded(call.context, oid) ? { landed: true } : {}),
   };
 }
 

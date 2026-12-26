@@ -8,6 +8,7 @@
 // theirs or not, so it isn't used.
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryOps from "../directory/directory-ops.ts";
+import type * as Directory from "../directory/directory.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingOps from "../listing/listing-ops.ts";
@@ -118,6 +119,60 @@ interface Search {
   readonly words: readonly string[];
   readonly above: number | undefined;
   readonly repo: (id: number) => boolean;
+}
+
+/** Failing branches whose agents one read looks for, as many as Home shows; the agents looked at for each; those named. */
+const WORKING = { repos: 3, look: 10, named: 3 } as const;
+
+/**
+ * `repos` with who's at work on what's about each failing branch (githost#1132), for whoever may read those goals, as
+ * `find` judges it. Somebody outside, a visitor, or a token that doesn't read an agent's words gets `repos` as they are,
+ * never a refusal: the repositories are still theirs to read.
+ */
+function withWorking(
+  access: Tenant.ContextAccess,
+  repos: readonly Directory.NamedEntry[],
+): readonly Directory.NamedEntry[] {
+  if (
+    !TenantAuth.actsAsPrincipal(access) ||
+    !TenantAuth.isInside(access, TenantAuth.principalOf(access)) ||
+    StatusOps.lacksForWords(access).length > 0
+  )
+    return repos;
+  const reads = readsRepo(access);
+  const failing = repos
+    .flatMap(({ repoId, ownerLogin, name, checks }) =>
+      checks?.state === "failing" && checks.on !== null
+        ? [
+            {
+              repoId,
+              issue: `${ownerLogin}/${name}#${String(checks.on.number)}`,
+              since: checks.since ?? 0,
+            },
+          ]
+        : [],
+    )
+    .toSorted((a, b) => a.since - b.since)
+    .slice(0, WORKING.repos);
+  const working = new Map(
+    failing.flatMap(({ repoId, issue }) => {
+      if (!reads(repoId)) return [];
+      const found: Directory.NamedWorker[] = [];
+      for (const a of ListingSql.selectOnIssue(
+        access.context.sql,
+        issue,
+        WORKING.look,
+      )) {
+        if (ListingOps.readsStatus(access, a.accountId)) found.push(a);
+        if (found.length === WORKING.named) break;
+      }
+      return found.length === 0 ? [] : [[repoId, found] as const];
+    }),
+  );
+  return repos.map((r) => {
+    const found = working.get(r.repoId);
+    return found === undefined ? r : { ...r, working: found };
+  });
 }
 
 /** Whether one is an earlier asking of what a later one of its agent's, in `later`, asks in nearly the same words. */
@@ -566,4 +621,5 @@ export {
   toldAgain,
   toldAgainOf,
   unlisted,
+  withWorking,
 };

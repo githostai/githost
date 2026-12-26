@@ -718,6 +718,21 @@ The runner sets `GH_HOST` to this host. `gh` reads a host other than github.com'
 unless the step sets it itself or points `GH_HOST` elsewhere. A token given inside the script
 (`GH_TOKEN=… gh …`) isn't seen: put it in `env`.
 
+**Attaching a file to a release from `actions/github-script`** needs the release's own `upload_url`. Without it,
+`uploadReleaseAsset` sends the file and the job's token to GitHub, whose address is written into that one call:
+
+```yaml
+- uses: actions/github-script@v7
+  with:
+    script: |
+      const { data: release } = await github.rest.repos.createRelease({ ...context.repo, tag_name: "v1" });
+      await github.rest.repos.uploadReleaseAsset({
+        ...context.repo, release_id: release.id, url: release.upload_url,
+        name: "built.txt", headers: { "content-type": "text/plain" },
+        data: require("fs").readFileSync("built.txt"),
+      });
+```
+
 - It acts as the `github-actions[bot]` Bot on **this repository only**, with write access capped by
   `permissions:` (the job's, else the workflow's). Without either it may read contents and
   metadata (GitHub's restricted default). `read-all` and `write-all` cover githost's scopes:

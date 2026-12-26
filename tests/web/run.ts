@@ -16597,6 +16597,50 @@ export function register(on) {
           / of \$25\.00/.test((await b.get(tab)).html),
         `a budget it was given meanwhile, set again: ${second.status} ${second.location}`,
       );
+      // Change it: the form asks how much more it may spend, on top of the $5 it gave the one it made, and says that stays
+      // theirs. A budget that changed since stands.
+      const changing = await b.get(`${tab}&change=1`);
+      v = await audit(`${tab}&change=1`, changing.html);
+      expect(
+        (await b.get(tab)).html.includes("Change it…") &&
+          v.length === 0 &&
+          /name="was"[^>]*value="25"/.test(changing.html) &&
+          /name="gone"[^>]*value="5"/.test(changing.html) &&
+          /id="change-amount"[^>]*value="20.00"/.test(changing.html) &&
+          plain(changing.html).includes("Its agents keep the $5.00"),
+        `${tab}&change=1: ${changing.status} ${v.join("\n    ")}`,
+      );
+      for (const [was, amount, says, stands] of [
+        ["40", "10", "failed=", / of \$25\.00/],
+        ["25", "0", "failed=", / of \$25\.00/],
+        ["25", "10", "done=", / of \$15\.00/],
+        ["15", "$1,020", "done=", / of \$1,025/],
+        ["1025", "20", "done=", / of \$25\.00/],
+      ] as const) {
+        const set = await b.post(tab, {
+          action: "budget",
+          was,
+          gone: "5",
+          amount,
+        });
+        expect(
+          set.status === 303 &&
+            (set.location ?? "").includes(says) &&
+            stands.test((await b.get(tab)).html),
+          `${amount} more, from a budget of ${was}: ${set.status} ${set.location}`,
+        );
+        if (says === "done=") {
+          // It lands at Budget, and what came of it is said there, once.
+          const landed = (await b.get(set.location ?? tab)).html;
+          expect(
+            (set.location ?? "").endsWith("#ledger-h") &&
+              landed.split("ada-runs may spend").length === 2 &&
+              landed.indexOf("ada-runs may spend") >
+                landed.indexOf('id="ledger-h"'),
+            `${amount} more: not said beside its budget`,
+          );
+        }
+      }
       // What it's for, written on its page and read there by anyone.
       const about = await b.post("/agents/ada/ada-runs", {
         action: "bio",

@@ -2229,17 +2229,20 @@ export async function takeBudgetAway(
 }
 
 /**
- * Give an agent that has no budget one, in dollars (auth's PUT /budget, 2 calls in all): a total, which
- * auth raises to what its own books say has gone already. Null where somebody gave it one meanwhile, and
- * nothing moved; otherwise its budget, what's left of it, and whether it goes on at once.
+ * Set an agent's budget, in dollars, from the one its reader saw: null for none (auth's PUT /budget, 2 calls in all).
+ * It's a total, which auth raises to what its own books say has gone already. Null where it has changed since, and
+ * nothing moved; otherwise its budget, what's left of it, what went back to the budgets a lowered one came from, and
+ * whether it goes on at once.
  */
 export async function giveBudget(
   s: Services,
   login: string,
   dollars: number,
+  was: number | null,
 ): Promise<{
   readonly budget: number;
   readonly left: number;
+  readonly back: number;
   readonly resumed: boolean;
 } | null> {
   const agent = await agentNamed(s, login);
@@ -2248,7 +2251,10 @@ export async function giveBudget(
       a,
       { accountId: agent.id },
       // auth keeps micro-dollars.
-      { budget: Math.round(dollars * 1_000_000), was: null },
+      {
+        budget: Math.round(dollars * 1_000_000),
+        was: was === null ? null : Math.round(was * 1_000_000),
+      },
     ),
   );
   if (!answer.set) return null;
@@ -2256,6 +2262,7 @@ export async function giveBudget(
   return {
     budget: budget ?? dollars,
     left: headroom ?? dollars,
+    back: answer.back / 1_000_000,
     resumed: answer.resumed,
   };
 }
