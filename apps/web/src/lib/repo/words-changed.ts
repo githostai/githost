@@ -12,7 +12,13 @@ import {
   goneAndNew,
   mostLost,
   textKind,
+  titlesOf,
 } from "../gone-and-new.ts";
+import {
+  type NumbersAlike,
+  type NumbersPage,
+  numbersAlike,
+} from "../numbers-alike.ts";
 
 /**
  * How many files are compared: the ones that lose the most lines, since what's gone is what nobody sees. A page that
@@ -47,6 +53,8 @@ export interface WordsChanged {
    * changed in the very same way are one entry; of entries alike in what they lost, the one with fewer pages is first.
    */
   readonly pages: readonly PageWords[];
+  /** Pages where one sentence changed, and only in its numbers: each a list, and none of them is in `pages`. */
+  readonly numbers: readonly NumbersAlike[];
   /** Other pages of words it changes that weren't compared. */
   readonly more: number;
   /** The paths of the first few of those: a rule may be lost in one, and nothing else says which they are. */
@@ -180,6 +188,7 @@ export async function wordsChanged(
       ),
     ]);
     const pages: PageWords[] = [];
+    const compared: NumbersPage[] = [];
     const left: string[] = [];
     let read = 0;
     for (const { path, oldPath, status } of asked) {
@@ -192,10 +201,14 @@ export async function wordsChanged(
       else {
         read += before.length + after.length;
         const kind = textKind(path) ?? "lines";
+        const { words, was } = marked(goneAndNew(before, after, kind));
+        if (kind !== "lines")
+          compared.push({ path, titles: titlesOf(after, kind), words });
         pages.push({
           is: "compared",
           path,
-          ...marked(goneAndNew(before, after, kind)),
+          words,
+          was,
           byLine: kind === "lines",
           also: [],
         });
@@ -203,9 +216,13 @@ export async function wordsChanged(
     }
     const lost = (p: PageWords): number =>
       p.is === "deleted" ? 2 : p.is === "compared" ? likelyLost(p) : 0;
+    const { lists, listed } = numbersAlike(
+      compared.toSorted((a, b) => (a.path < b.path ? -1 : 1)),
+    );
     return {
+      numbers: lists,
       // Sorting keeps the order of equals, so the fewest pages come first of those alike in what they lost.
-      pages: together(pages)
+      pages: together(pages.filter((p) => !listed.has(p.path)))
         .toSorted((a, b) => pagesIn(a) - pagesIn(b))
         .toSorted((a, b) => lost(b) - lost(a)),
       more: all.length - pages.length,
