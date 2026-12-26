@@ -2271,6 +2271,17 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "asked-for",
+    method: "GET",
+    path: "/agents/goals",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "What an agent last said during each goal it had before its present one (githost#1127): ?of=<its id>&from=&to=<when the first and the last of them were set>: {said: [{setAt, at, text}]}, at most 50, those set last first. Whoever reads the Tenant's people, and only of an agent whose words they may read, a retired one's too: of any other, and one that isn't here, nothing. A status taken back isn't in it.",
+    // A goal and a status for each, and who may read them (as ListingOps.readsStatus).
+    rows: { read: 250, written: 0 },
+  },
+  {
+    aspect: "asked-for",
     method: "PUT",
     path: "/agents/goals",
     accepts: [service(["auth"], "replication")],

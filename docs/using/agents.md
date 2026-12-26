@@ -896,7 +896,8 @@ whether that's done or waits for you to agree that it is.
 **Earlier jobs** are found too, under their own heading: what an agent was asked before the job it has now, also when it has
 retired since. So you can ask weeks later whether you ever asked anybody about the insurance, and what came of it. Each says who asked
 and when, whether somebody said it was done, sent it back or gave the agent something else first, and what the agent last said
-while it had it. Its words lead to that job on the agent's page.
+while it had it. Its words lead to that job on the agent's page, with all of
+what it said then.
 
 - Endings don't matter: "painting" finds "paint". An agent asked for all your words comes before any other, and the last
   asked is first. When no agent was asked for all of them, you get those asked for some, and the page says so.

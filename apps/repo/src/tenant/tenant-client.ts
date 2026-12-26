@@ -2507,6 +2507,23 @@ async function tenantAskedFor(
   return { ...found, whole: found.whole ?? {} };
 }
 
+/** `GET /agents/goals`: what the agent last said during each goal it had, set from `from` to `to`; ≤50. */
+async function tenantSaidDuring(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  { of, from, to }: { of: number; from: number; to: number },
+): Promise<AskedFor.During["said"]> {
+  const during = await (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      `/agents/goals?of=${String(of)}&from=${String(from)}&to=${String(to)}`,
+    )
+  ).json<AskedFor.During>();
+  return during.said;
+}
+
 /** An agent's account tells the goals it was given between two moments again, as auth's replication seal. */
 async function tenantTellGoals(
   access: Tenant.DomainAccess,
@@ -3293,6 +3310,7 @@ export {
   tenantSpent as spent,
   tenantListingRows as listingRows,
   tenantAskedFor as askedFor,
+  tenantSaidDuring as saidDuring,
   tenantTellGoals as tellGoals,
   tenantFeedAgentsNow as feedAgentsNow,
   tenantFeedEvents as feedEvents,

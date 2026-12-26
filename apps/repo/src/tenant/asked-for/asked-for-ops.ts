@@ -296,6 +296,37 @@ async function find(
   return await answer([], [], false);
 }
 
+/**
+ * GET /agents/goals?of=&from=&to=: what the agent last said during each goal it had, for whoever may read what it says
+ * now, as search has it. An agent that isn't here, and one the reader may not read, answer the same: nothing.
+ */
+function during(
+  access: Tenant.ContextAccess,
+  params: URLSearchParams,
+): AskedFor.During {
+  TenantAuth.requireInside(access);
+  const [of, from, to] = ["of", "from", "to"].map((name) => {
+    const n = Number(params.get(name) ?? "");
+    if (!Number.isSafeInteger(n) || n <= 0)
+      throw invalid("of, from and to: each a whole number");
+    return n;
+  });
+  if (of === undefined || from === undefined || to === undefined)
+    throw invalid("of, from and to");
+  return StatusOps.lacksForWords(access).length > 0 ||
+    !ListingOps.readsStatus(access, of)
+    ? { said: [] }
+    : {
+        said: AskedForSql.saidDuring(
+          access.context.sql,
+          of,
+          from,
+          to,
+          AskedFor.MAX_TOLD,
+        ),
+      };
+}
+
 /** The issue a goal is, where it's an issue's name and nothing else, as a page shows its title for it. */
 function namedIn(goal: string): AskedFor.Named | undefined {
   const [, owner, name, number] =
@@ -528,6 +559,7 @@ function deleted({ sql }: Tenant.Context, accountId: number): void {
 export {
   chained,
   deleted,
+  during,
   find,
   queryOf,
   told,

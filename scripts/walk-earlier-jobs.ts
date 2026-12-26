@@ -357,5 +357,10 @@ export default async function walk(w: Walk): Promise<void> {
   const marked = flat(await page.locator(".gh-found").innerText());
   console.log(`SAID goals: ${marked}`);
   check("the job is marked on its agent's page", marked.includes("insurance"));
+  check(
+    "with all of what the agent last said then",
+    marked.includes("needs its own cover"),
+    marked,
+  );
   await four("goals");
 }

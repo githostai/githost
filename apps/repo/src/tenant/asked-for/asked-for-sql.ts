@@ -217,6 +217,26 @@ const saidSince = (
     )
     .toArray();
 
+/** What the agent last said during each goal it had, set from `from` to `to`: the newest `limit`, but for what was taken back. */
+const saidDuring = (
+  sql: SqlStorage,
+  accountId: number,
+  from: number,
+  to: number,
+  limit: number,
+): AskedFor.During["said"] =>
+  sql
+    .exec<{ setAt: number; at: number; text: string }>(
+      "SELECT j.set_at AS setAt, s.at, s.text FROM job j CROSS JOIN status s ON s.seq = j.said_id " +
+        "WHERE j.account_id = ? AND j.set_at BETWEEN ? AND ? AND j.now = 0 AND s.removed_at IS NULL AND s.text <> '' " +
+        "ORDER BY j.set_at DESC LIMIT ?",
+      accountId,
+      from,
+      to,
+      limit,
+    )
+    .toArray();
+
 function setSaid(sql: SqlStorage, id: number, saidId: number): void {
   sql.exec("UPDATE job SET said_id = ? WHERE id = ?", saidId, id);
 }
@@ -309,6 +329,7 @@ export {
   select,
   selectBetween,
   selectNamed,
+  saidDuring,
   saidSince,
   selectNextAt,
   selectNow,

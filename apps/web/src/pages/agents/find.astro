@@ -28,7 +28,7 @@ const n = found.agents.length;
     <AgentsFound found={found} text={text} labelledby="found-h" level={2} />
     {text !== "" && n === 0 && found.earlier.jobs.length === 0 && found.also.length === 0 && found.unread.length === 0 && (
       <Blankslate icon="cpu" title={`No agent found for “${text}”`} level={2}>
-        This looks at your agents and those of your organizations, by any part of a name, and by every job they were given, finished ones and those of retired agents too. What an agent answered isn't looked through, nor longer instructions beside a job. To find anybody else's, type all of it, like <span class="mono">owner/name</span>.
+        This looks at your agents and those of your organizations, by any part of a name, and by every job they were given, finished ones and those of retired agents too. It doesn't look in what an agent answered, or in the longer instructions beside a job. To find anybody else's, type all of it, like <span class="mono">owner/name</span>.
       </Blankslate>
     )}
   </div>

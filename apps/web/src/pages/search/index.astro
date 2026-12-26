@@ -196,7 +196,7 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
         {agents.more && <p class="se-all"><a href={findAgentsPath(q)}>All {agents.total.toLocaleString("en")} agents “{q}” finds</a></p>}
       </section>
     )}
-    {noAgent && <p slot="none" class="sr-none">Every job your agents were given is looked through, finished ones and those of retired agents too, by the words it was asked in. What an agent answered isn't, nor longer instructions beside a job. <a href="/agents">See all your agents</a>.</p>}
+    {noAgent && <p slot="none" class="sr-none">Every job your agents were given is looked through, finished ones and those of retired agents too, by the words it was asked in. Search doesn't look in what an agent answered, or in the longer instructions beside a job. <a href="/agents">See all your agents</a>.</p>}
     {secretNamed(q) && (
       <p slot="none" class="sr-none">
         Search doesn't look in keys or secrets. {keysOf === undefined ? "Each is in the settings of the person, organization or repository that keeps it." : (

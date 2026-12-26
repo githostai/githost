@@ -616,6 +616,59 @@ it("says how each earlier job ended: replaced, taken away, or its agent retired 
   expect(await earlierOf(owner, "punt")).toHaveLength(1);
 });
 
+it("says what an agent last said during each goal it had, to whoever may read what it says, and nothing of it to anybody else", async () => {
+  const id = await agentOf([MINE], "Scrape the transom");
+  const first = asked;
+  const says = (text: string, at: number) =>
+    inOrg((sql) => {
+      sql.exec(
+        "INSERT INTO status (at, agent_id, text) VALUES (?, ?, ?)",
+        at,
+        id,
+        text,
+      );
+    });
+  await says("Half of it is bare.", first);
+  await says("It's bare. It needs two coats.", first);
+  await deliver("account", id, goalOf(id, "Paint the transom"));
+  const second = asked;
+  await deliver("account", id, goalOf(id, "Rest"));
+  const third = asked;
+  await says("Resting.", third);
+  const during = (of: number, from = first, to = third) =>
+    `/agents/goals?of=${String(of)}&from=${String(from)}&to=${String(to)}`;
+  const heard = async (seal: string, path = during(id)): Promise<unknown> => {
+    const { status, text } = await answer("GET", path, seal);
+    expect(status, text).toBe(200);
+    return JSON.parse(text);
+  };
+  const all = {
+    said: [{ setAt: first, at: first, text: "It's bare. It needs two coats." }],
+  };
+  // Nothing said during the second, and the goal it has now is the list's to say.
+  expect(await heard(mine)).toEqual(all);
+  expect(await heard(owner)).toEqual(all);
+  expect(await heard(mine, during(id, second))).toEqual({ said: [] });
+  // An agent of somebody else's answers as one that isn't here does.
+  expect(await heard(theirs)).toEqual({ said: [] });
+  expect(await heard(theirs, during(987_654))).toEqual({ said: [] });
+  const outside = await person(A.stranger);
+  expect((await answer("GET", during(id), outside)).status).toBe(404);
+  expect((await answer("GET", "/agents/goals?of=1&from=x", mine)).status).toBe(
+    422,
+  );
+  await deliver("account", id, { type: "account/retired", accountId: id });
+  expect(await heard(mine)).toEqual({
+    said: [{ setAt: third, at: third, text: "Resting." }, ...all.said],
+  });
+  await deliver("account", id, chainOf(id, [THEIRS]));
+  expect(await heard(mine)).toEqual({ said: [] });
+  await inOrg((sql) => {
+    sql.exec("UPDATE status SET removed_at = 1 WHERE agent_id = ?", id);
+  });
+  expect(await heard(theirs)).toEqual({ said: [] });
+});
+
 it("finds an earlier job for whoever answers for its agent now, and no more for whoever did", async () => {
   const { id } = await movedOn([MINE], "Gild the binnacle", "Rest");
   const nothing = await saidAll(theirs, "wordnobodywrote");

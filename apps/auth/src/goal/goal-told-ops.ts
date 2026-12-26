@@ -88,12 +88,12 @@ const isGiven = (
   act.kind === "set" && act.goal !== null;
 
 /**
- * Tell its home every goal it was given again, from its queue, and the repository of the issue it has as a goal, where
- * that never heard (githost#1131). One under way starts over.
+ * Tell its home every goal it was given again, from its queue, and the repository of the issue it has as a goal, which
+ * may have heard otherwise since (githost#1131). One under way starts over.
  */
 function askTellAgain(context: Account.Context): void {
   if (context.entity.type !== "Bot") return;
-  GoalIssueOps.changed(context);
+  GoalIssueOps.askTellAgain(context);
   QueueSql.enqueue<GoalActor.GoalTellAgain>(
     context.sql,
     { type: "goal/tell-again", before: null, until: null },

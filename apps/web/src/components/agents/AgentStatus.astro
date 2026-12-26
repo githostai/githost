@@ -94,6 +94,8 @@ const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
 const at = spokeAt(a);
+/** Its last words are from before what it was asked for: the line over them says so, and when. */
+const older = askedFor !== null && said !== null && said.at < askedFor.at;
 const home = said?.issue?.repo ?? null;
 const inTwo = statusInTwo(said?.text ?? "", { home, links, agentHref: mentionHref, within });
 const { lead, rest, restWords } = inTwo;
@@ -156,7 +158,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     <div class="sr-id">
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
       {/* One asking the reader that never said anything is dated by its ask, below, not by when it was made (githost#681). */}
-      {at !== null && !(asksMe && said === null) && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
+      {at !== null && !older && !(asksMe && said === null) && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
       {(whose !== null || a.working || a.waiting || asksMe || inboxAsk !== undefined || asksOther || heldOther || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
@@ -189,7 +191,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired || restarted !== undefined || askedFor !== null }]}>
         {/* Said about whatever it had before: beside the job, it would read as what came of it (githost#1127). */}
-        {askedFor !== null && said.at < askedFor.at && <p class="sr-none">Nothing said about this yet. Before it was asked, it said:</p>}
+        {older && <p class="sr-none">Nothing said about this yet. Before it was asked, <Time at={said.at} format="words" />, it said:</p>}
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
         {rest !== "" && (restUnderMore && lead !== ""
           ? <details class="sr-later"><summary>More<span class="sr-only"> of what {shown} said</span></summary><div class="sr-rest markdown status-md" set:html={rest} /></details>

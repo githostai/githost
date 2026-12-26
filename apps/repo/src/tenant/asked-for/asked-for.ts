@@ -53,6 +53,15 @@ interface Job {
   readonly said: { readonly at: number; readonly text: string } | null;
 }
 
+/** GET /agents/goals: what an agent last said during each goal it had that was set from `from` to `to`, where it said something. */
+interface During {
+  readonly said: readonly {
+    readonly setAt: number;
+    readonly at: number;
+    readonly text: string;
+  }[];
+}
+
 /** An issue as a goal names it: its owner's login in lower case. */
 interface Named {
   readonly owner: string;
@@ -110,6 +119,7 @@ interface Kept {
 }
 
 export type {
+  During,
   Earlier,
   Ended,
   Found,

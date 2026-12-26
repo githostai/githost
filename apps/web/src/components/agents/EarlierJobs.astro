@@ -40,7 +40,7 @@ const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.tex
 ---
 <section class:list={["ej", { "ej-after": after }]} aria-labelledby={level === null ? labelledby : "earlier-h"}>
   {level !== null && <Heading id="earlier-h" class="ej-h">Earlier jobs</Heading>}
-  {!after && <p class="ej-note">No agent is on this now. It was asked before:</p>}
+  {!after && <p class="ej-note">No agent is on this now. Asked before:</p>}
   <ol class="ej-list">
     {earlier.jobs.map((j) => {
       const owner = ownerOf(j.login);
