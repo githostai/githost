@@ -20,6 +20,7 @@ import {
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
+import { exactBody } from "../exact-body.ts";
 import type { CollabAccess } from "../issues/issues-client.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -182,22 +183,7 @@ async function uploadAsset(
     releaseId,
     { name, label, contentType, bytes },
   );
-  const { readable, writable } = new FixedLengthStream(bytes);
-  // The bytes that came: a short body shows as R2's put failing while the pipe ends cleanly.
-  let received = 0;
-  const counted = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      received += chunk.byteLength;
-      controller.enqueue(chunk);
-    },
-  });
-  const piped = body
-    .pipeThrough(counted)
-    .pipeTo(writable)
-    .then(
-      () => received === bytes,
-      () => false,
-    );
+  const { readable, whole: allCame } = exactBody(body, bytes);
   // A failed upload is removed at once (its name free for a retry, its bytes uncounted), within
   // the route's 3 calls: reserve, put, and this in place of the complete.
   const abort = async (): Promise<void> => {
@@ -221,10 +207,10 @@ async function uploadAsset(
     });
   } catch (error) {
     await abort();
-    if (!(await piped)) return shortBody(bytes);
+    if (!(await allCame)) return shortBody(bytes);
     throw error;
   }
-  if (!(await piped)) {
+  if (!(await allCame)) {
     await abort();
     return shortBody(bytes);
   }
@@ -279,31 +265,17 @@ async function uploadAssetPart(
     repoId,
     assetId,
   );
-  const { readable, writable } = new FixedLengthStream(bytes);
-  let received = 0;
-  const counted = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      received += chunk.byteLength;
-      controller.enqueue(chunk);
-    },
-  });
-  const piped = body
-    .pipeThrough(counted)
-    .pipeTo(writable)
-    .then(
-      () => received === bytes,
-      () => false,
-    );
+  const { readable, whole: allCame } = exactBody(body, bytes);
   let part: R2UploadedPart;
   try {
     part = await env.packs
       .resumeMultipartUpload(target.key, target.uploadId)
       .uploadPart(partNumber, readable);
   } catch (error) {
-    if (!(await piped)) return shortBody(bytes);
+    if (!(await allCame)) return shortBody(bytes);
     throw error;
   }
-  if (!(await piped)) return shortBody(bytes);
+  if (!(await allCame)) return shortBody(bytes);
   return new Response(
     JSON.stringify({ partNumber: part.partNumber, etag: part.etag }),
     { headers: { "Content-Type": "application/json" } },

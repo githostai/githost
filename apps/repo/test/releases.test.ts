@@ -1357,6 +1357,18 @@ describe("releases", () => {
     );
     expect(reserved.status).toBe(201);
     const { asset } = reserved.body as Releases.AssetReserved;
+    // Until then its name is taken, and whoever tries again is told by what, and what to do.
+    const again = await call(
+      stub,
+      onOwner,
+      "POST",
+      "/releases/1/assets/reserve",
+      { name: "b.bin", contentType: "application/octet-stream", bytes: 7 },
+    );
+    expect(again.status).toBe(422);
+    expect(JSON.stringify(again.body)).toMatch(
+      /hasn't finished \(already_exists\).* delete it and upload the file again/,
+    );
     await sqlOf(stub, (sql) => {
       // As if the hour had passed: the asset untouched since, its expiry due.
       sql.exec(

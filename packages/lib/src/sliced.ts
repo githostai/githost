@@ -8,12 +8,13 @@
 // readAtLeast is workerd's own (the standard has no minimum read): a stream without a BYOB reader
 // passes as it is.
 
-/** The size of a slice. */
+/** The size of a slice, unless its caller says. */
 const SLICE = 1 << 20;
 
-/** `body` in slices of up to SLICE bytes, each filled natively by a BYOB reader's `readAtLeast`. */
+/** `body` in slices of up to `size` bytes, each filled natively by a BYOB reader's `readAtLeast`. */
 export function sliced(
   body: ReadableStream<Uint8Array>,
+  size = SLICE,
 ): ReadableStream<Uint8Array> {
   let reader: ReadableStreamBYOBReader;
   try {
@@ -29,8 +30,8 @@ export function sliced(
     {
       async pull(c) {
         const { value, done } = await reader.readAtLeast(
-          SLICE,
-          new Uint8Array(SLICE),
+          size,
+          new Uint8Array(size),
         );
         if (value !== undefined && value.byteLength > 0) c.enqueue(value);
         if (done) c.close();

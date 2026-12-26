@@ -57,6 +57,9 @@ const OID = /^[0-9a-f]{40}$/;
 
 /** The refusal a release's tag or an asset's name that's taken gets (GitHub's code). */
 const ALREADY_EXISTS = "already_exists";
+/** The same for a name held by an upload that hasn't ended, which may have been cut off. */
+const STILL_UPLOADING =
+  "an earlier upload of this name hasn't finished (already_exists). If nothing is sending it now, delete it and upload the file again, or try again in an hour";
 const BAD_TARGET = "target_commitish must be a branch, a tag or a commit here";
 
 const invalid = (message: string): never => {
@@ -909,8 +912,8 @@ async function reserveAsset(
       reserve.name,
     );
     if (same !== undefined) {
-      if (same.state !== "uploading" || same.updatedAt + STALE_UPLOAD_MS > now)
-        invalid(ALREADY_EXISTS);
+      if (same.state !== "uploading") invalid(ALREADY_EXISTS);
+      if (same.updatedAt + STALE_UPLOAD_MS > now) invalid(STILL_UPLOADING);
       ReleasesSql.deleteAsset(context.sql, same.assetId);
       replaced.push(assetKey(same.repoId, same.assetId));
       StoredSql.addStoredBytes(context.sql, -same.bytes);
