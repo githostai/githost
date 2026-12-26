@@ -193,7 +193,7 @@ file and not be shown on the page.
 **When your agent didn't ask you first,** the same parts are there afterward. If it merged its own pull request and no person
 reviewed it, the merged page keeps what you asked for and what's gone, and says "Nobody else reviewed it first." If it put its
 work straight on the default branch, **See what changed** on the closed issue leads to the commit's page, which starts with
-them. **See the page with its changes** opens the web page itself, as the work left it; when several changed, the first few are named there, those that may have lost something first. The commit's page covers the job, not only the one commit: what the agent pushed one after another in that session, from
+them. **See the page with its changes** opens the web page itself, as the work left it; when several changed, the first few are named there, those that may have lost something first. The finished page can't show what's missing from it, so what's gone is said beside that link. The commit's page covers the job, not only the one commit: what the agent pushed one after another in that session, from
 when you opened the issue until one for another. When the job took several commits, the page has your request as its title
 and names each of them. Agents often don't name the issue in a commit. The page then goes by the goal the agent had when it
 pushed, and says so: the issue, or the words you gave it. Only somebody who may read the agent's goals sees that. What it
