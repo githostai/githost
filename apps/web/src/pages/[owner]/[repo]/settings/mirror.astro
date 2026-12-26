@@ -11,6 +11,7 @@ import Follow from "../../../../components/Follow.astro";
 import Icon from "../../../../components/Icon.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Time from "../../../../components/Time.astro";
+import MirrorPaste from "../../../../components/keys/MirrorPaste.astro";
 import KeyWhy from "../../../../components/keys/KeyWhy.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
@@ -18,8 +19,10 @@ import { viewerCan } from "../../../../lib/can";
 import { formText } from "../../../../lib/form";
 import { accountPath, commitPath, repoParam, repoPath, repoSettingsPath } from "../../../../lib/format";
 import { keysList } from "../../../../lib/repo/keys";
-import { pushMirror, readMirror, removeMirror, setMirror } from "../../../../lib/repo/mirror";
+import { PASTE_AGAIN, readKey, refusal } from "../../../../lib/keys-form";
+import { mirrorWithKey, pushMirror, readMirror, removeMirror, setMirror } from "../../../../lib/repo/mirror";
 import { pushFailure } from "@githost/repo/mirror-words";
+import { remoteParts } from "../../../../lib/mirror-form";
 import { repoPage } from "../../../../lib/repo/page";
 
 const { services } = Astro.locals;
@@ -40,7 +43,10 @@ const isPublic = found.detail.visibility === "public";
 
 let remote = "";
 let keyName = "";
-let why: { remote?: string; key?: string; form?: string } = {};
+/** A pasted key that was saved, though the mirror wasn't set up. */
+let kept = false;
+let brokeOff = false;
+let why: { remote?: string; key?: string; pasted?: string; form?: string } = {};
 /** Repo's words for a field ("key: the name of …") as a sentence. */
 const sentence = (m: string) => {
   const t = m.replace(/^\w+: /, "").replace(/\.$/, "");
@@ -53,7 +59,9 @@ if (Astro.request.method === "POST" && !shut) {
   if (action === "remove") {
     try {
       await removeMirror(services, found);
-      return Astro.redirect(`${here}?did=removed`, 303);
+      // The key it pushed with, by number, so the page can say it's still here.
+      const key = /^\d{1,9}$/.exec(Astro.url.searchParams.get("key") ?? "")?.[0];
+      return Astro.redirect(`${here}?did=removed${key === undefined ? "" : `&key=${key}`}`, 303);
     } catch (e) {
       if (refusedBy(e)) refused = true;
       else if (!(e instanceof HttpError) || e.status !== 404) throw e;
@@ -71,9 +79,32 @@ if (Astro.request.method === "POST" && !shut) {
   }
   if (action === "set") {
     remote = formText(form, "remote").trim().replace(/^https:\/\//, "").replace(/\.git$/, "");
-    keyName = formText(form, "key").trim();
+    keyName = formText(form, "with").trim();
+    const parts = remoteParts(remote);
+    const pasted = formText(form, "key").trim() !== "" || keyName === "" ? readKey(form) : undefined;
     if (remote === "") why.remote = "Say where it pushes, such as github.com/owner/name.";
-    else if (keyName === "") why.key = "Choose the key it pushes with.";
+    else if (parts === undefined) why.remote = "Give it as host/owner/name, like github.com/octo/repo.";
+    else if (pasted !== undefined && "problem" in pasted) why.pasted = pasted.problem;
+    else if (pasted !== undefined && Astro.locals.me?.kind === "agent") why.form = "Only a person sets up a mirror: not an agent.";
+    else if (pasted !== undefined) {
+      try {
+        await mirrorWithKey(services, found, parts, pasted.key, (n) => {
+          kept = true;
+          keyName = n;
+        });
+        return Astro.redirect(`${here}?did=set`, 303);
+      } catch (e) {
+        const broke = !(e instanceof HttpError) || (e.status >= 500 && e.type !== "unavailable");
+        if (broke && !kept) throw e;
+        if (broke) brokeOff = true;
+        else {
+        const no = refusal(e, { repo: name, key: "that name" });
+        if (no.hosts !== undefined) why.remote = no.hosts;
+        else if (no.key !== undefined) why.pasted = no.key;
+        else why.form = kept ? `The key is saved as ${keyName}, but the mirror isn't set up: ${no.form ?? sentence(e.message)}` : (no.form ?? (refusedBy(e) ? refusedWords : sentence(e.message)));
+        }
+      }
+    } else if (keyName === "") why.key = "Choose the key it pushes with.";
     else {
       try {
         await setMirror(services, found, { remote, key: keyName });
@@ -90,6 +121,8 @@ if (Astro.request.method === "POST" && !shut) {
           : { form: sentence(e.message) };
       }
     }
+    // What was pasted isn't in the form that comes back, unless it's kept by now.
+    if (pasted !== undefined && !("problem" in pasted) && !kept) why.pasted ??= PASTE_AGAIN;
     Astro.response.status = 422;
   }
 }
@@ -108,7 +141,11 @@ const saved = !refused && !shut && mirror === null ? await keysList(services, fo
 shut = shut || refused;
 if (shut) Astro.response.status = 403;
 const keys = saved.filter((k) => k.mirror);
+// The key is safe and the rest didn't finish: say so, and what's left to do.
+if (brokeOff) why.form = `The key is saved as ${keyName}, but something went wrong before the mirror was set up. ${keys.some((k) => k.name === keyName) ? "Press Mirror it to try again with that key." : "Give it to the mirror on the key's page, then choose it here."}`;
 const did = Astro.request.method === "POST" ? null : Astro.url.searchParams.get("did");
+/** The key a mirror just stopped pushed with, still saved here. */
+const left = did === "removed" ? saved.find((k) => String(k.number) === Astro.url.searchParams.get("key")) : undefined;
 const removing = Astro.url.searchParams.get("confirm") === "remove";
 const short = (sha: string) => sha.slice(0, 7);
 const who = (login: string | undefined, viewer: boolean) => (viewer ? "you" : (login ?? "someone who's gone"));
@@ -144,7 +181,7 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
       {did === "pushing" && <div data-live-part="pressed">{failure !== undefined
         ? <Flash variant="danger" title="Not pushed." focus>Why is below.</Flash>
         : <Flash variant="success" title={mirror?.pending === true ? "Pushing." : "Pushed."} focus>{mirror?.pending === true ? "It's on its way." : "What it pushed is below."}</Flash>}</div>}
-      {did === "removed" && <Flash variant="success" title="Stopped." focus>Nothing more is pushed there. What's there already stays.</Flash>}
+      {did === "removed" && <Flash variant="success" title="Stopped." focus>Nothing more is pushed there. What's there already stays.{left !== undefined && <> Its key, <a href={`${repoSettingsPath(name, "keys")}/${String(left.number)}`}><code>{left.name}</code></a>, is still saved here. If nothing else needs it, remove it on its page.</>}</Flash>}
 
       {mirror === null ? (
         (
@@ -156,23 +193,18 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
                 <KeyWhy id="mi-remote-why" why={why.remote} />
                 <span class="hint" id="mi-remote-hint">A repository there, by its host and path. It gets {name}'s default branch and its tags starting with v, and never a forced push.{!isPublic && <> {name} is private, so nothing goes while anybody can read the one there: githost asks before each push.</>}</span>
               </div>
-              <div class="field">
+              {keys.length > 0 && <div class="field">
                 <label for="mi-key">The key it pushes with</label>
-                {keys.length === 0 ? (
-                  saved.length === 0
-                    ? <p class="key-plain" id="mi-key">{name} has no saved keys yet. <a href={`${repoSettingsPath(name, "keys")}/new`}>Save one</a> for that host, then let the mirror push with it on its page.</p>
-                    : <p class="key-plain" id="mi-key">No key here is given to the mirror yet. On a <a href={repoSettingsPath(name, "keys")}>key's page</a>, under “Who may use it”, let the mirror push with it.</p>
-                ) : (
-                  <select id="mi-key" name="key" required aria-describedby={why.key === undefined ? "mi-key-hint" : "mi-key-why mi-key-hint"} aria-invalid={why.key === undefined ? undefined : "true"} {...(why.key !== undefined ? { "data-focus-on-load": "" } : {})}>
+                  <select id="mi-key" name="with" aria-describedby={why.key === undefined ? "mi-key-hint" : "mi-key-why mi-key-hint"} aria-invalid={why.key === undefined ? undefined : "true"} {...(why.key !== undefined ? { "data-focus-on-load": "" } : {})}>
                     {keys.map((k) => <option value={k.name} selected={k.name === keyName}>{k.name}</option>)}
                   </select>
-                )}
                 <KeyWhy id="mi-key-why" why={why.key} />
                 {keys.length > 0 && <span class="hint" id="mi-key-hint">One you've given to the mirror on its page, that goes to that host. It's your key, so only you can change where the mirror pushes.</span>}
-              </div>
+              </div>}
+              {keys.length === 0 ? <MirrorPaste why={why.pasted} /> : <details class="mi-new" open={why.pasted !== undefined}><summary>Push with a new key instead</summary><MirrorPaste why={why.pasted} required={false} /></details>}
               <KeyWhy id="mi-form-why" why={why.form} />
             </div>
-            <div class="set-foot"><Button type="submit" variant="primary" name="action" value="set" disabled={keys.length === 0}>Mirror it</Button></div>
+            <div class="set-foot"><Button type="submit" variant="primary" name="action" value="set">Mirror it</Button></div>
           </form>
         )
       ) : (
@@ -207,7 +239,7 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
                 </div>
               )}
               {removing && (
-                <Confirm id="remove" title={`Stop mirroring to ${mirror.remote.host}/${mirror.remote.path}?`} action={here} value="remove" confirm="Stop mirroring" cancel={here}>
+                <Confirm id="remove" title={`Stop mirroring to ${mirror.remote.host}/${mirror.remote.path}?`} action={mirror.key.number === undefined ? here : `${here}?key=${String(mirror.key.number)}`} value="remove" confirm="Stop mirroring" cancel={here}>
                   Nothing more is pushed there. What's there already stays. Setting it up again needs whoever gives the key to the mirror.
                 </Confirm>
               )}
@@ -225,6 +257,7 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
   .mi-facts .octicon { vertical-align: text-bottom; margin-inline-end: var(--space-pair); }
   .mi-details { margin-block-start: var(--space-pair); font-size: var(--text-sm); }
   .mi-details code { display: block; margin-block-start: var(--space-pair); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .key-plain { margin: 0; }
+  .mi-new > summary { cursor: pointer; font-size: var(--text-sm); }
+  .mi-new[open] > summary { margin-block-end: var(--space-inline); }
   .set-foot form { display: contents; }
 </style>

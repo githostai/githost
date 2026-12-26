@@ -519,6 +519,8 @@ color, icon and word, and `StateLabel` draws them.
   hover.
 - **Nothing is only on hover.** A finger can't hover, so a control a hover reveals keeps the reveal inside
   `@media (hover: hover)` and is shown without one under `(hover: none)`. The UI gate's `touchRule` checks it at 390.
+- **A field's letters are 16px on a touch screen.** An iPhone zooms the page into a smaller one when it's pressed, and leaves it
+  zoomed. `styles/components.css` sets them all, over a component's own size, and the gate's `zoomRule` checks it.
 - **What's selected is quiet:** a neutral fill with ink text.
 - **Roles, kinds and provenance aren't states.** They're neutral `Label`s.
 - **Who someone is isn't a status either.** People's marks are round, agents' square and organizations' a softer square. A
