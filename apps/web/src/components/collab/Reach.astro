@@ -31,6 +31,7 @@ const viewer = Astro.locals.me?.name ?? "";
     data-repo={repo}
     data-viewer={viewer}
     data-here={JSON.stringify(here)}
+    data-assigned={JSON.stringify([...(here.hears?.asked ?? []), ...(here.hears?.assigned ?? [])])}
   >
     <p class="reach-more" hidden></p>
     <p class="reach-state reach-unheard" hidden></p>

@@ -60,6 +60,44 @@ void test("the reasons people meet, in plain words", () => {
   );
 });
 
+void test("what the other side turned down after it let the push in", () => {
+  // GitHub's words, as people have quoted them in public; GH006's are in its documentation too (githost#1115). None of
+  // them has been seen from here.
+  assert.match(
+    said(
+      "refs/heads/main: refusing to allow a Personal Access Token to create or update workflow `.github/workflows/ci.yml` without `workflow` scope",
+    ),
+    /^github\.com won't let this key change workflow files, and this push has one\. Give the key write access to Workflows there/,
+  );
+  assert.match(
+    said(
+      "refs/heads/main: protected branch hook declined\nerror: GH006: Protected branch update failed for refs/heads/main.\nerror: Changes must be made through a pull request.",
+    ),
+    /^That branch is protected on github\.com/,
+  );
+  const rule = pushFailure(
+    "refs/heads/main: push declined due to repository rule violations\nerror: GH013: Repository rule violations found for refs/heads/main.\n- Push cannot contain secrets",
+    H,
+  );
+  assert.match(rule.said, /^A rule for that repository .*under Details\.$/);
+  assert.match(rule.details, /Push cannot contain secrets/);
+  // Whatever else it says there, "connect" in its words isn't a host that didn't answer.
+  assert.match(
+    said("refs/heads/main: failed to update ref\nPlease reconnect later"),
+    /^github\.com didn't take the push\. What it said is/,
+  );
+  assert.match(
+    said(
+      "the remote answered 403 to discovery: This repository was archived so it is read-only.",
+    ),
+    /^That repository is archived on github\.com/,
+  );
+  assert.match(
+    said("couldn't tell whether the remote is private: it answered 301"),
+    /has moved/,
+  );
+});
+
 void test("a private repository's mirror says why nothing was sent", () => {
   assert.match(
     said(
@@ -67,7 +105,7 @@ void test("a private repository's mirror says why nothing was sent", () => {
     ),
     /^Anybody can read that repository on github\.com, and this one is private\. Nothing was sent\./,
   );
-  for (const why of ["it answered 503", "it answered 301", "timeout: connect"])
+  for (const why of ["it answered 503", "timeout: connect"])
     assert.equal(
       said(`couldn't tell whether the remote is private: ${why}`),
       "githost couldn't tell whether that repository on github.com is private, so nothing was sent.",
@@ -98,11 +136,11 @@ void test("a private repository's mirror says why nothing was sent", () => {
 
 void test("anything else is said as not taken, with what was recorded behind Details", () => {
   const f = pushFailure(
-    "not started: engine: refs/heads/main: protected branch hook declined",
+    "not started: engine: the remote answered 418 to the push: a teapot",
     H,
   );
   assert.equal(f.said, "github.com didn't take the push.");
-  assert.equal(f.details, "refs/heads/main: protected branch hook declined");
+  assert.equal(f.details, "the remote answered 418 to the push: a teapot");
 });
 
 void test("a key pasted for a mirror goes to that repository, as git signs in, to push alone", () => {

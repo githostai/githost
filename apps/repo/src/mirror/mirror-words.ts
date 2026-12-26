@@ -22,6 +22,23 @@ export function pushFailure(error: string, host: string): PushFailure {
   const said = ((): string => {
     if (/the remote is public/.test(details))
       return `Anybody can read that repository on ${host}, and this one is private. Nothing was sent. Make it private there, then press Push now on the mirror's page.`;
+    // What the other side refused after it was let in, in GitHub's words: quoted in public, or in its documentation.
+    if (/refusing to allow .{1,60} to create or update workflow/.test(details))
+      return `${host} won't let this key change workflow files, and this push has one. Give the key write access to Workflows there, then press Push now on the mirror's page.`;
+    if (/protected branch hook declined|\bGH006\b/.test(details))
+      return `That branch is protected on ${host}, and its rules turned the push down. Let whoever made the key push to it there, then press Push now on the mirror's page.`;
+    if (/repository rule violations|hook declined|\bGH0\d\d\b/.test(details))
+      return `A rule for that repository on ${host} turned the push down. Which one is on the mirror's page, under Details.`;
+    if (/not a fast-forward/.test(details))
+      return `${host} has commits this one doesn't, and a mirror never overwrites them. Bring them here, or remove them there.`;
+    if (/has this tag at another commit/.test(details))
+      return `A tag on ${host} points at another commit, and a mirror doesn't move tags.`;
+    if (details.startsWith("refs/"))
+      return `${host} didn't take the push. What it said is on the mirror's page, under Details.`;
+    if (status === "403" && /\barchived\b/.test(details))
+      return `That repository is archived on ${host}, so nothing can be pushed to it. Unarchive it there, then press Push now on the mirror's page.`;
+    if (/is private: it answered 3\d\d/.test(details))
+      return `${host} says that repository has moved. Set the mirror up again with its new address.`;
     if (/couldn't tell whether the remote is private/.test(details))
       return `githost couldn't tell whether that repository on ${host} is private, so nothing was sent.`;
     // githost's own key door, which answers for the key before anything reaches the host.
@@ -45,10 +62,6 @@ export function pushFailure(error: string, host: string): PushFailure {
       /dns|resolve|connect|timed? ?out|unreachable|reset by peer/i.test(details)
     )
       return `${host} wasn't found, or didn't answer.`;
-    if (/not a fast-forward/.test(details))
-      return `${host} has commits this one doesn't, and a mirror never overwrites them. Bring them here, or remove them there.`;
-    if (/has this tag at another commit/.test(details))
-      return `A tag on ${host} points at another commit, and a mirror doesn't move tags.`;
     if (/can't reach this repository now/.test(details))
       return "Whoever set the mirror up can't reach this repository now, and it's private, so nothing was sent. To go on, stop mirroring, then set it up again with a key of your own.";
     if (/couldn't tell whether whoever set the mirror up/.test(details))
