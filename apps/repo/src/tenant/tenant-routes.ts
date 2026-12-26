@@ -2264,7 +2264,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "The agents found by the words of what each was asked for (githost#1126): ?q=<as typed, up to 256 characters>&limit=<1 to 100, 30 unless said>: {agents, more, some?}, each a row as /agents/listing/rows has it, whoever was asked last first. Each word matches by its start and in its other forms; `some` where no goal has every word, and these have some of them. A goal that's only an issue here is matched by that issue's title. Whoever reads the Tenant's people, and only among goals they may read: whoever answers for the agent, and for a title whoever reads its repository too. A goal they may not read changes nothing in the answer.",
+      "The agents found by the words of what each was asked for (githost#1126): ?q=<as typed, up to 256 characters>&limit=<1 to 100, 30 unless said>: {agents, more, some?}, each a row as /agents/listing/rows has it, whoever was asked last first. Each word matches by its start and in its other forms; `some` where no goal has every word, and these have some of them. A goal that's only an issue here is matched by that issue's title. Whoever reads the Tenant's people, and only among goals they may read: whoever answers for the agent, and for a title whoever reads its repository too. A goal they may not read changes nothing in the answer, where at most 500 agents match: past that, the newest made are judged.",
     // At most JUDGED matches put in order by up to eight words, and a page of a hundred as /agents/listing/rows (asked-for.test.ts:
     // 2,412 for 540 agents with the one word asked for, and 13,912 where they have seven of eight).
     rows: { read: 16_000, written: 0 },
