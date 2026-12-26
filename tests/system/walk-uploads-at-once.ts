@@ -39,8 +39,8 @@ curl -sS -m 300 -L -o back -H "Authorization: Bearer $TOKEN" -H 'Accept: applica
 if [ "$1" = 1 ]; then
   # What a workflow writes to publish a release (docs/using/ci.md), once.
   echo built > built.txt
-  GH_TOKEN="$TOKEN" gh release create v2 -R "$GITHUB_REPOSITORY" --notes Built built.txt &&
-    GH_TOKEN="$TOKEN" gh release download v2 -R "$GITHUB_REPOSITORY" -O got.txt && cmp built.txt got.txt &&
+  gh release create v2 -R "$GITHUB_REPOSITORY" --notes Built built.txt &&
+    gh release download v2 -R "$GITHUB_REPOSITORY" -O got.txt && cmp built.txt got.txt &&
     echo "gh release: made, and its file is the same"
 fi
 if cmp -s file back; then echo "back: the same"; else echo "back: DIFFERENT, $(stat -c %s back) bytes"; exit 1; fi
@@ -63,6 +63,8 @@ const workflow = (release: string, at: number): string =>
     `      - run: bash upload.sh \${{ matrix.n }} ${release} ${String(at)}`,
     "        env:",
     "          TOKEN: ${{ github.token }}",
+    // In the step's env, where the runner hands it to gh for this host (docs/using/ci.md).
+    "          GH_TOKEN: ${{ github.token }}",
     "",
   ].join("\n");
 
