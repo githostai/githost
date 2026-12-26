@@ -3993,7 +3993,9 @@ describe("setting a budget to a number", () => {
         await inAgent(ACCOUNTS.agent, (c) => {
           BudgetSpendOps.noteAsked(c, answered, at);
         });
-        return said.mock.calls.map(([line]) => JSON.parse(String(line)));
+        return said.mock.calls.map(([line]): unknown =>
+          JSON.parse(String(line)),
+        );
       };
       await asked(false, 0);
       expect(await asked(false, minute - 1)).toEqual([]);
