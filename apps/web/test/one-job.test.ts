@@ -1,7 +1,13 @@
 // Which of an agent's pushes to main were one job (githost#1114).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { goalAt, issuesOf, jobOf, since } from "../src/lib/repo/one-job.ts";
+import {
+  daysStanding,
+  goalAt,
+  issuesOf,
+  jobOf,
+  since,
+} from "../src/lib/repo/one-job.ts";
 
 /** Pushes oldest first, each its commits' messages oldest first: commit 1 is the first of the first, and so on. */
 const made = (
@@ -218,4 +224,13 @@ void test("a goal set in words: what was pushed under it is the job, and its wor
   assert.equal(said?.words, "Make it shorter");
   assert.equal(said.body, "Keep every rule.");
   assert.equal(said.at, 150);
+});
+
+void test("a goal that had stood for days when its agent pushed: whole days, and nothing under one", () => {
+  const day = 24 * 60 * 60 * 1000;
+  assert.equal(daysStanding(0, day - 1), undefined);
+  assert.equal(daysStanding(0, day), 1);
+  assert.equal(daysStanding(day, 6.5 * day), 5);
+  // Set by a clock a moment ahead of the push's.
+  assert.equal(daysStanding(5, 0), undefined);
 });

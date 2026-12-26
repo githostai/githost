@@ -82,8 +82,9 @@ async function look(w: Walk, page: Page, at: string): Promise<void> {
   await page.goto(`${base}/`);
   const on = page.locator(".tr-on .tr-said").first();
   check(
-    `${at}: Home says what somebody is already on, for a branch that fails`,
-    (await on.isVisible()) && flat(await on.innerText()).startsWith("On it: "),
+    `${at}: Home names the issue about a branch that fails`,
+    (await on.isVisible()) &&
+      flat(await on.innerText()).startsWith("About it: "),
   );
   await fits("Home");
   await shot("home");
