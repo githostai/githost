@@ -6,12 +6,10 @@
 // In an address or a form it's `back=<the view's path>`, `v=<fieldId>:<key>` for each value (as Add
 // item's form carries them) and `field=<the board's column field>`.
 
-import type { DirectoryProject } from "@githost/directory/project-reads";
 import type { Services } from "../services/request";
-import * as ProjectsClient from "@githost/repo/projects-client";
+import type { FieldVal, ProjectVal } from "@githost/repo/projects";
 import { keyName, keySetOf, keySetText, type KeySet } from "./moves";
-import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { readable, type ProjectRoute } from "./project-page";
 
 /** What the address or form asks to go back to, before the Project is found. */
 export interface BackAsked {
@@ -60,23 +58,29 @@ export function backAsked(
   };
 }
 
-/** Its Project, as the viewer may see it (1 subrequest), or undefined when they can't. */
+/** Where to go back to, with the Project and its fields as the viewer sees them. */
+export interface Started {
+  readonly back: ViewBack;
+  readonly project: ProjectVal;
+  readonly fields: readonly FieldVal[];
+}
+
+/** Its Project, as the viewer sees it (2 subrequests); undefined when they can't, as if none was asked for. */
 export async function viewBack(
   s: Services,
   asked: BackAsked,
-): Promise<
-  { readonly back: ViewBack; readonly project: DirectoryProject } | undefined
-> {
-  const project = await located(s, asked.route);
-  if (project === undefined) return undefined;
+): Promise<Started | undefined> {
+  const seen = await readable(s, asked.route);
+  if (seen === undefined) return undefined;
   return {
     back: {
       path: asked.path,
-      projectId: project.id,
+      projectId: seen.project.id,
       values: asked.values,
       field: asked.field,
     },
-    project,
+    project: seen.project,
+    fields: seen.fieldVals,
   };
 }
 
@@ -97,19 +101,12 @@ export function backPairs(b: {
 
 /**
  * Where in the view the new issue goes, as its heading names it ("Todo", "No Status"): the board's
- * column, else the first value it carries. One read, of the Project's fields, and only when it
- * carries a value.
+ * column, else the first value it carries.
  */
-export async function placeName(
-  s: Services,
-  back: ViewBack,
-): Promise<string | undefined> {
+export function placeName({ back, fields }: Started): string | undefined {
   const value =
     back.values.find((v) => v.fieldId === back.field) ?? back.values[0];
   if (value === undefined) return undefined;
-  const { fields } = await onProject(s, "project fields", (a) =>
-    ProjectsClient.fields(a, back.projectId),
-  );
   const field = fields.find((f) => f.fieldId === value.fieldId);
   return field === undefined ? undefined : keyName(field, value.key);
 }
