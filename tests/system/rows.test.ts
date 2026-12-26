@@ -129,6 +129,22 @@ after(async () => {
   await world?.stop();
 });
 
+/** What refused has said, so that each is said once. */
+const saidRefused = new Set<string>();
+
+/**
+ * Say each refusal as it's found, each on a line of its own that the gate passes on at once (scripts/gate.ts,
+ * REFUSED): the reporter names a failure only when the whole suite has ended, over twenty minutes later.
+ */
+function refused(found: readonly string[]): void {
+  for (const f of found) {
+    const line = f.replace(/\s*\n\s*/g, "; ");
+    if (saidRefused.has(line)) continue;
+    saidRefused.add(line);
+    console.log(`refused: ${line}`);
+  }
+}
+
 /** A round: each action once. */
 async function round(w: World): Promise<void> {
   for (const { act } of w.actions(LONG_POLL_S)) {
@@ -240,6 +256,7 @@ void describe("rows read and written per use", () => {
   void it("no use reads or writes more rows than its ceiling", () => {
     ok(fresh.length > 0, "nothing was measured");
     const over = holdCeilings([...warmUses, ...freshUses]);
+    refused(over);
     ok(
       over.length === 0,
       `rows over their declared ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's \`rows\`; ROWS_CEILINGS=1 prints what the run would declare):\n${over.join("\n")}`,
@@ -251,6 +268,7 @@ void describe("rows read and written per use", () => {
     const found = planKeys([...warmUses, ...freshUses, ...grownUses]);
     const listed = readPlans();
     const { fresh: added, unseen } = planProblems(found, Object.keys(listed));
+    refused(added);
     console.log(
       `statements whose plans sort, group or scan without an index: ${String(found.length)} (rows-plans.json lists ${String(Object.keys(listed).length)})`,
     );
@@ -268,6 +286,8 @@ void describe("rows read and written per use", () => {
     const w = world;
     ok(w !== undefined && fresh.length > 0, "nothing was measured");
     const costs: ActionCost[] = [];
+    // A use rows.json lists as growing isn't held to its own ceiling here (below).
+    const { grows: known, left: chosen } = readRecorded();
     const notEvery: string[] = [];
     // Every use these runs reached, the ones left out of an action's total included.
     const actionUses: Use[] = [];
@@ -286,6 +306,7 @@ void describe("rows read and written per use", () => {
       const woke: string[][] = [];
       const lefts: Record<string, number>[] = [];
       const background: Share[] = [];
+      const reached: Use[] = [];
       // Drained once here and then after each run, which is also the next run's before: draining on both
       // sides of a run doubled the gap between runs past the code's 10 s caches, and a push read 542 to
       // 575 rows where it reads about 300 warm.
@@ -301,7 +322,7 @@ void describe("rows read and written per use", () => {
           ...(await actionsDrained(w.base)).map((d) => `${name}, after: ${d}`),
         );
         const uses = await readWindow(w.base, since);
-        actionUses.push(...uses);
+        reached.push(...uses);
         const caused = causedUses(uses);
         runs.push(wholeShares(caused, apart));
         // After a pause of its own, a wake is what the action costs, not news.
@@ -310,13 +331,19 @@ void describe("rows read and written per use", () => {
         lefts.push(leftQueued(before, caused));
       }
       leftBy.set(name, lefts);
-      costs.push({
+      const cost: ActionCost = {
         name,
         ...mostOf(leastWoken(runs, woke)),
         rows,
         design,
         woke,
-      });
+      };
+      costs.push(cost);
+      actionUses.push(...reached);
+      refused([
+        ...actionsOver([cost]),
+        ...holdCeilings(reached, (key) => Object.hasOwn(known, key)),
+      ]);
       if (background.length > 0)
         notEvery.push(
           `${name}: ${background.map((s) => `${s.key} ${String(s.read)} R ${String(s.written)} W`).join("; ")}`,
@@ -332,7 +359,6 @@ void describe("rows read and written per use", () => {
       `in an action's window but not caused by it (background), so not counted:\n${notEvery.length === 0 ? "none" : notEvery.join("\n")}`,
     );
     // What an action leaves for later is chosen, or a question; never a failure here.
-    const { left: chosen } = readRecorded();
     const leftLines: string[] = [];
     const questions: string[] = [];
     for (const [name, lefts] of leftBy) {
@@ -376,7 +402,6 @@ void describe("rows read and written per use", () => {
     // still held, each time it runs, to its own route's or message's ceiling. But a use rows.json
     // lists as growing isn't: these actions run beside many open branches and pull requests, which is
     // where it grows, and the growth test already holds it, to its reason there.
-    const { grows: known } = readRecorded();
     const growing = new Set<string>();
     const usesOver = holdCeilings(actionUses, (key) => {
       const grows = Object.hasOwn(known, key);
@@ -432,6 +457,7 @@ void describe("rows read and written per use", () => {
       );
       return;
     }
+    refused(grew.map(formatFinding));
     ok(
       grew.length === 0,
       `rows per use grew with ${String(HISTORY)} more pushes, issues, comments and wiki saves, ${String(HISTORY * WORKS)} pull requests and ${String(HISTORY * WORKS * BRANCHES)} branches:\n${grew.map(formatFinding).join("\n")}`,

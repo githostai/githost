@@ -377,6 +377,24 @@ function selectLastFrom(
     .toArray()[0];
 }
 
+/** The newest message agent `accountId` sent `other`, its text cut to `max`: one index seek. */
+function selectLastTo(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      WITH_COLUMNS + "'sent' ORDER BY at DESC, seq DESC LIMIT 1",
+      max,
+      max,
+      accountId,
+      other,
+    )
+    .toArray()[0];
+}
+
 /** The newest questions of an agent's looked through for one it asked `other`: it may ask others too. */
 const QUESTIONS_LOOKED = 50;
 
@@ -488,6 +506,7 @@ export {
   selectAgentNow,
   selectFirstTo,
   selectLastFrom,
+  selectLastTo,
   endQuestions,
   selectQuestionTo,
   selectSent,
