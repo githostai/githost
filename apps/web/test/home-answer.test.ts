@@ -9,7 +9,11 @@ import {
   needSaid,
   troublesOf,
 } from "../src/lib/home/answer.ts";
-import { usualOf, usualWords } from "../src/lib/account/usual-day.ts";
+import {
+  lastSpent,
+  usualOf,
+  usualWords,
+} from "../src/lib/account/usual-day.ts";
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
@@ -1235,4 +1239,20 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     says({ left: ["cleaner", "scout"] }),
     "None of your agents is waiting for you.|Some finished work left you something to do.",
   );
+});
+
+void test("until there's a usual day, Spend's bars say what the last day with an amount came to (githost#388)", () => {
+  const week = (...usd: readonly number[]) =>
+    usd.map((n, i) => ({ date: `2026-12-${String(19 + i)}`, usd: n }));
+  const shows = (n: number) => n >= 0.005;
+  assert.deepEqual(lastSpent(week(0, 0, 0, 0, 1, 0.42, 0), shows), {
+    usd: 0.42,
+    when: "yesterday",
+  });
+  // December 22, 2026 is a Tuesday; what rounds to $0.00 is passed over.
+  assert.deepEqual(lastSpent(week(0, 0, 0, 3, 0, 0.001, 0), shows), {
+    usd: 3,
+    when: "on Tuesday",
+  });
+  assert.equal(lastSpent(week(0, 0, 0, 0, 0, 0, 0), shows), null);
 });

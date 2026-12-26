@@ -5,14 +5,15 @@
  * make the usual, so it says so for as long as they last. A usual day needs seven whole ones: until then it says since when it has counted. It's a copy their own
  * pages are ahead of by a few minutes, so it says as of when; and an estimate, since githost bills
  * nobody for model use. With nothing recorded for today it leaves today out: the copy may only be
- * behind, so $0.00 could be wrong.
+ * behind, so $0.00 could be wrong. Until there's a usual day, the last day with an amount is said then: bars alone don't say
+ * whether they're cents or dollars.
  *
  * What githost's machines used is another kind of money, so it's a line of its own, and never in the amounts above it.
  *
  * @example <Spend spend={totals.spend} machines={totals.machines} />
  */
 import type { Machines, Spend } from "@githost/rest/home";
-import { usualOf, usualWords } from "../../lib/account/usual-day.ts";
+import { lastSpent, usualOf, usualWords } from "../../lib/account/usual-day.ts";
 import { agentPath, plural } from "../../lib/format";
 import { usd } from "../../lib/money";
 import Time from "../Time.astro";
@@ -39,6 +40,7 @@ const byAgents = shows(top) || s.left_usd !== null;
 // Nothing to show and no budgets: nothing to say, so no part for it.
 const any = byAgents || machines.length > 0;
 const today = shows(s.today_usd);
+const last = today || usual !== null ? null : lastSpent(week, shows);
 /** When the budgets run out at the last hour's pace, said only within a week: past that it's no news. */
 const out = s.runs_out_at === null ? null : Date.parse(s.runs_out_at) - Date.now();
 const WEEK = 7 * 86_400_000;
@@ -58,6 +60,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
         <div class="sp-top">
           <div>
             {today && <p class="sp-big">{usd(s.today_usd)} <span>today so far</span></p>}
+            {last !== null && <p class="sp-big">{usd(last.usd)} <span>{last.when}</span></p>}
             {usual !== null && <p class:list={[(usual.high || usual.since !== null) && "sp-high"]}>{usualWords(usual)}</p>}
           </div>
           {shows(top) && (

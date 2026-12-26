@@ -70,6 +70,26 @@ export function usualOf(
   };
 }
 
+/**
+ * The newest day before today that shows an amount, of a week that today ends, as "yesterday" or "on Thursday":
+ * what Home's Spend says beside its bars until there's a usual day, where nothing is known of today (githost#388).
+ */
+export function lastSpent(
+  week: Spend["days"],
+  shows: (usd: number) => boolean,
+): { readonly usd: number; readonly when: string } | null {
+  const at = week.findLastIndex((d, i) => i < week.length - 1 && shows(d.usd));
+  const day = week[at];
+  if (day === undefined) return null;
+  return {
+    usd: day.usd,
+    when:
+      at === week.length - 2
+        ? "yesterday"
+        : `on ${new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(`${day.date}T00:00:00Z`))}`,
+  };
+}
+
 /** The reader's day a moment is in, as YYYY-MM-DD. */
 const dayIn = (at: string, zone: string): string =>
   new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date(at));
