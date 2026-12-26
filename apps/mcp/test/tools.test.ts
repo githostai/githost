@@ -5706,7 +5706,7 @@ describe("the pull request tools", () => {
       /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*list it in `after_merge`\. How to put it online: https?:\/\/\S+\/docs\/using\/put-a-site-online\. /,
     );
     const after_merge = [
-      "Nobody else can see this online yet. If you'd like them to, ask me",
+      "See whether people can open this online: nothing on githost puts it there. If they can't, ask me",
     ];
     expect(asked.endsWith(oneCall({ after_merge }))).toBe(true);
     // Beside whom to ask and what may have to come first: a site's change often waits for a day (githost#1110).

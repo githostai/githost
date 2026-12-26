@@ -601,7 +601,7 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
     );
   if (it.site)
     parts.push(
-      `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? If you don't know, ask your person. If they can't, tell your person so, and list it in \`after_merge\`. How to put it online: ${ctx.links}/docs/using/put-a-site-online`,
+      `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? Unless you know they can, ask your person, and list it in \`after_merge\`. How to put it online: ${ctx.links}/docs/using/put-a-site-online`,
     );
   if (parts.length === 0) return "";
   // Shown whole, as it's to be sent: agents given several things to do each did one or two of them. Whom to ask is always
@@ -614,7 +614,7 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
     ...(it.site
       ? {
           after_merge: [
-            "Nobody else can see this online yet. If you'd like them to, ask me",
+            "See whether people can open this online: nothing on githost puts it there. If they can't, ask me",
           ],
         }
       : {}),
