@@ -81,6 +81,17 @@ function nearFirst<T>(
   return [...all].sort((a, b) => at(a) - at(b));
 }
 
+/** `all`, an agent that's stopped or out of budget after the rest, unless `near` names it. */
+function hearersFirst(
+  all: readonly Suggestion[],
+  near: readonly string[],
+): Suggestion[] {
+  const close = new Set(near.map((l) => l.toLowerCase()));
+  const hears = (one: Suggestion): boolean =>
+    one.held === undefined || close.has(one.login.toLowerCase());
+  return [...all.filter(hears), ...all.filter((one) => !hears(one))];
+}
+
 /** `ask` of `owner`'s Tenant; undefined where there's no such account, or it won't answer this viewer. */
 async function atHome<T>(
   s: Services,
@@ -132,12 +143,12 @@ async function latest(
     nearFirst(rows, near, (r) => `${owner}/${r.name}`).map((r) => r.accountId),
   );
   const byId = new Map(rows.map((r) => [r.accountId, r]));
-  return nearFirst(found, near, (a) => a.login)
+  const all = nearFirst(found, near, (a) => a.login)
     .filter((a) => a.login !== except)
-    .slice(0, MOST)
     .map((a) =>
       a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
     );
+  return (from.people === true ? hearersFirst(all, near) : all).slice(0, MOST);
 }
 
 /** `owner`'s agents that `typed` finds, by any part of their name. */
@@ -192,12 +203,7 @@ export async function agentsHere(
   const suggested = found.map((a) =>
     a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
   );
-  if (from.people !== true) return suggested;
-  const close = new Set(near.map((l) => l.toLowerCase()));
-  const hears = (one: Suggestion): boolean =>
-    one.held === undefined || close.has(one.login.toLowerCase());
-  return [
-    ...suggested.filter(hears),
-    ...suggested.filter((one) => !hears(one)),
-  ].slice(0, MOST);
+  return (
+    from.people === true ? hearersFirst(suggested, near) : suggested
+  ).slice(0, MOST);
 }
