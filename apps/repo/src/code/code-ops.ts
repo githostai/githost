@@ -581,6 +581,19 @@ function cameBy(
   return out;
 }
 
+/**
+ * Whether the default branch holds commit `oid`, as far as its own record says (githost#1142): a push or a merge brought
+ * it there first, and nothing has replaced that branch's tip since. Anybody can open a commit at a repository's address,
+ * a fork's too, so one without that record isn't said to be there: it was pushed to another branch first, say, or
+ * before githost had the repository. Two seeks, commit_pushes and ref_log_replaced.
+ */
+function hasLanded({ sql, entity }: Repo.Context, oid: Repo.Oid): boolean {
+  const ref = "refs/heads/" + entity.defaultBranch;
+  const row = ProvenanceSql.selectCommitPushes(sql, [oid]).get(oid);
+  // A push's commits have the number of its last update, so one that itself replaced the tip isn't later than its own.
+  return row?.ref === ref && row.seq >= RefsSql.selectLastReplaced(sql, ref);
+}
+
 type BlameCommits = CodeActions["blame"]["answer"]["commits"];
 
 /** Blame's commits: provenance for the first MAX_JOIN, and no raw `sessions` on any. */
@@ -1165,6 +1178,7 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
   return {
     ...h,
     commits: commits.map((c) => ({ ...c, came: came.get(c.oid) })),
+    ...(hasLanded(call.context, oid) ? { landed: true } : {}),
   };
 }
 

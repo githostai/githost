@@ -38,6 +38,7 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as Rules from "./fixtures/rules.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -853,6 +854,70 @@ describe("RepoService /code", () => {
     ]);
     // Only who asks hears it.
     expect((await read({ path: "a.html" }))[0]).not.toHaveProperty("came");
+  });
+
+  it("says that a commit has landed only where the default branch got it by a recorded push and still holds it (githost#1142)", async () => {
+    const oid = (n: number): string => n.toString(16).padStart(40, "0");
+    await repository(3183, "on-main", "public", REFS, () => ({
+      ok: true,
+      value: { commits: [], next: null, scanned: 0 },
+    }));
+    const write = {
+      act: actOf(12, null, { login: "bo" }),
+      reason: "push",
+      session: null,
+    } as const;
+    const last = async (): Promise<number> =>
+      await runInDurableObject(stub(3183), (_o, state) =>
+        RefsSql.lastLogSeq(state.storage.sql),
+      );
+    const seq = await last();
+    await runInDurableObject(stub(3183), (_o, state) => {
+      const record = (n: number, ref: string | null): void =>
+        ProvenanceSql.recordCommits(
+          state.storage.sql,
+          [oid(n)],
+          write,
+          seq,
+          5_000,
+          "push",
+          ref,
+        );
+      record(1, "refs/heads/main");
+      // Another branch's, a pull request's from a fork, one made through the API with no branch yet; 5 has no record.
+      record(2, "refs/heads/next");
+      record(3, "refs/pull/7/head");
+      record(4, null);
+    });
+    const landed = async (ref: string, whose = true): Promise<unknown> => {
+      const out = await codeClient.read(access(stranger, serviceEngine([])), {
+        repo: { owner: "acme", name: "on-main" },
+        action: "history",
+        params: { path: "a.html", ref, ...(whose ? { whose } : {}) },
+      });
+      if (!("ok" in out) || !out.ok) throw new Error("history failed");
+      return out.value.landed;
+    };
+    const all = async (): Promise<unknown[]> =>
+      await Promise.all([1, 2, 3, 4, 5].map((n) => landed(oid(n))));
+    expect(await all()).toEqual([
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(await landed(oid(1), false)).toBe(undefined);
+    // Taken back: a force push of the default branch came after it.
+    await runInDurableObject(stub(3183), (_o, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO ref_log (seq, ref, old, new, act, reason, at, replaced) VALUES (?, 'refs/heads/main', ?, ?, 0, 'push', 6000, 1)",
+        seq + 1,
+        oid(1),
+        oid(6),
+      );
+    });
+    expect((await all())[0]).toBe(undefined);
   });
 
   it("hands the engine a history's filters, each kept answer its own, and refuses what isn't one (githost#840)", async () => {

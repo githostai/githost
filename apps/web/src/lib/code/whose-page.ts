@@ -49,6 +49,8 @@ export function lineOf(i: {
   readonly changes: readonly Commit[];
   /** Those are all its changes. */
   readonly all: boolean;
+  /** The version is one that the default branch holds, by githost's own record. */
+  readonly landed: boolean;
   /** The signed-in reader's login. */
   readonly me: string | null;
   /** What the reader is called: their login, and the name on their profile. */
@@ -64,7 +66,7 @@ export function lineOf(i: {
   const shown = (login: string): string =>
     (login.includes("/") ? "the agent " : "") +
     (whole ? login : i.shown(login));
-  const { from, place } = standing(repo, i.version, whole);
+  const { from, place } = standing(repo, i.version, i.landed, whole);
   const newest = changes[0];
   const login = pusher(newest);
   const agentOf = (by: string | null): string | null =>
@@ -94,7 +96,7 @@ export function lineOf(i: {
           : agents.length === 2 || whole
             ? `From your agents ${agents.map(mine).join(" and ")}`
             : `From ${String(agents.length)} of your agents`,
-      then: repo,
+      then: place.replace(/^in /, ""),
     };
 
   const named = nameSaid(newest?.author.name ?? "");
@@ -133,11 +135,14 @@ export function lineOf(i: {
 /**
  * Where a version of a page stands: `version` is the branch or tag's full name where the repository lists it, else
  * what the link named. A pull request's head and a bare commit open at the repository's address and may be anybody's,
- * a fork's included, so neither is said to be in it.
+ * a fork's included, so neither is said to be in it. But where githost recorded that the default branch got that commit
+ * (`landed`), it is: somebody who came from their agent's finished work read "maybe not part of" their own repository,
+ * and doubted the page (githost#1142).
  */
 export function standing(
   repo: string,
   version: string,
+  landed: boolean,
   whole = false,
 ): { readonly from: string | null; readonly place: string } {
   const pull = /^refs\/pull\/(\d+)\//.exec(version)?.[1];
@@ -147,6 +152,11 @@ export function standing(
       from: `With pull request #${pull}'s changes`,
       // On a phone the name alone pushed who put it here off the line, so only the menu's whole one has it.
       place: whole ? `not in ${repo} until merged` : "not merged yet",
+    };
+  if (/^[0-9a-f]{4,64}$/i.test(version) && landed)
+    return {
+      from: null,
+      place: `in ${repo}, as of commit ${version.slice(0, 7)}`,
     };
   if (/^[0-9a-f]{4,64}$/i.test(version))
     return {

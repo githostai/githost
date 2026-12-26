@@ -948,6 +948,8 @@ export interface CodeActions {
       next: string | null;
       scanned: number;
       skipped?: number;
+      /** Asked with `whose`: the version read is one the default branch got by a recorded push or merge, and still holds. */
+      landed?: true | undefined;
     };
   };
   /** A commit against its first parent. 404 "commit not found". */
