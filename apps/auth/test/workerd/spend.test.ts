@@ -3984,6 +3984,56 @@ describe("setting a budget to a number", () => {
     );
   });
 
+  it.each([false, true])(
+    "past two with no budget now, it lands once and leaves nothing behind, the upper given one before the last is told: %s (githost#1140)",
+    async (between) => {
+      await world();
+      await funded(100e6);
+      const top = ACCOUNTS.agent;
+      const a = top + 580;
+      const b = a + 1;
+      const c = a + 2;
+      await child(a, top);
+      await child(b, a, [top]);
+      await child(c, b, [a, top]);
+      await handed(a, 50e6);
+      const down = async (from: number, to: number, amount: number) =>
+        inAgent(from, async (context) =>
+          BudgetMoneyOps.handOn(
+            {
+              context,
+              rid: "test",
+              admitted: { onlyAsAdmin: false, reason: undefined },
+              caller: await callerOf(await agentSeal(from)),
+            },
+            to,
+            { amount },
+            Date.now(),
+          ),
+        );
+      await down(a, b, 40e6);
+      await down(b, c, 10e6);
+      await set(a, "person", null, 50e6);
+      await sendsBack(a);
+      await set(b, "person", null, 40e6);
+      await sendsBack(b);
+      await sendsBack(a);
+      await set(c, "person", null, 10e6);
+      await sendsBack(c);
+      // Whoever brought it has landed it at the top; the one between brings it again from its queue.
+      if (between) await handed(a, 5e6);
+      await sendsBack(b);
+      await sendsBack(a);
+      if (!between) await handed(a, 5e6);
+      expect(leftOf(await stateOf(top)) + leftOf(await stateOf(a))).toBe(100e6);
+      expect(await stateOf(a)).toMatchObject({
+        budget: 5e6,
+        spent: 0,
+        allotted: 0,
+      });
+    },
+  );
+
   it("logs an agent whose budget goes on not being readable, now and then, and never a moment of it (githost#1140)", async () => {
     await world();
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);

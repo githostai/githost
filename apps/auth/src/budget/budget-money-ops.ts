@@ -255,10 +255,11 @@ function landHere(
 const wentOnId = (entry: Ledger.Entry): string => Ledger.WENT_ON + entry.id;
 
 /**
- * A share this agent handed on comes back after its own budget was taken away: the money goes on to `from`,
- * and its books say so. Left as handed on, it would send the agent back to a share that's over once this one
- * has a budget again (githost#1140). Whoever brought it lands it at `from` next, and so does this one's
- * queue, should they not get to: it counts there once, by its id.
+ * Money comes back after this agent's own budget was taken away: it goes on to `from`, and its books say so.
+ * A share it handed on, left as it was, would send that agent back to one that's over once this one has a
+ * budget again (githost#1140). Money another handed on is written too: brought here again by then, it would
+ * land a second time. Whoever brought it lands it at `from` next, and so does this one's queue, should they
+ * not get to: it counts there once, by its id.
  */
 function noteWentOn(
   context: Account.Context,
@@ -268,7 +269,11 @@ function noteWentOn(
 ): void {
   const { self, shares } = LedgerSql.booksOf(context);
   const share = shares.get(entry.agentId);
-  if (share === undefined || (share.open === null && share.net === 0)) return;
+  if (
+    entry.microUsd === 0 &&
+    (share === undefined || (share.open === null && share.net === 0))
+  )
+    return;
   context.storage.transactionSync(() => {
     LedgerSql.append(context, { ...entry, at: now });
     if (entry.microUsd !== 0)
