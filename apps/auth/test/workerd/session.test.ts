@@ -11653,8 +11653,48 @@ describe("an agent whose session was canceled", () => {
     await move(moveOf(id, 2, "ended", { why: "stopped" }));
     expect(await told()).toBe("stopped");
     await press("DELETE");
-    expect(await told()).toBeNull();
+    // Its session is over: its Inbox says so only to those whose words don't start it (githost#1144).
+    expect(await told()).toBe("not-running");
     expect(await asking()).toEqual({ wake: false, why: "started" });
+    expect(await told()).toBeNull();
+  });
+
+  it("tells its Inbox that nobody's message starts it, once its session ended by itself (#1144)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "ended", { why: "ended on its machine" }));
+    expect(
+      await inAccount(
+        AGENT,
+        (c) => SessionSql.selectState(c.sql, AGENT)?.toldWaits,
+      ),
+    ).toBe("not-running-start");
+    expect(await asking()).toEqual(none);
+  });
+
+  it("tells its Inbox that its session is over, and whether its budget is spent, until it starts again (#1144)", async () => {
+    await world();
+    await canceled();
+    const told = (): Promise<unknown> =>
+      inAccount(
+        AGENT,
+        (c) => SessionSql.selectState(c.sql, AGENT)?.toldWaits ?? null,
+      );
+    expect(await told()).toBe("not-running");
+    await inAccount(AGENT, (c) => {
+      Money.given(c, 1);
+      Money.spent(c, 1);
+      SessionOps.recompact(c);
+    });
+    expect(await told()).toBe("not-running-budget");
+    await inAccount(AGENT, (c) => {
+      Money.given(c, 5);
+      SessionOps.recompact(c);
+    });
+    expect(await told()).toBe("not-running");
+    expect(await asking()).toEqual({ wake: false, why: "started" });
+    expect(await told()).toBeNull();
   });
 
   it("goes on with its conversation for what's addressed to it since, once however often it's asked", async () => {
