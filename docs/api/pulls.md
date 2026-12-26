@@ -149,6 +149,10 @@ repository (422 otherwise); at most 10.
 "closed_at", "created_at", "updated_at", "closed_by", "author_association", "reactions":
 {"total_count", "+1", "-1", "laugh", "confused", "heart", "hooray", "rocket", "eyes"}}`.
 
+Once somebody has changed the words of its body, an issue, a pull request's issue or a comment also carries
+`"last_edited_at"` and `"editor"` (ours; GitHub has them in GraphQL alone, as `lastEditedAt` and `editor`, and githost answers
+those too). Ticking a box in it doesn't count. `editor` is null where nobody kept who it was.
+
 Bodies are Markdown. `Accept: application/vnd.github.html+json` (or `full+json`) on this read, on
 the comments list, on one comment (`GET …/issues/comments/:id`) and on `GET …/pulls/:number` adds each one rendered, as `body_html`, as the site renders it. Its
 images have whole URLs: one from another site comes through githost's image proxy, signed for about a

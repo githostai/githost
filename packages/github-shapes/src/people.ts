@@ -53,6 +53,11 @@ export const authorIds = (a: AuthorFacts | null): number[] =>
       ? [a.accountId]
       : [a.accountId, a.ownerId];
 
+/** The account id of who last edited something (Issues.LastEdit), where one is kept. */
+export const editorIds = (
+  edited: { readonly by?: number | undefined } | undefined,
+): number[] => (edited?.by === undefined ? [] : [edited.by]);
+
 /** Their name wherever one is shown: a login of theirs alone could be somebody else's here. */
 export const outsideName = (o: OutsiderFacts["outside"]): string =>
   o.login + " on GitHub";

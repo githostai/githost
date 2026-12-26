@@ -11,6 +11,7 @@ import {
 } from "@githost/directory/read";
 import { outsideLogin, type AuthorFacts } from "@githost/github-shapes/people";
 import { NOBODY } from "@githost/repo/issues";
+import type * as Issues from "@githost/repo/issues";
 import type { CollabAccess } from "@githost/repo/issues-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import type { Answered } from "@githost/repo/sends";
@@ -521,3 +522,15 @@ export {
   resolve,
   strings,
 };
+
+/** Who last changed the words of a description or a comment, and when: absent while they're as first written. */
+export const editedField = (
+  named: Named,
+  edited: Issues.LastEdit | undefined,
+): { last_edited_at?: string | null; edited_by?: string | null } =>
+  edited === undefined
+    ? {}
+    : {
+        last_edited_at: iso(edited.at),
+        edited_by: loginOf(named, edited.by ?? null),
+      };

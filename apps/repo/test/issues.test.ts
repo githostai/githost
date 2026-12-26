@@ -28,6 +28,7 @@ import {
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
 import migration0025 from "../migrations/issues/0025-no-paths.sql";
 import milestoneCounts from "../migrations/issues/0028-milestone-counts.sql";
+import lastEdited from "../migrations/issues/0038-last-edited.sql";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "read");
@@ -2087,6 +2088,167 @@ describe("a restored issue (githost#551)", () => {
       expect(told.flatMap((i) => i.commenters)).toEqual(many);
       expect(told.flatMap((i) => i.mentioned)).toEqual([PERSON]);
       expect(steps).toBe(3);
+    });
+  });
+});
+
+describe("who last changed the words (githost#1101)", () => {
+  it("is whoever edited or restored them, never who ticked a box, and the fill says the same", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const open = (body: string): number =>
+        IssuesOps.openIssue(
+          access,
+          person,
+          { create: { title: "T", body }, mentions: [] },
+          T0,
+        ).number;
+      const say = (number: number, body: string): number =>
+        IssuesOps.commentOn(
+          access,
+          person,
+          { number, body, mentions: [] },
+          T0 + 1,
+        ).commentId;
+      const edit = (
+        by: Issues.Acting,
+        number: number,
+        body: string,
+        at: number,
+      ) =>
+        IssuesOps.editIssue(
+          access,
+          by,
+          { number, patch: { body }, mentions: [] },
+          T0 + at,
+        );
+      const reword = (
+        by: Issues.Acting,
+        commentId: number,
+        body: string,
+        at: number,
+      ) =>
+        IssuesOps.editComment(
+          access,
+          by,
+          { commentId, body, mentions: [] },
+          T0 + at,
+        );
+      const untouched = open("- [ ] Paint it");
+      const ticked = open("Do:\r\n\r\n- [ ] Paint it\r\n");
+      edit(owner, ticked, "Do:\n\n- [x] Paint it", 2);
+      const theirs = open("- [ ] Paint it");
+      edit(owner, theirs, "- [ ] Paint it red", 3);
+      edit(person, theirs, "- [x] Paint it red", 4);
+      const own = open("Paint it");
+      edit(owner, own, "Paint it red", 5);
+      edit(person, own, "Paint it blue", 6);
+      const restored = open("Paint it");
+      edit(person, restored, "Paint it red", 7);
+      IssuesOps.restoreVersion(
+        access,
+        owner,
+        { thingId: `issue/${String(restored)}/body`, version: 1 },
+        T0 + 8,
+      );
+      // Its title, a label or a comment isn't its words.
+      IssuesOps.editIssue(
+        access,
+        owner,
+        { number: untouched, patch: { title: "U" }, mentions: [] },
+        T0 + 9,
+      );
+      const plain = say(untouched, "Yes");
+      const changed = say(untouched, "Yes");
+      reword(owner, changed, "No", 10);
+      const boxed = say(untouched, "- [ ] a");
+      reword(owner, boxed, "- [X] a", 11);
+      // Deleted and brought back as it was: nobody changed its words.
+      const back = say(untouched, "Yes");
+      IssuesOps.deleteComment(access, owner, back, T0 + 12);
+      IssuesOps.restoreVersion(
+        access,
+        owner,
+        { thingId: `comment/${String(back)}`, version: 1 },
+        T0 + 13,
+      );
+      // The author's own edit taken out of the history: what's kept would name whoever came before.
+      const takenOut = open("Paint it");
+      edit(owner, takenOut, "Paint it red", 15);
+      edit(person, takenOut, "Paint it blue", 16);
+      IssuesOps.deleteRevision(
+        access,
+        person,
+        { thingId: `issue/${String(takenOut)}/body`, version: 2 },
+        T0 + 17,
+      );
+      // And a tick after that, which takes the number of the wording that's gone, so none seems to be missing.
+      const thenTicked = open("- [ ] Paint it");
+      edit(owner, thenTicked, "- [ ] Paint it red", 18);
+      edit(person, thenTicked, "- [ ] Paint it blue", 19);
+      IssuesOps.deleteRevision(
+        access,
+        person,
+        { thingId: `issue/${String(thenTicked)}/body`, version: 2 },
+        T0 + 20,
+      );
+      edit(owner, thenTicked, "- [x] Paint it blue", 21);
+      const unnamed = say(untouched, "Yes");
+      reword(owner, unnamed, "No", 22);
+      IssuesOps.deleteRevision(
+        access,
+        owner,
+        { thingId: `comment/${String(unnamed)}`, version: 1 },
+        T0 + 23,
+      );
+      const read = () => ({
+        issues: [
+          untouched,
+          ticked,
+          theirs,
+          own,
+          restored,
+          takenOut,
+          thenTicked,
+        ].map((n) => IssuesSql.select(sql, 1001, n)?.edited),
+        comments: [plain, changed, boxed, back, unnamed].map(
+          (id) => IssuesSql.selectComment(sql, 1001, id)?.edited,
+        ),
+      });
+      const kept = read();
+      // As an object from before it stands, and what's filled in from the wordings it kept.
+      for (const table of ["issues", "issue_comments"])
+        for (const column of ["edited_at", "edited_by"])
+          sql.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+      // One edited on GitHub before it was copied here: no wording kept, and nobody knows by whom.
+      sql.exec(
+        "UPDATE issue_comments SET updated_at = ? WHERE comment_id = ?",
+        T0 + 14,
+        plain,
+      );
+      sql.exec(lastEdited);
+      return { kept, filled: read() };
+    });
+    const by = (who: number, at: number) => ({ at: T0 + at, by: who });
+    expect(out.kept).toEqual({
+      issues: [
+        undefined,
+        undefined,
+        by(OWNER, 3),
+        by(PERSON, 6),
+        by(OWNER, 8),
+        by(PERSON, 16),
+        by(PERSON, 19),
+      ],
+      comments: [undefined, by(OWNER, 10), undefined, undefined, by(OWNER, 22)],
+    });
+    expect(out.filled).toEqual({
+      issues: [...out.kept.issues.slice(0, -2), undefined, undefined],
+      comments: [
+        { at: T0 + 14, by: undefined },
+        ...out.kept.comments.slice(1, -1),
+        { at: T0 + 22, by: undefined },
+      ],
     });
   });
 });

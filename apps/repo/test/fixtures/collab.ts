@@ -156,7 +156,8 @@ const COLLAB_FIXTURES = {
     body: null,
     status: 200,
     answer: {
-      issue: issueOne,
+      // Its description was changed by an earlier request.
+      issue: { ...issueOne, edited: { at: 0, by: 0 } },
       viewer: {
         account: null,
         role: null,

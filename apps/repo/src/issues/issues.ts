@@ -137,6 +137,8 @@ interface IssueDef extends IssueRef {
 const NOBODY: Repo.AccountId = 0;
 
 interface IssueVal extends IssueDef, Repo.Versioned {
+  /** Absent while its description is as first written. */
+  readonly edited?: LastEdit | undefined;
   /** True for a pull request's issue part. Its pull fields come from the pulls aspect. */
   readonly isPull: boolean;
   readonly authorRelation: IssueAuthorRelation;
@@ -251,6 +253,46 @@ interface IssueClosingPull {
 interface IssueClosing {
   readonly issues: readonly IssueHead[];
   readonly pulls: readonly IssueClosingPull[];
+}
+
+/** An issue's newest rename, by somebody else than whoever opened it. */
+interface IssueRenamed {
+  readonly at: Repo.Millis;
+  readonly by: Repo.Author;
+  /** Its title before. */
+  readonly from: string;
+}
+
+/** An issue a pull request says it's for: what whoever opened it asked, and has added since. */
+interface IssueRequest {
+  readonly number: number;
+  readonly title: string;
+  readonly body: string;
+  readonly author: Repo.Author;
+  readonly createdAt: Repo.Millis;
+  /** Absent while its words are as first written. */
+  readonly edited?: LastEdit | undefined;
+  /** Present when somebody else gave it the title it has. */
+  readonly renamed?: IssueRenamed | undefined;
+  /** The newest comments there by whoever opened it, oldest first. */
+  readonly later: readonly CommentVal[];
+  /** Whether they may have written more there before those. */
+  readonly earlier: boolean;
+}
+
+/** What a pull request's description says it's for (issues-asked.ts). */
+interface IssueAsked {
+  /** The issues here it closes with a keyword, the first few with their words. */
+  readonly requests: readonly IssueRequest[];
+  /** Others it closes here. */
+  readonly more: readonly IssueHead[];
+  /** Those it says it closes in another repository. */
+  readonly elsewhere: readonly {
+    readonly repo: string;
+    readonly number: number;
+  }[];
+  /** Issues here it names and doesn't close. */
+  readonly mentions: readonly IssueHead[];
 }
 
 /** One end of a dependency, as the other shows it: the issue, its repository, and when it was linked. */
@@ -485,6 +527,15 @@ interface MentionHeard {
   } | null;
 }
 
+/**
+ * Who last changed the words of a description or a comment, and when (githost#1101). Ticking a box in it isn't a change
+ * of its words. `by` is undefined where nobody kept who it was, as for one edited on GitHub before it was copied here.
+ */
+interface LastEdit {
+  readonly at: Repo.Millis;
+  readonly by?: Repo.AccountId | undefined;
+}
+
 /** Who pinned a comment to the top of its conversation, and when. */
 interface CommentPin {
   readonly at: Repo.Millis;
@@ -505,6 +556,8 @@ interface CommentVal extends CommentRef, CommentDef, Repo.Versioned {
   readonly reactions: IssueReactionCounts;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis | null;
+  /** Absent while it's as first written. */
+  readonly edited?: LastEdit | undefined;
   /** Absent unless it's pinned. */
   readonly pin?: CommentPin;
   /** The agents it asked to look now; absent when it asked none. */
@@ -1423,7 +1476,10 @@ export type {
   IssueTypeRef as TypeRef,
   IssueHead as Head,
   IssueFamily as Family,
+  IssueAsked as Asked,
   IssueClosing as Closing,
+  IssueRenamed as Renamed,
+  IssueRequest as Request,
   IssueClosingPull as ClosingPull,
   SubIssueAdd,
   SubIssueMove,
@@ -1447,6 +1503,7 @@ export type {
   CommentDef,
   CommentVal,
   CommentPin,
+  LastEdit,
   LabelRef,
   LabelDef,
   LabelVal,

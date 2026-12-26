@@ -115,8 +115,15 @@ export interface IssueFacts {
   };
   /** Its issue type (its owner's), null for none. */
   readonly type: IssueTypeFacts | null;
+  readonly edited?: LastEditFacts | undefined;
   /** The session its author opened it in: set only where the caller may open it. */
   readonly session?: string | undefined;
+}
+
+/** Who last changed the words of a description or a comment, and when (Issues.LastEdit). */
+export interface LastEditFacts {
+  readonly at: number;
+  readonly by?: number | undefined;
 }
 
 /** An organization's issue type (Issues.TypeVal, IssueTypes.Val). */
@@ -199,6 +206,7 @@ export interface CommentFacts {
   readonly reactions: ReactionCountsFacts;
   readonly createdAt: number;
   readonly updatedAt: number | null;
+  readonly edited?: LastEditFacts | undefined;
   /** Absent unless it's pinned to the top of its conversation. */
   readonly pin?: { readonly at: number; readonly by: number } | undefined;
   readonly reach?: readonly ReachFacts[] | undefined;
@@ -280,6 +288,21 @@ export function dependenciesSummary(c: IssueFacts["dependencies"]) {
   };
 }
 
+/** Who last changed its words, and when. githost's own on REST: on GitHub only GraphQL says it. Absent while they're as first written. */
+const editedShape = (
+  s: Shaping,
+  edited: LastEditFacts | undefined,
+): {
+  last_edited_at?: string | null;
+  editor?: ReturnType<typeof person> | null;
+} =>
+  edited === undefined
+    ? {}
+    : {
+        last_edited_at: iso(edited.at),
+        editor: edited.by === undefined ? null : person(s, edited.by),
+      };
+
 /** GitHub's issue. A pull request's issue part gets its `pull_request` block. */
 export function issueShape(s: Shaping, i: IssueFacts) {
   const api = repoApiUrl(s.origin, s.repo);
@@ -327,6 +350,7 @@ export function issueShape(s: Shaping, i: IssueFacts) {
     closed_by: i.closedBy === null ? null : actor(s, i.closedBy),
     author_association: ASSOCIATION[i.authorRelation],
     reactions: reactionsShape(url, i.reactions),
+    ...editedShape(s, i.edited),
     ...sessionShape(i.session),
     ...(i.isPull
       ? {}
@@ -363,6 +387,7 @@ export function commentShape(s: Shaping, m: CommentFacts) {
             pinned_at: iso(m.pin.at),
             pinned_by: simpleUser(s.origin, s.people(m.pin.by)),
           },
+    ...editedShape(s, m.edited),
     ...reachShape(s, m.reach),
     ...mentionedShape(s, m.mentioned),
     ...sessionShape(m.session),

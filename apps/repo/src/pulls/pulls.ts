@@ -720,6 +720,11 @@ interface PullPageRead {
    * its newest push is measured, and in an answer from the version before (githost#931).
    */
   readonly changes?: readonly string[] | undefined;
+  /**
+   * What its description says it's for, while it's open: only where the read asks, for a caller who may read the
+   * issues here. Absent in an answer from the version before (githost#1095).
+   */
+  readonly asked?: Issues.Asked | undefined;
   /** The caller's own pending review, if they have one. */
   readonly pending: PendingReviewVal | null;
   readonly labels: Issues.Picker<Issues.LabelVal>;

@@ -110,8 +110,9 @@ const PULLS_ROUTES: readonly Route[] = [
     // fork head's loan and one for the engine, only until a push's comments are placed.
     subrequests: 6,
     summary:
-      "The pull page's one read (Pulls.PageRead): the pull, the viewer's allowances (the issue's and the review controls'), the issue part's timeline window with the reviews it names (`timeline_from` for a middle slice), each reviewer's standing review (≤100, newest first, with the total), the first threads, the caller's own pending review, and the label and milestone pickers. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2). With `placed=1`, the threads say where their lines are at the head, though a push has just moved it (≤2).",
-    rows: { read: 70, written: 0 },
+      "The pull page's one read (Pulls.PageRead): the pull, the viewer's allowances (the issue's and the review controls'), the issue part's timeline window with the reviews it names (`timeline_from` for a middle slice), each reviewer's standing review (≤100, newest first, with the total), the first threads, the caller's own pending review, and the label and milestone pickers. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2). With `placed=1`, the threads say where their lines are at the head, though a push has just moved it (≤2). With `asked_as=owner/name` (this repository), an open one also says what it was asked for: the issues here its description closes, in their words, with what whoever opened each has added (issues:read).",
+    // An issue's newest 50 comments are looked through for each of three requests.
+    rows: { read: 300, written: 0 },
   },
   {
     aspect: "pulls",

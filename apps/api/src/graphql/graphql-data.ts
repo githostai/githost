@@ -4,7 +4,7 @@
 // nothing here decides access. Reads are memoized per request (a source runs at most once for the
 // same arguments), writes always run, and the plan (graphql-plan.ts) bounds how many distinct
 // calls a query can make before any of them runs.
-import { authorIds } from "@githost/github-shapes/people";
+import { authorIds, editorIds } from "@githost/github-shapes/people";
 import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
@@ -223,9 +223,16 @@ const nameKey = (owner: string, name: string): string =>
 /** The ids an issue (or a pull's issue part) names. */
 const issueIds = (i: Issues.Val): number[] => [
   ...authorIds(i.author),
+  ...editorIds(i.edited),
   ...authorIds(i.closedBy),
   ...i.assignees,
   ...(i.milestone === null ? [] : authorIds(i.milestone.creator)),
+];
+
+/** The ids a comment in a conversation names: who wrote it, and who last edited it. */
+const commentIds = (c: Issues.CommentVal): number[] => [
+  ...authorIds(c.author),
+  ...editorIds(c.edited),
 ];
 
 /** The ids a pull names: its issue part, who merged it, its reviewers, its auto-merge's enabler. */
@@ -1181,11 +1188,7 @@ class GraphqlData {
           number,
           page,
         );
-        return await this.named(
-          p,
-          [],
-          p.items.flatMap((c) => authorIds(c.author)),
-        );
+        return await this.named(p, [], p.items.flatMap(commentIds));
       },
     );
   }
@@ -1298,11 +1301,7 @@ class GraphqlData {
           number,
           last,
         );
-        return await this.named(
-          items,
-          [],
-          items.flatMap((c) => authorIds(c.author)),
-        );
+        return await this.named(items, [], items.flatMap(commentIds));
       },
     );
   }
@@ -1330,8 +1329,8 @@ class GraphqlData {
           ...pullIds(v.pull),
           ...authorIds(v.pull.autoMerge?.enabledBy ?? null),
           ...v.reviews.items.flatMap((x) => authorIds(x.author)),
-          ...v.comments.items.flatMap((c) => authorIds(c.author)),
-          ...v.commentsLast.flatMap((c) => authorIds(c.author)),
+          ...v.comments.items.flatMap(commentIds),
+          ...v.commentsLast.flatMap(commentIds),
         ]);
       },
     );
