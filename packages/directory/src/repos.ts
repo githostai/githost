@@ -309,24 +309,6 @@ export async function takenRepo(
     : { id: row.id, state: row.state, at: row.at, tenant: row.tenant };
 }
 
-/**
- * Which of `names` a repository of `ownerId` holds, lowercased, whatever its state: a deleted one holds its name too. Read
- * on the primary, as a claim would find them. One subrequest.
- */
-export async function heldNames(
-  r: Reads,
-  ownerId: number,
-  names: readonly string[],
-): Promise<ReadonlySet<string>> {
-  const [rows] = await primary(r, [
-    statement<{ name_lc: string }[]>({
-      sql: "SELECT name_lc FROM repos WHERE owner_id = ? AND name_lc IN (SELECT value FROM json_each(?))",
-      params: [ownerId, JSON.stringify(names.map(lc))],
-    }),
-  ] as const);
-  return new Set(rows.map((x) => x.name_lc));
-}
-
 /** The Repo DO refused to delete (busy): the repository stands, ready again. One subrequest. Whether it changed. */
 export async function unmarkDeleting(
   w: Writer,

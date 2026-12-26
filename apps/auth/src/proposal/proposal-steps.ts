@@ -27,8 +27,8 @@ import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
   batch,
+  heldNames,
 } from "@githost/directory/read";
-import { heldNames } from "@githost/directory/repos";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
