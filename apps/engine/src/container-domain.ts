@@ -326,6 +326,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         rest: () => MachineDoor.rest(this.doorPort(container)),
         rise: () => MachineDoor.rise(this.doorPort(container)),
         save: () => this.savedDisk().save(),
+        letGo: () => {
+          this.disk?.letGo();
+        },
         saved: () => this.disk?.newest(),
       },
     });

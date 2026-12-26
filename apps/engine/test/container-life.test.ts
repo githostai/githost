@@ -181,6 +181,9 @@ class World {
           if (this.unsaved !== null) throw new Error(this.unsaved);
           this.savedAt = at;
         },
+        letGo: () => {
+          this.slept.push("let go");
+        },
         saved: () =>
           this.savedAt === undefined ? undefined : { at: this.savedAt },
       },
@@ -1376,7 +1379,10 @@ void describe("an agent's container", () => {
     for (let i = 0; i <= checks(Life.NEVER_HEARD_MS); i++) await w.tick();
     w.saving = new Promise(() => undefined);
     w.waited = Promise.resolve();
+    w.slept.length = 0;
     assert.equal((await w.life.boot(OWN)).kind, "retry");
+    // The next start would wait for it otherwise.
+    assert.deepEqual(w.slept, ["save", "let go", "end"]);
     assert.deepEqual(w.waits, [Life.NEVER_HEARD_SAVE_MS]);
     assert.deepEqual([w.destroyed, w.starts], [1, 1]);
     assert.equal((await w.life.boot(OWN)).kind, "up");

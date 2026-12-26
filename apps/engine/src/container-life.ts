@@ -248,6 +248,8 @@ interface LifePorts {
     rise(): Promise<void>;
     /** Its whole disk saved (saved-disk.ts). */
     save(): Promise<unknown>;
+    /** The save under way isn't waited for, by the next start either: its container is being ended. */
+    letGo(): void;
     /** The disk saved last. */
     saved(): { readonly at: number } | undefined;
   };
@@ -571,17 +573,20 @@ class ContainerLife {
     );
     if (!("agentId" in record.of)) {
       await ports.alarmAt(ports.now() + CHECK_MS);
-      const saved = this.#saved(record.of);
+      const saving = this.#saved(record.of);
+      // Undefined: still under way.
+      const saved = await (why === NEVER_HEARD
+        ? Promise.race([
+            saving,
+            ports.wait(NEVER_HEARD_SAVE_MS).then(() => undefined),
+          ])
+        : saving);
       if (
-        !(await (why === NEVER_HEARD
-          ? Promise.race([
-              saved,
-              ports.wait(NEVER_HEARD_SAVE_MS).then(() => false),
-            ])
-          : saved)) &&
+        saved !== true &&
         (why !== NEVER_HEARD || (await ports.codespace?.used()) !== undefined)
       )
         return false;
+      if (saved === undefined) ports.codespace?.letGo();
     }
     const after = ports.read();
     if (after === undefined || after.start !== record.start || !after.up)
