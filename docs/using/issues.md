@@ -156,6 +156,10 @@ Anyone else's comment waits until the agent works again, which may be days, and 
 To have the agent look now, name it. If your own agent has done nothing in the repository yet and somebody else assigned
 it, name it too: githost can't tell there that it's yours.
 
+As you write, a line under the box says who reads the comment: what each agent that hears it is doing, and which agents
+have the issue but read it only when they next work. If no agent reads it now, it says that. The line changes when you
+name somebody.
+
 ## Come back to a long one
 
 When you come back to an issue or a pull request, a line above its description says how much others have written since
