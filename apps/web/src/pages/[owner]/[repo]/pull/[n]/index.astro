@@ -49,6 +49,8 @@ import { isGone } from "../../../../../lib/cant-act";
 import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
 import { readWentOut } from "../../../../../lib/repo/went-out";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
+import WordsChanged from "../../../../../components/collab/WordsChanged.astro";
+import { wordsChanged } from "../../../../../lib/repo/words-changed";
 import { viewerCan, viewerCanPushRef } from "../../../../../lib/can";
 import ChecksSummary from "../../../../../components/ChecksSummary.astro";
 import Follow from "../../../../../components/Follow.astro";
@@ -161,7 +163,8 @@ const since = await leftOff(s, found.repoId, num);
 // and which other repositories its cross-references come from the viewer reads (1, only when
 // there are any). And where the viewer left off, first (1),
 // and its agent's goal, for whoever merges it (1), and once it's merged, whether it's live (lib/repo/went-out.ts: 2, and at most 3 more once something else is there).
-// At most 26 here, the shell's 2 included; 28 with both menus narrowed.
+// While it's open, what it does to the words of its pages (lib/repo/words-changed.ts: at most 7, none where it has no such page).
+// At most 33 here, the shell's 2 included; 35 with both menus narrowed.
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since })).catch(async (e: unknown) => {
     // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.
@@ -185,7 +188,7 @@ const data = await load(Astro, async () => {
       });
     const landed = page.pull.merged;
     const pushedAt = landed !== null && landed.method === "push" && landed.oid !== page.pull.head.oid ? landed.oid : null;
-    const [box, byLabel, byOther, whole, overlaps, checksRead, baseRead, places] = await Promise.all([
+    const [box, byLabel, byOther, whole, overlaps, checksRead, baseRead, places, words] = await Promise.all([
       onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)),
       narrowed(menuQ.labels),
       menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones),
@@ -197,6 +200,10 @@ const data = await load(Astro, async () => {
       pushedAt === null ? null : checksAt(pushedAt),
       // Whether it's on its website yet, by the commit its merge made.
       landed === null ? [] : readWentOut(s, { repoId: found.repoId, full: name }, landed),
+      // What it does to the words of the pages it changes, while somebody may still say no to it (lib/repo/words-changed.ts).
+      landed !== null || page.pull.issue.state !== "open" || page.pull.commitsGone !== undefined
+        ? undefined
+        : s.code().then((code) => wordsChanged(code, name, { number: num, base: page.pull.base.ref, head: page.pull.head.oid, paths: page.changes })),
     ]);
     const sessions = whole.sessions ?? [];
     const lineComments = page.threads.items.flatMap((t) => t.comments);
@@ -250,6 +257,7 @@ const data = await load(Astro, async () => {
       teams,
       goal,
       places,
+      words,
       asks,
       labels: byLabel?.labels ?? page.labels,
       milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
@@ -605,6 +613,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           </ol>
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
+        {data.words !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><WordsChanged changed={data.words} files={pullFilesPath(name, n)} /></div>}
         <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-now={head} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class:list={["station-card", { idle: tone === "idle" }]}>

@@ -663,6 +663,41 @@ export function codeReads(d: CodeReadDeps) {
         last: Math.max(1, Math.ceil(out.totalFiles / PULL_FILES_PAGE)),
       };
     },
+    /** Which files a pull request changes, from the merge base of `base` and its head: at most 100, unhighlighted. One subrequest. */
+    changedFiles: async (
+      r: string,
+      q: { base: string; head: string; pull: number },
+    ) => {
+      const out = await json(
+        d,
+        r,
+        "diff",
+        { base: q.base, head: q.head, page: 1, perPage: 100 },
+        q.pull,
+      );
+      return { files: out.files, mergeBase: out.mergeBase };
+    },
+    /** A file's text at a commit, or undefined for one that's longer than `most` bytes or isn't text. `pull` as raw's. One subrequest. */
+    text: async (
+      r: string,
+      q: { ref: string; path: string; pull: number; most: number },
+    ): Promise<string | undefined> => {
+      const s = await stream(
+        d,
+        r,
+        "blob",
+        { ref: q.ref, path: q.path, head: q.most + 1 },
+        q.pull,
+      );
+      if (s.body === null) return undefined;
+      const { head, size } = await readCapped(s.body, s.size, q.most);
+      if (size > q.most || head.includes(0)) return undefined;
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(head);
+      } catch {
+        return undefined;
+      }
+    },
     /** Blame, each commit with the account its author's email names (the directory, one batch). */
     blame: async (
       r: string,
