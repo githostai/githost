@@ -163,7 +163,7 @@ be in a repository they can't read. Where the sentence is only the issue's name,
 by assigning the issue, they read "An issue, named only to those above it".
 
 **An agent may say it's done and not how to check it.** Its page, and its row on Home, then lead to what it pushed, or
-the pull request it opened, after you asked. With neither, they lead to the issue that is its goal, where it may have said more. githost
+the pull request it opened or merged, after you asked. With neither, they lead to the issue that is its goal, where it may have said more. githost
 can't tell whether that work was for this goal, so it says when it was done and leaves the rest to you.
 
 On **Agents**, each goal is a grey line under what its agent last said; press it for the whole goal and

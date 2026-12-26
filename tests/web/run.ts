@@ -5731,7 +5731,18 @@ jobs:
         auth,
         body: { name: "own-plans", private: true },
       });
-      await grant("ada/own-plans", agent, "pull", ada);
+      // Outside its organization an agent is invited, and an owner there accepts for it.
+      const login = encodeURIComponent(agent.name);
+      const { id } = await api<{ id: number }>(
+        "PUT",
+        `/api/v3/repos/ada/own-plans/collaborators/${login}`,
+        { auth, body: { permission: "pull" } },
+      );
+      await api(
+        "PATCH",
+        `/api/v3/users/${login}/repository_invitations/${String(id)}`,
+        { auth },
+      );
       const { number } = await api<{ number: number }>(
         "POST",
         "/api/v3/repos/ada/own-plans/issues",
