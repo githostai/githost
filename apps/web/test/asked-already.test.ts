@@ -15,6 +15,7 @@ const listed = (agentId: number, saidAt: number): Led["agents"][number] => ({
   heardYou: null,
   opened: null,
   unasked: null,
+  pushed: null,
   asksYou: null,
   saysDone: null,
   ask: null,

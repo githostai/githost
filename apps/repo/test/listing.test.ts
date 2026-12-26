@@ -2548,6 +2548,152 @@ describe("the owner's listing row", () => {
     );
   });
 
+  it("leads whoever may call a goal done to what the agent last pushed since it was asked, where it gave nothing that shows it (githost#1114)", async () => {
+    const now = Date.now();
+    const id = (i: number): number => AGENT + 1 + i;
+    const REPO = 71_114;
+    for (let i = 0; i < Listing.MAX_LED; i++)
+      await deliver(id(i), [
+        {
+          type: "account/created",
+          seq: 1,
+          at: now,
+          accountId: id(i),
+          login: "mona/pushed-" + String(i),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 2,
+          accountId: id(i),
+          chain: [A.person],
+        },
+      ]);
+    const said = (i: number, evidence: object[], asked = 100, call = 0) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = 'says_done', goal_sentence = 'Tides', goal_set_by = ?, goal_set_at = ?, claimed_at = 900, goal_said = ? WHERE account_id = ?",
+          A.person,
+          asked,
+          JSON.stringify({
+            claimed: evidence,
+            call:
+              call === 0
+                ? null
+                : {
+                    verdict: "not_yet",
+                    by: A.person,
+                    at: call,
+                    reason: "",
+                    evidence: [],
+                  },
+          }),
+          id(i),
+        );
+      });
+    let seq = 0;
+    const pushes = (
+      i: number,
+      at: number,
+      over: {
+        ref?: string;
+        new?: string;
+        reason?: string;
+        repo?: number;
+        tenant?: number;
+      } = {},
+    ) =>
+      within((sql) => {
+        seq += 1;
+        const ref = over.ref ?? "refs/heads/main";
+        sql.exec(
+          "INSERT INTO actor_feed (account_id, tenant_id, seq, at, repo_id, kind, payload, subject_kind, subject_id, title) VALUES (?, ?, ?, ?, ?, 'refs.pushed', ?, 'ref', ?, ?)",
+          id(i),
+          over.tenant ?? A.person,
+          seq,
+          at,
+          over.repo ?? REPO,
+          JSON.stringify({
+            ref,
+            old: "b".repeat(40),
+            new: over.new ?? "a".repeat(40),
+            reason: over.reason ?? "push",
+          }),
+          ref,
+          "Push " + String(seq),
+        );
+        return seq;
+      });
+    const ask = async (): Promise<Listing.Said> => {
+      const res = await call("GET", "/agents/said?limit=3", await personSeal());
+      expect(res.status).toBe(200);
+      return await res.json<Listing.Said>();
+    };
+    const pushed = async () => (await ask()).led.pushed ?? [];
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, 'pushed', ?, 'private', 1, 1, 1)",
+        REPO,
+        A.person,
+      );
+    });
+    // What it pushed before it was asked is no part of this.
+    await pushes(0, 50);
+    await said(0, []);
+    expect(await pushed()).toEqual([]);
+    await pushes(0, 200);
+    const mine = {
+      accountId: id(0),
+      repoId: REPO,
+      branch: "main",
+      oid: "a".repeat(40),
+      title: "Push 2",
+      at: 200,
+    };
+    expect(await pushed()).toEqual([mine]);
+    // A tag, a deletion, a merge and another owner's are passed over.
+    await pushes(0, 210, { ref: "refs/tags/v1" });
+    await pushes(0, 220, { new: "0".repeat(40), ref: "refs/heads/old" });
+    await pushes(0, 230, { reason: "pr_merge" });
+    expect(await pushed()).toEqual([mine]);
+    await pushes(1, 200, { tenant: A.person + 1 });
+    await said(1, []);
+    // Nor is one said where the caller can't read it, or where it gave something.
+    await pushes(2, 200, { repo: REPO + 1 });
+    await said(2, []);
+    await pushes(3, 200);
+    await said(3, [{ kind: "commit", ref: "mona/pushed@aaaaaaa" }]);
+    expect(await pushed()).toEqual([mine]);
+    // Told not yet, what counts is what it pushed after that.
+    await said(0, [], 100, 205);
+    expect(await pushed()).toEqual([]);
+    await said(0, []);
+    // Taken back since, it isn't there to look at.
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO feed_replaced (repo_id, ref, seq) VALUES (?, 'refs/heads/main', 1000)",
+        REPO,
+      );
+    });
+    expect(await pushed()).toEqual([]);
+    await within((sql) => {
+      sql.exec("DELETE FROM feed_replaced WHERE repo_id = ?", REPO);
+    });
+    for (let i = 0; i < Listing.MAX_LED; i++) {
+      await said(i, []);
+      for (let n = 0; n < 6; n++) await pushes(i, 300 + n);
+    }
+    expect(await pushed()).toHaveLength(Listing.MAX_LED);
+    const used = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, PUSHED", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
+  });
+
   it("keeps a place for one that rests on the caller's word, however many newer agents they lead (githost#1088)", async () => {
     const DAY = 24 * 3_600_000;
     const now = Date.now();
