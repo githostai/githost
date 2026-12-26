@@ -64,7 +64,7 @@ const opensNotYet = (a: LedAgent): boolean => {
 
 /** The row says what happened to it already, so that it has given no status is no news: "No status yet" is for one with nothing else to say. */
 const saysWhatHappened = (r: Pick<LedAgent, "rests" | "wroteBack" | "heardYou" | "goal"> & { readonly notYet: object | null }): boolean =>
-  r.rests !== null || r.wroteBack !== null || r.heardYou !== null || r.notYet !== null || r.goal?.merged !== undefined;
+  r.rests !== null || r.wroteBack !== null || r.heardYou !== null || r.notYet !== null || r.goal?.merged !== undefined || isDone(r);
 
 const rows = agents.flatMap((a) => {
   const u = who(a.agentId);
