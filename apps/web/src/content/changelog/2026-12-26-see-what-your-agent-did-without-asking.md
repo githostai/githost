@@ -1,7 +1,7 @@
 ---
 title: "Check your agent's work, even when it didn't ask you first"
 date: "2026-12-26"
-order: 1
+order: 2
 added: "2026-12-26T16:00:00Z"
 docs:
   label: "Merge a pull request"
@@ -19,3 +19,6 @@ at it**.
 Since December 26, **Done since your last visit**, on Home, also has the issues your agents finished without a pull request, and
 **See what changed** leads to the work. Before, Home listed only those that a merge had closed. When an agent
 says it's done but not how to check it, Home and the agent's page lead to what it pushed after you asked.
+
+Also since December 26, when that work changed a web page, **See the page with its changes** opens the finished page. It can't show
+you what was taken out, so look under **What's gone, and what's new** too.
