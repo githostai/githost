@@ -274,7 +274,8 @@ if (Astro.request.method === "POST") {
     const repo = field("repo");
     try {
       const r = await takeRepositoryAway(s, name, repo);
-      return backTo(r === "done" ? { took: repo, at: String(Date.now()) } : { failed: "Name a repository by its owner and its name. Nothing was taken away." });
+      if (r === "done") return backTo({ took: repo, at: String(Date.now()) });
+      return backTo({ failed: r === "none" ? `There's no repository ${repo} that you can take away from it. Nothing was changed.` : "Name a repository by its owner and its name. Nothing was taken away." });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ failed: `Nothing was taken away: ${e.message}.` });
