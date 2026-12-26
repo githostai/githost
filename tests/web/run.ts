@@ -3509,8 +3509,8 @@ jobs:
       expect(
         saved.status === 303 &&
           afterEdit.html.includes("a third pass") &&
-          />edited<\/a>/.test(afterEdit.html),
-        `an edited comment reads its new text, marked edited: ${saved.status} ${saved.location}`,
+          />edited by you<\/a>/.test(afterEdit.html),
+        `somebody else's comment reads its new text, marked edited by you: ${saved.status} ${saved.location}`,
       );
       // Edited from a copy opened before that: refused, both versions shown, and theirs kept.
       const late = await b.post(pr, {
