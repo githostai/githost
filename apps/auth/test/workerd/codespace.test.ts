@@ -7,7 +7,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
@@ -411,8 +411,8 @@ describe("an agent's codespace (program#394)", () => {
     const statements = new Map<string, readonly string[]>();
     const measure = async (
       name: string,
-      run: () => Promise<Response | { status: number }>,
-    ) => {
+      run: () => Promise<Response>,
+    ): Promise<Response> => {
       // What the call before left to deliver goes first, so that every count begins with nothing pending.
       await toldHome();
       rows();
@@ -422,11 +422,9 @@ describe("an agent's codespace (program#394)", () => {
       measured[name] = {
         status: res.status,
         ...counted,
-        said:
-          res instanceof Response && res.status >= 300
-            ? (await res.text()).slice(0, 200)
-            : undefined,
+        said: res.status >= 300 ? (await res.text()).slice(0, 200) : undefined,
       };
+      return res;
     };
     await measure("GET /codespace", async () =>
       stubOf("agent").fetch("https://auth/codespace", {
@@ -469,7 +467,7 @@ describe("an agent's codespace (program#394)", () => {
         body: JSON.stringify({ token: await mint("ports"), ports: true }),
       }),
     );
-    await measure("GET /codespace/relay", async () =>
+    const relayed = await measure("GET /codespace/relay", async () =>
       stubOf("agent").fetch("https://auth/codespace/relay", {
         headers: {
           Authorization:
@@ -480,6 +478,13 @@ describe("an agent's codespace (program#394)", () => {
         },
       }),
     );
+    // Its end is recorded too, whenever it comes: closed here, so that it isn't counted as a later route's.
+    if (relayed.webSocket === null) throw new Error("no tunnel opened");
+    relayed.webSocket.accept();
+    relayed.webSocket.close(1000, "done");
+    await vi.waitFor(() => {
+      expect(rows().statements.join("\n")).toContain("INSERT INTO audit_entry");
+    });
     await measure("POST /codespace/stop", async () =>
       stubOf("agent").fetch("https://auth/codespace/stop", {
         method: "POST",
