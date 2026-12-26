@@ -1,0 +1,57 @@
+---
+/**
+ * The sentences gone from one page and those new in it, as quotations (WordsChanged). A long list is folded past its first
+ * few, and says how many more there are. Neither list has a color: an old line may be gone because that was asked for.
+ *
+ * @example <WordsOfPage page={p} files={files} />
+ */
+import type { PageWords } from "../../lib/repo/words-changed";
+import { counted } from "../../lib/format";
+import { leastLikeFirst } from "../../lib/gone-and-new";
+interface Props {
+  page: PageWords & { is: "compared" };
+  /** The Files changed tab. */
+  files: string;
+}
+const { page, files } = Astro.props;
+/** How many sentences stand open, of what's gone and of what's new. */
+const GONE = 6;
+const FRESH = 4;
+/** Past these, a page is said to be mostly rewritten: a list as long as the page helps nobody. */
+const REWRITTEN = 8;
+const FIRST = 3;
+/** The most of the rest that a fold holds. */
+const FOLD = 60;
+const LONGEST = 280;
+const cut = (s: string): string => (s.length > LONGEST ? `${s.slice(0, LONGEST - 1)}…` : s);
+const { gone, fresh, was } = page.words;
+const noun = page.byLine ? "line" : "sentence";
+const rewritten = gone.length > REWRITTEN && gone.length * 2 > was;
+const open = rewritten ? FIRST : GONE;
+const lists = [
+  { says: "Gone", all: gone.length > open ? leastLikeFirst(gone, fresh) : gone, open },
+  { says: "New", all: fresh, open: rewritten ? FIRST : FRESH },
+].filter((l) => l.all.length > 0);
+---
+{rewritten && <p class="words-says">Mostly rewritten: {gone.length.toLocaleString("en-US")} of its {counted(was, noun)} are gone, and {fresh.length.toLocaleString("en-US")} are new.</p>}
+{gone.length === 0 && <p class="words-says">Every {noun} that was in the file is still in it{fresh.length === 0 ? ", and none is new" : ""}.</p>}
+{lists.map((l) => (
+  <div class="words-list">
+    <h4 class="words-k">{l.says}</h4>
+    <ul>{l.all.slice(0, l.open).map((s) => <li><q>{cut(s)}</q></li>)}</ul>
+    {l.all.length > l.open && (
+      <details>
+        <summary>{(l.all.length - l.open).toLocaleString("en-US")} more</summary>
+        <ul>{l.all.slice(l.open, l.open + FOLD).map((s) => <li><q>{cut(s)}</q></li>)}</ul>
+        {l.all.length > l.open + FOLD && <p class="words-says"><a href={files}>See the rest on Files changed</a></p>}
+      </details>
+    )}
+  </div>
+))}
+<style>
+  .words-says { margin: 0; font-size: var(--text-sm); }
+  .words-k { margin: 0 0 var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .words-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
+  .words-list li { padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); max-inline-size: var(--measure); overflow-wrap: anywhere; }
+  .words-list summary { margin-block: var(--space-pair); cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); }
+</style>
