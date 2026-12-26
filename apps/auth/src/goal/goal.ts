@@ -120,7 +120,7 @@ interface GoalVal extends GoalWords {
   readonly lastCall: GoalLastCall | null;
   /** What whoever set it did on the agent's pull requests since, newest first: at most MAX_PULLS. */
   readonly pulls: readonly GoalOnPull[];
-  /** When the agent read it as it is now; 0: not yet; null: set before githost kept this. */
+  /** When the agent read it as it is now, the last Not yet it was told with it; 0: not yet; null: set before githost kept this. */
   readonly heardAt: number | null;
 }
 
@@ -466,6 +466,20 @@ function whole(message: string, body: string): string {
     : message.slice(0, at) + body + message.slice(at + cut.length);
 }
 
+/** Whether a call is a Not yet that a line to the agent tells. A review that asks for changes reaches it by itself. */
+const isToldNotYet = (call: GoalCalled): boolean =>
+  call.verdict === "not_yet" && call.pull === undefined;
+
+/** Since when the goal is as it is now, for whether the agent has read it: when it was set, or told Not yet since. */
+function asOf(goal: GoalVal): number {
+  const { lastCall, setAt, version } = goal;
+  return lastCall !== null &&
+    lastCall.version === version &&
+    isToldNotYet(lastCall)
+    ? Math.max(setAt, lastCall.at)
+    : setAt;
+}
+
 /** The Not yet it still has to answer: its last call, where it hasn't said it's done or been given another since. */
 function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
   const { lastCall, state, version } = goal;
@@ -538,6 +552,8 @@ export {
   notYetWords,
   ofSession,
   pullNamed,
+  asOf,
+  isToldNotYet,
   standingNotYet,
   toSession,
   whole,

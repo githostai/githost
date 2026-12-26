@@ -1803,8 +1803,8 @@ const comment: Tool = {
   annotations: { title: "Comment on an issue", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
   otherPurposes: [ASKS_PURPOSE],
-  // The directory batch, the comment (twice where it isn't answered), the thread settled or, with asks, the
-  // agent's account told (asks-kit.ts), and one upload an image.
+  // The directory batch, the comment (twice where it isn't answered), the thread settled or, of what it asks,
+  // the agent's account told or its goal read (asks-kit.ts), and one upload an image.
   bound: 4 + MAX_IMAGES,
   write: true,
   tells: true,
@@ -1913,7 +1913,7 @@ const comment: Tool = {
         gone.words +
         waiting.words +
         assigned.words +
-        standsWords(ctx, asks, mentioned.mentions ?? [], said),
+        (await standsWords(ctx, asks, mentioned.mentions ?? [], said)),
     );
   },
 };

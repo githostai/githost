@@ -677,6 +677,18 @@ function selectRuns(
   };
 }
 
+/** Whether any run was started by one of `events`. */
+function ranOn(sql: SqlStorage, events: readonly string[]): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ci_runs WHERE event IN (SELECT value FROM json_each(?)) LIMIT 1",
+        JSON.stringify(events),
+      )
+      .toArray().length > 0
+  );
+}
+
 /** Each filter key's dimension in ci_run_counts (migrations/ci). */
 const COUNT_DIMS: Readonly<Record<string, string>> = {
   workflow_id: "workflow",
@@ -1308,6 +1320,7 @@ export {
   insertRun,
   selectRun,
   selectRuns,
+  ranOn,
   runTotal,
   selectJobs,
   selectJobsPage,

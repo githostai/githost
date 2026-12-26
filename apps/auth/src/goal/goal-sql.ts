@@ -6,7 +6,7 @@ import migration0002 from "../../migrations/goal/0002-tables.sql";
 import heard0001 from "../../migrations/goal-heard/0001-heard.sql";
 import pulls0001 from "../../migrations/goal-pulls/0001-pulls.sql";
 import type * as Session from "../session/session.ts";
-import type * as Goal from "./goal.ts";
+import * as Goal from "./goal.ts";
 import * as GoalJson from "./goal-json.ts";
 
 /** The goal aspect's migrations, spread into the Domain's list. Append only. */
@@ -267,7 +267,7 @@ function claim(
   return goal;
 }
 
-/** Its supervisor called it: `before` is the goal as it stood in this same transaction. */
+/** Its supervisor called it: `before` is the goal as it stood in this same transaction. A Not yet it's told waits to be read, as the goal did. */
 function call(
   sql: SqlStorage,
   accountId: number,
@@ -285,12 +285,13 @@ function call(
   const goal = valOf(
     sql
       .exec<GoalRow>(
-        "UPDATE Goal SET state = ?, stateAt = ?, claim = NULL, acts = acts + 1, lastCall = ? " +
-          "WHERE accountId = ? RETURNING " +
+        "UPDATE Goal SET state = ?1, stateAt = ?2, claim = NULL, acts = acts + 1, lastCall = ?3, " +
+          "heardAt = CASE WHEN ?4 = 1 THEN 0 ELSE heardAt END WHERE accountId = ?5 RETURNING " +
           COLUMNS,
         called.verdict === "done" ? "done" : "working",
         now,
         JSON.stringify(lastCall),
+        Goal.isToldNotYet(called) ? 1 : 0,
         accountId,
       )
       .one(),
