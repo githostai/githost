@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
+  primaryReads,
   reads,
   type D1Like,
   type D1StatementLike,
@@ -12,7 +13,11 @@ import {
   listAfter,
   listCursor,
   listedProjects,
+  projectsByIds,
   projectsNamed,
+  insideOwner,
+  teamProjects,
+  type InsideOwner,
   NEWEST_NUMBER,
   ownerTemplates,
   type ListQuery,
@@ -20,6 +25,11 @@ import {
   type ProjectsSeen,
 } from "../src/project-reads.ts";
 import { DIRECTORY_MIGRATIONS } from "../src/schema.ts";
+import {
+  setListing,
+  setProject,
+  type ProjectListing,
+} from "../src/projects.ts";
 import { listedAnswer, type ListedRow } from "./fixtures/listed-fake.ts";
 import { SqliteD1 } from "./sqlite-d1.ts";
 
@@ -49,6 +59,27 @@ function seeded(): SqliteD1 {
   return d1;
 }
 
+/** An owner of acme (3), who sees all of its Projects. */
+const OWNS: InsideOwner = {
+  ownerId: 3,
+  all: true,
+  teams: [],
+  named: undefined,
+};
+/** A member of acme, in its team 7, whom a Project may name; what they were given at 50 or before has ended. */
+const member = (
+  id: number,
+  teams: readonly number[] = [],
+  since = 50,
+): ProjectsSeen => ({
+  viewerId: id,
+  insideOf: {
+    ownerId: 3,
+    all: false,
+    teams,
+    named: { accountId: id, since },
+  },
+});
 const stranger = { viewerId: undefined, insideOf: undefined };
 const all: ListQuery = {
   query: "",
@@ -59,18 +90,22 @@ const all: ListQuery = {
 
 void describe("Projects a file names", () => {
   void it("come back in its order, in any case, without one that isn't there or is named twice", async () => {
-    const got = await projectsNamed(fresh(), [
-      { owner: "Acme", number: 2 },
-      { owner: "acme", number: 1 },
-      { owner: "acme", number: 99 },
-      { owner: "acme", number: 2 },
-      { owner: "nobody", number: 1 },
-    ]);
+    const got = await projectsNamed(
+      fresh(),
+      [
+        { owner: "Acme", number: 2 },
+        { owner: "acme", number: 1 },
+        { owner: "acme", number: 99 },
+        { owner: "acme", number: 2 },
+        { owner: "nobody", number: 1 },
+      ],
+      stranger,
+    );
     assert.deepEqual(
       got.map((p) => p.title),
       ["Launch", "Roadmap"],
     );
-    assert.deepEqual(await projectsNamed(fresh(), []), []);
+    assert.deepEqual(await projectsNamed(fresh(), [], stranger), []);
   });
 });
 
@@ -95,7 +130,7 @@ void describe("a repository's linked Projects", () => {
     const inside = await listedProjects(
       r,
       { repo: 10 },
-      { viewerId: undefined, insideOf: 3 },
+      { viewerId: undefined, insideOf: OWNS },
       all,
     );
     assert.deepEqual(
@@ -144,7 +179,7 @@ void describe("a repository's linked Projects", () => {
 
   void it("pages by its cursor", async () => {
     const r = fresh();
-    const seen = { viewerId: 4, insideOf: 3 };
+    const seen = { viewerId: 4, insideOf: OWNS };
     const one = await listedProjects(r, { repo: 10 }, seen, {
       ...all,
       first: 2,
@@ -180,7 +215,7 @@ void describe("an owner's Projects", () => {
     const inside = await listedProjects(
       r,
       { owner: 3 },
-      { viewerId: 4, insideOf: 3 },
+      { viewerId: 4, insideOf: OWNS },
       { ...all, visibility: "private" },
     );
     assert.deepEqual(
@@ -190,7 +225,7 @@ void describe("an owner's Projects", () => {
     const pub = await listedProjects(
       r,
       { owner: 3 },
-      { viewerId: 4, insideOf: 3 },
+      { viewerId: 4, insideOf: OWNS },
       { ...all, visibility: "public" },
     );
     assert.equal(pub.open, 3);
@@ -198,7 +233,7 @@ void describe("an owner's Projects", () => {
 
   void it("sorts by title, by creation and by least recently updated, and pages in each order", async () => {
     const r = fresh();
-    const seen = { viewerId: undefined, insideOf: 3 };
+    const seen = { viewerId: undefined, insideOf: OWNS };
     const titles = async (
       sort: Parameters<typeof listedProjects>[3]["sort"],
     ) => {
@@ -247,7 +282,7 @@ void describe("an owner's Projects", () => {
 
 void describe("what Link a project offers", () => {
   const repo = { id: 10, ownerId: 3 };
-  const inside = { viewerId: undefined, insideOf: 3 };
+  const inside = { viewerId: undefined, insideOf: OWNS };
   const found = async (
     r: Reads,
     seen: Parameters<typeof linkChoices>[2],
@@ -309,7 +344,7 @@ void describe("an organization's templates", () => {
         "(4, 3, 4, 'Roadmap', 'roadmap', 1, 0, 0, 1, 4);",
     );
     const r = reads(d1);
-    const inside = { viewerId: 9, insideOf: 3 };
+    const inside = { viewerId: 9, insideOf: OWNS };
     const titles = (ps: readonly { readonly title: string }[]) =>
       ps.map((p) => p.title);
     assert.deepEqual(titles(await ownerTemplates(r, 3, inside)), [
@@ -363,7 +398,7 @@ void describe("the API's lists: open and closed in one, in number order", () => 
 
   void it("goes by number either way, and by title, paging with nothing repeated or lost", async () => {
     const r = fresh();
-    const inside = { viewerId: undefined, insideOf: 3 };
+    const inside = { viewerId: undefined, insideOf: OWNS };
     assert.deepEqual(
       await numbers(r, { owner: 3 }, inside, { ...both, first: 2 }),
       [5, 4, 3, 2, 1],
@@ -390,7 +425,7 @@ void describe("the API's lists: open and closed in one, in number order", () => 
       await numbers(
         r,
         { repo: 10 },
-        { viewerId: 4, insideOf: 3 },
+        { viewerId: 4, insideOf: OWNS },
         {
           ...both,
           first: 1,
@@ -466,7 +501,10 @@ void describe("the API's lists: open and closed in one, in number order", () => 
     const callers: ProjectsSeen[] = [
       stranger,
       { viewerId: 4, insideOf: undefined },
-      { viewerId: 7, insideOf: 3 },
+      { viewerId: 7, insideOf: OWNS },
+      member(7),
+      member(7, [7, 8]),
+      member(8, [7], 10),
     ];
     const agrees = async (when: string) => {
       for (const owner of [3, 4, 5])
@@ -475,14 +513,24 @@ void describe("the API's lists: open and closed in one, in number order", () => 
             const counted = d1.db
               .prepare(
                 "SELECT count(*) AS n, coalesce(sum(closed), 0) AS closed FROM projects " +
-                  "WHERE owner_id = ? AND (public = 1 OR owner_id = ? OR owner_id = ?)" +
+                  "WHERE owner_id = ?1 AND (public = 1 OR owner_id = ?2 OR (owner_id = ?3 AND (?4 = 1 OR members_read IS 1" +
+                  " OR EXISTS (SELECT 1 FROM project_teams t WHERE t.project_id = projects.id AND t.team_id IN (SELECT value FROM json_each(?5)))" +
+                  " OR EXISTS (SELECT 1 FROM project_people x WHERE x.project_id = projects.id AND x.account_id = ?6 AND x.given_at > ?7))))" +
                   (visibility === "public"
                     ? " AND public = 1"
                     : visibility === "private"
                       ? " AND public = 0"
                       : ""),
               )
-              .get(owner, seen.viewerId ?? null, seen.insideOf ?? null);
+              .get(
+                owner,
+                seen.viewerId ?? null,
+                seen.insideOf?.ownerId ?? null,
+                seen.insideOf?.all === true ? 1 : 0,
+                JSON.stringify(seen.insideOf?.teams ?? []),
+                seen.insideOf?.named?.accountId ?? null,
+                seen.insideOf?.named?.since ?? null,
+              );
             const page = await listedProjects(r, { owner }, seen, {
               ...both,
               visibility,
@@ -519,6 +567,26 @@ void describe("the API's lists: open and closed in one, in number order", () => 
     await agrees("renamed");
     d1.db.exec("DELETE FROM projects WHERE id IN (3, 7)");
     await agrees("deleted");
+    // What a Project tells of its base role, its teams and its people: never told, open, closed, and back.
+    d1.db.exec(
+      "INSERT INTO projects (id, owner_id, number, title, title_lc, public, closed, created_at, updated_at) VALUES " +
+        "(20, 3, 20, 'A', 'a', 0, 0, 2, 2), (21, 3, 21, 'B', 'b', 0, 1, 2, 2), (22, 3, 22, 'C', 'c', 0, 0, 2, 2);",
+    );
+    await agrees("made, and never told");
+    d1.db.exec("UPDATE projects SET members_read = 1 WHERE id IN (20, 21, 5)");
+    await agrees("told: open to members");
+    d1.db.exec(
+      "UPDATE projects SET members_read = 0 WHERE id IN (21, 22);" +
+        "INSERT INTO project_teams (owner_id, team_id, project_id, role) VALUES (3, 7, 21, 'read'), (3, 8, 21, 'read'), (3, 7, 20, 'read');" +
+        "INSERT INTO project_people (account_id, owner_id, project_id, given_at) VALUES (7, 3, 21, 60), (8, 3, 22, 50), (7, 3, 22, 50);",
+    );
+    await agrees("closed to members, but for some, one of them twice over");
+    d1.db.exec("UPDATE projects SET closed = 1, public = 1 WHERE id = 22");
+    await agrees("closed and made public at once");
+    d1.db.exec("UPDATE projects SET members_read = NULL");
+    await agrees("forgotten");
+    d1.db.exec("DELETE FROM projects WHERE id IN (20, 21, 22)");
+    await agrees("deleted with roles left behind");
   });
 
   void it("reads one row for an owner's counts, and searches still count what they match", async () => {
@@ -553,6 +621,32 @@ void describe("the API's lists: open and closed in one, in number order", () => 
     );
   });
 
+  void it("counts what only a member was given by the Projects given, not by the owner's", async () => {
+    const d1 = seeded();
+    const statements: string[] = [];
+    const spy: D1Like = {
+      withSession: () => {
+        const session = d1.withSession();
+        return {
+          ...session,
+          prepare: (sql: string) => {
+            statements.push(sql);
+            return session.prepare(sql);
+          },
+        };
+      },
+    };
+    await listedProjects(reads(spy), { owner: 3 }, member(4, [7]), both);
+    const plan = d1.db
+      .prepare("EXPLAIN QUERY PLAN " + (statements[0] ?? ""))
+      .all()
+      .map((row) => String(row["detail"]))
+      .join("\n");
+    assert.match(plan, /SEARCH p USING INTEGER PRIMARY KEY/);
+    assert.match(plan, /SEARCH c USING INTEGER PRIMARY KEY/);
+    assert.doesNotMatch(plan, /projects_owner|SCAN p\b/);
+  });
+
   void it("names a page by an opaque cursor, and refuses anything else", () => {
     const c = listCursor(1234);
     assert.doesNotMatch(c, /^\d+$/);
@@ -567,20 +661,40 @@ void describe("the API's lists: open and closed in one, in number order", () => 
 void describe("the fakes' listedProjects (fixtures/listed-fake.ts)", () => {
   void it("answers as SQLite does, for each scope, caller, order, state and cursor", async () => {
     const d1 = seeded();
+    d1.db.exec(
+      "UPDATE projects SET members_read = 0 WHERE id = 3;" +
+        "INSERT INTO projects (id, owner_id, number, title, title_lc, public, closed, members_read, created_at, updated_at) VALUES " +
+        "(9, 3, 9, 'Open plans', 'open plans', 0, 0, 1, 1, 950), (10, 3, 10, 'Named', 'named', 0, 1, NULL, 1, 960);" +
+        "INSERT INTO project_teams (owner_id, team_id, project_id, role) VALUES (3, 7, 3, 'read');" +
+        "INSERT INTO project_people (account_id, owner_id, project_id, given_at) VALUES (4, 3, 10, 60);",
+    );
     const rows = d1.db
       .prepare(
-        "SELECT p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.short_description, p.readme, p.items, p.fields, p.created_at, p.updated_at, " +
+        "SELECT p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.short_description, p.readme, p.items, p.fields, p.created_at, p.updated_at, p.members_read, " +
+          "(SELECT json_group_array(team_id) FROM project_teams WHERE project_id = p.id) AS teams, " +
+          "(SELECT json_group_array(json_object('id', account_id, 'at', given_at)) FROM project_people WHERE project_id = p.id) AS people, " +
           "(SELECT json_group_array(repo_id) FROM project_links WHERE project_id = p.id) AS repos FROM projects p JOIN accounts a ON a.id = p.owner_id",
       )
       .all()
       .map((row): ListedRow => ({
-        ...(row as Omit<ListedRow, "repos">),
+        ...(row as Omit<ListedRow, "repos" | "teams" | "people">),
+        teams: JSON.parse(String(row["teams"])) as number[],
+        people: JSON.parse(String(row["people"])) as {
+          id: number;
+          at: number;
+        }[],
         repos: JSON.parse(String(row["repos"])) as number[],
       }));
     const sqlite = reads(d1);
     const fake = reads(fakeD1(rows));
     for (const scope of [{ owner: 3 }, { repo: 10 }] as const)
-      for (const seen of [stranger, { viewerId: 4, insideOf: 3 }])
+      for (const seen of [
+        stranger,
+        { viewerId: 4, insideOf: OWNS },
+        member(4),
+        member(4, [7]),
+        member(5, [], 0),
+      ])
         for (const sort of [
           NEWEST_NUMBER,
           { by: "title", dir: "asc" },
@@ -595,6 +709,156 @@ void describe("the fakes' listedProjects (fixtures/listed-fake.ts)", () => {
                 JSON.stringify([scope, seen, q]),
               );
             }
+  });
+});
+
+void describe("a private Project with no access for members", () => {
+  const LISTING: ProjectListing = {
+    title: "Secret plans",
+    public: false,
+    closed: false,
+    shortDescription: "Hush",
+    readme: "All of it",
+    template: true,
+    makerId: undefined,
+    membersRead: false,
+    items: 0,
+    fields: 0,
+    status: undefined,
+    targetDate: undefined,
+    updatedAt: 900,
+    teams: [{ teamId: 7, role: "read" }],
+    people: [{ accountId: 9, givenAt: 60 }],
+  };
+  /** Whether each list there is names Project 3 to `seen`. */
+  const shown = async (d1: SqliteD1, seen: ProjectsSeen) => {
+    const r = reads(d1);
+    const has = (ps: readonly { readonly id: number }[]) =>
+      ps.some((p) => p.id === 3);
+    return {
+      owner: has((await listedProjects(r, { owner: 3 }, seen, all)).projects),
+      search: has(
+        (
+          await listedProjects(r, { owner: 3 }, seen, {
+            ...all,
+            query: "secret",
+          })
+        ).projects,
+      ),
+      repo: has((await listedProjects(r, { repo: 10 }, seen, all)).projects),
+      choices: has(
+        (
+          await linkChoices(r, { id: 10, ownerId: 3 }, seen, {
+            query: "",
+            first: 30,
+          })
+        ).projects,
+      ),
+      templates: has(await ownerTemplates(r, 3, seen)),
+      named: has(await projectsNamed(r, [{ owner: "acme", number: 3 }], seen)),
+      ids: (await projectsByIds(r, [1, 3], seen)).has(3),
+      team: has(
+        (await teamProjects(r, 3, 7, seen, { after: 0, limit: 30 })).rows.map(
+          (t) => t.project,
+        ),
+      ),
+    };
+  };
+  const everywhere = (yes: boolean) => ({
+    owner: yes,
+    search: yes,
+    repo: yes,
+    choices: yes,
+    templates: yes,
+    named: yes,
+    ids: yes,
+    team: yes,
+  });
+
+  void it("is in every list for its organization's owners and whom it's given to, and in none for anyone else", async () => {
+    const d1 = seeded();
+    const w = { reads: primaryReads(d1), expected: DIRECTORY_MIGRATIONS };
+    await setListing(w, 3, 3, LISTING);
+    assert.deepEqual(
+      await shown(d1, { viewerId: 5, insideOf: OWNS }),
+      everywhere(true),
+    );
+    assert.deepEqual(await shown(d1, member(8)), everywhere(false));
+    assert.deepEqual(await shown(d1, member(8, [6])), everywhere(false));
+    assert.deepEqual(await shown(d1, member(8, [7])), everywhere(true));
+    assert.deepEqual(await shown(d1, member(9)), everywhere(true));
+    // They left the organization as it was given, or since, and are in it again.
+    assert.deepEqual(await shown(d1, member(9, [], 60)), everywhere(false));
+    assert.deepEqual(await shown(d1, stranger), everywhere(false));
+    // Somebody of that name in another organization is nobody here.
+    assert.deepEqual(
+      await shown(d1, {
+        viewerId: 9,
+        insideOf: {
+          ownerId: 4,
+          all: true,
+          teams: [7],
+          named: { accountId: 9, since: 0 },
+        },
+      }),
+      everywhere(false),
+    );
+  });
+
+  void it("shows to members when it's opened to them, and not while the directory was never told", async () => {
+    const d1 = seeded();
+    const w = { reads: primaryReads(d1), expected: DIRECTORY_MIGRATIONS };
+    const bare = { ...LISTING, people: [], teams: [] };
+    d1.db.exec("UPDATE projects SET template = 1 WHERE id = 3");
+    assert.equal((await shown(d1, member(8))).owner, false);
+    assert.equal(
+      (await shown(d1, { viewerId: 5, insideOf: OWNS })).owner,
+      true,
+    );
+    // Renamed before it told the whole, it still hasn't.
+    await setProject(w, 3, { ...bare, title: "Secret aims" });
+    const told = () =>
+      d1.db
+        .prepare("SELECT title, members_read FROM projects WHERE id = 3")
+        .get();
+    assert.deepEqual(
+      { ...told() },
+      { title: "Secret aims", members_read: null },
+    );
+    await setListing(w, 3, 3, { ...bare, membersRead: true });
+    assert.equal(told()?.["members_read"], 1);
+    await setProject(w, 3, bare);
+    assert.equal(told()?.["members_read"], 1);
+    assert.deepEqual(await shown(d1, member(8)), {
+      ...everywhere(true),
+      team: false,
+    });
+    await setListing(w, 3, 3, bare);
+    assert.deepEqual(await shown(d1, member(8)), everywhere(false));
+  });
+
+  void it("gives a member nothing by a Tenant's word that doesn't speak of teams or names", () => {
+    assert.deepEqual(
+      insideOwner(3, { standing: "member", teams: [], named: null }),
+      {
+        ownerId: 3,
+        all: false,
+        teams: [],
+        named: undefined,
+      },
+    );
+    assert.equal(
+      insideOwner(3, { standing: "outside", teams: [], named: null }),
+      undefined,
+    );
+    assert.equal(
+      insideOwner(3, { standing: "owner-reader", teams: [], named: null })?.all,
+      true,
+    );
+    assert.equal(
+      insideOwner(3, { standing: "reader", teams: [], named: null })?.all,
+      false,
+    );
   });
 });
 

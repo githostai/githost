@@ -3,14 +3,14 @@
 // copy itself, whose new owner's Tenant numbers and makes the copy as the viewer. Then the copy's page.
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), the Project (1). A write:
-// the directory's number (1), the new owner by login (1), the copy (1), then a redirect.
+// the Project (2, `opened`), the new owner by login (1), the copy (1), then a redirect.
 
 import { HttpError } from "@githost/lib/http-error";
 import { accountByLogin } from "@githost/directory/read";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { opened, type ProjectRoute } from "./project-page";
 import { settingsPage, type SettingsPage } from "./project-settings";
 
 /** The copy form's read: the Project, as its settings read it. */
@@ -25,7 +25,7 @@ export async function copyWrite(
   route: ProjectRoute,
   request: Request,
 ): Promise<string | undefined> {
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const here = `/${route.kind}/${encodeURIComponent(route.owner)}/projects/${String(found.number)}/copy`;
   const form = await request.formData();

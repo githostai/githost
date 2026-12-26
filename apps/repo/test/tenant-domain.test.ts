@@ -23389,6 +23389,155 @@ describe("an agent an agent made", () => {
         "SELECT 1 FROM access WHERE account_id = " + String(KIT),
       ),
     ).toEqual([]);
+    // Its maker stays on record here, as the directory has it anywhere.
+    await deliver(org, { kind: "account", id: KIT }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: KIT,
+        login: "stranger/kit",
+        kind: "Bot",
+        ownerId: A.stranger,
+        name: "kit",
+      },
+      standingEvent(2, KIT, 0),
+      {
+        type: "account/chain",
+        seq: 3,
+        at: 0,
+        accountId: KIT,
+        chain: [A.stranger],
+      },
+    ]);
+    // Taken off, nothing says that the private repository is here: again, it's as one nobody has, and so is one its
+    // agent never had a role in, to its person and to anybody else who can't see it.
+    const heard = async (
+      repoId: number,
+      id: number,
+      who: Account,
+    ): Promise<readonly [number, string]> => {
+      const res = await call(
+        org,
+        "DELETE",
+        "/reach/access/" + String(repoId) + "/" + String(id),
+        as(who),
+      );
+      return [res.status, await res.text()];
+    };
+    const NOBODYS = 987_654;
+    for (const id of [KIT, KIT + 1, A.member]) {
+      const missing = await heard(NOBODYS, id, "stranger");
+      expect(missing[0]).toBe(404);
+      expect(await heard(repo, id, "stranger")).toEqual(missing);
+    }
+  });
+
+  it("tells a lead of no repository it can't see through an agent of its own with all of them", async () => {
+    const repo = REPOS.orgRepo;
+    const NOBODYS = 987_654;
+    const known = (id: number, chain: readonly number[] | undefined) =>
+      deliver(org, { kind: "account", id }, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 0,
+          accountId: id,
+          login: "octo/agent-" + String(id),
+          kind: "Bot",
+          ownerId: A.org,
+          name: "agent-" + String(id),
+        },
+        standingEvent(2, id, 0),
+        ...(chain === undefined
+          ? []
+          : [
+              {
+                type: "account/chain" as const,
+                seq: 3,
+                at: 0,
+                accountId: id,
+                chain,
+              },
+            ]),
+      ]);
+    const takes = async (
+      lead: number,
+      root: number,
+      repos: "all" | readonly number[],
+      repoId: number,
+    ): Promise<readonly [number, string]> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...principal("orgAgent"),
+          id: lead,
+          chain: [root],
+          grantVersion: 0,
+          token: {
+            id: "t" + String(lead),
+            scopes: { administration: "write", metadata: "read" },
+            repos,
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+        },
+      });
+      const res = await env.TenantDomain.getByName(org).fetch(
+        "https://tenant.local/reach/access/" +
+          String(repoId) +
+          "/" +
+          String(lead + 1),
+        { method: "DELETE", headers: { Authorization: "Bearer " + seal } },
+      );
+      return [res.status, await res.text()];
+    };
+    // Made by somebody who can't see it, so "all of" gives the helper nothing there.
+    const LEAD = 2 ** 40 + 960;
+    // Made by an owner, and the lead has a role there, but its token is for no repository.
+    const NARROW = 2 ** 40 + 970;
+    // As LEAD, but only the directory knows who made its helper: the chain hasn't come here yet.
+    const EARLY = 2 ** 40 + 980;
+    const agent = env.directory.prepare(
+      "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id) VALUES (?1, ?2, ?3, ?3, ?4)",
+    );
+    await env.directory.batch([
+      agent.bind(EARLY, A.org, "early", A.stranger),
+      agent.bind(EARLY + 1, A.org, "early-helper", EARLY),
+    ]);
+    for (const [lead, root] of [
+      [LEAD, A.stranger],
+      [NARROW, A.person],
+      [EARLY, A.stranger],
+    ] as const) {
+      await known(lead, [root]);
+      await known(lead + 1, lead === EARLY ? undefined : [lead, root]);
+      await ok(
+        org,
+        "PUT",
+        "/reach/agents/" + String(lead + 1) + "/all",
+        as("person"),
+        { role: "read" },
+      );
+    }
+    await ok(
+      org,
+      "PUT",
+      "/reach/access/" + String(repo) + "/" + String(NARROW),
+      as("person"),
+      { role: "write", refs: null, paths: null },
+    );
+    const missing = await takes(LEAD, A.stranger, "all", NOBODYS);
+    expect(missing[0]).toBe(404);
+    expect(await takes(LEAD, A.stranger, "all", repo)).toEqual(missing);
+    expect(await takes(LEAD, A.stranger, "all", repo)).toEqual(missing);
+    expect(await takes(EARLY, A.stranger, "all", repo)).toEqual(missing);
+    // One that does reach it is taken off, and then there's nothing left to take.
+    expect((await takes(NARROW, A.person, [], repo))[0]).toBe(204);
+    expect(await takes(NARROW, A.person, [], repo)).toEqual(missing);
   });
 });
 

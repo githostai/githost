@@ -28,6 +28,7 @@ import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminMachines from "./admin/admin-machines.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
+import * as AdminProjects from "./admin/admin-projects.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
 import { postRepo } from "./admin/admin-make-repo.ts";
 import * as AdminNotifyStats from "./admin/admin-notify-stats.ts";
@@ -411,6 +412,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "POST"
       ? await AdminPitr.postPitr(call)
       : notAllowed();
+  if (
+    s.length === 3 &&
+    s[0] === "projects" &&
+    s[1] !== undefined &&
+    s[2] === "retell"
+  )
+    return get
+      ? await AdminProjects.getRetell(call, s[1])
+      : routing.request.method === "POST"
+        ? await AdminProjects.postRetell(call, s[1])
+        : notAllowed();
   const [area, repo, kept, expire] = s;
   if (
     s.length === 3 &&

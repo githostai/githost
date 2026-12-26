@@ -3,7 +3,7 @@
 // posts one; its writer or an admin edits or deletes it (the Project decides, and says 403 else).
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then the page (1). A write:
-// the directory's number (1), then one POST, PATCH or DELETE (1), then a redirect.
+// the Project (2, `opened`), then one POST, PATCH or DELETE (1), then a redirect.
 
 import { HttpError } from "@githost/lib/http-error";
 import * as ProjectsClient from "@githost/repo/projects-client";
@@ -16,7 +16,7 @@ import type {
 import { cursorAt, withCursor, type CursorAt } from "../cursor-trail";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { located, opened, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
 import { statusFormOf } from "./status-form";
 
@@ -78,7 +78,7 @@ export async function statusWrite(
   url: URL,
   request: Request,
 ): Promise<string | undefined> {
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const at = cursorAt(url);
   const here = withCursor(
