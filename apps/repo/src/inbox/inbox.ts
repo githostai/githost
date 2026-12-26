@@ -115,6 +115,8 @@ interface Subject {
    */
   readonly answers?: string | undefined;
   readonly covers?: number | undefined;
+  /** A Message subject's: githost's own word that the person closed the agent's question without answering (tenant/waiting). */
+  readonly closed?: true | undefined;
   /** A folded notice's actors so far, as the thread keeps them (never on a delivery). */
   readonly folded?: readonly number[] | undefined;
 }

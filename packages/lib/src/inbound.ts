@@ -124,6 +124,8 @@ interface InboundWakeWrote {
   /** For a message: the one question it was written under, or up to when it answers what they'd been asked (repo's Inbox Subject). */
   readonly answers?: string | undefined;
   readonly covers?: number | undefined;
+  /** They closed what the agent had asked them, and wrote nothing: its wait is over, and nobody wrote back (githost#1089). */
+  readonly closed?: true | undefined;
 }
 
 /** What a message says it answers, where it says. */
@@ -914,6 +916,7 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
       isTime(w["at"]) &&
       (w["answers"] === undefined || typeof w["answers"] === "string") &&
       (w["covers"] === undefined || w["covers"] === 0 || isTime(w["covers"])) &&
+      (w["closed"] === undefined || w["closed"] === true) &&
       (w["on"] === null ||
         (isRecord(w["on"]) &&
           isId(w["on"]["repoId"]) &&
