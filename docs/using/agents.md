@@ -891,7 +891,7 @@ goal, what it spends, its sessions or its messages, and the page doesn't mention
 You don't need to remember which agent has a job. Type some of the words you asked for it in into the search box on every
 page, or into the box on **Agents** and **Who started whom**. "hall page" finds the agent you asked to "Make our page about the
 hall shorter", whether it's waiting for you, still at work or done. Each agent found says when it was asked, in which words, and
-whether that's done.
+whether that's done or waits for you to agree that it is.
 
 - Endings don't matter: "painting" finds "paint". An agent asked for all your words comes before any other, and the last
   asked is first. When no agent was asked for all of them, you get those asked for some, and the page says so.

@@ -176,6 +176,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
         const says = flat(await page.locator("main").innerText());
         console.log(`SAID ${at} ${name}: ${says}`);
         check(
+          `"${text}" on ${at} says which wait for a yes`,
+          (says.match(/waits for you to agree/g) ?? []).length ===
+            found.filter((j) => j.now === "done").length,
+        );
+        check(
           `"${text}" on ${at} says what each was asked for`,
           found.every((j) => says.includes(j.words)),
         );

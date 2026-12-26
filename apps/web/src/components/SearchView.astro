@@ -78,10 +78,12 @@ interface Props {
   unavailable?: boolean;
   /** Something was found, whatever the kinds have: the `first` slot has an answer, or a line leads to one. Nothing of this kind is then one quiet line. */
   answered?: boolean;
+  /** What the empty sheet says once nothing matched, where more than this kind was looked through; else that none of this kind did. */
+  nothing?: { title: string; text: string } | undefined;
   /** The field's visible label. */
   label: string;
 }
-const { kinds, type, q, action, hidden = {}, tabHref, pageHref, pageNo, perPage, lastPage: most = 50, cursor, code = null, repos = null, commits = null, issues = null, pages = null, error = null, scopeHint = null, scopeLinks = [], within = null, start, label, unavailable = false, answered = false, ranked } = Astro.props;
+const { kinds, type, q, action, hidden = {}, tabHref, pageHref, pageNo, perPage, lastPage: most = 50, cursor, code = null, repos = null, commits = null, issues = null, pages = null, error = null, scopeHint = null, scopeLinks = [], within = null, start, label, unavailable = false, answered = false, nothing, ranked } = Astro.props;
 // The engine's regex errors come as a parser's report over several lines ("regex parse error:",
 // the pattern with a caret, "error: unclosed character class"): its last line says what's wrong.
 const errorWords = (e: string) => {
@@ -205,8 +207,8 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
       {result && result.items.length === 0 && !quiet && (
         <div class="sr-start">
           <Icon name="search" size={24} />
-          <p class="sr-start-h">{early ? "Nothing found yet" : `No ${K.noun[1]} matched`}</p>
-          <p class="sr-start-t">{early && pages === null ? <><span class="mono">{q}</span> may be in the code that's still being indexed.</> : early ? <>The pages read so far don't have <span class="mono">{q}</span>.</> : q ? <>Nothing matched <span class="mono">{q}</span>.</> : "Nothing here yet."} {!early && (code !== null || commits !== null) && "Indexing runs a few seconds after each push to a default branch."}</p>
+          <p class="sr-start-h">{early ? "Nothing found yet" : (nothing?.title ?? `No ${K.noun[1]} matched`)}</p>
+          <p class="sr-start-t">{early && pages === null ? <><span class="mono">{q}</span> may be in the code that's still being indexed.</> : early ? <>The pages read so far don't have <span class="mono">{q}</span>.</> : nothing !== undefined ? nothing.text : q ? <>Nothing matched <span class="mono">{q}</span>.</> : "Nothing here yet."} {!early && (code !== null || commits !== null) && "Indexing runs a few seconds after each push to a default branch."}</p>
           {!early && <slot name="none" />}
         </div>
       )}
