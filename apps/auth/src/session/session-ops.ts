@@ -141,6 +141,7 @@ import * as OwedOps from "./owed-ops.ts";
 import * as TellingOps from "./telling-ops.ts";
 import * as OnMachineOps from "./on-machine-ops.ts";
 import * as GoalRepoOps from "./goal-repo-ops.ts";
+import { type Reading, readingOf, sessionAs } from "./reading.ts";
 import * as Session from "./session.ts";
 import * as SessionClient from "./session-client.ts";
 import type * as WaitingStart from "../waiting-start/waiting-start.ts";
@@ -499,8 +500,9 @@ async function requireMayDescribe(
  * Who may read its sessions: the agent itself, its person owner, its chain (still a member, 1), an
  * owner of its organization (1), as may read its budget. 404 otherwise.
  */
-async function requireReader(access: Account.ContextAccess): Promise<void> {
+async function requireReader(access: Account.ContextAccess): Promise<Reading> {
   if (!(await isReader(access))) throw notFound();
+  return readingOf(access);
 }
 
 /** Whether the caller may read its sessions, as requireReader judges it (2 calls at most). */
@@ -2598,7 +2600,7 @@ function startedAgain(
   )
     return undefined;
   return {
-    ...viewFor(access, live),
+    ...viewFor(access, readingOf(access), live),
     pending: pendingOf(context, live),
     again: true,
   };
@@ -3226,7 +3228,7 @@ async function startAs(
   const started = SessionSql.select(sql, ref);
   if (started === undefined) throw noSession();
   return {
-    ...viewFor(access, started),
+    ...viewFor(access, readingOf(access), started),
     pending: pendingOf(context, ref),
     again: false,
     on,
@@ -5091,7 +5093,7 @@ async function wakeHeld(
   });
   const woken = SessionSql.select(access.context.sql, live) ?? live;
   return {
-    ...viewFor(access, woken),
+    ...viewFor(access, readingOf(access), woken),
     pending: pendingOf(access.context, live),
     again: false,
   };
@@ -6686,7 +6688,7 @@ async function setGoal(
   );
   if (after === undefined) throw noSession();
   if (!leavesNothing(body)) await wakeIfAsleep(access, after, by);
-  return viewFor(access, after);
+  return viewFor(access, readingOf(access), after);
 }
 
 /** Set the agent's goal, which `live` follows. In the caller's transaction. */
@@ -6834,7 +6836,7 @@ async function setRole(
       enqueuePrepare(context, live.id, 0, now);
     });
     return {
-      ...viewFor(access, live),
+      ...viewFor(access, readingOf(access), live),
       pending: pendingOf(context, live),
       again: false,
     };
@@ -6869,7 +6871,7 @@ async function setRole(
   if (after === undefined) throw noSession();
   await wakeIfAsleep(access, after, by);
   return {
-    ...viewFor(access, after),
+    ...viewFor(access, readingOf(access), after),
     pending: pendingOf(context, after),
     again: false,
   };
@@ -7959,23 +7961,10 @@ function readsBrief(
   );
 }
 
-/**
- * Whether the caller, who may read its sessions, reads their guide's text too: files of the program's repository,
- * which a fine-grained token may not reach or read, and which isn't asked here. So a full credential, or the agent
- * itself on any of its own: it was said to it.
- */
-function readsGuide(access: Account.ContextAccess): boolean {
-  return (
-    AccountOps.isSelf(access) || AccountOps.principalOf(access)?.token === null
-  );
-}
-
-/**
- * A session as this caller reads it: without its brief, or its guide's text, for one who may not read that.
- * Whoever last set its goal wrote the brief: the start, or a goal set since, which replaces it (followGoal).
- */
+/** A session as this caller reads it: what `reading` has, and its brief where they may read that (readsBrief). */
 function viewFor(
   access: Account.ContextAccess,
+  reading: Reading,
   session: Session.Val,
 ): Session.View {
   const { sql, entity } = access.context;
@@ -7986,30 +7975,25 @@ function viewFor(
       session.state,
       SessionSql.selectMachine(sql, entity.accountId).state,
     );
-  const view: Session.View = {
-    ...Session.viewOf(session),
-    wakeRefused: wakeRefusedAs(session, () =>
-      mayName(access, session.runnerOwnerId),
-    ),
-    ...(queued ? { queued } : {}),
-  };
-  return {
-    ...view,
-    message: readsBrief(access, session.goalSetBy, session.goalSetAt)
-      ? view.message
-      : null,
-    guide:
-      view.guide === null || readsGuide(access)
-        ? view.guide
-        : { ...view.guide, text: null },
-  };
+  return sessionAs(
+    {
+      ...Session.viewOf(session),
+      wakeRefused: wakeRefusedAs(session, () =>
+        mayName(access, session.runnerOwnerId),
+      ),
+      ...(queued ? { queued } : {}),
+    },
+    reading,
+    // Whoever last set its goal wrote it: the start, or a goal set since, which replaces it (followGoal).
+    readsBrief(access, session.goalSetBy, session.goalSetAt),
+  );
 }
 
 /** GET /session: its newest session; 404 when it has none. */
 async function getSession(
   access: Account.ContextAccess,
 ): Promise<Session.View> {
-  await requireReader(access);
+  const reading = await requireReader(access);
   const { context } = access;
   const newest = currentOf(context.sql, context.entity.accountId);
   if (newest === undefined)
@@ -8018,7 +8002,7 @@ async function getSession(
       type: "no-session",
       message: "No session",
     });
-  return withLink(access, viewFor(access, newest), newest);
+  return withLink(access, viewFor(access, reading, newest), newest);
 }
 
 /**
@@ -8077,7 +8061,7 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
         ? null
         : {
             state: live.state,
-            goal: live.goal,
+            goal: readingOf(access).words ? live.goal : null,
             machine: Machine.onMachine(live.runner),
           },
     halted: StopOps.markOf(context) !== undefined,
@@ -8140,12 +8124,15 @@ function currentSession(context: Account.Context): Session.View | null {
 }
 
 /** What the start by hand that waits asked, with its words for whoever would read them on the session it starts. */
-function waitsOnFor(access: Account.ContextAccess): Session.WaitsOn | null {
+function waitsOnFor(
+  access: Account.ContextAccess,
+  reading: Reading,
+): Session.WaitsOn | null {
   const asked = WaitingStartSql.selectAsked(access.context.sql);
   if (asked === undefined) return null;
   const { by, at, body } = asked;
   return {
-    goal: body.goal,
+    goal: reading.words ? body.goal : null,
     message: readsBrief(access, by.id, at) ? body.message : null,
   };
 }
@@ -8180,7 +8167,7 @@ async function listSessions(
   access: Account.ContextAccess,
   params: URLSearchParams,
 ): Promise<Session.List> {
-  await requireReader(access);
+  const reading = await requireReader(access);
   const limitText = params.get("limit");
   const limit = limitText === null ? Session.LIST_PAGE : Number(limitText);
   if (
@@ -8214,7 +8201,7 @@ async function listSessions(
       ? (rest.at(-1)?.startedAt ?? Number.MAX_SAFE_INTEGER)
       : null;
   const [details, offline] = await Promise.all([
-    detailsOf(access, page),
+    detailsOf(access, reading, page),
     offlineOf(access, open),
   ]);
   const goesOn =
@@ -8244,9 +8231,13 @@ async function listSessions(
     timer: TimerOps.next(access, open, Date.now()),
     tasks: TranscriptTasks.now(access, open),
     waitsToStart: waits?.at ?? null,
-    waitsOn: waitsOnFor(access),
+    waitsOn: waitsOnFor(access, reading),
     ownersTold: waits !== undefined && (await ownersTold(access)),
-    ...(unstarted === undefined ? {} : { unstarted }),
+    ...(unstarted === undefined
+      ? {}
+      : {
+          unstarted: reading.words ? unstarted : { ...unstarted, said: null },
+        }),
     next,
   };
 }
@@ -8350,6 +8341,7 @@ function heldOf(
 /** Sessions with what each used, by model (1 call for each budget the agent has spent from but its own). */
 async function detailsOf(
   access: Account.ContextAccess,
+  reading: Reading,
   sessions: readonly Session.Val[],
 ): Promise<Session.Detail[]> {
   const { context, rid } = access;
@@ -8364,7 +8356,7 @@ async function detailsOf(
   return sessions.map((session) => {
     const { id, doing } = session;
     return {
-      ...viewFor(access, session),
+      ...viewFor(access, reading, session),
       usage:
         doing === null
           ? null
@@ -8385,7 +8377,7 @@ async function sessionById(
   access: Account.ContextAccess,
   id: string,
 ): Promise<Session.ById> {
-  await requireReader(access);
+  const reading = await requireReader(access);
   const { context } = access;
   const session =
     id === "" || id.length > 128
@@ -8400,7 +8392,7 @@ async function sessionById(
       type: "no-session",
       message: "No such session",
     });
-  const [detail] = await detailsOf(access, [session]);
+  const [detail] = await detailsOf(access, reading, [session]);
   if (detail === undefined) throw noSession();
   return {
     ...withLink(access, detail, session),

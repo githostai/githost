@@ -4,8 +4,9 @@
 // - One with a scope: whoever that says. `public` is everyone's, and this owner's is for whoever is
 //   inside. Another organization's can't be judged here.
 // - Any other: it's about an issue in a repository of this owner where the reader has a role, as the
-//   issue asks (said/said-ops.ts readerOf), and they read every other repository its words name. The
-//   credential they came with covers each of those, and issues.
+//   issue asks (said/said-ops.ts askingOf), and they read every other repository its words name. The
+//   credential they came with covers each of those, and issues and pull requests. With only one of the
+//   two, it's the repository's to say: only it knows which kind each number is (said/said-kinds.ts).
 //
 // The issue also shows some statuses to people with no role there, once an administrator turns that on.
 // That's the repository's to say, so a list never does.
@@ -25,7 +26,8 @@ import type * as Listing from "./listing.ts";
 
 /**
  * What a reader gets of a status that isn't theirs to answer for. `elsewhere`: withheld, and nothing here
- * says no, but it names another owner's repository, which only the agent's own page asks about.
+ * says no, but it's a repository's to say, which only the agent's own page asks: it names another owner's, or
+ * the credential reads issues alone or pull requests alone.
  */
 type Words = "shown" | "elsewhere" | "withheld";
 
@@ -85,10 +87,12 @@ async function wordsOf(
     else about.push({ accountId, text: status.text, issue: status.issue });
   }
   const reader = TenantAuth.readerOf(access);
+  const missing = EventPermissions.missing(reader);
+  const lacks = [missing.has("issues"), missing.has("pull_requests")];
   if (
     about.length === 0 ||
     reader.kind !== "account" ||
-    EventPermissions.missing(reader).has("issues")
+    !lacks.includes(false)
   ) {
     for (const { accountId } of about) judged.set(accountId, "withheld");
     return judged;
@@ -122,7 +126,11 @@ async function wordsOf(
       (home !== undefined && !home.role && !ours);
     judged.set(
       accountId,
-      refused ? "withheld" : all.includes(undefined) ? "elsewhere" : "shown",
+      refused
+        ? "withheld"
+        : all.includes(undefined) || lacks.includes(true)
+          ? "elsewhere"
+          : "shown",
     );
   }
   return judged;

@@ -1,36 +1,49 @@
 // The said aspect's ops: a status that names this repository is read here, and one that names an issue
 // here is read as a comment on it is. The same status may have a copy in each repository it names.
 //
-// Who may put one here: an agent with a role in this repository whose token and grant allow
-// issues:write. The role matters on a public repository, where anyone signed in may comment: without
+// Who may put one here: an agent with a role in this repository whose token and grant allow writing
+// what it's listed under (writeAction). The role matters on a public repository, where anyone signed in may comment: without
 // it a stranger's agent could put itself on the page of who's working here.
 //
 // Who may read one: whoever has a role here, which being public doesn't give. Anyone else who reads the
 // issues reads them only while an administrator has said so (the setting publicStatuses), and then
 // only what was said while the repository was already theirs to read. What else its words name counts
-// for both (said-names-ops.ts). One that isn't the reader's is answered as one that isn't here. A
+// for both (said-names-ops.ts), and so do the issues and pull requests here that they name, for a
+// credential that reads one kind alone (said-kinds.ts). One that isn't the reader's is answered as one that isn't here. A
 // removal still finds it.
 //
 // Removing is judged where it's asked for and done everywhere, the home and the other copies first.
 // So a failure leaves the status listed where the caller saw it, and asking again finishes.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { mergeLeft } from "@githost/lib/merge-list";
 import * as ActedSql from "../acted/acted-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
-import { allows, can } from "../repo/can.ts";
+import { can, canEither, withheldBy } from "../repo/can.ts";
 import { actingOf } from "../repo/acting.ts";
-import { rank } from "../repo/actions.ts";
+import { rank, type Action } from "../repo/actions.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Status from "../tenant/status/status.ts";
+import * as SaidKinds from "./said-kinds.ts";
 import { reposNamedIn } from "./said-names.ts";
 import * as SaidNamesOps from "./said-names-ops.ts";
 import * as Said from "./said.ts";
 import * as SaidSql from "./said-sql.ts";
 
-/** `POST /statuses`, once can() has allowed issues:write: what it names (1 call), who may be told of each (5), then the copy, with both. */
+/**
+ * What putting a status here, or taking it down, asks for: as a comment does, writing the issue or
+ * pull request it's listed under. An issue's where it's listed under none, or under one that isn't here.
+ */
+const writeAction = (sql: SqlStorage, issue: Said.Issue | null): Action =>
+  issue !== null &&
+  IssuesSql.selectKinds(sql, [issue.number]).get(issue.number) === "pulls"
+    ? "pulls:write"
+    : "issues:write";
+
+/** `POST /statuses`, once can() has allowed its writeAction: what it names (1 call), who may be told of each (5), then the copy, with both. */
 async function keep(
   access: Repo.ContextAccess,
   answer: CanAnswer,
@@ -95,15 +108,39 @@ async function keep(
   };
 }
 
+/** Who asks: with a role here or without, and the kind their credential doesn't read, if any. */
+interface Asking {
+  /** Undefined for someone without a role, while the setting doesn't show them these. */
+  readonly reader: SaidNamesOps.Reader | undefined;
+  readonly lacks: CanAnswer["lacks"];
+}
+
 /**
- * Who asks, where issues:read is allowed: "inside" with a role here; "outside", someone else, while the
- * setting shows them these; undefined while it doesn't.
+ * Who asks, where reading issues or pull requests is allowed: "inside" with a role here; "outside",
+ * someone else, while the setting shows them these.
  */
-async function readerOf(
-  access: Repo.ContextAccess,
-): Promise<SaidNamesOps.Reader | undefined> {
-  if ((await can(access, "issues:read")).inside) return "inside";
-  return access.context.entity.settings.publicStatuses ? "outside" : undefined;
+async function askingOf(access: Repo.ContextAccess): Promise<Asking> {
+  const { inside, lacks } = await canEither(access, true);
+  const { publicStatuses } = access.context.entity.settings;
+  return {
+    reader: inside ? "inside" : publicStatuses ? "outside" : undefined,
+    lacks,
+  };
+}
+
+/**
+ * How `asking` stands to one status: where it names the kind their credential doesn't read, no better than
+ * someone without a role, and not at all where the repository isn't public.
+ */
+function readerOf(
+  { entity, sql }: Repo.Context,
+  { reader, lacks }: Asking,
+  said: Said.Val,
+): SaidNamesOps.Reader | undefined {
+  if (SaidKinds.readsKinds({ entity, sql }, lacks, said)) return reader;
+  return entity.visibility === "public" && entity.settings.publicStatuses
+    ? "outside"
+    : undefined;
 }
 
 /**
@@ -171,14 +208,11 @@ async function get(
   ref: Said.Ref,
 ): Promise<Said.Val> {
   const { context } = access;
-  const reader = await readerOf(access);
+  const asking = await askingOf(access);
   const kept = SaidSql.select(context.sql, ref);
-  if (
-    reader === undefined ||
-    kept === undefined ||
-    !saidTo(context, reader, kept)
-  )
-    throw notHere();
+  if (kept === undefined) throw notHere();
+  const reader = readerOf(context, asking, kept.said);
+  if (reader === undefined || !saidTo(context, reader, kept)) throw notHere();
   const names = namesOf(context, kept);
   if (!(await shownAmong(context, [names]))(reader, names)) throw notHere();
   return kept.said;
@@ -196,18 +230,19 @@ async function list(
   const { context } = access;
   const none = { statuses: [], next: null };
   if (SaidSql.list(context.sql, { ...q, limit: 1 }).length === 0) {
-    await allows(access, "issues:read");
-    return none;
+    const { lacks } = await canEither(access, false);
+    return { ...none, ...withheldBy(lacks) };
   }
-  const reader = await readerOf(access);
-  if (reader === undefined) return none;
+  const asking = await askingOf(access);
+  const withheld = withheldBy(asking.lacks);
+  if (asking.reader === undefined) return { ...none, ...withheld };
   const read = (limit: number) =>
-    SaidSql.list(context.sql, { ...q, limit }).map((kept) => ({
-      ...kept,
-      names: saidTo(context, reader, kept)
-        ? namesOf(context, kept)
-        : ("hidden" as const),
-    }));
+    SaidSql.list(context.sql, { ...q, limit }).map((kept) => {
+      const reader = readerOf(context, asking, kept.said);
+      return reader !== undefined && saidTo(context, reader, kept)
+        ? { ...kept, reader, names: namesOf(context, kept) }
+        : { ...kept, reader: "outside" as const, names: "hidden" as const };
+    });
   const plain = ({ names }: { readonly names: SaidNamesOps.Names }) =>
     names !== "hidden" && names.length === 0;
   let looked = q.limit + 1;
@@ -220,7 +255,7 @@ async function list(
     context,
     rows.map((r) => r.names),
   );
-  const open = rows.filter((r) => shown(reader, r.names));
+  const open = rows.filter((r) => shown(r.reader, r.names));
   const page = open.slice(0, q.limit);
   // More that can be shown, or more that wasn't looked at.
   const next =
@@ -229,7 +264,11 @@ async function list(
       : rows.length === looked
         ? rows.at(-1)?.seq
         : undefined;
-  return { statuses: page.map((r) => r.said), next: next ?? null };
+  return {
+    statuses: page.map((r) => r.said),
+    next: next ?? null,
+    ...withheld,
+  };
 }
 
 /** `DELETE /statuses/:homeId/:statusId` by a caller here: judged, removed at the home (1), then here. */
@@ -238,9 +277,12 @@ async function remove(
   ref: Said.Ref,
   now: number,
 ): Promise<void> {
-  const acting = actingOf(access, await can(access, "issues:write"));
   const { context } = access;
   const said = SaidSql.select(context.sql, ref)?.said;
+  const acting = actingOf(
+    access,
+    await can(access, writeAction(context.sql, said?.issue ?? null)),
+  );
   if (said === undefined) throw notHere();
   const by = acting.actor.accountId;
   if (by !== said.agentId && rank(acting.role) < rank("triage"))
@@ -349,6 +391,7 @@ function issues(
 }
 
 export {
+  askingOf,
   get,
   issues,
   keep,
@@ -358,4 +401,5 @@ export {
   remove,
   saidTo,
   shownAmong,
+  writeAction,
 };

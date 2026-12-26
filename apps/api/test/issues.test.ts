@@ -31,6 +31,48 @@ describe("REST v3 issues", () => {
     expect(open?.authorization).toMatch(/^Bearer \S+$/);
   });
 
+  it("says in a header which permission a token lacks, on each list that leaves out what it covers", async () => {
+    for (const withheld of [undefined, ["pull_requests"]]) {
+      const w = fakeWorld({
+        repo: (s) => {
+          const path = s.path.split("?")[0];
+          const said = withheld === undefined ? {} : { withheld };
+          if (path === "/statuses" || path === "/agents/now")
+            return {
+              status: 200,
+              body: { statuses: [], next: null, ...said },
+            };
+          if (path === "/issues" || path === "/issues/comments")
+            return {
+              status: 200,
+              body: {
+                items: [],
+                next: null,
+                counts: { open: 0, closed: 0 },
+                quiet: [],
+                ...said,
+              },
+            };
+          return undefined;
+        },
+      });
+      for (const list of [
+        "/issues",
+        "/issues/comments",
+        "/agent-statuses",
+        "/agents/now",
+      ]) {
+        const r = await call(w, "GET", PIN + list, {
+          auth: "Bearer " + w.accounts.person.token,
+        });
+        expect([r.status, r.body], list).toEqual([200, []]);
+        expect(r.headers.get("x-githost-withheld"), list).toBe(
+          withheld === undefined ? null : "pull_requests",
+        );
+      }
+    }
+  });
+
   it("reads an issue with an ETag, and answers 304 to it", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.person.token;

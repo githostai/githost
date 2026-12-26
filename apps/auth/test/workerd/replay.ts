@@ -157,7 +157,12 @@ async function serviceSeal(
 async function principalSeal(
   as: FixtureAccount,
   // `restore`: what auth makes the instance's restore, for the administrator who started it.
-  token: "session" | "full" | "fine-grained",
+  // An object: a fine-grained one with these limits.
+  token:
+    | "session"
+    | "full"
+    | "fine-grained"
+    | Pick<NonNullable<Principal["token"]>, "scopes" | "repos">,
   // A connector (an OAuth client) acting as this person.
   // With a list, what they approved it to do by name.
   connector = false,
@@ -180,11 +185,12 @@ async function principalSeal(
     chain: [],
     grantVersion: def.type === "Bot" ? 0 : null,
     token:
-      token === "fine-grained"
+      token === "fine-grained" || typeof token === "object"
         ? {
             id: "t-fine",
-            scopes: { contents: "read" },
-            repos: "all",
+            ...(token === "fine-grained"
+              ? { scopes: { contents: "read" as const }, repos: "all" as const }
+              : token),
             refs: null,
             paths: null,
             expiresAt: null,
