@@ -11,7 +11,7 @@
 //   somebody has pushed since. It's served as main's newest is.
 // - `never-newest` asks for one that only ever arrived with others after it. The engine checks each request, and
 //   those that pass share one build. Run it only if the first round held. On release 69, 15 of its 20 were cut off
-//   in the middle ("Worker exceeded memory limit").
+//   in the middle ("Worker exceeded memory limit", githost#1116). With #1116's mend all 20 came back whole.
 //
 // Each job's log is kept in LOOK_OUT before anything is worked out of it, since the repository goes at the end. A job
 // that gets no machine (githost#1125) is a row of its own, and the round is judged on the others.
