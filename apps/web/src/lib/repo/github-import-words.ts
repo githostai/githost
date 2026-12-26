@@ -47,6 +47,8 @@ export interface SiteThere {
   readonly at: number;
   /** Vercel goes by a commit's author in a private repository, and doesn't know githost's addresses (githost#1123). */
   readonly mayRefuse: boolean;
+  /** Whether githost passes changes on to it already; undefined for whoever may not know. */
+  readonly mirrored: boolean | undefined;
 }
 
 export const siteThere = (
@@ -59,7 +61,36 @@ export const siteThere = (
         host: site.host === "vercel" ? "Vercel" : "GitHub Pages",
         at: site.at,
         mayRefuse: site.host === "vercel" && site.private !== false,
+        mirrored: site.mirrored,
       };
+
+/**
+ * What put the website online from GitHub when this was copied, for the card of a change merged here since that githost
+ * hasn't passed on to it (githost#1115). Undefined once a mirror does, or something here puts the site online, and for
+ * whoever can't set a mirror up or may not know.
+ */
+export const siteLeftThere = (
+  copied: Pick<GithubImport.View, "site" | "startedAt"> | undefined,
+  change: {
+    readonly mergedAt: number;
+    readonly wentOut: boolean;
+    readonly siteHere: boolean | undefined;
+  },
+  now: number,
+): SiteThere | undefined => {
+  if (copied === undefined || change.mergedAt < copied.startedAt)
+    return undefined;
+  const site = siteThere(copied, now);
+  return site?.mirrored === false &&
+    !change.wentOut &&
+    change.siteHere === false
+    ? site
+    : undefined;
+};
+
+/** The mirror's page, with the repository on GitHub filled in, after its path. */
+export const mirrorTo = (repository: string): string =>
+  `?to=${encodeURIComponent(`github.com/${repository}`)}`;
 
 /** What it's reading now: "Reading comments". GitHub gives one pull request's reviews at a time, so those say how far. */
 export const readingWords = ({
