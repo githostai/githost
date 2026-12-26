@@ -2818,8 +2818,13 @@ describe("references over HTTP", () => {
     }
     // What a pull request was asked for is an issue's words (githost#1095).
     const asked = "/pulls/2/page?asked_as=ines/app";
-    expect(await read(pulls, asked)).not.toContain('"asked":');
-    expect(await read({ ...issues, ...pulls }, asked)).toContain('"asked":');
+    // The page's own `asked`: `viewer.hears` has one too, of the agents waiting for the reader's answer.
+    const narrowed = await read(pulls, asked);
+    expect(JSON.parse(narrowed)).not.toHaveProperty("asked");
+    expect(narrowed).not.toContain("It breaks");
+    const whole = await read({ ...issues, ...pulls }, asked);
+    expect(JSON.parse(whole)).toHaveProperty("asked");
+    expect(whole).toContain("It breaks");
     // What closes what: each kind only for a token that reads it.
     for (const [path, narrow, title] of [
       ["/issues/2/closing?as=ines/app", pulls, "It breaks"],
