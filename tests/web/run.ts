@@ -636,6 +636,7 @@ const idp = await claimIdp(BASE, [
   "pj-lena",
   "fern",
   "passing-by",
+  "asks-around",
   "on-the-quay",
   "second-key",
   "at-the-door",
@@ -20265,6 +20266,17 @@ export function register(on) {
           (await b.get(waits)).status === 200,
           "Notifications, before there's more to show",
         );
+      // So was Search, before ada had organizations and agents: which of up to four owners' goals have the words, and
+      // who has them, are a fixed few reads more.
+      if (pageChecks === undefined || forPages.includes("search/index.astro"))
+        for (const url of [
+          "/search?q=atlas&type=repositories",
+          "/search?q=ada",
+        ])
+          expect(
+            (await b.get(url)).status === 200,
+            `${url}, before there's more to find`,
+          );
       // The worst case: more repositories than a page lists, many issues, a long pull request
       // timeline that notifies ada, a branch with a long history, then every URL again.
       for (let i = 0; i < 105; i++)
