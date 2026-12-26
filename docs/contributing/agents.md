@@ -293,6 +293,12 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   it makes of the titles (`mergedByYou` and `changesByYou`, `goalAnswered` in `home/led.ts`), by the rule `answeredOn` has. It does so for 5 minutes: an answer the account
   hasn't counted by then never reached it, and the question comes back. What a person is told of their agents (`needs`) comes a moment after an agent's
   own row, whatever the answer was, so where the two differ on a goal, the row is right: in their own Tenant as it's read (`withoutAnswered`), and on Home for an organization's (`needsRow`).
+- **A pull request that an agent left open with nobody asked waits for whoever that agent answers to**
+  ([#1113](https://githost.ai/githost/githost/issues/1113)): real agents often name nobody and stop. `GET /agents/said` has it as
+  `led.unasked`: of each agent the caller leads directly whose turn is over and that waits for nothing but its person
+  (`leavesTo` in `listing/standing.ts`), the newest of its 4 newest open pull requests that waits on reviewers and has none
+  (`newestUnasked`). It doesn't lapse, since nobody has been told of it, and those agents have places of their own, at most
+  `MAX_LED`, so old ones don't push anyone at work off the page. Only the `LED_SCAN` newest agents are looked at.
 - A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
   what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
   [#1028](https://githost.ai/githost/githost/issues/1028)).

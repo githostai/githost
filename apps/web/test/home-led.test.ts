@@ -19,6 +19,7 @@ import {
   saidBeforeDone,
   saidNotYet,
   stillWithYou,
+  unaskedReadable,
   openedIsDone,
   answeredYet,
   openedReadable,
@@ -1600,4 +1601,61 @@ void test("what the viewer did on the pull request that shows a goal done answer
     ]),
     { changesByYou: NOW - 10 },
   );
+});
+
+void test("one that left something to look at takes no place from the others, and says nothing where that's over (githost#1113)", () => {
+  const left = (accountId: number) => ({
+    accountId,
+    repoId: 5,
+    number: accountId,
+    title: "Tides",
+    since: 10,
+  });
+  const led = ledOf(
+    [
+      {
+        agents: [1, 2, 3, 4].map((i) => row(i, i)),
+        more: false,
+        quiet: 0,
+        quietIds: [],
+        whole: true,
+        teams: [],
+        away: [],
+        finished: [],
+        opened: [],
+        unasked: [left(1), left(2)],
+      },
+    ],
+    null,
+    null,
+    2,
+  );
+  assert.deepEqual(led.agents.map((a) => a.agentId).toSorted(), [1, 2, 3, 4]);
+  assert.equal(led.more, false);
+  assert.equal(led.whole, true);
+  const u = led.agents.find((a) => a.agentId === 1)?.unasked ?? null;
+  const names = new Map([[5, "geo/orbit"]]);
+  const now = (more: object) =>
+    unaskedReadable(
+      u,
+      names,
+      new Map([
+        [
+          "geo/orbit#1",
+          {
+            repo: "geo/orbit",
+            title: "Tides",
+            isPull: true,
+            state: "open",
+            ...more,
+          },
+        ],
+      ]),
+    );
+  assert.equal(now({})?.repo, "geo/orbit");
+  assert.equal(unaskedReadable(u, new Map(), new Map()), null);
+  assert.equal(now({ state: "merged", closedAt: 20 }), null);
+  // The reader asked for changes since: it's the agent's again.
+  assert.equal(now({ changesByYou: 20 }), null);
+  assert.equal(now({ changesByYou: 5 })?.number, 1);
 });
