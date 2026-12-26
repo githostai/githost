@@ -915,6 +915,65 @@ async function main(): Promise<void> {
   );
 
   await check(
+    "a comment on its issue that doesn't name it: a colleague's leaves it asleep, and its person's wakes it (githost#1106)",
+    async () => {
+      const issues = `/api/v3/repos/${repo.full_name}/issues`;
+      // Somebody else who can write there.
+      const invited = await ok<{ id: number }>(
+        "PUT",
+        `/api/v3/repos/${repo.full_name}/collaborators/ada`,
+        person.token,
+        { permission: "push" },
+      );
+      await ok(
+        "PATCH",
+        `/api/v3/user/repository_invitations/${String(invited.id)}`,
+        admin,
+      );
+      // Its person's own issue, which it neither opened nor is named in.
+      const issue = await ok<{ number: number }>("POST", issues, person.token, {
+        title: "Seats for the concert",
+        body: "Nobody may take more than 4.",
+      });
+      await ok("PATCH", `${issues}/${String(issue.number)}`, person.token, {
+        assignees: [agent.login],
+      });
+      const slept = async (what: string): Promise<void> => {
+        await until(`running after ${what}`, 180, async () =>
+          (await state()).state === "running" ? true : undefined,
+        );
+        await until(`asleep after ${what}`, 90, async () =>
+          (await state()).state === "asleep" ? true : undefined,
+        );
+      };
+      await slept("the assignment");
+      const says = async (token: string, body: string): Promise<number> => {
+        await ok("POST", `${issues}/${String(issue.number)}/comments`, token, {
+          body,
+        });
+        return Date.now();
+      };
+      // Longer than a wake takes: its person's, below, is timed beside it.
+      const quiet = (await says(admin, "Noted.")) + 45_000;
+      while (Date.now() < quiet) {
+        const { state: now } = await state();
+        must(now === "asleep", `${String(now)} after a colleague's comment`);
+        await sleep(500);
+      }
+      const at = await says(person.token, "Not more than 3, not 4.");
+      await until("running after its person's comment", 180, async () =>
+        (await state()).state === "running" ? true : undefined,
+      );
+      const secs = (Date.now() - at) / 1000;
+      console.log(`  awake ${secs.toFixed(1)} s after its person's comment`);
+      must(secs < 45, "a wake takes longer than the colleague's was watched");
+      await until("asleep again", 90, async () =>
+        (await state()).state === "asleep" ? true : undefined,
+      );
+    },
+  );
+
+  await check(
     "a dropped connection: silent, then cut, with a session running, which goes on running",
     async () => {
       // A long turn, so the session runs throughout.
