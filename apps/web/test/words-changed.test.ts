@@ -122,6 +122,8 @@ void test("however many pages it changes, the reads stay the same, and the rest 
   const got = await h.read();
   assert.ok(got !== undefined && got !== "unread");
   assert.equal(got.more, 37);
+  assert.equal(got.others.length, 5);
+  assert.ok(got.others.every((o) => got.pages.every((p) => p.path !== o)));
   assert.ok(got.pages.every((p) => p.is === "unread"));
   assert.equal(h.reads(), 7);
 });

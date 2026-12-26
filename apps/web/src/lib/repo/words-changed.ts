@@ -15,6 +15,8 @@ import {
 
 /** How many files are compared: the ones that lose the most lines, since what's gone is what nobody sees. */
 const COMPARED = 3;
+/** How many of the rest are named. */
+const NAMED = 5;
 /** The longest version read. A page of words is far shorter, and what's longer is data. */
 const MOST = 512 * 1024;
 
@@ -35,6 +37,8 @@ export interface WordsChanged {
   readonly pages: readonly PageWords[];
   /** Other pages of words it changes that weren't compared. */
   readonly more: number;
+  /** The paths of the first few of those: a rule may be lost in one, and nothing else says which they are. */
+  readonly others: readonly string[];
 }
 
 /** What it asks of the code reads (lib/code/reads.ts). */
@@ -129,6 +133,7 @@ export async function wordsChanged(
     return {
       pages: pages.toSorted((a, b) => lost(b) - lost(a)),
       more: all.length - pages.length,
+      others: all.slice(COMPARED, COMPARED + NAMED).map((f) => f.path),
     };
   } catch (e) {
     console.error(
