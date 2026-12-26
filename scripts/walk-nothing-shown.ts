@@ -120,8 +120,18 @@ export default async function walk(w: Walk): Promise<void> {
       await see.scrollIntoViewIfNeeded();
       await shot(`message-${String(width)}-${colorScheme}`);
     }
-  await see.click();
-  await page.waitForURL((u) => u.pathname === `/agents/${LOGIN}`);
+  // Putting the other message away answers nothing: the goal it's in still waits.
+  const row = page.locator(".nt-row", { has: see });
+  check(
+    "its message is put away, not done",
+    (await row.getByRole("button", { name: /^Done/ }).count()) === 0 &&
+      (await row.getByRole("button", { name: /^Put away/ }).count()) === 1,
+  );
+  const goal = (await see.getAttribute("href")) ?? "";
+  await row.getByRole("button", { name: /^Put away/ }).click();
+  await page.getByText("is off your list").waitFor();
+  await shot("put-away");
+  await page.goto(`${base}${goal}`);
   check("its message leads to its goal", new URL(page.url()).hash === "#goal");
   const nothing = await says();
   check(

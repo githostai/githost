@@ -28,6 +28,7 @@ What somebody waits on you for stays under **Ready for you** once you've read it
 - **A review,** while it's your move.
 - **An agent you lead that says its goal is done,** until you say Done or Not yet, and one that has stopped, until it
   runs again. These are how the agent stands now, so there's nothing to mark read or Done.
+  The message that comes with it, under **Messages**, has **Put away** in place of Done: it clears the message and answers nothing.
 
 An assignment, or an agent mentioning you without asking you anything, leaves once you've read it. Pressing Done or
 Not yet on an agent's goal reads what githost told you of that goal, such as that the agent says it's done, and what
