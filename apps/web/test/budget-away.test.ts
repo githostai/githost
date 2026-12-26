@@ -7,6 +7,7 @@ import {
   changedIt,
   changingIt,
   gatheringSaid,
+  setWithout,
   gaveItOne,
   givingItOne,
   takingBack,
@@ -229,5 +230,21 @@ void test("while it's under way: how far it has got, and what holds until then",
   assert.match(
     gatheringSaid("lead", { ...g, kept: 1, silent: ["ada/scout"] }).rest,
     /No answer yet from ada\/scout: githost asks again by itself\. 1 keeps a budget of its own, on top of that\.$/,
+  );
+});
+
+void test("set without some of its team's money: how much, whose, and what to do", () => {
+  const w = { usd: 4, agents: 1, login: "ada/scout" };
+  assert.deepEqual(setWithout("lead", w), {
+    now: "Up to $4.00 may be spent on top of this budget.",
+    rest: "It was handed to ada/scout, and githost couldn't take it back. To have everyone under lead spend that much less, press Change it… and say a lower number.",
+  });
+  assert.match(
+    setWithout("lead", { ...w, agents: 3 }).rest,
+    /^It was handed to 3 of its agents,/,
+  );
+  assert.match(
+    setWithout("lead", { ...w, login: null }).rest,
+    /^It was handed to one of its agents,/,
   );
 });

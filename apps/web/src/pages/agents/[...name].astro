@@ -53,7 +53,7 @@ import { writeToAgent } from "../../lib/account/write-to";
 import { answeredFor, looksAgainAt, mayHaveAsked, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
-import { changedIt, changingIt, gaveItOne, givingItOne, leftOf, takingBack, takingItAway, tookItAway } from "../../lib/account/budget-away";
+import { changedIt, changingIt, gaveItOne, givingItOne, leftOf, setWithout, takingBack, takingItAway, tookItAway } from "../../lib/account/budget-away";
 import Blankslate from "../../components/Blankslate.astro";
 import CouldntRead from "../../components/CouldntRead.astro";
 import Box from "../../components/Box.astro";
@@ -834,6 +834,8 @@ const labels = everywhere ? [{ text: "Administrator" }] : [];
 const creds = `${tabPath()}#credentials`;
 // An agent goes by its short name where its owner is said beside it ("Revoke builder-1…").
 const short = a !== null ? a.agent.name : login;
+// That number was set without some of the team's money.
+const setShort = budget?.gatheredWithout === undefined ? undefined : setWithout(short, budget.gatheredWithout);
 /** What to know before choosing a computer for it (githost#388). */
 const keysOff = keysNotThere(short, a?.uses.keys ?? [], { runners, ways: null }, now);
 // An administrator on another person's profile: their tokens show, signing them out everywhere, and
@@ -1655,6 +1657,7 @@ const haltRunner = live === undefined ? null : (() => {
       </div>
       {budgetSaid && note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}</Flash>}
       {gathering !== undefined && <Gathering short={short} of={gathering} />}
+      {gathering === undefined && setShort !== undefined && <Flash variant="attention" title={setShort.now} class="profile-flash">{setShort.rest}</Flash>}
       {unbudget && (
         <Confirm id="unbudget" title={`Remove ${short}'s budget?`} action={sessionsPath(name)} value="unbudget" confirm="Remove its budget" cancel={`${sessionsPath(name)}#ledger-h`}>
           <input slot="fields" type="hidden" name="was" autocomplete="off" value={budget.budget} />

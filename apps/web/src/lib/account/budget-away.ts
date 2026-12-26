@@ -245,6 +245,25 @@ export function gatheringSaid(
   };
 }
 
+/** Once the number is set, where some of the team's money couldn't be taken back: it may come on top. */
+export function setWithout(
+  short: string,
+  w: {
+    readonly usd: number;
+    readonly agents: number;
+    readonly login: string | null;
+  },
+): { readonly now: string; readonly rest: string } {
+  const whose =
+    w.agents === 1
+      ? (w.login ?? "one of its agents")
+      : `${String(w.agents)} of its agents`;
+  return {
+    now: `Up to ${usd(w.usd)} may be spent on top of this budget.`,
+    rest: `It was handed to ${whose}, and githost couldn't take it back. To have everyone under ${short} spend that much less, press Change it… and say a lower number.`,
+  };
+}
+
 /** What came of changing it, as auth did: what's `left`, and what went `back` of a lowered one, in dollars. */
 export function changedIt(
   login: string,

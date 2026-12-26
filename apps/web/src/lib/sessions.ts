@@ -293,6 +293,17 @@ export interface Budget {
   below: { spent: number; since: number | null } | null;
   /** What its agents haven't spent is being taken back to it, and its number isn't set yet (githost#1139). */
   gathering?: Gathering | undefined;
+  /** What that number was set without, since it couldn't be taken back; absent when nothing. */
+  gatheredWithout?: GatheredWithout | undefined;
+}
+
+/** Money a team's one number was set without: it may still be spent on top. */
+export interface GatheredWithout {
+  /** In dollars, and of how many agents. */
+  readonly usd: number;
+  readonly agents: number;
+  /** One of them, by login; null where nobody has a name for it. */
+  readonly login: string | null;
 }
 
 /** How far taking back what everyone under an agent hasn't spent has got. */
