@@ -99,6 +99,13 @@ interface SaidLanded {
   readonly commits: number;
   /** Where there's more than LANDED_LOOK of either to look at, so each count is at least that many. */
   readonly more: boolean;
+  /**
+   * The one of those pull requests to name: the one that closed the issue, or else the first merged. Absent where
+   * none merged, and where the caller may not read pull requests.
+   */
+  readonly pull?:
+    | { readonly number: number; readonly title: string }
+    | undefined;
 }
 
 /** Of the pull requests a `GET /statuses/issues?leftSince=` names, how many say what's left to do, or that the caller asked for changes: the first of each. */

@@ -5452,12 +5452,15 @@ describe("what agents said, over HTTP", () => {
     const { issues } = answer as { readonly issues: readonly Said.IssueNow[] };
     const landed = (n: number) =>
       issues.find((x) => x.issue.number === n)?.landed;
-    expect(landed(1)).toEqual({ pulls: 1, commits: 2, more: false });
+    // It names the pull request, by its title.
+    const pull = { number: 31, title: "30" };
+    expect(landed(1)).toEqual({ pulls: 1, commits: 2, more: false, pull });
     expect(landed(2)).toEqual({ pulls: 0, commits: 0, more: false });
     expect(landed(3)).toEqual({
       pulls: 1,
       commits: Said.LANDED_LOOK,
       more: true,
+      pull,
     });
     // Past the first thirty nobody says, and no pull request does.
     expect(landed(35)).toBeUndefined();

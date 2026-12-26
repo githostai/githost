@@ -1629,7 +1629,14 @@ export default {
             ...(body.landedSince === undefined ||
             body.landedSince % 86_400_000 !== 0
               ? {}
-              : { landed: { pulls: 1, commits: 12, more: false } }),
+              : {
+                  landed: {
+                    pulls: 3,
+                    commits: 12,
+                    more: false,
+                    pull: { number: 9, title: "Search a folder in one pass" },
+                  },
+                }),
           },
         ],
         [
@@ -7225,6 +7232,7 @@ function agentsHome(url: URL, org: boolean): Response {
               issue: 8,
               pull: 9,
               title: "Parse quoted newlines",
+              pullTitle: "Keep a line break inside quotes",
               closedAt: Date.now() - 2 * 3_600_000,
             },
             {

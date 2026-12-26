@@ -640,6 +640,7 @@ export async function home(
         repository_id: o.repoId,
         issue: { number: o.issue, title: o.title },
         pull_number: o.pull,
+        pull_title: o.pullTitle ?? null,
         commit_id: o.commit ?? null,
         comment_id: o.comment ?? null,
         closed_at: whenOf(o.closedAt),

@@ -300,6 +300,16 @@ async function remove(
   SaidSql.remove(context.sql, ref, said.agentId, removed);
 }
 
+/** What landed, naming no pull request to a caller who may not read them. */
+function landedOf(
+  { pull, ...landed }: Said.Landed,
+  withheld: CanAnswer["withheld"],
+): Said.Landed {
+  return pull === undefined || withheld.includes("pulls")
+    ? landed
+    : { ...landed, pull };
+}
+
 /**
  * `GET /statuses/issues`, without what's `withheld` from the caller, and which open issues they may close: with `since`, what landed for the first of them since then, and
  * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered,
@@ -379,12 +389,15 @@ function issues(
     ...(since === undefined || now.isPull || !first.has(number)
       ? {}
       : {
-          landed: IssuesSql.selectLanded(
-            sql,
-            entity.repoId,
-            number,
-            since,
-            Said.LANDED_LOOK,
+          landed: landedOf(
+            IssuesSql.selectLanded(
+              sql,
+              entity.repoId,
+              number,
+              since,
+              Said.LANDED_LOOK,
+            ),
+            withheld,
           ),
         }),
   }));
