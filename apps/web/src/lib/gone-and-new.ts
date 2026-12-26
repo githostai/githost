@@ -35,6 +35,32 @@ export function goneAndNew(
   return { gone: notIn(old, now), fresh: notIn(now, old), was: old.size };
 }
 
+/** Past this many pairs, a list keeps the order it stands in. */
+const PAIRS = 40_000;
+
+/**
+ * `gone` with those least like anything new first: one that was only put another way shares most of its words with a new
+ * sentence, and one that was lost shares few. It's a guess at which to read first where they aren't all shown, so it
+ * only orders them. Those alike in this stay in the order they stand.
+ */
+export function leastLikeFirst(
+  gone: readonly string[],
+  fresh: readonly string[],
+): readonly string[] {
+  if (gone.length * fresh.length > PAIRS) return gone;
+  const wordsOf = (s: string): Set<string> =>
+    new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const now = fresh.map(wordsOf);
+  return gone
+    .map((s) => {
+      const words = [...wordsOf(s)];
+      const shared = now.map((n) => words.filter((x) => n.has(x)).length);
+      return { s, like: Math.max(0, ...shared) / Math.max(1, words.length) };
+    })
+    .toSorted((a, b) => a.like - b.like)
+    .map((x) => x.s);
+}
+
 /** Each different sentence of `text`, by what tells it from another: not its case, its quotes or its last full stop. */
 function sentences(text: string, kind: TextKind): ReadonlyMap<string, string> {
   const out = new Map<string, string>();

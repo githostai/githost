@@ -1,7 +1,11 @@
 // Which sentences are gone from a page's new version, and which are new (githost#1095).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { goneAndNew, textKind } from "../src/lib/gone-and-new.ts";
+import {
+  goneAndNew,
+  leastLikeFirst,
+  textKind,
+} from "../src/lib/gone-and-new.ts";
 
 const RULES = [
   "Bring the boat back by six.",
@@ -99,4 +103,22 @@ void test("no page makes it slow, however it's written", () => {
       goneAndNew(long, `${long}b`, kind);
     assert.ok(performance.now() - from < 3_000, part);
   }
+});
+
+void test("of a page put another way, the rule that was lost is the first to read, and none is dropped", () => {
+  const gone = [
+    "Bring the boat back to the pier by six.",
+    "Dogs are welcome on every boat.",
+    "Children under 12 wear a life jacket.",
+    "We keep a deposit of $50 until you're back.",
+  ];
+  const fresh = [
+    "Boat back to the pier by six, please.",
+    "Dogs are welcome.",
+    "A deposit of $50 is kept until you're back.",
+  ];
+  const order = leastLikeFirst(gone, fresh);
+  assert.equal(order[0], gone[2]);
+  assert.deepEqual([...order].sort(), [...gone].sort());
+  assert.deepEqual(leastLikeFirst(gone, []), gone);
 });

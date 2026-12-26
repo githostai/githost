@@ -11,6 +11,7 @@
  */
 import type { PageWords, WordsChanged } from "../../lib/repo/words-changed";
 import { plural } from "../../lib/format";
+import { leastLikeFirst } from "../../lib/gone-and-new";
 interface Props {
   changed: WordsChanged | "unread";
   /** The Files changed tab. */
@@ -33,11 +34,12 @@ const parts = (p: PageWords & { is: "compared" }) => {
   const { gone, fresh, was } = p.words;
   const noun = p.byLine ? "line" : "sentence";
   const rewritten = gone.length > REWRITTEN && gone.length * 2 > was;
+  const open = rewritten ? FIRST : GONE;
   return {
     noun,
     rewritten,
     lists: [
-      { key: "gone", says: "Gone", all: gone, open: rewritten ? FIRST : GONE },
+      { key: "gone", says: "Gone", all: gone.length > open ? leastLikeFirst(gone, fresh) : gone, open },
       { key: "new", says: "New", all: fresh, open: rewritten ? FIRST : FRESH },
     ].filter((l) => l.all.length > 0),
   };

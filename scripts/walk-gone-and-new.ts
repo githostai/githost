@@ -95,6 +95,39 @@ export default async function walk(w: Walk): Promise<void> {
     path: "hire/prices.csv",
     content: `boat,day\n${rows(20, 60)}\n`,
   };
+  // Every rule put another way, but for one that's lost.
+  const LONG = [
+    "Bring the boat back to the pier by six in the evening.",
+    "Dogs are welcome on every one of our boats.",
+    "Pay for the day at the till before you leave.",
+    "Tie the boat up at both ends when you stop for lunch.",
+    "Fuel is included in the price of the day.",
+    "Take your litter home with you when you go.",
+    "Ask at the hut if the wind gets up.",
+    "The harbor's speed limit is four knots.",
+    "Fishing is allowed outside the harbor wall.",
+    "Nobody under 18 may take the wheel alone.",
+  ];
+  const RETOLD = [
+    "Back at the pier by six in the evening, please.",
+    "We welcome dogs on every one of our boats.",
+    "Before you leave, pay for the day at the till.",
+    "When you stop for lunch, tie up the boat at both ends.",
+    "The price of the day has fuel included.",
+    "When you go, take your litter home.",
+    "If the wind gets up, ask at the hut.",
+    "Four knots is the harbor's speed limit.",
+    "Outside the harbor wall, fishing is allowed.",
+  ];
+  const guide = (says: readonly string[]): string =>
+    `<!doctype html><title>Guide</title><h1>Guide</h1>${says.map((s) => `<p>${s}</p>`).join("")}\n`;
+  await page.goto(
+    await propose("agents/guide", "The guide", "The guide.", [
+      { path: "hire/guide.html", base: null, content: guide(LONG) },
+    ]),
+  );
+  await page.locator(".btn-merge").click();
+  await page.locator(".merge-box.merged").waitFor();
   const views: readonly (readonly [string, string, (t: string) => boolean])[] =
     [
       [
@@ -133,7 +166,22 @@ export default async function walk(w: Walk): Promise<void> {
           t.includes("From November"),
       ],
     ];
-  for (const [name, at, right] of views)
+  const retold = await propose(
+    "agents/guide-again",
+    "The guide in fewer words",
+    "You can now read the guide faster. Every rule is still there.",
+    [{ path: "hire/guide.html", content: guide(RETOLD) }],
+  );
+  for (const [name, at, right] of [
+    ...views,
+    [
+      "rewritten",
+      retold,
+      (t: string) =>
+        t.includes("Mostly rewritten: 10 of its 11 sentences are gone") &&
+        t.indexOf(LONG.at(-1) ?? "") < t.indexOf(" more"),
+    ] as const,
+  ])
     for (const width of [390, 1440])
       for (const colorScheme of ["light", "dark"] as const) {
         const as = `${name}-${String(width)}-${colorScheme}`;
