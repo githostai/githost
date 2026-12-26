@@ -426,6 +426,17 @@ describe("deployments", () => {
     expect(await list("?sha=" + B + "&ref=main")).toEqual([]);
     expect(await list("?task=deploy&environment=production")).toEqual([1]);
     expect(await list("?before=3&limit=1")).toEqual([2]);
+    // Of any of a few commits, so many of each, each commit once.
+    expect(await list(`?commits=${A},${B}&limit=1`)).toEqual([3, 1]);
+    expect(await list(`?commits=${B},${B},${"c".repeat(40)}`)).toEqual([3, 2]);
+    for (const commits of [
+      "main",
+      Array.from({ length: 11 }, () => A).join(","),
+    ])
+      expect(
+        (await as(stub, OWNER, "GET", "/deployments?commits=" + commits))
+          .status,
+      ).toBe(422);
     // The owner's reads and writes ask no Tenant; only the stranger's are asked.
     expect(f.calls.filter((c) => c !== "role " + String(STRANGER))).toEqual([]);
   });

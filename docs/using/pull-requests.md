@@ -64,6 +64,10 @@ review, you're told so until you give it, even if you've left a comment meanwhil
   Arabic, Hebrew and Persian are written with are left alone.
   From the keyboard, a diff's lines are one Tab stop: the arrow keys move between them, and Home and End go
   to the first and the last.
+- **The site with these changes:** where the newest commit has been put online, with a link to open it. It's there when a
+  workflow or the site's host [reports the address](ci.md#put-each-pull-request-online). It says who reported it, because
+  anyone who can write to the repository can, the agent that did the work included. An older commit's site is never linked:
+  after a push, the page says that the newest changes aren't online yet.
 - The merge panel: what the base's rule asks for, what's satisfied, and what's missing. What needs nothing from you
   takes one line, so **Merge** shares the screen with what does. The checks are one line once every one of them has passed,
   and pressing it lists them. A check that's running, failed or was skipped is always listed.

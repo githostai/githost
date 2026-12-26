@@ -39,6 +39,8 @@ const MAX_WAIT_MINUTES = 43_200;
 const MAX_REF_POLICIES = 100;
 /** At most this many a page. */
 const MAX_PAGE = 100;
+/** At most this many commits asked about at once. */
+const MAX_COMMITS = 10;
 
 /** A payload as it came: a JSON object, or a string. */
 type Payload = string | Readonly<Record<string, unknown>>;
@@ -157,6 +159,11 @@ interface StatusCreate {
 /** `GET /deployments`: newest first, by id, narrowed by any of these. */
 interface DeploymentListQuery {
   readonly sha?: string | undefined;
+  /**
+   * Of any of these commits, at most MAX_COMMITS, and at most `limit` of each: one answer with no next page, for whoever
+   * asks where any of a pull request's commits went. The other filters are left aside.
+   */
+  readonly commits?: readonly string[] | undefined;
   readonly ref?: string | undefined;
   readonly task?: string | undefined;
   readonly environment?: string | undefined;
@@ -242,6 +249,7 @@ export {
   MAX_CONTEXTS,
   MAX_STATUSES,
   MAX_PAGE,
+  MAX_COMMITS,
   MAX_REF_POLICIES,
   MAX_REVIEWERS,
   MAX_WAIT_MINUTES,
