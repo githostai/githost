@@ -1,7 +1,8 @@
 ---
 /**
  * What an agent said back to a message, under it (githost#874), as a message of its own: who, when, the words,
- * and the way to where they are in its session, where one that's cut goes on. While it has said nothing yet, that it's
+ * and the way to where they are in its session, where one that's cut goes on. With its last words, the pictures it looked
+ * at on the way to them (githost#1145), which open over the page where it has PicturesOpen. While it has said nothing yet, that it's
  * working on it, or has just finished and its words may still come; once all of that turn is here with nothing said, that.
  * Where what it says stays on its own computer (githost#987), that, by the computer's name, and the way to why.
  *
@@ -9,6 +10,7 @@
  */
 import { sessionAtPath, sessionPath } from "../../lib/format";
 import type { Under } from "../../lib/account/answers";
+import { shownSize, tileSize } from "../../lib/picture-size";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
@@ -31,14 +33,30 @@ const session = under.kind === "with" ? "" : under.session;
 const computer = computers[session] ?? "its computer";
 const at = (w: { readonly at: number | null }): string =>
   w.at === null ? sessionPath(login, session) : sessionAtPath(login, session, w.at, "answer");
+const seen = under.kind === "said" ? under.pictures : undefined;
+/** How high one alone shows, in CSS pixels: it has the room to be made out. */
+const ALONE = 240;
+const pictures = (seen?.newest ?? []).map(({ id, width, height }, i, all) => ({
+  src: `/-/read/picture?${new URLSearchParams({ agent: login, session, picture: id }).toString()}`,
+  alt: all.length === 1 ? `A picture ${short} looked at` : `Picture ${String(i + 1)} of ${String(all.length)} that ${short} looked at`,
+  shown: ((size) => (all.length === 1 ? shownSize(size, ALONE) : tileSize(size)))(width === undefined || height === undefined ? null : { width, height }),
+}));
 ---
 {under.kind === "said" ? (
   <div class="an" id={`answer-${of}`} data-answer>
-    {under.words.map((w) => (
+    {under.words.map((w, i) => (
       <article class="an-said" aria-label={`${short}'s answer`}>
         <p class="an-who"><IdentityMark name={login} kind="Bot" size={20} /><strong>{short}</strong> <a class="an-when" href={at(w)} title="In its session">{w.at === null ? "in its session" : <Time at={w.at} />}</a></p>
         <div class="an-words"><StatusText text={w.cut ? `${w.text}…` : w.text} /></div>
         {w.cut && <p class="an-more"><a href={at(w)}>Read the rest</a></p>}
+        {i === under.words.length - 1 && pictures.length > 0 && (
+          <div class="an-pics">
+            {pictures.map(({ src, alt, shown }) => (
+              <a class="an-pic" href={src} data-picture style={`max-width:${String(shown.width)}px`}><img class:list={{ "an-pic-top": shown.top }} src={src} alt={alt} loading="lazy" decoding="async" width={shown.width} height={shown.height} style={`aspect-ratio:${shown.ratio}`} /></a>
+            ))}
+          </div>
+        )}
+        {i === under.words.length - 1 && seen !== undefined && seen.more > 0 && <p class="an-more"><a href={at(w)}>and {seen.more} more in its session</a></p>}
       </article>
     ))}
     {under.more && <p class="an-none">Anything more {short} said stays on {computer}. <a href={sessionPath(login, under.session)}>Why it stays there</a></p>}
@@ -66,5 +84,9 @@ const at = (w: { readonly at: number | null }): string =>
   .an-when { font-size: var(--text-meta); color: var(--fg-muted); }
   .an-words { overflow-wrap: anywhere; font-size: var(--text-body); padding-top: var(--space-pair); }
   .an-more, .an-none { margin: 0; font-size: var(--text-sm); }
+  .an-pics { display: flex; align-items: start; gap: var(--space-inline); padding-top: var(--space-inline); }
+  .an-pic { flex: 1 1 0; min-width: 0; border: 1px solid var(--border-muted); border-radius: var(--radius-control); overflow: hidden; }
+  .an-pic img { display: block; width: 100%; height: auto; background: var(--bg-inset); }
+  .an-pic-top { object-fit: cover; object-position: top; }
   .an-more { padding-top: var(--space-pair); }
 </style>

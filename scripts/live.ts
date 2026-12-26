@@ -13,6 +13,8 @@
 //   makes one for that test account (docs/api/auth.md, "A stand-in"), a day long, and ends that one alone. Set it
 //   in the command that runs this, from wherever you keep it, never as words typed into it.
 // - GITHOST_WALK_ORIGIN is the githost, https://githost.ai unless you say.
+// - LIVE_NAME names a stand-in's sign-in, "live walk" unless you say. Pages show it beside what the walk writes, as in
+//   'via "live walk 7ecae549b957"', so give one that tells a reader nothing, such as "phone".
 // - LOOK_OUT=<folder> is where pictures go, as PNG; without it, a new folder, named at the end.
 // - With --slow, a walk can slow its own browser's connection to githost, as a train's is: `slow(700)` adds 700 ms each
 //   way from then on, and `slow(0)` takes it off (scripts/slow-line.ts).
@@ -223,7 +225,7 @@ async function main(): Promise<void> {
 
     let token = given;
     if (standIn !== undefined) {
-      const note = `live walk ${randomBytes(6).toString("hex")}`;
+      const note = `${env("LIVE_NAME") ?? "live walk"} ${randomBytes(6).toString("hex")}`;
       const made = await call(
         given,
         "POST",

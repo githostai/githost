@@ -41,6 +41,11 @@
 //
 // Interleaving (judge): the one await is the send. The wake is marked said before it, and unmarked
 // if it fails (only this mark: a listen or a newer wake since leaves theirs).
+import {
+  NOT_RUNNING,
+  NOT_RUNNING_SPENT,
+  NOT_RUNNING_START,
+} from "@githost/lib/causes";
 import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -856,14 +861,28 @@ function refused(
  * that person hears which of their machines it's on. What they send it themselves lets it go on in a
  * codespace they stopped (codespace-ops.ts asked), so that waits for nothing. Nor does what the person it answers to
  * (`answersTo`) sends it on a Claude limit: it tries Claude once for that (auth's personAskedSince, githost#1049).
+ * Once its session is over, somebody whose words don't start it (`starts` false) hears that, and not of its budget: funded,
+ * it still wouldn't read what they wrote (githost#1144). Unless something listens here all the same, as an agent does that
+ * works outside githost on its own token (1 R more).
  */
 function waits(
   context: Ctx.Kept,
   senderId: number,
   answersTo: boolean,
+  starts: boolean,
 ): Pick<Inbox.MessageAnswer, "waits" | "waitsOn"> {
   const row = WakeSql.selectWaits(context.sql);
   if (row === undefined || row.cause === null) return {};
+  if (starts && row.cause === NOT_RUNNING_SPENT) return { waits: "budget" };
+  if (
+    row.cause === NOT_RUNNING ||
+    row.cause === NOT_RUNNING_SPENT ||
+    row.cause === NOT_RUNNING_START
+  ) {
+    if (WakeSql.select(context.sql)?.goneAt === null) return {};
+    if (!starts) return { waits: NOT_RUNNING };
+    return row.cause === NOT_RUNNING_START ? { waits: row.cause } : {};
+  }
   const theirs = row.personId === senderId;
   if (row.cause === "codespace-stopped" && theirs) return {};
   if (row.cause === "limit" && answersTo) return {};
