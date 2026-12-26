@@ -5,16 +5,25 @@
 // not, its name stands alone. An account's own are for whoever may read its list; anybody else finds one by its
 // whole login (tellable).
 //
-// Bounds, in subrequests: 3 (the agents, their owner's id, its Tenant's rows for them).
+// Whom a comment is for is found by what they were asked for too (githost#1122): people remember the job, and seldom which
+// agent has it. That's for the owner's Tenant to answer, which knows whose goals this viewer may read, and it's matched
+// there, so a goal they may not read answers as one nobody has. Who can work here still decides who's offered.
+//
+// Bounds, in subrequests: 3 (the agents, their owner's id, its Tenant's rows for them), and with people 3 more (its Tenant's
+// agents asked for that, those of them who have a role here, and the titles of the issues their goals are).
 import { accountByLogin, agentsWithin } from "@githost/directory/read";
 import * as Tenant from "@githost/repo/tenant";
 import type { Listing } from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
 import { assignableAgents, withRole } from "../repo/assignable";
 import type { Services } from "../services/request";
+import { gist } from "../feedrows";
 import { statusWords } from "../status-html";
+import { readStatusLinks } from "../status-links";
+import { goalWords, onlyRef } from "../status-refs";
 import { tellable } from "./suggest-people";
 import {
+  FEWEST,
   hearersFirst,
   MOST,
   type AgentsFrom,
@@ -54,6 +63,40 @@ const offered = (login: string, row: Row | undefined): Suggestion => {
     ...(row === undefined ? {} : { held: heldOf(row) }),
   };
 };
+
+/** The goal of `row`'s agent, where this viewer may read it and it still stands. */
+const heldBy = (row: Row | undefined): string | undefined =>
+  row?.held == null || row.held.state === "cleared" || row.held.sentence === ""
+    ? undefined
+    : row.held.sentence;
+
+/** `shown` with what each agent among them was asked for, an issue by its title; one whose title can't be read says nothing. */
+async function withAsked(
+  s: Services,
+  shown: readonly Suggestion[],
+  rowOf: ReadonlyMap<string, Row>,
+): Promise<Suggestion[]> {
+  const goals = shown.map((one) => heldBy(rowOf.get(one.login)));
+  const links = await readStatusLinks(
+    s,
+    goals.flatMap((goal) => {
+      const issue = onlyRef(goal ?? "");
+      return issue === null ? [] : [{ text: "", issue }];
+    }),
+  );
+  return shown.map((one, i) => {
+    const words = goalWords(goals[i] ?? "", links);
+    return words === "" || onlyRef(words) !== null
+      ? one
+      : {
+          ...one,
+          asked: {
+            words: shortened(gist(words)),
+            yours: rowOf.get(one.login)?.held?.setBy === s.viewerId,
+          },
+        };
+  });
+}
 
 /** A person's login alone: what they're doing isn't githost's to say. */
 const person = (login: string): Suggestion => ({
@@ -142,7 +185,46 @@ async function latest(
     .map((a) =>
       a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
     );
-  return (from.people === true ? hearersFirst(all, near) : all).slice(0, MOST);
+  if (from.people !== true) return all.slice(0, MOST);
+  return withAsked(
+    s,
+    hearersFirst(all, near).slice(0, MOST),
+    byLogin(owner, rows),
+  );
+}
+
+const byLogin = (
+  owner: string,
+  rows: readonly Row[],
+): ReadonlyMap<string, Row> =>
+  new Map(rows.map((r) => [`${owner}/${r.name}`, r]));
+
+/** Of `owner`'s agents, those with a role in the repository whose goal, of those this viewer may read, has a word that begins with `typed`. */
+async function askedHere(
+  s: Services,
+  from: Extract<AgentsFrom, { readonly in: string }>,
+  owner: string,
+  typed: string,
+): Promise<readonly Row[]> {
+  // A name with its owner is a name, and one letter begins a word of nearly every goal.
+  if (typed.includes("/") || typed.length < FEWEST) return [];
+  // Every one there may be: who has a role here is decided after this, and could leave none of ten.
+  const found = await atHome(s, owner, "tenant agents asked for", (on, home) =>
+    Tenant.askedFor(on, home, { q: typed, limit: RANKED }),
+  );
+  const rows = found?.agents ?? [];
+  if (rows.length === 0) return [];
+  const here = new Set(
+    (
+      await inRepo(
+        s,
+        from,
+        "",
+        rows.map((r) => r.accountId),
+      )
+    ).map((a) => a.id),
+  );
+  return rows.filter((r) => here.has(r.accountId));
 }
 
 /** `owner`'s agents that `typed` finds, by any part of their name. */
@@ -157,7 +239,8 @@ async function agentsOf(s: Services, owner: string, typed: string) {
  * The agents of `from` that `typed` finds: by the start of a login or any part of a name, those that start so first.
  * In a repository, any `near` names come before the rest, such as who took part where a comment is being written: it only
  * puts those who are found in order, so a name that this viewer can't be told of isn't. With `people`, an agent that would
- * hear comes before one that's stopped or out of budget. `except` is left out, so fewer than MOST is everybody.
+ * hear comes before one that's stopped or out of budget, and after those found by name come those found by what they were
+ * asked for. `except` is left out, so fewer than MOST is everybody.
  */
 export async function agentsHere(
   s: Services,
@@ -177,11 +260,13 @@ export async function agentsHere(
     const byId = new Map(rows.map((r) => [r.accountId, r]));
     return agents.map((a) => offered(a.login, byId.get(a.id)));
   }
-  const all = nearFirst(
-    await inRepo(s, from, typed),
-    near,
-    (a) => a.login,
-  ).filter((a) => a.login !== except);
+  const [named, asked] = await Promise.all([
+    inRepo(s, from, typed),
+    from.people === true ? askedHere(s, from, owner, typed) : [],
+  ]);
+  const all = nearFirst(named, near, (a) => a.login).filter(
+    (a) => a.login !== except,
+  );
   // Among people, which agents would hear decides who's offered, so more rows are read than are shown.
   const found = all.slice(0, from.people === true ? RANKED : MOST);
   const ids = found
@@ -197,7 +282,20 @@ export async function agentsHere(
   const suggested = found.map((a) =>
     a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
   );
-  return (
-    from.people === true ? hearersFirst(suggested, near) : suggested
-  ).slice(0, MOST);
+  if (from.people !== true) return suggested.slice(0, MOST);
+  const askedRows = byLogin(owner, asked);
+  const already = new Set([...all.map((a) => a.login), except]);
+  return withAsked(
+    s,
+    hearersFirst(
+      [
+        ...suggested,
+        ...[...askedRows].flatMap(([login, row]) =>
+          already.has(login) ? [] : [offered(login, row)],
+        ),
+      ],
+      near,
+    ).slice(0, MOST),
+    new Map([...askedRows, ...byLogin(owner, rows?.agents ?? [])]),
+  );
 }

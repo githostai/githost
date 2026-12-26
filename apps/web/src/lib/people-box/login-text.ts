@@ -86,6 +86,10 @@ export interface Suggestion {
   readonly here: boolean;
   /** An agent's newest words about what it's doing, where they're this viewer's to read. */
   readonly doing?: string | undefined;
+  /** What an agent was asked for, where that's this viewer's to read, and whether they asked it. */
+  readonly asked?:
+    | { readonly words: string; readonly yours: boolean }
+    | undefined;
   /** Why an agent isn't at work and couldn't just start: "stopped", "budget spent", "no budget". */
   readonly held?: string | undefined;
 }

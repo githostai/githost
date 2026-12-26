@@ -96,6 +96,14 @@
   text-overflow: ellipsis;
   color: var(--fg-muted);
 }
+/* What it was asked for has two lines: the word somebody remembers may come late in it. */
+.suggest-asked {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .suggest-n {
   flex: none;
   color: var(--fg-muted);

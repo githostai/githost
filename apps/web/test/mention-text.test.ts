@@ -59,23 +59,31 @@ void test("the read is asked for people too, and whom to put first", () => {
   );
 });
 
-void test("typed on, an answer that held everybody is narrowed without asking again", () => {
+void test("typed on after an owner, an answer that held everybody is narrowed without asking again", () => {
   const one = (login: string) => ({
     login,
     agent: login.includes("/"),
     here: false,
   });
   const people = ["tim", "harbor/tide-tables", "harbor/chart-tidy"].map(one);
-  const of = (typed: string): string[] | undefined =>
-    narrowed({ typed: "ti", people }, typed)?.map((p) => p.login);
-  assert.deepEqual(of("tid"), ["harbor/tide-tables", "harbor/chart-tidy"]);
-  assert.deepEqual(of("TIM"), ["tim"]);
-  assert.deepEqual(of("tix"), []);
-  assert.equal(of("t"), undefined, "fewer letters may find others");
+  const of = (typed: string, was = "harbor/"): string[] | undefined =>
+    narrowed({ typed: was, people }, typed)?.map((p) => p.login);
+  assert.deepEqual(of("harbor/tid"), ["harbor/tide-tables"]);
+  assert.deepEqual(of("HARBOR/chart"), ["harbor/chart-tidy"]);
+  assert.deepEqual(of("harbor/tix"), []);
+  assert.equal(of("har"), undefined, "fewer letters may find others");
+  assert.equal(
+    of("tid", "ti"),
+    undefined,
+    "it may be a word of what one was asked for",
+  );
   const full = Array.from({ length: 10 }, (_, i) =>
     one(`harbor/ti${String(i)}`),
   );
-  assert.equal(narrowed({ typed: "ti", people: full }, "ti1"), undefined);
+  assert.equal(
+    narrowed({ typed: "harbor/", people: full }, "harbor/ti1"),
+    undefined,
+  );
 });
 
 void test("taking a name writes the name, and nothing of what the agent said", () => {
