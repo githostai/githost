@@ -1777,20 +1777,24 @@ function writeComments(
     const mentions = newlyTold(tell, c.mentions ?? []);
     IssuesSql.insertMentions(sql, number, mentions);
     // A review tells its pull request's author itself, once (settleReview); a comment of its own does here.
-    const heard = IssuesOps.heardBy(
-      access,
-      acting,
-      number,
-      mentions,
+    const spoken =
       reviewId === null
-        ? IssuesOps.ownersWords(
+        ? IssuesOps.spokenTo(
             sql,
             acting,
             mustIssueRow(access, number),
             mentions,
             teamMentions,
           )
-        : [],
+        : { now: [], waits: [] };
+    const heard = IssuesOps.heardBy(
+      access,
+      acting,
+      number,
+      mentions,
+      spoken.now,
+      false,
+      spoken.waits,
     );
     PullsSql.insertReviewComment(sql, {
       commentId,
@@ -2895,7 +2899,8 @@ function deleteLineComment(
       acting,
       "pulls.review_comment_deleted",
       { kind: "review-comment", id: String(commentId) },
-      { pull: row.number },
+      // It wakes nobody, as a conversation's comment taken back.
+      { pull: row.number, reach: IssuesReach.waitingReach(new Map()) },
       now,
     );
     touch(access, row.number, now);

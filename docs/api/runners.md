@@ -619,7 +619,8 @@ files at its next start.
 Each session in `GET …/sessions` shows `role` and `guide` `{role, program, commit, files, cut,
 text, set_at, set_by}` (null without a role). A role set at the start has `set_at` equal to the
 session's `started_at`; one set anew has it in milliseconds, each later than the last, so a role
-recast twice in a second is still told apart. The text is kept while the session lives, for
+recast twice in a second is still told apart. `text` is null for a fine-grained token, unless it's the
+agent's own: it's files of the program's repository, which the token may not read. The text is kept while the session lives, for
 githost's plugin to give the agent, at start and after every compaction. A renew, and a start
 that resumes a stopped session, keep its role, read again as the program has it now, unless given another, or `"role": null` for none. `PATCH …/sessions/<id> {"role", "program"?}` sets a live
 session's role anew (null clears it), and the agent hears it as one line, as it does a new goal.
@@ -633,6 +634,12 @@ run that waits for its approval, a failed build of its own; [Deliveries](mcp.md)
 or comment) never wakes it: it waits for the next turn. Two things do: a comment by its own person that
 mentions nobody, on an issue or pull request the agent opened ([more](pulls.md)), and somebody merging its pull request,
 while the agent has a goal that it hasn't said is done.
+
+A comment on an issue or pull request the agent is assigned to wakes it when it mentions the agent, or when it mentions
+nobody and comes from the agent's own person, whoever assigned the agent, or that agent's person where an agent did. In
+an organization's repository, the person of the organization's agent is anybody who can write there. Whoever assigned
+it has to be able to write there as they comment. Where a template, a mod or a job assigned it, any person who can
+write there wakes it. Anyone else's comment has the reason `assign` too, with `reach` `send`: it waits for the next turn.
 
 Who it's from matters only when no budget with something left covers the agent, its own or one above
 it. Then a line from someone outside waits for the agent's next turn, and goes in with whatever starts
