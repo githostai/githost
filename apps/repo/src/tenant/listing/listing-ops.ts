@@ -182,13 +182,13 @@ function repoOf(goal: string): { owner: string; name: string } | null {
 /**
  * Whether the reader may know what each row is on. A goal in a repository here: whoever reads that
  * repository. One in words, or in a repository another Tenant keeps, which can't be judged here: whoever
- * reads the agent's statuses. auth's lists (S(auth, listing)) get them all, and their fronts judge each
+ * reads the agent's words (StatusOps.lacksForWords). auth's lists (S(auth, listing)) get them all, and their fronts judge each
  * for who's looking. One read of the directory for the page.
  */
 function goalReader(
   access: Tenant.ContextAccess,
   rows: readonly Listing.Row[],
-): (goal: string, readsStatus: boolean) => boolean {
+): (goal: string, readsWords: boolean) => boolean {
   const reader = TenantAuth.readerOf(access);
   if (reader.kind === "all") return () => true;
   const { sql, entity } = access.context;
@@ -207,11 +207,11 @@ function goalReader(
       .repos.filter((r) => r.ownerId === entity.tenantId)
       .map((r) => r.name),
   );
-  return (goal, readsStatus) => {
+  return (goal, readsWords) => {
     const repo = repoOf(goal);
     return repo !== null && repo.owner === here
       ? readable.has(repo.name)
-      : readsStatus;
+      : readsWords;
   };
 }
 
@@ -439,7 +439,8 @@ async function listedOf(
       readsStatus(access, accountId) ? [accountId] : [],
     ),
   );
-  // Whoever answers for an agent reads its words, where their token reads what those may be about.
+  // Whoever answers for an agent reads what was said of its work (by it, the goal it was set, why it was
+  // stopped), where their token reads what those may be about. Numbers, times and states ask for no more.
   const words =
     reader !== null && StatusOps.lacksForWords(access).length === 0
       ? answers
@@ -458,7 +459,8 @@ async function listedOf(
     const status = words.has(row.accountId)
       ? "shown"
       : (others.get(row.accountId) ?? "withheld");
-    const knows = row.goal === null || readsGoal(row.goal, reads);
+    const knows =
+      row.goal === null || readsGoal(row.goal, words.has(row.accountId));
     // auth's lists (a service) read it all, and judge their own readers.
     const told = reads || reader === null;
     const creatorLeft =
@@ -474,7 +476,11 @@ async function listedOf(
       ...row,
       run: Listing.runTo(row.run, told, unavailable),
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
-      stop: told ? row.stop : null,
+      stop: !told
+        ? null
+        : row.stop === null || reader === null || words.has(row.accountId)
+          ? row.stop
+          : { ...row.stop, why: undefined },
       // Whom it waits on is why it waits: for whoever is told that.
       asks: told ? Listing.asksHeardBy(row.asks, reader, organization) : null,
       wroteBack: told ? row.wroteBack : null,
@@ -489,8 +495,8 @@ async function listedOf(
       machine: machineListed(row.machine, reads, reader),
       status: status === "shown" ? row.status : null,
       spend: told ? row.spend : null,
-      held: reads ? row.held : null,
-      mayCall: reads && mayCallOf(row, reader),
+      held: words.has(row.accountId) ? row.held : null,
+      mayCall: words.has(row.accountId) && mayCallOf(row, reader),
       statusWithheld: status !== "shown",
       statusElsewhere: status === "elsewhere",
       spendWithheld: !reads,

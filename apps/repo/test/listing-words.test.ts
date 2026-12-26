@@ -335,6 +335,73 @@ it("goes by the credential of whoever answers for it too", async () => {
     ).toBe(shown);
 });
 
+it("shows the goal it was set, and why it was stopped, only to a token that reads what an agent says", async () => {
+  await runInDurableObject(
+    org,
+    (_i: TenantDomain, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      ListingSql.setGoal(
+        sql,
+        AGENT,
+        {
+          state: "working",
+          sentence: "Mend the secret door",
+          setBy: A.person,
+          setAt: 1,
+          claim: null,
+          lastCall: null,
+          version: 1,
+        },
+        ++clock,
+      );
+      ListingSql.setStop(
+        sql,
+        AGENT,
+        { at: 2, by: "mona", why: "the door is loose" },
+        ++clock,
+      );
+    },
+  );
+  for (const [scopes, shown] of [
+    [null, true],
+    [{ issues: "read", pull_requests: "read" }, true],
+    [{ issues: "read" }, false],
+    [{ metadata: "read" }, false],
+  ] as const) {
+    const seal = await person(
+      A.person,
+      scopes === null
+        ? null
+        : {
+            id: "t1",
+            repos: "all",
+            scopes,
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+    );
+    const { agents } = (await send(
+      "GET",
+      "/agents/listing/rows?ids=" + String(AGENT),
+      seal,
+    )) as Listing.Rows;
+    const at = JSON.stringify(scopes);
+    expect(JSON.stringify(agents).includes("door"), at).toBe(shown);
+    // That it was stopped, when and by whom is said all the same, and what it spends.
+    expect(agents, at).toMatchObject([
+      { stop: { at: 2, by: "mona" }, spendWithheld: false },
+    ]);
+    expect(agents[0]?.held?.sentence, at).toBe(
+      shown ? "Mend the secret door" : undefined,
+    );
+    expect(agents[0]?.stop?.why, at).toBe(
+      shown ? "the door is loose" : undefined,
+    );
+  }
+});
+
 it("goes by a status's scope where it has one, and never shows one that has expired", async () => {
   const seal = await person(A.member);
   for (const [scope, shown] of [

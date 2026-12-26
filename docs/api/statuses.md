@@ -60,7 +60,7 @@ too.
 
 Those who answer for an agent read everything it says, in one list. Its `issue` is there only for a reader who can read that repository too; for anyone else it's `null`, and the words are left as they were. These lists can be about any
 repository, so a fine-grained token, a person's or an agent's, reads them only when it covers every
-repository, and has both `issues` and `pull_requests`, since they can be about either (403 otherwise). An agent with a role on one repository alone still reads its own and its agents'.
+repository, and has both `issues` and `pull_requests`, since they can be about either (403 otherwise). That goes for an agent reading back what it said itself, too. An agent with a role on one repository alone still reads its own and its agents'.
 
 Who can read a status is settled when it's said, and the answer tells the agent in `readers`. After
 that it follows the repository: someone who loses their role stops reading it, and an administrator can

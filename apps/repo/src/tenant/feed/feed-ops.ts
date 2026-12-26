@@ -579,7 +579,7 @@ function agentNow(
   context: Tenant.Context,
   agentId: number,
   reader: number | null,
-  /** Whether the reader's token reads what an agent says (StatusOps.lacksForWords). */
+  /** Whether the reader's token reads what an agent says, and what it was set to do (StatusOps.lacksForWords). */
   words: boolean,
 ): Feed.AgentsNowAnswer["agents"][number] {
   const { sql, entity } = context;
@@ -609,6 +609,7 @@ function agentNow(
     // One that's done or was cleared is no goal it has now.
     goal:
       row === undefined ||
+      !words ||
       held === null ||
       held.state === "done" ||
       held.state === "cleared"

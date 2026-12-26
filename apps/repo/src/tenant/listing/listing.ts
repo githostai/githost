@@ -88,7 +88,7 @@ interface ListingRun {
   readonly unbegun?: true | undefined;
 }
 
-/** A stop that stands on it: when, whose login, and why in their words (absent where they gave none). */
+/** A stop that stands on it: when, whose login, and why in their words (absent where they gave none, or the reader's token doesn't read what they may be about). */
 interface ListingStop {
   readonly at: number;
   readonly by: string;
@@ -665,7 +665,8 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
   readonly statusElsewhere: boolean;
   /**
    * The reader doesn't answer for it, so `held` and `spend` null say nothing: what it spends, its budget
-   * and the goal it was set are for the agent, those above it and the owner's owners.
+   * and the goal it was set are for the agent, those above it and the owner's owners. `held` is null too for one
+   * of them whose token doesn't read what an agent's words may be about, and `goalWithheld` says so of a goal in words.
    */
   readonly spendWithheld: boolean;
   /**
