@@ -804,6 +804,8 @@ function message(
                 context,
                 sender.id,
                 answersTo(context, sender, how.home),
+                // An agent's words start only one below it.
+                steers(context, sender),
               )),
         };
   const before =

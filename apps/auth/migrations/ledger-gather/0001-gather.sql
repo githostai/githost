@@ -20,6 +20,8 @@ CREATE TABLE BudgetGather (
   -- What the agents are told is left, and when it was set. NULL until then, and where there's no number to say.
   toldLeft INTEGER,
   toldAt INTEGER,
+  -- Whoever pressed has been told that it's taking long.
+  late INTEGER NOT NULL DEFAULT 0 CHECK (late IN (0, 1)),
   -- What the number was set without, in micro-dollars, how many agents have it, and one of them by name.
   short INTEGER,
   shortAgents INTEGER,

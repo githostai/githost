@@ -67,6 +67,8 @@ interface GatherWalk {
   readonly cause: Audit.Cause | null;
   readonly toldLeft: number | null;
   readonly toldAt: number | null;
+  /** Whoever pressed has a notice that it's taking long. */
+  readonly late: boolean;
 }
 
 /** An agent the walk knows of. */

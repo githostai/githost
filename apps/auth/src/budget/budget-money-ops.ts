@@ -112,33 +112,43 @@ function queueLand(
 /**
  * Send money to `to`, or whoever its budget went on to (1 call each, at most Budget.MAX_PASSES in all). One count
  * for the whole way, through this account as often as it's sent back here: two that each say to ask the other end
- * at it. Idempotent, by its id.
+ * at it. Idempotent, by its id. `reached` hears each it's sent on to.
  */
 async function send(
   context: Account.Context,
   rid: string,
   to: number,
   body: Budget.LandBody,
+  reached: (at: number, isFar: boolean) => void = () => {},
 ): Promise<Budget.Funded> {
   const self = context.entity.accountId;
   const access = await BudgetOps.budgetAccess(context, self, rid);
   let at = to;
   for (let calls = 0; ;) {
-    if (at !== self && ++calls > Budget.MAX_PASSES)
+    if (at !== self && ++calls > Budget.MAX_PASSES) {
+      reached(at, true);
       throw BudgetSpendOps.unreachable();
+    }
     const landed =
       at === self
         ? landHere(context, body, Date.now())
         : await BudgetClient.land(access, { accountId: at }, body);
     if (!("ask" in landed)) return landed;
     at = landed.ask;
+    reached(at, false);
   }
 }
 
 const LAND_RETRY_MS = 5_000;
 const LAND_MAX_RETRY_MS = 3_600_000;
+/** Where it only went as far as one message may, it goes on this much later. */
+const LAND_ON_MS = 100;
 
-/** The budget/land message: never throws, and never gives up, since the money is in neither budget. */
+/**
+ * The budget/land message: never throws, and never gives up, since the money is in neither budget. The next try goes
+ * on from where this one got to: with every budget above taken away, each only says to ask the next, and
+ * there can be more of them than one message may ask.
+ */
 async function receiveLand(
   context: Account.Context,
   message: Budget.LandMessage,
@@ -146,12 +156,23 @@ async function receiveLand(
   const { to, undoes, removed, cause } = message;
   const entry = asItStands(context, message.entry);
   if (entry === undefined) return;
+  let next = to;
+  let wait = LAND_RETRY_MS;
   try {
-    const { state } = await send(context, crypto.randomUUID(), to, {
-      entry,
-      ...(undoes === undefined ? {} : { undoes }),
-      ...(cause === undefined ? {} : { cause }),
-    });
+    const { state } = await send(
+      context,
+      crypto.randomUUID(),
+      to,
+      {
+        entry,
+        ...(undoes === undefined ? {} : { undoes }),
+        ...(cause === undefined ? {} : { cause }),
+      },
+      (at, isFar) => {
+        next = at;
+        if (isFar) wait = LAND_ON_MS;
+      },
+    );
     if (removed !== undefined) goOnAbove(context, removed, state);
   } catch (error) {
     console.error(
@@ -163,12 +184,13 @@ async function receiveLand(
     const tries = (message.tries ?? 0) + 1;
     QueueSql.enqueue<Budget.LandMessage>(
       context.sql,
-      { ...message, tries },
+      { ...message, to: next, tries },
       {
         priority: Queue.PRIORITY_BACKGROUND,
+        // Doubling either way, so two that each say to ask the other aren't asked without end.
         scheduled:
           Date.now() +
-          Math.min(LAND_MAX_RETRY_MS, LAND_RETRY_MS * 2 ** Math.min(tries, 12)),
+          Math.min(LAND_MAX_RETRY_MS, wait * 2 ** Math.min(tries, 12)),
         failing: true,
       },
     );

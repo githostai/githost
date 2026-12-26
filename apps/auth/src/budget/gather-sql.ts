@@ -15,13 +15,14 @@ type WalkRow = {
   cause: string | null;
   toldLeft: number | null;
   toldAt: number | null;
+  late: number;
 };
 
 /** The one going on from this agent, if one is. */
 function select(sql: SqlStorage, accountId: number): Gather.Walk | undefined {
   const row = sql
     .exec<WalkRow>(
-      "SELECT rev, phase, more, byId, byLogin, admin, at, cause, toldLeft, toldAt FROM BudgetGather WHERE accountId = ?",
+      "SELECT rev, phase, more, byId, byLogin, admin, at, cause, toldLeft, toldAt, late FROM BudgetGather WHERE accountId = ?",
       accountId,
     )
     .toArray()[0];
@@ -38,6 +39,7 @@ function select(sql: SqlStorage, accountId: number): Gather.Walk | undefined {
           row.cause === null ? null : Audit.parseCause(JSON.parse(row.cause)),
         toldLeft: row.toldLeft,
         toldAt: row.toldAt,
+        late: row.late === 1,
       };
 }
 
@@ -149,6 +151,17 @@ function clearShort(sql: SqlStorage, accountId: number): void {
   sql
     .exec(
       "DELETE FROM BudgetGather WHERE accountId = ? AND phase = 'short' RETURNING rev",
+      accountId,
+    )
+    .toArray();
+}
+
+/** Whoever pressed hears that it's taking long, or that this is over. */
+function setLate(sql: SqlStorage, accountId: number, late: boolean): void {
+  sql
+    .exec(
+      "UPDATE BudgetGather SET late = ? WHERE accountId = ? RETURNING rev",
+      late ? 1 : 0,
       accountId,
     )
     .toArray();
@@ -432,6 +445,7 @@ export {
   press,
   select,
   selectMember,
+  setLate,
   setShort,
   short,
   tell,
