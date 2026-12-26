@@ -22,12 +22,19 @@ import { ENVIRONMENTS_LISTED } from "./deployments";
 /** As many as are read: a commit put in one place again and again still shows where it stands in each other. */
 const READ = 30;
 
-/** Where the change is, place by place. None where the reader may not see deployments, or they can't be read now. */
+/** Where the change is, place by place, and whether something here keeps the site itself online. */
+export interface WhereItWent {
+  readonly places: readonly WentOut[];
+  /** Undefined where the reader may not see deployments, or they can't be read now. */
+  readonly siteHere: boolean | undefined;
+}
+
+/** Where a merged change is. */
 export async function readWentOut(
   s: Services,
   repo: { readonly repoId: number; readonly full: string },
   merged: { readonly oid: string; readonly at: number },
-): Promise<readonly WentOut[]> {
+): Promise<WhereItWent> {
   try {
     const [{ items }, places] = await Promise.all([
       onRepo(s, "repo deployments", (a) =>
@@ -55,9 +62,12 @@ export async function readWentOut(
       merged.oid,
       maybe.map((d) => d.sha),
     );
-    return stillThere(own, maybe, (sha) => has.get(sha));
+    return {
+      places: stillThere(own, maybe, (sha) => has.get(sha)),
+      siteHere: standing.some((d) => d.production),
+    };
   } catch (e) {
-    if (e instanceof HttpError) return [];
+    if (e instanceof HttpError) return { places: [], siteHere: undefined };
     throw e;
   }
 }

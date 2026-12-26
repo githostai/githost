@@ -11,6 +11,7 @@ import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as GithubImportActor from "../src/github-import/github-import-actor.ts";
 import * as GithubImportOps from "../src/github-import/github-import-ops.ts";
+import * as MirrorSql from "../src/mirror/mirror-sql.ts";
 import type * as GithubImport from "../src/github-import/github-import.ts";
 import type * as GithubRead from "../src/github-import/github-read.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -597,6 +598,22 @@ describe("copying a GitHub repository's issues", () => {
     expect(await site(vercel, {}, "public")).toBeUndefined();
     expect(await site(vercel, open, "public")).toMatchObject({
       host: "vercel",
+    });
+    // Whether a mirror passes changes on to it is for its administrators.
+    await inNew(async (context) => {
+      const github = githubOf({ ...HELLO, about: open, deployments: vercel });
+      await start(context, github);
+      await finish(context, github);
+      const mirrored = (byAdmin: boolean) =>
+        GithubImportOps.standing(context, byAdmin)?.site?.mirrored;
+      expect([mirrored(false), mirrored(true)]).toEqual([undefined, false]);
+      const to = (path: string): void => {
+        MirrorSql.put(context.sql, { host: "github.com", path }, "K", 1, 1);
+      };
+      to("mona/other");
+      expect(mirrored(true)).toBe(false);
+      to("Mona/Hello");
+      expect([mirrored(false), mirrored(true)]).toEqual([undefined, true]);
     });
   });
 

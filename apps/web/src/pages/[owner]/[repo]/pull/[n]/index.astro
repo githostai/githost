@@ -44,9 +44,11 @@ import GoalTold from "../../../../../components/collab/GoalTold.astro";
 import MergeAsks from "../../../../../components/collab/MergeAsks.astro";
 import { mergeAsks } from "@githost/lib/merge-list";
 import { TICK_FORM, asksFirst } from "../../../../../lib/merge-asks";
+import SiteThere from "../../../../../components/collab/SiteThere.astro";
 import WentOut from "../../../../../components/collab/WentOut.astro";
 import { isGone } from "../../../../../lib/cant-act";
 import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
+import { siteLeftThere } from "../../../../../lib/repo/github-import-words";
 import { readSiteBefore, readWentOut } from "../../../../../lib/repo/went-out";
 import GoneAgent from "../../../../../components/repo/GoneAgent.astro";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
@@ -192,7 +194,7 @@ const data = await load(Astro, async () => {
       });
     const landed = page.pull.merged;
     const pushedAt = landed !== null && landed.method === "push" && landed.oid !== page.pull.head.oid ? landed.oid : null;
-    const [box, byLabel, byOther, whole, checksRead, baseRead, places, words, site] = await Promise.all([
+    const [box, byLabel, byOther, whole, checksRead, baseRead, went, words, site] = await Promise.all([
       onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)),
       narrowed(menuQ.labels),
       menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones),
@@ -201,7 +203,7 @@ const data = await load(Astro, async () => {
       // Pushed to its base at another commit: what ran there, beside what ran on its head.
       pushedAt === null ? null : checksAt(pushedAt),
       // Whether it's on its website yet, by the commit its merge made.
-      landed === null ? [] : readWentOut(s, { repoId: found.repoId, full: name }, landed),
+      landed === null ? undefined : readWentOut(s, { repoId: found.repoId, full: name }, landed),
       // What it does to the words of the pages it changes, while somebody may still say no to it, and where its agent
       // merged it before anybody could (githost#1114): against what it was merged into then.
       (landed === null ? page.pull.issue.state !== "open" : page.byItself !== true) || page.pull.commitsGone !== undefined
@@ -266,7 +268,9 @@ const data = await load(Astro, async () => {
       deletable,
       teams,
       goal,
-      places,
+      places: went?.places ?? [],
+      siteThere: landed === null || went === undefined || page.pull.commitsGone !== undefined || repo.defaultBranch === null || shortRef(repo.defaultBranch) !== shortRef(page.pull.base.ref) ? undefined
+        : siteLeftThere(found.view.copied, { mergedAt: landed.at, wentOut: went.places.length > 0, siteHere: went.siteHere }, Date.now()),
       words,
       site,
       asks,
@@ -643,6 +647,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
               {page.byItself === true && <p slot="alone" class="alone">{lookedFirst.length === 0 ? "Nobody else reviewed it first." : <>Reviewed first by {lookedFirst.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} showKind /></>)}. No person did.</>}</p>}
               {goneAuthor !== undefined && <p slot="alone"><GoneAgent shown={goneAuthor.shown} why={goneAuthor.why} tell={undefined} open={`${newIssuePath(name)}?${new URLSearchParams({ body: `In #${n}: ` })}`} /></p>}
               {data.places.length > 0 && <WentOut slot="out" repo={name} places={data.places} />}
+              {data.siteThere !== undefined && found.view.copied !== undefined && <SiteThere slot="out" repo={name} site={data.siteThere} from={found.view.copied.repository} />}
               {goalSays !== null && goalSays.kind !== "tells" && goalSays.kind !== "goes-on" && me !== null && "accountId" in page.pull.issue.author && <GoalTold slot="told" told={goalSays} agent={{ id: page.pull.issue.author.accountId, login: pull.user.login, shown: sentenceName(pull.user, naming) }} viewer={me.name} repo={name} />}
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={toList(checks?.check_runs ?? [], requiredChecks)} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>

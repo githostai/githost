@@ -102,6 +102,8 @@ interface GithubImportSite {
   readonly at: Repo.Millis;
   /** Whether the repository is private on GitHub; undefined where it didn't say. */
   readonly private?: boolean | undefined;
+  /** Whether a mirror here passes changes on to it. Only its administrators are told; missing for anyone else. */
+  readonly mirrored?: boolean | undefined;
 }
 
 /** As the repository's own answer has it, which reading its metadata opens: no pull request's title. */

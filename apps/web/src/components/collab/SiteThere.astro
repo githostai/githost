@@ -1,0 +1,30 @@
+---
+/**
+ * On a merged pull request's card, in a repository copied from GitHub: the website was put online from there, and githost
+ * hasn't passed this change on (githost#1115). The record is from the day of the copy, so it says so.
+ *
+ * @example <SiteThere repo="ada/shop" site={siteLeftThere(copied, change, now)} from="ada/shop" />
+ */
+import { repoSettingsPath } from "../../lib/format";
+import { mirrorTo, type SiteThere } from "../../lib/repo/github-import-words";
+import Icon from "../Icon.astro";
+
+interface Props {
+  repo: string;
+  site: SiteThere;
+  /** The repository on GitHub, as owner/name. */
+  from: string;
+}
+const { repo, site, from } = Astro.props;
+---
+<div class="mb-there" data-live-key="site-there">
+  <span class="mb-there-m" aria-hidden="true"><Icon name="globe" /></span>
+  <p class="mb-there-t ink-links">When you copied this repository, {site.host} put the site online from GitHub. <strong>githost hasn't passed this change on to GitHub.</strong> {site.mayRefuse
+    ? <>Vercel may refuse it from here, so make this change there too. <a href="/docs/start/github#a-private-repository-on-vercel">Why it may refuse it</a></>
+    : <a href={`${repoSettingsPath(repo, "mirror")}${mirrorTo(from)}`}>Pass each change on to it</a>}</p>
+</div>
+<style>
+  .mb-there { display: flex; gap: var(--space-inline); align-items: baseline; }
+  .mb-there-m { flex: none; align-self: flex-start; color: var(--fg-muted); }
+  .mb-there-t { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+</style>

@@ -29,6 +29,7 @@ import type * as Acts from "../acts/acts.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
+import * as MirrorSql from "../mirror/mirror-sql.ts";
 import * as PullsCopied from "../pulls/pulls-copied.ts";
 import * as ReleasesCopied from "../releases/releases-copied.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -94,13 +95,27 @@ const countsOf = <K extends string>(text: string): GithubImport.Counts<K> =>
 function siteOf(
   context: Repo.Context,
   row: GithubImportSql.Row,
+  byAdmin: boolean,
 ): GithubImport.Site | undefined {
   if (row.site === null) return undefined;
   const isPrivate =
     row.therePrivate === null ? undefined : row.therePrivate === 1;
   if (isPrivate !== false && context.entity.visibility === "public")
     return undefined;
-  return { ...(JSON.parse(row.site) as GithubRead.Site), private: isPrivate };
+  return {
+    ...(JSON.parse(row.site) as GithubRead.Site),
+    private: isPrivate,
+    ...(byAdmin ? { mirrored: mirroredTo(context, row.repository) } : {}),
+  };
+}
+
+/** Whether a mirror here pushes to `repository` on GitHub. */
+function mirroredTo(context: Repo.Context, repository: string): boolean {
+  const remote = MirrorSql.select(context.sql)?.remote;
+  return (
+    remote?.host === "github.com" &&
+    remote.path.toLowerCase() === repository.toLowerCase()
+  );
 }
 
 const elsewhereOf = (text: string): readonly GithubImport.Elsewhere[] =>
@@ -119,6 +134,7 @@ function add<K extends string>(
 function standingOf(
   context: Repo.Context,
   row: GithubImportSql.Row,
+  byAdmin = false,
 ): GithubImport.Standing {
   return {
     repository: row.repository,
@@ -134,14 +150,17 @@ function standingOf(
     pulls: row.pulls === 1,
     releases: row.releases === 1,
     reviewed: row.reviewed,
-    site: siteOf(context, row),
+    site: siteOf(context, row, byAdmin),
   };
 }
 
-/** How it stands, without the titles that `view` has. */
-function standing(context: Repo.Context): GithubImport.Standing | null {
+/** How it stands, without the titles that `view` has. `byAdmin`: for whoever administers the repository. */
+function standing(
+  context: Repo.Context,
+  byAdmin: boolean,
+): GithubImport.Standing | null {
   const row = GithubImportSql.select(context.sql);
-  return row === undefined ? null : standingOf(context, row);
+  return row === undefined ? null : standingOf(context, row, byAdmin);
 }
 
 function view(context: Repo.Context): GithubImport.View | null {
