@@ -101,6 +101,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         sessions: [DETAIL],
         next: 1000,
         chosen: { model: null, effort: null },
+        unstarted: { at: 5000, said: null, waits: "budget" },
         yourLogin: false,
         begun: true,
         afresh: false,

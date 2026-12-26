@@ -621,6 +621,17 @@ async function list(call: RestCall, login: string): Promise<Response> {
     sessions: page.sessions.map((s) => sessionOut(r.agent, s, name)),
     // What its next session starts on; null where nobody chose.
     chosen: page.chosen,
+    // What the caller wrote or assigned that was to start it, and couldn't, until it starts (githost#1117).
+    not_started:
+      page.unstarted === undefined
+        ? null
+        : {
+            at: iso(page.unstarted.at),
+            why: page.unstarted.said,
+            // This token doesn't read why.
+            ...(page.unstarted.said === null ? { withheld: true } : {}),
+            waits_for: page.unstarted.waits ?? null,
+          },
     // It waits for a computer that went offline, and moves then if something woke it.
     lost:
       page.lost === null

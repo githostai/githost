@@ -112,7 +112,9 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   With `org`, it's an organization's agents, from the top, for its members.
   **`agent`** is how one report is getting on, in one call: the last thing it `said` it was on, its goal,
   its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, whom it's
-  waiting for, and its newest sessions, with how each ended and what its runner `kept`.
+  waiting for, and its newest sessions, with how each ended and what its runner `kept`. If what you wrote or
+  assigned couldn't start it, `not_started` says when and why until it starts, to you alone; `waits_for`
+  is `budget` where funding it has it start by itself.
   Both say whom an agent that asked is waiting for, whoever it is, or whose machine its start is held on
   (`waiting_for`): `who`, `since` when,
   and the page of the question (`url`).

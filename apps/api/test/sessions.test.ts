@@ -25,6 +25,13 @@ describe("REST v3 agent sessions", () => {
     expect(r.body).toMatchObject({
       state: "asleep",
       session: SESSION,
+      // What the caller wrote couldn't start it (githost#1117); this token doesn't read why.
+      not_started: {
+        at: "1970-01-01T00:00:05Z",
+        why: null,
+        withheld: true,
+        waits_for: "budget",
+      },
       sessions: [
         {
           id: SESSION,
