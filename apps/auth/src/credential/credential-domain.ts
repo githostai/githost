@@ -528,18 +528,46 @@ function getTokenAgents(
 }
 
 /**
- * GET /line?token=&webSession=: auth, about to make a sign-in link with this account's token, in a browser of
- * theirs, or both (`S(auth, sign-in)`): what those are and came from. 401 once either has ended, so none is made.
+ * GET /line?token=&webSession=: auth, about to keep what this account's person does with a token, in a browser of
+ * theirs, or both (`S(auth, sign-in)`): what those are and came from. 401 once either has ended.
  */
 function getLine(access: Account.ContextAccess, on: URLSearchParams): Response {
-  const { context } = access;
   requireForThis(access);
-  const tokenId = on.get("token");
-  if (tokenId !== null && CredentialOps.isEnded(context, tokenId, Date.now()))
-    throw CredentialOps.badCredentials();
   return AccountOps.json(
-    CredentialOps.lineFor(context, tokenId, on.get("webSession")),
+    CredentialOps.liveLine(
+      access.context,
+      on.get("token"),
+      on.get("webSession"),
+      Date.now(),
+    ),
   );
+}
+
+/**
+ * POST /line/link {tokenId, webSession, accountId}: auth, about to make a sign-in link for `accountId` with this
+ * account's token, in a browser of theirs, or both: what those are and came from, as GET /line. Whom it's for is
+ * kept with it, so a leak of any of that reaches them. A link that isn't made after all leaves one told for nothing.
+ */
+async function postLineLink(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  requireForThis(access);
+  const body = CredentialOps.parseLinkFor(await AccountOps.readJson(request));
+  return AccountOps.json(
+    CredentialOps.lineForLink(access.context, body, Date.now()),
+  );
+}
+
+/** POST /leaked/link {id}: auth, from an administrator's account: what a sign-in link for this one was made with leaked. */
+async function postLeakedLink(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  requireForThis(access);
+  const body = LeakedOps.parseLinkLeaked(await AccountOps.readJson(request));
+  LeakedOps.linkLeaked(access.context, body, Date.now());
+  return new Response(null, { status: 204 });
 }
 
 /**
@@ -928,6 +956,8 @@ export {
   getApp,
   getTokenAgents,
   getLine,
+  postLineLink,
+  postLeakedLink,
   postLeakedAsked,
   postLinkStands,
   postSessionLine,

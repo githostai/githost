@@ -72,8 +72,24 @@ interface CredentialLeakedEndMessage {
   readonly id: string;
 }
 
+/** The accounts past `after` that sign-in links made from `id`, which leaked, were for are to be told, a page a step. */
+interface CredentialLeakedLinksMessage {
+  readonly type: "credential/leaked-links";
+  readonly id: string;
+  readonly after: string;
+}
+
+/** `accountId` is told that `id`, which a sign-in link for it was made from, leaked. */
+interface CredentialLeakedTellMessage {
+  readonly type: "credential/leaked-tell";
+  readonly id: string;
+  readonly accountId: number;
+}
+
 type CredentialMessage =
   | CredentialLeakedEndMessage
+  | CredentialLeakedLinksMessage
+  | CredentialLeakedTellMessage
   | CredentialMadeWithEndMessage
   | CredentialRunnersEndMessage
   | CredentialCarryMessage
@@ -99,6 +115,21 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     cost: 0,
     // As credential/made-with-end's page: 20 tokens and 20 connected apps, found by MadeFrom.
     rows: { read: 900, written: 500 },
+  },
+  "credential/leaked-links": {
+    kind: "must-not-be-lost",
+    ifStuck: "access",
+    why: "Queued with a leaked credential's end when sign-in links were made from it: nothing else tells the people they were for. Its own writes only, and it queues its successor while a page comes back full.",
+    cost: 0,
+    // A page of LEAK_PAGE (20) read, and a message queued for each and for the next page.
+    rows: { read: 120, written: 90 },
+  },
+  "credential/leaked-tell": {
+    kind: "must-not-be-lost",
+    ifStuck: "access",
+    why: "Queued with a leaked credential's end for each account it made a sign-in link for: only this tells that account, so a lost message would leave whoever came in by the link there. The receiver never throws, and queues itself again when the account doesn't answer.",
+    cost: 1,
+    rows: { read: 20, written: 10 },
   },
   "credential/runners-end": {
     kind: "must-not-be-lost",
@@ -164,6 +195,12 @@ async function receiveCredentialMessage(
     case "credential/leaked-end":
       LeakedOps.leakedEndStep(context, message, now);
       return;
+    case "credential/leaked-links":
+      LeakedOps.leakedLinksStep(context, message);
+      return;
+    case "credential/leaked-tell":
+      await LeakedOps.leakedTellStep(context, message);
+      return;
     case "credential/runners-end":
       await TokenRunnersOps.runnersEndStep(context, message, now);
       return;
@@ -192,6 +229,8 @@ async function receiveCredentialMessage(
 
 export type {
   CredentialLeakedEndMessage as LeakedEndMessage,
+  CredentialLeakedLinksMessage as LeakedLinksMessage,
+  CredentialLeakedTellMessage as LeakedTellMessage,
   CredentialMadeWithEndMessage as MadeWithEndMessage,
   CredentialMessage as Message,
   CredentialRetentionMessage as RetentionMessage,

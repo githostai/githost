@@ -2053,6 +2053,46 @@ function lineFor(
   };
 }
 
+/** lineFor what's acted on now: 401 once either has ended. */
+function liveLine(
+  context: Account.Context,
+  tokenId: string | null,
+  webSession: string | null,
+  now: number,
+): Credential.TokenLine {
+  if (tokenId !== null && isEnded(context, tokenId, now))
+    throw badCredentials();
+  return lineFor(context, tokenId, webSession);
+}
+
+/** liveLine of what a sign-in link is about to be made on, kept with whom the link is for: nobody, where it's their own. */
+function lineForLink(
+  context: Account.Context,
+  { tokenId, webSession, accountId }: Credential.LinkFor,
+  now: number,
+): Credential.TokenLine {
+  const line = liveLine(context, tokenId, webSession, now);
+  if (accountId !== context.entity.accountId)
+    LineageSql.insertLinkFor(context.sql, accountId, [
+      ...line.tokens,
+      ...line.from,
+    ]);
+  return line;
+}
+
+/** POST /line/link's body: 422 when malformed. */
+function parseLinkFor(body: unknown): Credential.LinkFor {
+  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
+  const { tokenId, webSession, accountId } = body;
+  if (typeof accountId !== "number" || !Number.isSafeInteger(accountId))
+    throw invalid("accountId: an account");
+  const idOf = (value: unknown): string | null => {
+    if (value === null || typeof value === "string") return value;
+    throw invalid("tokenId, webSession: an id, or null");
+  };
+  return { tokenId: idOf(tokenId), webSession: idOf(webSession), accountId };
+}
+
 /** lineFor a person's web session, on its own text. */
 async function sessionLine(
   context: Account.Context,
@@ -2335,8 +2375,11 @@ function store(
       });
       if (params.signedInAs !== undefined) {
         CredentialSql.noteSignIn(sql, made, params.signedInAs);
-        const line = params.signedInAs.method?.line ?? [];
-        LineageSql.insertMadeFrom(sql, made.tokenId, line);
+        const { method } = params.signedInAs;
+        LineageSql.insertMadeFrom(sql, made.tokenId, [
+          ...(method?.line ?? []),
+          ...(method?.elsewhere ?? []),
+        ]);
       }
       if (made.kind === "p" && made.madeBy === entity.accountId)
         LineageOps.keep(context, made.tokenId, {
@@ -3432,7 +3475,9 @@ export {
   parseIssueBody,
   earlier,
   endGivenBy,
-  lineFor,
+  liveLine,
+  lineForLink,
+  parseLinkFor,
   sessionLine,
   linkStands,
   parseLinkMade,

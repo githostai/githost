@@ -5,10 +5,12 @@
 import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { addressKey } from "@githost/lib/client-ip";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import {
   SELF,
   createScheduledController,
   env,
+  runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +32,7 @@ import { fixtureCode } from "../fake-github.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
 import {
+  construct,
   makeWorld,
   principalSeal,
   rawToken,
@@ -1406,5 +1409,285 @@ describe("a way to sign in added from something that leaks", () => {
       "701": "paused",
       "703": "leaked",
     });
+  });
+
+  // ---- a token at one account, whose sign-in link let somebody in to another
+
+  type Who = "person" | "admin" | "stranger";
+  const at = (who: Who) => stubOf(who);
+
+  const postAt = async (
+    who: Who,
+    path: string,
+    bearer: string,
+    body: unknown,
+  ): Promise<Response> =>
+    await at(who).fetch("https://auth" + path, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + bearer,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+  /** A full-access token `who` made signed in, by an id no other account has. */
+  async function tokenOf(who: Who): Promise<string> {
+    const opened = await postAt(
+      who,
+      "/sessions/oidc",
+      await serviceSeal("auth", "sign-in", { for: ACCOUNTS[who] }),
+      {},
+    );
+    const { session } = await opened.json<{ session: string }>();
+    const r = await postAt(who, "/tokens/full", session, {
+      name: "a script",
+      expires: { kind: "default" },
+    });
+    expect(r.status).toBe(201);
+    return (await r.json<{ token: string }>()).token;
+  }
+
+  /** `bearer`'s seal at `who`, as a front has it. */
+  async function sealAt(who: Who, bearer: string): Promise<string> {
+    const r = await postAt(who, "/verify", bearer, {
+      aud: ["auth"],
+      rid: "test",
+      meter: null,
+    });
+    return (await r.json<{ seal: string }>()).seal;
+  }
+
+  const LOGINS = { person: "mona", admin: "ada", stranger: "hubot" };
+
+  /** `by`, an administrator, makes `to` a sign-in link on `bearer`, and `who` follows it: the browser it lets in. */
+  async function letIn(
+    by: Who,
+    bearer: string,
+    to: Who,
+    who: { id: number; login: string },
+  ): Promise<Jar> {
+    const made = await SELF.fetch("https://auth/service/signin/links", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await serviceSeal("api", "admin", {
+            on: await sealAt(by, bearer),
+          })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ login: LOGINS[to], hours: 1 }),
+    });
+    expect(made.status, await made.clone().text()).toBe(201);
+    const { url } = await made.json<{ url: string }>();
+    const link = new URL(url);
+    const jar = new Jar();
+    await browse(jar, "GET", link.pathname + link.search);
+    const { location } = await signIn(jar, code(who), { intent: "account" });
+    expect(location).not.toContain("error");
+    return jar;
+  }
+
+  /** `text` is found leaked at `who`, and everything that queues runs, wherever it goes. */
+  async function leakAt(who: Who, text: string): Promise<void> {
+    const r = await postAt(
+      who,
+      "/credential/leaked",
+      await serviceSeal("repo", "leaked", { for: ACCOUNTS[who] }),
+      {
+        hashes: [await Credential.hash(text)],
+        where: "pushed to acme/widgets",
+        kept: false,
+      },
+    );
+    expect(r.status).toBe(200);
+    await r.body?.cancel();
+    await settle();
+  }
+
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 6; i++)
+      for (const who of ["admin", "person", "stranger"] as const)
+        await runDurableObjectAlarm(at(who));
+  }
+
+  const inObject = async <T>(who: Who, f: (sql: SqlStorage) => T): Promise<T> =>
+    await runInDurableObject(at(who), (_i, { storage }) => f(storage.sql));
+
+  /** The words this person was told of a link's leak. */
+  const toldOf = async (who: Who): Promise<readonly string[]> =>
+    (
+      await inObject(who, (sql) =>
+        sql.exec<{ row: string }>("SELECT * FROM Notice").toArray(),
+      )
+    )
+      .map((r) => JSON.stringify(r))
+      .filter((r) => r.includes("sign-in link"));
+
+  const makeAdmin = async (who: Who): Promise<void> => {
+    const r = await at(who).fetch("https://auth/site-admin", {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("admin", "session")),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ siteAdmin: true }),
+    });
+    expect(r.status).toBe(200);
+    await r.body?.cancel();
+  };
+
+  it("ends all that came in by an administrator's link, though the way in it added was unlinked first", async () => {
+    const theirs = await tokenOf("admin");
+    const through = await letIn("admin", theirs, "person", T);
+    const second = { id: 702, login: "mona-three" };
+    await linkIn(through, second);
+    const works = await madeIn(through);
+    const fine = await fineMadeIn(through);
+    expect((await asWeb("DELETE", "/github/701", through)).status).toBe(204);
+    const viaSecond = await tryAs(code(second));
+    expect(viaSecond.to).toBe("/dashboard");
+    const mine = await tryAs(MONA);
+    const myToken = await madeIn(mine.jar);
+
+    await leakAt("admin", theirs);
+    for (const jar of [through, viaSecond.jar])
+      expect(await sessionWorks(jar)).toBe(false);
+    expect([await works(), await fine()]).toEqual([false, false]);
+    expect((await tryAs(code(second))).to).toBe("/signin?error=paused");
+    // The person's own is as it was, and they're told once.
+    expect(await sessionWorks(mine.jar)).toBe(true);
+    expect(await myToken()).toBe(true);
+    expect(await standings(mine.jar)).toEqual({
+      "583231": "good",
+      "702": "paused",
+    });
+    expect(await toldOf("person")).toHaveLength(1);
+    await leakAt("admin", theirs);
+    expect(await toldOf("person")).toHaveLength(1);
+  });
+
+  it("can't be kept by whoever an administrator's leaked link let in, and can by its person", async () => {
+    const own = await rawToken("person", "personal", "person");
+    await linkIn(await openedBy(own), T);
+    await seedSignIn([
+      env.signin
+        .prepare("DELETE FROM identities WHERE subject = ? RETURNING 1")
+        .bind("583231"),
+    ]);
+    await leak(own);
+    const theirs = await tokenOf("admin");
+    const back = { id: 703, login: "mona-back" };
+    await letIn("admin", theirs, "person", back);
+    await leakAt("admin", theirs);
+    // The one way in there is, so it lets them in, and what's added there is in question as it is.
+    const { to, jar } = await tryAs(code(back));
+    expect(to).toBe("/dashboard");
+    const kept = await asWeb("POST", "/github/701/keep", jar);
+    expect([kept.status, await kept.json()]).toMatchObject([
+      403,
+      { type: "came-from-leaked" },
+    ]);
+    const added = { id: 704, login: "mona-four" };
+    await linkIn(jar, added);
+    expect(await standings(jar)).toMatchObject({
+      "701": "paused",
+      "704": "paused",
+    });
+
+    // A new link, followed with the same account, clears it: everything they then keep stands.
+    const fresh = await letIn("admin", await tokenOf("admin"), "person", back);
+    expect((await asWeb("POST", "/github/704/keep", fresh)).status).toBe(204);
+    expect(await standings(fresh)).toEqual({
+      "701": "paused",
+      "703": "good",
+      "704": "good",
+    });
+    const again = await tryAs(code(back));
+    expect(again.to).toBe("/dashboard");
+    expect(await sessionWorks(fresh)).toBe(true);
+    expect((await tryAs(code(added))).to).toBe("/dashboard");
+  });
+
+  it("leaves a person's own ways in alone where the link was never used", async () => {
+    const theirs = await tokenOf("admin");
+    const made = await SELF.fetch("https://auth/service/signin/links", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await serviceSeal("api", "admin", {
+            on: await sealAt("admin", theirs),
+          })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ login: "mona", hours: 1 }),
+    });
+    expect(made.status).toBe(201);
+    const mine = await tryAs(MONA);
+    const works = await madeIn(mine.jar);
+    await leakAt("admin", theirs);
+    expect(await sessionWorks(mine.jar)).toBe(true);
+    expect(await works()).toBe(true);
+    expect(await standings(mine.jar)).toEqual({ "583231": "good" });
+  });
+
+  it("goes on from account to account, once each, though two made each other links", async () => {
+    expect((await construct("stranger")).status).toBe(201);
+    const theirs = await tokenOf("admin");
+    const asMona = await letIn("admin", theirs, "person", T);
+    await makeAdmin("person");
+    // Whoever is in there makes links of their own: one for the next account, and one back.
+    const nextOne = { id: 801, login: "next-one" };
+    const asNext = await letIn("person", cookieOf(asMona), "stranger", nextOne);
+    const asRoot = await letIn("person", cookieOf(asMona), "admin", {
+      id: 802,
+      login: "back-again",
+    });
+    expect(await sessionWorks(asNext)).toBe(true);
+    await leakAt("admin", theirs);
+    for (const jar of [asMona, asNext, asRoot])
+      expect(await sessionWorks(jar)).toBe(false);
+    expect(await toldOf("person")).toHaveLength(1);
+    expect(await toldOf("stranger")).toHaveLength(1);
+    for (const who of ["admin", "person", "stranger"] as const)
+      expect(
+        await inObject(who, (sql) =>
+          sql
+            .exec(
+              "SELECT 1 FROM actor_queue WHERE type LIKE 'credential/leaked%'",
+            )
+            .toArray(),
+        ),
+        who,
+      ).toEqual([]);
+  });
+
+  it("tells the others where one account doesn't answer, and that one once it does", async () => {
+    expect((await construct("stranger")).status).toBe(201);
+    const theirs = await tokenOf("admin");
+    const asMona = await letIn("admin", theirs, "person", T);
+    const asOther = await letIn("admin", theirs, "stranger", {
+      id: 801,
+      login: "next-one",
+    });
+    await inObject("person", (sql) => {
+      sql.exec("ALTER TABLE Leaked RENAME TO LeakedAway");
+    });
+    await leakAt("admin", theirs);
+    expect(await sessionWorks(asOther)).toBe(false);
+    expect(await sessionWorks(asMona)).toBe(true);
+    await inObject("person", (sql) => {
+      sql.exec("ALTER TABLE LeakedAway RENAME TO Leaked");
+    });
+    // As its next try comes.
+    await inObject("admin", (sql) => {
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'credential/leaked-tell'",
+      );
+    });
+    await settle();
+    expect(await sessionWorks(asMona)).toBe(false);
   });
 });

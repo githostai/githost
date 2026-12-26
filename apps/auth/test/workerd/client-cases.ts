@@ -385,6 +385,22 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
     call: (sent) =>
       CALLS["GET /line"](CredentialF.authReadsWhatATokenCameFrom, sent),
   },
+  authReadsWhatASignInLinkIsMadeFrom: {
+    f: CredentialF.authReadsWhatASignInLinkIsMadeFrom,
+    call: (sent) =>
+      CALLS["POST /line/link"](
+        CredentialF.authReadsWhatASignInLinkIsMadeFrom,
+        sent,
+      ),
+  },
+  authSaysASignInLinkWasMadeWithWhatLeaked: {
+    f: CredentialF.authSaysASignInLinkWasMadeWithWhatLeaked,
+    call: (sent) =>
+      CALLS["POST /leaked/link"](
+        CredentialF.authSaysASignInLinkWasMadeWithWhatLeaked,
+        sent,
+      ),
+  },
   aBrowserSaysWhatItCameFrom: {
     f: CredentialF.aBrowserSaysWhatItCameFrom,
     call: (sent) =>

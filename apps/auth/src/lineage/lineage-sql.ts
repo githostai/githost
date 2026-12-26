@@ -139,9 +139,53 @@ function selectCodespacesFrom(
     .map((r) => r.id);
 }
 
-/** `id`, a token, a connection or a web session here, was found where it leaked. The first time stands. */
-function insertLeaked(sql: SqlStorage, id: string, now: number): void {
-  sql.exec("INSERT OR IGNORE INTO Leaked (id, at) VALUES (?, ?)", id, now);
+/**
+ * A sign-in link an administrator made for `accountId`, among what was made from each of `line`. Nothing deletes
+ * it: whoever the link let in may be there long after the link, and the way in it added, are gone.
+ */
+function insertLinkFor(
+  sql: SqlStorage,
+  accountId: number,
+  line: readonly string[],
+): void {
+  insertMadeFrom(sql, LINK + String(accountId), line);
+}
+
+const LINK = "link:";
+
+/** The accounts sign-in links made from `ancestor` were for, up to `limit` past `after` ("" from the first), in the order they're read on. */
+function pageLinksFrom(
+  sql: SqlStorage,
+  ancestor: string,
+  after: string,
+  limit: number,
+): readonly { readonly key: string; readonly accountId: number }[] {
+  return sql
+    .exec<{ id: string }>(
+      // "link;" is the first text past every "link:…".
+      "SELECT id FROM MadeFrom WHERE ancestor = ?1 AND id > ?2 AND id < 'link;' ORDER BY id LIMIT ?3",
+      ancestor,
+      after === "" ? LINK : after,
+      limit,
+    )
+    .toArray()
+    .map(({ id }) => ({ key: id, accountId: Number(id.slice(LINK.length)) }));
+}
+
+/**
+ * `id` was found where it leaked: a token, a connection or a web session here, or at an account whose sign-in link
+ * let somebody in here. Whether that's news: the first time stands.
+ */
+function insertLeaked(sql: SqlStorage, id: string, now: number): boolean {
+  return (
+    sql
+      .exec(
+        "INSERT OR IGNORE INTO Leaked (id, at) VALUES (?, ?) RETURNING id",
+        id,
+        now,
+      )
+      .toArray().length > 0
+  );
 }
 
 /** Those of `ids` that leaked. */
@@ -166,7 +210,9 @@ export {
   deleteBrowsersBefore,
   deleteBrowsersFrom,
   insertLeaked,
+  insertLinkFor,
   insertMadeFrom,
+  pageLinksFrom,
   replaceMadeFrom,
   revokeGrantsFrom,
   revokeTokensFrom,

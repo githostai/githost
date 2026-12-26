@@ -189,6 +189,20 @@ const rows: readonly Row[] = [
     body: { ids: [] },
   },
   { method: "GET", path: "/line", of: "person", purpose: "sign-in" },
+  {
+    method: "POST",
+    path: "/line/link",
+    of: "person",
+    purpose: "sign-in",
+    body: { tokenId: null, webSession: null, accountId: ACCOUNTS.stranger },
+  },
+  {
+    method: "POST",
+    path: "/leaked/link",
+    of: "person",
+    purpose: "sign-in",
+    body: { id: "x" },
+  },
 ];
 
 async function ask(row: Row, forId: number): Promise<string> {

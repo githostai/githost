@@ -16,6 +16,7 @@
 // Nothing is logged of a credential but its id.
 import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
@@ -29,7 +30,9 @@ import * as LineageSql from "../lineage/lineage-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import type * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
+import { signService } from "../sign.ts";
 import type * as CredentialActor from "./credential-actor.ts";
+import * as CredentialClient from "./credential-client.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialOps from "./credential-ops.ts";
 import * as CredentialSql from "./credential-sql.ts";
@@ -188,9 +191,110 @@ function followLeak(
   now: number,
 ): void {
   const { sql, entity } = context;
-  LineageSql.insertLeaked(sql, id, now);
+  const news = LineageSql.insertLeaked(sql, id, now);
   endFrom(context, id, now);
   if (whole) LineageSql.deleteBrowsersBefore(sql, entity.accountId);
+  // Once: two administrators who made each other links would tell each other for ever.
+  if (news && LineageSql.pageLinksFrom(sql, id, "", 1).length > 0)
+    queueLinks(context, id, "");
+}
+
+function queueLinks(context: Account.Context, id: string, after: string): void {
+  const message: CredentialActor.LeakedLinksMessage = {
+    type: "credential/leaked-links",
+    id,
+    after,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_FOREGROUND,
+  });
+}
+
+/**
+ * The credential/leaked-links message: queue the word that `id` leaked to each account a sign-in link made from it was
+ * for, a message each, so one that doesn't answer holds up nobody, and a page of them at a time.
+ */
+function leakedLinksStep(
+  context: Account.Context,
+  { id, after }: CredentialActor.LeakedLinksMessage,
+): void {
+  const page = LineageSql.pageLinksFrom(context.sql, id, after, LEAK_PAGE);
+  for (const { accountId } of page) {
+    const tell: CredentialActor.LeakedTellMessage = {
+      type: "credential/leaked-tell",
+      id,
+      accountId,
+    };
+    QueueSql.enqueue(context.sql, tell, {
+      priority: Queue.PRIORITY_FOREGROUND,
+    });
+  }
+  const last = page.at(-1);
+  if (page.length === LEAK_PAGE && last !== undefined)
+    queueLinks(context, id, last.key);
+}
+
+/** After a try an account didn't answer, the next one comes this much later: 30 s. */
+const TELL_RETRY_MS = 30_000;
+
+/** The credential/leaked-tell message: one account told, and tried again until it answers (1 subrequest). */
+async function leakedTellStep(
+  context: Account.Context,
+  message: CredentialActor.LeakedTellMessage,
+): Promise<void> {
+  const { id, accountId } = message;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "sign-in",
+      aud: ["auth"],
+      acting: { for: accountId },
+      rid: crypto.randomUUID(),
+    });
+    await CredentialClient.tellLinkLeaked(
+      { AccountDomain: context.env.AccountDomain, token },
+      { accountId },
+      { id },
+    );
+  } catch (error) {
+    // An account that isn't there has nobody in it.
+    if (error instanceof HttpError && error.status === 404) return;
+    console.error(
+      failureLine(`leaked-tell: a${String(accountId)} didn't answer`, error),
+    );
+    QueueSql.enqueue(context.sql, message, {
+      priority: Queue.PRIORITY_FOREGROUND,
+      scheduled: Date.now() + TELL_RETRY_MS,
+      failing: true,
+    });
+  }
+}
+
+/** POST /leaked/link's body: 422 when malformed. */
+function parseLinkLeaked(body: unknown): Credential.LinkLeaked {
+  const id: unknown = AccountOps.isRecord(body) ? body["id"] : undefined;
+  if (typeof id !== "string" || id === "" || id.length > 64)
+    throw new HttpError({ status: 422, type: "invalid", message: "id" });
+  return { id };
+}
+
+/**
+ * `id` leaked at the account of an administrator who made this person a sign-in link with it: what came in by the
+ * link ends as what this account's own leak led to does, and its person hears, once.
+ */
+function linkLeaked(
+  context: Account.Context,
+  { id }: Credential.LinkLeaked,
+  now: number,
+): void {
+  followLeak(context, id, false, now);
+  NoticeOps.record(
+    context,
+    "leaked-link:" + id,
+    "Something an administrator made you a sign-in link with has leaked. Nothing of yours did. githost ended the browsers, tokens, connected apps and codespaces that came from signing in by that link. If it's your only way to sign in, ask an administrator for a new link.",
+    METHODS_PAGE,
+    now,
+  );
 }
 
 /**
@@ -406,6 +510,10 @@ function tell(
 export {
   MAX_LEAKED_HASHES,
   leakedEndStep,
+  leakedLinksStep,
+  leakedTellStep,
+  linkLeaked,
+  parseLinkLeaked,
   parseAsked,
   parseLeakedBody,
   revokeLeaked,

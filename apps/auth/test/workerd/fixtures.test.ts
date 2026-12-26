@@ -30,6 +30,7 @@ import {
   principalSeal,
   send,
   storeRunner,
+  storeToken,
   stubOf,
   type AnyFixture,
 } from "./replay.ts";
@@ -69,6 +70,8 @@ const PORTED = new Set([
   "POST /tokens/stands",
   "GET /tokens/:tokenId/agents",
   "GET /line",
+  "POST /line/link",
+  "POST /leaked/link",
   "POST /session/line",
   "POST /leaked/asked",
   "POST /tokens/link-stands",
@@ -306,6 +309,14 @@ const agentsSession = async (): Promise<void> => {
 
 /** What a fixture's world has beyond the usual, by name. */
 const SETUP: Readonly<Record<string, () => Promise<void>>> = {
+  "auth reads what an administrator's sign-in link is about to be made from, and says whom it's for":
+    async () => {
+      await storeToken("person", "p", {
+        full: true,
+        revoked: false,
+        tokenId: "t1",
+      });
+    },
   "a person lists their runners": personsRunner,
   "a person reads one of their runners": personsRunner,
   "a person gives their computer a name": personsRunner,

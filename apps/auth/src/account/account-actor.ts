@@ -155,6 +155,8 @@ async function receiveAccountMessage(
       return await RunnerActor.receive(access, message);
     case "credential/made-with-end":
     case "credential/leaked-end":
+    case "credential/leaked-links":
+    case "credential/leaked-tell":
     case "credential/runners-end":
     case "credential/retention":
     case "credential/carry":

@@ -510,6 +510,10 @@ class AccountDomain extends DurableObject<Env> {
         return await AuditSignIns.postSignInChanges(access, request);
       case "POST /session/line":
         return await CredentialDomain.postSessionLine(access);
+      case "POST /line/link":
+        return await CredentialDomain.postLineLink(access, request);
+      case "POST /leaked/link":
+        return await CredentialDomain.postLeakedLink(access, request);
       case "POST /leaked/asked":
         return await CredentialDomain.postLeakedAsked(access, request);
       case "POST /tokens/link-stands":

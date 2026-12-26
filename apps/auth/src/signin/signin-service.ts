@@ -19,13 +19,20 @@ import {
   requirePersonFor,
   type Caller,
 } from "../route-guard.ts";
+import type * as Lineage from "../lineage/lineage.ts";
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import { randomToken, sha256b64url } from "./seal.ts";
 import * as SignInActs from "./signin-acts.ts";
 import { deliverChangesOf } from "./signin-changes.ts";
 import * as SignInD1 from "./signin-d1.ts";
-import { browserOf, leakedOf, sealLine, tokenOf } from "./signin-line.ts";
+import {
+  browserOf,
+  leakedOf,
+  linkLine,
+  sealLine,
+  tokenOf,
+} from "./signin-line.ts";
 import * as SignInOps from "./signin-ops.ts";
 import * as Providers from "./providers.ts";
 
@@ -238,7 +245,9 @@ async function postLink(
   const admin = await requireSiteAdmin(access);
   const body = SignInOps.parseLinkBody(await AccountOps.readJson(request));
   const person = await personByLogin(access, body.login);
-  const madeWith = await lineOfCaller(access, admin);
+  const on = callerOn(access);
+  const madeWith =
+    on === null ? null : await linkLine(access, admin, on, person.id);
   const code = randomToken();
   const now = Date.now();
   // As of when their seal was signed, up to a minute ago: one from before they signed out everywhere may
@@ -305,20 +314,15 @@ const standings = async (
     about,
   );
 
-/** What the caller is acting on came from: null for a browser from before it said, with no token. */
-async function lineOfCaller(
-  access: SignInAccess,
-  accountId: number,
-): Promise<SignInD1.TokenLine | null> {
+/** What the caller is acting on: null for a browser from before it said, with no token. */
+function callerOn(access: SignInAccess): Lineage.Source | null {
   const { caller } = access;
   const on = {
     madeWithId: tokenOf(actorOf(access)),
     webSession:
       caller.kind === "claims" ? browserOf(caller.opened.claims) : null,
   };
-  return on.madeWithId === null && on.webSession === null
-    ? null
-    : await sealLine(access, accountId, on);
+  return on.madeWithId === null && on.webSession === null ? null : on;
 }
 
 /**
@@ -352,7 +356,8 @@ async function postKeep(
           ? "This way to sign in isn't paused"
           : "Link another way to sign in first",
     });
-  const line = await lineOfCaller(access, accountId);
+  const on = callerOn(access);
+  const line = on === null ? null : await sealLine(access, accountId, on);
   if (line !== null && (await leakedOf(access, line)).size > 0)
     throw new HttpError({
       status: 403,

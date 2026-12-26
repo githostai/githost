@@ -516,6 +516,10 @@ If it's the only way you have, it goes on working, so you aren't locked out, and
 your own, then unlink it. If you can't get in, ask an administrator for a sign-in link. Once you've signed in
 through it, the account that isn't yours is paused, and you can unlink it.
 
+**If an administrator's token leaks,** the same goes for each person they made a sign-in link for with it. What came from signing in by
+that link ends, the account it linked is paused, and the person is told. What they made after signing in another way stays. If the link was
+their only way in, they can ask an administrator for a new one.
+
 It doesn't end agents or computers the token added, or anything made before githost kept what each thing came from,
 so go through the rest of [the list above](#if-a-token-leaks).
 

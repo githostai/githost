@@ -319,6 +319,7 @@ async function openSession(
           identity: await identityId(external),
           link,
           line,
+          elsewhere: SignInOps.idsOf(elsewhere),
         },
         leaked,
         others,
