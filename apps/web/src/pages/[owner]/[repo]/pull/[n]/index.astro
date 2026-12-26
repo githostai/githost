@@ -47,9 +47,10 @@ import { TICK_FORM, asksFirst } from "../../../../../lib/merge-asks";
 import WentOut from "../../../../../components/collab/WentOut.astro";
 import { isGone } from "../../../../../lib/cant-act";
 import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
-import { readWentOut } from "../../../../../lib/repo/went-out";
+import { readSiteBefore, readWentOut } from "../../../../../lib/repo/went-out";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
 import AskedFor from "../../../../../components/collab/AskedFor.astro";
+import SiteBefore from "../../../../../components/collab/SiteBefore.astro";
 import WordsChanged from "../../../../../components/collab/WordsChanged.astro";
 import { askedBodies, askedIds, askedOnPage } from "../../../../../lib/repo/asked-for";
 import { wordsChanged } from "../../../../../lib/repo/words-changed";
@@ -81,7 +82,7 @@ import * as MergeClient from "@githost/repo/merge-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../../lib/repo/assignable";
 import { askedTeamIds, teamNames } from "../../../../../lib/repo/asked-teams";
-import { approvingOf, bodies, commentOf, editedOf, labelOf, lineCommentOf, milestoneOf, onRepo, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
+import { approvingOf, bodies, commentOf, editedOf, labelOf, lineCommentOf, milestoneOf, onRepo, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, headsBefore, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
 import { bodyBy } from "@githost/rest/bodies";
 import { authorIds } from "@githost/github-shapes/people";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
@@ -164,8 +165,9 @@ const since = await leftOff(s, found.repoId, num);
 // and which other repositories its cross-references come from the viewer reads (1, only when
 // there are any). And where the viewer left off, first (1),
 // and its agent's goal, for whoever merges it (1), and once it's merged, whether it's live (lib/repo/went-out.ts: 2, and at most 3 more once something else is there).
-// While it's open, what it does to the words of its pages (lib/repo/words-changed.ts: at most 7, none where it has no such page).
-// At most 33 here, the shell's 2 included; 35 with both menus narrowed.
+// While it's open, what it does to the words of its pages (lib/repo/words-changed.ts: at most 3, none where it has no such page),
+// and where its newest commit has been put online (lib/repo/went-out.ts: 1).
+// At most 30 here, the shell's 2 included; 32 with both menus narrowed.
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since, askedAs: name })).catch(async (e: unknown) => {
     // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.
@@ -189,7 +191,7 @@ const data = await load(Astro, async () => {
       });
     const landed = page.pull.merged;
     const pushedAt = landed !== null && landed.method === "push" && landed.oid !== page.pull.head.oid ? landed.oid : null;
-    const [box, byLabel, byOther, whole, checksRead, baseRead, places, words] = await Promise.all([
+    const [box, byLabel, byOther, whole, checksRead, baseRead, places, words, site] = await Promise.all([
       onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)),
       narrowed(menuQ.labels),
       menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones),
@@ -203,6 +205,8 @@ const data = await load(Astro, async () => {
       landed !== null || page.pull.issue.state !== "open" || page.pull.commitsGone !== undefined
         ? undefined
         : s.code().then((code) => wordsChanged(code, name, { number: num, base: page.pull.base.ref, head: page.pull.head.oid, paths: page.changes })),
+      // Where its newest commit has been put online, so somebody can see a site that has to be built before they merge.
+      landed !== null || page.pull.issue.state !== "open" ? undefined : readSiteBefore(s, found.repoId, page.pull.head.oid, headsBefore(page.timeline)),
     ]);
     const sessions = whole.sessions ?? [];
     const lineComments = page.threads.items.flatMap((t) => t.comments);
@@ -227,6 +231,7 @@ const data = await load(Astro, async () => {
         ...(checksRead?.people ?? []),
         ...(baseRead?.people ?? []),
         ...sessions.map((x) => x.agentId),
+        ...(site?.places ?? []).flatMap((p) => (typeof p.by === "number" ? [p.by] : [])),
         ...page.verdicts.items.flatMap((r) => authorIds(r.author)),
         ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
       ]),
@@ -260,6 +265,7 @@ const data = await load(Astro, async () => {
       goal,
       places,
       words,
+      site,
       asks,
       labels: byLabel?.labels ?? page.labels,
       milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
@@ -617,6 +623,8 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
         {showsAsked && data.asked !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><AskedFor asked={data.asked} repo={name} author={pull.user} history={(entry, by) => (mayChange(by) ? historyPath(name, entry, here) : undefined)} /></div>}
+        {/* The newest commit's even once somebody has pushed and the rest stays as it was read: an address usually stays the same as its site moves on. */}
+        <div class="site-live" data-live-part="site" data-live-newest>{data.site !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><SiteBefore repo={name} head={head} site={data.site} author={pull.user.login} who={who} /></div>}</div>
         {data.words !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><WordsChanged changed={data.words} files={pullFilesPath(name, n)} /></div>}
         <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-now={head} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
@@ -754,6 +762,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
 </Layout>
 <style>
   .threads-cut p { margin: 0; }
+  .site-live { display: contents; }
   /* A reviewer's state, then its one act (withdraw, or ask again) as a quiet icon button. */
   .rv-state { display: inline-flex; align-items: center; gap: var(--space-pair); }
   .rv-act { display: inline-flex; margin: 0; }

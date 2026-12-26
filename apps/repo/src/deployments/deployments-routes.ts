@@ -59,7 +59,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     accepts: readers,
     subrequests: 1,
     summary:
-      "`?sha=&ref=&task=&environment=&before=<id>&limit=<1..100>&skip=`: deployments newest first by id, {items: Deployments.Val[], next} (deployments:read).",
+      "`?sha=&ref=&task=&environment=&before=<id>&limit=<1..100>&skip=`: deployments newest first by id, {items: Deployments.Val[], next} (deployments:read). `?commits=<ids>&limit=`: at most limit of each of up to 10 commits, with no next.",
     rows: PAGE_ROWS,
   },
   {

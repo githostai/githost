@@ -87,6 +87,12 @@ const SAME = [
   ...RULES,
   ...CHANGED,
   { re: /(^|\.)html_url$/, kind: "ignore" as const, why: "not stored" },
+  // The clock decides it: nothing answers for seed-more.ts's running session, so it's marked once it's been up a minute.
+  {
+    re: /^session running\.unheard_since$/,
+    kind: "ignore" as const,
+    why: "marked a minute after it came up",
+  },
 ];
 /** What's answered differently only while a deploy is going out, before every object has switched. */
 const MEANWHILE = [...SAME];
