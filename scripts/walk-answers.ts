@@ -364,6 +364,7 @@ export default async function walk(w: Walk): Promise<void> {
   check("pressed, it opens over the page", await over.isVisible());
   await shot("answers-show-2-open-390");
   await page.getByRole("button", { name: "Close the picture" }).click();
+  await over.waitFor({ state: "detached" }).catch(() => undefined);
   check(
     "and closing it leaves her where she was",
     (await over.count()) === 0 && (await same()),
