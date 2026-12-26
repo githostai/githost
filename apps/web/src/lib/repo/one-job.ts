@@ -87,6 +87,20 @@ export interface GoalThen {
 }
 
 /**
+ * Which setting of `then` its agent says is done and nobody has answered, by what was done last with its goals (`acts`,
+ * newest first): undefined where it isn't that, or it has had another goal since, so nobody answers the wrong one.
+ */
+export function claimed(
+  acts: readonly Goal.ActShown[],
+  then: GoalThen | undefined,
+): number | undefined {
+  const [last] = acts;
+  if (then === undefined || last?.kind !== "claim") return undefined;
+  const set = acts.find((a) => a.seq === then.said.seq);
+  return set?.version === last.version ? last.version : undefined;
+}
+
+/**
  * The goal an agent had at `at`, from the acts on its goals, newest first. Undefined where it had none, it had been called
  * done, or these acts don't go back that far. `repo`: the one whose page it's for.
  */

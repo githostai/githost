@@ -1,0 +1,32 @@
+---
+/**
+ * On the page of a commit an agent put on the default branch by itself: it says its goal is done, and the reader may
+ * answer, right after what changed (githost#1142). Home's Look at it leads here, and a new reader who had judged the work
+ * "saw nowhere to say Done". Each answer posts to the agent's own page, which says what came of it.
+ *
+ * @example <AnswerHere answer={{ agentId: 7, sentence: "Put the hours up", setBy: "ada", version: 3 }} login="ada/builder-1" shown="builder-1" viewer="ada" />
+ */
+import { agentPath } from "../../lib/format";
+import type { Answer } from "../../lib/repo/commit-read";
+import GoalForms from "../agents/GoalForms.astro";
+
+interface Props {
+  answer: Answer;
+  /** The agent, and how the page names it. */
+  login: string;
+  shown: string;
+  viewer: string;
+}
+const { answer, login, shown, viewer } = Astro.props;
+---
+<section class="ah-here" aria-labelledby="answer-h">
+  <h2 id="answer-h">Is this done?</h2>
+  <p>{shown} says it is, and waits for your answer.</p>
+  <GoalForms goal={{ state: "says_done", sentence: answer.sentence, setBy: answer.setBy, version: answer.version, mayCall: true }} login={login} agentId={answer.agentId} shown={shown} viewer={viewer.toLowerCase()} mayChange={false} session="none" action={agentPath(login)} acted={null} />
+</section>
+<style>
+  .ah-here { padding-inline: var(--head-inset); }
+  /* Reached by its link, the end of what changed is still in view over it. */
+  .ah-here h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); scroll-margin-top: 40vh; }
+  .ah-here p { margin: var(--space-pair) 0 0; }
+</style>

@@ -25,6 +25,7 @@ import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from
 import AskedFor from "../collab/AskedFor.astro";
 import AskedByGoal from "../collab/AskedByGoal.astro";
 import StandingGoal from "../collab/StandingGoal.astro";
+import AnswerHere from "./AnswerHere.astro";
 import GoneAgent from "./GoneAgent.astro";
 import WentOut from "../collab/WentOut.astro";
 import WordsChanged from "../collab/WordsChanged.astro";
@@ -62,7 +63,8 @@ const pushedRef = c.pushedBy?.ref ?? null;
 const pushedTo: string | null =
   pushedRef === null ? null : pushedRef.replace(/^refs\/(heads|tags)\//, "");
 const sessionUrl = p?.sessions.at(-1)?.url ?? null;
-const linked = Astro.locals.me !== null;
+const me = Astro.locals.me;
+const linked = me !== null;
 // An agent put it on the default branch by itself, so nobody has judged it: what they'd have judged it by stands first,
 // and where to say what's wrong (githost#1114): on the request it answers, or on an issue of its own.
 const straight = read.straightIn;
@@ -78,7 +80,11 @@ const goalFor = straight?.goal?.issue?.title ?? straight?.goal?.words;
 const jobFor = straight?.job === undefined || straight.goalDays !== undefined ? undefined
   : straight.asked?.requests.length === 1 ? straight.asked.requests[0]?.title
   : goalFor !== undefined && goalFor.length <= TITLE_MOST ? goalFor : undefined;
-const tell = straight === undefined || !linked ? undefined
+// Its agent waits for an answer: Done or Not yet, after what changed, are then the only ways to give one (githost#1142).
+const answer = straight?.answer;
+/** The list of what's gone, where there is one, is what an answer goes by, so it comes right after it; else after the files. */
+const byWords = straight?.words !== undefined && straight.words !== "unread";
+const tell = straight === undefined || !linked || answer !== undefined ? undefined
   : request !== undefined ? `${issuePath(name, request)}?${new URLSearchParams({ tell: straight.by })}#comment-body`
   : `${newIssuePath(name)}?${new URLSearchParams({ body: `@${straight.by} In ${c.oid}: ` })}`;
 // What most people came for is the page itself, as this work left it, so it's at the top, however long the request under it.
@@ -132,6 +138,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
           </>
         )}
         {straight.apart.length > 0 && <p>It also put {straight.apart.length + straight.apartMore === 1 ? "this" : "these"} on <span class="mono">{shortRef(branch ?? "")}</span> in the same session, not compared here: {straight.apart.map((a, i) => <>{i > 0 && ", "}<a href={commitPath(name, a.oid)}>{a.title ?? short(a.oid)}</a></>)}{straight.apartMore > 0 && <> and {straight.apartMore} more</>}.</p>}
+        {answer !== undefined && <p class="ink-links">{agent} says this is done, and waits for <a href="#answer-h">your answer</a>, after what changed.</p>}
         {tell !== undefined && <p class="ink-links">{straight.gone === undefined ? <a href={tell}>Is something wrong? Tell {agent}</a> : <GoneAgent shown={agent} why={straight.gone} tell={tell} open={elsewhere} />}</p>}
       </div>
     )}
@@ -142,6 +149,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     </StandingGoal>
   )}
   {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} pageAt={one ? undefined : pageAt} part />}
+  {byWords && answer !== undefined && me !== null && <AnswerHere answer={answer} login={straight.by} shown={agent} viewer={me.login} />}
   <header class="ch">
     {jobFor !== undefined && <h2 class="ch-own">{title}</h2>}
     <div class="ch-card">
@@ -172,6 +180,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
         rather than a loose line and list of its own. */}
     {c.files.length === 0 ? <p class="empty">No file changes.</p> : <Diff split={dv.split} spacesHidden={dv.hidden} files={c.files} tree total={c.totalFiles} load={loadDiff} sides={sides} colors={c.hlLate === true ? withView(commitColorsPath(name, c.oid, from), dv) : undefined} />}
   </section>
+  {!byWords && straight !== undefined && answer !== undefined && me !== null && <AnswerHere answer={answer} login={straight.by} shown={agent} viewer={me.login} />}
 </div>
 <style>
   /* Over the files' sheets, the head is on their inset (section-head.css). */

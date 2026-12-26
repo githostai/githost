@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  claimed,
   daysStanding,
   goalAt,
   issuesOf,
@@ -233,4 +234,31 @@ void test("a goal that had stood for days when its agent pushed: whole days, and
   assert.equal(daysStanding(day, 6.5 * day), 5);
   // Set by a clock a moment ahead of the push's.
   assert.equal(daysStanding(5, 0), undefined);
+});
+
+void test("which goal waits for an answer: the one it was pushed under, said to be done, and nothing since", () => {
+  const claim = (at: number, version: number): Act => ({
+    ...act(at, version),
+    kind: "claim",
+    evidence: [],
+  });
+  const first = set(100, 1, 3);
+  const then = goalAt([first], 200, "harbor/host");
+  const waits = (...since: Act[]): number | undefined =>
+    claimed([...since, first], then);
+  assert.equal(waits(), undefined, "it hasn't said so");
+  assert.equal(waits(claim(300, 1)), 1);
+  assert.equal(waits(call(400, 1, "done"), claim(300, 1)), undefined);
+  assert.equal(waits(call(400, 1, "not_yet"), claim(300, 1)), undefined);
+  assert.equal(
+    waits(claim(600, 1), call(400, 1, "not_yet"), claim(300, 1)),
+    1,
+    "sent back, and it says so again",
+  );
+  assert.equal(
+    waits(claim(600, 2), set(500, 2, 4), call(400, 1, "done")),
+    undefined,
+    "it's another goal that waits",
+  );
+  assert.equal(claimed([claim(300, 1), first], undefined), undefined);
 });
