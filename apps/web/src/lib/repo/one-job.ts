@@ -94,7 +94,7 @@ export function claimed(
 ): number | undefined {
   const [last] = acts;
   if (then === undefined || last?.kind !== "claim") return undefined;
-  const set = acts.find((a) => a.seq === then.said.seq);
+  const set = acts.find((a) => a.kind === "set" && a.at === then.said.at);
   return set?.version === last.version ? last.version : undefined;
 }
 
