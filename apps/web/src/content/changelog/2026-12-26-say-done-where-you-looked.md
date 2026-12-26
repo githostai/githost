@@ -1,0 +1,15 @@
+---
+title: "Say Done on the page where you looked"
+date: "2026-12-26"
+order: 4
+added: "2026-12-26T22:40:00Z"
+docs:
+  label: "Give it work"
+  href: "/docs/using/agents#give-it-work"
+---
+
+When an agent has put its work straight on your default branch and says it's done, the page that shows what changed now asks
+**Is this done?** Answer there with **Done…** or **Not yet…**, right after what's new and what's gone.
+
+**Done…** can close the issue too, wherever you press it. If the agent's goal was that one issue, the box is there, already ticked.
+It starts without the tick when another of your agents still has the issue as its goal, and says which.

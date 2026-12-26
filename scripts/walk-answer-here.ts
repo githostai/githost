@@ -110,7 +110,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "and they come after what's gone, and before the files",
     waits.lastIndexOf(LOST) < waits.indexOf("Is this done?") &&
-      waits.indexOf("Is this done?") < waits.indexOf("As the host recorded"),
+      waits.indexOf("Is this done?") < waits.indexOf("Authored by"),
   );
   for (const width of [390, 1440])
     for (const colorScheme of ["light", "dark"] as const) {
