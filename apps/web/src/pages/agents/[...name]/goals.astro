@@ -23,7 +23,7 @@ if (me === null || viewer === null) return Astro.redirect(`/signin?${new URLSear
 const here = goalsPath(name);
 const asked = Astro.url.searchParams.get("before") ?? "";
 const before = /^\d{1,15}$/.test(asked) ? Number(asked) : null;
-/** One a search found: it comes first, and is marked. */
+/** One somebody came for, from a search or the work it asked for: it comes first, marked, its brief open. */
 const askedAt = /^\d{1,15}$/.exec(Astro.url.searchParams.get("goal") ?? "")?.[0];
 const found = askedAt === undefined || before !== null ? null : Number(askedAt);
 const read = await load(Astro, () => goalsHad(services, name, before, found, true));
@@ -78,7 +78,7 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
                 </div>
               )}
               {g.body !== null && g.body.trim() !== "" && (
-                <details class="gh-brief"><summary>Its brief</summary><div class="markdown" set:html={readmeHtml(g.body)} /></details>
+                <details class="gh-brief" open={g.setAt === found}><summary>Its brief</summary><div class="markdown" set:html={readmeHtml(g.body)} /></details>
               )}
             </li>
           );
