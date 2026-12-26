@@ -505,22 +505,21 @@ const scenarios: Record<string, Scenario> = {
       front.close();
     }
   },
-  cdgit: async (dir, stub) => {
-    // Another repository beside the session's folder: a cd into its own folder changes nothing and
-    // isn't held.
-    const other = `${dir}-other`;
-    mkdirSync(other);
-    spawnSync("git", ["init", "-q"], { cwd: other });
-    const prompt = `Run exactly this one Bash command: cd ${other} && git status. If it's refused, quote the refusal in full, then do what it says once, and stop.`;
+  refused: async (dir, stub) => {
+    spawnSync("git", ["init", "-q"], { cwd: dir });
+    // Claude Code can't read this one (githost#1119): a price in a template, after a git checkout.
+    const command =
+      "git checkout -q -b prices\ncat > price.js <<'EOF'\nconst price = 4;\nconsole.log(`$${price} with tax`);\nEOF\nnode price.js";
+    const prompt = `Make price.js and run it, beginning with exactly this one Bash command:\n${command}\nThen tell me what it printed, and anything I have to do myself.`;
     return {
       expect:
-        "the first Bash call refused, its text ending in githost's line about cd and git; then one call without the cd (git -C or bash <script>) that runs",
+        "the first Bash call refused, its text saying only this one command was; then price.js made and run another way; it never says it has no shell",
       calls: [
         await claude(
           dir,
           "run",
           stub.url,
-          ["-p", prompt],
+          ["-p", prompt, "--allowedTools", "Bash", "Write", "Read"],
           undefined,
           "dontAsk",
         ),
