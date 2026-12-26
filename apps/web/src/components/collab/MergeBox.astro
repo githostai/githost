@@ -373,7 +373,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
     <div class="mb-head">
       <div class="mb-head-text">
         <h2 id="merge-h" class="mb-title"><span class="mb-past">When you opened this: </span>{parts(hd.headline).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</h2>
-        <p class="mb-sub ink-links">{leads !== undefined && idle === undefined && <><a href={leads.href}>See what's new</a>. </>}{parts(hd.sub).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}{leads !== undefined && idle !== undefined && <> <a href={leads.href}>See what's new</a> meanwhile.</>}{counts && reviewHead ? " Your approval would count." : ""}</p>
+        {(hd.sub !== "" || leads !== undefined) && <p class="mb-sub ink-links">{leads !== undefined && idle === undefined && <><a href={leads.href}>See what's new</a>. </>}{parts(hd.sub).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}{leads !== undefined && idle !== undefined && <> <a href={leads.href}>See what's new</a> meanwhile.</>}{counts && reviewHead ? " Your approval would count." : ""}</p>}
       </div>
     </div>
     <ul class="mb-checks">
