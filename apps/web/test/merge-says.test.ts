@@ -3,14 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mergeSays, saidYes, testedBy } from "../src/lib/merge-says.ts";
 
-const on = (tested: Parameters<typeof mergeSays>[0]["tested"], more = {}) =>
-  mergeSays({ tested, approved: false, clean: true, base: "main", ...more });
-
 void test("with no checks and no approval, it says that nothing has tested it and who judges it, and isn't green", () => {
   assert.equal(testedBy([], []), "none");
   assert.equal(
-    on("none"),
-    "No conflicts with main. No checks ran, so nothing has tested it. Whether the work is right is for you to judge.",
+    mergeSays("none", false),
+    "No checks ran, so nothing has tested it. Whether the work is right is for you to judge.",
   );
   assert.equal(saidYes("none", false), false);
 });
@@ -22,8 +19,8 @@ void test("checks that passed are said and are green, and still aren't a verdict
   );
   assert.equal(testedBy([], [{ state: "success" }]), "passed");
   assert.equal(
-    on("passed"),
-    "No conflicts with main, and its checks passed. Whether the work is right is for you to judge.",
+    mergeSays("passed", false),
+    "Its checks passed. Whether the work is right is for you to judge.",
   );
   assert.equal(saidYes("passed", false), true);
 });
@@ -38,20 +35,17 @@ void test("githost's own note of overlapping work isn't a test, and a skipped ch
     "quiet",
   );
   assert.equal(
-    on("quiet"),
-    "No conflicts with main. Whether the work is right is for you to judge.",
+    mergeSays("quiet", false),
+    "Whether the work is right is for you to judge.",
   );
 });
 
 void test("somebody who may not read the checks isn't told that none ran", () => {
   assert.equal(testedBy(null, []), "unread");
-  assert.doesNotMatch(on("unread"), /check/);
+  assert.doesNotMatch(mergeSays("unread", false), /check/);
 });
 
 void test("once somebody has approved it, the judging isn't handed to the reader again", () => {
-  assert.equal(
-    on("passed", { approved: true }),
-    "No conflicts with main, and its checks passed.",
-  );
+  assert.equal(mergeSays("passed", true), "Its checks passed.");
   assert.equal(saidYes("none", true), true);
 });

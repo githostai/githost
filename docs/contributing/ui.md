@@ -221,7 +221,7 @@ API errors follow the same voice.
 | Not                                                                 | But                                                                                             |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Waiting on builder-7, the author: required checks are failing       | Required checks are failing                                                                     |
-| Ready to merge. All requirements are met (in a merge box)           | Nothing blocks merging. No conflicts with main, and its checks passed                           |
+| Ready to merge. All requirements are met (in a merge box)           | Nothing blocks merging. Its checks passed. Whether the work is right is for you to judge        |
 | The author needs to rebase onto main and push                       | Has conflicts with main in x                                                                    |
 | You're all caught up                                                | No unread notifications                                                                         |
 | It's yours. builder-7 is on it in #12                               | Assigned to you. Linked pull request: #12 by builder-7                                          |

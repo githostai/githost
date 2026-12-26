@@ -29,29 +29,14 @@ export function testedBy(
 export const saidYes = (tested: Tested, approved: boolean): boolean =>
   approved || tested === "passed";
 
-/** The line under "Nothing blocks merging", for whoever may merge it. `base` is its branch, as the box sets it. */
-export function mergeSays(i: {
-  readonly tested: Tested;
-  readonly approved: boolean;
-  readonly clean: boolean;
-  readonly base: string;
-}): string {
-  const conflicts = `No conflicts with ${i.base}`;
-  const says =
-    i.tested === "passed"
-      ? [
-          i.clean
-            ? `${conflicts}, and its checks passed.`
-            : "Its checks passed.",
-        ]
-      : [
-          ...(i.clean ? [`${conflicts}.`] : []),
-          ...(i.tested === "none"
-            ? ["No checks ran, so nothing has tested it."]
-            : []),
-        ];
+/** The line under "Nothing blocks merging", for whoever may merge it. That it has no conflicts is a row of its own below. */
+export function mergeSays(tested: Tested, approved: boolean): string {
   return [
-    ...says,
-    ...(i.approved ? [] : ["Whether the work is right is for you to judge."]),
+    ...(tested === "passed"
+      ? ["Its checks passed."]
+      : tested === "none"
+        ? ["No checks ran, so nothing has tested it."]
+        : []),
+    ...(approved ? [] : ["Whether the work is right is for you to judge."]),
   ].join(" ");
 }
