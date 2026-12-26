@@ -7,7 +7,7 @@
 //! only on this machine, only while its session is the runner's, and is never a credential githost
 //! accepts.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::Duration;
@@ -234,12 +234,11 @@ fn answer(r: impl std::io::Read, mut w: impl Write, lookup: &Lookup) -> std::io:
 /// tool (`alive`): the agent reads it with what that tool answers. `asked` is what Claude Code says of the tool. A
 /// subagent's is passed over, as what it hears ends with it. So is a plugin's own call, which no agent reads the answer
 /// of: githost's asks for deliveries every 25 seconds, so it took nearly all there was (githost#985).
-pub fn left_word(file: &std::path::Path, asked: impl Read) -> Option<serde_json::Value> {
+pub fn left_word(file: &std::path::Path, asked: &serde_json::Value) -> Option<serde_json::Value> {
     // Nearly always, and before anything else: it's looked for at every tool.
     if !file.exists() {
         return None;
     }
-    let asked: serde_json::Value = serde_json::from_reader(asked).ok()?;
     let plugins = asked["tool_use_id"]
         .as_str()
         .is_some_and(|id| id.starts_with("toolu_plugin_"));
@@ -524,21 +523,22 @@ mod tests {
     fn a_word_left_for_the_agent_is_heard_once_and_by_no_subagent() {
         let d = crate::util::TestDir::new("left-word");
         let file = d.join("word");
-        let tool = |more: &str| format!(r#"{{"tool_name":"Bash"{more}}}"#);
-        assert_eq!(left_word(&file, tool("").as_bytes()), None);
+        let tool = serde_json::json!({ "tool_name": "Bash" });
+        assert_eq!(left_word(&file, &tool), None);
         std::fs::write(&file, "\n\nit can't be read").unwrap();
-        let subagents = tool(r#","agent_id":"a1""#);
-        assert_eq!(left_word(&file, subagents.as_bytes()), None);
+        let subagents = serde_json::json!({ "tool_name": "Bash", "agent_id": "a1" });
+        assert_eq!(left_word(&file, &subagents), None);
         // As githost's plugin asks for deliveries, in Claude Code 2.1.354.
-        let plugins =
-            r#"{"tool_name":"mcp__githost__take_delivery","tool_use_id":"toolu_plugin_5d79"}"#;
-        assert_eq!(left_word(&file, plugins.as_bytes()), None);
-        let said = left_word(&file, tool("").as_bytes()).unwrap();
+        let plugins = serde_json::json!({
+            "tool_name": "mcp__githost__take_delivery", "tool_use_id": "toolu_plugin_5d79"
+        });
+        assert_eq!(left_word(&file, &plugins), None);
+        let said = left_word(&file, &tool).unwrap();
         assert_eq!(
             said["hookSpecificOutput"],
             serde_json::json!({ "hookEventName": "PreToolUse", "additionalContext": "it can't be read" })
         );
-        assert_eq!(left_word(&file, tool("").as_bytes()), None);
+        assert_eq!(left_word(&file, &tool), None);
         assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 0);
     }
 

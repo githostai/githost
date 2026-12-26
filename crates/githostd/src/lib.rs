@@ -3,6 +3,7 @@
 
 pub mod agent_folders;
 pub mod agents_settings;
+pub mod apart;
 pub mod api;
 // The machine door's `/port`: only githost's containers serve it.
 #[cfg(unix)]
