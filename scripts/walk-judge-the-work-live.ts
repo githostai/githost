@@ -313,6 +313,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     ]);
     await four(async (as) => {
       await page.goto(at(dearer));
+      await box.getByText("Nothing blocks merging").waitFor();
       const words = flat(await page.locator(".words").innerText());
       check(
         `${as}: the prices are one list, with how far each moved`,
