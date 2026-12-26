@@ -255,7 +255,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const work = await commit(
     "main",
-    `Make the jetty page readable on a phone\n\nFixes #${String(jetty)}`,
+    `Make the jetty page readable on a phone\n\nRefs ${REPO}#${String(jetty)}`,
     "hire/jetty.html",
     pageOf("Slipway", without),
     before,
@@ -280,6 +280,20 @@ export default async function walk(w: Walk): Promise<void> {
         t.includes(`#${String(jetty)}`),
     );
   }
+
+  await tool(team, token, "comment", {
+    repo: REPO,
+    number: jetty,
+    markdown: "Done. You can now read the jetty page on a phone.",
+  });
+  await page.goto(`${base}/${REPO}/issues/${String(jetty)}`);
+  await said("issue-referred");
+  check(
+    "a commit that only refers to the issue leads there in words too",
+    (await page
+      .getByRole("link", { name: "See what changed" })
+      .getAttribute("href")) === `/${REPO}/commit/${String(work["commit"])}`,
+  );
 
   await page.goto(`${base}/${REPO}/issues/${String(own)}`);
   await said("issue-merged");

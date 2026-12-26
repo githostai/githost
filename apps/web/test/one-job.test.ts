@@ -1,7 +1,7 @@
 // Which of an agent's pushes to main were one job (githost#1114).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { jobOf, since } from "../src/lib/repo/one-job.ts";
+import { issuesOf, jobOf, since } from "../src/lib/repo/one-job.ts";
 
 /** Pushes oldest first, each its commits' messages oldest first: commit 1 is the first of the first, and so on. */
 const made = (
@@ -69,6 +69,18 @@ void test("where none names an issue, a push stands alone, and the others are na
   const job = jobOf(all.run, all.commits, "2", "harbor/host");
   assert.deepEqual(job?.beside, ["1"]);
   assert.deepEqual(read(all, "2"), ["2"]);
+});
+
+void test("a push may say what it's for without closing it", () => {
+  const all = made(["The prices\n\nRefs harbor/host#1"], ["Remove a file"]);
+  assert.deepEqual(read(all, "2", 0), ["1", "2"]);
+  const of = (m: string): string[] => issuesOf(m, "harbor/host");
+  assert.deepEqual(of("Prices (#1)\n\nPart of Ada/site#2"), [
+    "harbor/host#1",
+    "ada/site#2",
+  ]);
+  assert.deepEqual(of("Fixes #3, after what #1 said (#2)"), ["harbor/host#3"]);
+  assert.deepEqual(of("As in #7, 3 more"), []);
 });
 
 void test("a commit that isn't in them has no job", () => {

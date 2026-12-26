@@ -12,7 +12,7 @@ import {
   askedOnPage,
 } from "./asked-for.ts";
 import { bodies, onRepo, people } from "./collab.ts";
-import { closes, jobOf, since } from "./one-job.ts";
+import { issuesOf, jobOf, since } from "./one-job.ts";
 import { commitPulls } from "./read.ts";
 import { type WordsChanged, wordsChanged } from "./words-changed.ts";
 
@@ -55,7 +55,7 @@ export interface CommitRead {
 const PUSHED = 50;
 /** The pushes named beside it. */
 const APART = 5;
-/** How much of what their messages say is sent to ask what they're for, and how many issues they close. */
+/** How much of what their messages say is sent to ask what they're for, and how many issues they name. */
 const MESSAGE = 2_000;
 const CLOSED = 20;
 const NOTHING = /^0+$/;
@@ -100,7 +100,7 @@ async function straightIn(
     job === undefined
       ? [commit]
       : since(job, undefined).flatMap((step) => step.commits);
-  const named = (job?.closes ?? closes(commit.message, at.name))
+  const named = (job?.issues ?? issuesOf(commit.message, at.name))
     .slice(0, CLOSED)
     .map((n) => `Fixes ${n}`)
     .join("\n");
