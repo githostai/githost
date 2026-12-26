@@ -1016,6 +1016,113 @@ function selectTipBefore(
     .toArray()[0]?.old;
 }
 
+/** A move of a ref, as what one push did to it. */
+type PushedRow = {
+  readonly seq: number;
+  readonly old: string;
+  readonly new: string;
+  readonly act: number;
+  readonly agentId: number | null;
+  readonly session: string | null;
+  readonly reason: Repo.RefReason;
+  readonly replaced: number;
+  readonly at: Repo.Millis;
+};
+const PUSHED_ROW =
+  "seq, old, new, act, agent_id AS agentId, session, reason, replaced, at";
+
+/**
+ * The move of `ref` that brought commit `oid`: the one that first put it at the tip, or else the first among the latest
+ * TIP_BEFORE_MOVES since `at`, when the commit was made. The second is a guess by the clock, so whoever uses it makes sure
+ * that the commit is in it (githost#1114). Undefined when there's neither.
+ */
+function selectPushWith(
+  sql: SqlStorage,
+  ref: string,
+  oid: string,
+  at: number,
+): PushedRow | undefined {
+  return (
+    sql
+      .exec<PushedRow>(
+        `SELECT ${PUSHED_ROW} FROM ref_log INDEXED BY ref_log_new WHERE new = ? AND ref = ? ORDER BY seq LIMIT 1`,
+        oid,
+        ref,
+      )
+      .toArray()[0] ??
+    sql
+      .exec<PushedRow>(
+        `SELECT ${PUSHED_ROW} FROM (SELECT * FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT ?) WHERE at >= ? ORDER BY seq LIMIT 1`,
+        ref,
+        TIP_BEFORE_MOVES,
+        at,
+      )
+      .toArray()[0]
+  );
+}
+
+/** The moves of a ref on each side of a push that are looked through for the rest of its pusher's work. */
+const PUSHES_AROUND = 20;
+
+/** The pushes of `ref` that whoever made `row` made in the same session, near it. */
+interface PushesAround {
+  /** Those with nothing between them, `row` among them, oldest first. */
+  readonly run: readonly PushedRow[];
+  /** The others, oldest first: somebody else's work, or a merge, stands between. */
+  readonly apart: readonly PushedRow[];
+}
+
+/**
+ * What `row`'s pusher put on `ref` around it (githost#1114): agents push a job in several steps, often with a tidy-up last,
+ * so one push alone can be a deleted file while the work is in the push before it. Two seeks of ref_log_ref.
+ */
+function selectPushesAround(
+  sql: SqlStorage,
+  ref: string,
+  row: PushedRow,
+): PushesAround {
+  const before = sql
+    .exec<PushedRow>(
+      `SELECT ${PUSHED_ROW} FROM ref_log WHERE ref = ? AND seq < ? ORDER BY seq DESC LIMIT ?`,
+      ref,
+      row.seq,
+      PUSHES_AROUND,
+    )
+    .toArray();
+  const after = sql
+    .exec<PushedRow>(
+      `SELECT ${PUSHED_ROW} FROM ref_log WHERE ref = ? AND seq > ? ORDER BY seq LIMIT ?`,
+      ref,
+      row.seq,
+      PUSHES_AROUND,
+    )
+    .toArray();
+  const theirs = (r: PushedRow): boolean =>
+    r.agentId === row.agentId &&
+    r.session === row.session &&
+    r.reason === row.reason &&
+    r.new !== ZERO_OID;
+  // A push that made the ref or replaced what was there builds on nothing before it.
+  const builds = (r: PushedRow): boolean =>
+    r.old !== ZERO_OID && r.replaced === 0;
+  const endsAt = (n: number, all: readonly PushedRow[]): number =>
+    n < 0 ? all.length : n;
+  const back = builds(row)
+    ? endsAt(
+        before.findIndex((r) => !theirs(r) || !builds(r)),
+        before,
+      )
+    : 0;
+  const on = endsAt(
+    after.findIndex((r) => !theirs(r) || !builds(r)),
+    after,
+  );
+  return {
+    run: [...before.slice(0, back).reverse(), row, ...after.slice(0, on)],
+    apart: [...before.slice(back).reverse(), ...after.slice(on)].filter(theirs),
+  };
+}
+
 /** One row of the acceptance log: who by name, as recorded, and the update. */
 type AcceptanceLogRow = {
   readonly seq: number;
@@ -1840,6 +1947,8 @@ export {
   isTip,
   selectLastTip,
   selectTipBefore,
+  selectPushWith,
+  selectPushesAround,
   selectRefLog as selectLog,
   logSeqFrom,
   selectFilteredLog,

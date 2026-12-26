@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./alarm-at": "./src/alarm-at.ts",
+    "./closing-words": "./src/closing-words.ts",
     "./failure-line": "./src/failure-line.ts",
     "./held-words": "./src/held-words.ts",
     "./start-words": "./src/start-words.ts",

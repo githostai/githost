@@ -12,6 +12,7 @@ import {
 } from "../src/issues/issues-asked.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
   AGENT,
@@ -27,6 +28,8 @@ const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "write");
 const other = acting(OTHER, "write");
 const agent = acting(AGENT, "write", OWNER);
+/** Where agents' account numbers start. */
+const AGENT_IDS = 2 ** 30;
 const A = "a".repeat(40);
 const B = "b".repeat(40);
 
@@ -40,10 +43,10 @@ const issue = (
     .number;
 
 let branch = 0;
-const pull = (access: Repo.ContextAccess, body: string): number =>
+const pull = (access: Repo.ContextAccess, body: string, by = agent): number =>
   PullsOps.openPull(
     access,
-    agent,
+    by,
     {
       create: {
         title: "Done",
@@ -239,5 +242,118 @@ describe("what a pull request was asked for", () => {
       return askedOf(access, p, "ines/app");
     });
     expect(asked).toBeUndefined();
+  });
+
+  it("is still said once its own agent merged it, until a person has reviewed it", async () => {
+    // An agent's account by its number, which the fixtures' own isn't.
+    const own = acting(AGENT_IDS, "write", OWNER);
+    const out = await withCollab((access) => {
+      const merged = (
+        by: Issues.Acting,
+        reviews: readonly Issues.Acting[],
+      ): { byItself: true | undefined; asked: boolean } => {
+        const p = pull(access, `Fixes #${String(issue(access, "Rates"))}`, own);
+        for (const who of reviews)
+          PullsOps.submitReview(access, who, p, { event: "APPROVE" }, T0 + 1);
+        PullsOps.recordMerged(
+          access,
+          by,
+          p,
+          { at: T0 + 2, by: by.actor, oid: B, method: "merge" },
+          null,
+        );
+        const page = PullsOps.readPullPage(access, owner, p, {
+          askedAs: "ines/app",
+        });
+        return { byItself: page.byItself, asked: page.asked !== undefined };
+      };
+      return [
+        merged(own, []),
+        merged(own, [acting(AGENT_IDS + 1, "write", OWNER)]),
+        merged(own, [person]),
+        merged(owner, []),
+      ];
+    });
+    const alone = { byItself: true, asked: true };
+    const seen = { byItself: undefined, asked: false };
+    expect(out).toEqual([alone, alone, seen, seen]);
+  });
+});
+
+describe("the push that brought a commit", () => {
+  it("is the one that put it at the tip, or the first since it was made, among the latest", async () => {
+    const out = await withCollab(({ context: { sql } }) => {
+      const main = "refs/heads/asked";
+      const oid = (n: number): string => n.toString(16).padStart(40, "0");
+      for (const [old, next, at] of [
+        [1, 2, 100],
+        [2, 5, 200],
+        [5, 6, 300],
+      ] as const)
+        sql.exec(
+          "INSERT INTO ref_log (ref, old, new, act, at) VALUES (?, ?, ?, 0, ?)",
+          main,
+          oid(old),
+          oid(next),
+          at,
+        );
+      const brought = (n: number, at: number): string | undefined =>
+        RefsSql.selectPushWith(sql, main, oid(n), at)?.new;
+      return [brought(5, 0), brought(4, 150), brought(4, 200), brought(9, 301)];
+    });
+    const five = "5".padStart(40, "0");
+    expect(out).toEqual([five, five, five, undefined]);
+  });
+
+  it("comes with its pusher's others beside it, until somebody else's work, another session, or a push that replaced", async () => {
+    const out = await withCollab(({ context: { sql } }) => {
+      const main = "refs/heads/around";
+      const oid = (n: number): string => n.toString(16).padStart(40, "0");
+      for (const [old, next, agent, session, replaced] of [
+        [0, 1, 7, "s", 0],
+        [1, 2, 7, "s", 0],
+        [2, 3, 8, "s", 0],
+        [3, 4, 7, "s", 0],
+        [4, 5, 7, "s", 0],
+        [5, 6, 7, "t", 0],
+        [6, 7, 7, "s", 1],
+        [7, 8, 7, "s", 0],
+      ] as const)
+        sql.exec(
+          "INSERT INTO ref_log (ref, old, new, agent_id, session, replaced, act, at) VALUES (?, ?, ?, ?, ?, ?, 0, 1)",
+          main,
+          oid(old),
+          oid(next),
+          agent,
+          session,
+          replaced,
+        );
+      const around = (n: number): (readonly number[])[] => {
+        const row = RefsSql.selectPushWith(sql, main, oid(n), 0);
+        if (row === undefined) return [];
+        const { run, apart } = RefsSql.selectPushesAround(sql, main, row);
+        return [
+          run.map((r) => Number.parseInt(r.new, 16)),
+          apart.map((r) => Number.parseInt(r.new, 16)),
+        ];
+      };
+      return [around(1), around(2), around(4), around(7), around(8)];
+    });
+    expect(out).toEqual([
+      [
+        [1, 2],
+        [4, 5, 7, 8],
+      ],
+      [[2], [1, 4, 5, 7, 8]],
+      [
+        [4, 5],
+        [1, 2, 7, 8],
+      ],
+      [
+        [7, 8],
+        [1, 2, 4, 5],
+      ],
+      [[8], [1, 2, 4, 5, 7]],
+    ]);
   });
 });

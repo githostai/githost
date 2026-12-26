@@ -94,6 +94,16 @@ const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
     method: "GET",
+    path: "/issues/asked",
+    accepts: read,
+    subrequests: 4,
+    summary:
+      'What a commit that no pull request brought was asked for (Issues.Asked, githost#1114): the issues that `text`, its message (at most 2,000 characters), closes ("Fixes #3"), the first 3 in the words of whoever asked, with what they added later. `as` is this repository, as `owner/name`. issues:read.',
+    rows: { read: 200, written: 0 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
     path: "/issues/templates",
     accepts: read,
     subrequests: 7,

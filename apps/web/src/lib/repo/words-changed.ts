@@ -109,7 +109,7 @@ export const pagesIn = (p: PageWords): number =>
 export interface Reads {
   readonly changedFiles: (
     repo: string,
-    q: { base: string; head: string; pull: number },
+    q: { base: string; head: string; pull: number | undefined },
   ) => Promise<{
     files: Pick<
       CodeDiffFile,
@@ -120,7 +120,7 @@ export interface Reads {
   /** Each file's text at a commit, by its path: none for one that's too long or isn't text. */
   readonly texts: (
     repo: string,
-    q: { ref: string; paths: readonly string[]; pull: number },
+    q: { ref: string; paths: readonly string[]; pull: number | undefined },
   ) => Promise<ReadonlyMap<string, string>>;
 }
 
@@ -131,8 +131,9 @@ export interface Reads {
 export async function wordsChanged(
   code: Reads,
   repo: string,
+  /** A pull request, or without a number, a commit against its parent. */
   pull: {
-    readonly number: number;
+    readonly number: number | undefined;
     readonly base: string;
     readonly head: string;
     /**
@@ -234,7 +235,7 @@ export async function wordsChanged(
   } catch (e) {
     console.error(
       failureLine(
-        `the words pull request ${String(pull.number)} changes couldn't be compared`,
+        `the words ${pull.number === undefined ? `commit ${pull.head}` : `pull request ${String(pull.number)}`} changes couldn't be compared`,
         e,
       ),
     );
