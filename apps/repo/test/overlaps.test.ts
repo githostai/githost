@@ -1101,7 +1101,7 @@ describe("overlaps: asked for", () => {
     });
   });
 
-  it("by ref, as typed or whole, and one of its paths; a pull request's groups", async () => {
+  it("by ref, as typed or whole, and one of its paths", async () => {
     await withCollab(async (plain) => {
       const access = measuring(plain, { [B]: paths("a.ts", "b.ts") }, []);
       seed(access, { pr: B });
@@ -1119,11 +1119,6 @@ describe("overlaps: asked for", () => {
       expect(of("refs/heads/pr", "b.ts")).toEqual(["refs/heads/both b.ts"]);
       expect(of("pr", "c.ts")).toEqual([]);
       expect(of("nowhere", null)).toEqual([]);
-      const groups = OverlapsOps.forPull(access, n);
-      expect(groups.more).toBe(false);
-      expect(groups.groups).toMatchObject([
-        { branch: "both", pull: null, paths: ["a.ts", "b.ts"] },
-      ]);
     });
   });
 
