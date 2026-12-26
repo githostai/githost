@@ -1040,36 +1040,35 @@ interface Written {
  * Of those that rest on the reader's word with their goals not done (githost#1067): the first line is often all that's
  * read, so it can't leave out a job that's still open between the two of them. It says only what githost knows.
  */
-function writtenWords(written: readonly Written[]): {
+function writtenWords(all: readonly Written[]): {
   readonly line: string;
   /** Whose turn it is, where only another word from the reader does anything. */
   readonly turn: string;
 } {
+  // Beside one that's the reader's turn, the others are left to their rows: said together, they'd hide it.
+  const turns = all.filter((w) => w.then === "but");
+  const written = turns.length > 0 ? turns : all;
   const n = written.length;
   const [first] = written;
   if (first === undefined) return { line: "", turn: "" };
   const who = n === 1 ? first.name : `${String(n)} of your agents`;
-  if (written.some((w) => w.then === null))
-    return {
-      line:
-        n === 1
-          ? `${who} hasn't finished, and you wrote to it last.`
-          : `${who} haven't finished, and you wrote to them last.`,
-      turn: "",
-    };
   const read = `${who} read what you wrote and stopped`;
-  return written.every((w) => w.then === "but")
-    ? {
-        line: `${read}.`,
-        turn:
-          n === 1
-            ? "It goes on when you write to it again."
-            : "They go on when you write to them again.",
-      }
-    : {
-        line: `${read}, with ${n === 1 ? "its goal" : "their goals"} not done.`,
-        turn: "",
-      };
+  if (turns.length > 0)
+    return {
+      line: `${read}.`,
+      turn:
+        n === 1
+          ? "It goes on when you write to it again."
+          : "They go on when you write to them again.",
+    };
+  return {
+    line: written.every((w) => w.then === "read")
+      ? `${read}, with ${n === 1 ? "its goal" : "their goals"} not done.`
+      : n === 1
+        ? `${who} hasn't finished, and you wrote to it last.`
+        : `${who} haven't finished, and you wrote to them last.`,
+    turn: "",
+  };
 }
 
 /** That a merge left the reader something to do (githost#1084): no agent waits for it, so it's neither a wait nor counted. */

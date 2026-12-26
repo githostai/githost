@@ -1168,10 +1168,21 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     says({
       written: [
         { name: "keeper", then: null },
-        { name: "scout", then: "but" },
+        { name: "scout", then: "read" },
       ],
     }),
     "2 of your agents haven't finished, and you wrote to them last.|None of your other agents is waiting for you.",
+  );
+  // One that's the reader's turn isn't hidden behind one that isn't.
+  assert.equal(
+    says({
+      written: [
+        { name: "keeper", then: null },
+        { name: "scout", then: "but" },
+        { name: "cleaner", then: "read" },
+      ],
+    }),
+    "scout read what you wrote and stopped. It goes on when you write to it again.|None of your other agents is waiting for you.",
   );
   // Whose turn it is: only where nothing but the reader's next word gets it going.
   assert.equal(
