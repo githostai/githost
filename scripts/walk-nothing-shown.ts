@@ -102,6 +102,17 @@ export default async function walk(w: Walk): Promise<void> {
     .locator("> summary")
     .click();
   await see.waitFor();
+  const titles = (
+    await page
+      .locator(".nt-sender", { has: see })
+      .locator(".n-title")
+      .allInnerTexts()
+  ).join(" | ");
+  check(
+    "a goal that's an issue is told by its title",
+    titles.includes(`is done: ${TITLE}`) && !titles.includes(`${REPO}#`),
+    titles,
+  );
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });

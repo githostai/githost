@@ -1,6 +1,28 @@
 // What a thread's subject is, from its type and URL alone, so the notifications page and its links
 // agree, and a test can run it without the rest of the inbox.
 
+import { goalInMessage } from "@githost/lib/inbound";
+import {
+  goalWords,
+  onlyRef,
+  type RefsNow,
+  type StatusRef,
+} from "../status-refs.ts";
+
+/** The issue that's all the goal in a message's title is, "scout says its goal is done: harbor/tides#12"; null for any other. */
+export function goalRef(title: string): StatusRef | null {
+  const goal = goalInMessage(title);
+  return goal === null ? null : onlyRef(goal);
+}
+
+/** Such a title with the issue's own in place of its name, where the reader may see it. */
+export function goalTitled(title: string, links: RefsNow): string {
+  const goal = goalInMessage(title);
+  return goal === null || goal === ""
+    ? title
+    : title.slice(0, -goal.length) + goalWords(goal, links);
+}
+
 /**
  * The act a notice about an agent asks, named by the page it opens: githost says it in the link it
  * gives (apps/auth telling-ops `failure`), so the line can offer it as a button (program#393). A
