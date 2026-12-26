@@ -1,6 +1,6 @@
 ---
 /**
- * On a merged pull request's card: whether the change is on its website yet, and where to open it (githost#1056), from
+ * On a merged pull request's card, and a commit's page: whether the change is on its website yet, and where to open it (githost#1056), from
  * the deployments githost has a record of for the commit the merge made. The page keeps up, so it goes from "going out"
  * to "live" while somebody waits.
  *
@@ -21,7 +21,7 @@ const shown = places.slice(0, PLACES_SHOWN);
 const live = places.some((p) => p.now === "live");
 const on = (log: string): string => onSite(log, Astro.url.origin);
 const more = places.length - shown.length;
-const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over: "history", replaced: "history" } as const;
+const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over: "history", replaced: "history", unseen: "clock", unsure: "clock" } as const;
 ---
 <ul class="mb-out" data-live-key="went-out">
   {shown.map((p) => (
@@ -32,6 +32,8 @@ const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over:
           : p.now === "going" ? <><strong>It's going out</strong> to {p.environment} now.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See how it's going{on(p.log)}</a></>}</>
           : p.now === "waits" ? <><strong>It's waiting to go out</strong> to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See what for{on(p.log)}</a></>}</>
           : p.now === "failed" ? <>{live ? <><strong>It didn't get</strong> to {p.environment}: putting it there failed.</> : <><strong>It's merged, but it isn't live:</strong> putting it on {p.environment} failed.</>} <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener">See what went wrong{p.log !== undefined && on(p.log)}</a></>
+          : p.now === "unseen" ? <><strong>githost hasn't seen this go out</strong> to {p.environment} yet. The last time it saw anything go out there was <Time at={p.at} />. <a href={environmentPath(repo, p.environment)}>See what's there now</a></>
+          : p.now === "unsure" ? <>Something went out to {p.environment} <Time at={p.at} />, and githost can't tell whether this was in it. <a href={environmentPath(repo, p.environment)}>See what's there now</a></>
           : p.now === "replaced" ? <>It went out to {p.environment} <Time at={p.at} />. <a href={environmentPath(repo, p.environment)}>See what's there now</a></>
           : <>It went out to {p.environment}, and isn't what's there now. <a href={environmentPath(repo, p.environment)}>See what is</a></>}
       </p>
@@ -46,5 +48,5 @@ const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over:
   .mb-out-live .mb-out-m { color: var(--fg-success); }
   .mb-out-failed .mb-out-m { color: var(--fg-danger); }
   .mb-out-t { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-  .mb-out-over, .mb-out-replaced { color: var(--fg-muted); }
+  .mb-out-over, .mb-out-replaced, .mb-out-unsure { color: var(--fg-muted); }
 </style>

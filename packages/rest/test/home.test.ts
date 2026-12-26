@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
 import { HttpError } from "@githost/lib/http-error";
-import { BOUNDS, homeStatuses, homeStops } from "../src/home.ts";
+import { BOUNDS, countedSince, homeStatuses, homeStops } from "../src/home.ts";
 import { ACME, AGENT, MONA, ORG, SCOUT, mona, within, world } from "./fakes.ts";
 
 /** An agent's row, as its owner's Tenant answers it. */
@@ -294,5 +294,17 @@ void describe("homeStops", () => {
       (e) => e instanceof HttpError && e.status === 404,
     );
     assert.deepEqual(asked, []);
+  });
+});
+
+void describe("countedSince", () => {
+  void it("counts from the first owner's, so a first agent of one's own doesn't make a team's days uncounted", () => {
+    const of = (...since: readonly (number | null)[]) =>
+      countedSince(since.map((n) => ({ a: { since: n } })));
+    assert.equal(of(5, 900), 5);
+    assert.equal(of(900, null, 5), 5);
+    assert.equal(of(null, 900), 900);
+    assert.equal(of(null), null);
+    assert.equal(of(), null);
   });
 });

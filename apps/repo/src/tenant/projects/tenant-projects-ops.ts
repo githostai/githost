@@ -77,6 +77,28 @@ function collaboratorCap(
   return p.token === null ? null : (tokenProjects(access, p) ?? "none");
 }
 
+/** GET /projects/standing: the caller's standing, and what a Project may give them besides (Projects.ListStanding). */
+function listStanding(access: Tenant.ContextAccess): Projects.ListStanding {
+  const p = TenantAuth.principalOf(access);
+  const held = standing(access);
+  if (
+    held === "outside" ||
+    held === "owner" ||
+    held === "owner-reader" ||
+    collaboratorCap(access, p) === "none"
+  )
+    return { standing: held, teams: [], named: null };
+  return {
+    standing: held,
+    // An agent is never given a role through a team, and a person's Tenant has none (standingWith).
+    teams:
+      p.kind === "agent" || access.context.entity.kind !== "Organization"
+        ? []
+        : ReachSql.teamsStanding(access.context.sql, p.id),
+    named: { accountId: p.id, since: rolesEndedAt(access.context, p) },
+  };
+}
+
 /** Who an act of this account's is judged by: itself, whose agent it is, and whoever made it. */
 const answersTo = (account: {
   readonly id: number;
@@ -277,6 +299,8 @@ async function create(
     ownerId: entity.tenantId,
     title,
     makerId: p.kind === "agent" ? p.id : undefined,
+    // Its base role as it's made (projects-sql.ts insertProject): an organization's members write.
+    membersRead: entity.kind === "Organization",
   });
   const token = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "projects", for: p.id },
@@ -308,4 +332,4 @@ async function create(
 }
 
 export type { ProjectMake };
-export { create, rolesEnded, standing, standingWith };
+export { create, listStanding, rolesEnded, standingWith };

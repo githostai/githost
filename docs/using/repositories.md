@@ -371,6 +371,9 @@ with its newest deployment's state, commit, who made it, when, and a link to whe
 **All deployments** lists everything that went out, newest first, and an environment's name lists its
 own. Anyone who can read the repository can see them.
 
+For production, the page also says how many commits on the default branch aren't in what's there now, and the number opens
+them. It goes by git's history, so a change that went out as a copy, from a branch of its own, still counts as missing.
+
 A workflow job records its deployment by naming its `environment`:
 [Report a deployment](ci.md#report-a-deployment) shows how, and an environment can ask for
 [someone's approval](ci.md#approve-whats-deployed) first. Anything else that deploys records each deployment

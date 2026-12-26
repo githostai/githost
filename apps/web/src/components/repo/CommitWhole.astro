@@ -26,6 +26,7 @@ import AskedFor from "../collab/AskedFor.astro";
 import AskedByGoal from "../collab/AskedByGoal.astro";
 import StandingGoal from "../collab/StandingGoal.astro";
 import GoneAgent from "./GoneAgent.astro";
+import WentOut from "../collab/WentOut.astro";
 import WordsChanged from "../collab/WordsChanged.astro";
 
 interface Props {
@@ -110,6 +111,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   <header class="ch">
     <h1 class="ch-title">{jobFor ?? title}</h1>
     {mergedIn !== undefined && <p class="ch-merged"><Icon name="git-merge" size={16} />Merged in <a href={pullPath(name, mergedIn)}>#{mergedIn}</a></p>}
+    {read.places.length > 0 && <WentOut repo={name} places={read.places} />}
     {failed.length > 0 && (
       <p class="ch-failed ink-links"><Icon name="x-circle" size={16} /><span><a href="#checks">{failed.length === 1 ? `${failed[0]?.name ?? ""} failed` : `${plural(failed.length, "check")} failed`}</a>{failed.length === 1
         ? failed[0]?.said !== undefined && <>: <q>{failed[0].said}</q></>
