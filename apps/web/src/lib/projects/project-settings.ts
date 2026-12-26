@@ -9,7 +9,6 @@
 
 import { HttpError } from "@githost/lib/http-error";
 import * as ProjectsClient from "@githost/repo/projects-client";
-import type { DirectoryProject } from "@githost/directory/project-reads";
 import type {
   DeletedFieldVal,
   ProjectPatch,
@@ -17,7 +16,7 @@ import type {
 } from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { located, type Located, type ProjectRoute } from "./project-page";
 import { formText } from "../form";
 
 export interface SettingsPage {
@@ -44,7 +43,7 @@ export interface RefusedSave {
   readonly title: string | undefined;
   readonly description: string | undefined;
   readonly readme: string | undefined;
-  readonly project: DirectoryProject;
+  readonly project: Located;
 }
 
 /**

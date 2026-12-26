@@ -11,18 +11,17 @@
 // link can name a repository the viewer can't read, so links only order what the viewer's own list
 // holds, and never add a name to it.
 //
-// Bounds, in subrequests: the Project's number (1), the viewer's recent repositories (1) and the
-// Project's links (1): 3. Handing on reads nothing.
+// Bounds, in subrequests: the Project, by its number and as the viewer sees it (2), before anything else
+// is read; then the viewer's recent repositories (1) and the Project's links (1): 4. Handing on reads
+// nothing more.
 
+import type { ProjectVal } from "@githost/repo/projects";
 import * as ReadsClient from "@githost/repo/reads";
-import {
-  linkedRepos,
-  type DirectoryProject,
-} from "@githost/directory/project-reads";
+import { linkedRepos } from "@githost/directory/project-reads";
 import { newIssuePath } from "../format";
 import type { Services } from "../services/request";
 import { keySetOf } from "./moves";
-import { located, type ProjectRoute } from "./project-page";
+import { readable, type ProjectRoute } from "./project-page";
 import { backPairs } from "./view-back";
 
 /** How many of the viewer's recent repositories it offers. */
@@ -32,7 +31,7 @@ const REPO_NAME =
   /^([A-Za-z0-9][A-Za-z0-9._-]{0,99})\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})$/;
 
 export interface NewIssuePage {
-  readonly project: DirectoryProject;
+  readonly project: ProjectVal;
   /** The view's path, where the page goes back to. */
   readonly viewPath: string;
   /** What goes on to New issue, as the form's hidden pairs: the title, the place's values. */
@@ -56,8 +55,9 @@ export async function newIssuePage(
   url: URL,
 ): Promise<NewIssuePage | { readonly redirect: string } | undefined> {
   if (!/^[1-9]\d{0,9}$/.test(viewNumber)) return undefined;
-  const project = await located(s, route);
-  if (project === undefined) return undefined;
+  const seen = await readable(s, route);
+  if (seen === undefined) return undefined;
+  const { project } = seen;
   const p = url.searchParams;
   const title = (p.get("title") ?? "").trim().slice(0, 256);
   const values = p
