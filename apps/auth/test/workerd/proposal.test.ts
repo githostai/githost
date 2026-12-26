@@ -24,7 +24,11 @@ import {
   stubOf,
 } from "./replay.ts";
 import { closingReferences } from "../../../repo/src/issues/issues-closing.ts";
-import { nameFrom, namesAfter } from "../../src/proposal/proposal-defaults.ts";
+import {
+  leadFor,
+  nameFrom,
+  namesAfter,
+} from "../../src/proposal/proposal-defaults.ts";
 import { pullWords } from "../../src/proposal/proposal-words.ts";
 import type { Answer } from "./worker.ts";
 
@@ -876,6 +880,22 @@ describe("the press", () => {
       stopped: null,
       state: "started",
     });
+  });
+
+  it("takes another name for a lead githost named after its repository (githost#1093)", async () => {
+    await world();
+    const lead = leadFor("street-names", true);
+    // Another budget, so the second isn't told the first's lead is the one it made.
+    for (const [id, budget, name] of [
+      [ID, PLAN.budget, lead],
+      ["fedcba9876543210fedcba9876543210", 5_000_000, `${lead}-2`],
+    ] as const) {
+      await press({ ...PLAN, lead, budget }, null, id);
+      await drain();
+      const start = await read(id);
+      expect(start).toMatchObject({ state: "started", plan: { lead: name } });
+      expect(await agentsNamed(name)).toEqual([at(start, "made", "agentId")]);
+    }
   });
 
   it("gives up after a few minutes of failures, and a press goes on", async () => {

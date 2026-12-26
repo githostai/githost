@@ -5,7 +5,7 @@
 //   pull        or, where the default branch takes changes only by pull request, opened as one (1)
 //   merged      then read now and then until somebody merges it: a start never does (1)
 //   issue       their words, as they said them (whom they name 1, the issue 1)
-//   lead        the agent, its budget and place, at the repository's owner (1)
+//   lead        the agent, its budget and place, at the repository's owner (1; and 1 to find a free name, as above)
 //   role        the lead's, on the repository (1)
 //   session     its first, at the lead (1)
 //
@@ -42,7 +42,12 @@ import type * as Account from "../account/account.ts";
 import * as SessionClient from "../session/session-client.ts";
 import { signService } from "../sign.ts";
 import * as ProposalClient from "./proposal-client.ts";
-import { nameFrom, namesAfter } from "./proposal-defaults.ts";
+import {
+  leadFor,
+  leadsAfter,
+  nameFrom,
+  namesAfter,
+} from "./proposal-defaults.ts";
 import { ROLES } from "./proposal-roles.ts";
 import * as ProposalSql from "./proposal-sql.ts";
 import type * as Proposal from "./proposal.ts";
@@ -81,7 +86,7 @@ const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 60_000;
 /** Tries of one step before the start stops: about four minutes of them, while somebody may be watching. */
 const ATTEMPTS = 9;
-/** The most subrequests one step makes: the issue's, which looks up whom it names first, or the repository's. */
+/** The most subrequests one step makes: the issue's, which looks up whom it names first, or a name's. */
 const STEP_COST = 2;
 /**
  * How much earlier than its step was first asked an issue or a lead may say it was made: another object's clock can
@@ -279,8 +284,7 @@ async function next(
     return { repoId, ...(await writeFiles(context, going, repoId)) };
   if (made.issue === undefined)
     return { issue: await openIssue(context, going, repoId) };
-  if (made.agentId === undefined)
-    return { agentId: await makeLead(context, going, repoId) };
+  if (made.agentId === undefined) return await makeLead(context, going, repoId);
   if (made.role === undefined) {
     await giveRole(context, going, repoId, made.agentId);
     return { role: true };
@@ -351,6 +355,27 @@ async function underAnother(
         ...plan,
         repository: { ...plan.repository, name: free, insteadOf: first },
       };
+}
+
+/**
+ * The plan under another name for its lead, where the taken one is what githost names a lead after its repository. One
+ * its person typed is theirs to change: that's whom they'd look for. As underAnother otherwise.
+ */
+async function ledByAnother(
+  context: Account.Context,
+  plan: Proposal.Plan,
+): Promise<Proposal.Plan | undefined> {
+  const { owner, name, insteadOf } = plan.repository;
+  const first = leadFor(insteadOf ?? name, true);
+  const all = leadsAfter(first);
+  if (plan.lead !== first && !all.includes(plan.lead)) return undefined;
+  const left = all.slice(all.indexOf(plan.lead) + 1);
+  const login = (n: string): string => `${owner}/${n}`.toLowerCase();
+  const [held] = await batch(context.directory, [
+    agentsByLoginsQuery(left.map(login), "retired-too"),
+  ] as const);
+  const lead = left.find((n) => !held.some((a) => a.asked === login(n)));
+  return lead === undefined ? undefined : { ...plan, lead };
 }
 
 /** The repository, or the one an earlier try made. */
@@ -582,7 +607,7 @@ async function makeLead(
   context: Account.Context,
   going: Going,
   repoId: number,
-): Promise<number> {
+): Promise<Proposal.Made | Renamed> {
   const { plan, start } = going;
   const { ownerId, owner } = plan.repository;
   const { at } = asking(context, going, [
@@ -608,9 +633,13 @@ async function makeLead(
         cause: start.cause,
       },
     );
-    return made.agentId;
+    return { agentId: made.agentId };
   } catch (error) {
     if (!(error instanceof HttpError) || passing(error)) throw error;
+    if (error.type === "already_exists") {
+      const another = await ledByAnother(context, plan);
+      if (another !== undefined) return { plan: another };
+    }
     const login = owner + "/" + plan.lead;
     throw new Refused(
       "lead",

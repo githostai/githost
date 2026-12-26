@@ -401,15 +401,12 @@ export async function programPage(
   }
   const leadWrong = leadNameWrong(draft.lead);
   if (leadWrong !== null) return refuse("lead", leadWrong);
-  if (nameTaken && first.lead !== "")
+  // One named after its repository is githost's own to settle, as the repository's name is. "lead" they typed themselves
+  // stays theirs to change: that's whom they'd look for (githost#1093).
+  if (nameTaken && first.lead !== "" && first.lead !== leadFor(repoName, true))
     return refuse(
       "lead",
       `There's an agent named ${owner.login}/${draft.lead} already. Give this one another name.`,
-    );
-  if (nameTaken)
-    return refuse(
-      "lead",
-      `You have an agent named ${LEAD} already, so this one would be ${draft.lead}. Change that if you like, then press Start.`,
     );
   const amount = dollars(draft.amount);
   if (!Number.isFinite(amount) || amount <= 0)

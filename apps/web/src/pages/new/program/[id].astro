@@ -177,7 +177,7 @@ const progress =
 <Layout title={title}>
   <div class="fm" data-live-page data-live={moving ? "" : undefined}>
     <PageHeader title={title}>
-      <span slot="description" data-live-part="where">{there ? <a href={repoPath(full)}>{full}</a> : full}{plan.repository.insteadOf !== undefined && <> (the name {plan.repository.insteadOf} was taken)</>}</span>
+      <span slot="description" data-live-part="where">{there ? <a href={repoPath(full)}>{full}</a> : full}{plan.repository.insteadOf !== undefined && <> (the name {plan.repository.insteadOf} was taken)</>}. Your lead: {now === null ? lead : <a href={agentPath(now.lead)}>{lead}</a>}</span>
     </PageHeader>
     {Astro.url.searchParams.has("unkept") && <Flash variant="attention" focus>Your answer counted, but what you wrote couldn't be added to your issue.</Flash>}
 
