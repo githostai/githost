@@ -5,15 +5,12 @@
 //   LOOK_OUT=<folder> node scripts/live-here.ts scripts/walk-mirror-live.ts      (its forms; nothing leaves from there)
 //   LOOK_OUT=<folder> GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-mirror-live.ts
 //
-// With SENT=basic the key is saved as a Basic sign-in, chosen by hand, and not as the form fills it in for github.com.
-//
 // Everything it makes is named walk-mirror-…, and goes at the end.
 import type { LiveWalk } from "./live.ts";
 
 export const minutes = 15;
 
 const NAME = `walk-mirror-${Date.now().toString(36).slice(-5)}`;
-const KEY = "MADE_UP_MIRROR_KEY";
 const OPEN = "github.com/githostai/githost";
 const MISSING = "github.com/githostai/nothing-is-here-1115";
 
@@ -38,21 +35,30 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const repo = `${login}/${NAME}`;
   const settings = `${base}/${repo}/settings`;
   let made = false;
-  let keyPage: string | undefined;
   /** What it has made that has to go. */
   const left = { mirror: false };
 
+  /** Stops the mirror, and removes the key that was pasted for it. */
   const stop = async (): Promise<void> => {
+    await page.goto(`${settings}/mirror`);
+    const key = main.locator('a[href*="/settings/keys/"]').first();
+    const [name, at] = [await key.innerText(), await key.getAttribute("href")];
     await page.goto(`${settings}/mirror?confirm=remove`);
     await press(/^Stop mirroring/);
     await page.goto(`${settings}/mirror`);
     left.mirror = (await main.locator("#mi-remote").count()) === 0;
     check("the mirror is off", !left.mirror);
+    await page.goto(`${base}${String(at)}?confirm=remove`);
+    await press(new RegExp(`^Remove ${name}`));
+    await page.goto(`${settings}/keys`);
+    check("the key is gone", !(await says()).includes(name));
   };
   /** Mirror to `remote`, and what its page says once the push has ended. */
   const mirror = async (remote: string, as: string): Promise<string> => {
     await page.goto(`${settings}/mirror`);
     await page.fill("#mi-remote", remote);
+    await page.fill("#mi-paste", "not-a-real-key-made-up-for-a-walk");
+    await shot(`${as}-form`, true);
     await press(/^Mirror it$/);
     left.mirror = true;
     let said = "";
@@ -94,23 +100,6 @@ export default async function walk(w: LiveWalk): Promise<void> {
     made = r.status === 201;
     check("the repository is made", made, r.status);
 
-    step("saves a made-up key and gives it to the mirror");
-    await page.goto(`${settings}/keys/new?name=${KEY}`);
-    await page.fill("#key-hosts", "github.com");
-    await page.fill("#key-key", "not-a-real-key-made-up-for-a-walk");
-    if (process.env["SENT"] === "basic") {
-      await main.locator("details.key-more summary").click();
-      await main.locator("input[name=how][value=basic]").check();
-    }
-    await shot("key-new", true);
-    await press(/^Save$/);
-    await page.waitForURL(/\/settings\/keys\/\d+/);
-    keyPage = new URL(page.url()).pathname;
-    await press(/^Let the mirror push with it/);
-    await shot("key-give", true);
-    await press(/^Let the mirror use/);
-    check("it's the mirror's", /mirror may push with it/.test(await says()));
-
     step("mirrors to a public repository");
     const open = await mirror(OPEN, "public");
     const asked = /Anybody can read that repository on github\.com/.test(open);
@@ -128,21 +117,6 @@ export default async function walk(w: LiveWalk): Promise<void> {
   } finally {
     step("takes away what it made");
     if (left.mirror) await stop();
-    if (keyPage !== undefined) {
-      await page.goto(`${base}${keyPage}?confirm=remove`);
-      await press(new RegExp(`^Remove ${KEY}`));
-      const list = await page.goto(`${settings}/keys`);
-      check(
-        "the key is gone",
-        list?.ok() === true &&
-          !new RegExp(KEY).test(
-            await main
-              .locator("a")
-              .allInnerTexts()
-              .then((t) => t.join(" ")),
-          ),
-      );
-    }
     if (made) {
       const gone = await api("DELETE", `/repos/${repo}`);
       check("the repository is deleted", gone.status === 204, gone.status);

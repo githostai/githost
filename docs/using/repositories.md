@@ -410,10 +410,10 @@ the repository is moved or deleted.
 
 To keep a copy of a repository somewhere else, such as on GitHub, an administrator sets up its
 **Mirror**, under **Settings**. githost pushes its default branch and its `v*` tags there when the
-mirror is set up and after every push here. First [save a key](keys.md#save-a-key) for that host
-that may push there, such as a GitHub token with write access to the repository's contents, and on the
-key's page, under **Who may use it**, let the mirror push with it. Then, on **Mirror**, give where it
-pushes, as `github.com/owner/name`, choose the key and press **Mirror it**. The page says when it
+mirror is set up and after every push here. On **Mirror**, give where it pushes, as `github.com/owner/name`, paste a key
+that may push there, and press **Mirror it**. For GitHub, the page links to where you make one, with what it needs filled in: you
+choose the one repository it's for. githost [saves the key](keys.md#save-a-key) for that repository alone, and only to push
+there. Where a key here is already given to the mirror, you can choose that instead. The page says when it
 last pushed, or, if a push didn't go, why and when it tries again; **Push now** doesn't wait.
 A mirror only adds to what's there: it never forces a push or moves a tag, so where the other side
 has changed, the push doesn't go, and the page says so. Whoever set it up gets a notification when its pushes stop going,
