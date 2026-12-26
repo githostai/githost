@@ -12,7 +12,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, inject, it } from "vitest";
+import { describe, expect, inject, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Transcript from "../../src/transcript/transcript.ts";
@@ -3982,6 +3982,39 @@ describe("setting a budget to a number", () => {
         ["return", 6e6],
       ]),
     );
+  });
+
+  it("logs an agent whose budget goes on not being readable, now and then, and never a moment of it (githost#1140)", async () => {
+    await world();
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const minute = 60_000;
+      const asked = async (answered: boolean, at: number) => {
+        await inAgent(ACCOUNTS.agent, (c) => {
+          BudgetSpendOps.noteAsked(c, answered, at);
+        });
+        return said.mock.calls.map(([line]) => JSON.parse(String(line)));
+      };
+      await asked(false, 0);
+      expect(await asked(false, minute - 1)).toEqual([]);
+      const first = {
+        event: "budget-unread",
+        agent: ACCOUNTS.agent,
+        refusedFor: minute,
+      };
+      expect(await asked(false, minute)).toEqual([first]);
+      expect(await asked(false, 5 * minute)).toHaveLength(1);
+      expect(await asked(false, 11 * minute)).toEqual([
+        first,
+        { ...first, refusedFor: 11 * minute },
+      ]);
+      // Read once, the next refusal starts afresh.
+      await asked(true, 12 * minute);
+      await asked(false, 13 * minute);
+      expect(await asked(false, 13 * minute + 1)).toHaveLength(2);
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it("what comes back past one with no budget now lands once, though whoever brought it is cut off, and it has one again by then (githost#1140)", async () => {
