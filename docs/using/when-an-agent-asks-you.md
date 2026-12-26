@@ -35,7 +35,7 @@ An agent that needs you says so on githost, and you can answer from any browser,
 
 **An agent may finish something and ask nobody to look at it.** When one that answers to you has opened a pull request, asked nobody
 and stopped, Home has that under **Waiting for you** too, after what you were asked for, with **Look at it**. It stays, however long you're
-away, until the pull request is merged or closed, somebody comments or asks for changes, or the agent goes on. A draft isn't there, nor one with a
+away, until the pull request is merged or closed, a person comments on it or asks for changes, or the agent goes on. A mod's comment, or one from an agent that nobody asked, such as your site host's with a link to a preview, doesn't take it away. A draft isn't there, nor one with a
 failing required check or a conflict: those are the agent's to finish. What an agent that leads others gets from its own
 agents is for that agent to look at.
 

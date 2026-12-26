@@ -23,7 +23,7 @@ import {
   setMembers,
   stubOf,
 } from "./replay.ts";
-import { closingReferences } from "../../../repo/src/issues/issues-closing.ts";
+import { closingReferences } from "@githost/lib/closing-words";
 import {
   leadFor,
   nameFrom,

@@ -48,6 +48,7 @@ import WentOut from "../../../../../components/collab/WentOut.astro";
 import { isGone } from "../../../../../lib/cant-act";
 import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
 import { readSiteBefore, readWentOut } from "../../../../../lib/repo/went-out";
+import GoneAgent from "../../../../../components/repo/GoneAgent.astro";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
 import AskedFor from "../../../../../components/collab/AskedFor.astro";
 import SiteBefore from "../../../../../components/collab/SiteBefore.astro";
@@ -92,7 +93,7 @@ import Session from "../../../../../components/Session.astro";
 import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
 import { inOneLine, modRefused } from "../../../../../lib/repo/mods-here";
 import { lineSays, sentenceName } from "../../../../../lib/collab";
-import { ordinal, agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, githubImportPath, issuePath, plural, short, shortRef, repoParam } from "../../../../../lib/format";
+import { ordinal, agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, githubImportPath, issuePath, newIssuePath, plural, short, shortRef, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../../lib/already-found";
@@ -165,9 +166,9 @@ const since = await leftOff(s, found.repoId, num);
 // and which other repositories its cross-references come from the viewer reads (1, only when
 // there are any). And where the viewer left off, first (1),
 // and its agent's goal, for whoever merges it (1), and once it's merged, whether it's live (lib/repo/went-out.ts: 2, and at most 3 more once something else is there).
-// While it's open, what it does to the words of its pages (lib/repo/words-changed.ts: at most 3, none where it has no such page),
+// While it's open, or once its agent merged it with no person's review, what it does to the words of its pages (lib/repo/words-changed.ts: at most 3, none where it has no such page),
 // and where its newest commit has been put online (lib/repo/went-out.ts: 1).
-// At most 30 here, the shell's 2 included; 32 with both menus narrowed.
+// At most 33 here, the shell's 2 included; 35 with both menus narrowed.
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since, askedAs: name })).catch(async (e: unknown) => {
     // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.
@@ -201,10 +202,11 @@ const data = await load(Astro, async () => {
       pushedAt === null ? null : checksAt(pushedAt),
       // Whether it's on its website yet, by the commit its merge made.
       landed === null ? [] : readWentOut(s, { repoId: found.repoId, full: name }, landed),
-      // What it does to the words of the pages it changes, while somebody may still say no to it (lib/repo/words-changed.ts).
-      landed !== null || page.pull.issue.state !== "open" || page.pull.commitsGone !== undefined
+      // What it does to the words of the pages it changes, while somebody may still say no to it, and where its agent
+      // merged it before anybody could (githost#1114): against what it was merged into then.
+      (landed === null ? page.pull.issue.state !== "open" : page.byItself !== true) || page.pull.commitsGone !== undefined
         ? undefined
-        : s.code().then((code) => wordsChanged(code, name, { number: num, base: page.pull.base.ref, head: page.pull.head.oid, paths: page.changes })),
+        : s.code().then((code) => wordsChanged(code, name, { number: num, base: landed === null ? page.pull.base.ref : page.pull.base.oid, head: page.pull.head.oid, paths: page.changes })),
       // Where its newest commit has been put online, so somebody can see a site that has to be built before they merge.
       landed !== null || page.pull.issue.state !== "open" ? undefined : readSiteBefore(s, found.repoId, page.pull.head.oid, headsBefore(page.timeline)),
     ]);
@@ -438,6 +440,12 @@ const notCounting = standing.filter((r) => uncounted.has(r.user.login));
 // Their own agent's, and merging it is their answer: one main button, and the review folded under it (githost#1038).
 /** The comment boxes' page, and who reads what they're given though it names nobody. */
 const commentsReach = { kind: "pull", repo: name, number: pull.number, hears: hearsHere(page.viewer.hears, who, pull, [pull.user, ...comments.map((c) => c.user), ...reviews.items.map((r) => r.user)], repo.permissions?.push === true) } as const;
+/** Merged by its own agent with no person's review: the other agents that reviewed it, which its card names (githost#1114). */
+const lookedFirst = verdictReviews.filter((r) => r.user.login !== pull.user.login);
+/** That agent is gone for good, so whoever finds something wrong is led to somebody who'd hear it. */
+const goneAuthor = page.byItself === true && me !== null && pull.user.waits !== undefined && isGone(pull.user.waits.why) ? { why: pull.user.waits.why, shown: sentenceName(pull.user, { where: pageWhere(Astro.params, Astro.url.pathname), me }) } : undefined;
+/** And whoever that agent answers tells it here what's wrong. */
+const tellsOf = page.byItself === true && commentsReach.hears?.now.some((l) => l.toLowerCase() === pull.user.login.toLowerCase()) === true ? sentenceName(pull.user, { where: pageWhere(Astro.params, Astro.url.pathname), me }) : undefined;
 const mergesIt = theirsToMerge(pull, me?.name, { merge: can.can_merge.ok, write: repo.permissions?.push === true });
 const weighs = can.can_review.ok && viewerCan(repo, "pulls:review");
 
@@ -632,6 +640,8 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           <div class:list={["station-card", { idle: tone === "idle" }]}>
             <MergeBox framed={false} awaits={answers === undefined} repo={name} pull={pull} asksFirst={asks !== undefined && asks.open > 0 ? asksFirst(asks.open, asker) : undefined} toDefault={toDefault} orChanges={mergesIt} tells={goalSays?.kind === "tells" ? sentenceName(pull.user, naming) : undefined} goesOn={goalSays?.kind === "goes-on" ? { login: pull.user.login, shown: sentenceName(pull.user, naming) } : undefined} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} turnedDown={mineEarlier?.approved === false ? mineEarlier : undefined} pusher={pusher !== undefined && pushers.length === 1 && pusher.login !== me?.name ? sentenceName(pusher, naming) : undefined} pusherUnread={pusherUnread} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} checksUnread={headChecks === null} counts={reviewAct} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
               {asks !== undefined && <MergeAsks slot="asks" asks={asks} html={data.html.asks} merged={pull.merged} who={asker} can={can.can_edit.ok} />}
+              {page.byItself === true && <p slot="alone" class="alone">{lookedFirst.length === 0 ? "Nobody else reviewed it first." : <>Reviewed first by {lookedFirst.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} showKind /></>)}. No person did.</>}</p>}
+              {goneAuthor !== undefined && <p slot="alone"><GoneAgent shown={goneAuthor.shown} why={goneAuthor.why} tell={undefined} open={`${newIssuePath(name)}?${new URLSearchParams({ body: `In #${n}: ` })}`} /></p>}
               {data.places.length > 0 && <WentOut slot="out" repo={name} places={data.places} />}
               {goalSays !== null && goalSays.kind !== "tells" && goalSays.kind !== "goes-on" && me !== null && "accountId" in page.pull.issue.author && <GoalTold slot="told" told={goalSays} agent={{ id: page.pull.issue.author.accountId, login: pull.user.login, shown: sentenceName(pull.user, naming) }} viewer={me.name} repo={name} />}
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={toList(checks?.check_runs ?? [], requiredChecks)} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
@@ -646,7 +656,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           <div class="stack">
             <div data-live-part="review"><ReviewForm later={mergesIt} pull={pull} can={can} counts={weighs} approving={approvingOf(data.box)} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={summaryOf(pending, pull.head.sha)} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} earlier={mineEarlier} rebased={rebased} /></div>
             <Locked locked={pull.locked} reason={pull.active_lock_reason} gutter={false} />
-            {composes && <Composer answers={answers} asked={askedHere} noun="pull request" state={pull.state} merged={pull.merged} reopens={pull.commits_gone === undefined} can={can} here={commentsReach} gutter={false} />}
+            {composes && <Composer answers={answers} asked={askedHere} noun="pull request" state={pull.state} merged={pull.merged} reopens={pull.commits_gone === undefined} can={can} here={commentsReach} tells={tellsOf} gutter={false} />}
           </div>
         </div>}
         {!me && <Locked locked={pull.locked} reason={pull.active_lock_reason} />}

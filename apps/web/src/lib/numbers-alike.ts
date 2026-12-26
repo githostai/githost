@@ -23,6 +23,8 @@ export interface NumbersRow {
   readonly also: string;
   readonly was: string;
   readonly now: string;
+  /** How far the price moved, as "+$5" or "−$67": on every row of a sentence or on none. */
+  readonly by?: string | undefined;
 }
 
 export interface NumbersAlike {
@@ -32,6 +34,8 @@ export interface NumbersAlike {
   readonly sentences: readonly {
     readonly such: readonly Run[] | undefined;
     readonly rows: readonly NumbersRow[];
+    /** By how much they moved, where it's one amount but for a page or a few: "19 went up by $5, Plover up by $15." */
+    readonly inAll?: string | undefined;
   }[];
   /** Sentences that are new, and the same, on each of them. */
   readonly fresh: readonly string[];
@@ -148,6 +152,69 @@ function namesOf(pages: readonly NumbersPage[]): readonly string[] {
     : pages.map((p) => p.path);
 }
 
+/** A price's sign and its cents. No other number: a year or a telephone number has no difference worth saying. */
+function priceOf(text: string): readonly [string, number] | undefined {
+  const m = /^([$€£¥])(\d{1,3}(?:,\d{3})+|\d{1,9})(?:\.(\d\d))?$/.exec(text);
+  const [, sign, whole, cents] = m ?? [];
+  return sign === undefined || whole === undefined
+    ? undefined
+    : [sign, Number(whole.replaceAll(",", "")) * 100 + Number(cents ?? "0")];
+}
+
+/** So few pages that moved by another amount are named; with more, the list says it better than a sentence. */
+const ODD = 3;
+
+/** How all of them moved, in a sentence. It counts, and doesn't say which is right. */
+function inAllOf(
+  rows: readonly { readonly by: number; readonly pages: NumbersRow["pages"] }[],
+  went: (by: number) => string,
+): string | undefined {
+  const names = new Map<number, string[]>();
+  for (const { by, pages } of rows)
+    names.set(by, [...(names.get(by) ?? []), ...pages.map((p) => p.name)]);
+  const [most, ...odd] = [...names].toSorted(
+    (a, b) => b[1].length - a[1].length,
+  );
+  if (most === undefined) return undefined;
+  const [by, { length }] = most;
+  if (odd.length === 0)
+    return `All ${length.toLocaleString("en-US")} went ${went(by)}.`;
+  const named = odd.reduce((n, [, pages]) => n + pages.length, 0);
+  if (named > ODD || named * 2 > length) return undefined;
+  return `${length.toLocaleString("en-US")} went ${went(by)}, ${odd.map(([other, pages]) => `${pages.join(" and ")} ${went(other)}`).join(", ")}.`;
+}
+
+/** The rows with how far each price moved, or as they were where any of them isn't one price in the same money. */
+function moved(rows: readonly NumbersRow[]): {
+  readonly rows: readonly NumbersRow[];
+  readonly inAll?: string | undefined;
+} {
+  const all = rows.map((r) => {
+    const [was, now] = [priceOf(r.was), priceOf(r.now)];
+    return was === undefined || now === undefined || was[0] !== now[0]
+      ? undefined
+      : { sign: was[0], by: now[1] - was[1] };
+  });
+  const [first] = all;
+  if (first === undefined || all.some((m) => m?.sign !== first.sign))
+    return { rows };
+  const amount = (cents: number): string =>
+    first.sign +
+    (Math.abs(cents) / 100).toLocaleString("en-US", {
+      minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+    });
+  return {
+    rows: rows.map((r, i) => {
+      const by = all[i]?.by ?? 0;
+      return { ...r, by: `${by < 0 ? "−" : "+"}${amount(by)}` };
+    }),
+    inAll: inAllOf(
+      rows.map((r, i) => ({ by: all[i]?.by ?? 0, pages: r.pages })),
+      (by) => `${by < 0 ? "down" : "up"} by ${amount(by)}`,
+    ),
+  };
+}
+
 /** The list these make, or undefined where all of them have the very same numbers: that's one change on many pages. */
 function listOf(
   all: readonly {
@@ -195,7 +262,7 @@ function listOf(
       such: s.some((p) => "same" in p)
         ? shown?.page.words.changed[i]
         : undefined,
-      rows: inOrder,
+      ...moved(inOrder),
     };
   });
   return sentences.every((s) => s.rows.length === 1)

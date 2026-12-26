@@ -270,6 +270,9 @@ const offered =
 const bodyHtml = can.can_edit.ok && offered !== undefined ? withTickBoxes(offered, issue.body ?? "", TICK_FORM.body) : offered;
 // A comment's Edit and Delete: its author, or someone with write access (the API's rule: triage).
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
+// From a commit its agent put on the default branch by itself: the box starts with that agent's name, so it hears (githost#1114).
+const telling = Astro.url.searchParams.get("tell") ?? "";
+const tells = /^[\w-]+\/[\w.-]+$/.test(telling) ? telling : undefined;
 const editComment = Astro.url.searchParams.get("edit-comment");
 const deleteComment = Astro.url.searchParams.get("delete-comment");
 const deleteImage = Astro.url.searchParams.get("delete-image");
@@ -350,7 +353,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
-        {composes && <Composer answers={answers} asked={askedHere} noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number, hears: hearsHere(data.page.viewer.hears, data.who, issue, [issue.user, ...comments.map((c) => c.user)], repo.permissions?.push === true) }} />}
+        {composes && <Composer answers={answers} asked={askedHere} tells={tells === undefined ? undefined : agentNamed(tells, undefined, naming.where, naming.me).shown} starts={tells === undefined ? undefined : `@${tells} `} noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number, hears: hearsHere(data.page.viewer.hears, data.who, issue, [issue.user, ...comments.map((c) => c.user)], repo.permissions?.push === true) }} />}
       </div>
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={away} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then

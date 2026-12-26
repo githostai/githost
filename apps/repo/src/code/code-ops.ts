@@ -1228,9 +1228,33 @@ async function commit(asked: CodeCall, p: Params): Answer<"commit"> {
       CodeEngineCommit
   >(call, "commit", { oid, ...highlighting(p), ...whitespace(p) });
   const [joined] = joinCommits(call, [c]);
-  return joined === undefined
-    ? fail(404, "unknown commit")
-    : { ...joined, tree: c.tree };
+  if (joined === undefined) return fail(404, "unknown commit");
+  const push = pushOf(call.context, c);
+  return {
+    ...joined,
+    tree: c.tree,
+    ...(push === undefined ? {} : { push }),
+  };
+}
+
+/** The push to the default branch that seems to have brought `c`, who made it, and theirs around it. Local reads: at most five. */
+function pushOf(
+  { sql, entity }: Repo.Context,
+  c: CodeEngineCommit,
+): CodeActions["commit"]["answer"]["push"] {
+  const ref = "refs/heads/" + entity.defaultBranch;
+  const row = RefsSql.selectPushWith(sql, ref, c.oid, c.committer.at);
+  if (row === undefined) return undefined;
+  const act = ActsSql.select(sql, row.act);
+  if (act.login === null) return undefined;
+  const { run, apart } = RefsSql.selectPushesAround(sql, ref, row);
+  return {
+    old: row.old,
+    new: row.new,
+    by: { id: row.agentId, login: act.login, kind: Acts.kindOf(act) },
+    run: run.map((r) => ({ old: r.old, new: r.new, at: r.at })),
+    apart: apart.map((r) => ({ new: r.new, at: r.at })),
+  };
 }
 
 /** GitHub's: a pull request lists at most 250 commits and 3000 files; past them, empty pages. */

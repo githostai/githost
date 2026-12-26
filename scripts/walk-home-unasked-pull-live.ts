@@ -157,7 +157,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await opens(prices, "What a boat costs for a day is on the page");
     await over(prices);
     const asked = await works("asked", "Say when the harbor is open");
-    await opens(asked, "The harbor's hours are on the page", {
+    const askedPull = await opens(asked, "The harbor's hours are on the page", {
       reviewers: [me],
     });
     await over(asked);
@@ -205,6 +205,46 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const row = await waiting(a.name);
       check(`${a.name}: nothing waits`, row === "", row);
     }
+
+    step("a site host's agent leaves its preview link on two of them");
+    const host = await works("host", "Keep the previews");
+    for (const n of [coursesPull, askedPull])
+      await tool(team, host.token, "comment", {
+        repo,
+        number: n,
+        markdown: "Preview: https://preview.example.com",
+      });
+    await nap(5_000);
+    await page.goto(`${base}/`);
+    for (const a of [courses, asked]) {
+      const kept = await waiting(a.name);
+      check(`${a.name}: a preview link takes nothing away`, kept !== "", kept);
+    }
+
+    step("its person answers the question, and that agent stops again");
+    await must(
+      "POST",
+      `/repos/${repo}/issues/${String(unsure.issue)}/comments`,
+      {
+        body: `@${me}/${unsure.name} Yes, show it.`,
+      },
+    );
+    await turn(team, unsure.token, unsure.name, "working");
+    await nap(3_000);
+    await page.goto(`${base}/`);
+    const working = await waiting(unsure.name);
+    check(`${unsure.name}: at work, nothing waits`, working === "", working);
+    await over(unsure);
+    await nap(60_000);
+    await page.goto(`${base}/`);
+    const left = await waiting(unsure.name);
+    check(
+      `${unsure.name}: answered, its pull request still waits`,
+      left.includes("A map of the harbor is on the page") &&
+        !left.includes("parking lot"),
+      left,
+    );
+    await four("answered");
 
     step("its person merges one");
     await must("PUT", `/repos/${repo}/pulls/${String(coursesPull)}/merge`, {});

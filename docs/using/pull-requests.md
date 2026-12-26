@@ -186,9 +186,17 @@ changed stands once, with the old words struck through and the new ones in bold.
 files, those that lose the most. The one likeliest to have lost something stands open, the next two are a line each, and
 any others share a line that says on how many of them words are gone or changed. All of these open. Pages where the very same
 words are gone, changed and new, such as a new footer, count as one, so the page unlike the others isn't lost among them. Where only the numbers in a
-sentence changed, such as a new price on every page, those pages are one open list, each with what its number was and is now. Past the 20, or past
+sentence changed, such as a new price on every page, those pages are one open list, each with what its number was and is now, and for a price, how far it moved. A line under the list says when all of them moved by the same amount, and names the few that didn't. Past the 20, or past
 about 2 MB of text, it names files that it hasn't compared. It compares what the files say, not how a page looks, so a sentence can still be in the
 file and not be shown on the page.
+
+**When your agent didn't ask you first,** the same parts are there afterward. If it merged its own pull request and no person
+reviewed it, the merged page keeps what you asked for and what's gone, and says "Nobody else reviewed it first." If it put its
+work straight on the default branch, **See what changed** on the closed issue leads to the commit's page, which starts with
+them. That page covers the job, not only the one commit: what the agent pushed one after another in that session, from
+when you opened the issue until one for another. Where somebody else's work stands between, or no commit names an issue,
+the page names the agent's other pushes and doesn't compare them. **Is something wrong? Tell tide-tables** opens the box to
+write to the agent, on your issue where there is one.
 
 When the agent has said its [goal](agents.md) is done, you set that goal, and this pull request is the one thing it gave
 to show it, merging is also your **Done**. The line under the button says so ("and tells boat-names it's done"), and once

@@ -21,6 +21,7 @@ import type * as Events from "../events/events.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesAsked from "../issues/issues-asked.ts";
+import { accountOf } from "../issues/outside.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesXref from "../issues/issues-xref.ts";
 import { MENTIONS_MAX } from "../issues/issues-parse.ts";
@@ -173,6 +174,7 @@ interface WaitingFacts {
  * on a merger (its approvers); otherwise turn-taking: whoever spoke last waits on the other side.
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
  * hands it back even after a change request, and so does asking for a review again, with no words.
+ * A comment is a turn only for a person here, or an agent asked to review it or that has reviewed it (IssuesSql.TAKES_TURN).
  * A dismissed review asks nothing of the author any more: it's its giver's again.
  * Once somebody has reviewed, it's reviewers it goes back to, and not whoever else commented (githost#157).
  * An approval asks nothing of the author, so one that doesn't count (a reader's) hands nothing over,
@@ -226,12 +228,13 @@ function waitingOn(
       )
       .map((s) => s.authorId),
   );
-  const lastComment = IssuesSql.selectLastCommentAt(
+  const asked = PullsSql.selectReviewers(sql, number);
+  const reviewing = [...asked.accounts, ...said.map((s) => s.authorId)];
+  const lastComment = IssuesSql.selectLastTurnAt(
     sql,
     number,
     author,
-    true,
-    Number.MAX_SAFE_INTEGER,
+    reviewing,
   );
   const latest = (of: readonly PullsSql.Spoke[]): number =>
     Math.max(lastSpoke(of, author, true, Number.MAX_SAFE_INTEGER), lastComment);
@@ -258,7 +261,6 @@ function waitingOn(
   const reviewed = lastSpoke(spoken, author, true, Number.MAX_SAFE_INTEGER);
   const round = reviewed > 0 ? reviewed : other;
   const since = round > 0 ? lastAuthor(round) : 0;
-  const asked = PullsSql.selectReviewers(sql, number);
   // Handing it on holds until the author answers: what they say then is for whoever they answer.
   const passedOn = new Set(
     other > 0
@@ -273,7 +275,14 @@ function waitingOn(
         .map((s) => s.authorId),
       ...(reviewed > 0
         ? []
-        : IssuesSql.selectCommenters(sql, number, author, since, round)),
+        : IssuesSql.selectCommenters(
+            sql,
+            number,
+            author,
+            reviewing,
+            since,
+            round,
+          )),
     ].filter((id) => !approved.has(id) && !passedOn.has(id)),
   ]);
   if (
@@ -3627,6 +3636,22 @@ function newestThreads(
   return { items: page.items.toReversed(), next: page.next };
 }
 
+/** Did an agent land its own pull request with no person's review of it? Another agent's review leaves it so (githost#1114). */
+function landedByItself(
+  { merged, issue }: Pulls.Stored,
+  { items, total }: Pulls.Verdicts,
+): boolean {
+  if (merged === null || merged.by.outside !== undefined) return false;
+  const by = accountOf(merged.by).accountId;
+  return (
+    isAgentId(by) &&
+    by === accountOf(issue.author).accountId &&
+    // Past the page's reviewers, somebody has looked.
+    total === items.length &&
+    items.every((r) => isAgentId(accountOf(r.author).accountId))
+  );
+}
+
 /**
  * GET /pulls/:n/page: the pull, what the caller may do, the issue part's timeline window with the
  * reviews it names, the first threads, and the caller's own pending review.
@@ -3650,6 +3675,13 @@ function readPullPage(
   const own =
     acting === null ? undefined : pendingReview(access, acting, number);
   const threads = newestThreads(access, number);
+  const verdicts = PullsSql.selectReviewerVerdicts(
+    access.context.sql,
+    access.context.entity.repoId,
+    number,
+    Pulls.PAGE_VERDICTS,
+  );
+  const byItself = landedByItself(pull, verdicts);
   return {
     pull,
     viewer: {
@@ -3677,12 +3709,7 @@ function readPullPage(
     fresh: page.fresh,
     pinned: page.pinned,
     reviews: windowReviews(access, number, page.timeline),
-    verdicts: PullsSql.selectReviewerVerdicts(
-      access.context.sql,
-      access.context.entity.repoId,
-      number,
-      Pulls.PAGE_VERDICTS,
-    ),
+    verdicts,
     threads,
     freshLines:
       params.since === undefined || acting === null
@@ -3695,7 +3722,9 @@ function readPullPage(
           ),
     unresolved: PullsSql.countUnresolvedThreads(access.context.sql, number),
     changes: OverlapsOps.changedBy(access.context, number, pull.head.oid),
-    ...(params.askedAs === undefined || pull.issue.state !== "open"
+    ...(byItself ? { byItself } : {}),
+    ...(params.askedAs === undefined ||
+    (pull.issue.state !== "open" && !byItself)
       ? {}
       : {
           asked: IssuesAsked.askedFor(

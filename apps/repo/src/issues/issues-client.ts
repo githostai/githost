@@ -96,6 +96,16 @@ async function listIssues(
   return (await callRepo(access, repoId, "GET", path)).json<Issues.Listed>();
 }
 
+/** `GET /issues/asked`: what the issues that a commit's message closes asked for. `as`: the repository, as `owner/name`. */
+async function askedFor(
+  access: CollabAccess,
+  repoId: number,
+  q: { readonly text: string; readonly as: string },
+): Promise<Issues.Asked> {
+  const path = "/issues/asked" + query({ text: q.text, as: q.as });
+  return (await callRepo(access, repoId, "GET", path)).json<Issues.Asked>();
+}
+
 /** `GET /issues/similar`: open issues with titles like `title`, but number `except`, best match first. */
 async function similarIssues(
   access: CollabAccess,
@@ -1372,6 +1382,7 @@ export {
   listSubscriptions,
   callRepo,
   listIssues as list,
+  askedFor,
   similarIssues as similar,
   issueTemplates as templates,
   finishedIssues as finished,
