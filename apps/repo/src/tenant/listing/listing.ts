@@ -128,6 +128,9 @@ const KEEPS_FINISHED_MS = 7 * QUIET_MS;
  */
 const ANSWERED_SCAN = 40;
 
+/** Of what somebody did last in a repository, how much is looked through for the comment an agent rests on. */
+const WORDS_SCAN = 20;
+
 /** How many of the newest calls on the owner's goals Home's read looks at for those: one row each. */
 const FINISHED_SCAN = 40;
 
@@ -690,6 +693,18 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
    * that message (githost#981). Said of those a person leads, on Home; absent otherwise.
    */
   readonly heardYou?: ListingHeardYou | undefined;
+  /**
+   * The start of what the reader wrote to it last, where it rests on that with its goal not done (`held.answeredAt`): what
+   * they said they'd do is quickest told by their own words (githost#1067). As stored, their @mention of it included.
+   * Said as heardYou is; absent too where those words aren't here, as of a comment in another owner's repository.
+   */
+  readonly youWrote?: ListingYouWrote | undefined;
+}
+
+/** `cut`: it went on. */
+interface ListingYouWrote {
+  readonly text: string;
+  readonly cut: boolean;
 }
 
 /** `wroteAt`: null where it hasn't sent them anything since. It may still have answered as its turn ended. */
@@ -858,6 +873,7 @@ export {
 };
 export {
   ANSWERED_SCAN,
+  WORDS_SCAN,
   FINISHED_SCAN,
   KEEPS_FINISHED_MS,
   LED_SCAN,
@@ -916,5 +932,6 @@ export type {
   ListingStartableWho as StartableWho,
   ListingStop as Stop,
   ListingHeardYou as HeardYou,
+  ListingYouWrote as YouWrote,
   ListingWithMe as WithMe,
 };

@@ -540,6 +540,36 @@ const leftBy = (a: Needs["agents"][number]): string | null =>
     ? (a.started_by?.login ?? null)
     : null;
 
+/** The group an agent is counted in. */
+function groupOf(
+  groups: Needs["groups"],
+  a: Needs["agents"][number],
+): Needs["groups"][number] | undefined {
+  const alike = groups.filter((g) => g.need === a.need && g.why === whyOf(a));
+  return alike.find((g) => g.lead?.login === a.lead?.login) ?? alike[0];
+}
+
+/**
+ * Without those of `over`, by id, that only ended their turn with their goal not done: what the goal is has been closed
+ * since, so nothing is wrong, whatever they've said of it (githost#1094).
+ */
+export function lessOver(needs: Needs, over: ReadonlySet<number>): Needs {
+  const isOver = (a: Needs["agents"][number]): boolean =>
+    a.need === "idle" && over.has(a.agent.id);
+  const gone = needs.agents.filter(isOver);
+  if (gone.length === 0) return needs;
+  const from = gone.map((a) => groupOf(needs.groups, a));
+  return {
+    ...needs,
+    agents: needs.agents.filter((a) => !isOver(a)),
+    idle_count: needs.idle_count - gone.length,
+    groups: needs.groups.flatMap((g) => {
+      const left = g.agents_count - from.filter((x) => x === g).length;
+      return left <= 0 ? [] : [{ ...g, agents_count: left }];
+    }),
+  };
+}
+
 /**
  * What's the reader's to put right, most agents first, then what goes on by itself: one entry a cause, but the
  * agents that wait for a lead that can't act are one entry about that lead, with what's wrong with it, since putting
@@ -554,12 +584,7 @@ export function troublesOf(
     needs.agents.length ===
     needs.groups.reduce((n, g) => n + g.agents_count, 0);
   const under = underLeads(needs, whole);
-  const groupFor = (a: Needs["agents"][number]) => {
-    const alike = needs.groups.filter(
-      (g) => g.need === a.need && g.why === whyOf(a),
-    );
-    return alike.find((g) => g.lead?.login === a.lead?.login) ?? alike[0];
-  };
+  const groupFor = (a: Needs["agents"][number]) => groupOf(needs.groups, a);
   const troubles = needs.groups.flatMap((g): Trouble[] => {
     if (g.need === "asks" || !isOwnNeed(g)) return [];
     // Those that wait for a lead are on its line, and so is a lead that others wait for.
@@ -1005,16 +1030,47 @@ function othersMoving(m: Moving | undefined): string {
     : `Of the others, ${countsWords(m)}`;
 }
 
+/** One that rests on the reader's word, and what comes of it (led.ts YourWord). */
+interface Written {
+  readonly name: string;
+  readonly then: "but" | "read" | null;
+}
+
 /**
  * Of those that rest on the reader's word with their goals not done (githost#1067): the first line is often all that's
  * read, so it can't leave out a job that's still open between the two of them. It says only what githost knows.
  */
-const writtenWords = (names: readonly string[]): string =>
-  names.length === 0
-    ? ""
-    : names.length === 1
-      ? `${names[0] ?? "An agent"} hasn't finished, and you wrote to it last.`
-      : `${String(names.length)} of your agents haven't finished, and you wrote to them last.`;
+function writtenWords(written: readonly Written[]): {
+  readonly line: string;
+  /** Whose turn it is, where only another word from the reader does anything. */
+  readonly turn: string;
+} {
+  const n = written.length;
+  const [first] = written;
+  if (first === undefined) return { line: "", turn: "" };
+  const who = n === 1 ? first.name : `${String(n)} of your agents`;
+  if (written.some((w) => w.then === null))
+    return {
+      line:
+        n === 1
+          ? `${who} hasn't finished, and you wrote to it last.`
+          : `${who} haven't finished, and you wrote to them last.`,
+      turn: "",
+    };
+  const read = `${who} read what you wrote and stopped`;
+  return written.every((w) => w.then === "but")
+    ? {
+        line: `${read}.`,
+        turn:
+          n === 1
+            ? "It goes on when you write to it again."
+            : "They go on when you write to them again.",
+      }
+    : {
+        line: `${read}, with ${n === 1 ? "its goal" : "their goals"} not done.`,
+        turn: "",
+      };
+}
 
 /** That a merge left the reader something to do (githost#1084): no agent waits for it, so it's neither a wait nor counted. */
 const leftWords = (names: readonly string[]): string =>
@@ -1068,8 +1124,8 @@ export function answerOf(i: {
   readonly moving?: Moving | undefined;
   /** How many things their agents finished stand under Ready to use, but for what they merged themselves (githost#1085). */
   readonly tries?: number | undefined;
-  /** Who rests on the reader's word with its goal not done, by name (led.ts `word`). */
-  readonly written?: readonly string[] | undefined;
+  /** Who rests on the reader's word with its goal not done (led.ts `word`). */
+  readonly written?: readonly Written[] | undefined;
   /** Who they wrote back to, where it hasn't gone on since (led.ts `answeredYet`). */
   readonly answered?: readonly Replied[] | undefined;
   /** Whose merged work left them something to do lately, by name (led.ts LEFT_SAID_MS). */
@@ -1124,14 +1180,15 @@ export function answerOf(i: {
     failing.length === 0 &&
     stuck.length === 0;
   const wrote = calm ? (i.written ?? []) : [];
-  const written = writtenWords(wrote);
+  const { line: written, turn } = writtenWords(wrote);
   // Right after a yes, that it "isn't working now" reads as if the yes were lost (githost#1089).
   const replied = calm ? (i.answered ?? []) : [];
   const left = leftWords(calm ? (i.left ?? []) : []);
   const news = [
     waits === "" ? "" : theirs,
     repliedWords(replied),
-    written,
+    // In one breath: whose turn it is, is the answer.
+    turn === "" ? written : `${written} ${turn}`,
     unheard,
     goesOn,
   ].filter((x) => x !== "");
@@ -1175,7 +1232,10 @@ export function answerOf(i: {
           ? ["No agents at work yet."]
           : begun !== undefined
             ? [begun]
-            : movingWords(i.moving, [...replied.map((r) => r.name), ...wrote]);
+            : movingWords(
+                i.moving,
+                [...replied, ...wrote].map((r) => r.name),
+              );
   const said = [
     spends,
     ...news,

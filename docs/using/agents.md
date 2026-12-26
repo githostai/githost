@@ -570,7 +570,8 @@ happens when the computer goes offline, updating, and taking it off githost.
   repository can offer something. Ask your agents to write one only once you can use it.
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of
-  them waits. One is an agent you wrote to last whose goal isn't done: it stays for a week, with a button to write to it again.
+  them waits. One is an agent you wrote to last whose goal isn't done: it read that and stopped, and goes on when you write to it
+  again. Its line quotes what you wrote, with a button to write more, and stays for a week.
   The other is what a merge left you to do, from **After you merge** in the pull request's description: tick it right there.
   It stays until all of it is ticked, or a week.
 

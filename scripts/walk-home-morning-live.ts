@@ -6,9 +6,9 @@
 //
 // It takes about ten minutes, six of them githost's own wait before it says that a computer is offline. Everything it
 // makes is named walk-home-…, and goes at the end.
-import { randomBytes, randomUUID } from "node:crypto";
 import type { LiveWalk } from "./live.ts";
 import { sessionToken, tool, turn, type Team } from "./play-agent.ts";
+import { playComputer, type PlayedComputer } from "./play-computer.ts";
 
 export const minutes = 30;
 
@@ -86,29 +86,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     agents.push(name);
     return String(field(made, "token"));
   };
-  const computer = async (
-    path: string,
-    body: unknown,
-    token?: string,
-    method = "POST",
-  ): Promise<unknown> => {
-    const r = await fetch(`${base}/api/runner${path}`, {
-      method,
-      headers: {
-        "content-type": "application/json",
-        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-      },
-      ...(method === "DELETE" ? {} : { body: JSON.stringify(body) }),
-    });
-    const text = await r.text();
-    if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
-    return text === "" ? undefined : JSON.parse(text);
-  };
-
-  let runner: string | undefined;
-  let socket: WebSocket | undefined;
-  let pinging: ReturnType<typeof setInterval> | undefined;
-  const sessions: Record<string, string> = {};
+  let computer: PlayedComputer | undefined;
   let made = false;
   try {
     step("makes a repository and an agent");
@@ -180,107 +158,10 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
 
     step("adds a made-up computer");
-    const code = await must("POST", "/user/runners/joins", {});
-    const secret = randomBytes(32).toString("hex");
-    const offer = await computer("/join", {
-      code: field(code, "code"),
-      secret,
-      name: COMPUTER,
-      system: "macOS 26",
-      capacity: 4,
-    });
-    const joining = { join: field(offer, "join"), secret };
-    await computer("/join/answer", { ...joining, yes: true });
-    await must("POST", `/user/runners/joins/${String(field(code, "id"))}/add`, {
-      words: field(offer, "words"),
-    });
-    const got = await computer("/join/collect", joining);
-    const credential = String(field(got, "token"));
-    runner = credential;
-    const team: Team = { base, runner: credential, sessions };
-    const report = (): Promise<unknown> =>
-      computer(
-        "/report",
-        {
-          sessions: Object.entries(sessions).map(([name, session]) => ({
-            session,
-            agent: `${me}/${name}`,
-            state: "running",
-          })),
-          folders: [],
-          disk_free: 182_400_000_000,
-          budgets: true,
-          claude_signed_in: true,
-        },
-        credential,
-      );
-    const taken = new Set<string>();
-    const take = async (job: unknown): Promise<void> => {
-      const id = String(field(job, "id"));
-      if (taken.has(id)) return;
-      taken.add(id);
-      const name = String(field(field(job, "agent"), "login")).replace(
-        /^.*\//,
-        "",
-      );
-      const starts = ["start", "resume", "fresh"].includes(
-        String(field(job, "kind")),
-      );
-      await computer(
-        `/jobs/${id}/ack`,
-        starts
-          ? { ok: true, native_id: randomUUID(), workdir: `/agents/${name}` }
-          : { ok: true, kept: [] },
-        credential,
-      );
-      const session = field(job, "session");
-      if (starts && typeof session === "string") sessions[name] = session;
-    };
-    const connect = async (): Promise<void> => {
-      const ws = new WebSocket(
-        `${base.replace(/^http/, "ws")}/api/runner/channel`,
-        { headers: { authorization: `Bearer ${credential}` } },
-      );
-      socket = ws;
-      ws.addEventListener("message", (e) => {
-        const said = String(e.data);
-        if (said === "pong") return;
-        const frame: unknown = JSON.parse(said);
-        const doing =
-          field(frame, "kind") === "job"
-            ? take(field(frame, "job"))
-            : field(frame, "kind") === "report"
-              ? report()
-              : undefined;
-        doing?.catch(() => {
-          console.log("the made-up computer: an answer failed");
-        });
-      });
-      await new Promise<void>((done, fail) => {
-        ws.addEventListener("open", () => done());
-        ws.addEventListener("error", () => fail(new Error("no socket")));
-      });
-      clearInterval(pinging);
-      pinging = setInterval(() => {
-        if (ws.readyState === 1) ws.send("ping");
-      }, 60_000);
-    };
-    await report();
-    await connect();
+    computer = await playComputer(w, me, COMPUTER);
+    const { team, start, wake, drop, connect } = computer;
+    const { sessions } = team;
 
-    /** Starts one there, and answers its token once it's up. */
-    const start = async (name: string): Promise<string> => {
-      await must("POST", `/users/${me}%2F${name}/sessions`, {
-        runner: field(got, "id"),
-        message: "See to the poster.",
-      });
-      for (let i = 0; i < 60 && sessions[name] === undefined; i++)
-        await nap(1_000);
-      check(`${name} has started on the computer`, name in sessions);
-      const token = await sessionToken(team, name);
-      await turn(team, token, name, "working");
-      return token;
-    };
     /** Opens an issue as the agent, asks its person there, and ends its turn. */
     const ask = async (
       token: string,
@@ -323,8 +204,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       both.slice(0, 600),
     );
     await four("asked");
-    clearInterval(pinging);
-    socket?.close();
+    drop();
     const offAt = Date.now();
     // Longer than repo's link-actor.ts GRACE_MS.
     await nap(5.5 * 60_000);
@@ -395,7 +275,6 @@ export default async function walk(w: LiveWalk): Promise<void> {
 
     step("the computer is back");
     await connect();
-    await report();
     await until(
       "Home no longer says that its computer is away",
       (m) => !m.includes("is back"),
@@ -420,11 +299,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       }
       return all;
     };
-    await computer(
-      `/sessions/${sessions[CHOIR] ?? ""}/state`,
-      { state: "running" },
-      credential,
-    );
+    await wake(CHOIR);
     await turn(team, again, CHOIR, "working");
     const first = await heard();
     check(
@@ -497,7 +372,6 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await four("many");
   } finally {
     step("takes away what was made");
-    clearInterval(pinging);
     for (const name of agents) {
       const r = await api("POST", `/users/${me}/${name}/retire`);
       if (r.status >= 300) check(`${name} is retired`, false, r.status);
@@ -508,10 +382,6 @@ export default async function walk(w: LiveWalk): Promise<void> {
         (await api("DELETE", `/repos/${repo}`)).status < 300,
       );
     // The computer does what it was told as they were retired, and then it goes.
-    if (runner !== undefined) {
-      await nap(10_000);
-      socket?.close();
-      await computer("", undefined, runner, "DELETE");
-    }
+    await computer?.remove();
   }
 }

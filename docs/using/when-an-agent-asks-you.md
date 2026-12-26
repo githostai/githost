@@ -44,7 +44,7 @@ among the six Home shows, before those that are only at work.
 
 If you tell an agent something like "tomorrow is fine" and it stops there with its goal not done, nothing has gone wrong. If that was your
 answer to its question, no message tells you that it stopped. Its row
-says when you wrote to it, that it's resting and what it said last, with **Write to** and its name to get it going again. The
+says when you wrote to it and what, that it's resting and what it said last, with **Write to** and its name to get it going again. The
 row keeps its place for a week, or until the agent goes back to work or its goal is done. If you meant it to carry on, that's where you'd see that it
 hasn't. An agent that works for longer than ten minutes after your message and then stops with its goal not done is
 listed as something to look at.

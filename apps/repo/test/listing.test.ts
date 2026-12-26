@@ -2462,6 +2462,125 @@ describe("the owner's listing row", () => {
     expect(await led()).not.toContain(id(0));
   });
 
+  it("quotes what the caller wrote to each that rests on it, from a message or a comment they can read (githost#1067)", async () => {
+    const now = Date.now();
+    const at = now - 3_600_000;
+    const id = (i: number): number => AGENT + 1 + i;
+    const REPO = 70_500;
+    for (let i = 0; i < Listing.MAX_LED; i++) {
+      await deliver(id(i), [
+        {
+          type: "account/created",
+          seq: 1,
+          at: now,
+          accountId: id(i),
+          login: "mona/rests-" + String(i),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 2,
+          accountId: id(i),
+          chain: [A.person],
+        },
+      ]);
+    }
+    const comment = (
+      sql: SqlStorage,
+      seq: number,
+      repoId: number,
+      when: number,
+      text: string,
+      kind = "issues.comment_created",
+    ) =>
+      sql.exec(
+        "INSERT INTO feed_events (seq, at, repo_id, actor_id, kind, payload, involved, subject_kind, subject_id) VALUES (?, ?, ?, ?, ?, ?, '[]', 'issue', '4')",
+        seq,
+        when,
+        repoId,
+        A.person,
+        kind,
+        JSON.stringify({ excerpt: { text, truncated: seq === 900_001 } }),
+      );
+    await within((sql) => {
+      for (let i = 0; i < Listing.MAX_LED; i++) {
+        sql.exec(
+          "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, ?, ?, 'private', 1, 1, 1)",
+          REPO + i,
+          "rests-" + String(i),
+          A.person,
+        );
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = 'idle', goal_sentence = ?, goal_set_by = ?, goal_set_at = 1, goal_idle_since = NULL, goal_answered_at = ? WHERE account_id = ?",
+          "mona/rests-" + String(i) + "#4",
+          A.person,
+          at + i,
+          id(i),
+        );
+      }
+      // 0 rests on a comment, with more done there since than is looked through for 1; 2 on a message.
+      comment(sql, 900_001, REPO, at, "@mona/rests-0 I'll look tomorrow");
+      comment(sql, 900_002, REPO + 1, at + 1, "Too long ago");
+      for (let n = 0; n < Listing.WORDS_SCAN; n++)
+        for (const i of [1, 3, 4, 5])
+          comment(
+            sql,
+            900_100 + n * 10 + i,
+            REPO + i,
+            now,
+            "x",
+            "issues.labeled",
+          );
+      TimelineSql.insertMessage(sql, {
+        id: "for-rests-2",
+        at: at + 2,
+        accountId: id(2),
+        direction: "received",
+        fromId: A.person,
+        fromKind: "user",
+        toId: id(2),
+        toKind: "agent",
+        text: "Not tonight.",
+        session: null,
+        via: null,
+        steering: true,
+      });
+    });
+    const ask = async (): Promise<Listing.Said> => {
+      const res = await call("GET", "/agents/said?limit=3", await personSeal());
+      expect(res.status).toBe(200);
+      return await res.json<Listing.Said>();
+    };
+    const wrote = async () =>
+      new Map(
+        (await ask()).led.agents.map((a) => [a.accountId - id(0), a.youWrote]),
+      );
+    const said = await wrote();
+    expect(said.get(0)).toEqual({
+      text: "@mona/rests-0 I'll look tomorrow",
+      cut: true,
+    });
+    expect(said.get(1)).toBeUndefined();
+    expect(said.get(2)).toEqual({ text: "Not tonight.", cut: false });
+    const used = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, ALL REST ON A COMMENT", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
+    // Somebody else set it: what the caller wrote isn't what it rests on.
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET goal_set_by = ? WHERE account_id = ?",
+        A.stranger,
+        id(2),
+      );
+    });
+    expect((await wrote()).get(2)).toBeUndefined();
+  });
+
   it("lists agents by when each spoke whichever range their ids are from, and an agent reads all those below it", async () => {
     // Agents' ids started at 2^40 (LEGACY_AGENT_IDS) and now start at 2^30: one team holds both.
     const NEW = AGENT_IDS + 500;

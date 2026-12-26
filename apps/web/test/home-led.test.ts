@@ -188,6 +188,7 @@ void test("its goal is the sentence it was set, and whether it's done; a cleared
     state: "open",
     shows: [],
     doneBy: null,
+    askedAt: 1,
   });
   assert.equal(one(held("says_done"))?.goal?.state, "says_done");
   assert.equal(one(held("done"))?.goal?.state, "done");
@@ -1298,7 +1299,12 @@ void test("one that rests on its person's word with its goal not done says so an
   const first = led(rested(word))[0];
   assert.equal(first?.agentId, 1);
   assert.equal(first.rests?.words, "Resting");
-  assert.deepEqual(first.rests.word, { at: word, yours: true });
+  assert.deepEqual(first.rests.word, {
+    at: word,
+    yours: true,
+    then: "read",
+    words: null,
+  });
   // Whoever set the goal may have written instead.
   assert.equal(led(rested(word, 7))[0]?.rests?.word?.yours, false);
   // A lead whose team is at work, or may be, is nobody's to go on with: "go ahead" was all it needed (githost#1084).
@@ -1318,8 +1324,69 @@ void test("one that rests on its person's word with its goal not done says so an
     return led({ ...a, run: { ...a.run, rests } }).find((r) => r.agentId === 1)
       ?.rests;
   };
-  assert.deepEqual(watches()?.word, { at: word, yours: true });
+  assert.deepEqual(watches()?.word, {
+    at: word,
+    yours: true,
+    then: "read",
+    words: null,
+  });
   assert.equal(watches(1)?.word, null);
+  // Known to wait for nothing, only another word gets it going.
+  const nothing = { on: [], until: null, started: null };
+  const rows = rested(word);
+  const still = { ...rows, run: { ...rows.run, rests: nothing } };
+  assert.equal(led(still)[0]?.rests?.word?.then, "but");
+  // One whose turn was over before the word came hasn't read it, as far as anybody knows.
+  assert.equal(
+    led({ ...rows, run: { ...rows.run, resting: word - 1 } })[0]?.rests?.word
+      ?.then,
+    null,
+  );
+  // What they wrote, without the name it was for, and cut where it was.
+  const wrote = (text: string, cut = false) =>
+    led({ ...still, youWrote: { text, cut } })[0]?.rests?.word?.words;
+  assert.equal(
+    wrote(`@ada/${rows.login} thanks, I'll look\nat it **tomorrow**`),
+    "Thanks, I'll look at it tomorrow",
+  );
+  assert.equal(wrote(`@${rows.login}: go on.`), "Go on.");
+  assert.equal(wrote("@ada/other knows."), "@ada/other knows.");
+  assert.equal(wrote("I'll look at the tide", true), "I'll look at the tide…");
+  // Closed since, it isn't the reader's to go on with, and its red goes (githost#1094).
+  const issue = (over: Partial<RefNow>): ReadonlyMap<string, RefNow> =>
+    new Map([
+      [
+        "geo/orbit#4",
+        {
+          repo: "geo/orbit",
+          title: "Orders fail",
+          isPull: false,
+          state: "closed",
+          closedAt: word + 5,
+          ...over,
+        },
+      ],
+    ]);
+  const asks = (over: Partial<RefNow>) => {
+    const h = still.held;
+    assert.ok(h !== null);
+    const a = led({ ...still, held: { ...h, sentence: "geo/orbit#4" } })[0];
+    assert.ok(a !== undefined);
+    return goalNamed(a, issue(over));
+  };
+  const closed = asks({});
+  assert.deepEqual(closed.goal?.over, {
+    at: word + 5,
+    isPull: false,
+    merged: false,
+  });
+  assert.equal(stillWithYou(closed), false);
+  // Written to since it was closed, or open still, it's as it was.
+  assert.equal(asks({ closedAt: word - 1 }).goal?.over, undefined);
+  assert.equal(
+    asks({ state: "open", closedAt: undefined }).goal?.over,
+    undefined,
+  );
   // An answer from the version before doesn't say (githost#931).
   const before = led(rested(undefined));
   assert.equal(before[0]?.agentId, 2);

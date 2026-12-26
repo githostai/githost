@@ -170,7 +170,7 @@ const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !=
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "" }
-  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: withYou.filter((a) => onYourWord(a) && !replied.has(a.agentId)).map(nameOf), answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving, waiting: {
+  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: withYou.filter((a) => onYourWord(a) && !replied.has(a.agentId)).map((a) => ({ name: nameOf(a), then: a.rests?.word?.then ?? null })), answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving, waiting: {
     names: waiting.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: waiting.every((w) => w.who === w.key),
     yours: waiting.every((w) => w.who !== null && (home.owners.includes(ownerOfLogin(w.who) ?? "") || agentRows.some((r) => r.login === w.who) || led.some((a) => home.who(a.agentId).login === w.who))),
@@ -475,6 +475,9 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   }
   .hm-move-first { display: inline-block; }
   .hm-move-first::first-letter { text-transform: uppercase; }
+  /* The issue is what a row here is about: beside its repository's link and the pull request's, it has to look like one too (githost#1087). */
+  .hm-done .item-title { text-decoration: underline; text-decoration-color: var(--link-underline); }
+  .hm-done .item-title:hover { text-decoration-color: currentColor; }
   /* On a phone a card's title has two lines before it's cut, since it's what the card is for; its state
      goes on the line under it, and a Project's long name wraps in its heading, as a title does. */
   @media (max-width: 47.99rem) {

@@ -18,6 +18,7 @@
 
 import { failureLine } from "@githost/lib/failure-line";
 import * as ReadsClient from "@githost/repo/reads";
+import { lessOver } from "./answer";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
 import {
@@ -385,12 +386,21 @@ export async function readHome(
     ...goalNamed(a, links),
     left: leftOf(a, links),
   }));
+  const needing =
+    needs === null || needs === UNREAD
+      ? needs
+      : lessOver(
+          needs,
+          new Set(
+            led.flatMap((a) => (a.goal?.over === undefined ? [] : [a.agentId])),
+          ),
+        );
   return {
     totals,
-    needs,
+    needs: needing,
     waiting: waitingOf({
       led: led.map((a) => ({ ...a, login: who(a.agentId).login })),
-      needs: needs === UNREAD ? null : needs,
+      needs: needing === UNREAD ? null : needing,
       ready: lines,
       asked,
       messages,

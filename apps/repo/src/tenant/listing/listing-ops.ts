@@ -23,6 +23,8 @@ import * as StatusOps from "../status/status-ops.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
+import { EXCERPT_CHARS } from "../../events/excerpt.ts";
+import * as FeedSql from "../feed/feed-sql.ts";
 import * as Listing from "./listing.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import * as ListingSql from "./listing-sql.ts";
@@ -359,6 +361,58 @@ function heardFrom(
 }
 
 /**
+ * What the reader wrote to each of `rows` that rests on that with its goal not done, by agent: the message or the
+ * comment of that very moment. A comment is looked for in the repository its goal is in, where they can read that now.
+ */
+function youWroteTo(
+  access: Tenant.ContextAccess,
+  rows: readonly Listing.Row[],
+): ReadonlyMap<number, Listing.YouWrote> {
+  const { sql } = access.context;
+  const p = TenantAuth.principalOf(access);
+  const said = new Map<number, Listing.YouWrote>();
+  if (p.token !== null) return said;
+  const left = rows.flatMap((r) => {
+    const at = r.held?.answeredAt;
+    if (at === undefined) return [];
+    const sent = TimelineSql.selectLastFrom(
+      sql,
+      r.accountId,
+      p.id,
+      EXCERPT_CHARS,
+    );
+    if (sent?.at === at) {
+      said.set(r.accountId, { text: sent.text, cut: sent.cut === 1 });
+      return [];
+    }
+    const name = repoOf(r.held?.sentence ?? "")?.name;
+    return name === undefined ? [] : [{ id: r.accountId, at, name }];
+  });
+  if (left.length === 0) return said;
+  const repos = DirectoryOps.byName(
+    access.context,
+    TenantAuth.readerOf(access),
+    [...new Set(left.map((x) => x.name))],
+  ).repos.filter((r) => r.ownerId === access.context.entity.tenantId);
+  for (const { id, at, name } of left) {
+    const repo = repos.find((r) => r.name === name);
+    const posted =
+      repo === undefined
+        ? undefined
+        : FeedSql.selectPostedAt(
+            sql,
+            p.id,
+            repo.repoId,
+            at,
+            Listing.WORDS_SCAN,
+          );
+    if (posted !== undefined && posted.text !== "")
+      said.set(id, { text: posted.text, cut: posted.truncated });
+  }
+  return said;
+}
+
+/**
  * A page's rows as their reader sees them: what each is on (goalReader), each status
  * where they may read it (words-ops.ts), what it spends and the goal it was given only where they read the agent's, and for an organization, whether the person each chain starts from left it (one members
  * read per distinct person on the page, never per row).
@@ -679,6 +733,10 @@ async function said(
     )
     .slice(0, led);
   const listed = await listedOf(access, [...shown, ...finished], false);
+  const youWrote = youWroteTo(
+    access,
+    shown.filter((r) => r.held?.setBy === caller),
+  );
   return {
     said: page,
     led: {
@@ -687,6 +745,7 @@ async function said(
         .map((a) => ({
           ...a,
           heardYou: heardFrom(access, a.accountId, lasts.get(a.accountId)),
+          youWrote: youWrote.get(a.accountId),
         })),
       finished: listed.filter((a) => !isShown.has(a.accountId)),
       more: places.length > led,
