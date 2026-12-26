@@ -1610,7 +1610,17 @@ describe("pulls: reviews", () => {
       const replaced = says(n, owner);
       const moved = says(next, owner);
       goal(MINE, null, OWNER);
+      // On a public repository anybody's agents may have the issue as their goal: they push nobody's out.
+      const crowded = issue();
+      goal(MINE, crowded, OWNER);
+      for (let i = 0; i < 30; i += 1)
+        goal(AGENT_IDS + 100 + i, crowded, PERSON, null, PERSON);
+      const own = issue();
+      for (let i = 0; i < 30; i += 1) goal(AGENT_IDS + 100 + i, own, OWNER);
       return {
+        crowded: says(crowded, owner),
+        // Its newest ten, where more are one person's.
+        many: says(own, owner),
         given,
         another,
         assigned,
@@ -1621,6 +1631,8 @@ describe("pulls: reviews", () => {
       };
     });
     expect(out).toEqual({
+      crowded: [MINE],
+      many: Array.from({ length: 10 }, (_, i) => AGENT_IDS + 120 + i),
       given: {
         nobody: [],
         person: [MINE],

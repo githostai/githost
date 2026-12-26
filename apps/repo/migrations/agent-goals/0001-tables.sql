@@ -13,4 +13,8 @@ CREATE TABLE agent_goals (
   at INTEGER NOT NULL
 );
 
-CREATE INDEX agent_goals_on ON agent_goals (number, at) WHERE number IS NOT NULL;
+-- Whose words wake the agent: its own person's, whoever's set the goal, and that one's person's. An index for each, so
+-- a comment reads only the writer's own, however many others have the issue as their goal.
+CREATE INDEX agent_goals_owner ON agent_goals (number, owner_id, at) WHERE number IS NOT NULL;
+CREATE INDEX agent_goals_setter ON agent_goals (number, set_by, at) WHERE number IS NOT NULL;
+CREATE INDEX agent_goals_person ON agent_goals (number, set_by_person, at) WHERE set_by_person IS NOT NULL AND number IS NOT NULL;

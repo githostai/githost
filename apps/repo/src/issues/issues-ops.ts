@@ -1466,12 +1466,16 @@ function hearUnnamed(
         gaveIt(acting, acts.get(a.act))
       )
         now.add(a.accountId);
-    for (const held of GoalsSql.selectOn(sql, row.number))
-      if (
-        held.agentId !== by &&
-        (isTheirs(acting, held.agentId, held.ownerId) || setIt(acting, held))
-      )
-        now.add(held.agentId);
+    const answersTo =
+      acting.ofOrg === undefined || acting.ofOrg === by
+        ? [by]
+        : [by, acting.ofOrg];
+    const held = GoalsSql.selectOn(sql, row.number, answersTo).filter(
+      (h) =>
+        h.agentId !== by &&
+        (isTheirs(acting, h.agentId, h.ownerId) || setIt(acting, h)),
+    );
+    for (const h of held.slice(0, GoalsSql.MAX_HELD)) now.add(h.agentId);
   }
   return {
     now: [...now],

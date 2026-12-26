@@ -48,11 +48,11 @@ function parseTold(body: unknown): Goals.Told | undefined {
     : undefined;
 }
 
-/** POST /goals: keep what the claim's agent has as its goal here. */
+/** POST /goals: keep what the claim's agent has as its goal here, and say to auth whether it was kept. */
 async function tell(
   access: Repo.ContextAccess,
   told: Goals.Told,
-): Promise<void> {
+): Promise<Goals.Kept> {
   const agentId = SpendOps.agentOf(access);
   const { goal } = told;
   const reads =
@@ -67,6 +67,7 @@ async function tell(
     agentId,
     reads ? told : { ...told, goal: null },
   );
+  return { accepted: goal === null || reads };
 }
 
 export { parseTold, tell };

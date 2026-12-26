@@ -30,21 +30,37 @@ function put(
   );
 }
 
-/** The agents whose goal issue or pull request `number` is, the newest told first: at most MAX_HELD. */
-function selectOn(sql: SqlStorage, number: number): Goals.Held[] {
-  return sql
-    .exec<{
-      agentId: number;
-      ownerId: number;
-      setBy: number;
-      setByPerson: number | null;
-    }>(
-      "SELECT agent_id AS agentId, owner_id AS ownerId, set_by AS setBy, set_by_person AS setByPerson " +
-        "FROM agent_goals WHERE number = ? ORDER BY at DESC LIMIT ?",
-      number,
-      MAX_HELD,
-    )
-    .toArray();
+/** Who an agent with a goal here can answer to: the columns its row names them in, each with an index. */
+const ANSWERS_TO = ["owner_id", "set_by", "set_by_person"] as const;
+
+/**
+ * The agents whose goal issue or pull request `number` is and that answer to one of `to` (the writer, and the
+ * organization they're in): the newest told first, at most MAX_HELD for each of `to` in each column. Only those are
+ * read, so strangers' agents on a public issue never take the place of the writer's own.
+ */
+function selectOn(
+  sql: SqlStorage,
+  number: number,
+  to: readonly number[],
+): Goals.Held[] {
+  const held = new Map<number, Goals.Held & { readonly at: number }>();
+  for (const column of ANSWERS_TO)
+    for (const id of to)
+      for (const row of sql.exec<{
+        agentId: number;
+        ownerId: number;
+        setBy: number;
+        setByPerson: number | null;
+        at: number;
+      }>(
+        "SELECT agent_id AS agentId, owner_id AS ownerId, set_by AS setBy, set_by_person AS setByPerson, at " +
+          `FROM agent_goals WHERE number = ? AND ${column} = ? ORDER BY at DESC LIMIT ?`,
+        number,
+        id,
+        MAX_HELD,
+      ))
+        held.set(row.agentId, row);
+  return [...held.values()].toSorted((a, b) => b.at - a.at);
 }
 
-export { goalsMigrations as migrations, put, selectOn };
+export { MAX_HELD, goalsMigrations as migrations, put, selectOn };

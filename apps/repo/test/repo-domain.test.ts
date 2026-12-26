@@ -3111,8 +3111,9 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
     ).toBe(401);
   });
 
-  it("keeps an issue here as an agent's goal only where the agent reads it, and answers every telling the same (githost#1131)", async () => {
-    const f = fakes(new Map([[MINE, "admin"]]));
+  it("keeps an issue here as an agent's goal only where the agent reads it, and says to auth alone whether it did (githost#1131)", async () => {
+    const roles = new Map<number, Reach.RoleAnswer["role"]>([[MINE, "admin"]]);
+    const f = fakes(roles);
     const { stub } = await repo("private", f);
     await unrestricted(stub, f);
     await runInDurableObject(stub, (_i, state: DurableObjectState) => {
@@ -3129,7 +3130,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       number: number | null,
       at: number,
       purpose = "goal/issue",
-    ): Promise<[number, string]> => {
+    ): Promise<[number, unknown]> => {
       const seal = await testSeal({
         iss: "auth",
         key: TEST_KEYS.authPrivate,
@@ -3151,7 +3152,8 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
           at,
         }),
       });
-      return [res.status, res.status === 204 ? await res.text() : ""];
+      const answer: unknown = await res.json();
+      return [res.status, res.status === 200 ? answer : ""];
     };
     const on = async (): Promise<unknown[]> =>
       await runInDurableObject(stub, (_i, state: DurableObjectState) =>
@@ -3163,15 +3165,22 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       );
     // Another owner's agent whose goal names an issue in a private repository it can't read, and an issue that
     // isn't here: neither is kept, and the answer doesn't say which it was.
-    expect(await says(STRANGER, STRANGER_OWNER, 1, 5)).toEqual([204, ""]);
-    expect(await says(MINE, OWNER, 7, 5)).toEqual([204, ""]);
+    const kept = [200, { accepted: true }];
+    const refused = [200, { accepted: false }];
+    expect(await says(STRANGER, STRANGER_OWNER, 1, 5)).toEqual(refused);
+    expect(await says(MINE, OWNER, 7, 5)).toEqual(refused);
     expect(await on()).toEqual([]);
-    expect(await says(MINE, OWNER, 1, 6)).toEqual([204, ""]);
+    expect(await says(MINE, OWNER, 1, 6)).toEqual(kept);
     expect(await on()).toEqual([{ agent_id: MINE, number: 1 }]);
+    // Refused before it had a role here, and told again once it has one: kept.
+    roles.set(STRANGER, "read");
+    expect(await says(STRANGER, STRANGER_OWNER, 1, 6)).toEqual(kept);
+    expect(await on()).toHaveLength(2);
+    expect(await says(STRANGER, STRANGER_OWNER, null, 7)).toEqual(kept);
     // One from before that comes late takes nothing back; its end does.
-    expect(await says(MINE, OWNER, null, 5)).toEqual([204, ""]);
+    expect(await says(MINE, OWNER, null, 5)).toEqual(kept);
     expect(await on()).toEqual([{ agent_id: MINE, number: 1 }]);
-    expect(await says(MINE, OWNER, null, 7)).toEqual([204, ""]);
+    expect(await says(MINE, OWNER, null, 7)).toEqual(kept);
     expect(await on()).toEqual([]);
     // Only auth's goal/issue claim is let in, and only a goal is one.
     expect((await says(MINE, OWNER, 1, 8, "usage/goal"))[0]).toBe(401);

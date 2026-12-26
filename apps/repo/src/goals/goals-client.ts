@@ -7,8 +7,10 @@ async function tell(
   access: CollabAccess,
   repoId: number,
   body: Goals.Told,
-): Promise<void> {
-  await callRepo(access, repoId, "POST", "/goals", body);
+): Promise<Goals.Kept> {
+  return (
+    await callRepo(access, repoId, "POST", "/goals", body)
+  ).json<Goals.Kept>();
 }
 
 export { tell };

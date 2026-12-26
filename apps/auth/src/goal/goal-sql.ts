@@ -335,6 +335,10 @@ interface IssueTold {
   /** Null where there was no such repository. */
   readonly repoId: number | null;
   readonly version: number;
+  /** How often this version wasn't kept there. */
+  readonly refused: number;
+  /** When it's told again, where it wasn't kept; null once it was, or was refused too often. */
+  readonly again: number | null;
 }
 
 /** What was told last of an issue being its goal; undefined where nothing stands told. */
@@ -343,8 +347,13 @@ function selectIssueTold(
   accountId: number,
 ): IssueTold | undefined {
   return sql
-    .exec<{ repoId: number | null; version: number }>(
-      "SELECT repoId, version FROM GoalIssueTold WHERE accountId = ?",
+    .exec<{
+      repoId: number | null;
+      version: number;
+      refused: number;
+      again: number | null;
+    }>(
+      "SELECT repoId, version, refused, again FROM GoalIssueTold WHERE accountId = ?",
       accountId,
     )
     .toArray()[0];
@@ -360,11 +369,13 @@ function setIssueTold(
     sql.exec("DELETE FROM GoalIssueTold WHERE accountId = ?", accountId);
   else
     sql.exec(
-      "INSERT INTO GoalIssueTold (accountId, repoId, version) VALUES (?, ?, ?) " +
-        "ON CONFLICT (accountId) DO UPDATE SET repoId = excluded.repoId, version = excluded.version",
+      "INSERT INTO GoalIssueTold (accountId, repoId, version, refused, again) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT (accountId) DO UPDATE SET repoId = excluded.repoId, version = excluded.version, refused = excluded.refused, again = excluded.again",
       accountId,
       told.repoId,
       told.version,
+      told.refused,
+      told.again,
     );
 }
 
@@ -386,3 +397,4 @@ export {
   selectRest,
   setRest,
 };
+export type { IssueTold };

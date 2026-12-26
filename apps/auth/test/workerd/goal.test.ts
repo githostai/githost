@@ -197,7 +197,7 @@ describe("an agent's goal", () => {
             .toArray().length,
       );
     /** What notes hears once what's queued has run. */
-    const told = async (): Promise<unknown[]> => {
+    const told = async (now?: number): Promise<unknown[]> => {
       const heard = async () =>
         (await sentTo(env.RepoDomain, "r" + String(NOTES)))
           .filter((s) => s.path === "/goals")
@@ -208,7 +208,7 @@ describe("an agent's goal", () => {
         const context = instance.view(reads(env.directory), reads(env.signin));
         if (context === undefined) throw new Error("no context");
         context.sql.exec("DELETE FROM actor_queue WHERE type = 'goal/issue'");
-        await GoalIssueOps.tell(context);
+        await GoalIssueOps.tell(context, now);
       });
       return (await heard()).slice(before);
     };
@@ -261,7 +261,6 @@ describe("an agent's goal", () => {
     });
     expect(await queued()).toBe(1);
     expect(await told()).toEqual([says(null)]);
-    expect(await queued()).toBe(0);
     // Set by an agent above it: the person above that one is named too.
     await inAgent((c) => {
       GoalSql.set(c.sql, AGENT, on(9), { by: LEAD, now: Date.now() });
@@ -270,6 +269,51 @@ describe("an agent's goal", () => {
     expect(await told()).toEqual([
       says({ number: 9, setBy: LEAD, setByPerson: ACCOUNTS.person }),
     ]);
+    // Refused there, as while the roles of an agent just made are still being copied: it's told again, further and
+    // further apart, for longer than that may take, and no more once it's kept.
+    const refuse = async (refuses: boolean) => {
+      await runInDurableObject(
+        env.RepoDomain.getByName("r" + String(NOTES)),
+        async (_, state) => {
+          await state.storage.put("refuseGoals", refuses);
+        },
+      );
+    };
+    const next = () =>
+      inAgent(
+        (c) =>
+          c.sql
+            .exec<{ scheduled: number }>(
+              "SELECT scheduled FROM actor_queue WHERE type = 'goal/issue'",
+            )
+            .toArray()[0]?.scheduled,
+      );
+    /** Told each time it's due until it waits for no more: how long it went on. */
+    const untilQuiet = async (): Promise<{ times: number; ms: number }> => {
+      const began = Date.now();
+      let times = 0;
+      for (let at = await next(); at !== undefined; at = await next()) {
+        // Before it's due, it only waits on.
+        if (at > began) expect(await told(at - 1)).toEqual([]);
+        expect(await next()).toBe(at);
+        expect(await told(at)).toHaveLength(1);
+        times += 1;
+        if (times > 20) throw new Error("told without end");
+        if ((await next()) === undefined) return { times, ms: at - began };
+      }
+      return { times, ms: 0 };
+    };
+    await refuse(true);
+    await set(on(10));
+    const refused = await untilQuiet();
+    expect(refused.times).toBe(6);
+    expect(refused.ms).toBeGreaterThan(31 * 60_000);
+    await set(on(11));
+    expect(await told()).toEqual([byPerson(11)]);
+    await refuse(false);
+    const again = await next();
+    expect(await told(again)).toEqual([byPerson(11)]);
+    expect(await queued()).toBe(0);
     // Retired with its goal standing: nothing written there is for it any more.
     await inAgent((c) => {
       c.sql.exec("UPDATE Account SET retiredAt = 5");

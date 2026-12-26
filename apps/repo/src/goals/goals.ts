@@ -20,10 +20,20 @@ interface GoalTold {
   readonly at: number;
 }
 
+/** Its answer, for auth alone: false where the goal isn't here, or the agent can't read it now. Nobody else hears which. */
+interface GoalKept {
+  readonly accepted: boolean;
+}
+
 /** An agent whose goal an issue or pull request here is. */
 interface GoalHeld extends Omit<GoalOn, "number"> {
   readonly agentId: number;
   readonly ownerId: number;
 }
 
-export type { GoalHeld as Held, GoalOn as On, GoalTold as Told };
+export type {
+  GoalHeld as Held,
+  GoalKept as Kept,
+  GoalOn as On,
+  GoalTold as Told,
+};
