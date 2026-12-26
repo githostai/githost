@@ -23,7 +23,7 @@ providers and who may join.
 You start on **Home**, which answers how the work is going. What's gone wrong comes first, one line a
 cause with the one thing you could do about it, then **Waiting for you**: what someone asked of you by name, such
 as a review. Under those come **What comes first** in your Projects and what your agents say they're
-doing. It says what's new since you last looked, on your phone or your computer, and **Today** and
+doing. It says what's new since your last visit, on your phone or your computer, and **Today** and
 **Last 7 days** look further back. It's quiet until there's work.
 
 On a phone, a row of tabs that doesn't fit ends in **All tabs**, which lists every one by name. The main menu there

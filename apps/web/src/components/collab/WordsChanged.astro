@@ -4,7 +4,9 @@
  * somebody who's about to merge can't see from a picture, nor from an agent that doesn't know it's wrong.
  *
  * What's read is what shares the screen with Merge, so one page stands open, the one likeliest to have lost something, and
- * each of the others is a line that opens: with three open, readers in a hurry saw only the end of the last.
+ * each of the others is a line that opens: with three open, readers in a hurry saw only the end of the last. Past the
+ * first few lines the rest share one, which says whether anything is gone from them (githost#1108). Pages that changed in
+ * the very same way are one entry, so the page unlike the others isn't lost among them.
  *
  * The sentences are the file's own, which anybody may have written, so each stands in quotation marks as plain text and
  * githost's words are apart from them. It never says that nothing is gone from the page: a rule can still be in the
@@ -12,9 +14,11 @@
  *
  * @example <WordsChanged changed={await wordsChanged(code, name, …)} files={pullFilesPath(name, n)} />
  */
-import type { PageWords, WordsChanged } from "../../lib/repo/words-changed";
-import { counted, plural } from "../../lib/format";
+import { pagesIn, type WordsChanged } from "../../lib/repo/words-changed";
+import { plural } from "../../lib/format";
+import { inShort, pagesInShort } from "../../lib/words-in-short";
 import WordsOfPage from "./WordsOfPage.astro";
+import Same from "./SameOnPages.astro";
 interface Props {
   changed: WordsChanged | "unread";
   /** The Files changed tab. */
@@ -24,32 +28,39 @@ const { changed, files } = Astro.props;
 const file = (path: string): string => path.split("/").at(-1) ?? path;
 const pages = changed === "unread" ? [] : changed.pages;
 const open = pages.find((p) => p.is === "compared");
-/** A page in a line: "prices.csv: 20 lines gone, 20 new". */
-const inShort = ({ words: { gone, fresh }, byLine }: PageWords & { is: "compared" }): string => {
-  const noun = byLine ? "line" : "sentence";
-  const came = fresh.length === 0 ? "none new" : `${fresh.length.toLocaleString("en-US")} new`;
-  return gone.length === 0 ? `every ${noun} still there, ${came}` : `${counted(gone.length, noun)} gone, ${came}`;
-};
+/** How many pages have a line of their own. One left over has too, since a line that opens it would be as long. */
+const LINES = 2;
+const upTo = pages.findIndex((p) => p === open) + 1 + LINES;
+const own = pages.length - upTo > 1 ? pages.slice(0, upTo) : pages;
+const rest = pages.slice(own.length);
 const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: changed.others, unnamed: changed.more - changed.others.length };
 ---
 <section class="words" aria-labelledby="words-h">
   <h2 id="words-h" class="words-h">What's gone, and what's new</h2>
   {changed === "unread" && <p class="words-says">githost couldn't compare the words of the pages this changes. <a href={files}>See what changed</a></p>}
-  {pages.map((p) => p.is === "compared" && p !== open ? (
-    <details class="words-page words-short">
-      <summary><h3 class="words-file" title={p.path}>{file(p.path)}</h3> <span>{inShort(p)}</span></summary>
-      <div class="words-in"><WordsOfPage page={p} files={files} /></div>
-    </details>
-  ) : (
-    <div class="words-page">
-      <h3 class="words-file" title={p.path}>{file(p.path)}</h3>
-      {p.is === "deleted" ? (
-        <p class="words-says">This deletes the whole file.</p>
-      ) : p.is === "unread" ? (
-        <p class="words-says">githost can't tell: the file is too long to compare, or isn't text.</p>
-      ) : <WordsOfPage page={p} files={files} />}
-    </div>
-  ))}
+  {[{ all: own, fold: false }, { all: rest, fold: true }].filter((x) => x.all.length > 0).map((x) => {
+    const Wrap = x.fold ? "details" : Fragment;
+    return (
+      <Wrap {...(x.fold ? { class: "words-rest" } : {})}>
+        {x.fold && <summary>{plural(x.all.reduce((n, p) => n + pagesIn(p), 0), "more page")}, {pagesInShort(x.all)}</summary>}
+        {x.all.map((p) => p.is === "compared" && p !== open ? (
+          <details class="words-page words-short">
+            <summary><h3 class="words-file" title={p.path}>{file(p.path)}</h3> <span>{p.also.length > 0 && <>and {plural(p.also.length, "more page")}: </>}{inShort(p.words, p.byLine)}</span></summary>
+            <div class="words-in"><Same also={p.also} /><WordsOfPage page={p} files={files} /></div>
+          </details>
+        ) : (
+          <div class="words-page">
+            <h3 class="words-file" title={p.path}>{file(p.path)}</h3>
+            {p.is === "deleted" ? (
+              <p class="words-says">This deletes the whole file.</p>
+            ) : p.is === "unread" ? (
+              <p class="words-says">githost can't tell: the file is too long to compare, or isn't text.</p>
+            ) : <><Same also={p.also} /><WordsOfPage page={p} files={files} /></>}
+          </div>
+        ))}
+      </Wrap>
+    );
+  })}
   {uncompared.named.length > 0 && (
     <p class="words-says words-more">Changed too, and not compared here: {uncompared.named.map((path, i) => <>{i > 0 && ", "}<span class="words-file" title={path}>{file(path)}</span></>)}{uncompared.unnamed > 0 && <> and {plural(uncompared.unnamed, "other page")}</>}. <a href={files}>See them on Files changed</a></p>
   )}
@@ -59,11 +70,12 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
   .words-h { margin: 0; padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-muted); font-size: var(--text-md); font-weight: var(--fw-semibold); }
   .words-page, .words-more { padding: var(--space-parts) var(--pad-inline); }
   .words-page:not(.words-short), .words-in { display: flex; flex-direction: column; gap: var(--space-inline); }
-  .words-page + :is(.words-page, .words-more) { border-top: 1px solid var(--border-muted); }
+  :is(.words-page, .words-rest) + :is(.words-page, .words-rest, .words-more), .words-rest > .words-page { border-top: 1px solid var(--border-muted); }
   .words-h + .words-says { padding: var(--space-parts) var(--pad-inline); }
   .words-file { margin: 0; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-muted); overflow-wrap: anywhere; }
   .words-says { margin: 0; font-size: var(--text-sm); }
-  .words-short summary { min-height: 24px; cursor: pointer; font-size: var(--text-sm); }
+  .words-short summary, .words-rest > summary { min-height: 24px; cursor: pointer; font-size: var(--text-sm); }
+  .words-rest > summary { padding: var(--space-parts) var(--pad-inline); }
   .words-short summary h3 { display: inline; }
   .words-in { padding-top: var(--space-inline); }
 </style>

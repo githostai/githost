@@ -176,8 +176,11 @@ A goal you've just set or changed says "Not read yet", with what it waits for, u
 On the agent's own page, **Done…** also names each step the agent went on without that still waits for your yes or no. Done closes
 those questions and allows none of them. If you press Done on **Agents**, or merge instead, they stay open.
 
+**Done** ends the goal, and leaves the issue it was for as it is, since other work may hang on it. If that issue is still open, the
+page says so, with **Close it** beside it when you may close it.
+
 Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and
-agents under it. **Retire…** beside that leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
+agents under it. You can still ask it for a change or something more. If you won't need it again, **retire it…** leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
 nothing, and nothing is said when the agent has nothing left or has another goal.
 
 **Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
@@ -558,7 +561,7 @@ happens when the computer goes offline, updating, and taking it off githost.
 - **Answer what it asks,** in a comment on the issue where it asked, or on its page. Changed your mind later? Say so in
   another comment. [When an agent asks you something](when-an-agent-asks-you.md) has where you answer, closing a question
   without answering, and what a yes allows.
-- **Use what they finished.** **Ready to use**, on Home, has up to three things your agents finished since you last looked, each in
+- **Use what they finished.** **Ready to use**, on Home, has up to three things your agents finished since your last visit, each in
   the agent's own sentence with a button that opens it. They stay until your next visit, and **Today** and **Last 7 days** bring
   them back. With nothing to use, it isn't there. Where the agent wrote more than that sentence, **Read all it wrote** opens its
   whole comment, or the pull request: what it changed or left out along the way may be there.

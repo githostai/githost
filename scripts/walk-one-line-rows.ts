@@ -104,13 +104,18 @@ export default async function walk(w: Walk): Promise<void> {
   await report("links", { status: "completed", conclusion: "success" });
   await report("spelling", { status: "completed", conclusion: "success" });
 
-  // The overlap is worked out after the push, so the page is asked until it has both.
-  const overlaps = page.locator("[data-overlaps='2']");
-  for (let i = 0; i < 40; i++) {
-    await page.goto(at(n));
-    if ((await overlaps.count()) > 0) break;
-    await page.waitForTimeout(1000);
+  // githost's own note that others change the same file comes a moment after the push. It's there for agents, and the
+  // box leaves it out, so the walk goes on once it's known to be there.
+  let noted = false;
+  for (let i = 0; i < 40 && !noted; i++) {
+    const { check_runs: runs } = (await api(
+      "GET",
+      `/commits/${head.sha}/check-runs`,
+    )) as { check_runs: { name: string }[] };
+    noted = runs.some((r) => r.name === "overlaps");
+    if (!noted) await page.waitForTimeout(1000);
   }
+  check("githost noted who else changes the file", noted);
   const box = page.locator("#merge");
   const text = async (): Promise<string> =>
     (await box.innerText()).replace(/\s+/g, " ");
@@ -141,16 +146,14 @@ export default async function walk(w: Walk): Promise<void> {
     const says = await text();
     check(
       `${as}: a line each`,
-      says.includes(
-        "2 other branches change the same files, so they may need updating if this merges first",
-      ) &&
-        says.includes("2 checks passed · reported by mara") &&
+      says.includes("2 checks passed · reported by mara") &&
         says.includes("No conflicts with main"),
       says,
     );
     check(
-      `${as}: which ones is a press away, and said once`,
-      !says.includes(`#${String(others[0])}`) && !says.includes("overlaps"),
+      `${as}: the note of who else changes the file isn't listed`,
+      !says.includes("overlaps") &&
+        others.every((o) => !says.includes(`#${String(o)}`)),
       says,
     );
     await toMerge();
@@ -170,8 +173,7 @@ export default async function walk(w: Walk): Promise<void> {
     const says = await text();
     check(
       `${as}: opened, each is named`,
-      others.every((o) => says.includes(`#${String(o)}`)) &&
-        says.includes("spelling"),
+      says.includes("links") && says.includes("spelling"),
       says,
     );
     await toMerge();
@@ -210,21 +212,4 @@ export default async function walk(w: Walk): Promise<void> {
     await toMerge();
     await shot(as);
   });
-
-  // The front page draws the same row, opened: whose branch it is, is what its picture is for.
-  await page.context().clearCookies();
-  for (const width of [390, 1440])
-    for (const colorScheme of ["light", "dark"] as const) {
-      const as = `front-${String(width)}-${colorScheme}`;
-      await page.setViewportSize({ width, height: HEIGHT });
-      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-      await page.goto(base);
-      const drawn = page.locator("figure.overlap");
-      check(
-        `${as}: it shows whose branch`,
-        await drawn.getByText("backend/goals").isVisible(),
-      );
-      await drawn.scrollIntoViewIfNeeded();
-      await shot(as);
-    }
 }

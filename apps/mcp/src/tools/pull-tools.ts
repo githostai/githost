@@ -14,7 +14,9 @@
 // (`owner:branch`) is read here, from the fork's own object, and a base change on
 // update_pull_request likewise, since PATCH takes the base's commit.
 import { authorIds, editorIds } from "@githost/github-shapes/people";
+import * as GoalClient from "@githost/auth/goal-client";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_MERGE_LINES, withMergeLists } from "@githost/lib/merge-list";
 import * as InboxClient from "@githost/repo/inbox";
@@ -500,11 +502,52 @@ const mergeLines = (description: string) => ({
   description,
 });
 
+/** What an agent's goal is read under (its own Account's `GET /goal`). */
+const GOAL_PURPOSE = "session";
+
+/**
+ * Said to an agent that opened a pull request and asked nobody to look: smaller models often stop there, not knowing
+ * whom to ask, and their person never hears that the work is ready (githost#1113). It says what the agent did, since
+ * code owners are asked by themselves, a moment later. 2 calls.
+ */
+async function nobodyAsked(ctx: ToolContext): Promise<string> {
+  if (ctx.principal.kind !== "agent") return "";
+  const { id } = ctx.principal;
+  let setter: string | undefined;
+  try {
+    const { goal } = await ctx.call(
+      "auth",
+      (token) =>
+        GoalClient.getGoal(
+          { AccountDomain: ctx.bindings.AccountDomain, token },
+          { accountId: id },
+        ),
+      GOAL_PURPOSE,
+    );
+    if (goal !== null && goal.setBy !== id) {
+      const named = await namedByIds(ctx.directory, [goal.setBy]);
+      setter =
+        named.accounts.has(goal.setBy) || named.agents.has(goal.setBy)
+          ? (loginOf(named, goal.setBy) ?? undefined)
+          : undefined;
+    }
+  } catch (error) {
+    // It's open all the same, and the sentence stands without a name.
+    console.error(failureLine("open_pull_request: whose goal it is", error));
+  }
+  return (
+    ". You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask " +
+    (setter === undefined
+      ? "whoever gave you the work: update_pull_request with their login in `reviewers`"
+      : `@${setter}, who set your goal: update_pull_request with \`reviewers\`: ["${setter}"]`)
+  );
+}
+
 const openPullRequest: Tool = {
   name: "open_pull_request",
   title: "Open a pull request",
   description:
-    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name. Opening it asks only the code owners for a review: when it's to be looked at, or merged because you can't, name who in `reviewers`. When merging it closes an issue and makes something to use, start `body` with “You can” and link to the thing in that sentence, where it is once merged: “You can now [see the tides](https://…).” The owner's Home then offers it.",
+    "Opens a pull request as you, from a branch of this repository (`head`: push it first) into `base`. `head` may be `owner:branch` for a branch of your fork. `draft` opens it as a draft, which can't merge until marked ready (update_pull_request). Refused if one is already open for the same branches, or a branch doesn't exist. @mentions in the body notify who they name. Opening it asks only the code owners for a review: when it's to be looked at, or merged because you can't, name who in `reviewers`, usually whoever set your goal. When merging it closes an issue and makes something to use, start `body` with “You can” and link to the thing in that sentence, where it is once merged: “You can now [see the tides](https://…).” The owner's Home then offers it.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -520,7 +563,7 @@ const openPullRequest: Tool = {
       title: { type: "string" },
       body: { type: "string", description: "The description, in Markdown." },
       before_merge: mergeLines(
-        'What only whoever merges can do, and has to do first, each in a short line: ["Move the old photos to the archive"]. githost adds it to the end of the description. What you can do or check yourself is yours. Leave it out when they have nothing to do.',
+        'What only whoever merges can do, and has to do first, each in a short line: ["Move the old photos to the archive"]. When it shouldn\'t go in yet, say so here too, with the day: ["Wait until January 1 to merge: these are next year\'s prices"]. githost adds it to the end of the description. What you can do or check yourself is yours. Leave it out when there\'s nothing for them to do or wait for.',
       ),
       after_merge: mergeLines(
         "The same, for what's left for them to do once it's merged. When it changes a website or an app and you found nothing that puts `main` online, that's one: [\"Put the new index.html online: I found nothing here that does\"].",
@@ -534,9 +577,10 @@ const openPullRequest: Tool = {
   ),
   annotations: { title: "Open a pull request", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the write; a fork's head adds its directory read and its tip, and reviewers asked a write.
-  // One upload an image.
-  bound: 5 + MAX_IMAGES,
+  otherPurposes: [GOAL_PURPOSE],
+  // The directory batch, the write; a fork's head adds its directory read and its tip. Reviewers asked add a write, and
+  // nobody asked, whoever set the agent's goal and their name. One upload an image.
+  bound: 6 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -619,7 +663,9 @@ const openPullRequest: Tool = {
         String(opened.number) +
         (refused !== undefined
           ? `, but nobody was asked to look at it: ${refused}. Ask with update_pull_request's \`reviewers\``
-          : ""),
+          : askedIds.length === 0 && !opened.draft
+            ? await nobodyAsked(ctx)
+            : ""),
     );
   },
 };

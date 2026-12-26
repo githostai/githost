@@ -73,6 +73,26 @@ const EITHER = "computer-or-githost";
 /** Whether a form's choice can run it on githost, so what githost needs (its Claude API key) is said beside it. */
 export const usesGithost = (value: string): boolean =>
   value === ON_GITHOST || value === EITHER || value.startsWith(`${EITHER}:`);
+/**
+ * `?on=` for a start that should have the agent's saved keys: a link that says "Start it on githost or in a codespace"
+ * leads to a form with neither its own computer nor "whichever is on" picked (githost#1081).
+ */
+export const FOR_KEYS = "keys";
+
+/** What that form has picked: the one place its keys work, or nothing where there's a choice to make. */
+export function pickedForKeys(
+  choices: readonly WhereChoice[],
+  codespaces: readonly Pick<WhereCodespace, "id">[],
+): string | null {
+  const fit = choices.filter(
+    (c) =>
+      c.value === ON_GITHOST ||
+      c.value === IN_CODESPACES ||
+      codespaces.some((s) => s.id === c.value),
+  );
+  return fit.length === 1 ? (fit[0]?.value ?? null) : null;
+}
+
 /** The same, as a choice names it. */
 export const EITHER_PLACE = EITHER;
 /** Any of a person's own codespaces where agents may work, and nowhere else. */

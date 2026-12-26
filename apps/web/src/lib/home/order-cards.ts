@@ -150,7 +150,7 @@ export function moveWords(
 ): string | undefined {
   if (card.movedAt !== null) {
     if (at.seen !== undefined && card.movedAt > at.seen)
-      return "Moved since you last looked";
+      return "Moved since your last visit";
     const still = stillDays(card, at);
     return still === undefined
       ? undefined

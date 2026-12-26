@@ -57,6 +57,12 @@ const NOW: Record<Deployments.State, WentOut["now"]> = {
 const web = (url: string): URL | undefined =>
   /^https?:\/\//i.test(url) && URL.canParse(url) ? new URL(url) : undefined;
 
+/** " on logs.example", for a link to what a deployment wrote anywhere but here: that address is its reporter's word too. */
+export function onSite(href: string, origin: string): string {
+  const at = new URL(href);
+  return at.origin === origin ? "" : ` on ${at.host}`;
+}
+
 const opens = (url: string): WentOut["open"] => {
   const at = web(url);
   return at === undefined ? undefined : { href: at.href, host: at.host };

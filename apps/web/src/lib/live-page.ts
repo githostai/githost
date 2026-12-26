@@ -258,6 +258,23 @@ export function leadToNewest(
   return changed;
 }
 
+/**
+ * On a page that stays as it was read, the parts marked `data-live-newest` go on being the newest's: what they lead to
+ * is outside the page and moves on without it, so kept as read they'd offer one thing by another's name (a pull
+ * request's site, githost#1110).
+ */
+export function keepNewest(page: ParentNode, read: Document): void {
+  for (const part of page.querySelectorAll(
+    "[data-live-part][data-live-newest]",
+  )) {
+    const name = part.getAttribute("data-live-part");
+    const next = [...read.querySelectorAll("[data-live-part]")].find(
+      (p) => p.getAttribute("data-live-part") === name,
+    );
+    if (next !== undefined) become(part, next);
+  }
+}
+
 /** What a list's row is known by: its own id, or that of the entry it holds. */
 const rowId = (row: Element): string =>
   row.id !== "" ? row.id : (row.querySelector("article[id]")?.id ?? "");

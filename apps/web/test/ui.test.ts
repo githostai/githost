@@ -219,7 +219,7 @@ const PAGES: readonly (readonly [
   ["/orgs", "Your organizations"],
   ["/organizations/new", "Create a new organization"],
   ["/new", "Create a new repository"],
-  ["/new/program", "Start a program"],
+  ["/new/program", "Ask for something new"],
   ["/pulls", "Pull requests"],
   ["/issues", "Issues"],
   ["/issues?filter=created&state=closed", "Issues"],
@@ -626,7 +626,7 @@ void describe("server rendering", () => {
     const done = section("done-h");
     assert.match(
       html,
-      /id="done-h"[^>]*>Issues done (?:since you last looked|lately)<\/h2>/,
+      /id="done-h"[^>]*>Issues done (?:since your last visit|lately)<\/h2>/,
     );
     assert.match(
       text(done),
@@ -2552,7 +2552,7 @@ void describe("server rendering", () => {
       // It may start on a computer of hers, where its key doesn't work: said, with the way to a start that has it (githost#1081).
       assert.match(
         html,
-        /On a computer, tern can(?:'|&#39;)t use its key TILE_CDN_TOKEN\. <a href="\/agents\/ada\/tern\?tab=sessions&(?:amp;|#38;)?start=1"[^>]*>Start it on githost or in a codespace<\/a> to use it\./,
+        /On a computer, tern can(?:'|&#39;)t use its key TILE_CDN_TOKEN\. <a href="\/agents\/ada\/tern\?tab=sessions&(?:amp;|#38;)?start=1&(?:amp;|#38;)?on=keys"[^>]*>Start it on githost or in a codespace<\/a> to use it\./,
       );
       assert.match(
         html,
@@ -4968,7 +4968,7 @@ void describe("server rendering", () => {
     assert.ok(line !== undefined, String(theirs.status));
     assert.match(
       line,
-      /^ ?class="rp-who"[^>]*> Not a githost page With pull request #9(?:&#39;|')s changes, not in atlas until merged\. Put here by your agent builder-1\. The commit names “Builder One”\. /,
+      /^ ?class="rp-who"[^>]*> Not a githost page With pull request #9(?:&#39;|')s changes, not merged yet\. Put here by your agent builder-1\. The commit names “Builder One”\. /,
     );
     // Opened by itself, or framed by another site, it's the file's page.
     for (const other of [
@@ -7023,14 +7023,6 @@ void describe("server rendering", () => {
       notify,
       /not receiving notifications from this pull request\./,
     );
-    // Other work on these files: overlap's group, its branch linked.
-    assert.match(
-      page,
-      /\d+ or more other\s+branches change\s+the same files<span[^>]*>, so\s+they may need updating/,
-    );
-    assert.match(page, /agents\/builder-1\/quote-docs/);
-    assert.match(page, /<span[^>]*>Someone<\/span>/);
-    assert.match(page, /and others/);
     assert.doesNotMatch(page, /Ask ada\/builder-1 to rebase/);
   });
 
@@ -12181,7 +12173,7 @@ void describe("server rendering", () => {
     assert.equal(kept.status, 303);
   });
 
-  void test("Start a program: what's missing is said with everything kept, and a press that loses its hold leaves the steps to the one that has it", async () => {
+  void test("Ask for something new: what's missing is said with everything kept, and a press that loses its hold leaves the steps to the one that has it", async () => {
     const id = "ab".repeat(16);
     const press = (over: Record<string, string>) =>
       fetch(`${base}/new/program`, {

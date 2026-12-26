@@ -39,6 +39,8 @@ const MAX_WAIT_MINUTES = 43_200;
 const MAX_REF_POLICIES = 100;
 /** At most this many a page. */
 const MAX_PAGE = 100;
+/** At most this many commits asked about at once. */
+const MAX_COMMITS = 10;
 
 /** A payload as it came: a JSON object, or a string. */
 type Payload = string | Readonly<Record<string, unknown>>;
@@ -61,6 +63,12 @@ interface DeploymentVal extends DeploymentRef {
   readonly production: boolean;
   /** Its newest status's state; undefined before any status. */
   readonly state: State | undefined;
+  /**
+   * Who sent its newest status, whose word its address is: somebody through the API, or a workflow's job. A job's says
+   * nobody's name, since whoever set the run going, or ran it again, didn't choose what it reports. Undefined before
+   * any status, and where a release that didn't record it took the newest.
+   */
+  readonly said: "workflow" | Repo.Actor | undefined;
   /** Its newest status's environment_url; "" when none said one. */
   readonly environmentUrl: string;
   /** Its newest status's description; "" when none said one. */
@@ -157,6 +165,11 @@ interface StatusCreate {
 /** `GET /deployments`: newest first, by id, narrowed by any of these. */
 interface DeploymentListQuery {
   readonly sha?: string | undefined;
+  /**
+   * Of any of these commits, at most MAX_COMMITS, and at most `limit` of each: one answer with no next page, for whoever
+   * asks where any of a pull request's commits went. The other filters are left aside.
+   */
+  readonly commits?: readonly string[] | undefined;
   readonly ref?: string | undefined;
   readonly task?: string | undefined;
   readonly environment?: string | undefined;
@@ -242,6 +255,7 @@ export {
   MAX_CONTEXTS,
   MAX_STATUSES,
   MAX_PAGE,
+  MAX_COMMITS,
   MAX_REF_POLICIES,
   MAX_REVIEWERS,
   MAX_WAIT_MINUTES,

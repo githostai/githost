@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   goneAndNew,
-  leastLikeFirst,
+  leastLikeLast,
   textKind,
 } from "../src/lib/gone-and-new.ts";
 
@@ -105,7 +105,7 @@ void test("no page makes it slow, however it's written", () => {
   }
 });
 
-void test("of a page put another way, the rule that was lost is the first to read, and none is dropped", () => {
+void test("of a page put another way, the rule that was lost stands last, next to Merge, and none is dropped", () => {
   const gone = [
     "Bring the boat back to the pier by six.",
     "Dogs are welcome on every boat.",
@@ -117,13 +117,13 @@ void test("of a page put another way, the rule that was lost is the first to rea
     "Dogs are welcome.",
     "A deposit of $50 is kept until you're back.",
   ];
-  const order = leastLikeFirst(gone, fresh);
-  assert.equal(order[0], gone[2]);
+  const order = leastLikeLast(gone, fresh);
+  assert.equal(order.at(-1), gone[2]);
   assert.deepEqual([...order].sort(), [...gone].sort());
-  assert.deepEqual(leastLikeFirst(gone, []), gone);
-  // A heading of one word takes no rule's place among the first, though nothing new is like it.
-  assert.deepEqual(leastLikeFirst(["Questions?", "No dogs."], ["Ask us."]), [
-    "No dogs.",
+  assert.deepEqual(leastLikeLast(gone, []), gone);
+  // A heading of one word takes no rule's place next to Merge, though nothing new is like it.
+  assert.deepEqual(leastLikeLast(["Questions?", "No dogs."], ["Ask us."]), [
     "Questions?",
+    "No dogs.",
   ]);
 });
