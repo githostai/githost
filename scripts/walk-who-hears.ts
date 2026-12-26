@@ -141,4 +141,50 @@ export default async function walk(w: Walk): Promise<void> {
     nobody,
   );
   await four("nobody-reads-it");
+
+  // The issue is their goal, and nobody assigned it: they read what's said there all the same (githost#1131).
+  const goal = await issue("Say how many seats are left", []);
+  for (const [i, login] of [other, "harbor/tide-tables", first].entries()) {
+    const r = await fetch(
+      `${base}/api/v3/users/${encodeURIComponent(login)}/goal`,
+      {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          sentence: "The page says how many seats are left",
+          issue: { repository: REPO, number: goal },
+        }),
+      },
+    );
+    check(`it's ${login}'s goal`, r.ok, r.status);
+    await page.waitForTimeout(3_000);
+    await page.goto(`${base}/${REPO}/issues/${String(goal)}`);
+    await text.fill("Count the ones held at the door too.");
+    await rows.nth(i).waitFor();
+    check(
+      "each that has it as its goal reads it",
+      (await flat()).includes(login) && !(await unheard.isVisible()),
+      await flat(),
+    );
+    if (i !== 1) await four(`its-goal-${String(i + 1)}`);
+    // On a phone, how far the lines push Comment from the words: a keyboard leaves about 410 of its 844.
+    await page.setViewportSize({ width: 390, height: 410 });
+    await text.evaluate("el => el.scrollIntoView({ block: 'start' })");
+    const [box, press] = await Promise.all([
+      text.boundingBox(),
+      page
+        .locator(".composer")
+        .getByRole("button", { name: "Comment", exact: true })
+        .boundingBox(),
+    ]);
+    const from = (press?.y ?? 0) + (press?.height ?? 0) - (box?.y ?? 0);
+    console.log(
+      `${String(i + 1)} agents: the button ends ${String(from)} px below the box's top`,
+    );
+    await shot(`keyboard-${String(i + 1)}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
 }

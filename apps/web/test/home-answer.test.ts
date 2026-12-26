@@ -1200,6 +1200,29 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     }),
     "2 of your agents read what you wrote, and rest until you write to them again.|",
   );
+  // One that wrote to them and stopped rests on their word as much, and leads what's left to do (githost#1129).
+  assert.equal(
+    says({ written: [{ name: "scout", then: "wrote" }], left: ["cleaner"] }),
+    "scout wrote to you, and rests until you write to it.|cleaner finished, and left you something to do.",
+  );
+  assert.equal(
+    says({
+      written: [
+        { name: "keeper", then: "wrote" },
+        { name: "scout", then: "wrote" },
+      ],
+    }),
+    "2 of your agents wrote to you, and rest until you write to them.|",
+  );
+  assert.equal(
+    says({
+      written: [
+        { name: "keeper", then: "but" },
+        { name: "scout", then: "wrote" },
+      ],
+    }),
+    "2 of your agents rest until you write to them.|",
+  );
   assert.equal(
     says({ written: [{ name: "keeper", then: "read" }] }),
     "keeper read what you wrote, and its goal isn't done yet.|",
@@ -1283,6 +1306,16 @@ void test("whoever reads only the first line hears who they wrote to last, and w
   );
   assert.equal(
     say(needs([group("budget", 2)]), null, both),
+    "2 agents are out of budget.|",
+  );
+  // But one that wrote and rests on them is held up too, and says more than that the others aren't at work (githost#1129).
+  const wrote = { written: [{ name: "keeper", then: "wrote" as const }] };
+  assert.equal(
+    says({ ...wrote, ...waiting(["scout"]), moving: only }),
+    "scout is waiting for you.|keeper also wrote to you, and rests until you write to it.",
+  );
+  assert.equal(
+    say(needs([group("budget", 2)]), null, wrote),
     "2 agents are out of budget.|",
   );
   // Once what's theirs is named, who works is left to the rows.
