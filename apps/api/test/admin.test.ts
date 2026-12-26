@@ -546,6 +546,51 @@ describe("an administrator's ask for a repository to tell search all of itself a
   });
 });
 
+describe("an administrator's ask for a Project to tell the lists all of itself again (POST /api/admin/projects/:project_id/retell)", () => {
+  const RETELL = "/api/admin/projects/9001/retell";
+
+  it("asks the Project with S(api, retell) for the caller, once auth says they're a site administrator", async () => {
+    const w = fakeWorld({
+      project: (s) =>
+        s.path !== "/retell"
+          ? undefined
+          : s.method === "POST"
+            ? { status: 202, body: { telling: true } }
+            : { status: 200, body: { telling: false } },
+    });
+    const auth = "Bearer " + w.accounts.admin.token;
+    const r = await call(w, "POST", RETELL, { auth });
+    expect([r.status, r.body]).toEqual([202, { telling: true }]);
+    const asked = w.sent.at(-1);
+    if (asked === undefined) throw new Error("no call");
+    expect([asked.method, asked.path]).toEqual(["POST", "/retell"]);
+    expect(await claimAt(asked, "repo")).toEqual({
+      iss: "api",
+      purpose: "retell",
+      acting: "for",
+    });
+    const read = await call(w, "GET", RETELL, { auth });
+    expect([read.status, read.body]).toEqual([200, { telling: false }]);
+  });
+
+  it("refuses anyone but a site administrator, and what isn't an id, before asking the Project", async () => {
+    const w = fakeWorld();
+    expect((await call(w, "POST", RETELL)).status).toBe(401);
+    for (const who of ["person", "agent"] as const)
+      for (const method of ["POST", "GET"] as const) {
+        const r = await call(w, method, RETELL, {
+          auth: "Bearer " + w.accounts[who].token,
+        });
+        expect([who, method, r.status]).toEqual([who, method, 403]);
+      }
+    const r = await call(w, "POST", "/api/admin/projects/pin/retell", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status).toBe(404);
+    expect(w.sent.some((s) => s.path === "/retell")).toBe(false);
+  });
+});
+
 describe("an administrator's connectivity check (GET /api/admin/repos/:repo/check)", () => {
   const CHECK = "/api/admin/repos/pin/check";
 

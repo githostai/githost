@@ -110,6 +110,15 @@ as GitHub caps a token, and naming the agent as a collaborator doesn't lift the 
 Every call asks the owner's Tenant for the caller's standing. Remembering it would save a call and let someone who's
 been removed act a little longer.
 
+**What a list shows.** The Project decides who opens it, and the directory's lists can't ask each one. So a Project tells
+the directory what that rests on, with the rest of its row: whether its base role lets members read (`members_read`), its
+teams, and whom it names and since when (`project_people`). `VISIBLE` in `packages/directory/src/project-reads.ts` is the
+one rule every list goes by, on the owner's Tenant's word of the caller (`GET /projects/standing`: who they are there, their
+teams, and when roles by name ended for them). A new way to list Projects takes a `ProjectsSeen` and that rule. A page
+that shows one Project's title reads that Project (`readable` in `project-page.ts`). `members_read` is null for a Project
+that has told nothing since the column came, and it's then left out for a member: showing too little is put right by asking
+it to tell again (`POST /api/admin/projects/:project_id/retell`), and showing too much can't be.
+
 **Items from other owners.** Only an owner's own Tenant can say who reads its repositories. A page asks the Project's
 owner and the two others with the most repositories in it (`MAX_OWNERS_ASKED`). The rest show as "Not checked yet", and
 the page asks for them in rounds (`ProjectOwners.astro`):

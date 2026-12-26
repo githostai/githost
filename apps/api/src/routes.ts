@@ -315,6 +315,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "POST",
+    path: "/api/admin/projects/:project_id/retell",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The Project, by its id, told to the directory's lists again as it stands: how an operator fills a fact an upgrade added to them, or puts right one they've lost. Nobody is notified and nothing else changes. After the caller and auth's site-admin (1): repo's POST /retell with S(api, retell) for the caller (1). 202 {telling: true}; 404 for no such Project, or a deleted one, which is in no list.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/projects/:project_id/retell",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Whether the directory's lists may still not have what the Project has now, after the caller and auth's site-admin (1): repo's GET /retell with S(api, retell) for the caller (1). 200 {telling}, false once they have it; 404 for no such Project.",
+  },
+  {
+    aspect: "admin",
     method: "GET",
     path: "/api/admin/repos/:repo/check",
     accepts: [raw],

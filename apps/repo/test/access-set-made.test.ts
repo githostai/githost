@@ -448,8 +448,8 @@ it("stays out of a repository it was taken out of before its maker's roles reach
 
 it("leaves nothing behind when somebody with no role there takes out their own agent, which had none", async () => {
   const { stub } = await world({ repos: [501], names: "all" }, "elsewhere");
-  // They may: it's theirs, whatever it held.
-  expect(await takenOut(stub, PERSON, PERSON)).toBeLessThan(300);
+  // It's theirs, and "done" would say that the repository is here.
+  expect(await takenOut(stub, PERSON, PERSON)).toBe(404);
   await runInDurableObject(
     stub,
     (_: TenantDomain, state: DurableObjectState) => {

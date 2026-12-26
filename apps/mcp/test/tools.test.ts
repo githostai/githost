@@ -3919,10 +3919,10 @@ describe("the issue tools", () => {
     const q = new URL("https://x" + String(asked?.path)).searchParams;
     expect([q.get("title"), q.get("except")]).toEqual([args.title, "8"]);
     // The directory, the issue, its parent, its blockers, the issues like it: a Project adds the
-    // other two of its bound (the open_issue into a Project test counts them all), and images theirs.
+    // other three of its bound (the open_issue into a Project test counts them all), and images theirs.
     expect(w.repoCalls()).toHaveLength(
       (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) -
-        3 -
+        4 -
         MAX_IMAGES,
     );
 
@@ -11657,11 +11657,12 @@ describe("the Projects tools", () => {
     );
     const posted = w.sent.filter((c) => c.to === "project");
     expect(posted.map((c) => [c.method, c.path])).toEqual([
+      ["GET", "/"],
       ["POST", "/items/batch"],
     ]);
-    expect(at(posted[0]?.body, "numbers")).toEqual([8]);
-    expect(at(posted[0]?.body, "values")).toEqual([]);
-    expect(at(posted[0]?.body, "named")).toEqual([
+    expect(at(posted[1]?.body, "numbers")).toEqual([8]);
+    expect(at(posted[1]?.body, "values")).toEqual([]);
+    expect(at(posted[1]?.body, "named")).toEqual([
       { field: "Status", value: "Todo" },
     ]);
     expect(at(r.body, "result", "structuredContent", "project_item")).toBe(
@@ -11709,6 +11710,27 @@ describe("the Projects tools", () => {
       expect(at(refused.body, "result", "isError")).toBe(true);
       expect(w.sent.filter((c) => c.to === "repo").length).toBe(before);
     }
+  });
+
+  it("open_issue answers a Project the caller can't open as one that isn't there, and opens nothing", async () => {
+    const w = fakeWorld({
+      repo: repoAnswer,
+      project: () => ({
+        status: 404,
+        body: { error: { type: "not-found", message: "Not Found" } },
+      }),
+      tenant: tenantAnswer,
+    });
+    const said = async (project: string) => {
+      const r = await callTool(w, w.accounts.person.token, "open_issue", {
+        repo: "mona/kiosk",
+        title: "Fence the fuel pumps",
+        project,
+      });
+      return JSON.stringify(at(r.body, "result")).replaceAll(project, "it");
+    };
+    expect(await said("mona/1")).toBe(await said("mona/404"));
+    expect(w.sent.filter((c) => c.to === "repo")).toEqual([]);
   });
 
   it("project_add_field makes a date field, and a single select only with its options", async () => {
