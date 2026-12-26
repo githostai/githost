@@ -2815,6 +2815,13 @@ fn run_own(fake: &Fake, sh: &Arc<Shared>, sha: &str, wf: &str, id: u64, job: &st
     l
 }
 
+/// Docker, for every test here that uses it: a machine has one. `image_runs_docker` finds it not started yet, so its
+/// name comes before the others'.
+fn docker_on_demand() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| githost_job_runner::dockerd::on_demand().unwrap());
+}
+
 /// Docker in a job's own container: services, a container for its steps, and actions that are images.
 #[test]
 #[ignore = "needs the runner's image and the internet: crates/runner/tests/image.sh"]
@@ -2856,7 +2863,7 @@ fn image_runs_docker() {
         ],
     );
     let sh = image_runner(&fake, &root.join("data"));
-    githost_job_runner::dockerd::on_demand().unwrap();
+    docker_on_demand();
     // The mirror has Hub's images, for anyone who asks: else every pull would quietly be Hub's.
     let mirror = githost_job_runner::dockerd::mirror(githost_job_runner::dockerd::MIRROR).unwrap();
     assert_eq!(
@@ -2911,5 +2918,120 @@ fn image_runs_docker() {
                 "{job}: no {w:?}"
             );
         }
+    }
+}
+
+/// A saved key's host is answered with a certificate of githost's own, which the job's machine trusts. So does a
+/// container of the job's, on images that keep their list in different places or have none, and what an image trusts
+/// for itself still counts (githost/githost#598).
+#[test]
+#[ignore = "needs the runner's image and the internet: crates/runner/tests/image.sh"]
+fn image_trusts_the_key_door_in_containers() {
+    let root = tmp("trust");
+    let repos = root.join("repos");
+    let fake = Fake::start(&repos);
+    let sh_in = |script: &str| {
+        let out = Command::new("sh")
+            .args(["-euc", script])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    // The key door's authority and a company's, each with a server that shows a certificate only it vouches for.
+    sh_in(
+        r#"for n in door company; do
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$n CA" -keyout $n-ca.key -out $n-ca.crt
+  openssl req -newkey rsa:2048 -nodes -subj "/CN=$n.test" -keyout $n.key -out $n.csr
+  echo "subjectAltName=DNS:$n.test" > $n.ext
+  openssl x509 -req -days 2 -in $n.csr -CA $n-ca.crt -CAkey $n-ca.key -CAcreateserial -extfile $n.ext -out $n.crt
+  cat $n.key $n.crt > $n.pem
+done
+cat /etc/ssl/certs/ca-certificates.crt door-ca.crt > list.crt"#,
+    );
+    let mut servers: Vec<_> = [("door", "8443"), ("company", "8444")]
+        .map(|(n, port)| {
+            Command::new("python3")
+                .args(["-c", "import http.server as h,ssl,sys\nclass H(h.BaseHTTPRequestHandler):\n  def do_GET(s):\n    b=sys.argv[1].encode()+b'-answered'; s.send_response(200); s.send_header('content-length',str(len(b))); s.end_headers(); s.wfile.write(b)\nw=h.ThreadingHTTPServer(('0.0.0.0',int(sys.argv[2])),H)\nc=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(sys.argv[1]+'.pem')\nw.socket=c.wrap_socket(w.socket,server_side=True); w.serve_forever()", n, port])
+                .current_dir(&root)
+                .spawn()
+                .unwrap()
+        })
+        .into();
+    // As the engine starts a job that uses a saved key (apps/engine/src/runner-start.ts).
+    let list = root.join("list.crt").to_string_lossy().into_owned();
+    let door = root.join("door-ca.crt").to_string_lossy().into_owned();
+    let vars = [
+        ("NODE_EXTRA_CA_CERTS", door.as_str()),
+        ("SSL_CERT_FILE", &list),
+        ("CURL_CA_BUNDLE", &list),
+        (
+            "GITHOST_PASS_ENV",
+            "NODE_EXTRA_CA_CERTS SSL_CERT_FILE CURL_CA_BUNDLE",
+        ),
+    ];
+    // SAFETY: these tests run one at a time (image.sh), and nothing else reads the environment meanwhile.
+    vars.iter()
+        .for_each(|(k, v)| unsafe { std::env::set_var(k, v) });
+
+    let company = std::fs::read_to_string(root.join("company-ca.crt")).unwrap();
+    let calls = "#!/bin/sh\ngate=$(awk '$2==\"00000000\"{print $3}' /proc/net/route | sed 's/\\(..\\)\\(..\\)\\(..\\)\\(..\\)/0x\\4 0x\\3 0x\\2 0x\\1/')\ngate=$(printf '%d.%d.%d.%d' $gate)\nfor h in door:8443 company:8444; do n=${h%:*}; curl -sS -m 20 --resolve $n.test:${h#*:}:$gate https://$n.test:${h#*:}/ || printf \"$n-refused\"; echo; done\ncurl -sS -m 30 -o /dev/null https://github.com && printf 'other-' && echo answered\n";
+    let action = "runs: {using: docker, image: Dockerfile}\n";
+    let wf = include_str!("image/trust.yml");
+    let sha = commit(
+        &repos,
+        "acme/own",
+        &[
+            (".github/workflows/w.yml", wf),
+            ("calls.sh", calls),
+            ("listed/action.yml", action),
+            ("listed/calls.sh", calls),
+            ("listed/company.crt", &company),
+            (
+                "listed/Dockerfile",
+                "FROM alpine:3.22\nRUN apk add -q curl\nCOPY company.crt calls.sh /\nRUN cat /company.crt >> /etc/ssl/certs/ca-certificates.crt\nENTRYPOINT [\"sh\", \"/calls.sh\"]\n",
+            ),
+            ("named/action.yml", action),
+            ("named/calls.sh", calls),
+            ("named/company.crt", &company),
+            (
+                "named/Dockerfile",
+                "FROM alpine:3.22\nRUN apk add -q curl\nCOPY company.crt calls.sh /\nENV SSL_CERT_FILE=/company.crt\nENTRYPOINT [\"sh\", \"/calls.sh\"]\n",
+            ),
+        ],
+    );
+    let sh = image_runner(&fake, &root.join("data"));
+    docker_on_demand();
+    let ran: Vec<(&str, String)> = ["rocky", "bare", "alpine", "readonly", "actions"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, job)| (job, run_own(&fake, &sh, &sha, wf, i as u64 + 1, job)))
+        .collect();
+    vars.iter()
+        .for_each(|(k, _)| unsafe { std::env::remove_var(k) });
+    servers.iter_mut().for_each(|s| {
+        s.kill().ok();
+        s.wait().ok();
+    });
+    for (job, l) in ran {
+        let times = |w: &str| l.lines().filter(|l| l.ends_with(w)).count();
+        let (door, other, company) = match job {
+            // Asked again once it has made its list anew.
+            "rocky" | "bare" | "alpine" => (2, 2, 0),
+            "readonly" => (0, 1, 0),
+            _ => (2, 2, 2),
+        };
+        assert_eq!(times("door-answered"), door, "{job}: the key's host");
+        assert_eq!(times("other-answered"), other, "{job}: another host");
+        assert_eq!(times("company-answered"), company, "{job}: the image's own");
+        assert_eq!(
+            l.contains("couldn't add its certificate"),
+            job == "readonly",
+            "{job}"
+        );
     }
 }

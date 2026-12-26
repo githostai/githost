@@ -320,6 +320,25 @@ void test("a question answered in a message leaves Home before the agent has rea
   assert.equal(shown("message", ["another"]).length, 1);
   assert.deepEqual(shown("message", ["m1"]), []);
   assert.equal(shown("goal", ["m1"]).length, 1);
+  // Its row hears first that its goal was answered: what the reader is told of it still says so a moment longer (githost#1098).
+  const goal = asks("mara/ebb", {
+    why: "goal",
+    message_id: null,
+    asked_on: null,
+  });
+  const listed = (state: "open" | "says_done") =>
+    keys({
+      needs: needs(goal),
+      led: [
+        led("mara/ebb", {
+          asksYou: null,
+          ask: null,
+          goal: { sentence: "Mend it", state, shows: [], doneBy: null },
+        }),
+      ],
+    });
+  assert.equal(listed("says_done").length, 1);
+  assert.deepEqual(listed("open"), []);
 });
 
 void test("an agent that asked more than one thing has one row, which says how many more wait", () => {

@@ -100,7 +100,7 @@ interface SaidLanded {
   readonly more: boolean;
 }
 
-/** Of the pull requests a `GET /statuses/issues?leftSince=` names, how many say what's left to do: the first. */
+/** Of the pull requests a `GET /statuses/issues?leftSince=` names, how many say what's left to do, or that the caller asked for changes: the first of each. */
 const MAX_LEFT = 30;
 
 /** An issue or pull request a status named, as it stands now. */
@@ -115,8 +115,10 @@ interface SaidIssueNow {
   readonly landed?: SaidLanded | undefined;
   /** Only where it was asked for, of a pull request merged since then: the caller merged it. */
   readonly mergedByYou?: boolean | undefined;
+  /** Only where that was asked for, of an open pull request: when the caller asked for changes there, while that's their review of it. */
+  readonly changesByYou?: number | undefined;
   /**
-   * Of the same: what its description still leaves for whoever
+   * Of one merged since then: what its description still leaves for whoever
    * merged it, as it reads now, where the caller is one the merged card shows it to (githost#1084).
    */
   readonly left?: MergeLeft | undefined;

@@ -5,6 +5,7 @@ import {
   filling,
   type HeldBack,
   heldWords,
+  keptPlace,
   leadToNewest,
   LIVE_MS,
   movedOn,
@@ -47,6 +48,14 @@ const signsIn = (): HTMLAnchorElement => {
   return a;
 };
 
+/** What stands under everything that may grow or shrink above a list to press, with the room kept above it. */
+const roomed = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>("[data-live-room]");
+const roomOf = (e: HTMLElement): number => {
+  const kept = Number.parseFloat(e.style.marginBlockStart);
+  return Number.isNaN(kept) ? 0 : kept;
+};
+
 /**
  * What the reader is on: the field or button that has focus, while it's in view, else what's in the middle of their
  * screen. Never something that holds a whole part, whose top stays where it is whatever moves inside it.
@@ -57,6 +66,17 @@ const readerOn = (): Element | null => {
     const { top, bottom } = on.getBoundingClientRect();
     if (bottom > 0 && top < innerHeight) return on;
   }
+  // Where the page keeps room above a list to press, that list, whatever of it is in view (githost#1098).
+  const row =
+    roomed() === null
+      ? undefined
+      : [
+          ...document.querySelectorAll("[data-live-still] [data-live-row]"),
+        ].find((r) => {
+          const { top, bottom } = r.getBoundingClientRect();
+          return bottom > 0 && top < innerHeight;
+        });
+  if (row !== undefined) return row;
   for (const y of [0.5, 0.45, 0.55, 0.4, 0.6]) {
     const at = document.elementFromPoint(innerWidth / 2, innerHeight * y);
     if (
@@ -85,7 +105,14 @@ const holdPlace = (): (() => void) => {
     const [still, top] = held.isConnected ? [held, tops[0]] : [part, tops[1]];
     if (still !== null && still.isConnected && top !== undefined) {
       const by = still.getBoundingClientRect().top - top;
-      if (Math.abs(by) >= 1) window.scrollBy({ top: by, behavior: "instant" });
+      const under = roomed();
+      if (Math.abs(by) >= 1 && under?.contains(still) === true) {
+        const to = keptPlace(by, roomOf(under), window.scrollY);
+        under.style.marginBlockStart =
+          to.room === 0 ? "" : `${String(to.room)}px`;
+        window.scrollBy({ top: to.scroll, behavior: "instant" });
+      } else if (Math.abs(by) >= 1)
+        window.scrollBy({ top: by, behavior: "instant" });
     }
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -192,6 +219,7 @@ export function keepAsking(saying: (state: string) => string): void {
     [...page.querySelectorAll("[data-live-still]")].some(filling);
   const holdsBack = pill(page, () => {
     if (latest === undefined || writing()) return false;
+    roomed()?.style.removeProperty("margin-block-start");
     update(document, latest);
     localizeAll(page);
     document.dispatchEvent(new Event(WRITTEN));
@@ -295,7 +323,10 @@ export function keepAsking(saying: (state: string) => string): void {
             : update(document, read, (held) => {
                 holdsBack(writing() ? NOTHING_HELD : held);
               });
-      if (inOrder && read !== null) holdsBack(NOTHING_HELD);
+      if (inOrder && read !== null) {
+        holdsBack(NOTHING_HELD);
+        roomed()?.style.removeProperty("margin-block-start");
+      }
       if (moving === null) {
         wait = refusedMs(res.headers.get("retry-after"));
         if (res.status === 429) until = Date.now() + wait;

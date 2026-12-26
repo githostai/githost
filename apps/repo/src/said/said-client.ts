@@ -216,7 +216,7 @@ async function getSaid(
  * as it stands now; at most Said.MAX_ISSUES, and one that isn't there is left out. With `since`, each issue
  * among the first Said.MAX_LANDED says what landed for it since then; with `leftSince`, each pull request merged since
  * then, among the first Said.MAX_LEFT, whether the caller
- * merged it and what it still leaves for them to do.
+ * merged it and what it still leaves for them to do, and each open one when the caller asked for changes there.
  */
 async function issuesSaid(
   access: CollabAccess,

@@ -94,6 +94,21 @@ export const shownRefs = (
     return at === null ? [] : [{ repo: at.repo, number: at.number }];
   });
 
+/** The one pull request or issue that's all they gave to show it, as auth's `answeredOn` takes it; null for anything else. */
+export function onlyPull(
+  evidence: readonly Pick<Goal.Evidence, "kind" | "ref">[],
+  origin: string,
+): StatusRef | null {
+  const [shown, ...more] = evidence;
+  if (shown?.kind !== "pull_request" || more.length > 0) return null;
+  const at = namedBy(shown.ref);
+  return at === null ||
+    at.comment !== null ||
+    (at.origin !== null && at.origin !== origin)
+    ? null
+    : { repo: at.repo, number: at.number };
+}
+
 const cut = (text: string): string =>
   text.length <= NAME_MAX ? text : `${text.slice(0, NAME_MAX - 1).trimEnd()}…`;
 

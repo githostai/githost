@@ -1,0 +1,38 @@
+on: push
+jobs:
+  rocky:
+    runs-on: ubuntu-latest
+    container: rockylinux:9-minimal
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh calls.sh
+      - run: update-ca-trust && sh calls.sh
+  bare:
+    runs-on: ubuntu-latest
+    container: debian:12-slim
+    steps:
+      - uses: actions/checkout@v4
+      # No list at all, until a step installs one over githost's.
+      - run: ls -l "$SSL_CERT_FILE" && apt-get update -q && apt-get install -qy --no-install-recommends curl && sh calls.sh
+      - run: apt-get install -qy ca-certificates && sh calls.sh
+  alpine:
+    runs-on: ubuntu-latest
+    container: alpine:3.22
+    steps:
+      - uses: actions/checkout@v4
+      - run: apk add -q curl && sh calls.sh
+      - run: apk add -q ca-certificates && update-ca-certificates && sh calls.sh
+  readonly:
+    runs-on: ubuntu-latest
+    container:
+      image: rockylinux:9-minimal
+      options: --read-only
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh calls.sh
+  actions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./listed
+      - uses: ./named

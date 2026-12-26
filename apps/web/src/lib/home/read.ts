@@ -22,6 +22,7 @@ import { lessOver } from "./answer";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
 import {
+  goalAnswered,
   goalNamed,
   doneSince,
   goalRefs,
@@ -376,6 +377,8 @@ export async function readHome(
     .map((a) =>
       ledAsLeft(a, asked, s.viewerId, inMessage.get(a.agentId) ?? null),
     )
+    // First, so a merge it has yet to hear of is named and says what it leaves as any other does.
+    .map((a) => goalAnswered(a, links, s.viewerId, origin))
     .map((a) => ({
       ...goalNamed(a, links),
       since: doneSince(a.said, links),

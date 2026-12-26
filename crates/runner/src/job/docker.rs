@@ -4,6 +4,7 @@
 //! The job's folder is mounted at its own path in every one of them, so the paths a step is told are
 //! true wherever it runs. Docker actions also find the workspace where GitHub puts it.
 
+use super::trust::Trust;
 use super::{Proc, Runner, base64};
 use crate::exec::{self, Kind};
 use crate::workflow::action::DockerRuns;
@@ -21,6 +22,8 @@ const ACTION_HOME: &str = "/github/home";
 /// run with it. Alpine can't run the usual build, so the image has one for its C library too.
 const NODE: &str = "/opt/githost/node";
 const MUSL_NODE: &str = "/opt/githost/node-musl";
+/// What an image or a container sets for itself, for `docker inspect`: a variable to a line.
+const ENV: &str = "{{range .Config.Env}}{{println .}}{{end}}";
 
 /// A container as a workflow describes it, its expressions already worked out.
 #[derive(Debug, Default, PartialEq)]
@@ -110,6 +113,7 @@ pub(super) struct JobContainer {
     path: String,
     /// Alpine, or another with musl for its C library.
     musl: bool,
+    trust: Trust,
 }
 
 /// The containers a job started, and what `job.services` and `job.container` say of them.
@@ -241,14 +245,10 @@ impl Runner<'_> {
                 &["-f".into(), "/dev/null".into()],
                 deadline,
             )?;
+            let env = self.docker(&["inspect", "--format", ENV, &c])?;
+            let trust = self.trust(&c, &env);
             self.docker(&["start", &c])
                 .map_err(|e| format!("container ({}) didn't start: {e}", s.image))?;
-            let env = self.docker(&[
-                "inspect",
-                "--format",
-                "{{range .Config.Env}}{{println .}}{{end}}",
-                &c,
-            ])?;
             let path = env
                 .lines()
                 .find_map(|l| l.strip_prefix("PATH="))
@@ -266,7 +266,12 @@ impl Runner<'_> {
             self.containers
                 .context
                 .insert("container".into(), json!({"id": c, "network": network}));
-            self.containers.own = Some(JobContainer { id: c, path, musl });
+            self.containers.own = Some(JobContainer {
+                id: c,
+                path,
+                musl,
+                trust,
+            });
             // The checkout is the runner's user's and the container's user is often root, which git won't trust.
             std::fs::write(
                 self.root.join("home/.gitconfig"),
@@ -418,7 +423,7 @@ impl Runner<'_> {
         let mut v: Vec<String> = ["docker", "exec", "-w", &wd.to_string_lossy()]
             .map(String::from)
             .to_vec();
-        v.extend(named(env));
+        v.extend(named(env, &c.trust));
         let path: Vec<&str> = self
             .added_path
             .iter()
@@ -475,32 +480,54 @@ impl Runner<'_> {
         let mut env = self.process_env(number, None, env_ctx, own);
         self.offer_caches(&mut env, true);
         let root = self.root.to_string_lossy().into_owned();
-        let mut argv: Vec<String> = ["docker", "run", "--rm", "-w", ACTION_WORKSPACE]
-            .map(String::from)
-            .to_vec();
+        let mut before: Vec<String> = ["--rm", "-w", ACTION_WORKSPACE].map(String::from).to_vec();
         for v in [
             format!("{root}:{root}"),
             format!("{}:{ACTION_WORKSPACE}", self.workspace.display()),
             format!("{root}/home:{ACTION_HOME}"),
             "/var/run/docker.sock:/var/run/docker.sock".into(),
         ] {
-            argv.extend(["-v".into(), v]);
+            before.extend(["-v".into(), v]);
         }
         if let Some(n) = &self.containers.network {
-            argv.extend(["--network".into(), n.clone()]);
+            before.extend(["--network".into(), n.clone()]);
         }
-        argv.extend(named(&env));
-        argv.extend([
+        let mut after = vec![
             "-e".into(),
             format!("GITHUB_WORKSPACE={ACTION_WORKSPACE}"),
             "-e".into(),
             format!("HOME={ACTION_HOME}"),
-        ]);
+        ];
         if let Some(e) = entrypoint.or_else(|| runs.entrypoint.clone()) {
-            argv.extend(["--entrypoint".into(), e]);
+            after.extend(["--entrypoint".into(), e]);
         }
-        argv.push(image);
-        argv.extend(args.iter().cloned());
+        after.push(image.clone());
+        after.extend(args.iter().cloned());
+        let line = |how: &str, trust: &Trust| {
+            let mut v = vec!["docker".to_string(), how.into()];
+            v.extend(before.iter().cloned());
+            v.extend(named(&env, trust));
+            v.extend(after.iter().cloned());
+            v
+        };
+        let argv = if self.uses_saved_keys() {
+            // Its variables are settled as it's made, so what they'll name is looked up in another of the same image.
+            let look = self.docker(&["create", "--entrypoint", "none", &image])?;
+            let look = look.trim();
+            let found = self
+                .docker(&["inspect", "--format", ENV, look])
+                .map(|e| self.trust_for(look, &e));
+            self.docker(&["rm", look]).ok();
+            let (trust, files) = found?;
+            let made = self.quietly(&line("create", &trust), &env)?.0;
+            let made = made.trim().to_string();
+            if let Err(e) = self.put(&made, &files) {
+                self.untrusted(&e);
+            }
+            ["docker", "start", "-a", &made].map(String::from).to_vec()
+        } else {
+            line("run", &Trust::default())
+        };
         let res = self.process(&argv, &self.workspace.clone(), &env, deadline);
         self.read_files();
         res
@@ -576,7 +603,7 @@ impl Runner<'_> {
     }
 
     /// The environment Docker's own command runs with.
-    fn docker_env(&self) -> Vec<(String, String)> {
+    pub(super) fn docker_env(&self) -> Vec<(String, String)> {
         vec![
             ("PATH".into(), self.env.cfg.path.clone()),
             (
@@ -592,7 +619,7 @@ impl Runner<'_> {
     }
 
     /// What a `docker` command prints, or why it failed.
-    fn docker(&self, args: &[&str]) -> Result<String, String> {
+    pub(super) fn docker(&self, args: &[&str]) -> Result<String, String> {
         self.docker_run(args).map(|(out, _)| out)
     }
 
@@ -607,15 +634,18 @@ impl Runner<'_> {
             .chain(args)
             .map(|s| s.to_string())
             .collect();
-        let out = exec::spawn(
-            &argv,
-            &self.root,
-            &self.docker_env(),
-            self.env.cfg.limits,
-            self.uid,
-        )
-        .and_then(|c| c.wait_with_output())
-        .map_err(|e| format!("could not run docker: {e}"))?;
+        self.quietly(&argv, &self.docker_env())
+    }
+
+    /// Run a command and keep what it prints, as output and as errors, out of the job's log.
+    pub(super) fn quietly(
+        &self,
+        argv: &[String],
+        env: &[(String, String)],
+    ) -> Result<(String, String), String> {
+        let out = exec::spawn(argv, &self.root, env, self.env.cfg.limits, self.uid)
+            .and_then(|c| c.wait_with_output())
+            .map_err(|e| format!("could not run docker: {e}"))?;
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         if !out.status.success() {
             return Err(text(&out.stderr).trim().to_string());
@@ -626,7 +656,7 @@ impl Runner<'_> {
 
 /// `-e NAME` for each variable a container is to have: Docker's command takes the value from its own
 /// environment, so no value is an argument. What describes this machine isn't passed on.
-fn named(env: &[(String, String)]) -> Vec<String> {
+fn named(env: &[(String, String)], trust: &Trust) -> Vec<String> {
     env.iter()
         .filter(|(k, _)| {
             !matches!(
@@ -634,7 +664,11 @@ fn named(env: &[(String, String)]) -> Vec<String> {
                 "PATH" | "USER" | "LOGNAME" | "SHELL" | "LANG" | "ImageOS"
             )
         })
-        .flat_map(|(k, _)| ["-e".to_string(), k.clone()])
+        .flat_map(|v| {
+            trust
+                .told(v)
+                .unwrap_or_else(|| vec!["-e".to_string(), v.0.clone()])
+        })
         .collect()
 }
 

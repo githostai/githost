@@ -326,6 +326,9 @@ function needsRow(
   if (answeredInMessage(a, from.answered) !== null) return null;
   // Held on their organization's computer, which asks nobody by name: the list of those they lead says which and why.
   const led = from.led.find((l) => l.login === login);
+  // Its row hears first that its goal was answered, and what each person is told follows a moment later (githost#1098).
+  if (a.why === "goal" && led?.goal != null && led.goal.state !== "says_done")
+    return null;
   const ask = led?.ask ?? null;
   const held =
     led === undefined || ask === null || ask.machine === null

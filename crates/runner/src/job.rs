@@ -25,6 +25,7 @@ mod actions;
 mod caches;
 mod docker;
 mod matchers;
+mod trust;
 
 /// Runner-wide settings.
 pub struct Config {
