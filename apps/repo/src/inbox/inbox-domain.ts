@@ -73,6 +73,7 @@ import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
 import * as InboxActor from "./inbox-actor.ts";
 import type * as Ctx from "./inbox-context.ts";
+import { answerClose, openSockets } from "../sockets.ts";
 import { REASON_NAMES, isReason } from "@githost/github-shapes/notifications";
 import { deliveryOf, isIdList } from "./inbox-json.ts";
 import { portsFromEnv } from "./inbox-ports.ts";
@@ -706,7 +707,9 @@ class InboxDomain extends DurableObject<Env> {
     if (message === "ping") ws.send("pong");
   }
 
-  override async webSocketClose(ws: WebSocket): Promise<void> {
+  override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+    // Before anything else: a wait whose time ran out ends once it has this (inbox-client.ts).
+    answerClose(ws, code);
     await this.channelClosed(ws);
   }
 
@@ -761,7 +764,7 @@ class InboxDomain extends DurableObject<Env> {
     )
       return;
     WordOps.closed(context, ws, context.ports.now());
-    const open = this.ctx.getWebSockets().filter((s) => s !== ws).length;
+    const open = openSockets(this.ctx).filter((s) => s !== ws).length;
     if (open === 0) {
       const now = context.ports.now();
       context.storage.transactionSync(() =>
@@ -1068,7 +1071,7 @@ class InboxDomain extends DurableObject<Env> {
           if (!turn)
             context.storage.transactionSync(() => {
               WakeOps.listen(context, now, live !== undefined);
-              if (this.ctx.getWebSockets().length === 0)
+              if (openSockets(this.ctx).length === 0)
                 WakeOps.stopListening(context, now);
             });
           const taken = await SlotsOps.take(context, now, scope, turn);

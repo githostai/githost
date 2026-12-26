@@ -6445,6 +6445,19 @@ const openSockets = (name: string): Promise<number> =>
       state.getWebSockets().length,
   );
 
+/** The agent's access, on a session of its own where one is named. */
+const accessOf = async (name: string, session?: string) => ({
+  InboxDomain: { getByName: () => stubOf(name) },
+  token: await testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: {
+      ...principal("agent"),
+      ...(session === undefined ? {} : { session }),
+    },
+  }),
+});
+
 describe("the agents' channel and the wake", () => {
   beforeEach(() => {
     fake = freshFake();
@@ -6495,6 +6508,85 @@ describe("the agents' channel and the wake", () => {
     });
     ws.close(1000, "done");
     next.ws.close(1000, "done");
+  });
+
+  it("answers a wait's close with its own, so the call that waited can end", async () => {
+    const name = await fresh("agent");
+    const { ws } = await openChannel(name);
+    let ended: number | undefined;
+    ws.addEventListener("close", (e) => {
+      ended = e.code;
+    });
+    ws.close(1000, "done");
+    await until(() => ended !== undefined);
+    expect(ended).toBe(1000);
+    expect(await openSockets(name)).toBe(0);
+  });
+
+  it("hands what's ready to the wait that's open, not to one that's closing", async () => {
+    fake.roles.set(
+      String(REPOS.personRepo) + ":" + String(A.stranger),
+      "write",
+    );
+    const name = await fresh("agent");
+    const waits = [await openChannel(name), await openChannel(name)];
+    const closed = new Set<unknown>();
+    for (const wait of waits)
+      wait.ws.addEventListener("close", () => closed.add(wait));
+    await deliver(name, delivery(1, { event: "c1" }));
+    fake.skew += 10 * 60_000;
+    // Closed from the Inbox's side, as an older window's is, and settled before the other side has
+    // answered: the socket is still listed.
+    const listed = await runInDurableObject(
+      stubOf(name),
+      async (d: InboxDomain, state: DurableObjectState) => {
+        state.getWebSockets()[0]?.close(4001, "moved");
+        const states = state.getWebSockets().map((s) => s.readyState);
+        d.ports = ports;
+        await d.alarm();
+        return states;
+      },
+    );
+    expect(listed).toEqual([WebSocket.CLOSING, WebSocket.OPEN]);
+    await until(() => closed.size === 1);
+    const open = waits.find((wait) => !closed.has(wait));
+    await until(() => open?.frames.length === 2);
+    expect(open?.frames[1]?.kind).toBe("ready");
+    open?.ws.close(1000, "done");
+  });
+
+  it("keeps what comes after a wait's delivery for the next wait", async () => {
+    const name = await fresh("agent");
+    const first = await openChannel(name);
+    await deliver(name, delivery(1, { event: "k1" }));
+    await settle(name);
+    await until(() => first.frames.length >= 2);
+    // Its close is on its way when something else is ready.
+    await deliver(name, delivery(2, { event: "k2" }));
+    await settle(name, 5_000);
+    const next = await openChannel(name);
+    await until(() => next.frames.length >= 2);
+    expect(next.frames[1]?.kind).toBe("ready");
+    expect(first.frames).toHaveLength(2);
+    first.ws.close(1000, "done");
+    next.ws.close(1000, "done");
+  });
+
+  it("answers a wait whose time ran out with what was sent before its close was heard", async () => {
+    const name = await fresh("agent");
+    const access = await accessOf(name);
+    const sent = { kind: "ready", delivery: { deliveryId: "d", threads: [] } };
+    await runInDurableObject(stubOf(name), (d: InboxDomain) => {
+      const close = d.webSocketClose.bind(d);
+      d.webSocketClose = async (ws: WebSocket, code: number) => {
+        d.webSocketClose = close;
+        ws.send(JSON.stringify(sent));
+        await close(ws, code);
+      };
+    });
+    expect(
+      await InboxClient.waitForDelivery(access, { accountId: A.agent }, 50),
+    ).toEqual({ delivery: sent.delivery });
   });
 
   it("says a listening agent is unheard once what it was handed waits unacknowledged two hours, and heard at its acknowledgment (githost#337)", async () => {
@@ -7369,18 +7461,6 @@ describe("taking without the channel, and a narrowed token", () => {
   });
 
   describe("word that a question the agent asked is answered (githost#841)", () => {
-    /** The agent's access, on a session of its own where one is named. */
-    const accessOf = async (name: string, session?: string) => ({
-      InboxDomain: { getByName: () => stubOf(name) },
-      token: await testSeal({
-        iss: "auth",
-        key: TEST_KEYS.authPrivate,
-        sub: {
-          ...principal("agent"),
-          ...(session === undefined ? {} : { session }),
-        },
-      }),
-    });
     const ref = { accountId: A.agent };
     const answered = (name: string, live?: number, sessionId = "s-1") =>
       ok(name, "POST", "/question-answered", auth("question-answered"), {

@@ -46,6 +46,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { isStrs } from "../../tenant/tenant-parse.ts";
 import type * as Ctx from "../inbox-context.ts";
+import { openSockets } from "../../sockets.ts";
 import * as Inbound from "@githost/lib/inbound";
 import {
   actorOf,
@@ -619,9 +620,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   const at = context.ports.now();
   // Only an open channel listens: one closing is still listed until its close is handled (and
   // after), and counting it put the wake off a minute.
-  const listening = context.state
-    .getWebSockets()
-    .some((s) => s.readyState === WebSocket.OPEN);
+  const listening = openSockets(context.state).length > 0;
   const j = storage.transactionSync(() => check(context, listening, at));
   let next: number | undefined;
   let failing: true | undefined;

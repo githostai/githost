@@ -2995,7 +2995,12 @@ describe("the channel", () => {
       { kind: "ready", queued: 1 },
       { kind: "ready", queued: 2 },
     ]);
-    ws.close();
+    // The queue answers the close with its own, so the take that waited can end.
+    const ended = new Promise<number>((r) => {
+      ws.addEventListener("close", (e) => r(e.code));
+    });
+    ws.close(1000, "taken");
+    expect(await ended).toBe(1000);
     const plain = await call(RN1, "GET", "/channel", runnerSeal);
     expect(plain.status).toBe(426);
   });
