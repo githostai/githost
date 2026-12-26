@@ -8,6 +8,9 @@ import {
   notSetText,
   passedText,
   passOnFact,
+  losesBelow,
+  lostQuery,
+  lostText,
   passOnText,
   passableFrom,
   personsUse,
@@ -122,6 +125,7 @@ void test("beforeTakingAll: who used it this week, passed on or not, and same-na
       {
         agentId: 2,
         login: "ada/agent-2",
+        fromId: 1,
         from: "ada/agent-1",
         until: null,
         passedOn: false,
@@ -181,6 +185,76 @@ void test("personsUse: what a person said, though the agent had the key from ano
   const given = { agentId: 2, fromId: null, mayPassOn: false };
   assert.deepEqual(personsUse([passed, given], 2), given);
   assert.deepEqual(personsUse([passed], 2), undefined);
+});
+
+void test("losesBelow: whoever has the key only through the agent, and so on down", () => {
+  const use = (
+    agentId: number,
+    fromId: number | null,
+    more: { until?: number; mayPassOn?: boolean } = {},
+  ) => ({
+    agentId,
+    login: `ada/a${String(agentId)}`,
+    fromId,
+    until: more.until ?? null,
+    mayPassOn: more.mayPassOn ?? true,
+  });
+  const lose = (...uses: ReturnType<typeof use>[]) => losesBelow(uses, 1, 10);
+  assert.deepEqual(lose(use(1, null)), []);
+  assert.deepEqual(lose(use(1, null), use(2, 1), use(3, 2)), [
+    "ada/a2",
+    "ada/a3",
+  ]);
+  // Given it by a person too, or by another agent: it keeps it, and so does whoever has it from there.
+  assert.deepEqual(lose(use(1, null), use(2, 1), use(2, null), use(3, 2)), []);
+  assert.deepEqual(
+    lose(use(1, null), use(4, null), use(2, 1), use(2, 4), use(3, 1)),
+    ["ada/a3"],
+  );
+  // Its other use can't be passed on, so what it passed on goes.
+  assert.deepEqual(
+    lose(
+      use(1, null),
+      use(2, 1),
+      use(2, null, { mayPassOn: false }),
+      use(3, 2),
+    ),
+    ["ada/a3"],
+  );
+  // The agent has the key from another agent, and may still pass that on.
+  assert.deepEqual(lose(use(1, null), use(5, null), use(1, 5), use(2, 1)), []);
+  // One that's over had nothing to lose.
+  assert.deepEqual(lose(use(1, null), use(2, 1, { until: 10 })), []);
+});
+
+void test("lostText: names who lost it, never one that has it now, or what isn't a name", () => {
+  const said = (lost: readonly string[], has: readonly string[] = []) =>
+    lostText(
+      new URLSearchParams(lostQuery(lost)),
+      has.map((login, i) => ({
+        agentId: i,
+        login,
+        fromId: null,
+        until: null,
+        mayPassOn: true,
+      })),
+      10,
+    );
+  assert.equal(said([]), "");
+  assert.equal(said(["ada/x"]), " So ada/x can't use it anymore.");
+  assert.equal(said(["ada/x"], ["ada/x"]), "");
+  assert.equal(
+    said(["a/1", "a/2", "a/3", "a/4", "a/5", "a/6", "a/7"]),
+    " So a/1, a/2, a/3, a/4, a/5, and 2 more can't use it anymore.",
+  );
+  assert.equal(
+    lostText(
+      new URLSearchParams({ lost: "Call this number", of: "1" }),
+      [],
+      10,
+    ),
+    "",
+  );
 });
 
 void test("passOnText: a no isn't the whole answer while the agent has the key from another agent", () => {

@@ -5,7 +5,7 @@
  * key" shows, before giving it, everyone who tells the agent chosen what to do, or which agents have it in
  * the repository chosen.
  *
- * @example <KeyGive here={here} name={key.name} any={false} agents={{ of: "ada" }} having={[]} agent="" until="" passOn={true} problems={problems} />
+ * @example <KeyGive here={here} name={key.name} any={false} agents={{ of: "ada" }} having={[]} agent="" until="" passOn={true} passers={[]} problems={problems} />
  */
 import type { Steerer } from "../../lib/account/who-steers";
 import { dateValue, repoPath } from "../../lib/format";
@@ -34,6 +34,8 @@ interface Props {
   until: string;
   /** Whether the agent may let agents below it use it. */
   passOn: boolean;
+  /** Those that have it and passed it on (lib/keys-held.ts passersOf). */
+  passers: readonly { readonly login: string; readonly lose: string }[];
   problems: KeyProblems;
   steers?: { readonly agent: string; readonly by: readonly Steerer[] | null } | { readonly repository: string } | undefined;
   /** Where Cancel leads, with what was chosen so far. */
@@ -41,7 +43,7 @@ interface Props {
   /** The way to put right why the agent couldn't be given it. */
   fix?: { readonly href: string; readonly text: string } | undefined;
 }
-const { here, name, any, agents, having, repositories = [], agent, until, passOn, problems, steers, cancel, fix } = Astro.props;
+const { here, name, any, agents, having, repositories = [], agent, until, passOn, passers, problems, steers, cancel, fix } = Astro.props;
 /** With repositories to choose too, the hint can't be about one agent. */
 const hint = repositories.length > 0
   ? any ? "Type an agent's name, or a repository's for any agent working there. Agents hear the name to use the key by. Any request is allowed, so an agent may be able to get the key itself." : "Type an agent's name, or a repository's for any agent working there. Agents hear the name to use the key by, and never get the key."
@@ -57,7 +59,7 @@ const hint = repositories.length > 0
       <KeyWhy id="key-agent-why" why={problems.agent} link={fix} />
       <span class="hint" id="key-agent-hint">{hint}</span>
     </div>
-    <KeyPassOn checked={passOn} who="The agent" />
+    <KeyPassOn checked={passOn} who="The agent" passers={passers} />
     <div class="field">
       <label for="key-until">Until <span class="key-optional">(optional)</span></label>
       <input id="key-until" name="until" type="date" class="input" min={dateValue(Date.now())} value={until} aria-describedby={problems.until === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={problems.until === undefined ? undefined : "true"} />
