@@ -399,6 +399,7 @@ it("shows the goal it was set, and why it was stopped, only to a token that read
     expect(agents[0]?.stop?.why, at).toBe(
       shown ? "the door is loose" : undefined,
     );
+    expect(agents[0]?.stop?.whyWithheld, at).toBe(shown ? undefined : true);
   }
 });
 
