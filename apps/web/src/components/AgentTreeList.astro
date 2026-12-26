@@ -22,6 +22,10 @@
  * finished, and listed one by one they push the few at work, or stopped, screens apart. Idle, waiting,
  * stopped and out-of-budget agents never fold, nor one whose agents the page doesn't hold.
  *
+ * With `foldTeams`, a page of many reads as who's in charge of what (githost#1130): the top and those it started, each with
+ * what it was asked for, and the teams below them each in a line that opens, "15 agents below it · 1 stuck". The line says
+ * what in it wants somebody, so the fold hides nothing that's wrong.
+ *
  * @example <AgentTreeList nodes={nestTeam(team.agents)} owner="ada" top />
  */
 import StateLabel from "./StateLabel.astro";
@@ -34,6 +38,8 @@ import { ranOut, standingWords } from "@githost/lib/standing";
 import { accountPath, agentShown, issuePath, plural } from "../lib/format";
 import { shows } from "../lib/account/spent-words.ts";
 import { usdDown, usdRow } from "../lib/money";
+import { gist } from "../lib/feedrows";
+import { inTeam, waitsForYou } from "../lib/account/tree-fold";
 
 interface Props {
   nodes: readonly TeamNode[];
@@ -49,8 +55,10 @@ interface Props {
   top?: boolean;
   /** Fold the agents that aren't running (with `full`); false inside a fold. */
   fold?: boolean;
+  /** Fold the teams of those below the top, each in a line that says what's in it. */
+  foldTeams?: boolean;
 }
-const { nodes, owner, landed = new Map<number, number>(), full = false, teams = false, top = false, fold = full } = Astro.props;
+const { nodes, owner, landed = new Map<number, number>(), full = false, teams = false, top = false, fold = full, foldTeams = false } = Astro.props;
 
 type Mark = "working" | "idle" | "unheard" | "stopped" | "chosen" | "revoked";
 /** The mark's shape and the state in words, where it isn't simply working. */
@@ -118,7 +126,7 @@ const foldSpent = spentIn(folded);
           <p class="at-who">
             <a class:list={["at-name", { "at-gone": a.revoked }]} href={accountPath(a.login, "agent")} title={a.login}>{agentShown(a.login, owner)}</a>
             {/* Waiting on the reader: the pill every list and the agent's page show, in place of its idle word. */}
-            {why(a) === null && (a.yours || a.waits?.you === true) ? (
+            {why(a) === null && waitsForYou(a) ? (
               <span class="at-pill"><StateLabel kind="session" state="asking" size="sm" /></span>
             ) : l.word !== null ? <span class:list={["at-state", { "at-alarm": l.alarm === true, "at-attention": l.alarm === "attention" }]}>{l.word}</span> : <span class="sr-only">working</span>}
           </p>
@@ -127,6 +135,7 @@ const foldSpent = spentIn(folded);
             {p !== null && <span class:list={{ "at-hot": p.hot }}><span class="sr-only">spent </span>{p.text}</span>}
             {teams && a.started > 0 && <a class="at-team" href={teamHref(a.login)}>Its team<span class="sr-only">: {agentShown(a.login, owner)}'s</span></a>}
           </p>
+          {full && a.job !== null && <p class="at-job"><span class="sr-only">Asked for: </span>{gist(a.job)}</p>}
           <div class="at-on">
             {(why(a) === null || a.condition.state === "away") && a.waits !== null && (() => {
               const w = a.waits;
@@ -154,8 +163,17 @@ const foldSpent = spentIn(folded);
             )}
           </div>
         </div>
-        {below.length > 0 ? (
-          <Astro.self nodes={below} owner={owner} landed={landed} full={full} teams={teams} />
+        {below.length > 0 && foldTeams && !top ? (
+          <ul class="at">
+            <li class="at-item at-fold">
+              <details>
+                <summary>{plural(inTeam(below).agents, "agent")} below it{inTeam(below).yours > 0 && <> · <span class="at-attention">{inTeam(below).yours} waiting for you</span></>}{inTeam(below).stuck > 0 && <> · <span class="at-alarm">{inTeam(below).stuck} stuck</span></>}</summary>
+                <Astro.self nodes={below} owner={owner} landed={landed} full={full} teams={teams} />
+              </details>
+            </li>
+          </ul>
+        ) : below.length > 0 ? (
+          <Astro.self nodes={below} owner={owner} landed={landed} full={full} teams={teams} foldTeams={foldTeams} />
         ) : a.started > 0 && (
           <ul class="at">
             <li class="at-item at-more"><a href={underHref(a.login)}>Show the {plural(a.started, "agent")} it started</a></li>
@@ -222,7 +240,7 @@ const foldSpent = spentIn(folded);
     position: relative;
     display: grid;
     grid-template-columns: var(--mark) minmax(0, 1fr) auto;
-    grid-template-areas: "mark who fig" ". on on";
+    grid-template-areas: "mark who fig" ". job job" ". on on";
     column-gap: var(--space-inline);
     padding: var(--row-top) 0 var(--space-inline); /* spacing: computed from what it's drawn beside */
   }
@@ -305,6 +323,7 @@ const foldSpent = spentIn(folded);
     overflow: hidden;
   }
   .at-on a { color: inherit; }
+  .at-row .at-job { grid-area: job; font-size: var(--text-sm); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .at-old { color: var(--fg-subtle); }
   .at-why { color: var(--fg-danger); }
   /* Whom it waits on leads its words, in the attention color: it's what holds the work. */
@@ -324,10 +343,14 @@ const foldSpent = spentIn(folded);
   /* At the top there's no guide to join. */
   .at-top > .at-fold > details > .at > .at-item::before,
   .at-top > .at-fold > details > .at > .at-item::after { display: none; }
+  /* On a phone, who's in charge of what comes before the whole of what each last said: its page has that. */
+  @container (max-width: 30rem) {
+    .at-full .at-on { display: -webkit-box; overflow: hidden; font-size: var(--text-meta); }
+  }
   @container (max-width: 18rem) {
     .at-row {
       grid-template-columns: var(--mark) minmax(0, 1fr);
-      grid-template-areas: "mark who" ". on" ". fig";
+      grid-template-areas: "mark who" ". job" ". on" ". fig";
     }
     .at-fig { justify-content: start; }
   }

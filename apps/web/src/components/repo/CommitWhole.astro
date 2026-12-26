@@ -19,6 +19,7 @@ import { withView, type DiffChoice } from "../../lib/diff-view";
 import type { CommitRead } from "../../lib/repo/commit-read";
 import { pageAfter } from "../../lib/picture-diff";
 import { goneInShort } from "../../lib/words-in-short";
+import { failedChecks } from "../../lib/ci/failed-checks";
 import { ownCommit } from "../../lib/repo/own-commit";
 import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from "../../lib/format";
 import AskedFor from "../collab/AskedFor.astro";
@@ -88,6 +89,10 @@ const gone = goneInShort(straight?.words);
 /** The longest sentence that's quoted there. */
 const QUOTED = 160;
 const morePages = pages.length - PAGES;
+/** What a check that failed here says comes before what the commit was for: it's why somebody opens a failing one. */
+const failed = failedChecks(checksWin?.head ?? [], checksWin?.statuses ?? []);
+/** The most of them that are named there. */
+const FAILED = 3;
 const fileOf = (path: string): string => path.split("/").at(-1) ?? path;
 /** For one whose agent is gone: an issue that another can take. */
 const elsewhere = `${newIssuePath(name)}?${new URLSearchParams({ body: `In ${c.oid}${request === undefined ? "" : `, for #${String(request)}`}: ` })}`;
@@ -103,6 +108,11 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   <header class="ch">
     <h1 class="ch-title">{jobFor ?? title}</h1>
     {mergedIn !== undefined && <p class="ch-merged"><Icon name="git-merge" size={16} />Merged in <a href={pullPath(name, mergedIn)}>#{mergedIn}</a></p>}
+    {failed.length > 0 && (
+      <p class="ch-failed ink-links"><Icon name="x-circle" size={16} /><span><a href="#checks">{failed.length === 1 ? `${failed[0]?.name ?? ""} failed` : `${plural(failed.length, "check")} failed`}</a>{failed.length === 1
+        ? failed[0]?.said !== undefined && <>: <q>{failed[0].said}</q></>
+        : <>: {failed.slice(0, FAILED).map((x) => x.name).join(", ")}{failed.length > FAILED && ` and ${plural(failed.length - FAILED, "other")}`}</>}</span></p>
+    )}
     {straight !== undefined && (
       <div class="ch-straight">
         <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this straight on <span class="mono">{shortRef(branch ?? "")}</span>. Nobody else reviewed it first.</p>
@@ -164,6 +174,8 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   .ch { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .ch-merged { margin: 0; display: flex; align-items: baseline; gap: var(--space-pair); color: var(--fg-muted); font-size: var(--text-sm); }
   .ch-merged > :global(svg) { color: var(--fg-done); align-self: center; } /* global: an icon this page draws (Icon's svg carries no scope) */
+  .ch-failed { margin: 0; display: flex; align-items: baseline; gap: var(--space-pair); overflow-wrap: anywhere; }
+  .ch-failed > :global(svg) { color: var(--fg-danger); align-self: baseline; flex: none; translate: 0 2px; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .ch-straight { display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); }
   .ch-straight p { margin: 0; }
   .ch-straight .ch-see { font-size: var(--text-md); overflow-wrap: anywhere; }

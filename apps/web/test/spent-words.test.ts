@@ -5,6 +5,7 @@ import {
   besideDay,
   onWords,
   landedWords,
+  mostOf,
   overWords,
   periodOf,
   refsIn,
@@ -40,6 +41,42 @@ void describe("where the money went, in words", () => {
     assert.equal(periodOf("month", "2026-12-01").days, 1);
     assert.equal(shareWords(5, 12), "42%");
     assert.equal(shareWords(0.01, 12), "<1%");
+  });
+
+  void it("says who most of it is, where a few are", () => {
+    const of = (total_usd: number, ...usd: readonly (number | null)[]) =>
+      mostOf({
+        total_usd,
+        agents: usd.map((n, i) => ({
+          agent: {
+            login: n === null ? null : `ada/a${String(i)}`,
+            id: i,
+            type: "Bot" as const,
+            html_url: null,
+          },
+          retired: false,
+          usd: n ?? 60,
+          below_usd: 0,
+          days: [],
+          last_spent_at: null,
+          spending_now: false,
+          goals: [],
+        })),
+      });
+    assert.deepEqual(of(100, 60, 20), { logins: ["ada/a0"], share: "60%" });
+    // One stands out, though it takes three to make half.
+    assert.deepEqual(of(100, 35, 12, 11, 10), {
+      logins: ["ada/a0"],
+      share: "35%",
+    });
+    assert.deepEqual(of(100, 22, 20, 15, 10), {
+      logins: ["ada/a0", "ada/a1", "ada/a2"],
+      share: "57%",
+    });
+    assert.equal(of(100, 10, 9, 8, 7), undefined);
+    // Its first is deleted, and there's no page to send anybody to.
+    assert.equal(of(100, null, 20), undefined);
+    assert.equal(of(0), undefined);
   });
 
   void it("steps from a day to the nearest ones something was spent in", () => {

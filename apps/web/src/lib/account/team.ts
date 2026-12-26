@@ -11,6 +11,8 @@ import type { AgentsOwner } from "./agents";
 import { goalsRead } from "./tree";
 import { namedByIds } from "@githost/directory/read";
 import { readableRepos } from "../home/read";
+import { readStatusLinks } from "../status-links";
+import { goalWords, onlyRef } from "../status-refs";
 import { askedHref } from "./asked-in";
 import {
   answeredOf,
@@ -69,6 +71,8 @@ export interface TeamAgent {
   readonly withheld: boolean;
   /** Whom it waits on; null where it doesn't, or the viewer isn't told. */
   readonly waits: TeamWait | null;
+  /** What it was asked for, an issue by its title; null where it has no goal that stands, or the viewer isn't told. */
+  readonly job: string | null;
   /** Notional dollars spent, all told; null before it has a budget or spends. */
   readonly spent: number | null;
   /** Dollars it spent itself in the days the page's total is of; null where the page has no total. */
@@ -156,32 +160,44 @@ export const countedFrom = (
   from: number,
 ): number | null => (since !== null && since > from ? since : null);
 
+/** How many of a reader's organizations are counted for `mostAgents`. */
+const COUNTED_ORGS = 3;
+
 /**
- * Whether `owner` has any agent the viewer may see: one read of a one-agent page. A person whose
- * team is all in an organization opens /agents on it, never on an empty "Yours".
+ * Whose agents Who started whom opens on where nobody's were asked for: the reader's own, or those of the organization of
+ * theirs that has more (githost#1130), of the first COUNTED_ORGS. Somebody with one agent of their own and sixty in an
+ * organization reads "1 agent" as if the rest were gone. A read each: how many that can work each has. One whose agents
+ * aren't the reader's to count has none here.
  */
-export async function hasAgents(
+export async function mostAgents<Org extends { readonly id: number }>(
   s: Services,
-  owner: AgentsOwner,
-): Promise<boolean> {
-  const page = await s
-    .withSeal(async (on) => {
-      s.budget.spend("auth agents tree");
-      return AgentsClient.agentTree(
-        {
-          AccountDomain: (await s.env()).AccountDomain,
-          token: on ?? undefined,
-        },
-        { accountId: owner.id },
-        { under: null, depth: 1, after: null, limit: 1 },
-      );
-    })
-    .catch((e: unknown) => {
-      if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-        return null;
-      throw e;
-    });
-  return page !== null && page.agents.length > 0;
+  own: { readonly id: number },
+  orgs: readonly Org[],
+): Promise<Org | null> {
+  const count = (owner: { readonly id: number }): Promise<number> =>
+    s
+      .withSeal(async (on) => {
+        s.budget.spend("auth agents count");
+        return (
+          await AgentsClient.listAgents(
+            {
+              AccountDomain: (await s.env()).AccountDomain,
+              token: on ?? undefined,
+            },
+            { accountId: owner.id },
+            { after: null, limit: 1, creator: null, state: "active" },
+          )
+        ).total;
+      })
+      .catch((e: unknown) => {
+        if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+          return 0;
+        throw e;
+      });
+  const counted = orgs.slice(0, COUNTED_ORGS);
+  const [mine, ...theirs] = await Promise.all([own, ...counted].map(count));
+  const most = Math.max(0, ...theirs);
+  return most > (mine ?? 0) ? (counted[theirs.indexOf(most)] ?? null) : null;
 }
 
 /**
@@ -240,7 +256,12 @@ export async function readMembers(
     page.agents.filter((a) => a.revokedAt === null),
     s.viewerId,
   );
-  const [people, places, there] = await Promise.all([
+  // Null and unread both leave the job out: an issue the viewer can't read says nothing.
+  const jobOf = (a: (typeof page.agents)[number]): string | null =>
+    a.held == null || a.held.state === "cleared" || a.held.sentence === ""
+      ? null
+      : a.held.sentence;
+  const [people, places, there, jobs] = await Promise.all([
     accountIds.length === 0
       ? new Map<number, string>()
       : (async () => {
@@ -257,7 +278,19 @@ export async function readMembers(
       .then((r) => r.names)
       .catch(() => new Map<number, string>()),
     askedWords(s, askedYou.on, askedYou.messages).catch(() => NOTHING_ASKED),
+    // The titles of the issues their goals are: one read, or none.
+    readStatusLinks(
+      s,
+      page.agents.flatMap((a) => {
+        const issue = onlyRef(jobOf(a) ?? "");
+        return issue === null ? [] : [{ text: "", issue }];
+      }),
+    ),
   ]);
+  const jobWords = (a: (typeof page.agents)[number]): string | null => {
+    const words = goalWords(jobOf(a) ?? "", jobs);
+    return words === "" || onlyRef(words) !== null ? null : words;
+  };
   const waitOf = (
     x: NonNullable<(typeof page.agents)[number]["asks"]>,
     asleep: boolean,
@@ -329,6 +362,7 @@ export async function readMembers(
           left.asks === null
             ? null
             : waitOf(left.asks, condition.state === "asleep"),
+        job: jobWords(a),
         spent: a.spend === null ? null : micro(a.spend.spent),
         recent: own === undefined ? null : micro(own),
         budget:
