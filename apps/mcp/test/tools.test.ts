@@ -4752,6 +4752,40 @@ describe("the issue tools", () => {
     }
   });
 
+  it("open_pull_request lists an agent's pictures back once, and update_pull_request adds one to what's there (githost#1112)", async () => {
+    const image = (alt: string) => ({ content_base64: PNG_BASE64, alt });
+    const { w } = withImageStore();
+    const says = async (who: "agent" | "person", alts: readonly string[]) => {
+      const r = await callTool(w, w.accounts[who].token, "open_pull_request", {
+        ...PULL,
+        reviewers: ["mona"],
+        images: alts.map(image),
+      });
+      return String(at(r.body, "result", "structuredContent", "says"));
+    };
+    expect(await says("agent", ["Bean seeds", "", "Wheelbarrow"])).toContain(
+      "Your pictures show: Bean seeds; Wheelbarrow. Which page you changed is least like the others? If none of these shows it, add its picture in `images`. ",
+    );
+    expect(await says("agent", [""])).not.toContain("pictures");
+    expect(await says("person", ["Bean seeds"])).toBe("opened #7");
+    const added = withImageStore();
+    const r = await callTool(
+      added.w,
+      added.w.accounts.agent.token,
+      "update_pull_request",
+      { ...REPO, number: 7, images: [image("Gift card")] },
+    );
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    const [written] = repoWork(added.w).flatMap((c) => {
+      const body = at(c.body, "body");
+      return typeof body === "string" ? [body] : [];
+    });
+    // At the end of what it says already.
+    expect(written).toMatch(
+      /^It fails on Tuesdays\.\n\n!\[Gift card\]\(https?:\/\/\S+\)$/,
+    );
+  });
+
   it("refuses an image the call doesn't give, whichever tool it is, and posts nothing (githost/githost#980)", async () => {
     const { w, ids } = withImageStore();
     const call = async (tool: string, args: Record<string, unknown>) => {
@@ -4799,11 +4833,10 @@ describe("the issue tools", () => {
       expect(said.refused, markdown).toBe(true);
       expect(said.text, markdown).toContain("gives one image, image:1");
     }
-    // An edit replaces the whole text, so images alone would take its place.
+    // An edit replaces the whole text, so images alone would take its place. A pull request's are added to it instead.
     for (const [tool, args, named] of [
       ["update_issue", { ...REPO, number: 7, state: "closed" }, "markdown"],
       ["edit_comment", { ...REPO, comment: 9, pin: true }, "markdown"],
-      ["update_pull_request", { ...REPO, number: 8, draft: true }, "body"],
     ] as const) {
       const said = await call(tool, { ...args, images });
       expect(said.refused, tool).toBe(true);
@@ -5604,6 +5637,11 @@ describe("the pull request tools", () => {
     );
   });
 
+  /** The one call an agent is shown, with the arguments that apply (githost#1110). */
+  const oneCall = (more: Record<string, unknown>): string =>
+    ". Say what applies in one call, and leave out what doesn't: update_pull_request " +
+    JSON.stringify({ repo: "mona/kiosk", number: 7, ...more });
+
   it("open_pull_request tells an agent that asked nobody whom to ask, and nobody else (githost#1113)", async () => {
     const PULL = {
       repo: "mona/kiosk",
@@ -5625,15 +5663,17 @@ describe("the pull request tools", () => {
     };
     const world = () => fakeWorld({ repo: repoAnswer, account: accountAnswer });
     const asked =
-      "opened #7. You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask @mona, who set your goal: update_pull_request with `reviewers`: [\"mona\"]";
+      "opened #7. You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask @mona, who set your goal";
+    const call = oneCall({ reviewers: ["mona"] });
     expect(await says(world(), "agent")).toBe(
       asked +
-        '. If it shouldn\'t be merged before some day, or they have to do something first, say that in the same call, with `before_merge`: ["Wait until March 3"]',
+        '. If it shouldn\'t be merged before some day, or they have to do something first, say that in the same call, with `before_merge`: ["Wait until March 3"]' +
+        call,
     );
     // Said once: not to an agent that listed it (githost#1110).
     expect(
       await says(world(), "agent", { before_merge: ["Wait until January 1"] }),
-    ).toBe(asked);
+    ).toBe(asked + call);
     expect(await says(world(), "agent", { reviewers: ["mona"] })).toBe(
       "opened #7",
     );
@@ -5689,14 +5729,20 @@ describe("the pull request tools", () => {
     };
     const asked = await says("agent", { reviewers: ["mona"] });
     expect(asked).toMatch(
-      /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*`after_merge`: \["Nobody else can see this online yet\..*https?:\/\/\S+\/docs\/using\/put-a-site-online$/,
+      /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*list it in `after_merge`\. How to put it online: https?:\/\/\S+\/docs\/using\/put-a-site-online\. /,
     );
+    const after_merge = [
+      "Nobody else can see this online yet. If you'd like them to, ask me",
+    ];
+    expect(asked.endsWith(oneCall({ after_merge }))).toBe(true);
     // Beside whom to ask and what may have to come first: a site's change often waits for a day (githost#1110).
     const both = await says("agent");
     expect(both).toContain("ask @mona, who set your goal");
     expect(both).toContain("Nothing on githost puts this site online");
     expect(both).toContain("`before_merge`: [");
-    expect(both).toContain("`after_merge`: [");
+    expect(both.endsWith(oneCall({ reviewers: ["mona"], after_merge }))).toBe(
+      true,
+    );
     const quiet = "Nothing on githost";
     expect(
       await says("agent", { after_merge: ["Tell the volunteers"] }),
@@ -5757,8 +5803,14 @@ describe("the pull request tools", () => {
       });
       return String(at(r.body, "result", "structuredContent", "says"));
     };
+    const asks = (quoted: string, before_merge: readonly string[]) =>
+      "opened #7. Is there something your person has to know or do before this is merged? " +
+      quoted +
+      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, leave it out" +
+      oneCall({ before_merge });
+    const wait = "Wait until " + day;
     const hint = (where: string) =>
-      `opened #7. ${where} speaks of "${day}". If this shouldn't be merged before then, say so with update_pull_request, \`before_merge\`: ["Wait until ${day}"]. If that day is about something else, leave it`;
+      asks(`${where} speaks of "${day}".`, [wait]);
     expect(await says({ title: "New prices from " + day })).toBe(hint("It"));
     expect(await says({ body: "From " + day })).toBe(hint("It"));
     const inIssue = {
@@ -5776,6 +5828,18 @@ describe("the pull request tools", () => {
     expect(await says({})).toBe("opened #7");
     expect(await says({ before_merge: ["Wait"] }, inIssue)).toBe("opened #7");
     expect(await says({ before_merge: [] }, inIssue)).toBe("opened #7");
+    // What it asks for in its own words is the same question, with or without a day.
+    const confirm = "Please confirm the 19% on gift cards.";
+    expect(await says({ body: "New prices. " + confirm })).toBe(
+      asks(`You wrote: “${confirm}”`, [confirm]),
+    );
+    expect(await says({ body: confirm }, inIssue)).toBe(
+      asks(
+        `Your goal's issue, #7, speaks of "${day}". You wrote: “${confirm}”`,
+        [wait, confirm],
+      ),
+    );
+    expect(await says({ body: confirm, before_merge: [] })).toBe("opened #7");
     expect(
       await says({ title: "New prices from " + day }, { who: "person" }),
     ).toBe("opened #7");
