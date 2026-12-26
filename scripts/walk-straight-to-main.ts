@@ -333,4 +333,26 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator('form:has(#comment-body) button[value="comment"]').click();
   await page.getByText("The rule about children is gone.").first().waitFor();
   await shot("told-390", true);
+
+  // Retired, it hears nobody, and both pages lead to somebody who would.
+  const retired = await fetch(
+    `${base}/api/v3/users/${encodeURIComponent(`harbor/${AGENT}`)}/retire`,
+    { method: "POST", headers: { authorization: `Bearer ${seed.token}` } },
+  );
+  check("it's retired", retired.ok, retired.status);
+  for (const [name, at] of [
+    ["retired-merged", `pull/${String(pull)}`],
+    ["retired-commit", `commit/${String(work["commit"])}`],
+    ["retired-issue", `issues/${String(jetty)}`],
+  ] as const) {
+    await page.goto(`${base}/${REPO}/${at}`);
+    const t = await said(name);
+    if (name !== "retired-issue")
+      check(
+        `${name}: it won't read this, and who would`,
+        t.includes("was retired, so it won't read what you write") &&
+          t.includes("open an issue for another agent.") &&
+          !t.includes("Is something wrong? Tell"),
+      );
+  }
 }

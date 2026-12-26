@@ -1,6 +1,7 @@
 // What a commit's page reads: the commit with its changes, the pull request it landed as, its checks.
 import { commitChecks, type CommitChecks } from "../ci/read.ts";
 import type { CodeReads } from "../code/reads.ts";
+import { isGone } from "../cant-act.ts";
 import type { Services } from "../services/request.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "../api-error.ts";
@@ -23,6 +24,8 @@ import { type WordsChanged, wordsChanged } from "./words-changed.ts";
 export interface StraightIn {
   /** The agent, as `owner/name`. */
   readonly by: string;
+  /** "retired" or "revoked", when it is: it won't read what's written to it. */
+  readonly gone: string | undefined;
   /** The rest of the job, where it took more than this commit: how many others, "at least" where there may be more, and its ends. */
   readonly job?:
     | {
@@ -106,14 +109,16 @@ async function straightIn(
     .join("\n");
   const said = told.map((c) => c.message).join("\n\n");
   // First, since when they were asked for says where the job starts.
-  const asked = await readAsked(
+  const read = await readAsked(
     s,
     at,
     `${said.slice(0, MESSAGE - named.length - 1)}\n${named}`,
+    push.by.id,
   ).catch((e: unknown) => {
     if (e instanceof HttpError) return undefined;
     throw e;
   });
+  const asked = read?.asked;
   const opened = (asked?.requests ?? []).map((r) => r.at);
   const asking = opened.length === 0 ? undefined : Math.min(...opened);
   const steps = job === undefined ? [] : since(job, asking);
@@ -136,6 +141,7 @@ async function straightIn(
     .map((p) => p.new);
   return {
     by: push.by.login,
+    gone: read?.gone,
     asked,
     words,
     apart: apart.slice(-APART),
@@ -151,12 +157,13 @@ async function straightIn(
   };
 }
 
-/** What the issues that `text` closes asked for: that (1), then the people it names (1) and its words as HTML (3). */
+/** What the issues that `text` closes asked for, and whether agent `by` is gone: that (1), then the people it names (1) and its words as HTML (3). */
 async function readAsked(
   s: Services,
   at: { readonly name: string; readonly repoId: number },
   text: string,
-): Promise<AskedFor> {
+  by: number | null,
+): Promise<{ readonly asked: AskedFor; readonly gone: string | undefined }> {
   const asked = await onRepo(s, "repo asked for", (a) =>
     IssuesClient.askedFor(a, at.repoId, {
       text,
@@ -164,12 +171,16 @@ async function readAsked(
     }),
   );
   const [who, html] = await Promise.all([
-    people(s, askedIds(asked)),
+    people(s, [...askedIds(asked), ...(by === null ? [] : [by])]),
     asked.requests.length === 0
       ? []
       : bodies(s, { repoId: at.repoId, full: at.name }, askedBodies(asked)),
   ]);
-  return askedOnPage(asked, who, html);
+  const waits = by === null ? undefined : who(by).waits;
+  return {
+    asked: askedOnPage(asked, who, html),
+    gone: isGone(waits?.why) ? waits?.why : undefined,
+  };
 }
 
 /** The commit's page reads, side by side: at most eight calls; and for one an agent put on the default branch, straightIn's. */
