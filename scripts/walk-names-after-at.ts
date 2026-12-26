@@ -1,0 +1,210 @@
+// Typing an @ in a comment suggests whoever has a role in the repository (githost#1122): by touch in Safari's engine at a
+// phone's size, where $PROGRAM_WEBKIT is set, and by keyboard in Chrome at a desk. Then the other boxes Markdown is written in.
+//
+//   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-names-after-at.ts
+import { type Page, webkit } from "playwright-core";
+import type { Walk } from "./look.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
+
+export const minutes = 10;
+const REPO = "harbor/host";
+const AGENT = "tide-tables";
+const LOGIN = `harbor/${AGENT}`;
+const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+export default async function walk(w: Walk): Promise<void> {
+  const { base, check, seed } = w;
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  const token = await sessionToken(team, AGENT);
+  const opened = await tool(team, token, "open_pull_request", {
+    repo: REPO,
+    head: "agents/tide-tables",
+    base: "main",
+    title: "The tide table reads in the harbor's own zone",
+    body: "High water is said in the harbor's time, wherever it's read.",
+    reviewers: ["mara"],
+  });
+  const pull = `${base}/${REPO}/pull/${String(opened["number"])}`;
+
+  const names = async (page: Page): Promise<string[]> =>
+    (
+      await page.locator(".suggest:visible > li .suggest-l").allInnerTexts()
+    ).map(flat);
+  const settled = async (page: Page): Promise<string[]> => {
+    await page.locator(".suggest:visible > li").first().waitFor();
+    // A press just after the list changes doesn't count (lib/suggest-list.ts).
+    await page.waitForTimeout(500);
+    return await names(page);
+  };
+  const fits = async (page: Page, what: string): Promise<void> => {
+    const over = await page.evaluate<number>(
+      "document.documentElement.scrollWidth - innerWidth",
+    );
+    check(`${what}: the page fits`, over <= 0, over);
+    // Every row is where a finger would find it: nothing cuts the list off, or lies over it.
+    const hidden = await page.evaluate<string[]>(`(() => {
+      const list = [...document.querySelectorAll(".suggest")].find((l) => l.checkVisibility());
+      const out = [];
+      const box = list?.getBoundingClientRect();
+      for (const li of list?.children ?? []) {
+        const r = li.getBoundingClientRect();
+        const y = r.top + r.height / 2;
+        if (y > box.bottom || y > innerHeight) continue;
+        const at = document.elementFromPoint(r.left + r.width / 2, y);
+        if (!li.contains(at)) out.push(li.textContent.slice(0, 40));
+      }
+      return out;
+    })()`);
+    check(`${what}: each name can be pressed`, hidden.length === 0, hidden);
+  };
+
+  const endpoint = process.env["PROGRAM_WEBKIT"];
+  if (endpoint !== undefined) {
+    const safari = await webkit.connect(endpoint);
+    try {
+      const context = await safari.newContext({
+        viewport: { width: 393, height: 659 },
+        hasTouch: true,
+        isMobile: true,
+        deviceScaleFactor: 2,
+      });
+      await context.addCookies([
+        { name: "githost_session", value: seed.session, url: base },
+      ]);
+      const page = await context.newPage();
+      page.setDefaultTimeout(30_000);
+      const shot = (name: string): Promise<void> => w.shot(name, false, page);
+      await page.goto(pull);
+      const text = page.locator("#comment-body");
+      await text.tap();
+      await text.pressSequentially("@");
+      const first = await settled(page);
+      check(
+        "phone: an @ alone suggests people and agents, the one whose work it is first",
+        first[0]?.startsWith(LOGIN) === true && first.length > 1,
+        first,
+      );
+      check(
+        "phone: the writer isn't among them",
+        !first.some((n) => n === "mara"),
+        first,
+      );
+      await fits(page, "phone, an @");
+      await shot("phone-at");
+      await text.pressSequentially("tab");
+      await page.waitForTimeout(700);
+      const some = await settled(page);
+      check(
+        "phone: part of an agent's own name finds it",
+        some.some((n) => n.startsWith(LOGIN)) &&
+          some.every((n) => n.includes("tab")),
+        some,
+      );
+      await page.emulateMedia({ colorScheme: "dark" });
+      await shot("phone-some-dark");
+      await page.emulateMedia({ colorScheme: "light" });
+      await page
+        .locator(".suggest:visible > li", { hasText: LOGIN })
+        .first()
+        .tap();
+      check(
+        "phone: a tap writes its whole name",
+        (await text.inputValue()) === `@${LOGIN} `,
+        await text.inputValue(),
+      );
+      check("phone: and the list goes", (await names(page)).length === 0);
+      const reach = page.locator("form:has(#comment-body) .reach-told", {
+        hasText: LOGIN,
+      });
+      await reach.waitFor();
+      await text.pressSequentially("is this the zone you meant?");
+      const near = await reach.boundingBox();
+      check(
+        "phone: the line that says who reads it is in sight",
+        near !== null && near.y + near.height <= 659,
+        near,
+      );
+      check(
+        "phone: writing goes on after the name",
+        (await text.inputValue()) === `@${LOGIN} is this the zone you meant?`,
+        await text.inputValue(),
+      );
+      await shot("phone-taken");
+      await context.close();
+    } finally {
+      await safari.close();
+    }
+  }
+
+  const { page } = w;
+  page.setDefaultTimeout(30_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(pull);
+  const text = page.locator("#comment-body");
+  await text.click();
+  await page.keyboard.type("Hello @tide");
+  await settled(page);
+  await fits(page, "desk");
+  await w.shot("desk-some");
+  await page.keyboard.press("Enter");
+  check(
+    "desk: Enter with nobody chosen is a new line, as always",
+    (await text.inputValue()) === "Hello @tide\n",
+    await text.inputValue(),
+  );
+  await page.keyboard.press("Backspace");
+  await settled(page);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const took = await text.inputValue();
+  check(
+    "desk: the arrows and Enter take one",
+    /^Hello @harbor\/\S*tide\S* $/.test(took),
+    took,
+  );
+  await page.keyboard.type("and mara@har");
+  await page.waitForTimeout(700);
+  check("desk: an email address asks nobody", (await names(page)).length === 0);
+  await page.keyboard.type(" @ti");
+  await settled(page);
+  await page.keyboard.press("Escape");
+  check(
+    "desk: Escape closes the list and keeps the words",
+    (await names(page)).length === 0 &&
+      (await text.inputValue()).endsWith(" @ti"),
+  );
+
+  // The other boxes: a line's comment, in the diff's table, and a new issue's description.
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`${base}/${REPO}/issues/new`);
+    const body = page.locator("textarea[name=body]").first();
+    await body.click();
+    await page.keyboard.type("One\n\nTwo @ti");
+    const there = await settled(page);
+    check(
+      `new issue at ${String(width)}: it suggests`,
+      there.length > 0,
+      there,
+    );
+    await fits(page, `new issue at ${String(width)}`);
+    await w.shot(`issue-${String(width)}`);
+    await page.goto(`${pull}/files`);
+    const line = page.locator('a[aria-label^="Comment on line"]').first();
+    await line.focus();
+    await page.keyboard.press("Enter");
+    await page
+      .locator(".line-form textarea[name=body]:visible")
+      .first()
+      .click();
+    await page.keyboard.type("@ti");
+    const inDiff = await settled(page);
+    check(`a line at ${String(width)}: it suggests`, inDiff.length > 0, inDiff);
+    await fits(page, `a line at ${String(width)}`);
+    await w.shot(`line-${String(width)}`);
+  }
+}

@@ -1,5 +1,5 @@
 // Which agents can work in a repository, or belong to an account, for a box that asks for one
-// (components/LoginBox.astro's `agents`, pages/-/read/agents.ts), and what each last said it's doing, so somebody
+// (components/LoginBox.astro's `agents`, pages/-/read/agents.ts) or is written to (lib/mention-box.ts), and what each last said it's doing, so somebody
 // can tell which is the right one in a team of a hundred (githost#900). Who can work in a repository is who may be
 // assigned there. An agent's words and budget are read from its home as this viewer may read them: where they may
 // not, its name stands alone. An account's own are for whoever may read its list; anybody else finds one by its
@@ -10,7 +10,7 @@ import { accountByLogin, agentsWithin } from "@githost/directory/read";
 import * as Tenant from "@githost/repo/tenant";
 import type { Listing } from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
-import { assignableAgents } from "../repo/assignable";
+import { assignableAgents, withRole } from "../repo/assignable";
 import type { Services } from "../services/request";
 import { statusWords } from "../status-html";
 import { tellable } from "./suggest-people";
@@ -52,6 +52,37 @@ const offered = (login: string, row: Row | undefined): Suggestion => {
   };
 };
 
+/** A person's login alone: what they're doing isn't githost's to say. */
+const person = (login: string): Suggestion => ({
+  login,
+  agent: false,
+  here: false,
+});
+
+/** Who `typed` finds in the repository: its agents, and with `people` whoever else has a role there. */
+const inRepo = async (
+  s: Services,
+  from: Extract<AgentsFrom, { readonly in: string }>,
+  typed: string,
+  first?: readonly number[],
+) =>
+  from.people === true
+    ? withRole(s, from.in, typed, first)
+    : (await assignableAgents(s, from.in, typed, from.readers === true, first))
+        .agents;
+
+/** `all`, those `near` names first and in its order, the rest as they were. */
+function nearFirst<T>(
+  all: readonly T[],
+  near: readonly string[],
+  loginOf: (one: T) => string,
+): T[] {
+  const place = new Map(near.map((l, i) => [l.toLowerCase(), i]));
+  const at = (one: T): number =>
+    place.get(loginOf(one).toLowerCase()) ?? near.length;
+  return [...all].sort((a, b) => at(a) - at(b));
+}
+
 /** `ask` of `owner`'s Tenant; undefined where there's no such account, or it won't answer this viewer. */
 async function atHome<T>(
   s: Services,
@@ -76,6 +107,7 @@ async function latest(
   s: Services,
   from: AgentsFrom,
   owner: string,
+  near: readonly string[],
 ): Promise<Suggestion[]> {
   const rows =
     (
@@ -94,15 +126,18 @@ async function latest(
       )
     )?.agents ?? [];
   if ("of" in from) return rows.map((r) => offered(`${owner}/${r.name}`, r));
-  const { agents } = await assignableAgents(
+  const found = await inRepo(
     s,
-    from.in,
+    from,
     "",
-    from.readers === true,
-    rows.map((r) => r.accountId),
+    nearFirst(rows, near, (r) => `${owner}/${r.name}`).map((r) => r.accountId),
   );
   const byId = new Map(rows.map((r) => [r.accountId, r]));
-  return agents.slice(0, MOST).map((a) => offered(a.login, byId.get(a.id)));
+  return nearFirst(found, near, (a) => a.login)
+    .slice(0, MOST)
+    .map((a) =>
+      a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
+    );
 }
 
 /** `owner`'s agents that `typed` finds, by any part of their name. */
@@ -113,14 +148,18 @@ async function agentsOf(s: Services, owner: string, typed: string) {
   return agentsWithin(await s.directory(), owner, name ?? first);
 }
 
-/** The agents of `from` that `typed` finds: by the start of a login or any part of a name, those that start so first. */
+/**
+ * The agents of `from` that `typed` finds: by the start of a login or any part of a name, those that start so first.
+ * In a repository, any `near` names come before the rest, such as who took part where a comment is being written.
+ */
 export async function agentsHere(
   s: Services,
   from: AgentsFrom,
   typed: string,
+  near: readonly string[] = [],
 ): Promise<Suggestion[]> {
   const owner = "of" in from ? from.of : (from.in.split("/")[0] ?? "");
-  if (typed === "") return latest(s, from, owner);
+  if (typed === "") return latest(s, from, owner, near);
   if ("of" in from) {
     const { agents, rows } = await tellable(
       s,
@@ -130,9 +169,11 @@ export async function agentsHere(
     const byId = new Map(rows.map((r) => [r.accountId, r]));
     return agents.map((a) => offered(a.login, byId.get(a.id)));
   }
-  const found = (
-    await assignableAgents(s, from.in, typed, from.readers === true)
-  ).agents.slice(0, MOST);
+  const found = nearFirst(
+    await inRepo(s, from, typed),
+    near,
+    (a) => a.login,
+  ).slice(0, MOST);
   const ids = found
     .filter((a) => a.login.toLowerCase().startsWith(`${owner.toLowerCase()}/`))
     .map((a) => a.id);
@@ -143,5 +184,7 @@ export async function agentsHere(
           Tenant.listingRows(on, home, ids),
         );
   const byId = new Map((rows?.agents ?? []).map((r) => [r.accountId, r]));
-  return found.map((a) => offered(a.login, byId.get(a.id)));
+  return found.map((a) =>
+    a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
+  );
 }

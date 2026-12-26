@@ -20384,6 +20384,11 @@ export function register(on) {
         "/-/read/agents?repo=ada%2Fwhere-ahead&readers=1&text=a",
         200,
       );
+      // Whom a comment there can be for, once its writer has typed an @: people too, some of them put first.
+      await asked(
+        "/-/read/agents?repo=ada%2Fwhere-ahead&people=1&near=ada%2Fada-runs&text=",
+        200,
+      );
       await asked("/-/read/agents?repo=ada%2Fnot-there&text=a", 200);
       await asked("/-/read/agents?of=ada&text=ada", 200, [adaRuns]);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.

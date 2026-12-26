@@ -26,8 +26,15 @@ export const ownedBy = (owner: string, typed: string): string => {
 
 /** Which agents a box offers, where it asks for an agent alone. */
 export type AgentsFrom =
-  /** Who can work in this repository (`owner/name`); with `readers`, whoever has any access to it. */
-  | { readonly in: string; readonly readers?: boolean }
+  /**
+   * Who can work in this repository (`owner/name`); with `readers`, whoever has any access to it, and with `people`,
+   * the people who have too.
+   */
+  | {
+      readonly in: string;
+      readonly readers?: boolean;
+      readonly people?: boolean;
+    }
   /** This account's own. */
   | { readonly of: string };
 

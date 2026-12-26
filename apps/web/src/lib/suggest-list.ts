@@ -1,6 +1,6 @@
 // A list of suggestions under a text box (WAI-ARIA's combobox with a list): the roles, the keys, and which
-// press counts. What to suggest, and what taking one does, are the caller's. Used by LoginBox.astro and by a
-// Project's filter (projects/ViewBar.astro); the look is styles/components/suggest.css.
+// press counts. What to suggest, and what taking one does, are the caller's. Used by LoginBox.astro, a comment's
+// @ (lib/mention-box.ts) and a Project's filter (projects/ViewBar.astro); the look is styles/components/suggest.css.
 //
 // - Nothing is chosen until the arrows choose it, so Enter still sends the form with what was typed.
 // - The list changes all at once, and a press just after it changed is passed over: it was meant for
@@ -17,7 +17,7 @@ export interface SuggestList<T> {
 }
 
 export interface SuggestParts<T> {
-  readonly input: HTMLInputElement;
+  readonly input: HTMLInputElement | HTMLTextAreaElement;
   /** `<ul role="listbox" hidden>`, with an id. */
   readonly list: HTMLUListElement;
   /** A live region that says how many there are. */
@@ -28,14 +28,23 @@ export interface SuggestParts<T> {
   /** The down arrow in a closed list: show what suits the text, if there's any. */
   readonly open: () => void;
   readonly choosing?: (() => void) | undefined;
+  /** In a tall box, the top of the line it's about, in the window: kept in sight in place of the box's own. */
+  readonly line?: (() => number) | undefined;
 }
 
 export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
   const { input, list, said } = p;
+  // As an element of either kind, whose keys have one type.
+  const field: HTMLElement = input;
   let items: readonly T[] = [];
   let active = -1;
   let changedAt = 0;
   let pressed: Element | null = null;
+  // A box of many lines is a textbox to ARIA, which has no expanded state: `said` tells what came.
+  const expanded = (is: boolean): void => {
+    if (input instanceof HTMLInputElement)
+      input.setAttribute("aria-expanded", String(is));
+  };
 
   const close = (): void => {
     items = [];
@@ -44,7 +53,7 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
     list.hidden = true;
     list.replaceChildren();
     said.textContent = "";
-    input.setAttribute("aria-expanded", "false");
+    expanded(false);
     input.removeAttribute("aria-activedescendant");
   };
 
@@ -68,7 +77,8 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
     if (seen === null) return;
     const foot = seen.offsetTop + seen.height;
     const below = list.getBoundingClientRect().bottom + 8 - foot;
-    const room = input.getBoundingClientRect().top - seen.offsetTop - 72;
+    const room =
+      (p.line?.() ?? input.getBoundingClientRect().top) - seen.offsetTop - 72;
     const by = Math.min(below, room);
     if (by > 0) window.scrollBy({ top: by });
   };
@@ -95,7 +105,7 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
     );
     list.hidden = false;
     list.scrollTop = 0;
-    input.setAttribute("aria-expanded", "true");
+    expanded(true);
     said.textContent =
       next.length === 1 ? "1 suggestion" : `${String(next.length)} suggestions`;
     reveal();
@@ -111,7 +121,7 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
       if (document.activeElement !== input) close();
     }, 150),
   );
-  input.addEventListener("keydown", (e) => {
+  field.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
     if (items.length === 0) {
       if (e.key === "ArrowDown") {
