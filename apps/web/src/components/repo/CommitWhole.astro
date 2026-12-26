@@ -20,6 +20,7 @@ import type { CommitRead } from "../../lib/repo/commit-read";
 import { ownCommit } from "../../lib/repo/own-commit";
 import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from "../../lib/format";
 import AskedFor from "../collab/AskedFor.astro";
+import GoneAgent from "./GoneAgent.astro";
 import WordsChanged from "../collab/WordsChanged.astro";
 
 interface Props {
@@ -61,9 +62,10 @@ const linked = Astro.locals.me !== null;
 const straight = read.straightIn;
 const request = straight?.asked?.requests[0]?.number;
 const tell = straight === undefined || !linked ? undefined
-  : straight.gone !== undefined ? `${newIssuePath(name)}?${new URLSearchParams({ body: `In ${c.oid}${request === undefined ? "" : `, for #${request}`}: ` })}`
   : request !== undefined ? `${issuePath(name, request)}?${new URLSearchParams({ tell: straight.by })}#comment-body`
   : `${newIssuePath(name)}?${new URLSearchParams({ body: `@${straight.by} In ${c.oid}: ` })}`;
+/** For one whose agent is gone: an issue that another can take. */
+const elsewhere = `${newIssuePath(name)}?${new URLSearchParams({ body: `In ${c.oid}${request === undefined ? "" : `, for #${String(request)}`}: ` })}`;
 const agent = straight === undefined ? "" : agentNamed(straight.by, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me).shown;
 // A file the diff budget left out loads alone on compare's fragment URL, parent to commit.
 const parent = c.parents[0];
@@ -78,10 +80,10 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     {mergedIn !== undefined && <p class="ch-merged"><Icon name="git-merge" size={16} />Merged in <a href={pullPath(name, mergedIn)}>#{mergedIn}</a></p>}
     {straight !== undefined && (
       <div class="ch-straight">
-        <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this on <span class="mono">{shortRef(branch ?? "")}</span> itself{straight.job !== undefined && <>, with <a href={comparePath(name, straight.job.old, straight.job.new)}>{straight.job.atLeast ? "at least " : ""}{plural(straight.job.others, "other commit")}</a></>}. Nobody else reviewed it first.</p>
+        <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this straight on <span class="mono">{shortRef(branch ?? "")}</span>{straight.job !== undefined && <>, with <a href={comparePath(name, straight.job.old, straight.job.new)}>{straight.job.atLeast ? "at least " : ""}{plural(straight.job.others, "other commit")}</a></>}. Nobody else reviewed it first.</p>
         {straight.job !== undefined && straight.words !== undefined && <p>What's gone and what's new is from all of them together.</p>}
         {straight.apart.length > 0 && <p>It put more there in the same session, which isn't compared here: {straight.apart.map((oid, i) => <>{i > 0 && ", "}<Oid oid={oid} href={commitPath(name, oid)} quiet /></>)}{straight.apartMore > 0 && <> and {straight.apartMore} more</>}.</p>}
-        {tell !== undefined && <p class="ink-links">{straight.gone === undefined ? <a href={tell}>Is something wrong? Tell {agent}</a> : <>{agent} was {straight.gone}, so it won't read what you write to it. To have something put right, <a href={tell}>open an issue</a> for another agent.</>}</p>}
+        {tell !== undefined && <p class="ink-links">{straight.gone === undefined ? <a href={tell}>Is something wrong? Tell {agent}</a> : <GoneAgent shown={agent} why={straight.gone} tell={tell} open={elsewhere} />}</p>}
       </div>
     )}
   </header>

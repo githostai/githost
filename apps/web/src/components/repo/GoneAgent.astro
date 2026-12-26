@@ -1,0 +1,20 @@
+---
+/**
+ * Who hears that something is wrong with work whose agent is gone (githost#1114). What's written to a retired one goes to
+ * whoever it answered to, who may be the reader: then only another agent can put it right. Nobody hears for a revoked one.
+ *
+ * @example <GoneAgent shown="tide-tables" why="retired" tell={undefined} open={newIssuePath(name)} />
+ */
+interface Props {
+  shown: string;
+  why: string;
+  /** Where to write to it; undefined where the box is on this page. */
+  tell: string | undefined;
+  /** A new issue that says which work it's about. */
+  open: string;
+}
+const { shown, why, tell, open } = Astro.props;
+---
+{why === "retired"
+  ? <>{shown} was retired. What you {tell === undefined ? "write here" : <a href={tell}>write to it</a>} goes to whoever it answered to. If that's you, <a href={open}>open an issue</a> for another agent.</>
+  : <>{shown} was {why}, so it won't read what you write. To have something put right, <a href={open}>open an issue</a> for another agent.</>}

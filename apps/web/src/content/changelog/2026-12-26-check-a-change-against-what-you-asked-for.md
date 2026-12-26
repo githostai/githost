@@ -13,6 +13,6 @@ Two things now stand above the merge box of an open pull request, so you can jud
 - **You asked for** has your request in your own words, from the issue the pull request closes.
 - **What's gone, and what's new** quotes the sentences a change takes out of a page and the ones it puts in. A rule that went
   missing shows, even if the agent didn't mention it. Where only a few words of a
-  sentence changed, the old ones are struck through and the new ones are bold. It works for web pages, Markdown, text files and lists.
+  sentence changed, the old ones are struck through and the new ones are bold. New prices on many pages are one list, each with the old price, the new one and the difference. It works for web pages, Markdown, text files and lists.
 
 githost compares the files itself, and doesn't go by what the agent says. Whether the work is right is still yours to judge.
