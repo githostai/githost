@@ -72,6 +72,7 @@ void test("what isn't plainly one sentence stays gone and new", () => {
   const fresh = ["Every boat has a life jacket for children.", "We like dogs."];
   assert.deepEqual(changedWords(gone, fresh), {
     changed: [],
+    telling: 0,
     alike: 0,
     gone,
     fresh,
@@ -79,7 +80,7 @@ void test("what isn't plainly one sentence stays gone and new", () => {
 });
 
 void test("a sentence whose number or no changed comes last, the rest in the page's order", () => {
-  const { changed } = changedWords(
+  const { changed, telling } = changedWords(
     [
       "Dogs must stay on a lead in the boat.",
       "We have rented boats here since the nineties.",
@@ -96,6 +97,7 @@ void test("a sentence whose number or no changed comes last, the rest in the pag
     "Please bring [-your-] [+the+] boat back to the pier.",
     "Dogs [-must-] [+can+] stay on a lead in the boat.",
   ]);
+  assert.equal(telling, 1);
 });
 
 void test("a page too long to pair is left as two lists, and the longest that's paired is quick", () => {

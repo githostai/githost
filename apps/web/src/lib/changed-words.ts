@@ -12,6 +12,8 @@ export interface Run {
 export interface ChangedWords {
   /** Sentences in both versions with some words changed. Those where a number or a word such as "no" changed are last. */
   readonly changed: readonly (readonly Run[])[];
+  /** How many of `changed`, at its end, had such a number or word change. */
+  readonly telling: number;
   /** How many more differ only in punctuation, capitals or spaces. */
   readonly alike: number;
   /** What's gone and new with nothing like it on the other side, in the order given. */
@@ -140,7 +142,7 @@ export function changedWords(
   const many = (all: readonly (readonly Word[])[]): number =>
     all.reduce((n, words) => n + words.length, 0);
   if (many(old) * many(now) > WORK)
-    return { changed: [], alike: 0, gone, fresh };
+    return { changed: [], telling: 0, alike: 0, gone, fresh };
   const pairs = old
     .flatMap((a, i) =>
       now.flatMap((b, j) => {
@@ -154,12 +156,11 @@ export function changedWords(
       }),
     )
     // The likest first; of a list's rows, all as like as each other, the one that starts the same: "boat 1".
-    .toSorted(
-      (p, q) =>
-        q.like - p.like ||
-        q.start - p.start ||
-        Math.abs(p.i - p.j) - Math.abs(q.i - q.j),
-    );
+    .toSorted((p, q) => {
+      if (q.like !== p.like) return q.like - p.like;
+      if (q.start !== p.start) return q.start - p.start;
+      return Math.abs(p.i - p.j) - Math.abs(q.i - q.j);
+    });
   const byOld = new Map<number, number>();
   const taken = new Set<number>();
   for (const { i, j } of pairs)
@@ -193,6 +194,7 @@ export function changedWords(
       ...changed.filter((c) => !c.last),
       ...changed.filter((c) => c.last),
     ].map((c) => c.runs),
+    telling: changed.filter((c) => c.last).length,
     alike,
     gone: gone.filter((_, i) => !byOld.has(i)),
     fresh: fresh.filter((_, j) => !taken.has(j)),
