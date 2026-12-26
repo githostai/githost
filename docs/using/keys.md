@@ -82,7 +82,8 @@ agent use it** asks which agent and, if you like, a date. The agent can use the 
 **The agent may let agents below it use the key too** starts ticked. Untick it if only this agent should have the key. The same
 box is there when you save a new key and when you answer an agent's ask. Beside each agent that has the key, its page says
 **May pass it on** or **May not pass it on**. Giving the key to the same agent again starts from what you chose before. If you
-untick the box then, the agents it had passed the key on to lose it. If the agent also has the key from another agent, it may still be able
+untick the box then, the agents it had passed the key on to lose it, unless they
+also have it some other way. The form names them before you press **Give the key**, and the key's page does afterward. If the agent also has the key from another agent, it may still be able
 to pass the key on that way, and the page says so.
 
 Once you've taken a key from everyone, its page offers **Replace it** first: if the key may have leaked, end it at the

@@ -13,7 +13,7 @@ import WaysToRun from "../../components/sessions/WaysToRun.astro";
 import { FIRST_WAY, programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
 import { amountWords, dollars } from "../../lib/account/start";
 import { claudeKeyPath, secretPath } from "../../lib/ways";
-import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
+import { AGENTS_FILE, LEAD, leadFor, startProgramPath } from "../../lib/start-program";
 import { IN_CODESPACES, ON_GITHOST, startLabel, STOPS, STOPS_EITHER_WAY, usesGithost } from "../../lib/where";
 
 const { services, me } = Astro.locals;
@@ -53,6 +53,7 @@ const n = dollars(d.amount);
 const upTo = Number.isFinite(n) && n > 0 ? amountWords(n) : null;
 const chosen = p.choices.find((c) => c.value === d.where);
 const repoShown = target === null ? `${owner.login}/${d.name === "" ? "…" : d.name}` : `${target.owner}/${target.name}`;
+const repoIts = target?.name ?? d.name;
 const leadShown = `${owner.login}/${d.lead === "" ? "…" : d.lead}`;
 const isPublic = target === null ? d.visibility === "public" : target.visibility === "public";
 const partway = settled.repository || settled.words || settled.lead;
@@ -167,6 +168,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               <label for="sp-lead">Name</label>
               <input id="sp-lead" name="lead" type="text" class="mono" maxlength="39" autocomplete="off" autocapitalize="none" spellcheck="false" value={d.lead} data-sp-lead {...wrong("lead", "sp-lead")} />
               {why("lead") !== undefined && <span class="sp-why" id="sp-lead-why">{why("lead")}</span>}
+              {why("lead") === undefined && (d.lead === "" || d.lead === leadFor(repoIts, true)) && <span class="hint">Named after its repository, as there's an agent named {LEAD} already.</span>}
             </div>
             <div class="field">
               <label for="sp-amount">Budget</label>
@@ -233,7 +235,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
 </Layout>
 
 <script>
-  import { nameFrom } from "../../lib/start-program";
+  import { leadFor, nameFrom } from "../../lib/start-program";
   import { amountWords, dollars } from "../../lib/amounts";
   import { ON_GITHOST, startLabel } from "../../lib/where";
   const form = document.querySelector<HTMLFormElement>("form[data-start-program]");
@@ -252,8 +254,13 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     // The name follows the words until somebody writes one of their own.
     const follows = () => name === null || name.value === "" || name.value === nameFrom(words?.value ?? "");
     let suggested = follows();
+    // Where "lead" is taken, its name follows the repository's the same way: it comes blank then.
+    const repoIts = () => (kind() === "have" ? one<HTMLInputElement>("[data-sp-have]")?.value.split("/")[1] : name?.value) ?? "";
+    const leadFollows = () => lead !== null && (lead.value === "" || lead.value === leadFor(repoIts(), true));
+    let leadSuggested = leadFollows();
     const update = () => {
       if (suggested && name !== null && words !== null) name.value = nameFrom(words.value);
+      if (leadSuggested && lead !== null) lead.value = leadFor(repoIts(), true);
       if (name !== null && owner !== null && kind() !== "have") {
         put("[data-sp-repo]", `${owner.value}/${name.value === "" ? "…" : name.value}`);
         const open = one<HTMLInputElement>("input[name=visibility]:checked")?.value === "public";
@@ -313,6 +320,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         else e.value = v;
       }
       suggested = follows();
+      leadSuggested = leadFollows();
       if (focus !== null && focus !== "" && document.activeElement === document.body)
         document.getElementById(focus)?.focus({ preventScroll: true });
       scrollTo({ top: Number(at), behavior: "instant" });
@@ -343,7 +351,11 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
       if (document.visibilityState === "visible" && one("[data-sf-ways]") !== null) void back();
     });
     name?.addEventListener("input", () => (suggested = name.value === ""));
+    lead?.addEventListener("input", () => (leadSuggested = false));
     // A name that's still ours gives way to theirs, rather than being added to.
+    lead?.addEventListener("focus", () => {
+      if (leadSuggested) lead.select();
+    });
     name?.addEventListener("focus", () => {
       if (suggested) name.select();
     });

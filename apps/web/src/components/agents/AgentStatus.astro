@@ -241,7 +241,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
       </div>
     ) : <p class="sr-chosen">Goal not done. Its turn ended <Time at={idle} format="words" />.</p>)}
-    {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} offline={trouble?.kind === "away" ? trouble : null} /></p>}
+    {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} offline={trouble?.kind === "away" ? trouble : null} onGithost={a.onGithost} /></p>}
     {inboxAsk !== undefined && (
       <div class="sr-asked">
         <p class="ink-links">{inboxAsk.review === true ? "Asks you to look at" : "Asked you on"} <a href={inboxAsk.href}>{inboxAsk.title}</a>.</p>

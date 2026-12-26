@@ -2,10 +2,12 @@
 // words it writes.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
+import { leadsAfter } from "@githost/auth/proposal-defaults";
 import { agentsFile, firstMessage } from "@githost/auth/proposal-words";
 import {
   anotherName,
   answerWords,
+  leadFor,
   whoReads,
   leadNameWrong,
   nameFrom,
@@ -54,6 +56,10 @@ void test("a lead whose name is taken is offered another it can have, never the 
   for (const n of names) strictEqual(leadNameWrong(n), null, n);
   strictEqual(names[0], "valley-birds-lead");
   strictEqual(names[1], "valley-birds-lead-2");
+  // The 34th letter is a hyphen, and the next would be too.
+  for (const r of ["neighbors-reserve-seats-harborside-choir", "-old.site-"])
+    for (const n of [leadFor(r, true), ...leadsAfter(leadFor(r, true))])
+      strictEqual(leadNameWrong(n), null, n);
 });
 
 void test("a title is their first sentence, cut at a word", () => {
