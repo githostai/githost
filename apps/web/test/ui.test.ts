@@ -11792,7 +11792,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       after,
-      /Open each one and press Renew, End session or Stop\. A renewed agent goes on with its work without it\.\n.*A renewed agent's machine stays on,.* and the agent isn't named anymore when you open this page again\./s,
+      /Open each one and press Renew, End session or Stop\. A renewed agent goes on with its work without it\.\n.*A renewed agent's machine stays on,.* and the agent isn't named here anymore when you open this page again\./s,
     );
     // A real agent's file was there again after each of the three (seen on githost.ai, #902).
     assert.match(
