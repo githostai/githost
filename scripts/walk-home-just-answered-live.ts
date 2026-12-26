@@ -254,38 +254,59 @@ export default async function walk(w: LiveWalk): Promise<void> {
 
     step("one goes while Home is open");
     const top = await setOn("top", "Paint the boathouse");
-    const pull = await offers(top, "The boathouse is painted");
+    const boathouse = await offers(top, "The boathouse is painted");
     await waits(top.name);
-    const below = await setOn("below", "Mend the jetty");
-    await offers(below, "The jetty is mended");
-    await waits(below.name);
-    for (const width of [390, 1440]) {
+    const next = await setOn("next", "Mend the jetty");
+    const jetty = await offers(next, "The jetty is mended");
+    await waits(next.name);
+    const last = await setOn("last", "Sweep the slipway");
+    await offers(last, "The slipway is swept");
+    await waits(last.name);
+    // The longest waiting is first, so each time the first is answered and the next is what's about to be pressed.
+    for (const [width, first, pull, below] of [
+      [390, top, boathouse, next],
+      [1440, next, jetty, last],
+    ] as const) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`${base}/`);
       const button = rowOf(below.name).locator("a.btn").first();
-      const was = await button.boundingBox();
-      const lede = page.locator("h1").first();
-      const tall = async (): Promise<string> =>
-        `${String((await lede.boundingBox())?.height)} px: ${flat(await lede.innerText())}`;
-      console.log(`before, the first line is ${await tall()}`);
-      await changes(pull, `Blue, please, and not at ${String(width)}.`);
+      const y = async (): Promise<number> =>
+        Math.round((await button.boundingBox())?.y ?? -1);
+      const above = (await rowOf(first.name).boundingBox())?.y ?? Infinity;
+      check(
+        `the one answered is above it at ${String(width)}`,
+        above < (await y()),
+      );
+      // The first line has two lines more than it will be written with: it gets shorter, at the top of the page.
+      await page.evaluate(
+        "document.querySelector('h1').append(document.createElement('br'), 'and', document.createElement('br'), 'more')",
+      );
+      const tall = async (): Promise<number> =>
+        (await page.locator("h1").first().boundingBox())?.height ?? 0;
+      const [was, wasTall] = [await y(), await tall()];
+      await changes(pull, "Blue, please.");
       const seen = new Set<number>();
-      for (let i = 0; i < 16; i++) {
-        seen.add(Math.round((await button.boundingBox())?.y ?? -1));
+      const over = rowOf(first.name).and(page.locator("[data-live-over]"));
+      for (let i = 0; i < 40 && (await over.count()) === 0; i++) {
+        seen.add(await y());
         await nap(500);
       }
-      console.log(`after, it's ${await tall()}`);
-      await shot(`open-${String(width)}`, true);
+      seen.add(await y());
       check(
-        `what's below stays where it is at ${String(width)}`,
-        seen.size === 1 && seen.has(Math.round(was?.y ?? -2)),
-        [...seen],
+        `at ${String(width)}, the one answered says so where it was`,
+        (await over.count()) === 1,
       );
-      await tool(team, top.token, "goal_done", {
-        evidence: [{ kind: "pull_request", ref: `${repo}#${String(pull)}` }],
-      });
-      await nap(1_000);
-      await waits(top.name);
+      check(
+        `at ${String(width)}, the first line got shorter`,
+        (await tall()) < wasTall,
+        [wasTall, await tall()],
+      );
+      check(
+        `at ${String(width)}, what's below stays where it is`,
+        seen.size === 1 && seen.has(was),
+        [was, ...seen],
+      );
+      await shot(`open-${String(width)}`, false);
     }
   } finally {
     step("takes away what was made");
