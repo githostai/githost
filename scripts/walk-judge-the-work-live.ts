@@ -286,7 +286,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       check(
         `${as}: and says so`,
         note.includes(
-          `With pull request #${String(n)}'s changes, not in ${repo} until merged`,
+          `With pull request #${String(n)}'s changes, not merged yet`,
         ),
         note,
       );
