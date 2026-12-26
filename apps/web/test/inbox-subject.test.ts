@@ -15,6 +15,7 @@ void test("a notice about an agent offers the act its link opens", () => {
   assert.equal(at("/agents/mona/scout?tab=sessions"), "scout's page");
   assert.equal(at("/mona/atlas/issues/12"), "Open #12");
   assert.equal(at("/mona/atlas/pull/3"), "Open #3");
+  assert.equal(at("/mona/atlas/settings/mirror"), "See the mirror");
   assert.equal(at("/search?type=issues&q=is%3Aopen"), "See your open work");
   assert.equal(
     at(

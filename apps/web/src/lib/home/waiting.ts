@@ -3,7 +3,7 @@
 // invitations and people's questions their Inbox holds. From what Home has read already, so it costs no call. Pure.
 //
 // First come those who said that they can't go on without the reader, then what was asked of them that nobody says has
-// stopped anything (a review, an invitation), then a start that waits for an organization's computer, which may come back
+// stopped anything (a review, an invitation), then work an agent left open with nobody asked to look at it (githost#1113), then a start that waits for an organization's computer, which may come back
 // by itself, then an agent that asked and works on, and last whether a
 // computer is theirs, which nothing waits on (githost#157, #716). In each, the longest waiting first. What the reader has answered isn't here, whether or not the agent has
 // read the answer.
@@ -45,16 +45,18 @@ import type { ReadyLine } from "./ready.ts";
 /** As many as have a row; the rest are named, or counted, under them. */
 export const WAITING_SHOWN = 5;
 
-/** Stopped until the reader answers or acts; asked, and nobody says that anything has stopped; or its computer may come back by itself. */
-export type Stands = "until-you" | "asked" | "may-pass";
-const STANDS: readonly Stands[] = ["until-you", "asked", "may-pass"];
+/** Stopped until the reader answers or acts; asked, and nobody says that anything has stopped; left for them, with nobody asked (githost#1113); or its computer may come back by itself. */
+export type Stands = "until-you" | "asked" | "left" | "may-pass";
+const STANDS: readonly Stands[] = ["until-you", "asked", "left", "may-pass"];
 
-/** Work an agent of the reader's asks them to look at. */
+/** Work an agent of the reader's asks them to look at, or left open without asking anybody. */
 export interface Asked {
   readonly title: string;
   readonly href: string;
   readonly repo: string | null;
   readonly then: string;
+  /** It asked nobody to look at it (githost#1113). */
+  readonly unasked?: true | undefined;
 }
 
 /** One thing that waits for the reader. */
@@ -88,7 +90,7 @@ export interface WaitingRow {
   readonly on: { readonly title: string; readonly href: string } | null;
   /** What it asks of `on` besides, after its name. */
   readonly then?: string | undefined;
-  /** The one review the same agent asks for too: one job, so not a row of its own (githost#1038). */
+  /** The one review the same agent asks for too, or what it left open with nobody asked: one job, so not a row of its own (githost#1038). */
   readonly also?: Asked | undefined;
   /** It has read what the reader wrote to it, and may have answered (githost#981). */
   readonly heardYou?: HeardYou | undefined;
@@ -265,8 +267,73 @@ const heldRow = (
   closes: undefined,
 });
 
+/**
+ * A new reader took "opened, and hasn't asked anybody to look at it" for a complaint, and a title such as "The prices are
+ * on the page" for a page that was live already (githost#1113). So this says that it's a proposal, and what waits on it.
+ */
+const LEFT_OPEN = "but asked nobody to look. Nothing changes until it's merged";
+
+/** What an agent the reader leads left open with nobody asked, as something to look at; null for none, or where it asks for its review by now. */
+function leftOpen(
+  from: WaitingFrom,
+  a: WaitingFrom["led"][number],
+): Asked | null {
+  const { unasked: u } = a;
+  if (u === null || u.repo === null) return null;
+  const href = pullPath(u.repo, u.number);
+  return from.ready.some((l) => l.who === a.login && pullOf(l.href) === href)
+    ? null
+    : {
+        title: u.title,
+        href,
+        repo: u.repo,
+        then: LEFT_OPEN,
+        unasked: true,
+      };
+}
+
 /** One the reader leads, where it waits for them. */
-function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
+function ledRow(
+  from: WaitingFrom,
+  a: WaitingFrom["led"][number],
+): WaitingRow | null {
+  const left = leftOpen(from, a);
+  if (waitsSince(a) === null) return left === null ? null : openRow(a, left);
+  const row = asksRow(from, a);
+  if (row === null || left === null || row.going) return row;
+  // One job is one row (githost#1038): what shows that it's done is what there is to look at.
+  const shows = row.shows ?? [];
+  return row.shows !== undefined &&
+    (shows.length === 0 ||
+      shows.some((s) => s.href !== null && pullOf(s.href) === left.href))
+    ? doneWith(row, left, ", and proposes", left.then)
+    : { ...row, also: left };
+}
+
+/** One that left something open and asked nobody to look: it never said that it waits, but nobody else will judge it. */
+const openRow = (a: WaitingFrom["led"][number], left: Asked): WaitingRow => ({
+  key: a.login,
+  who: a.login,
+  startedBy: null,
+  since: a.unasked?.since ?? null,
+  going: false,
+  stands: "left",
+  quote: null,
+  words: "Proposes",
+  on: { title: left.title, href: left.href },
+  then: left.then,
+  repo: left.repo,
+  others: 0,
+  ...(a.heardYou === null ? {} : { heardYou: a.heardYou }),
+  act: lookAct(left),
+  closes: undefined,
+});
+
+/** One that asked the reader something, or says it's done. */
+function asksRow(
+  from: WaitingFrom,
+  a: WaitingFrom["led"][number],
+): WaitingRow | null {
   const since = waitsSince(a);
   if (since === null) return null;
   const page = accountPath(a.login, "agent");
@@ -400,6 +467,24 @@ const lookAct = ({ href }: Asked): WaitingRow["act"] => ({
   href,
 });
 
+/** The row of one that says it's done, leading to the work there is to look at. */
+const doneWith = (
+  row: WaitingRow,
+  work: Asked,
+  words: string,
+  then: string,
+): WaitingRow => ({
+  ...row,
+  words: row.words.replace(FOR_DONE, words),
+  on: { title: work.title, href: work.href },
+  repo: work.repo,
+  then,
+  shows: (row.shows ?? []).filter(
+    (s) => s.href === null || pullOf(s.href) !== work.href,
+  ),
+  act: lookAct(work),
+});
+
 /**
  * An agent's row with the one review it asks for: one job, asked once. Said to be done, the work is what there is to
  * look at, so the row leads there and not to Done. Null where they may be two jobs.
@@ -415,20 +500,7 @@ function withReview(row: WaitingRow, asks: readonly Asked[]) {
     return null;
   if (row.shows === undefined)
     return row.going ? null : { asked: one, row: { ...row, also: one } };
-  return {
-    asked: one,
-    row: {
-      ...row,
-      words: row.words.replace(FOR_DONE, `, and ${LOOK}`),
-      on: { title: one.title, href: one.href },
-      repo: one.repo,
-      then: one.then,
-      shows: row.shows.filter(
-        (s) => s.href === null || pullOf(s.href) !== one.href,
-      ),
-      act: lookAct(one),
-    },
-  };
+  return { asked: one, row: doneWith(row, one, `, and ${LOOK}`, one.then) };
 }
 
 /** What the reader's Inbox holds: a review, an invitation, a question of a person's or of an agent with no session. */

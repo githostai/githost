@@ -59,6 +59,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   agentId: 9,
   said: null,
   opened: null,
+  unasked: null,
   left: null,
   saidAt: 0,
   goal: null,
@@ -836,4 +837,112 @@ void test("a title that ends a sentence itself gets no second period (githost#38
   assert.equal(endOf("acceptance/atlas#4"), ".");
   assert.equal(endOf("A page where neighbors reserve seats."), "");
   assert.equal(endOf("Which format should the export use?"), "");
+});
+
+void test("work an agent left open with nobody asked to look at it waits for whoever leads that agent (githost#1113)", () => {
+  const unasked = {
+    repoId: 5,
+    repo: "mara/tides",
+    number: 2,
+    title: "Tomorrow's tides",
+    since: T0,
+  };
+  const idle = { asksYou: null, ask: null, unasked } as const;
+  const [row, ...more] = waitingOf(from({ led: [led("mara/ebb", idle)] }));
+  assert.deepEqual(more, []);
+  assert.equal(row?.words, "Proposes");
+  assert.deepEqual(row.on, {
+    title: "Tomorrow's tides",
+    href: "/mara/tides/pull/2",
+  });
+  assert.equal(
+    row.then,
+    "but asked nobody to look. Nothing changes until it's merged",
+  );
+  assert.equal(row.act?.label, "Look at it");
+  assert.equal(row.closes, undefined);
+  // After what somebody asked for, however long it has waited.
+  assert.deepEqual(
+    keys({
+      led: [led("mara/ebb", idle), led("mara/lead")],
+      ready: [
+        line("invitation", { since: T0 + HOUR, href: "/mara/invitations" }),
+      ],
+    }),
+    ["mara/lead", "invitation /mara/invitations", "mara/ebb"],
+  );
+  // Where the reader can't open it, nothing is said of it.
+  assert.deepEqual(
+    keys({
+      led: [led("mara/ebb", { ...idle, unasked: { ...unasked, repo: null } })],
+    }),
+    [],
+  );
+  // Once it asks for the review, that's the one row.
+  const asked = waitingOf(
+    from({
+      led: [led("mara/ebb", idle)],
+      ready: [
+        line("review", {
+          who: "mara/ebb",
+          title: "Tomorrow's tides",
+          href: "/mara/tides/pull/2/files",
+        }),
+      ],
+    }),
+  );
+  assert.deepEqual(
+    asked.map((r) => r.words),
+    ["Asks you to look at"],
+  );
+  // One that asked a question too has one row with both, and so has one that says it's done.
+  const both = waitingOf(from({ led: [led("mara/ebb", { unasked })] }));
+  assert.equal(both.length, 1);
+  assert.equal(both[0]?.act?.label, "Answer there");
+  assert.equal(both[0].also?.unasked, true);
+  assert.equal(both[0].also.href, "/mara/tides/pull/2");
+  const done = (ref: string) =>
+    waitingOf(
+      from({
+        led: [
+          led("mara/ebb", {
+            ...idle,
+            saysDone: T0,
+            goal: {
+              sentence: "A page with tomorrow's tides",
+              state: "says_done",
+              titled: true,
+              doneBy: null,
+              shows: [{ kind: "pull_request", ref }],
+            },
+          }),
+        ],
+        links: new Map(
+          [2, 3].map((n) => [
+            `mara/tides#${String(n)}`,
+            {
+              repo: "mara/tides",
+              title: "Tides",
+              isPull: true,
+              state: "open",
+            },
+          ]),
+        ),
+      }),
+    );
+  const [shown] = done("mara/tides#2");
+  assert.equal(
+    shown?.words,
+    "It says it's done with “A page with tomorrow's tides”, and proposes",
+  );
+  assert.equal(
+    shown.then,
+    "but asked nobody to look. Nothing changes until it's merged",
+  );
+  assert.equal(shown.act?.label, "Look at it");
+  assert.equal(shown.also, undefined);
+  // Not what it gave as showing it: that and this are two things to look at.
+  const [other] = done("mara/tides#3");
+  assert.equal(other?.act?.label, "Answer");
+  assert.equal(other.also?.href, "/mara/tides/pull/2");
 });

@@ -416,7 +416,8 @@ key's page, under **Who may use it**, let the mirror push with it. Then, on **Mi
 pushes, as `github.com/owner/name`, choose the key and press **Mirror it**. The page says when it
 last pushed, or, if a push didn't go, why and when it tries again; **Push now** doesn't wait.
 A mirror only adds to what's there: it never forces a push or moves a tag, so where the other side
-has changed, the push doesn't go, and the page says so. **Stop mirroring…** pushes nothing more and leaves what's
+has changed, the push doesn't go, and the page says so. Whoever set it up gets a notification when its pushes stop going,
+once each time: at once when only a person can mend it, or after an hour of trying again. **Stop mirroring…** pushes nothing more and leaves what's
 there. A repository has to be public to be mirrored, and only a person sets one up, never an agent.
 
 ## Related

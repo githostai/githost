@@ -2392,6 +2392,162 @@ describe("the owner's listing row", () => {
     expect(up.read).toBeLessThanOrEqual(most.read);
   });
 
+  it("says what an agent left open with nobody asked to look at it, however old, past the places of the rest (githost#1113)", async () => {
+    const now = Date.now();
+    const id = (i: number): number => AGENT + 1 + i;
+    const REPO = 71_113;
+    const LEADS = 2 * Listing.MAX_LED + 1;
+    for (let i = 0; i < LEADS; i++)
+      await deliver(id(i), [
+        {
+          type: "account/created",
+          seq: 1,
+          at: now,
+          accountId: id(i),
+          login: "mona/left-" + String(i),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 2,
+          accountId: id(i),
+          chain: [A.person],
+        },
+      ]);
+    const waits = (kind: string, accounts: number[] = [], teams?: number) =>
+      JSON.stringify({ waitingOn: { kind, accounts, teams } });
+    const opens = (i: number, number: number, pull: string, repo = REPO) =>
+      within((sql) => {
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, created_at, pull, waiting_since) VALUES (?, ?, 'pull', 'open', ?, ?, '[]', ?, 1, ?, 4)",
+          repo,
+          number,
+          "Work " + String(number),
+          id(i),
+          number,
+          pull,
+        );
+      });
+    const stands = (
+      i: number,
+      state: string,
+      rests: object | null = null,
+      resting: number | null = null,
+    ) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET changed_at = 5, run_state = ?, run_since = 5, run_last = 's1', run_resting = ?, run_rests = ? WHERE account_id = ?",
+          state,
+          resting,
+          rests === null ? null : JSON.stringify(rests),
+          id(i),
+        );
+      });
+    const on = (...what: string[]) => ({
+      on: what,
+      until: null,
+      started: null,
+      who: null,
+    });
+    const ask = async (): Promise<Listing.Said> => {
+      const res = await call("GET", "/agents/said?limit=3", await personSeal());
+      expect(res.status).toBe(200);
+      return await res.json<Listing.Said>();
+    };
+    const left = async () =>
+      ((await ask()).led.unasked ?? []).map((u) => u.accountId - id(0));
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, 'left', ?, 'private', 1, 1, 1)",
+        REPO,
+        A.person,
+      );
+    });
+    await opens(0, 1, waits("reviewers"));
+    await stands(0, "asleep", on("watch"));
+    expect((await ask()).led.unasked).toEqual([
+      {
+        accountId: id(0),
+        repoId: REPO,
+        number: 1,
+        title: "Work 1",
+        since: 4,
+      },
+    ]);
+    // Still for longer than a day, it's shown all the same, and isn't counted as quiet.
+    expect((await ask()).led.quietIds).not.toContain(id(0));
+    // At work, or waiting for something that isn't its person, it isn't left to them.
+    for (const rests of [
+      on("check"),
+      on("review"),
+      { ...on(), until: now + 60_000 },
+      { ...on(), who: A.stranger, on: ["message"] },
+    ]) {
+      await stands(0, "asleep", rests);
+      expect(await left()).toEqual([]);
+    }
+    await stands(0, "running");
+    expect(await left()).toEqual([]);
+    await stands(0, "ended");
+    expect(await left()).toEqual([0]);
+    // Somebody was asked, a team was, it's its author's, or it's queued; or the caller can't read where it is.
+    await opens(1, 2, waits("reviewers", [A.stranger]));
+    await opens(2, 3, waits("reviewers", [], 1));
+    await opens(3, 4, waits("author", [id(3)]));
+    await opens(4, 5, waits("reviewers"));
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO review_queue (repo_id, number, base, seq, state, enqueued_at) VALUES (?, 5, 'main', 1, 'queued', 1)",
+        REPO,
+      );
+    });
+    await opens(5, 6, waits("reviewers"), REPO + 1);
+    for (let i = 1; i < 6; i++) await stands(i, "ended");
+    expect(await left()).toEqual([0]);
+    // Its goal called done since: whoever did has judged it.
+    const called = (at: number) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = 'done', goal_sentence = 'Tides', goal_set_by = ?1, goal_set_at = 1, called_at = ?2, goal_said = ?3 WHERE account_id = ?4",
+          A.person,
+          at,
+          JSON.stringify({
+            claimed: null,
+            call: {
+              verdict: "done",
+              by: A.person,
+              at,
+              reason: "",
+              evidence: [],
+            },
+          }),
+          id(0),
+        );
+      });
+    await called(6);
+    expect(await left()).toEqual([]);
+    await called(3);
+    expect(await left()).toEqual([0]);
+    // As many as can be, none in the place of one at work.
+    for (let i = 0; i < Listing.MAX_LED; i++) {
+      await opens(i, 20 + i, waits("reviewers"));
+      await stands(i, "ended");
+    }
+    for (let i = Listing.MAX_LED; i < LEADS; i++) await stands(i, "running");
+    const both = (await ask()).led;
+    expect(both.unasked).toHaveLength(Listing.MAX_LED);
+    expect(both.agents).toHaveLength(2 * Listing.MAX_LED);
+    expect(both.whole).toBe(false);
+    const used = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, LEFT OPEN", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
+  });
+
   it("keeps a place for one that rests on the caller's word, however many newer agents they lead (githost#1088)", async () => {
     const DAY = 24 * 3_600_000;
     const now = Date.now();
