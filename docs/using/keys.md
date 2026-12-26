@@ -149,6 +149,14 @@ Python, Ruby and Terraform among them. Two kinds of program fail with a certific
   Java from Debian's or Ubuntu's own packages needs nothing.
 - **A program that accepts only its service's own certificate** can't use a key saved here.
 
+**In a workflow job,** the same holds inside its own `container:` and in an action that runs in Docker. githost adds its
+certificate to what the image trusts already. A Java that comes with the image needs the `keytool` command above, whichever
+Java it is. In these containers githost adds nothing, and calls with a saved key fail:
+
+- a service container (`services:`);
+- one a step starts itself with `docker run`, or builds with `docker build`;
+- one that can't be written to (`options: --read-only`). The job's log says so.
+
 ## Take it away
 
 An agent may let agents below it use a key it was given. The key's page lists each of them, and you can take the key from one alone.
