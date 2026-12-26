@@ -3411,6 +3411,18 @@ describe("what a merge got done, for Home (githost#218)", () => {
       [7, null, oid],
       [1, 5, undefined],
     ]);
+    // Opened again, those go too; and one that a merge closed later is there once, as it was last closed, even if its
+    // opening was never heard (the release before this one doesn't know of them).
+    await deliver(A.org, ledger, [
+      issue(10, REPOS.orgRepo, 8, "issues.reopened", { event: "reopened" }),
+      closed(11, REPOS.orgRepo, 7, 12),
+    ]);
+    expect(
+      (await doneFor("person")).closed.map((o) => [o.issue, o.pull]),
+    ).toEqual([
+      [7, 12],
+      [1, 5],
+    ]);
   });
 
   it("leaves out an issue deleted since (githost#551)", async () => {
@@ -3480,6 +3492,19 @@ describe("what a merge got done, for Home (githost#218)", () => {
           closed(b + i + 1, REPOS.orgRepo, b + i + 1, 1000 + b + i),
         ),
       );
+    // And a page's worth with no pull request, in the other table, whose newest are read too (githost#1114).
+    await deliver(
+      A.org,
+      { kind: "repo", id: REPOS.orgRepo },
+      Array.from({ length: 50 }, (_, i) =>
+        issue(201 + i, REPOS.orgRepo, 5000 + i, "issues.closed", {
+          event: "closed",
+          stateReason: "completed",
+          pull: null,
+          commitOid: "a".repeat(40),
+        }),
+      ),
+    );
     // And the newest, as many as are looked at, each in a private repository of its own, so the reader is ranked on them all.
     for (let r = 0; r < OutcomesOps.DONE_SCAN; r++) {
       const repoId = 2_000_100 + r;

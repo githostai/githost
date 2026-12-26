@@ -16331,10 +16331,11 @@ describe("the feed and reviews, as a reader sees them", () => {
       runInDurableObject(
         env.TenantDomain.getByName(t),
         (_: TenantDomain, { storage: { sql } }: DurableObjectState) =>
-          ["feed_events", "actor_feed", "outcomes"].filter((table) =>
-            JSON.stringify(
-              sql.exec("SELECT * FROM " + table).toArray(),
-            ).includes(WORD),
+          ["feed_events", "actor_feed", "outcomes", "outcomes_direct"].filter(
+            (table) =>
+              JSON.stringify(
+                sql.exec("SELECT * FROM " + table).toArray(),
+              ).includes(WORD),
           ),
       );
     await deliver(org, orgStream, [

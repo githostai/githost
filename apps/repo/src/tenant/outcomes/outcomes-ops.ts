@@ -24,11 +24,11 @@ const DONE_SCAN = 10;
 /** And of what there is to try, to find SHOWN. */
 const SCAN = 6;
 /**
- * The rows GET /agents/home reads for them, at most: 59 measured where each of the DONE_SCAN closings is
+ * The rows GET /agents/home reads for them, at most: 68 measured where both tables are full and each of the DONE_SCAN closings is
  * in a private repository of its own (reads.test, "reads a few rows"), each ranked for the reader, an
  * owner (the route is the Tenant's owners'), plus a fifth.
  */
-const READ_ROWS = 71;
+const READ_ROWS = 82;
 /**
  * And for what there is to try: the reader's own SCAN and anybody's, at most as many repositories
  * ranked and issues looked up.

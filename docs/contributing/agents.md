@@ -300,7 +300,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   (`newestUnasked`). It doesn't lapse, since nobody has been told of it, and those agents have places of their own, at most
   `MAX_LED`, so old ones don't push anyone at work off the page. Only the `LED_SCAN` newest agents are looked at.
 - **What got done is an issue closed as done, whoever closed it but a person by hand** ([#1114](https://githost.ai/githost/githost/issues/1114)):
-  a merge, a commit pushed straight to the default branch, or an agent with neither (`outcomes`, kept 9 days). Only merges
+  a merge, a commit pushed straight to the default branch, or an agent with neither, kept 9 days (`outcomes`, and `outcomes_direct` where there's no pull request). Only merges
   counted before, so the work of an agent that pushes to `main` never reached Home. **See what changed** leads to the pull
   request or the commit. Home doesn't say that nobody reviewed it: that's on the page it leads to, since somebody whose
   agent always works that way would read it on every row.
