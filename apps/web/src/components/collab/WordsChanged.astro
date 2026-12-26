@@ -23,14 +23,17 @@ import { inShort, pagesInShort } from "../../lib/words-in-short";
 import WordsOfPage from "./WordsOfPage.astro";
 import NumbersOnPages from "./NumbersOnPages.astro";
 import Same from "./SameOnPages.astro";
+import SeePage from "./SeePage.astro";
 interface Props {
   changed: WordsChanged | "unread";
   /** The Files changed tab. */
   files: string;
   /** What's compared may not be all that was done: then nothing says that every sentence is still there (githost#1114). */
   part?: boolean | undefined;
+  /** Where the page at a path is, running with these changes, to stand by its name; undefined for what isn't a web page. */
+  pageAt?: ((path: string) => string | undefined) | undefined;
 }
-const { changed, files, part = false } = Astro.props;
+const { changed, files, part = false, pageAt = () => undefined } = Astro.props;
 const file = (path: string): string => path.split("/").at(-1) ?? path;
 const pages = changed === "unread" ? [] : changed.pages;
 const open = pages.find((p) => p.is === "compared");
@@ -53,11 +56,11 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
         {x.all.map((p) => p.is === "compared" && p !== open ? (
           <details class="words-page words-short">
             <summary><h3 class="words-file" title={p.path}>{file(p.path)}</h3> <span>{p.also.length > 0 && <>and {plural(p.also.length, "more page")}: </>}{inShort(p.words, p.byLine)}</span></summary>
-            <div class="words-in"><Same also={p.also} /><WordsOfPage page={p} files={files} part={part} /></div>
+            <div class="words-in"><SeePage name={file(p.path)} href={pageAt(p.path)} /><Same also={p.also} /><WordsOfPage page={p} files={files} part={part} /></div>
           </details>
         ) : (
           <div class="words-page">
-            <h3 class="words-file" title={p.path}>{file(p.path)}</h3>
+            <div class="words-head"><h3 class="words-file" title={p.path}>{file(p.path)}</h3>{p.is !== "deleted" && <SeePage name={file(p.path)} href={pageAt(p.path)} />}</div>
             {p.is === "deleted" ? (
               <p class="words-says">This deletes the whole file.</p>
             ) : p.is === "unread" ? (
@@ -80,6 +83,7 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
   :is(.words-page, .words-rest) + :is(.words-page, .words-rest, .words-more), .words-rest > .words-page { border-top: 1px solid var(--border-muted); }
   .words-h + .words-says { padding: var(--space-parts) var(--pad-inline); }
   .words-file { margin: 0; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .words-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--gap-rows); }
   .words-says { margin: 0; font-size: var(--text-sm); }
   .words-short summary, .words-rest > summary { min-height: 24px; cursor: pointer; font-size: var(--text-sm); }
   .words-rest > summary { padding: var(--space-parts) var(--pad-inline); }

@@ -17,6 +17,7 @@ import { shownOwner } from "../../lib/collab";
 import { withParam } from "../../lib/paging";
 import { withView, type DiffChoice } from "../../lib/diff-view";
 import type { CommitRead } from "../../lib/repo/commit-read";
+import { pageAfter } from "../../lib/picture-diff";
 import { ownCommit } from "../../lib/repo/own-commit";
 import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from "../../lib/format";
 import AskedFor from "../collab/AskedFor.astro";
@@ -75,6 +76,9 @@ const jobFor = straight?.job === undefined ? undefined
 const tell = straight === undefined || !linked ? undefined
   : request !== undefined ? `${issuePath(name, request)}?${new URLSearchParams({ tell: straight.by })}#comment-body`
   : `${newIssuePath(name)}?${new URLSearchParams({ body: `@${straight.by} In ${c.oid}: ` })}`;
+// What most people came for is the page itself, as this work left it: the one it changed at the top, and of several, each by its name below.
+const pageAt = (path: string) => (straight === undefined ? undefined : pageAfter({ repo: name, oid: straight.head }, path));
+const seen = straight?.page === undefined ? undefined : pageAt(straight.page);
 /** For one whose agent is gone: an issue that another can take. */
 const elsewhere = `${newIssuePath(name)}?${new URLSearchParams({ body: `In ${c.oid}${request === undefined ? "" : `, for #${String(request)}`}: ` })}`;
 const agent = straight === undefined ? "" : agentNamed(straight.by, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me).shown;
@@ -92,6 +96,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     {straight !== undefined && (
       <div class="ch-straight">
         <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this straight on <span class="mono">{shortRef(branch ?? "")}</span>. Nobody else reviewed it first.</p>
+        {seen !== undefined && <p class="ch-see ink-links"><a href={seen}>See the page with its changes</a></p>}
         {straight.job !== undefined && (
           <>
             <p>The work took <a href={comparePath(name, straight.job.old, straight.job.new)}>{straight.job.atLeast ? "at least " : ""}{plural(straight.job.others + 1, "commit")}</a>{straight.words !== undefined && <>. What's gone and what's new is from {straight.job.others === 1 ? "both" : "all of them"}</>}:</p>
@@ -107,7 +112,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     )}
   </header>
   {straight?.goal !== undefined ? <AskedByGoal goal={straight.goal} agent={straight.by} many={manyCommits} /> : straight?.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} because={straight.byGoal ? `${straight.job === undefined ? "The commit doesn't" : "The commits don't"} name this request. ${agent} had it as its goal when it pushed.` : undefined} />}
-  {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} part />}
+  {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} pageAt={seen === undefined ? pageAt : undefined} part />}
   <header class="ch">
     {jobFor !== undefined && <h2 class="ch-own">{title}</h2>}
     <div class="ch-card">
@@ -150,6 +155,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   .ch-merged > :global(svg) { color: var(--fg-done); align-self: center; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .ch-straight { display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); }
   .ch-straight p { margin: 0; }
+  .ch-see { font-size: var(--text-md); font-weight: var(--fw-semibold); }
   .ch-title { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: -0.02em; line-height: 1.2; text-wrap: balance; }
   .ch-commits { margin: 0; padding: 0; padding-inline-start: 1.25rem; } /* spacing: the bullets' own room */
   .ch-own { margin: 0; padding-inline: var(--head-inset); font-size: var(--text-lg); font-weight: var(--fw-semibold); }
