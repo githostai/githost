@@ -241,9 +241,7 @@ export default async function walk(w: Walk): Promise<void> {
     const t = await said(name);
     check(
       `${name}: what's gone from the whole push, and what it was for`,
-      t.includes(
-        "The work took 2 commits. What's gone and what's new is from both:",
-      ) &&
+      t.includes("The work took 2 commits, compared here as one:") &&
         t.includes(`Gone ${LOST}`) &&
         t.includes("You asked for") &&
         t.includes(`#${String(both)}`),
@@ -279,9 +277,7 @@ export default async function walk(w: Walk): Promise<void> {
     const t = await said(name);
     check(
       `${name}: what's gone from the whole job, and what it was for`,
-      t.includes(
-        "The work took 2 commits. What's gone and what's new is from both:",
-      ) &&
+      t.includes("The work took 2 commits, compared here as one:") &&
         t.includes(`Gone ${LOST}`) &&
         t.includes(`#${String(jetty)}`) &&
         (await page.locator("h1.ch-title").innerText()) ===

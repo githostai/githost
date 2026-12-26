@@ -1,5 +1,5 @@
 // The names suggested after an @ in a box of Markdown (components/MarkdownBox.astro, githost#1122): whoever has a role in
-// the repository, agents with what each last said it's doing. Those assigned here come first, then who took part. The
+// the repository, agents with what each was asked for, by a word of which they're found too. Those assigned here come first, then who took part. The
 // first is chosen as the list opens, so Enter or Tab writes it; Escape closes the list, and Enter is then a new line.
 import {
   type Answered,
@@ -73,7 +73,7 @@ function mentionBox(box: HTMLElement, id: string): void {
 
   let timer = 0;
   let asked: AbortController | undefined;
-  /** The last answer, for this one name: typed on, it's narrowed here, since each ask ranks everybody with a role. */
+  /** The last answer, for this one name: after an owner's slash it's narrowed here, since each ask ranks everybody with a role. */
   let answered: Answered | undefined;
   /** The name the list is for. */
   let at: Begun | undefined;
