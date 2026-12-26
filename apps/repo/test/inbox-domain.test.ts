@@ -10086,15 +10086,15 @@ describe("what an agent's line says changed", () => {
     expect(await hear(name)).toEqual([["assign", "assigned to you"]]);
     // A burst is one line, and says only what came since.
     await send(1, 3);
-    expect(await hear(name)).toEqual([["assign", "2 comments"]]);
+    expect(await hear(name)).toEqual([["answered_you", "2 comments"]]);
     expect(await hear(name)).toEqual([]);
     // One that settles between the take and the acknowledgment is heard next.
     await send(3, 4);
     expect(await hear(name, () => send(4, 5))).toEqual([
-      ["assign", "1 comment"],
+      ["answered_you", "1 comment"],
     ]);
     await settle(name, 1);
-    expect(await hear(name)).toEqual([["assign", "1 comment"]]);
+    expect(await hear(name)).toEqual([["answered_you", "1 comment"]]);
     await settle(name);
     expect(await hear(name)).toEqual([]);
   });
@@ -10156,7 +10156,7 @@ describe("what an agent's line says changed", () => {
       as("agent"),
     );
     // Never counted as heard unsaid: both comments, and then nothing more.
-    expect(await hear(name)).toEqual([["assign", "2 comments"]]);
+    expect(await hear(name)).toEqual([["answered_you", "2 comments"]]);
     expect(await hear(name)).toEqual([]);
   });
 
@@ -10218,7 +10218,7 @@ describe("what an agent's line says changed", () => {
     await deliver(name, one);
     expect(await hear(name)).toEqual([["assign", "assigned to you"]]);
     await settle(name);
-    expect(await hear(name)).toEqual([["assign", "1 comment"]]);
+    expect(await hear(name)).toEqual([["answered_you", "1 comment"]]);
     await settle(name);
     expect(await hear(name)).toEqual([]);
   });
@@ -10359,7 +10359,7 @@ describe("what an agent's line says changed", () => {
     });
     for (const d of all.slice(1)) await deliver(name, d);
     await settle(name, 6_000);
-    expect(await hear(name)).toEqual([["assign", "1 comment"]]);
+    expect(await hear(name)).toEqual([["answered_you", "1 comment"]]);
   });
 
   it("says nothing of a change undone before it settled: an assignment, a comment, a close, a review request", async () => {

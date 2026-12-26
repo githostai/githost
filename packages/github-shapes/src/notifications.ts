@@ -661,7 +661,8 @@ export const REASONS = {
     told: true,
   },
   // Whoever this agent said it can't go on without wrote back, naming no one (issues-reach.ts),
-  // somebody reviewed its pull request (githost#1028), or its own person wrote on it (githost#1062).
+  // somebody reviewed its pull request (githost#1028), or its own person, or whoever gave it the
+  // work, wrote there (githost#1062, #1106).
   answered_you: {
     github: false,
     tier: "ready_for_you",
