@@ -2,6 +2,7 @@
 // one call to `r<repoId>`, on issues-client.ts's callRepo. A pull's title, body, labels and
 // conversation go through the issues client with its number.
 import type { CommentOrder } from "../issues/comment-order.ts";
+import type { Older } from "@githost/lib/older";
 import type { VersionListed } from "@githost/lib/versions";
 import {
   type Since,
@@ -58,15 +59,15 @@ async function listPulls(
   >();
 }
 
-/** `POST /pulls`. */
+/** `POST /pulls`. An object still at the release before doesn't say `siteNotOnline`: read as no. */
 async function openPull(
   access: CollabAccess,
   repoId: number,
   create: Pulls.Create & Mentions,
-): Promise<Pulls.Stored> {
-  return (
-    await callRepo(access, repoId, "POST", "/pulls", create)
-  ).json<Pulls.Stored>();
+): Promise<Older<Pulls.Opened, "siteNotOnline">> {
+  return (await callRepo(access, repoId, "POST", "/pulls", create)).json<
+    Older<Pulls.Opened, "siteNotOnline">
+  >();
 }
 
 /** `GET /pulls/:n`. */

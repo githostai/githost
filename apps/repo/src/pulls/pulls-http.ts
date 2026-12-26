@@ -54,6 +54,7 @@ import * as PullsLines from "./pulls-lines.ts";
 import * as PullsOps from "./pulls-ops.ts";
 import * as PullsParse from "./pulls-parse.ts";
 import { PULLS_ROUTES } from "./pulls-routes.ts";
+import { siteNotOnline } from "./pulls-site.ts";
 import * as PullsSessions from "./pulls-sessions.ts";
 import * as PullsBaseRead from "./pulls-base-read.ts";
 import * as PullsSql from "./pulls-sql.ts";
@@ -385,7 +386,11 @@ async function routePulls(
         ForksCopy.askCopy(access.context, p.number, now);
         return p;
       });
-      return json(pull, 201);
+      const opened: Pulls.Opened = {
+        ...pull,
+        siteNotOnline: siteNotOnline(access.context, pull),
+      };
+      return json(opened, 201);
     }
     case "GET /pulls/:number(\\d+)": {
       await allows(access, "pulls:read");
