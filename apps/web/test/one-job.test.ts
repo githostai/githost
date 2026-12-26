@@ -127,7 +127,7 @@ const under = (
   history: readonly Act[],
 ): unknown[] => {
   const job = jobOf(all.run, all.commits, oid, "harbor/host", (at) =>
-    goalAt(history, at),
+    goalAt(history, at, "harbor/host"),
   );
   assert.ok(job !== undefined);
   return [
@@ -145,13 +145,18 @@ void test("the goal an agent had at a time", () => {
     set(500, 2, 4),
     set(100, 1, 3),
   ];
-  const of = (at: number): string | undefined => goalAt(history, at)?.issue;
+  const of = (at: number): string | undefined =>
+    goalAt(history, at, "harbor/host")?.issue;
   assert.equal(of(50), undefined, "before the first");
   assert.equal(of(100), "harbor/host#3");
   assert.equal(of(650), "harbor/host#4", "called not yet, it goes on");
   assert.equal(of(800), undefined, "called done, it's over");
-  assert.equal(goalAt(history, 950)?.issue, undefined, "set in words");
-  assert.ok(goalAt(history, 950) !== undefined);
+  assert.equal(
+    goalAt(history, 950, "harbor/host")?.issue,
+    undefined,
+    "set in words",
+  );
+  assert.ok(goalAt(history, 950, "harbor/host") !== undefined);
 });
 
 void test("where no commit names an issue, the job is what was pushed under the goal", () => {
@@ -190,4 +195,17 @@ void test("the same issue named under a goal set again is still one job", () => 
     ["harbor/host#3"],
     false,
   ]);
+});
+
+void test("a goal that is another repository's issue is never named: its reader may not be able to read that one", () => {
+  const history = [set(50, 1, 3)];
+  const there = goalAt(history, 100, "harbor/site");
+  assert.ok(there !== undefined, "it still tells one goal from the next");
+  assert.equal(there.issue, undefined);
+  const all = made(["Shorter"]);
+  const job = jobOf(all.run, all.commits, "1", "harbor/site", (at) =>
+    goalAt(history, at, "harbor/site"),
+  );
+  assert.deepEqual(job?.issues, []);
+  assert.equal(job.byGoal, false);
 });

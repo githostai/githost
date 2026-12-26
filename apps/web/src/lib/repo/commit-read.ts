@@ -87,6 +87,7 @@ const GOAL_ACTS = 50;
 async function goalsThen(
   s: Services,
   id: number | null,
+  repo: string,
 ): Promise<(at: number) => GoalThen | undefined> {
   if (id === null || s.viewerId === null) return () => undefined;
   try {
@@ -97,7 +98,7 @@ async function goalsThen(
         { before: null, limit: GOAL_ACTS },
       ),
     );
-    return (at) => goalAt(acts, at);
+    return (at) => goalAt(acts, at, repo);
   } catch (e) {
     if (e instanceof HttpError) return () => undefined;
     throw e;
@@ -138,7 +139,7 @@ async function straightIn(
             if (e instanceof HttpError || e instanceof ApiError) return [];
             throw e;
           }),
-    goalsThen(s, push.by.id),
+    goalsThen(s, push.by.id, at.name),
   ]);
   const job = jobOf(push.run, together, commit.oid, at.name, goalThen);
   // Brought by some other push than the clock says, whose maker isn't known.

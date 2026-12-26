@@ -58,17 +58,21 @@ export function issuesOf(message: string, repo: string): string[] {
 export interface GoalThen {
   /** The same for two times when it was at the same thing: its issue, or else which goal it was. */
   readonly key: string;
-  /** As `owner/name#3`; undefined where it was set in words, or as a file. */
+  /**
+   * As `owner/name#3`; undefined where it was set in words, or its issue is in another repository: whoever may read the
+   * agent's goals may not be able to read that one, and mustn't be told its name.
+   */
   readonly issue: string | undefined;
 }
 
 /**
  * The goal an agent had at `at`, from the acts on its goals, newest first. Undefined where it had none, it had been called
- * done, or these acts don't go back that far.
+ * done, or these acts don't go back that far. `repo`: the one whose page it's for.
  */
 export function goalAt(
   acts: readonly Goal.ActShown[],
   at: number,
+  repo: string,
 ): GoalThen | undefined {
   for (const act of acts) {
     if (act.at > at) continue;
@@ -78,23 +82,24 @@ export function goalAt(
       const set = acts.find(
         (a) => a.kind === "set" && a.version === act.version,
       );
-      return set?.kind === "set" ? goalOf(set) : undefined;
+      return set?.kind === "set" ? goalOf(set, repo) : undefined;
     }
-    if (act.kind === "set") return goalOf(act);
+    if (act.kind === "set") return goalOf(act, repo);
   }
   return undefined;
 }
 
-function goalOf({
-  seq,
-  goal,
-}: Extract<Goal.ActShown, { readonly kind: "set" }>): GoalThen | undefined {
+function goalOf(
+  { seq, goal }: Extract<Goal.ActShown, { readonly kind: "set" }>,
+  repo: string,
+): GoalThen | undefined {
   if (goal === null) return undefined;
-  const issue =
-    goal.issue !== null && "number" in goal.issue
-      ? `${goal.issue.repository.toLowerCase()}#${String(goal.issue.number)}`
-      : undefined;
-  return { key: issue ?? `goal ${String(seq)}`, issue };
+  if (goal.issue === null)
+    return { key: `goal ${String(seq)}`, issue: undefined };
+  const { repository, number } = goal.issue;
+  const key = `${repository.toLowerCase()}#${String(number)}`;
+  const here = repository.toLowerCase() === repo.toLowerCase();
+  return { key, issue: here ? key : undefined };
 }
 
 /**
