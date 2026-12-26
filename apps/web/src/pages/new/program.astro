@@ -74,10 +74,10 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     <section class="sp-already" aria-labelledby="sp-already-h">
       <h2 id="sp-already-h">Is it for something you already have?</h2>
       {already.agents.length === 0 ? (
-        <p>For a change, or more of the same, write to the agent that made it. <a href="/agents">All your agents</a></p>
+        <p>For a change, or something to go with it, write to the agent that made it. <a href="/agents">All your agents</a></p>
       ) : (
         <>
-          <p>For a change, or more of the same, write to the agent that made it: that agent knows what you asked for. What you ask for below starts separately, with a new lead and a budget of its own.</p>
+          <p>For a change, or something to go with it, write to the agent that made it: that agent knows what you asked for. What you ask for below starts separately, with a new lead and a budget of its own.</p>
           <ul>
             {already.agents.map((a) => (
               <li>{a.made !== null && <span class="sp-made">{a.made}</span>}<a href={a.href}>Write to {agentShown(a.login, me.name)}</a></li>

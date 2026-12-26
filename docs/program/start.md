@@ -17,7 +17,7 @@ in one of your codespaces if githost has no Claude credential of yours and agent
 Or open the link it gives you: this page, with everything filled in, where you can change any of it and press **Start**. Nothing is
 made until you do one or the other. In a repository you have, or with nowhere ready for it to run, it starts here.
 
-For a change to something you already have, or more of the same, write to the agent that made it instead: the page names the agents you have, with what
+For a change to something you already have, or something to go with it, write to the agent that made it instead: the page names the agents you have, with what
 you asked each for. Something new gets a lead of its own, with its own budget, and it doesn't know what your other agents are doing.
 
 Before you press **Start**, the page lists what it will make:
