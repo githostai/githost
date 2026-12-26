@@ -432,6 +432,8 @@ const WHY: Record<string, string> = {
   mention: "you're mentioned",
   team_mention: "your team is mentioned",
   comment: "you're in it",
+  // An answer to what it asked, a review of its work, or its person writing where it has the work, asked or not (githost#1106).
+  answered_you: "written for you",
   author: "yours",
   state_change: "its state changed",
   ci_activity: "your CI run",
