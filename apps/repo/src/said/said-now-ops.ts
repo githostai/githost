@@ -16,7 +16,6 @@ import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import * as Said from "./said.ts";
-import * as SaidKinds from "./said-kinds.ts";
 import * as SaidOps from "./said-ops.ts";
 import * as SaidSql from "./said-sql.ts";
 
@@ -58,12 +57,17 @@ async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
   const { sql, entity } = context;
   const since = at - DAY_MS;
   const audience = entity.settings.publicStatuses ? "outside" : "inside";
+  // While it's for members, what one reads only as anyone would isn't on it.
+  const reads = (kept: SaidSql.Kept): boolean => {
+    const reader = SaidOps.readerOf(context, asking, kept.said);
+    return reader === "inside" || reader === audience;
+  };
   const judged = (kept: SaidSql.Kept) => ({
     said: kept.said,
     names:
       kept.said.removed !== null ||
       !SaidOps.saidTo(context, audience, kept) ||
-      !SaidKinds.readsKinds(context, asking.withheld, kept.said)
+      !reads(kept)
         ? ("hidden" as const)
         : SaidOps.namesOf(context, kept),
   });

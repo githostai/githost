@@ -214,6 +214,11 @@ interface CanAnswer {
    */
   readonly withheld: readonly ("issues" | "pulls")[];
   /**
+   * The same whatever the repository's visibility: for what a public one shows only to some, such as what
+   * agents say (said/), where a token without the permission stands as a visitor does.
+   */
+  readonly lacks: readonly ("issues" | "pulls")[];
+  /**
    * The ref pattern lists that hold the caller to some branches (its token's, its
    * grants here): a ref must match every list; [] is any branch.
    */
@@ -1568,7 +1573,8 @@ async function allowsList(
 /**
  * can(), or allows() unless `exact`, for a read that answers issues and pull requests together: whoever may
  * read either is let in, and the answer's `withheld` is what the route leaves out. Whoever may read neither
- * is refused as issues:read refuses them.
+ * is refused as issues:read refuses them. On a public repository, whoever may read one is answered as
+ * themselves, and not as the visitor they'd be for the other.
  */
 async function canEither(
   access: Repo.ContextAccess,
@@ -1579,7 +1585,10 @@ async function canEither(
   const may = (action: Action): Promise<CanAnswer> =>
     canAs(access, subjectOf(access), action, {}, exact);
   try {
-    return await may("issues:read");
+    const issues = await may("issues:read");
+    if (issues.visitor !== true) return issues;
+    const pulls = await may("pulls:read");
+    return pulls.visitor === true ? issues : pulls;
   } catch (error) {
     if (!refused(error)) throw error;
     try {
@@ -2040,12 +2049,10 @@ async function canAs(
     ].every((have) => have === null || missingPermission(asked, have) === null);
   const pushes =
     !repo.settings.archived && rank(role) >= rank(push.min) && holds(push);
-  const withheld =
-    repo.visibility === "public"
-      ? []
-      : (["issues", "pulls"] as const).filter(
-          (kind) => !holds(ACTIONS[`${kind}:read`]),
-        );
+  const unread = (["issues", "pulls"] as const).filter(
+    (kind) => !holds(ACTIONS[`${kind}:read`]),
+  );
+  const withheld = repo.visibility === "public" ? [] : unread;
   const act = actOf(access, f, role);
   return {
     role,
@@ -2059,6 +2066,7 @@ async function canAs(
     past,
     pushes,
     withheld,
+    lacks: unread,
     act:
       through === null || through === "ask"
         ? act

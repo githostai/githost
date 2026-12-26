@@ -111,7 +111,7 @@ async function keep(
 /** Who asks: with a role here or without, and the kind their credential doesn't read, if any. */
 interface Asking {
   readonly reader: SaidNamesOps.Reader;
-  readonly withheld: CanAnswer["withheld"];
+  readonly lacks: CanAnswer["lacks"];
 }
 
 /**
@@ -121,10 +121,25 @@ interface Asking {
 async function askingOf(
   access: Repo.ContextAccess,
 ): Promise<Asking | undefined> {
-  const { inside, withheld } = await canEither(access, true);
-  if (inside) return { reader: "inside", withheld };
+  const { inside, lacks } = await canEither(access, true);
+  if (inside) return { reader: "inside", lacks };
   return access.context.entity.settings.publicStatuses
-    ? { reader: "outside", withheld }
+    ? { reader: "outside", lacks }
+    : undefined;
+}
+
+/**
+ * How `asking` stands to one status: where it names the kind their credential doesn't read, no better than
+ * someone without a role, and not at all where the repository isn't public.
+ */
+function readerOf(
+  { entity, sql }: Repo.Context,
+  { reader, lacks }: Asking,
+  said: Said.Val,
+): SaidNamesOps.Reader | undefined {
+  if (SaidKinds.readsKinds({ entity, sql }, lacks, said)) return reader;
+  return entity.visibility === "public" && entity.settings.publicStatuses
+    ? "outside"
     : undefined;
 }
 
@@ -195,16 +210,11 @@ async function get(
   const { context } = access;
   const asking = await askingOf(access);
   const kept = SaidSql.select(context.sql, ref);
-  if (
-    asking === undefined ||
-    kept === undefined ||
-    !saidTo(context, asking.reader, kept) ||
-    !SaidKinds.readsKinds(context, asking.withheld, kept.said)
-  )
-    throw notHere();
+  if (asking === undefined || kept === undefined) throw notHere();
+  const reader = readerOf(context, asking, kept.said);
+  if (reader === undefined || !saidTo(context, reader, kept)) throw notHere();
   const names = namesOf(context, kept);
-  if (!(await shownAmong(context, [names]))(asking.reader, names))
-    throw notHere();
+  if (!(await shownAmong(context, [names]))(reader, names)) throw notHere();
   return kept.said;
 }
 
@@ -225,16 +235,13 @@ async function list(
   }
   const asking = await askingOf(access);
   if (asking === undefined) return none;
-  const { reader, withheld } = asking;
   const read = (limit: number) =>
-    SaidSql.list(context.sql, { ...q, limit }).map((kept) => ({
-      ...kept,
-      names:
-        saidTo(context, reader, kept) &&
-        SaidKinds.readsKinds(context, withheld, kept.said)
-          ? namesOf(context, kept)
-          : ("hidden" as const),
-    }));
+    SaidSql.list(context.sql, { ...q, limit }).map((kept) => {
+      const reader = readerOf(context, asking, kept.said);
+      return reader !== undefined && saidTo(context, reader, kept)
+        ? { ...kept, reader, names: namesOf(context, kept) }
+        : { ...kept, reader: "outside" as const, names: "hidden" as const };
+    });
   const plain = ({ names }: { readonly names: SaidNamesOps.Names }) =>
     names !== "hidden" && names.length === 0;
   let looked = q.limit + 1;
@@ -247,7 +254,7 @@ async function list(
     context,
     rows.map((r) => r.names),
   );
-  const open = rows.filter((r) => shown(reader, r.names));
+  const open = rows.filter((r) => shown(r.reader, r.names));
   const page = open.slice(0, q.limit);
   // More that can be shown, or more that wasn't looked at.
   const next =
@@ -377,6 +384,7 @@ export {
   keep,
   list,
   namesOf,
+  readerOf,
   remove,
   saidTo,
   shownAmong,

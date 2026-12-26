@@ -1,5 +1,7 @@
-// Whether a credential that reads issues alone, or pull requests alone, may read a status: only when it
-// reads the kind of every issue and pull request of this repository that the status's words name.
+// Whether a credential that reads issues alone, or pull requests alone, reads a status as its holder does:
+// only when it reads the kind of every issue and pull request of this repository that the status's words
+// name. Otherwise it reads the status as a credential without that permission reads anything here: as a
+// visitor would where the repository is public, and not at all where it isn't (said-ops.ts readerOf).
 //
 // - One that names both kinds is for whoever reads both: its words are about each, and can't be cut in two.
 // - One that names none here is of neither kind, so reading either is enough.
@@ -59,13 +61,13 @@ function numbersIn(
   return { here, perhaps };
 }
 
-/** Whether what's `withheld` from the caller leaves this status theirs to read. No call. */
+/** Whether what the caller's credential `lacks` leaves this status theirs to read as themselves. No call. */
 function readsKinds(
   { sql, entity }: { readonly sql: SqlStorage; readonly entity: Repo.Val },
-  withheld: CanAnswer["withheld"],
+  lacks: CanAnswer["lacks"],
   said: Said.Val,
 ): boolean {
-  if (withheld.length === 0) return true;
+  if (lacks.length === 0) return true;
   const { here, perhaps } = numbersIn(said, entity.name);
   const all = [...new Set([...here, ...perhaps])];
   if (all.length === 0) return true;
@@ -73,7 +75,7 @@ function readsKinds(
   const kinds = IssuesSql.selectKinds(sql, all);
   const reads = (number: number): boolean | undefined => {
     const kind = kinds.get(number);
-    return kind === undefined ? undefined : !withheld.includes(kind);
+    return kind === undefined ? undefined : !lacks.includes(kind);
   };
   return (
     [...here].every((n) => reads(n) === true) &&

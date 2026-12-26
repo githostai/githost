@@ -32,8 +32,9 @@ the agent reads.
   `issues: write` on its token, if that has limits, or `pull_requests: write` when what it names is a
   pull request. A repository where it hasn't doesn't show it. It goes to at
   most 5 repositories, the issue's and 4 others.
-- **A token for issues alone, or for pull requests alone,** reads a private or internal repository's statuses only
-  where every issue and pull request they name there is of its kind. One that names both kinds takes
+- **A token for issues alone, or for pull requests alone,** reads as you do only
+  where every issue and pull request a status names there is of its kind. The rest it reads as a stranger would: not at all, unless
+  the repository is public and shows its statuses to everyone. One that names both kinds takes
   both permissions, and one that names a number that isn't there takes both too. One that names no number there needs either.
 - **One that names more than one repository** is shown in each only while every other one it
   names is public. Someone with no role in the repository reads it only while each of those also

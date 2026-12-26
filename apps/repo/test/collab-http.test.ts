@@ -4442,6 +4442,68 @@ describe("what agents said, over HTTP", () => {
       expect((await read({ contents: "read" }, path)).status, path).toBe(403);
   });
 
+  it("shows a token for one kind what names the other, in a public repository, only once everyone is shown it", async () => {
+    const { stub, repoId } = await repo("public", fakes(new Map()));
+    await (
+      await tenantRoles(repoId)
+    )(AGENT, true);
+    await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Mend it",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        for (const number of [1, 2])
+          SaidSql.insert(
+            state.storage.sql,
+            AGENT,
+            {
+              homeId: HOME,
+              statusId: number,
+              at: Date.now() - 10 + number,
+              text: "On #" + String(number),
+              issue: { number },
+              first: null,
+            },
+            { names: [], visibility: "public" },
+          );
+      },
+    );
+    const read = async (kind: string, path: string): Promise<unknown> => {
+      const { status, body } = await send(
+        stub,
+        { Authorization: "Bearer " + (await narrowed({ [kind]: "read" })) },
+        "GET",
+        path,
+      );
+      const list: unknown = Reflect.get(Object(body), "statuses");
+      return Array.isArray(list)
+        ? list.map((x): unknown => Reflect.get(Object(x), "text"))
+        : status;
+    };
+    const kinds = [
+      ["issues", "On #1", 1, 2],
+      ["pull_requests", "On #2", 2, 1],
+    ] as const;
+    for (const [kind, text, own, other] of kinds) {
+      expect(await read(kind, "/statuses"), kind).toEqual([text]);
+      expect(await read(kind, "/agents/now"), kind).toEqual([text]);
+      expect(await read(kind, "/statuses/55/" + String(own))).toBe(200);
+      expect(await read(kind, "/statuses/55/" + String(other))).toBe(404);
+    }
+    // One with neither is a visitor's.
+    expect(await read("contents", "/statuses")).toEqual([]);
+    expect(await read("contents", "/agents/now")).toBe(404);
+    expect(await show(stub, true)).toBe(200);
+    for (const kind of ["issues", "pull_requests", "contents"]) {
+      expect(await read(kind, "/statuses"), kind).toEqual(["On #2", "On #1"]);
+      expect(await read(kind, "/agents/now"), kind).toEqual(["On #2"]);
+    }
+  });
+
   it("takes a status, and its removal, as writing what it's listed under", async () => {
     const { stub, repoId } = await repo(
       "private",
