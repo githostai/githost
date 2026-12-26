@@ -6,6 +6,7 @@ import {
   keptPlace,
   type HeldBack,
   heldWords,
+  keepNewest,
   leadToNewest,
   LIVE_MS,
   movedOn,
@@ -81,6 +82,21 @@ void test("what's new leads to the newest push, and nowhere once it's back to wh
   assert.deepEqual(shows(), ["/compare?base=a1&head=c3", false]);
   lead("a1");
   assert.equal(shows()[1], true);
+});
+
+void test("a page that stays as it was read never goes on offering an older commit's site", () => {
+  const shown = (head: string, site: string): string =>
+    `<div data-live-page data-live><div data-live-part="site" data-live-newest>${site}</div><p data-live-part="words">${head}</p></div>`;
+  const d = doc(shown("a1", '<a href="https://pr-7.example">Open</a>'));
+  keepNewest(d, doc(shown("b2", "Not online yet")));
+  assert.equal(d.querySelector("a"), null);
+  assert.equal(one(d, "[data-live-newest]").textContent, "Not online yet");
+  assert.equal(one(d, "[data-live-part=words]").textContent, "a1");
+  keepNewest(d, doc(shown("b2", "")));
+  assert.equal(one(d, "[data-live-newest]").textContent, "");
+  // Signed out meanwhile, or gone: nothing is written.
+  keepNewest(d, doc("<p>Sign in</p>"));
+  assert.equal(d.querySelectorAll("[data-live-newest]").length, 1);
 });
 
 void test("a conversation gains what came at its end, once, and nothing that isn't marked as a line of it", () => {

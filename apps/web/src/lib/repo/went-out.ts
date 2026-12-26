@@ -2,6 +2,8 @@
 // made, and, where another has taken their place, whether that one has the change.
 //
 // Bounds, in subrequests: 2, and 1 for each different commit that may have it, at most PLACES_SHOWN.
+//
+// And, before the merge, where its newest commit has been put online (lib/site-before.ts): 1.
 import { HttpError } from "@githost/lib/http-error";
 import * as DeploymentsClient from "@githost/repo/deployments-client";
 import type { Services } from "../services/request";
@@ -13,6 +15,7 @@ import {
   type Standing,
   type WentOut,
 } from "../went-out";
+import { commitsToAsk, type SiteBefore, siteBefore } from "../site-before";
 import { onRepo } from "./collab";
 import { ENVIRONMENTS_LISTED } from "./deployments";
 
@@ -55,6 +58,31 @@ export async function readWentOut(
     return stillThere(own, maybe, (sha) => has.get(sha));
   } catch (e) {
     if (e instanceof HttpError) return [];
+    throw e;
+  }
+}
+
+/**
+ * Where `head`, an open pull request's newest commit, has been put online. `before` is the heads it took the place of,
+ * latest first: one that was online is named and never linked. Undefined where nothing is known, the reader may not see
+ * deployments, or they can't be read now.
+ */
+export async function readSiteBefore(
+  s: Services,
+  repoId: number,
+  head: string,
+  before: readonly string[],
+): Promise<SiteBefore | undefined> {
+  try {
+    const { items } = await onRepo(s, "repo deployments", (a) =>
+      DeploymentsClient.listDeployments(a, repoId, {
+        commits: commitsToAsk(head, before),
+        limit: READ,
+      }),
+    );
+    return siteBefore(items, head);
+  } catch (e) {
+    if (e instanceof HttpError) return undefined;
     throw e;
   }
 }

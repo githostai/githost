@@ -1018,6 +1018,19 @@ export function eventOf(
   }
 }
 
+/** The heads a pull request's pushes left behind, latest first, of the pushes this window holds. */
+export const headsBefore = (w: Issues.TimelineWindow): readonly string[] =>
+  windowItems(w)
+    .flatMap((t) =>
+      t.kind === "event" &&
+      (t.event.data.event === "head_ref_pushed" ||
+        t.event.data.event === "head_ref_force_pushed")
+        ? [{ oid: t.event.data.before, at: t.event.at }]
+        : [],
+    )
+    .toSorted((a, b) => b.at - a.at)
+    .map((p) => p.oid);
+
 /**
  * The timeline window as lib/timeline.ts reads it.
  */
