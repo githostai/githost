@@ -95,6 +95,10 @@ export interface WaitingRow {
   /** What an agent that says its goal is done gave as showing it: to look at before Done or Not yet (githost#157). */
   readonly shows?: readonly ShowsDone[] | undefined;
   readonly pushed?: PushedSince | undefined;
+  /** With nothing it pushed either: the issue it was set on, where it may have said what it found. */
+  readonly saidOn?:
+    | { readonly title: string; readonly href: string }
+    | undefined;
   /** What it waits for, before `on`; "" where that says it all. */
   readonly words: string;
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
@@ -341,17 +345,30 @@ const openRow = (a: WaitingFrom["led"][number], left: Asked): WaitingRow => ({
   closes: undefined,
 });
 
-function pushedSince(a: WaitingFrom["led"][number]): PushedSince | undefined {
+/** Where the reader can look before they answer one that gave nothing that shows it's done. */
+function lookedFor(
+  a: WaitingFrom["led"][number],
+): Pick<WaitingRow, "pushed" | "saidOn"> {
   const { pushed: p, goal } = a;
-  return p === null || p.repo === null || goal === null || goal.shows.length > 0
-    ? undefined
-    : {
+  if (goal === null || goal.shows.length > 0) return {};
+  if (p !== null && p.repo !== null)
+    return {
+      pushed: {
         title: p.title ?? "what it changed",
         href: commitPath(p.repo, p.oid),
         branch: p.branch,
         repo: p.repo,
         at: p.at,
         byYou: goal.byYou === true,
+      },
+    };
+  return goal.on === undefined
+    ? {}
+    : {
+        saidOn: {
+          title: goal.sentence,
+          href: issuePath(goal.on.repo, goal.on.number),
+        },
       };
 }
 
@@ -383,7 +400,7 @@ function asksRow(
     return {
       ...itsPage("goal"),
       shows: showsDone(a.goal?.shows ?? [], from.links, from.origin),
-      pushed: pushedSince(a),
+      ...lookedFor(a),
     };
   const { ask } = a;
   if (ask === null) return itsPage(null);
@@ -511,6 +528,7 @@ const doneWith = (
   ),
   // The work itself is there to look at.
   pushed: undefined,
+  saidOn: undefined,
   act: lookAct(work),
 });
 

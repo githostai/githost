@@ -302,7 +302,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - **One that says it's done and gave nothing that shows it leads to what it last pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the newest of its 4 newest pushes since it was last asked that went to
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what a push was for, so Home says only
-  that the agent pushed it since it was asked. What the agent did give, or a pull request it left open, goes before it.
+  that the agent pushed it since it was asked. What the agent did give, or a pull request it left open, goes before it. With no push either, Home
+  leads to the issue it was set on, where real ones write what they found.
 - **What got done is an issue closed as done, whoever closed it but a person by hand** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   a merge, a commit pushed straight to the default branch, or an agent with neither, kept 9 days (`outcomes`, and `outcomes_direct` where there's no pull request). Only merges
   counted before, so the work of an agent that pushes to `main` never reached Home. **See what changed** leads to the pull

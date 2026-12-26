@@ -97,7 +97,8 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
               {r.step !== undefined && <p class="wt-quote wt-step" dir="ltr"><code>{shownLines(r.step).flat().map((p) => ("together" in p ? <span class="wt-word">{p.together.map(written)}</span> : p.apart.map(written)))}</code></p>}
               {r.rest !== undefined && <p class="wt-on">{r.rest}</p>}
               {r.shows !== undefined && r.shows.length > 0 && <p class="wt-words ink-links">To check it, see <ShownDone shows={r.shows} />.</p>}
-              {r.pushed !== undefined && <p class="wt-words ink-links">It didn't say how to check it. Since {r.pushed.byYou ? "you asked" : "it was asked"}, it pushed <a href={r.pushed.href}>{r.pushed.title}</a> to {r.pushed.branch} in <a href={repoPath(r.pushed.repo)}>{r.pushed.repo}</a> <Time at={r.pushed.at} format="words" />.</p>}
+              {r.pushed !== undefined && <p class="wt-words ink-links">It didn't say how to check it. After {r.pushed.byYou ? "you asked" : "it was asked"}, it pushed <a href={r.pushed.href}>{r.pushed.title}</a> to {r.pushed.branch} in <a href={repoPath(r.pushed.repo)}>{r.pushed.repo}</a> <Time at={r.pushed.at} format="words" />.</p>}
+              {r.saidOn !== undefined && <p class="wt-words ink-links">It didn't say how to check it. It may have said more on <a href={r.saidOn.href}>{r.saidOn.title}</a>{endOf(r.saidOn.title)}</p>}
               {r.heardYou !== undefined && r.who !== null && name !== null && <p class="wt-words ink-links"><HeardYou heard={r.heardYou} login={r.who} shown={name} /></p>}
               {r.act !== null && (
                 <div class="wt-act">

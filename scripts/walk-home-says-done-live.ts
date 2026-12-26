@@ -135,6 +135,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
       !none.includes("it pushed"),
       none,
     );
+    check(
+      `${boats.name}: and leads to the issue, where its answer is`,
+      (await rowOf(boats)
+        .locator(`a[href$="/${repo}/issues/${String(boats.issue)}"]`)
+        .count()) === 1,
+      none,
+    );
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 844 });

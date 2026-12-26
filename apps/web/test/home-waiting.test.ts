@@ -745,6 +745,22 @@ void test("one that says it's done and gave nothing that shows it leads to what 
   });
   assert.equal(left?.on?.href, "/mara/tides/pull/2");
   assert.equal(left.pushed, undefined);
+  // With nothing pushed, what it found may be in its words on the issue it was set on.
+  const words = says(null, true, {
+    pushed: null,
+    goal: {
+      sentence: "Find the best boat",
+      state: "says_done",
+      doneBy: null,
+      shows: [],
+      on: { repo: "mara/tides", number: 7 },
+    },
+  });
+  assert.equal(words?.pushed, undefined);
+  assert.deepEqual(words?.saidOn, {
+    title: "Find the best boat",
+    href: "/mara/tides/issues/7",
+  });
 });
 
 void test("one job is one row: work an agent says is done, or asks about, and asks to have looked at (githost#1038)", () => {
