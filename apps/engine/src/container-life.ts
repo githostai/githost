@@ -94,6 +94,15 @@ const SILENT_BUSY_MS = 10 * 60_000;
 /** How it ended, when githostd went silent. */
 const SILENT = "githostd stopped reporting, and its container was ended";
 
+/**
+ * How long after its start a container that has never been heard from is replaced when it's asked for again: when its
+ * queue gives up on it (repo's boot-actor.ts GIVE_UP_MS), so whoever asks later gets another (githost/githost#1125).
+ * One nobody asks for again has SILENT_MS: slow, it may still come up.
+ */
+const NEVER_HEARD_MS = 10 * 60_000;
+/** How it ended, when it was replaced for that. */
+const NEVER_HEARD = "its machine never asked for work, and was ended";
+
 /** What's kept between starts: whose it is, and the container up or last up. */
 interface LifeRecord {
   readonly of: AgentGithost.MachineOf;
@@ -377,6 +386,15 @@ class ContainerLife {
           kind: "retry",
           message: before.failed ?? "the container couldn't start",
         };
+      if (await this.#neverHeard(before)) {
+        const ended = await this.#endSilent(before, NEVER_HEARD);
+        return {
+          kind: "retry",
+          message: ended
+            ? "its machine never asked for work, so it gets another"
+            : "its machine never asked for work, and couldn't be ended yet",
+        };
+      }
       // Somebody wants a codespace that's up: as clear an act as there is.
       if (!("agentId" in of)) this.#use(before, ports.now());
       return { kind: "up", failed: before.failed };
@@ -516,6 +534,60 @@ class ContainerLife {
       }),
     );
     return { kind: "up", failed };
+  }
+
+  /**
+   * Whether a running container has had NEVER_HEARD_MS, githost within reach all that time, and its githostd has
+   * neither reported nor asked for work since it started. Not on a guess: when githost can't say, no.
+   */
+  async #neverHeard(record: LifeRecord): Promise<boolean> {
+    const from = Math.max(record.at, record.reachedSince ?? Infinity);
+    if (record.stopping !== null || this.#ports.now() - from < NEVER_HEARD_MS)
+      return false;
+    const view = await this.#view(record.of).catch(() => undefined);
+    if (view === undefined || view === "refused") return false;
+    return Math.max(view.seenAt ?? 0, view.askedAt ?? 0) < record.at;
+  }
+
+  /**
+   * End a container whose githostd is gone or never came, and tell githost. A codespace's disk is its person's, so
+   * it's saved first, and one that can't be saved stays up, unless nobody can have been in it: it's never been
+   * heard from, and its door doesn't answer. False: it stays, or another has taken its place.
+   */
+  async #endSilent(record: LifeRecord, why: string): Promise<boolean> {
+    const ports = this.#ports;
+    console.log(
+      JSON.stringify({
+        event: "container-silent",
+        ...AgentGithost.saidOf(record.of),
+        why,
+      }),
+    );
+    let now = record;
+    if (!("agentId" in record.of)) {
+      await ports.alarmAt(ports.now() + CHECK_MS);
+      if (
+        !(await this.#saved(record.of)) &&
+        (why !== NEVER_HEARD || (await ports.codespace?.used()) !== undefined)
+      )
+        return false;
+      const after = ports.read();
+      if (after === undefined || after.start !== record.start || !after.up)
+        return false;
+      now = { ...record, unsaved: after.unsaved };
+    }
+    const last = { ...now, failed: why, endedAt: ports.now() };
+    ports.write(last);
+    await ports.container.destroy().catch((error: unknown) => {
+      console.error(
+        failureLine(
+          `container silent: ending it ${String(AgentGithost.accountOf(record.of))}`,
+          error,
+        ),
+      );
+    });
+    await this.#tellEnd(last, why);
+    return true;
   }
 
   #watch(start: number): void {
@@ -1093,31 +1165,7 @@ class ContainerLife {
           seen.askedAt >= now.at &&
           since(seen.askedAt) >= SILENT_BUSY_MS))
     ) {
-      console.log(
-        JSON.stringify({
-          event: "container-silent",
-          ...AgentGithost.saidOf(now.of),
-        }),
-      );
-      if (!("agentId" in now.of)) {
-        // Whatever stopped githostd, the disk is the person's: it's saved first, or the container stays.
-        await ports.alarmAt(ports.now() + CHECK_MS);
-        if (!(await this.#saved(now.of))) return;
-        const after = ports.read();
-        if (after === undefined || after.start !== now.start || !after.up)
-          return;
-      }
-      const last = { ...now, failed: SILENT, endedAt: ports.now() };
-      ports.write(last);
-      await ports.container.destroy().catch((error: unknown) => {
-        console.error(
-          failureLine(
-            `container silent: ending it ${String(AgentGithost.accountOf(now.of))}`,
-            error,
-          ),
-        );
-      });
-      await this.#tellEnd(last, SILENT);
+      await this.#endSilent(now, SILENT);
       return;
     }
     const refused = seen === "refused" ? now.refused + 1 : 0;
@@ -1288,6 +1336,8 @@ export {
   ContainerLife,
   IDLE_CHECKS,
   INACTIVE_MS,
+  NEVER_HEARD,
+  NEVER_HEARD_MS,
   KEPT_UP_MS,
   UNSAVED_AGAIN_MS,
   REFUSED_CALLS,
