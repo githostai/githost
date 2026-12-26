@@ -127,6 +127,35 @@ export function shareWords(usd: number, total: number): string {
   return share < 1 ? "<1%" : `${Math.round(share)}%`;
 }
 
+/** Agents named, at most, as those a day's spend is mostly of. */
+const MOST_OF = 3;
+/** One agent stands out with this much of it, and this many times what the next one spent. */
+const MUCH = 0.25;
+const TIMES_NEXT = 2;
+
+/**
+ * Who most of it is, to say beside an amount that's high: one agent where it stands out, since two smaller names beside
+ * it would hide that, else the few that make up half. Undefined where it's spread over many, or one of them is gone.
+ */
+export function mostOf(
+  spent: Pick<Spent, "agents" | "total_usd">,
+): { readonly logins: readonly string[]; readonly share: string } | undefined {
+  const { agents, total_usd: total } = spent;
+  if (!shows(total)) return undefined;
+  const top = agents.slice(0, MOST_OF);
+  const of = (n: number): number =>
+    top.slice(0, n).reduce((sum, a) => sum + a.usd, 0) / total;
+  const alone =
+    of(1) >= MUCH && (top[0]?.usd ?? 0) >= TIMES_NEXT * (top[1]?.usd ?? 0);
+  const n = alone ? 1 : top.findIndex((_, i) => of(i + 1) >= 0.5) + 1;
+  const logins = top
+    .slice(0, n)
+    .flatMap(({ agent }) => (agent.login === null ? [] : [agent.login]));
+  return n === 0 || logins.length < n
+    ? undefined
+    : { logins, share: shareWords(of(n) * total, total) };
+}
+
 /** What it was spent on, to show: an issue with its title where the viewer may see it. */
 export interface OnWords {
   readonly text: string;

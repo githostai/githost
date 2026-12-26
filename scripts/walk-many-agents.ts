@@ -2,7 +2,7 @@
 // failing, on a phone and at a desk (githost/githost#1130). On the phone in Safari's engine, where $PROGRAM_WEBKIT is set.
 //
 //   SEED_MORNING=1 SEED_SPEND_DAYS=26 SEED_TRIALS=0 SEED_TAIL=8 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-many-agents.ts
-import { type Page, webkit } from "playwright-core";
+import { type Locator, type Page, webkit } from "playwright-core";
 import type { Walk } from "./look.ts";
 
 export const minutes = 10;
@@ -10,6 +10,8 @@ const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 async function look(w: Walk, page: Page, at: string): Promise<void> {
   const { base, check } = w;
+  const press = (what: Locator): Promise<void> =>
+    at === "phone" ? what.tap() : what.click();
   const fits = async (what: string): Promise<void> => {
     const over = await page.evaluate<number>(
       "document.documentElement.scrollWidth - innerWidth",
@@ -53,7 +55,7 @@ async function look(w: Walk, page: Page, at: string): Promise<void> {
     / below it.* stuck$/.test(line),
     line,
   );
-  await team.locator("> summary").click();
+  await press(team.locator("> summary"));
   check(
     `${at}: and it opens on who that is`,
     await page
@@ -63,7 +65,7 @@ async function look(w: Walk, page: Page, at: string): Promise<void> {
   await shot("tree-open");
 
   await page.goto(`${base}/`);
-  await page.getByRole("link", { name: "See why" }).first().click();
+  await press(page.getByRole("link", { name: "See why" }).first());
   await page.waitForURL(/\/commit\//);
   const why = page.locator(".ch-failed");
   const box = await why.boundingBox();
@@ -76,6 +78,25 @@ async function look(w: Walk, page: Page, at: string): Promise<void> {
   );
   await fits("see why");
   await shot("why");
+
+  await page.goto(`${base}/`);
+  const on = page.locator(".tr-on .tr-said").first();
+  check(
+    `${at}: Home says what somebody is already on, for a branch that fails`,
+    (await on.isVisible()) && flat(await on.innerText()).startsWith("On it: "),
+  );
+  await fits("Home");
+  await shot("home");
+  await press(page.locator("h1 a", { hasText: "the usual" }));
+  await page.waitForURL(/\/agents\/spend\?days=1$/);
+  const most = flat(await page.locator(".sp-most").innerText());
+  check(
+    `${at}: spend that's high says who most of today is`,
+    /^\d+% of today is /.test(most),
+    most,
+  );
+  await fits("spend");
+  await shot("spend");
 }
 
 export default async function walk(w: Walk): Promise<void> {
