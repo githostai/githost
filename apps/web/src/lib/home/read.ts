@@ -47,7 +47,7 @@ import { askedWords, NOTHING_ASKED } from "../account/asked-there.ts";
 import { commitPath, issuePath, currentZone, pullPath } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readStatusLinks } from "../status-links.ts";
-import { refKey } from "../status-refs.ts";
+import { goalWords, onlyRef, refKey } from "../status-refs.ts";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
 import { toTryOf, type ToTry } from "./to-try.ts";
@@ -87,6 +87,8 @@ export interface Home {
   readonly needs: HomeRest.Needs | Unread | null;
   /** Everything that waits for the viewer, of what was read: their agents, and what their Inbox holds (./waiting.ts). */
   readonly waiting: readonly WaitingRow[];
+  /** How many more of their agents wait: only the first of them are named to Home (githost#1124). */
+  readonly waitingUnnamed: number;
   /** More may wait than those: the rest are on Notifications. */
   readonly waitingMore: boolean;
   /** On how many issues and pull requests something is unread for them, a mention or anything on one assigned to them, where nobody says they wait for an answer. */
@@ -344,6 +346,10 @@ export async function readHome(
         [
           ...goalRefs([...saying.led.agents, ...saying.led.finished]),
           ...saidRefs(saying.led.agents),
+          // What the rest that wait were asked for may be an issue, which its title says.
+          ...[...saying.led.askedFor.values()].flatMap(
+            (sentence) => onlyRef(sentence) ?? [],
+          ),
         ].map((issue) => ({ text: "", issue })),
         {
           leftSince: Date.now() - LEFT_SHOWN_MS,
@@ -444,12 +450,32 @@ export async function readHome(
       asked,
       messages,
       answered,
+      askedFor: new Map(
+        [...saying.led.askedFor].map(([id, sentence]) => {
+          const words = goalWords(sentence, links);
+          return [
+            id,
+            {
+              sentence: words,
+              ...(words === sentence ? {} : { titled: true as const }),
+            },
+          ] as const;
+        }),
+      ),
       names,
       links,
       origin,
       self: s.viewerId,
       reader: viewer ?? "",
     }),
+    waitingUnnamed:
+      needs === null || needs === UNREAD
+        ? 0
+        : Math.max(
+            0,
+            needs.asks_count -
+              needs.agents.filter((a) => a.need === "asks").length,
+          ),
     waitingMore: ready !== UNREAD && ready.more,
     mentioned: ready === UNREAD ? 0 : ready.mentioned,
     news: ready === UNREAD ? [] : ready.news,

@@ -72,6 +72,8 @@ import { meterRows } from "@githost/lib/row-meter";
 const PORT = 8080;
 /** How long the runner may take to answer: it takes a job or a cancel at once, and works after. */
 const SEND_MS = 60_000;
+/** How long it has to answer each ask of its health: with no job yet, nothing keeps it busy. */
+const HEALTH_LIMIT_MS = 5_000;
 /** The runner's answers that mean never. 409: this Container has had its one job, and it wasn't this one. */
 const FINAL_STATUSES: ReadonlySet<number> = new Set([
   400, 404, 405, 409, 413, 415, 422,
@@ -88,6 +90,8 @@ const JOB = { iss: ["repo"], purpose: "runner.job" } as const;
 const STATE = "state";
 /** This object's name, kept with its job for a start the runtime gives none. */
 const NAME = "name";
+/** Why the last try to hand it over failed, for its page, until repo has been told once. */
+const FAILED = "failed";
 type State =
   /** `size`: the Container's, for what its end says. `unsaid`: its end, until githost has taken it. */
   | {
@@ -245,8 +249,12 @@ export class JobDomain extends DurableObject<EngineEnv> {
         type: "no-runner",
         message: "No runner is configured (RUNNER_SECRET, RUNNER_URL)",
       });
+    // Told with the answer that begins the next try, so repo counts each failed try once.
+    let failed: string | undefined;
     if (!this.starting) {
       this.starting = true;
+      failed = ctx.storage.kv.get<string>(FAILED);
+      if (failed !== undefined) ctx.storage.kv.delete(FAILED);
       ctx.storage.kv.put(NAME, name);
       // Counted from when it was first asked for: a start that's made again buys no more time.
       if ((await ctx.storage.getAlarm()) === null)
@@ -257,10 +265,13 @@ export class JobDomain extends DurableObject<EngineEnv> {
         }),
       );
     }
-    return Response.json({ handed: false }, { status: 202 });
+    return Response.json({ handed: false, failed }, { status: 202 });
   }
 
-  /** Start the Container and give its runner the job. What fails here is tried again when repo next asks. */
+  /**
+   * Start the Container and give its runner the job. What fails here is tried again when repo next asks,
+   * and repo is told of it then, for the job's page.
+   */
   private async handOver(body: Record<string, unknown>): Promise<void> {
     const { kv } = this.ctx.storage;
     try {
@@ -298,6 +309,13 @@ export class JobDomain extends DurableObject<EngineEnv> {
       }
     } catch (e) {
       console.error(failureLine(`job ${this.ctx.id.name ?? ""}`, e));
+      if (this.state() === undefined)
+        kv.put(
+          FAILED,
+          e instanceof HttpError && e.type === "not-started"
+            ? "its machine didn't come up."
+            : "its machine couldn't be given the job.",
+        );
     }
     const state = this.state();
     if (state?.kind === "over" || state?.kind === "refused")
@@ -564,8 +582,19 @@ export class JobDomain extends DurableObject<EngineEnv> {
       },
       idleMs: RUNNER_IDLE_MS,
       healthy: async () =>
-        (await container.getTcpPort(PORT).fetch("http://runner/health")).ok,
+        (
+          await container.getTcpPort(PORT).fetch("http://runner/health", {
+            signal: AbortSignal.timeout(HEALTH_LIMIT_MS),
+          })
+        ).ok,
       waitsMs: HEALTH_WAITS_MS,
+      // It has no job yet, so nothing is lost with it.
+      end: () => this.destroy(),
+      up: (ms, ask) => {
+        console.info(
+          `job ${this.ctx.id.name ?? ""}: machine up ${String(ms)} ms after its start, on ask ${String(ask)}`,
+        );
+      },
     };
   }
 }

@@ -59,6 +59,9 @@ class World {
   savedAt: number | undefined;
   /** Holds a save until it's resolved. */
   saving: Promise<void> | undefined;
+  /** What it waited for, ms, and when that's over: never, unless a test says. */
+  waits: number[] = [];
+  waited: Promise<void> = new Promise(() => undefined);
   now = 1_000_000;
   alarm: number | null = null;
   record: Life.Record | undefined;
@@ -155,6 +158,10 @@ class World {
         return Promise.resolve();
       },
       now: () => this.now,
+      wait: (ms) => {
+        this.waits.push(ms);
+        return this.waited;
+      },
       maxMs: MAX_MS,
       codespace: {
         idleMs: () => this.idleMs,
@@ -173,6 +180,9 @@ class World {
           await this.saving;
           if (this.unsaved !== null) throw new Error(this.unsaved);
           this.savedAt = at;
+        },
+        letGo: () => {
+          this.slept.push("let go");
         },
         saved: () =>
           this.savedAt === undefined ? undefined : { at: this.savedAt },
@@ -833,6 +843,60 @@ void describe("an agent's container", () => {
     assert.deepEqual([w.destroyed, w.signals], [0, []]);
   });
 
+  void it("replaces one that never came up when it's asked for again after its queue gave up", async () => {
+    const w = new World();
+    w.seen = null;
+    await working(w);
+    // The queue asks again and again within one wait: the same one, which may be slow.
+    for (let i = 1; i < checks(Life.NEVER_HEARD_MS); i++) {
+      await w.tick();
+      assert.equal((await w.life.boot(OF)).kind, "up");
+    }
+    assert.equal(w.destroyed, 0);
+    // A check more than that: the first is when githost is known to be reached.
+    for (let i = 0; i < 2; i++) await w.tick();
+    assert.equal(w.destroyed, 0); // nobody has asked for it
+    assert.equal((await w.life.boot(OF)).kind, "retry");
+    assert.equal(w.destroyed, 1);
+    assert.ok(w.calls.includes(ENDED));
+    assert.deepEqual(await w.life.boot(OF), {
+      kind: "up",
+      failed: Life.NEVER_HEARD,
+    });
+    assert.equal(w.starts, 2);
+  });
+
+  void it("replaces one that never came up and was asked to stop since, as idle", async () => {
+    const w = new World();
+    w.seen = null;
+    await working(w);
+    for (let i = 0; i <= checks(Life.NEVER_HEARD_MS); i++) await w.tick();
+    // Its queue gave up, so it has no work.
+    w.work = { open_jobs: 0, sessions: [] };
+    for (let i = 0; i < Life.IDLE_CHECKS; i++) await w.tick();
+    assert.equal(w.signals.length, 1);
+    assert.equal((await w.life.boot(OF)).kind, "retry");
+    assert.equal((await w.life.boot(OF)).kind, "up");
+    assert.deepEqual([w.destroyed, w.starts], [1, 2]);
+  });
+
+  void it("keeps one asked for again that came up late, or that githost can't speak for", async () => {
+    const w = new World();
+    w.seen = null;
+    await working(w);
+    for (let i = 0; i <= checks(Life.NEVER_HEARD_MS); i++) await w.tick();
+    w.away.add("/api/runner");
+    assert.equal((await w.life.boot(OF)).kind, "up");
+    w.away.clear();
+    w.seen = "now";
+    assert.equal((await w.life.boot(OF)).kind, "up");
+    // Heard once since its start, and quiet now: that's the silence check's to judge.
+    w.seen = w.now;
+    w.now += Life.CHECK_MS;
+    assert.equal((await w.life.boot(OF)).kind, "up");
+    assert.deepEqual([w.destroyed, w.starts], [0, 1]);
+  });
+
   void it("lets one go on whose agent's budget was added to in time", async () => {
     const w = new World();
     await working(w);
@@ -1287,6 +1351,42 @@ void describe("an agent's container", () => {
     for (let i = 0; i <= Life.SILENT_MS / Life.CHECK_MS; i++)
       await silent.tick();
     assert.deepEqual(silent.slept, ["save", "end"]);
+  });
+
+  void it("replaces a codespace that never came up though its disk can't be saved, unless its door answers", async () => {
+    for (const been of [false, true]) {
+      const w = await ownUp();
+      w.seen = null;
+      w.used = been ? { actAt: w.now, signAt: w.now } : undefined;
+      w.unsaved = "Cloudflare is away";
+      for (let i = 0; i <= checks(Life.NEVER_HEARD_MS); i++) await w.tick();
+      w.slept.length = 0;
+      assert.equal((await w.life.boot(OWN)).kind, "retry");
+      assert.deepEqual(w.slept, been ? ["save"] : ["save", "end"]);
+      // Its person hears of no crash: it never came up, and nothing is lost.
+      await settle();
+      assert.equal(w.reports.length, been ? 0 : 1);
+      assert.equal(
+        Reflect.get(Object(w.reports.at(-1) ?? {}), "crash"),
+        undefined,
+      );
+    }
+  });
+
+  void it("doesn't wait for a save that hangs on a codespace that never came up", async () => {
+    const w = await ownUp();
+    w.seen = null;
+    for (let i = 0; i <= checks(Life.NEVER_HEARD_MS); i++) await w.tick();
+    w.saving = new Promise(() => undefined);
+    w.waited = Promise.resolve();
+    w.slept.length = 0;
+    assert.equal((await w.life.boot(OWN)).kind, "retry");
+    // The next start would wait for it otherwise.
+    assert.deepEqual(w.slept, ["save", "let go", "end"]);
+    assert.deepEqual(w.waits, [Life.NEVER_HEARD_SAVE_MS]);
+    assert.deepEqual([w.destroyed, w.starts], [1, 1]);
+    assert.equal((await w.life.boot(OWN)).kind, "up");
+    assert.equal(w.starts, 2);
   });
 
   void it("says when a deleted codespace's run ended, whose own word githost no longer takes, and says the same again", async () => {

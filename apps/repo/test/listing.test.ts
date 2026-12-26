@@ -2648,8 +2648,7 @@ describe("the owner's listing row", () => {
     const mine = {
       accountId: id(0),
       repoId: REPO,
-      branch: "main",
-      oid: "a".repeat(40),
+      on: { branch: "main", oid: "a".repeat(40) },
       title: "Push 2",
       at: 200,
     };
@@ -2667,7 +2666,28 @@ describe("the owner's listing row", () => {
     await pushes(3, 200);
     await said(3, [{ kind: "commit", ref: "mona/pushed@aaaaaaa" }]);
     expect(await pushed()).toEqual([mine]);
-    // Told not yet, what counts is what it pushed after that.
+    // One it merged itself goes before what it pushed, even later.
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO actor_feed (account_id, tenant_id, seq, at, repo_id, kind, payload, subject_kind, subject_id, title) VALUES (?, ?, 900, 150, ?, 'pulls.merged', '{}', 'pull', '7', 'Tides')",
+        id(0),
+        A.person,
+        REPO,
+      );
+    });
+    expect(await pushed()).toEqual([
+      {
+        accountId: id(0),
+        repoId: REPO,
+        on: { pull: 7 },
+        title: "Tides",
+        at: 150,
+      },
+    ]);
+    await within((sql) => {
+      sql.exec("DELETE FROM actor_feed WHERE kind = 'pulls.merged'");
+    });
+    // Told not yet, what counts is what it did after that.
     await said(0, [], 100, 205);
     expect(await pushed()).toEqual([]);
     await said(0, []);
@@ -2692,6 +2712,87 @@ describe("the owner's listing row", () => {
     expect(used.read).toBeLessThanOrEqual(
       declared(TENANT_ROUTES, "GET", "/agents/said").read,
     );
+  });
+
+  it("says what each that waits past the places was asked for, to whoever reads its words (githost#1124)", async () => {
+    const id = (i: number): number => AGENT + 1 + i;
+    const LEADS = Listing.LED_SCAN + 2;
+    for (let i = 0; i < LEADS; i++) {
+      await deliver(id(i), [
+        {
+          type: "account/created",
+          seq: 1,
+          at: Date.now(),
+          accountId: id(i),
+          login: "mona/many-" + String(i),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 2,
+          accountId: id(i),
+          chain: [A.person],
+        },
+      ]);
+      await within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = 'says_done', goal_sentence = ?, goal_set_by = ?, goal_set_at = 1, claimed_at = ? WHERE account_id = ?",
+          "Job " + String(i),
+          A.person,
+          10 + i,
+          id(i),
+        );
+      });
+    }
+    // Those past the scan are here from what their person was last told, one of them another agent's own.
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET creator_id = ? WHERE account_id = ?",
+        id(2),
+        id(1),
+      );
+      sql.exec(
+        "INSERT INTO needs_sent (person_id, body) VALUES (?1, ?2) ON CONFLICT (person_id) DO UPDATE SET body = excluded.body",
+        A.person,
+        JSON.stringify({
+          agents: [0, 1].map((i) => ({
+            agentId: id(i),
+            need: "asks",
+            why: "goal",
+            since: 10 + i,
+            until: null,
+            lead: null,
+            working: false,
+            startedBy: null,
+            on: null,
+            message: null,
+          })),
+          groups: [],
+          more: false,
+        }),
+      );
+    });
+    const res = await call("GET", "/agents/said?limit=3", await personSeal());
+    const { led } = await res.json<Listing.Said>();
+    const shown = new Set(led.agents.map((a) => a.accountId));
+    // Whoever has waited longest has a place, however many are newer.
+    expect([...shown].map((a) => a - id(0)).toSorted((a, b) => a - b)).toEqual([
+      0, 2, 3, 4, 5, 6,
+    ]);
+    expect(led.askedFor).toHaveLength(LEADS - Listing.MAX_LED);
+    const used = await routeRows(env.TenantDomain.getByName(T), async () =>
+      call("GET", "/agents/said?limit=3", await personSeal()),
+    );
+    expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
+    for (const { accountId, sentence } of led.askedFor ?? []) {
+      expect(shown.has(accountId)).toBe(false);
+      expect(sentence).toBe("Job " + String(accountId - id(0)));
+    }
   });
 
   it("keeps a place for one that rests on the caller's word, however many newer agents they lead (githost#1088)", async () => {

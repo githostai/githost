@@ -636,6 +636,9 @@ const idp = await claimIdp(BASE, [
   "pj-lena",
   "fern",
   "passing-by",
+  "on-the-quay",
+  "second-key",
+  "at-the-door",
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write

@@ -218,6 +218,16 @@ void describe("JobDomain", () => {
     answer = 500;
     await call("501-4", "/job", jobOf(4));
     await until(() => seen.length === 1);
+    // The answer that begins the next try says why the last one failed, for the job's page.
+    let said: unknown;
+    await until(async () => {
+      said = Reflect.get(
+        Object((await call("501-4", "/job", jobOf(4))).body),
+        "failed",
+      );
+      return said !== undefined;
+    });
+    assert.equal(said, "its machine couldn't be given the job.");
     answer = 202;
     await untilHanded(4);
     assert.ok(seen.length >= 2);

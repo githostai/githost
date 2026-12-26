@@ -179,6 +179,7 @@ const answer = mine !== null && troubles.length + failing.length === 0 && needs 
     agents: asking.every((w) => w.who === w.key),
     yours: asking.every((w) => w.who !== null && (home.owners.includes(ownerOfLogin(w.who) ?? "") || agentRows.some((r) => r.login === w.who) || led.some((a) => home.who(a.agentId).login === w.who))),
     whole: home.waitingWhole,
+    unnamed: home.waitingUnnamed,
   } });
 /** Ready to use stands in one of two places, by the page's width (ToTry.astro): a link to each, and one shows. */
 const TRY = "#try-h";
@@ -266,7 +267,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
       <div class="hm-col">
       {/* Always there, so what comes to wait changes an open Home. Its rows stay put meanwhile: each has something to press. */}
       <div class="hm-live" data-live-part="waiting" data-live-still>
-      {(home.waitingUnread || waiting.length > 0 || home.mentioned > 0) && <Waiting rows={waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />}
+      {(home.waitingUnread || waiting.length > 0 || home.mentioned > 0) && <Waiting rows={waiting} unnamed={home.waitingUnnamed} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />}
       </div>
       {/* Nobody is held up by these, so they aren't waits; but they're the reader's, and come before what's over (githost#1067, githost#1084). */}
       <div class="hm-live" data-live-part="still">

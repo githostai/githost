@@ -1077,8 +1077,8 @@ function leftWords(names: readonly string[]): string {
 
 /** Who waits for the reader, or how much: the page's list under it holds as many. */
 function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
-  const n = w?.names.length ?? 0;
-  if (w === undefined || n === 0) return "";
+  if (w === undefined || w.names.length === 0) return "";
+  const n = w.names.length + (w.unnamed ?? 0);
   if (n === 1) return `${w.names[0] ?? "One thing"} is waiting for you`;
   if (w.agents)
     return `${String(n)} ${w.yours ? "of your agents" : "agents"} are waiting for you`;
@@ -1113,6 +1113,8 @@ export function answerOf(i: {
         readonly yours: boolean;
         /** Everything asked of the viewer was read: without it, one that waits may be missing. */
         readonly whole: boolean;
+        /** How many more agents wait than have a row, or are named (githost#1124). */
+        readonly unnamed?: number | undefined;
       }
     | undefined;
   /** Those that don't wait for them; undefined where not every agent was read. */

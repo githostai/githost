@@ -3,9 +3,9 @@
  * Everything that waits for the reader, on Home, in one list (lib/home/waiting.ts): who, for how long, the question in
  * their own words, and the one way to do it. The heading says that they're waiting, so no row does.
  *
- * @example <Waiting rows={home.waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />
+ * @example <Waiting rows={home.waiting} unnamed={home.waitingUnnamed} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />
  */
-import { endOf, WAITING_SHOWN, type WaitingRow } from "../../lib/home/waiting";
+import { briefOf, endOf, wholeRows, type WaitingRow } from "../../lib/home/waiting";
 import type { News } from "../../lib/home/ready";
 import { askShown } from "../../lib/account/ask-words";
 import { shownLines } from "../../lib/account/shown-lines";
@@ -23,6 +23,8 @@ import Time from "../Time.astro";
 
 interface Props {
   rows: readonly WaitingRow[];
+  /** How many more agents wait than `rows` has: the Agents page has them. */
+  unnamed: number;
   /** More may wait in the reader's Inbox than was read. */
   more: boolean;
   /** Some of it couldn't be read. */
@@ -32,45 +34,28 @@ interface Props {
   /** The newest of those: who wrote, and how their words begin. */
   news: readonly News[];
 }
-const { rows, more, unread, mentioned, news } = Astro.props;
+const { rows, unnamed, more, unread, mentioned, news } = Astro.props;
 const isAgent = (login: string) => login.includes("/");
 const pageOf = (login: string) => accountPath(login, isAgent(login) ? "agent" : "user");
 const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
-const shown = rows.slice(0, rows.length > WAITING_SHOWN + 1 ? WAITING_SHOWN : WAITING_SHOWN + 1);
+const shown = rows.slice(0, wholeRows(rows.length));
 const rest = rows.slice(shown.length);
-const byAgents = rest.flatMap((r) => (r.who !== null && isAgent(r.who) ? [r.who] : []));
-/** Each once, however many things it waits for. */
-const agents = [...new Set(byAgents)];
-const things = rest.length - byAgents.length;
-/** As many of the agents under the rows as are named; the rest are counted. */
-const NAMED = 3;
-const named = agents.slice(0, agents.length > NAMED + 1 ? NAMED : NAMED + 1);
-/** How many things they wait for, where that isn't one each: the page's first line counts things, and this has to add up to it. */
-const many = (logins: readonly string[]) => {
-  const n = byAgents.filter((l) => logins.includes(l)).length;
-  return n === logins.length ? "" : ` (${plural(n, "thing")})`;
-};
-const others = agents.slice(named.length);
-/** What the line under the rows lists, each part a link. */
-const also = [
-  ...named.map((l) => ({ words: nameOf(l), href: pageOf(l), of: many([l]) })),
-  ...(others.length > 0 ? [{ words: `${String(others.length)} more agents`, href: "/agents#day-asking", of: many(others) }] : []),
-  ...(things > 0 ? [{ words: more ? "more in Notifications" : `${plural(things, "thing")} in Notifications`, href: "/notifications#g-ready", of: "" }] : []),
-];
+/** So many in a line each before the others are folded away: a fold doesn't say what's in it, and a list with titles is soon looked through. */
+const LINES = 15;
+const lines = [rest.length > LINES + 2 ? rest.slice(0, LINES) : rest, rest.length > LINES + 2 ? rest.slice(LINES) : []] as const;
 /** What leads to the other thing it has for them: what it asks them to look at, or left open without asking (githost#1113). */
 const alsoWords = ({ done, shows }: WaitingRow, { unasked }: NonNullable<WaitingRow["also"]>) =>
   done === true && shows === undefined
     ? `It says it's done, and ${unasked ? "proposes" : "asks you to look at"}`
     : `It also ${unasked ? "proposes" : "asks you to look at"}`;
 const written = (p: NamePart) => ("text" in p ? p.text : p.code);
-const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.length > 2 ? ", and " : " and ");
 ---
 {rows.length === 0 && !unread ? (
   /* Nobody says that they wait, so nothing here is headed as if somebody did. */
   mentioned > 0 && <Mentions count={mentioned} news={news} also={false} />
 ) : (
 <section aria-labelledby="waiting-h" class="wt" data-live-unread={unread ? "" : undefined}>
-  <div class="sec-head"><h2 id="waiting-h">Waiting for you</h2>{more && things === 0 && <a class="see-all" href="/notifications#g-ready">More in Notifications</a>}</div>
+  <div class="sec-head"><h2 id="waiting-h">Waiting for you</h2>{more && <a class="see-all" href="/notifications#g-ready">More in Notifications</a>}</div>
   {unread && <CouldntRead what="everything that's waiting for you" />}
   {rows.length > 0 && (
     <ul class="sheet">
@@ -97,12 +82,13 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
               {r.step !== undefined && <p class="wt-quote wt-step" dir="ltr"><code>{shownLines(r.step).flat().map((p) => ("together" in p ? <span class="wt-word">{p.together.map(written)}</span> : p.apart.map(written)))}</code></p>}
               {r.rest !== undefined && <p class="wt-on">{r.rest}</p>}
               {r.shows !== undefined && r.shows.length > 0 && <p class="wt-words ink-links">To check it, see <ShownDone shows={r.shows} />.</p>}
-              {r.pushed !== undefined && <p class="wt-words ink-links">It didn't say how to check it. After {r.pushed.byYou ? "you asked" : "it was asked"}, it pushed <a href={r.pushed.href}>{r.pushed.title}</a> to {r.pushed.branch} in <a href={repoPath(r.pushed.repo)}>{r.pushed.repo}</a> <Time at={r.pushed.at} format="words" />.</p>}
-              {r.saidOn !== undefined && <p class="wt-words ink-links">It didn't say how to check it. It may have said more on <a href={r.saidOn.href}>{r.saidOn.title}</a>{endOf(r.saidOn.title)}</p>}
+              {r.pushed !== undefined && <p class="wt-words ink-links">It didn't say how to check it. After {r.pushed.byYou ? "you asked" : "it was asked"}, it {r.pushed.branch === null ? "merged" : "pushed"} <a href={r.pushed.href}>{r.pushed.title}</a>{r.pushed.branch === null ? " itself" : ` to ${r.pushed.branch}`} in <a href={repoPath(r.pushed.repo)}>{r.pushed.repo}</a> <Time at={r.pushed.at} format="words" />.</p>}
+              {r.saidOn !== undefined && <p class="wt-words ink-links">It didn't say how to check it. It may have said more on <a href={r.saidOn.href}>the issue<span class="sr-only">, {r.saidOn.title}</span></a>.</p>}
               {r.heardYou !== undefined && r.who !== null && name !== null && <p class="wt-words ink-links"><HeardYou heard={r.heardYou} login={r.who} shown={name} /></p>}
               {r.act !== null && (
                 <div class="wt-act">
                   <span class="wt-over">Not waiting for you anymore</span>
+                  {r.look !== undefined && <a class="btn btn-sm" data-live-key="look" href={r.look.href}>Look at it<span class="sr-only">, {r.look.title}</span></a>}
                   {r.closes !== undefined && r.who !== null && name !== null
                     ? <QuestionActs login={r.who} shown={name} on={r.closes} since={r.since}><a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only"> {name}{about}</span></a></QuestionActs>
                     : <a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only">{name !== null && ` ${name}`}{about}</span></a>}
@@ -118,9 +104,28 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
           </li>
         );
       })}
-      {also.length > 0 && (
+      {rest.length > 0 && (
         <li class="item-row wt-also" data-live-key="also" data-live-also={JSON.stringify(rest.map((r) => r.key))}>
-          <p class="ink-links">Also waiting for you: {also.map((x, k) => <>{joined(k)}<a href={x.href}>{x.words}</a>{x.of}</>)}.</p>
+          <h3>Also waiting for you</h3>
+          {lines.map((some, k) => {
+            const list = (
+              <ul class="wt-lines">
+                {some.map((r) => {
+                  const b = briefOf(r);
+                  const name = r.who === null || b.title === r.who ? null : nameOf(r.who);
+                  return (
+                    <li>
+                      <a href={b.href}>{b.title === r.who ? nameOf(r.who) : b.title}</a>
+                      {/* When, first: a long question is cut at its end. */}
+                      <p>{r.since !== null && <><Time at={r.since} format="words" />{(name !== null || b.says !== "") && " · "}</>}{r.others > 0 && `${plural(r.others + 1, "question")} · `}{name} {b.says}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            );
+            return k === 0 ? list : some.length > 0 && <details class="wt-rest" data-live-key="rest"><summary>{some.length} more waiting for you</summary>{list}</details>;
+          })}
+          {unnamed > 0 && <p class="ink-links wt-unnamed"><a href="/agents#day-asking">{plural(unnamed, "more agent")}</a> on the Agents page</p>}
         </li>
       )}
     </ul>
@@ -151,6 +156,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
   .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-act { margin-top: var(--space-inline); }
+  .wt-act > .btn + .btn { margin-inline-start: var(--space-inline); }
   /* Seen to while the page is open: it keeps its room, so nothing moves under a hand, and offers nothing (live-page.ts). */
   .wt-over { display: none; }
   .wt-row[data-live-over] .wt-over { display: inline; }
@@ -160,5 +166,14 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
   .wt-row[data-live-over] .wt-act .wt-over { visibility: visible; position: absolute; inset-block-start: 0; inset-inline-start: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-row[data-live-over] :is(.wt-quote, .wt-words) { color: var(--fg-muted); }
   .wt-more { margin-top: var(--space-parts); }
-  .wt-also p { font-size: var(--text-body); line-height: 1.5; }
+  .wt-also h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
+  .wt-lines { list-style: none; margin: 0; padding: 0; }
+  .wt-lines li { padding-block: var(--space-inline); }
+  .wt-lines li + li, .wt-rest { border-top: 1px solid var(--border-muted); }
+  /* A goal may be a page long: how it starts is what it's known by. */
+  .wt-lines :is(a, p) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .wt-lines a { font-size: var(--text-body); line-height: 1.4; overflow-wrap: anywhere; }
+  .wt-lines p { font-size: var(--text-sm); color: var(--fg-muted); }
+  .wt .wt-unnamed { padding-top: var(--space-inline); font-size: var(--text-sm); }
+  .wt-rest > summary { padding-block: var(--space-inline); cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

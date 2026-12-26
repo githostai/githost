@@ -42,7 +42,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   let computer: PlayedComputer | undefined;
   let made = false;
   try {
-    step("three agents say that they're done, each its own way");
+    step("four agents say that they're done, each its own way");
     await must("POST", "/user/repos", {
       name: TAG,
       private: true,
@@ -107,6 +107,30 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await ends(rates, `Done in ${put.slice(0, 7)}.`, [
       { kind: "commit", ref: `${repo}@${put}` },
     ]);
+    // As one of the twenty did (githost#1121): it merges its own, tidies up after, and gives nothing to check.
+    const hours = await works("hours", "Say when the harbor is open");
+    await tool(team, hours.token, "commit_files", {
+      repo,
+      branch: "hours",
+      from: "main",
+      message: "Add the hours",
+      edits: [{ path: "hours.md", base: null, content: "Nine to five.\n" }],
+    });
+    const pull = Number(
+      field(
+        await tool(team, hours.token, "open_pull_request", {
+          repo,
+          head: "hours",
+          base: "main",
+          title: "The harbor's hours are on the page",
+          body: `Refs #${String(hours.issue)}.`,
+        }),
+        "number",
+      ),
+    );
+    await tool(team, hours.token, "merge_pull_request", { repo, number: pull });
+    await pushes(hours, "after.md", "Tidy up");
+    await ends(hours, "The hours are on the page.", []);
     const boats = await works("boats", "Find out which boat is rented most");
     await ends(boats, "The red one, by far.", []);
     await page.waitForTimeout(8_000);
@@ -123,12 +147,21 @@ export default async function walk(w: LiveWalk): Promise<void> {
       console.log(`SAID ${a.name}: ${said}`);
       check(
         `${a.name}: its row leads to the commit`,
-        (await row.locator(`a[href$="/${repo}/commit/${sha}"]`).count()) === 1,
+        (await row.locator(`a.btn[href$="/${repo}/commit/${sha}"]`).count()) ===
+          1,
         said,
       );
     };
     await leads(hall, cut);
     await leads(rates, put);
+    const mergedRow = flat(await rowOf(hours).innerText());
+    check(
+      `${hours.name}: its row leads to the pull request it merged`,
+      (await rowOf(hours)
+        .locator(`a.btn[href$="/${repo}/pull/${String(pull)}"]`)
+        .count()) === 1,
+      mergedRow,
+    );
     const none = flat(await rowOf(boats).innerText());
     check(
       `${boats.name}: with nothing pushed, Home claims nothing`,
@@ -138,7 +171,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     check(
       `${boats.name}: and leads to the issue, where its answer is`,
       (await rowOf(boats)
-        .locator(`a[href$="/${repo}/issues/${String(boats.issue)}"]`)
+        .locator(`a.btn[href$="/${repo}/issues/${String(boats.issue)}"]`)
         .count()) === 1,
       none,
     );
@@ -155,7 +188,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       }
     await page.emulateMedia({ colorScheme: "light" });
     await rowOf(hall)
-      .getByRole("link", { name: "Make our page shorter" })
+      .getByRole("link", { name: /^Look at it/ })
       .click();
     await page.waitForURL(/\/commit\//);
     await shot("commit", true);

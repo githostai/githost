@@ -26,6 +26,8 @@ import type * as Tenant from "../tenant.ts";
 import { EXCERPT_CHARS } from "../../events/excerpt.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as ViewsSql from "../views/views-sql.ts";
+import * as Needs from "../needs/needs.ts";
+import * as NeedsSql from "../needs/needs-sql.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
 import * as Listing from "./listing.ts";
 import * as IncidentSql from "./incident-sql.ts";
@@ -414,6 +416,11 @@ function youWroteTo(
   return said;
 }
 
+/** Whether the caller's token reads the words of an agent they answer for. */
+const readsWords = (access: Tenant.ContextAccess): boolean =>
+  TenantAuth.actsAsPrincipal(access) &&
+  StatusOps.lacksForWords(access).length === 0;
+
 /**
  * A page's rows as their reader sees them: what each is on (goalReader), each status
  * where they may read it (words-ops.ts), what it spends and the goal it was given only where they read the agent's, and for an organization, whether the person each chain starts from left it (one members
@@ -443,10 +450,7 @@ async function listedOf(
   );
   // Whoever answers for an agent reads what was said of its work (by it, the goal it was set, why it was
   // stopped), where their token reads what those may be about. Numbers, times and states ask for no more.
-  const words =
-    reader !== null && StatusOps.lacksForWords(access).length === 0
-      ? answers
-      : new Set<number>();
+  const words = readsWords(access) ? answers : new Set<number>();
   const others =
     reader === null
       ? new Map<number, WordsOps.Words>()
@@ -667,8 +671,14 @@ async function said(
   const onWord = (r: Listing.Row): boolean =>
     (r.held?.answeredAt ?? 0) >= now - Listing.RESTS_ON_WORD_MS;
   // And past those, the ones that rest on the caller's word, since nothing else reminds them of it (githost#1088).
+  const alsoAsking = askingOf(sql, caller).flatMap((id) =>
+    isNewest.has(id) ? [] : (ListingSql.select(sql, id) ?? []),
+  );
+  const seen = new Set<number>();
   const scanned = [
     ...newest,
+    // And the ones that have waited for the caller longest, which lead on Home (githost#1124).
+    ...alsoAsking.filter((r) => r.creatorId === caller).slice(0, led),
     ...(places.length > Listing.LED_SCAN
       ? ListingSql.selectAnswered(
           sql,
@@ -679,7 +689,7 @@ async function said(
           .filter((r) => onWord(r) && !isNewest.has(r.accountId))
           .slice(0, led)
       : []),
-  ];
+  ].filter((r) => !seen.has(r.accountId) && seen.add(r.accountId).size > 0);
   // For what it asked, or for whether the goal it says is done is: either way it goes on once they answer.
   const waitsOnCaller = (r: Listing.Row): boolean =>
     Listing.asksOf(r.asks, caller) ||
@@ -740,14 +750,27 @@ async function said(
           : Listing.isLiveRun(r.run.state)
             ? 3
             : 4;
+  const waited = (r: Listing.Row): number =>
+    !waitsOnCaller(r)
+      ? 0
+      : Listing.asksOf(r.asks, caller)
+        ? Listing.isLiveRun(r.run.state)
+          ? Number.MAX_SAFE_INTEGER
+          : (r.asks?.at ?? 0)
+        : (r.held?.claim?.at ?? r.held?.setAt ?? 0);
   const still = scanned.filter(quiet);
   const current = scanned.filter((r) => !quiet(r));
   const left = current.filter((r) => leaves.has(r.accountId));
   const others = current.filter((r) => !leaves.has(r.accountId));
   // What waits to be looked at has places of its own: a few forgotten ones would take every place there is.
   const shown = [left, others].flatMap((rows) =>
-    // Stable: within a rank, the order they last said something in.
-    rows.toSorted((a, b) => rank(a) - rank(b)).slice(0, led),
+    // Stable: within a rank, the order they last said something in. Of those that wait for the caller, whoever has waited
+    // longest leads, as on Home, and one that works on meanwhile comes after (githost#1124).
+    rows
+      .toSorted((a, b) =>
+        rank(a) === rank(b) ? waited(a) - waited(b) : rank(a) - rank(b),
+      )
+      .slice(0, led),
   );
   const isShown = new Set(shown.map((r) => r.accountId));
   // By when each was called done, not by when it last spoke: a finished agent says no more, and is soon past the rest.
@@ -798,13 +821,28 @@ async function said(
         shown.filter((r) => r.status === null),
       ),
       unasked: unasked.filter((u) => isShown.has(u.accountId)),
+      askedFor: readsWords(access)
+        ? [
+            ...scanned,
+            ...alsoAsking.filter((r) => !seen.has(r.accountId)),
+          ].flatMap((r) =>
+            !isShown.has(r.accountId) &&
+            waitsOnCaller(r) &&
+            r.held !== null &&
+            r.held.state !== "cleared" &&
+            r.held.sentence !== "" &&
+            readsStatus(access, r.accountId)
+              ? [{ accountId: r.accountId, sentence: r.held.sentence }]
+              : [],
+          )
+        : [],
       pushed: readableOf(
         access,
         shown.flatMap((r) =>
           r.held?.state === "says_done" &&
           r.held.claim?.evidence.length === 0 &&
           mayCallOf(r, caller)
-            ? (lastPushed(
+            ? (lastLanded(
                 access,
                 r.accountId,
                 Math.max(r.held.setAt, r.held.lastCall?.at ?? 0),
@@ -816,13 +854,56 @@ async function said(
   };
 }
 
+/** The agents that wait for `person`'s answer, as they were last told of them: at most Needs.MAX_NAMED, whoever has waited longest first. */
+function askingOf(sql: SqlStorage, person: number): readonly number[] {
+  const sent = NeedsSql.selectSent(sql, person);
+  return sent === null
+    ? []
+    : (Needs.standingOf(JSON.parse(sent))?.agents ?? []).flatMap((a) =>
+        a.need === "asks" ? [a.agentId] : [],
+      );
+}
+
 const HEADS = "refs/heads/";
 /** How many of an agent's newest pushes are looked at for one to a branch that still holds it. */
 const PUSHES_LOOK = 4;
 
 /**
+ * The pull request an agent last merged here itself since `since`, or else what it last pushed: a pull request's page
+ * says more of the work than a commit's, and what's pushed after a merge is mostly tidying up.
+ */
+function lastLanded(
+  access: Tenant.ContextAccess,
+  accountId: number,
+  since: number,
+): Listing.Pushed | undefined {
+  const { entity, sql } = access.context;
+  const [m] = ViewsSql.selectActed(
+    sql,
+    accountId,
+    since,
+    null,
+    "pulls.merged",
+    1,
+  );
+  const pull = Number(m?.subjectId);
+  return m !== undefined &&
+    m.tenantId === entity.tenantId &&
+    Number.isSafeInteger(pull) &&
+    pull > 0
+    ? {
+        accountId,
+        repoId: m.repoId,
+        on: { pull },
+        title: m.title === "" ? null : m.title,
+        at: m.at,
+      }
+    : lastPushed(access, accountId, since);
+}
+
+/**
  * What an agent last pushed here itself since `since`: to a branch, and not taken back there by a deletion or a forced
- * push after it. A merge's push isn't one, and says its pull request's words.
+ * push after it. A merge's push isn't one.
  */
 function lastPushed(
   { context: { entity, sql } }: Tenant.ContextAccess,
@@ -854,8 +935,7 @@ function lastPushed(
       return {
         accountId,
         repoId: r.repoId,
-        branch: ref.slice(HEADS.length),
-        oid,
+        on: { branch: ref.slice(HEADS.length), oid },
         title: r.title === "" ? null : r.title,
         at: r.at,
       };
