@@ -82,7 +82,7 @@ import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, org
 import { onMachine, runnerOf } from "@githost/auth/machine";
 import { appLine } from "../../lib/account/app-line";
 import { beganBeside } from "../../lib/started";
-import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
+import { closedThere, usd, usdBudget, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
 import { flash, load } from "../../lib/page";
@@ -1725,7 +1725,7 @@ const haltRunner = live === undefined ? null : (() => {
         <p class="pf-quiet ink-links">{maker === null ? <>{short} has no budget, so nothing limits what it spends.</> : maySetBudget ? (next === null || nextShown === null ? <>{short} has no budget, and nothing above it has one, so nothing limits what it spends.</> : <>{short} has no budget of its own: it spends from <a href={agentPath(next.login)}>{next.login}</a>'s, which has {leftOf(nextShown)}.</>) : <>{short} has no budget of its own: it spends from <a href={agentPath(maker)}>{maker}</a>'s, or from the nearest above that has one. If none has, nothing limits what it spends.</>}</p>
       )}
       {budget.budget !== null && <dl class="summary panel ledger-sum">
-        <div><dt>Budget</dt><dd>{usdExact(budget.budget)}</dd></div>
+        <div><dt>Budget</dt><dd>{usdBudget(budget.budget)}</dd></div>
         <div><dt>Spent</dt><dd class="ledger-words">{usdDown(budget.spent)}{usd(budget.spentBelow) !== usd(0) && <>, {usd(budget.spentBelow)} of it by agents sharing its budget</>}</dd></div>
         {budget.allotted > 0 && <div><dt>Given to its agents</dt><dd>{usd(budget.allotted)}</dd></div>}
         <div><dt>Left</dt><dd class="facts-line"><span>{usdDown(Math.max(0, budget.headroom ?? 0))}</span>{over > 0 && <span class="out-ink">{usd(over)} over</span>}{budget.exhausted && <span class="out-ink">out since {budget.exhaustedAt !== null ? <Time at={budget.exhaustedAt} /> : "its last turn"}</span>}</dd></div>

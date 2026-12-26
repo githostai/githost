@@ -14,11 +14,11 @@ import type {
 } from "@githost/lib/remote-control";
 import type { SessionSetup } from "@githost/lib/session-setup";
 import { issuePath } from "./format";
-import { usd, usdDown, usdExact, usdRow } from "./money";
+import { usd, usdBudget, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
 import type { StartCause } from "./started";
 
-export { usd, usdDown, usdExact, usdRow };
+export { usd, usdBudget, usdDown, usdExact, usdRow };
 export { sessionWords } from "./session-words.ts";
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
 
@@ -323,7 +323,7 @@ export function budgetWords(b: Budget): {
   const gone = b.spent + b.allotted;
   const over = gone > total;
   return {
-    spent: `${usdDown(b.spent)} spent of ${usdExact(total)}`,
+    spent: `${usdDown(b.spent)} spent of ${usdBudget(total)}`,
     rest: over
       ? `${usd(gone - total)} over`
       : `${usdDown(b.headroom ?? total - gone)} left`,

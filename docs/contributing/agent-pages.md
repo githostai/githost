@@ -284,8 +284,12 @@ A new fact about an agent is a row, unless somebody has to act on it.
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
   away, and by whom. The question's other figures are this agent's own.
 - **Changing it** ("Change it…") asks how much more it may spend, which is what people mean, and never for the total. The form
-  carries the budget and what had gone as it showed them: a budget that changed since is refused, and what's spent
-  meanwhile comes out of the amount.
+  carries the budget it showed, so one that changed since is refused. auth works out the total as it sets it.
+- **One limit for it and everyone under it** is a choice in that form, only where it gave its agents money (#1139). What they have
+  left is added up from the owner's list (`unspentUnder`, 1 call, only with the form open), which hears of a budget a moment
+  late and stops at 100 agents, and then says "at least". How much a person gave one directly isn't in the list, so that line has no
+  number. Until auth has it all back, `GET /budget` answers `gathering`, and the Budget section asks for itself again
+  (`Gathering.astro`). The new limit is said only once it's so.
 - **Giving it a budget** is beside where one is taken away, for an agent with none. All three are a person's: auth has an agent
   fund from its own budget instead. What has gone already is read from the newest line of the agent's own ledger, because
   the spending shown for an agent with no budget is out of its maker's. One given meanwhile stands.

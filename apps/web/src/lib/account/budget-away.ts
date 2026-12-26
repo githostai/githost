@@ -2,7 +2,7 @@
 // (auth's PUT /budget). Without a budget of its own, an agent an agent made spends from its maker's, or
 // the nearest above that has one, and where none has, nothing limits it, as for one a person made. auth
 // says which is so now (GET /budget/above), so whoever is about to agree reads only that.
-import { usd, usdDown, usdExact } from "../money.ts";
+import { usd, usdBudget, usdDown } from "../money.ts";
 
 /** What each gave it, less what went back to them, oldest first; not less what it spent. `by` null for people. */
 export interface Gave {
@@ -256,7 +256,7 @@ export function changedIt(
 ): string {
   return [
     r.left > 0
-      ? `${login} may spend ${usdDown(r.left)} more. Its budget is ${usdExact(r.budget)}, with what's gone.`
+      ? `${login} may spend ${usdDown(r.left)} more. Its budget is ${usdBudget(r.budget)}, with what's gone.`
       : `${login} has nothing left to spend: more has gone since you opened this.`,
     ...(r.back >= 0.005
       ? [`${usd(r.back)} went back to the budgets it came from.`]

@@ -16599,7 +16599,15 @@ export function register(on) {
       );
       // Change it: the form asks how much more it may spend, on top of the $5 it gave the one it made, and says that stays
       // theirs. A budget that changed since stands.
-      const changing = await b.get(`${tab}&change=1`);
+      // What its agents have left is the list's word, which hears of a budget a moment after it's given.
+      const changing = await until(
+        () => b.get(`${tab}&change=1`),
+        (x) =>
+          plain(x.html).includes(
+            "Its agents have $5.00 that they haven't spent.",
+          ),
+        "the form that changes its budget says what its agents have left",
+      );
       v = await audit(`${tab}&change=1`, changing.html);
       expect(
         (await b.get(tab)).html.includes("Change it…") &&
@@ -16607,10 +16615,7 @@ export function register(on) {
           /name="was"[^>]*value="25"/.test(changing.html) &&
           /id="change-amount"[^>]*value="20.00"/.test(changing.html) &&
           plain(changing.html).includes("Its agents keep the $5.00") &&
-          /type="radio" name="whose" value="one" checked/.test(changing.html) &&
-          plain(changing.html).includes(
-            "Its agents have $5.00 that they haven't spent.",
-          ),
+          /type="radio" name="whose" value="one" checked/.test(changing.html),
         `${tab}&change=1: ${changing.status} ${v.join("\n    ")}`,
       );
       for (const [was, amount, says, stands] of [
