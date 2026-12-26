@@ -1,7 +1,7 @@
 ---
 title: "Check a change against what you asked for"
 date: "2026-12-26"
-order: 4
+order: 5
 added: "2026-12-26T15:00:00Z"
 docs:
   label: "Merge a pull request"

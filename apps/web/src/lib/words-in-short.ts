@@ -1,7 +1,11 @@
 // What one page's changes come to, in a line: "1 sentence gone, 30 changed, 2 new" (githost#1095, #1103). Pure.
 import { counted } from "./format.ts";
 import type { ChangedWords } from "./changed-words.ts";
-import { type PageWords, pagesIn } from "./repo/words-changed.ts";
+import {
+  type PageWords,
+  pagesIn,
+  type WordsChanged,
+} from "./repo/words-changed.ts";
 
 export function inShort(
   { gone, changed, fresh, alike }: ChangedWords,
@@ -52,4 +56,35 @@ export function pagesInShort(pages: readonly PageWords[]): string {
     ...(hurt > 0 ? [`words gone or changed on ${of(hurt)}`] : []),
     ...(unread > 0 ? [`githost can't compare ${of(unread)}`] : []),
   ].join(", ");
+}
+
+/**
+ * What's gone, for beside the link to the finished page, which can't show what's missing from it (githost#1114): a sentence
+ * lost on several pages is one, and where that's all, `only` is the sentence. Undefined where nothing is known to be gone,
+ * which is never said: a page may not have been compared.
+ */
+export function goneInShort(
+  words: WordsChanged | "unread" | undefined,
+): { readonly says: string; readonly only: string | undefined } | undefined {
+  if (words === undefined || words === "unread") return undefined;
+  const lost = words.pages.filter(
+    (p) => p.is === "compared" && p.words.gone.length > 0,
+  );
+  const gone = new Set(
+    lost.flatMap((p) => (p.is === "compared" ? p.words.gone : [])),
+  );
+  const files = words.pages.filter((p) => p.is === "deleted").length;
+  const noun = lost.every((p) => p.is === "compared" && p.byLine)
+    ? "line"
+    : "sentence";
+  const all = gone.size + files;
+  if (all === 0) return undefined;
+  const parts = [
+    ...(gone.size > 0 ? [counted(gone.size, noun)] : []),
+    ...(files > 0 ? [counted(files, "whole file")] : []),
+  ];
+  return {
+    says: `${parts.join(" and ")} ${all === 1 ? "is" : "are"} gone`,
+    only: all === 1 ? [...gone][0] : undefined,
+  };
 }

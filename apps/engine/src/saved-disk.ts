@@ -128,8 +128,8 @@ class SavedDisk {
 
   /**
    * Its container is being ended without waiting for the save under way: the next start doesn't wait for it either,
-   * and one still to begin never does, as it would save the next container's disk. Answered before that start, it's
-   * kept all the same (#keep).
+   * and one still to begin never does, as it would save the next container's disk. Answered after this, it isn't kept
+   * (#keep): its container was destroyed under it, and nobody knows that such a disk is whole.
    */
   letGo(): void {
     this.#lets++;
@@ -163,7 +163,7 @@ class SavedDisk {
     const starts = this.#starts;
     const kept = container
       .snapshotContainer()
-      .then((made) => this.#keep(made, at, starts));
+      .then((made) => this.#keep(made, at, starts, lets));
     const limit = Promise.withResolvers<never>();
     const timer = setTimeout(() => {
       limit.reject(new Error("Cloudflare hasn't answered the save"));
@@ -187,12 +187,13 @@ class SavedDisk {
 
   /**
    * Keep a disk Cloudflare has saved, asked for at `at` and after `starts` starts. One answered past its limit is
-   * kept too, unless it's older than what's there: a newer save's, or a container started since.
+   * kept too, unless it's older than what's there (a newer save's, or a container started since) or was let go of.
    */
   #keep(
     { id, size }: { readonly id: string; readonly size: number },
     at: number,
     starts: number,
+    lets: number,
   ): SavedAt {
     const { kv, now } = this.#ports;
     const forgotten = this.#forgotten();
@@ -201,7 +202,11 @@ class SavedDisk {
       throw new Error("the codespace was deleted while its disk was saved");
     }
     const before = kv.get<DiskRecord>(DISK);
-    if (starts !== this.#starts || (before?.newest.at ?? -Infinity) > at) {
+    if (
+      starts !== this.#starts ||
+      lets !== this.#lets ||
+      (before?.newest.at ?? -Infinity) > at
+    ) {
       this.#owe([id], { why: "replaced", at: now() });
       throw new Error("the disk was saved too late to be the newest");
     }
@@ -224,8 +229,8 @@ class SavedDisk {
   /**
    * What the container's next start is from: its saved disk, or undefined where none was ever saved, and
    * then it's from its image. Throws for a deleted codespace, which is started from neither. Waits for a
-   * save under way, which is newer, until its limit or until it's let go of. Asked as the container starts: from then on this disk has another
-   * standing on it.
+   * save under way, which is newer, until its limit or until it's let go of. Asked as the container starts: from then on
+   * this disk has another standing on it.
    */
   async startFrom(): Promise<
     { readonly containerSnapshot: { readonly id: string } } | undefined

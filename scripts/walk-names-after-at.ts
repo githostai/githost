@@ -10,6 +10,8 @@ export const minutes = 10;
 const REPO = "harbor/host";
 const AGENT = "tide-tables";
 const LOGIN = `harbor/${AGENT}`;
+const ASKED =
+  "Say on the harbor's front page when the last ferry leaves in winter, and which quay it leaves from";
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 export default async function walk(w: Walk): Promise<void> {
@@ -20,6 +22,18 @@ export default async function walk(w: Walk): Promise<void> {
     sessions: seed.sessions,
   };
   const token = await sessionToken(team, AGENT);
+  const goal = await fetch(
+    `${base}/api/v3/users/${encodeURIComponent(LOGIN)}/goal`,
+    {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ sentence: ASKED }),
+    },
+  );
+  check("the agent has its goal", goal.ok, goal.status);
   const branch = `agents/zone-${String(Date.now())}`;
   await tool(team, token, "commit_files", {
     repo: REPO,
@@ -115,11 +129,45 @@ export default async function walk(w: Walk): Promise<void> {
       check(
         "phone: part of an agent's own name finds it",
         some.some((n) => n.startsWith(LOGIN)) &&
-          some.every((n) => n.includes("tab")),
+          some[0]?.includes("tab") === true,
         some,
       );
+      // The job is what somebody remembers: a word of it finds whoever has it, and the row says so.
+      await text.fill("");
+      await text.pressSequentially("@ferr");
+      await page.waitForTimeout(700);
+      const job = await settled(page);
+      const row = flat(
+        await page.locator(".suggest:visible > li").first().innerText(),
+      );
+      check(
+        "phone: a word of what an agent was asked for finds it, and its row says what that was",
+        job.length === 1 &&
+          job[0]?.startsWith(LOGIN) === true &&
+          row.includes("You asked: Say on the harbor's front page"),
+        [job, row],
+      );
+      await fits(page, "phone, a word of a goal");
+      // Whoever sees no word of theirs in the row takes it for a wrong match, so the row starts near it.
+      await text.fill("");
+      await text.pressSequentially("@quay");
+      await page.waitForTimeout(700);
+      await settled(page);
+      const late = flat(
+        await page
+          .locator(".suggest:visible .suggest-asked")
+          .first()
+          .innerText(),
+      );
+      check(
+        "phone: a word late in the goal is in its row",
+        late === "You asked: …in winter, and which quay it leaves from",
+        late,
+      );
+      await shot("phone-late");
+      await shot("phone-asked");
       await page.emulateMedia({ colorScheme: "dark" });
-      await shot("phone-some-dark");
+      await shot("phone-asked-dark");
       await page.emulateMedia({ colorScheme: "light" });
       await page
         .locator(".suggest:visible > li", { hasText: LOGIN })

@@ -9,6 +9,8 @@ import { sessionToken, tool, type Team } from "./play-agent.ts";
 export const minutes = 8;
 const AGENT = "tide-tables";
 const REPO = "harbor/host";
+/** Its own for each run, so it can be walked again on the same githost. */
+const HIRE = `hire-${String(Date.now())}`;
 const LOST = "Children under 12 wear a life jacket and go with an adult.";
 const RULES = ["Bring the boat back by six.", LOST, "Dogs are welcome."];
 const KEEP = "Every rule has to stay exactly as it is.";
@@ -74,19 +76,19 @@ export default async function walk(w: Walk): Promise<void> {
       )["commit"],
     );
 
-  await push("The rates page", "hire/rates.html", pageOf(RULES), null);
+  await push("The rates page", `${HIRE}/rates.html`, pageOf(RULES), null);
   const first = await ask(TITLE, `Make it shorter.\n\n- ${KEEP}`);
   const second = await ask("A map of the harbor", "Add one, please.");
   await start(first);
   const work = await push(
     "Shorten the rates page",
-    "hire/rates.html",
+    `${HIRE}/rates.html`,
     pageOf(RULES.filter((r) => r !== LOST)),
     pageOf(RULES),
   );
-  const tidy = await push("Notes", "hire/notes.txt", "Done.\n", null);
+  const tidy = await push("Notes", `${HIRE}/notes.txt`, "Done.\n", null);
   await start(second);
-  const map = await push("Add a map", "hire/map.txt", "A map.\n", null);
+  const map = await push("Add a map", `${HIRE}/map.txt`, "A map.\n", null);
 
   for (const [name, oid] of [
     ["work", work],
@@ -107,7 +109,7 @@ export default async function walk(w: Walk): Promise<void> {
             t.includes("You asked for") &&
             t.includes(KEEP) &&
             t.includes(`Gone ${LOST}`) &&
-            t.includes("The work took 2 commits.") &&
+            t.includes("The work took 2 commits, compared here as one:") &&
             !t.includes("Add a map") &&
             (await page.locator("h1.ch-title").innerText()) === TITLE,
           t.slice(0, 900),
@@ -150,11 +152,11 @@ export default async function walk(w: Walk): Promise<void> {
   const before = pageOf(RULES.filter((r) => r !== LOST));
   await push(
     "Add the last ferry",
-    "hire/rates.html",
+    `${HIRE}/rates.html`,
     before.replace("Dogs are welcome.", "The last ferry leaves at 18:40."),
     before,
   );
-  const last = await push("Tidy", "hire/tidy.txt", "Tidy.\n", null);
+  const last = await push("Tidy", `${HIRE}/tidy.txt`, "Tidy.\n", null);
   for (const width of [390, 1440])
     for (const colorScheme of ["light", "dark"] as const) {
       const as = `words-${String(width)}-${colorScheme}`;
@@ -171,8 +173,9 @@ export default async function walk(w: Walk): Promise<void> {
         said.includes("You asked for") &&
           said.includes(WORDS) &&
           said.includes("Use the winter times.") &&
-          said.includes("Dogs are welcome.") &&
-          said.includes("The work took 2 commits.") &&
+          // Its quotation marks are the style's, so they aren't in the text.
+          said.includes("1 sentence is gone: Dogs are welcome.") &&
+          said.includes("The work took 2 commits, compared here as one:") &&
           !said.includes("Add a map"),
         said.slice(0, 900),
       );
@@ -187,7 +190,7 @@ export default async function walk(w: Walk): Promise<void> {
     "Dogs are welcome.",
     "The last ferry leaves at 18:40.",
   );
-  const hut = "hire/hut.html";
+  const hut = `${HIRE}/hut.html`;
   await push("The hut's page", hut, pageOf(RULES), null);
   await api("PUT", `/users/${encodeURIComponent(`harbor/${AGENT}`)}/goal`, {
     sentence: "Say that we close in January",
@@ -196,7 +199,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await push(
     "Say it on the rates page",
-    "hire/rates.html",
+    `${HIRE}/rates.html`,
     now.replace("</ul>", "  <li>Closed in January.</li>\n</ul>"),
     now,
   );
@@ -218,8 +221,8 @@ export default async function walk(w: Walk): Promise<void> {
         (await words
           .getByRole("link", { name: "See the page, hut.html" })
           .isVisible()) &&
-          (await page.locator(".ch-see").innerText()) ===
-            "See the pages with their changes: hut.html, rates.html",
+          (await page.locator(".ch-see").allInnerTexts()).join(" / ") ===
+            `See the pages with their changes: hut.html, rates.html / 1 sentence is gone: ${LOST}`,
         (await words.innerText()).slice(0, 600),
       );
       check(
@@ -246,4 +249,46 @@ export default async function walk(w: Walk): Promise<void> {
       );
       check(`${as}: the page fits`, over <= 0, over);
     }
+
+  // One it merged itself, which nobody has walked by eye: what's gone, and each page, on the merged page.
+  const now2 = pageOf([
+    ...RULES.filter((r) => r !== LOST),
+    "Closed in January.",
+  ]);
+  await tool(team, token, "commit_files", {
+    repo: REPO,
+    branch: `agents/hut-${HIRE}`,
+    from: "main",
+    message: "The hut in winter",
+    edits: [
+      {
+        path: hut,
+        content: now2.replace("Dogs are welcome.", "The hut is heated."),
+        base: blobOf(now2),
+      },
+    ],
+  });
+  const opened = await tool(team, token, "open_pull_request", {
+    repo: REPO,
+    head: `agents/hut-${HIRE}`,
+    base: "main",
+    title: "The hut in winter",
+    body: "Says that the hut is heated.",
+  });
+  const number = Number(opened["number"]);
+  await tool(team, token, "merge_pull_request", { repo: REPO, number });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`${base}/${REPO}/pull/${String(number)}`);
+    await shot(`merged-${String(width)}`, true);
+    check(
+      `merged-${String(width)}: what's gone, and the page itself`,
+      (await page
+        .getByRole("link", { name: "See the page, hut.html" })
+        .isVisible()) &&
+        (await page.locator("section.words").innerText()).includes(
+          "Dogs are welcome.",
+        ),
+    );
+  }
 }
