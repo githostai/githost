@@ -24,8 +24,10 @@ import {
   Meter,
   HELD_ASK_MS,
   PERSON_SAID,
-  CD_GIT_HINT,
-  cdGitRefusal,
+  ONLY_THIS_REFUSED,
+  PERSON_DECIDES,
+  SEND_AGAIN,
+  refusedCommand,
   refusalOf,
   Purse,
   backText,
@@ -3955,7 +3957,6 @@ void describe("in Claude Code", () => {
       "tool.call",
       "tool.call",
       "tool.call",
-      "tool.call",
       "tool.check",
       "tool.check",
       "tool.describe",
@@ -4595,20 +4596,41 @@ void describe("asking again about the status", () => {
   });
 });
 
-void describe("a refused cd and git", () => {
-  void test("says why, and how to write it, only on a refusal of a command pairing cd with git", () => {
-    const no = "Permission to use Bash was denied: don't ask mode";
-    assert.equal(
-      cdGitRefusal("cd /work/repo && git status", no),
-      `${no}\n${CD_GIT_HINT}`,
-    );
-    assert.equal(cdGitRefusal("git -C /work/repo status", no), no);
-    assert.equal(cdGitRefusal("cd /work && ls", no), no);
-    assert.equal(cdGitRefusal("cdx gitk", no), no);
-    assert.equal(cdGitRefusal(undefined, no), no);
-    assert.match(CD_GIT_HINT, /git -C <absolute path>/);
-    assert.match(CD_GIT_HINT, /bash <path to the script>/);
-    assert.match(CD_GIT_HINT, /rather than stopping/);
+void describe("a refused command (githost#1119)", () => {
+  const no =
+    "Permission to use Bash has been denied because Claude Code is running in don't ask mode. STOP and explain to the user.";
+  const unread =
+    "Claude Code can't be sure it read this command the way the shell will. A command that deletes nothing can be sent again in plain syntax.";
+
+  void test("held because it couldn't be read: the reason, and how to write it, in place of the bare refusal", () => {
+    const said = refusedCommand(no, unread);
+    assert.ok(said.startsWith(ONLY_THIS_REFUSED));
+    assert.ok(said.includes(unread));
+    assert.ok(said.endsWith(SEND_AGAIN));
+    assert.doesNotMatch(said, /Permission to use Bash has been denied/);
+  });
+
+  void test("held by a guard that leaves no other way: the reason, and whom to tell", () => {
+    const said = refusedCommand(no, "Dangerous rm operation detected: '/'");
+    assert.ok(said.includes("Dangerous rm operation detected: '/'"));
+    assert.ok(said.endsWith(PERSON_DECIDES));
+    assert.ok(!said.includes(SEND_AGAIN));
+  });
+
+  void test("refused by a rule: that it was this command alone, and no other way", () => {
+    const denied =
+      "Permission to use Bash with command git push origin HEAD has been denied.";
+    for (const refused of [no, denied])
+      assert.equal(
+        refusedCommand(refused, undefined),
+        `${ONLY_THIS_REFUSED}\n${refused}`,
+      );
+  });
+
+  void test("any other refusal is answered as it came", () => {
+    const auto =
+      "Permission for this action was denied by the Claude Code auto mode classifier.";
+    assert.equal(refusedCommand(auto, unread), auto);
   });
 
   void test("reads a refusal as a deny, or as core's error result for a denied permission", () => {

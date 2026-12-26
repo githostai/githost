@@ -598,6 +598,23 @@ export function touchRule(): Unseen[] {
   return out;
 }
 
+/** Fields an iPhone zooms the page into (zoomRule). */
+// Checked at phone width, on every field the page holds, closed ones included: Safari on an iPhone zooms in when a field
+// whose letters are smaller than 16px takes focus, and stays zoomed. Playwright's WebKit doesn't, so nothing else
+// here would show it. styles/components.css sets them all under (pointer: coarse).
+export function zoomRule(): string[] {
+  const fields = document.querySelectorAll<HTMLElement>(
+    'textarea, select, input:not([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"], [type="hidden"], [type="range"], [type="color"]), [contenteditable="true"]',
+  );
+  return [...fields].flatMap((e) => {
+    const size = Number.parseFloat(getComputedStyle(e).fontSize);
+    if (size >= 16) return [];
+    const name =
+      e.getAttribute("name") ?? e.getAttribute("aria-label") ?? e.className;
+    return [`${e.tagName.toLowerCase()} "${name.slice(0, 40)}" at ${size}px`];
+  });
+}
+
 // One loud button per page: the page's main act is the one filled button (primary, Merge's green, or
 // a confirmation's red), so a reader sees at a glance what the page is for. Where a page saves in
 // sections, each section's Save is an ordinary button, and while a Confirm asks, the page's own
