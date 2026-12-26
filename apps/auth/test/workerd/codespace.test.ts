@@ -88,9 +88,13 @@ type Cursor = ReturnType<SqlStorage["exec"]>;
  * held until the test is over: what a route leaves to deliver could otherwise go inside that route's own count.
  */
 async function countAgentRows(): Promise<
-  () => { readonly read: number; readonly written: number }
+  () => {
+    readonly read: number;
+    readonly written: number;
+    readonly statements: readonly string[];
+  }
 > {
-  const cursors: Cursor[] = [];
+  const cursors: { readonly query: string; readonly cursor: Cursor }[] = [];
   await runInDurableObject(stubOf("agent"), async (instance, state) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
     const storage = instance.context?.storage ?? state.storage;
@@ -112,21 +116,25 @@ async function countAgentRows(): Promise<
       configurable: true,
       value: (query: string, ...bindings: unknown[]): Cursor => {
         const cursor = exec(query, ...bindings);
-        cursors.push(cursor);
+        cursors.push({ query, cursor });
         return cursor;
       },
     });
   });
   return () => {
     const sum = cursors.reduce(
-      (n, c) => ({
-        read: n.read + c.rowsRead,
-        written: n.written + c.rowsWritten,
+      (n, { cursor }) => ({
+        read: n.read + cursor.rowsRead,
+        written: n.written + cursor.rowsWritten,
       }),
       { read: 0, written: 0 },
     );
+    const statements = cursors.map(
+      ({ query, cursor }) =>
+        `${String(cursor.rowsRead)}/${String(cursor.rowsWritten)} ${query.replace(/\s+/g, " ").trim()}`,
+    );
     cursors.length = 0;
-    return sum;
+    return { ...sum, statements };
   };
 }
 
@@ -399,6 +407,8 @@ describe("an agent's codespace (program#394)", () => {
     await toldHome();
     const rows = await countAgentRows();
     const measured: Record<string, unknown> = {};
+    // Each route's statements, with the rows each read and wrote: a failure names them.
+    const statements = new Map<string, readonly string[]>();
     const measure = async (
       name: string,
       run: () => Promise<Response | { status: number }>,
@@ -407,9 +417,11 @@ describe("an agent's codespace (program#394)", () => {
       await toldHome();
       rows();
       const res = await run();
+      const { statements: ran, ...counted } = rows();
+      statements.set(name, ran);
       measured[name] = {
         status: res.status,
-        ...rows(),
+        ...counted,
         said:
           res instanceof Response && res.status >= 300
             ? (await res.text()).slice(0, 200)
@@ -487,11 +499,12 @@ describe("an agent's codespace (program#394)", () => {
       const route = ACCOUNT_ROUTES.find(
         (r) => r.method === method && r.path === path,
       );
+      const ran = [name, ...(statements.get(name) ?? [])].join("\n");
       expect(field(m, "status"), name).toBeLessThan(300);
-      expect(field(m, "read"), name).toBeLessThanOrEqual(
+      expect(field(m, "read"), ran).toBeLessThanOrEqual(
         route?.rows?.read ?? -1,
       );
-      expect(field(m, "written"), name).toBeLessThanOrEqual(
+      expect(field(m, "written"), ran).toBeLessThanOrEqual(
         route?.rows?.written ?? -1,
       );
     }
