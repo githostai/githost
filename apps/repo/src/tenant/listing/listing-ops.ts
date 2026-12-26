@@ -37,6 +37,30 @@ const invalid = (message: string): HttpError =>
 const agentIn = (text: string | null): number | string | null =>
   text !== null && /^[0-9]+$/.test(text) ? Number(text) : text;
 
+/** An instant one order alone takes, and needs: `machine-ended`'s or `machine-off`'s. */
+function sinceIn(
+  params: URLSearchParams,
+  name: "ended_since" | "off_since",
+  taken: boolean,
+): number | undefined {
+  const text = params.get(name);
+  if (taken !== (text !== null))
+    throw invalid(
+      name +
+        ": with sort=" +
+        (name === "ended_since" ? "machine-ended" : "machine-off") +
+        " alone",
+    );
+  if (text === null) return undefined;
+  const since = Number(text);
+  if (
+    !Number.isSafeInteger(since) ||
+    since < Date.now() - Listing.ENDED_WITHIN_MS
+  )
+    throw invalid(name + ": an instant within the last 25 hours, ms");
+  return since;
+}
+
 /** GET /agents/listing's question from its query, or a 422 for one no index serves. */
 function queryOf(params: URLSearchParams): Listing.Query {
   const sort = params.get("sort");
@@ -47,10 +71,11 @@ function queryOf(params: URLSearchParams): Listing.Query {
     sort !== "incident" &&
     sort !== "machine" &&
     sort !== "machine-ended" &&
+    sort !== "machine-off" &&
     sort !== "stopped"
   )
     throw invalid(
-      "sort: tree, changed, status, incident, machine, machine-ended or stopped",
+      "sort: tree, changed, status, incident, machine, machine-ended, machine-off or stopped",
     );
   const cause = params.get("cause");
   const about = params.get("about");
@@ -76,20 +101,13 @@ function queryOf(params: URLSearchParams): Listing.Query {
     throw invalid("repo: a repository's id");
   if (repo !== null && sort !== "machine")
     throw invalid("repo: in machine order only");
-  const endedText = params.get("ended_since");
-  const endedSince = endedText === null ? undefined : Number(endedText);
-  if ((sort === "machine-ended") !== (endedSince !== undefined))
-    throw invalid("ended_since: with sort=machine-ended alone");
+  const endedSince = sinceIn(params, "ended_since", sort === "machine-ended");
+  const offSince = sinceIn(params, "off_since", sort === "machine-off");
   if (
-    endedSince !== undefined &&
-    !(
-      Number.isSafeInteger(endedSince) &&
-      endedSince >= Date.now() - Listing.ENDED_WITHIN_MS
-    )
+    (sort === "machine-ended" || sort === "machine-off") &&
+    params.get("after") !== null
   )
-    throw invalid("ended_since: an instant within the last 25 hours, ms");
-  if (sort === "machine-ended" && params.get("after") !== null)
-    throw invalid("after: not in machine-ended order, which is one page");
+    throw invalid("after: not in " + sort + " order, which is one page");
   const limitText = params.get("limit");
   const limit = limitText === null ? 30 : Number(limitText);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > Listing.MAX_PAGE)
@@ -104,6 +122,7 @@ function queryOf(params: URLSearchParams): Listing.Query {
     creator,
     repo,
     endedSince,
+    offSince,
     withMe: withMeAsked(params),
     after: params.get("after"),
     limit,
@@ -504,6 +523,7 @@ async function list(
     creator: creator?.accountId ?? null,
     repo: q.repo,
     endedSince: q.endedSince,
+    offSince: q.offSince,
     after: q.after,
     limit: q.limit,
   });

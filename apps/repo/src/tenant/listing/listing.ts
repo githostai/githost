@@ -613,7 +613,8 @@ interface ListingQuery {
    * `tree`: path order; `changed`: newest change first; `status`: the live ones, and the
    * retired that said something, the one that spoke last first; `incident`: those one incident counts;
    * `machine`: those with a machine, by id (a person's codespaces); `machine-ended`: those whose session has ended and
-   * whose machine may still be on, the newest end first, on one page; `stopped`: the live ones that ran here,
+   * whose machine may still be on, the newest end first, on one page; `machine-off`: those whose session has ended and
+   * whose machine is off, the last to go off first, on one page; `stopped`: the live ones that ran here,
    * or were stopped, and aren't at work, newest change first.
    */
   readonly sort:
@@ -623,6 +624,7 @@ interface ListingQuery {
     | "incident"
     | "machine"
     | "machine-ended"
+    | "machine-off"
     | "stopped";
   /** The incident whose agents these are: `incident` order only, and required there. */
   readonly incident: Pick<ListingIncident, "cause" | "about"> | null;
@@ -638,6 +640,8 @@ interface ListingQuery {
   readonly repo: number | null;
   /** Since when their session ended, ms, at most ENDED_WITHIN_MS ago: `machine-ended` order only, and required there. */
   readonly endedSince?: number | undefined;
+  /** Since when their machine is off, ms, at most ENDED_WITHIN_MS ago: `machine-off` order only, and required there. */
+  readonly offSince?: number | undefined;
   /** Each row with the reader's own conversation with it (`withMe`). */
   readonly withMe: boolean;
   /** The previous page's `next`. */

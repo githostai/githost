@@ -7,7 +7,9 @@
 // each is said as what's known of it, and never as "nobody has it".
 //
 // For whoever may delete the secret (the page asks no sooner) and reads the organization's agents, which its Tenant
-// decides: anybody else is led to the pages instead. Calls: 3 at a repository, 2 at an organization.
+// decides: anybody else is led to the pages instead. Calls: 3 at a repository, 2 at an organization, and 1 more once
+// it's known when the secret was deleted: for those that were on and are off by now, which somebody may still have to ask
+// whether they saved it in a file (githost#1072).
 import { failureLine } from "@githost/lib/failure-line";
 import * as Tenant from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
@@ -26,6 +28,11 @@ export interface Running {
   readonly others: readonly string[];
   /** Of all of those, the ones with no session left to end, and what's said of each: only its machine is still on. */
   readonly over: ReadonlyMap<string, string>;
+  /**
+   * Those that may have had it whose machine went off since it was deleted. They have it no more, but a file they saved
+   * it in comes back as they start.
+   */
+  readonly off: readonly string[];
   /** There were more machines than one read answers. */
   readonly more: boolean;
 }
@@ -68,7 +75,7 @@ export function runningOf(
     ended,
   }: Readonly<Record<"here" | "all" | "ended", readonly MachineRow[]>>,
   goneAt: number | undefined,
-): Omit<Running, "more"> {
+): Omit<Running, "more" | "off"> {
   const forHere = [
     ...here,
     ...ended.filter(
@@ -109,12 +116,45 @@ export function runningOf(
   };
 }
 
+/**
+ * Of `rows`, those that may have had what was deleted from `gone.first` on and whose machine went off since: at a
+ * repository, started for it or for none that's named. Each once, without those still named (`on`).
+ */
+export function offOf(
+  org: string,
+  repoId: number | undefined,
+  rows: readonly MachineRow[],
+  gone: Gone,
+  on: readonly string[],
+): readonly string[] {
+  const named = new Set(on);
+  return [
+    ...new Set(
+      rows
+        .filter(
+          (r) =>
+            r.machine?.state === "Shutdown" &&
+            r.machine.since >= gone.first - CLOCKS_MS &&
+            (r.createdAt ?? 0) <= gone.last + CLOCKS_MS &&
+            (repoId === undefined || (r.machine.repoId ?? repoId) === repoId),
+        )
+        .map((r) => `${org}/${r.login}`),
+    ),
+  ].filter((login) => !named.has(login));
+}
+
+/** When the first and the last of the secrets the page speaks of were deleted. */
+export interface Gone {
+  readonly first: number;
+  readonly last: number;
+}
+
 /** Undefined where it isn't the reader's to know, there's no organization, or it couldn't be read: the page leads on instead. */
 export async function stillRunning(
   s: Services,
   { level, kind, mayChange }: Place,
-  /** When the newest of those deleted was; undefined: just now, or not yet. */
-  goneAt?: number,
+  /** Undefined: just now, or not yet. */
+  gone?: Gone,
 ): Promise<Running | undefined> {
   if (kind !== "codespaces" || !mayChange) return undefined;
   const org =
@@ -124,19 +164,28 @@ export async function stillRunning(
         ? level.org
         : undefined;
   if (org === undefined) return undefined;
-  const machines = (repo: number | null, endedSince?: number) =>
+  const machines = (
+    repo: number | null,
+    since: { readonly ended?: number; readonly off?: number } = {},
+  ) =>
     onTenant(s, "tenant agents with a machine", (on) =>
       Tenant.listing(
         on,
         { tenantId: org.id },
         {
-          sort: endedSince === undefined ? "machine" : "machine-ended",
+          sort:
+            since.off !== undefined
+              ? "machine-off"
+              : since.ended !== undefined
+                ? "machine-ended"
+                : "machine",
           incident: null,
           below: null,
           ready: false,
           creator: null,
           repo,
-          endedSince,
+          endedSince: since.ended,
+          offSince: since.off,
           withMe: false,
           after: null,
           limit: MOST,
@@ -145,25 +194,47 @@ export async function stillRunning(
     );
   const now = Date.now();
   try {
-    const [here, all, ended] = await Promise.all([
+    const [here, all, ended, off] = await Promise.all([
       level.kind === "repository"
         ? machines(level.id)
         : { agents: [], next: null },
       machines(null),
-      machines(null, now - OUTLIVES_MS),
+      machines(null, { ended: now - OUTLIVES_MS }),
+      // By itself: a home on the release before refuses this order, and those still on are named all the same.
+      gone === undefined
+        ? undefined
+        : machines(null, {
+            off: Math.max(gone.first - CLOCKS_MS, now - OUTLIVES_MS),
+          }).catch((error: unknown) => {
+            console.error(failureLine("secrets: which agents went off", error));
+            return undefined;
+          }),
     ]);
     if (here === null || all === null || ended === null) return undefined;
+    const repoId = level.kind === "repository" ? level.id : undefined;
+    const on = runningOf(
+      org.login,
+      repoId,
+      {
+        here: here.agents,
+        all: all.agents,
+        ended: ended.agents.filter((r) => outlives(r, now)),
+      },
+      gone?.last,
+    );
     return {
-      ...runningOf(
-        org.login,
-        level.kind === "repository" ? level.id : undefined,
-        {
-          here: here.agents,
-          all: all.agents,
-          ended: ended.agents.filter((r) => outlives(r, now)),
-        },
-        goneAt,
-      ),
+      ...on,
+      // One that's asleep has its row among those with a machine, off or not.
+      off:
+        gone === undefined
+          ? []
+          : offOf(
+              org.login,
+              repoId,
+              [...here.agents, ...all.agents, ...(off?.agents ?? [])],
+              gone,
+              [...on.here, ...on.others],
+            ),
       more: here.next !== null || all.next !== null || ended.next !== null,
     };
   } catch (error) {

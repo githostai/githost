@@ -28,6 +28,7 @@ import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingMachineEnded0001 from "../../../migrations/listing-machine-ended/0001-index.sql";
+import listingMachineOff0001 from "../../../migrations/listing-machine-off/0001-index.sql";
 import listingMachineLive0001 from "../../../migrations/listing-machine-live/0001-index.sql";
 import listingMachineLive0002 from "../../../migrations/listing-machine-live/0002-drop.sql";
 import listingTeamLive0001 from "../../../migrations/listing-team-live/0001-index.sql";
@@ -310,6 +311,13 @@ const listingMigrations: readonly Migration[] = [
     name: "index",
     sql: listingMachineEnded0001,
   },
+  // One that went off after its agent's session, by when: whoever deleted a secret asks its agent about files.
+  {
+    aspect: "listing-machine-off",
+    version: 1,
+    name: "index",
+    sql: listingMachineOff0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -462,6 +470,9 @@ const WITH_MACHINE = "machine_size IS NOT NULL AND run_state <> 'none'";
  */
 const MACHINE_ENDED =
   "machine_size IS NOT NULL AND run_state = 'none' AND machine_state NOT IN ('Shutdown', 'Queued')";
+/** One whose machine is off by now: the condition of agent_listing_machine_off (migrations/listing-machine-off), likewise. */
+const MACHINE_OFF =
+  "machine_size IS NOT NULL AND run_state = 'none' AND machine_state = 'Shutdown'";
 
 const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
@@ -2123,6 +2134,8 @@ function page(
     readonly repo: number | null;
     /** Since when their session ended, ms: machine-ended order alone. */
     readonly endedSince?: number | undefined;
+    /** Since when their machine is off, ms: machine-off order alone. */
+    readonly offSince?: number | undefined;
     readonly after: string | null;
     readonly limit: number;
   },
@@ -2156,6 +2169,19 @@ function page(
           MACHINE_ENDED +
           " AND run_since >= ? ORDER BY run_since DESC LIMIT ?",
         q.endedSince ?? Number.MAX_SAFE_INTEGER,
+        q.limit + 1,
+      )
+      .toArray()
+      .map(fromRow);
+  if (q.sort === "machine-off")
+    return sql
+      .exec<Row>(
+        "SELECT " +
+          COLUMNS +
+          " FROM agent_listing INDEXED BY agent_listing_machine_off WHERE " +
+          MACHINE_OFF +
+          " AND machine_since >= ? ORDER BY machine_since DESC LIMIT ?",
+        q.offSince ?? Number.MAX_SAFE_INTEGER,
         q.limit + 1,
       )
       .toArray()
