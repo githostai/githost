@@ -5,6 +5,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
+import * as SpendSql from "../listing/spend-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import * as Spent from "./spent.ts";
@@ -30,13 +31,14 @@ const MAX_DAYS = 31;
 /** Rows of each table a step lets go of. */
 const PRUNED = 50;
 
-/** The most GET /agents/spent reads: each look, who is spending now, the names, the team's row, its money's, and the access. */
+/** The most GET /agents/spent reads: each look, who is spending now, the names, the team's row, its money's, who has no limit, and the access. */
 const READ_ROWS =
   2 * (LOOK.kept + 2 * LOOK.recent) +
   2 * LOOK_NOW +
   NAMED +
   SHOWN * (LOOK_ON.kept + 2 * LOOK_ON.recent + 1) +
-  20;
+  SpendSql.NO_LIMIT.look +
+  22;
 
 /** The most `heard` and `prune` read and write in a step of `n` listing rows. */
 const stepRows = (n: number) => ({
@@ -310,6 +312,7 @@ function readOf(
           login: SpentSql.nameOf(sql, accountId).login,
         })),
     },
+    budgets: SpendSql.budgets(sql, SpendSql.total(sql)),
     goals: goalsIn(sql, SpentSql.TEAM, bounds, now, LOOK, SHOWN),
   };
 }

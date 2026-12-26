@@ -31,6 +31,8 @@ const DAYS = 7;
 const SHOWN = 25;
 /** Of those spending now, over every owner. */
 const NAMED = 50;
+/** Of those with no limit, over every owner. */
+const NO_LIMIT_NAMED = 3;
 
 /** What was spent on, as the answer says it. */
 export type SpentOn =
@@ -172,6 +174,7 @@ export async function spent(
     usd: usd(g.microUsd),
     days: g.days.map(usd),
   });
+  const held = r.read.flatMap(({ a }) => a.budgets.left ?? []);
   const placed = new Map(agents.map((x, i) => [x.agent.accountId, i]));
   /** Where it is in `agents`; after them all where it isn't. */
   const place = (id: number) => placed.get(id) ?? SHOWN;
@@ -212,6 +215,23 @@ export async function spent(
         )
         .toSorted((x, y) => place(x.id) - place(y.id))
         .slice(0, NAMED),
+    },
+    // What's left of all their budgets as of now, each dollar once: null where none has one. And who has no limit: made
+    // by a person, with no budget, and not stopped. Those it made have none either, unless given one.
+    budgets: {
+      left_usd: held.length === 0 ? null : usd(held.reduce((n, x) => n + x, 0)),
+      no_limit: {
+        agents_count: r.read.reduce(
+          (n, { a }) => n + a.budgets.noLimit.agents,
+          0,
+        ),
+        more: r.read.some(({ a }) => a.budgets.noLimit.more),
+        agents: r.read
+          .flatMap(({ owner, a }) =>
+            a.budgets.noLimit.who.map((w) => agentShape(owner, w)),
+          )
+          .slice(0, NO_LIMIT_NAMED),
+      },
     },
     // How many agents spent something, those not named included; null where that isn't counted.
     agents_count: r.read.reduce<number | null>(

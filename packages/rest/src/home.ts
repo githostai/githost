@@ -739,7 +739,7 @@ function spendShape(
       left === null || lastHour <= 0
         ? null
         : iso(now + (left / lastHour) * 3_600_000),
-    unlimited_agents_count: read.reduce((n, { a }) => n + a.unlimited, 0),
+    unlimited_agents_count: read.reduce((n, { a }) => n + a.noLimit.agents, 0),
     leads: leads.map(({ owner, l }) => ({
       agent: {
         login: login(owner) + "/" + l.login,

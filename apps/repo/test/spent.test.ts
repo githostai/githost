@@ -146,6 +146,66 @@ describe("where the money went", () => {
     await made(HELPER, "helper", [LEAD, A.person]);
   });
 
+  it("says how it ends: what's left of every budget once, and who has none", async () => {
+    const now = Date.now();
+    const read = async () => {
+      const res = await send(
+        person(A.person),
+        "GET",
+        "/agents/spent?at=" + daysTo(now, 1).join(","),
+      );
+      expect(res.status).toBe(200);
+      return (await res.json<Spent.Val>()).budgets;
+    };
+    const money = (
+      id: number,
+      seq: number,
+      spentSoFar: number,
+      budget: number | null,
+      allotted: number,
+    ) =>
+      deliver(id, [
+        {
+          type: "account/spend",
+          seq,
+          at: seq,
+          accountId: id,
+          spent: spentSoFar,
+          budget,
+          allotted,
+          exhaustedAt: null,
+          own: spentSoFar,
+          ownSince: null,
+        },
+      ]);
+    const lead = { accountId: LEAD, login: "lead" };
+    // Neither has a budget: the lead is named though it never spent, and the one it made is limited by nothing but the lead.
+    expect(await read()).toEqual({
+      left: null,
+      noLimit: { agents: 1, more: false, who: [lead] },
+    });
+    // $100, of which it spent 10 and gave the helper 40, who spent 15: 50 and 25.
+    await money(LEAD, 3, 10, 100, 40);
+    await money(HELPER, 3, 15, 40, 0);
+    expect(await read()).toEqual({
+      left: 75,
+      noLimit: { agents: 0, more: false, who: [] },
+    });
+    // The lead's is taken away: the helper's still stands. And a stopped one spends nothing.
+    await money(LEAD, 4, 10, null, 0);
+    expect(await read()).toEqual({
+      left: 25,
+      noLimit: { agents: 1, more: false, who: [lead] },
+    });
+    await within((sql) =>
+      sql.exec(
+        "UPDATE agent_listing SET stopped_at = 5 WHERE account_id = ?",
+        LEAD,
+      ),
+    );
+    expect((await read()).noLimit.agents).toBe(0);
+  });
+
   it("counts all an agent spent, though it's retired before the next step and tells the rest after", async () => {
     const now = Date.now();
     const issue = "mona/site#12";

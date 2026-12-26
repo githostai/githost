@@ -179,16 +179,34 @@ interface ListingIncidents {
   readonly total: { readonly incidents: number; readonly agents: number };
 }
 
+/**
+ * The agents nothing limits (githost#1134): made by a person, with no budget, and nobody stopped them. Those they made
+ * spend without a limit too, unless they have a budget of their own.
+ */
+interface ListingNoLimit {
+  readonly agents: number;
+  /** There are more than that. */
+  readonly more: boolean;
+  /** The few that spent most lately, by their name in this Tenant. */
+  readonly who: readonly {
+    readonly accountId: number;
+    readonly login: string;
+  }[];
+}
+
+/** How the team's spending ends, in micro-dollars. */
+interface ListingBudgets {
+  /** What's left of the budgets its agents hold; null when none holds one. */
+  readonly left: number | null;
+  readonly noLimit: ListingNoLimit;
+}
+
 /** GET /agents/spend's answer, in micro-dollars. */
-interface ListingSpending {
+interface ListingSpending extends ListingBudgets {
   /** The team's spend in each of the reader's days asked. */
   readonly days: readonly number[];
   /** The team's spend in the hour to now: its pace. */
   readonly lastHour: number;
-  /** What's left of the budgets its agents hold; null when none holds one. */
-  readonly left: number | null;
-  /** Agents made by a person with no budget of their own. */
-  readonly unlimited: number;
   /** When counting began; null before anything was heard. */
   readonly since: number | null;
   readonly leads: readonly {
@@ -987,6 +1005,8 @@ export type {
   ListingPushed as Pushed,
   ListingUnasked as Unasked,
   ListingTeam as Team,
+  ListingBudgets as Budgets,
+  ListingNoLimit as NoLimit,
   ListingSpending as Spending,
   ListingStatus as Status,
   ListingStartableAnswer as StartableAnswer,

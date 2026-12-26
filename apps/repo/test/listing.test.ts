@@ -877,7 +877,7 @@ describe("the owner's listing row", () => {
       days: [0, 3_000_000],
       lastHour: 3_000_000,
       left: 9_000_000,
-      unlimited: 0,
+      noLimit: { agents: 0, more: false, who: [] },
       // One made by a person spent today: the leads are those right below it.
       leads: [{ accountId: below, login: "below", days: [0, 2_000_000] }],
     });
