@@ -73,7 +73,7 @@ const rows = agents.flatMap((a) => {
         )}
         {r.goal?.merged !== undefined && <p class="hl-merged ink-links">You merged {r.goal.merged.title === null ? "the pull request that shows it" : <a href={pullPath(r.goal.merged.repo, r.goal.merged.number)}>{r.goal.merged.title}</a>} <Time at={r.goal.merged.at} format="words" />, so this is done.{r.goal.merged.mayTakeBack && <> Something still missing? <a href={`${accountPath(r.login, "agent")}?goal=not-yet#goal`}>Not yet…<span class="sr-only"> {r.shown}</span></a></>}</p>}
         {r.held !== null && <p class="hl-asked ink-links">{r.held.line}</p>}
-        {r.wroteBack !== null && r.stopped === null && <p class="hl-back"><WroteBack back={r.wroteBack} self={self} shown={r.shown} offline={r.offline} /></p>}
+        {r.wroteBack !== null && r.stopped === null && <p class="hl-back"><WroteBack back={r.wroteBack} self={self} shown={r.shown} offline={r.offline} onGithost={r.onGithost} /></p>}
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.act === "fund" ? "Out of budget" : `${r.stopped.chosen ? "Stopped " : "Can't go on: "}${r.stopped.why}`}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : <>

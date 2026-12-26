@@ -76,6 +76,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   heardYou: null,
   inTurn: false,
   offline: null,
+  onGithost: false,
   working: false,
   stopped: null,
   rests: null,

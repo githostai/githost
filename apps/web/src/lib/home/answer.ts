@@ -874,6 +874,8 @@ export interface Replied {
   readonly next: Next;
   /** Its computer, as a sentence calls it. */
   readonly computer: string;
+  /** It runs on githost's own machine, and not on somebody's computer. */
+  readonly onGithost: boolean;
 }
 
 /** Whether they have anything to do about those they wrote back to: only for one that should have begun (githost#1089). */
@@ -882,10 +884,10 @@ function repliedWords(replied: readonly Replied[]): string {
   if (only === undefined) return "";
   const all = (next: Next) => replied.every((r) => r.next === next);
   if (replied.length === 1)
-    return `You wrote back to ${only.name}, and it ${nextWords(only.next, only.computer)}.${only.next === "late" ? " Its computer may be off." : ""}`;
+    return `You wrote back to ${only.name}, and it ${nextWords(only.next, only.computer, only.onGithost)}.${only.next !== "late" ? "" : only.onGithost ? " Write to it if it stays that way." : " Its computer may be off."}`;
   const them = `You wrote back to ${String(replied.length)} of your agents`;
   return all("soon")
-    ? `${them}, and they go on by themselves, unless their computers are off.`
+    ? `${them}, and they go on by themselves${replied.every((r) => r.onGithost) ? "" : replied.some((r) => r.onGithost) ? ", unless a computer one runs on is off" : ", unless their computers are off"}.`
     : all("late")
       ? `${them}, and they haven't gone on yet.`
       : `${them}.`;

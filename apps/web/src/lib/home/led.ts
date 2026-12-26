@@ -300,6 +300,8 @@ export interface LedAgent extends AgentSaid {
   readonly wroteBack: Spoke["wroteBack"];
   /** The computer it's asleep on, where that's offline: by name to whoever is told it. */
   readonly offline: { readonly computer: string | null } | null;
+  /** It runs on githost's own machine: its row has one only then. One since moved to somebody's computer still has it. */
+  readonly onGithost: boolean;
   /** It's in a turn: what it asked on an issue or in a message can wait, since it goes on meanwhile (githost#157). */
   readonly inTurn: boolean;
   /** Its session is live and not held: starting, at work, or between turns. */
@@ -899,6 +901,7 @@ export function ledOf(
           ? null
           : { id: a.wroteBack.account, at: a.wroteBack.at },
       offline: a.offline === null ? null : { computer: a.offline.computer },
+      onGithost: a.machine !== null,
       stopped: stoppedOf(a, viewer),
       rests,
       since: [],
