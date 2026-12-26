@@ -373,7 +373,7 @@ export function statePieces(
           {
             // What its person writes has it try once, whatever date Claude gave (auth's personAskedSince).
             text: r.manage
-              ? " Once you post this, it tries Claude again. If its usage isn't back yet, it reads this then."
+              ? " Once you post this, it tries Claude again. If its usage isn't back yet, it reads this once the limit resets."
               : " It reads this then.",
           },
         ];
