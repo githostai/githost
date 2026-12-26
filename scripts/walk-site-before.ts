@@ -143,7 +143,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the agent that did the work reported it, and it says so",
     /Reported by .*tide-tables.*, whose work this is,/.test(says) &&
-      says.includes(first.slice(0, 8)),
+      says.includes(`for the newest changes, ${first.slice(0, 8)}`),
     says,
   );
 

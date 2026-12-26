@@ -165,9 +165,9 @@ const since = await leftOff(s, found.repoId, num);
 // and which other repositories its cross-references come from the viewer reads (1, only when
 // there are any). And where the viewer left off, first (1),
 // and its agent's goal, for whoever merges it (1), and once it's merged, whether it's live (lib/repo/went-out.ts: 2, and at most 3 more once something else is there).
-// While it's open, what it does to the words of its pages (lib/repo/words-changed.ts: at most 7, none where it has no such page),
+// While it's open, what it does to the words of its pages (lib/repo/words-changed.ts: at most 3, none where it has no such page),
 // and where its newest commit has been put online (lib/repo/went-out.ts: 1).
-// At most 34 here, the shell's 2 included; 36 with both menus narrowed.
+// At most 30 here, the shell's 2 included; 32 with both menus narrowed.
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since, askedAs: name })).catch(async (e: unknown) => {
     // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.

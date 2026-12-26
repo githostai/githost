@@ -41,7 +41,7 @@ const more = site.places.length - shown.length;
         {p.open !== undefined ? (
           <>
             <p class="site-open"><a href={p.open.href} rel="nofollow noopener noreferrer">Open {p.open.host}</a>{shown.length > 1 && <span class="site-says"> · {p.environment}</span>}</p>
-            <p class="site-says ink-links">Reported{p.by === "workflow" ? <> by <strong>this pull request's workflow</strong></> : p.by !== undefined && <> by <Who name={p.by.login} kind={kindOf(p.by)} showKind you="within" />{p.by.login === author && <strong>, whose work this is,</strong>}</>} <Time at={p.at} /> for <Oid oid={head} />.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener noreferrer">How it got there{on(p.log)}</a></>}</p>
+            <p class="site-says ink-links">Reported{p.by === "workflow" ? <> by <strong>this pull request's workflow</strong></> : p.by !== undefined && <> by <Who name={p.by.login} kind={kindOf(p.by)} showKind you="within" />{p.by.login === author && <strong>, whose work this is,</strong>}</>} <Time at={p.at} /> for the newest changes, <Oid oid={head} />.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener noreferrer">How it got there{on(p.log)}</a></>}</p>
           </>
         ) : (
           <p class:list={["site-now ink-links", { "site-bad": p.now === "failed" }]}>
