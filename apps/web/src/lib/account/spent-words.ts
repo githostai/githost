@@ -163,9 +163,13 @@ const aboutLeft = (n: number): string =>
 
 /**
  * How their spending ends (githost#1134): what's left of all their budgets, and who has none. Undefined where there's
- * neither to say.
+ * neither to say. What's left is said of them all, so it isn't where some weren't read (`all` false), or where there may
+ * be somebody with no limit whom nobody counted.
  */
-export function endsOf(budgets: Spent["budgets"]):
+export function endsOf(
+  budgets: Spent["budgets"],
+  all: boolean,
+):
   | {
       /** Whom nothing limits, to name. */
       readonly logins: readonly string[];
@@ -178,7 +182,9 @@ export function endsOf(budgets: Spent["budgets"]):
     }
   | undefined {
   if (budgets === null) return undefined;
-  const { left_usd: left, no_limit: none } = budgets;
+  const none = budgets.no_limit;
+  const left =
+    all && (none.agents_count > 0 || !none.more) ? budgets.left_usd : null;
   const logins = none.agents.flatMap((a) => a.login ?? []);
   const more = none.agents_count - logins.length;
   const free = none.agents_count > 0;

@@ -51,22 +51,26 @@ void describe("where the money went, in words", () => {
       named = 0,
       more = false,
       stopped = false,
+      all = true,
     ) =>
-      endsOf({
-        left_usd,
-        no_limit: {
-          agents_count,
-          more,
-          agents: Array.from({ length: named }, (_, i) => ({
-            login: `ada/a${String(i)}`,
-            id: i,
-            type: "Bot" as const,
-            html_url: null,
-            stopped,
-          })),
+      endsOf(
+        {
+          left_usd,
+          no_limit: {
+            agents_count,
+            more,
+            agents: Array.from({ length: named }, (_, i) => ({
+              login: `ada/a${String(i)}`,
+              id: i,
+              type: "Bot" as const,
+              html_url: null,
+              stopped,
+            })),
+          },
         },
-      });
-    assert.equal(endsOf(null), undefined);
+        all,
+      );
+    assert.equal(endsOf(null, true), undefined);
     assert.equal(of(null), undefined);
     assert.equal(
       of(418.97)?.left,
@@ -95,6 +99,11 @@ void describe("where the money went, in words", () => {
       left: "The others can spend about $20 more before their budgets stop them.",
     });
     assert.equal(of(null, 50, 3, true)?.others, "at least 47 others");
+    // Some weren't read, or weren't counted: nothing is said of them all, and who has no limit still is.
+    assert.equal(of(0, 0, 0, false, false, false), undefined);
+    assert.equal(of(20, 1, 1, false, false, false)?.left, undefined);
+    assert.equal(of(20, 1, 1, false, false, false)?.one, "up");
+    assert.equal(of(0, 0, 0, true), undefined);
   });
 
   void it("says who most of it is, where a few are", () => {

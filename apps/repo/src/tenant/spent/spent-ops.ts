@@ -37,8 +37,9 @@ const READ_ROWS =
   2 * LOOK_NOW +
   NAMED +
   SHOWN * (LOOK_ON.kept + 2 * LOOK_ON.recent + 1) +
-  SpendSql.NO_LIMIT.look +
-  22;
+  // Each looked at, and one agent under each that's stopped.
+  2 * SpendSql.NO_LIMIT.look +
+  23;
 
 /** The most `heard` and `prune` read and write in a step of `n` listing rows. */
 const stepRows = (n: number) => ({

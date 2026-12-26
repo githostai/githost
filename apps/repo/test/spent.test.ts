@@ -212,9 +212,26 @@ describe("where the money went", () => {
       left: null,
       noLimit: { agents: 1, more: false, who: [{ ...lead, stopped: true }] },
     });
-    // With everyone under it, nobody spends.
+    const helper = (column: "budget" | "stopped_at", to: number | null) =>
+      within((sql) =>
+        sql.exec(
+          `UPDATE agent_listing SET ${column} = ? WHERE account_id = ?`,
+          to,
+          HELPER,
+        ),
+      );
+    const free = async () => (await read()).noLimit.agents;
+    // The helper has a budget of its own again, or is stopped as well: nothing goes on without a limit.
+    await helper("budget", 40);
+    expect(await free()).toBe(0);
+    await helper("budget", null);
+    await helper("stopped_at", 6);
+    expect(await free()).toBe(0);
+    // Stopped with everyone under it, nobody spends, until one of them is started again.
     await stop("mona/lead");
-    expect((await read()).noLimit.agents).toBe(0);
+    expect(await free()).toBe(0);
+    await helper("stopped_at", null);
+    expect(await free()).toBe(1);
   });
 
   it("counts all an agent spent, though it's retired before the next step and tells the rest after", async () => {
@@ -630,6 +647,25 @@ describe("where the money went", () => {
     const now = Date.now();
     const goals = 20;
     await within((sql) => {
+      // More stopped leads than are looked at, each with an agent under it that goes on.
+      const put = (id: number, path: string, stopped: number | null) =>
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, created, stopped_at) VALUES (?, ?, '', ?, 0, 1, ?)",
+          id,
+          "s" + String(id),
+          path,
+          stopped,
+        );
+      for (let i = 0; i < 60; i++) {
+        const path = CreatorPath.creatorPath(
+          A.person,
+          [],
+          9_000 + i,
+          () => true,
+        );
+        put(9_000 + i, path, 5);
+        put(9_100 + i, path + CreatorPath.segment(9_100 + i), null);
+      }
       for (let g = 0; g < goals; g++)
         for (const at of [now - DAY, now])
           SpentOps.heard(

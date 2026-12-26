@@ -54,7 +54,7 @@ const usual = read?.usual ?? null;
 /** Who a day that's high is mostly of: the reason, beside the amount. */
 const most = s === null || usual?.high !== true ? undefined : mostOf(s);
 /** How it ends, as of now: not beside a day that's over. */
-const ends = s === null || (s.day !== null && s.day !== now) ? undefined : endsOf(s.budgets);
+const ends = s === null || (s.day !== null && s.day !== now) ? undefined : endsOf(s.budgets, s.left_out.length === 0);
 const budgetForm = (login: string) => `${sessionsPath(login, { give: "1" })}#give`;
 const dates = s?.days.map((d) => d.date) ?? [];
 const from = dates[0] === undefined ? "" : dateWords(dates[0]);

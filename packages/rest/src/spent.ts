@@ -6,6 +6,7 @@ import * as Tenant from "@githost/repo/tenant";
 import { invalid } from "./body.ts";
 import type { Deps } from "./deps.ts";
 import {
+  countedSince,
   dateOf,
   dayStart,
   eachOwner,
@@ -178,13 +179,7 @@ export async function spent(
     }))
     .toSorted((x, y) => y.microUsd - x.microUsd)
     .slice(0, SHOWN);
-  const since = r.read.reduce<number | null>(
-    (latest, { a }) =>
-      a.since === null || latest === null
-        ? (latest ?? a.since)
-        : Math.max(latest, a.since),
-    null,
-  );
+  const since = countedSince(r.read);
   /** Who it is, as each list names it: null once it's deleted. */
   const agentShape = (
     owner: number,

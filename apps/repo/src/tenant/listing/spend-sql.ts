@@ -295,8 +295,9 @@ function total(sql: SqlStorage): Total {
 
 /**
  * The agents nothing limits: a person made each and gave it no budget, whether or not it has spent anything yet. A
- * stopped one is there only where it made others and they weren't stopped with it. Named are the `named` that spent most
- * in the days kept, of the `look` counted. At most `look` + 1 rows.
+ * stopped one is there only while an agent under it is up with no budget of its own, however it was stopped. Named are
+ * the `named` that spent most in the days kept, of the `look` looked at, those that are up first. At most `look` + 1 rows,
+ * and one more for each that's stopped.
  */
 function noLimit(
   sql: SqlStorage,
@@ -304,17 +305,29 @@ function noLimit(
   named: number,
 ): Listing.NoLimit {
   const rows = sql
-    .exec<{ id: number; login: string; spent: number; stopped: number }>(
-      "SELECT account_id AS id, login, spend_total AS spent, stopped_at IS NOT NULL AS stopped FROM agent_listing INDEXED BY agent_listing_no_limit " +
+    .exec<{
+      id: number;
+      login: string;
+      spent: number;
+      stopped: number;
+      counts: number;
+    }>(
+      "SELECT id, login, spent, stopped, stopped = 0 OR EXISTS (SELECT 1 FROM agent_listing AS b " +
+        "INDEXED BY agent_listing_goes_on WHERE b.budget IS NULL AND b.revoked_at IS NULL AND b.stopped_at IS NULL " +
+        "AND length(b.path) > 32 AND b.path > l.path AND b.path < l.path || ?) AS counts FROM (" +
+        "SELECT account_id AS id, login, path, spend_total AS spent, stopped_at IS NOT NULL AS stopped " +
+        "FROM agent_listing INDEXED BY agent_listing_no_limit " +
         "WHERE budget IS NULL AND revoked_at IS NULL AND length(path) <= 32 " +
-        "AND (stopped_at IS NULL OR (stopped_top IS NULL AND created > 0)) LIMIT ?",
+        "AND (stopped_at IS NULL OR created > 0) ORDER BY stopped_at LIMIT ?) AS l",
+      CreatorPath.RANGE_END,
       look + 1,
     )
     .toArray();
+  const free = rows.slice(0, look).filter((r) => r.counts === 1);
   return {
-    agents: Math.min(rows.length, look),
+    agents: free.length,
     more: rows.length > look,
-    who: rows
+    who: free
       .toSorted((a, b) =>
         a.spent === b.spent ? b.id - a.id : b.spent - a.spent,
       )
