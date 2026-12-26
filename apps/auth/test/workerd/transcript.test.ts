@@ -2535,7 +2535,7 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     await doing("idle");
     await keep(3, 4);
     const write = writer();
-    await write(woke(0, words(1, "Show me")) + looked(1, 1, 2, 3, 4));
+    await write(woke(0, words(1, "Show me")) + uses(1) + looked(1, 1, 2, 3, 4));
     await write(says(2, "There."));
     expect(await picturesWith([1])).toEqual([[[3, 4], 0]]);
     await inAgent((c) => {
