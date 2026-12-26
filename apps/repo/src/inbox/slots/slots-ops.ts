@@ -36,6 +36,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { addressed } from "../inbox-addressed.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import type * as Ctx from "../inbox-context.ts";
+import { openSockets } from "../../sockets.ts";
 import {
   APPROVAL,
   actorOf,
@@ -1865,20 +1866,14 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
     // What waits may wake the agent: judged after every turn, fired or folded, unless a channel is
     // open to hear it (its close judges).
     if (due.length > 0)
-      WakeOps.settled(
-        context,
-        t,
-        context.state
-          .getWebSockets()
-          .some((s) => s.readyState === WebSocket.OPEN),
-      );
+      WakeOps.settled(context, t, openSockets(context.state).length > 0);
   });
   await offer(context, t, SETTLE_ROLE_CALLS);
   storage.transactionSync(() => {
     const next = SlotsSql.nextDue(sql);
     // What its repositories kept back goes to an open channel when its wait ends.
     const wait =
-      context.state.getWebSockets().length > 0
+      openSockets(context.state).length > 0
         ? SlotsSql.nextWaitEnd(sql, t)
         : null;
     const at = Math.min(next ?? Infinity, wait ?? Infinity);
@@ -2115,7 +2110,7 @@ async function clear(
     }
     // An open channel hears the rest without asking: what's behind a line dropped or not reached is
     // offered at once, and one kept back when its wait ends.
-    if (context.state.getWebSockets().length === 0) return;
+    if (openSockets(context.state).length === 0) return;
     const at = changed ? t : SlotsSql.nextWaitEnd(sql, t);
     if (at !== null) settleAt(sql, at);
   });
@@ -2458,8 +2453,16 @@ function waiting(
 }
 
 /**
- * Offer what's ready on the principal's open channels: per socket, one "ready" frame of what's in
- * its token's scope (kept on the socket at accept). Nothing when no channel is open. A send
+ * The channels whose wait goes on, asked again after anything awaited. A channel is one wait: its client
+ * closes it at the first delivery or word of an answer, so what's sent after that, or to one that's
+ * closing, is read by nobody and would wait out its lease (LEASE_MS) before the next wait has it.
+ */
+const waits = (context: Ctx.Context): readonly WebSocket[] =>
+  openSockets(context.state).filter((ws) => !WordOps.over(ws));
+
+/**
+ * Offer what's ready on the channels that wait: per socket, one "ready" frame of what's in
+ * its token's scope (kept on the socket at accept). Nothing when none does. A send
  * isn't a subrequest (the DO's own accepted sockets), and the Tenants are asked once for them all.
  */
 async function offer(
@@ -2471,20 +2474,19 @@ async function offer(
   const cleared = await clear(
     context,
     t,
-    context.state.getWebSockets().map(socketScope),
+    waits(context).map(socketScope),
     false,
     most,
   );
   if (cleared === null) return 0;
-  for (const ws of context.state.getWebSockets()) {
-    // Its wait ended with word of an answer: what's ready goes to the next one.
-    if (WordOps.told(ws)) continue;
+  for (const ws of waits(context)) {
     const delivery = hand(context, t, socketScope(ws), false, cleared);
     if (delivery === null) continue;
     const frame: Inbox.ChannelFrame = { kind: "ready", delivery };
     offered += delivery.threads.length;
     try {
       ws.send(JSON.stringify(frame));
+      WordOps.end(ws);
     } catch (error) {
       console.warn(failureLine("inbox channel: a send failed", error));
     }
