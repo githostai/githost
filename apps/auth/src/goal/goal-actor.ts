@@ -1,8 +1,10 @@
 // The goal aspect's queued work: telling a supervisor that the agent says its goal is done, or that
-// their call on it was overruled (goal/message), after the request that did it.
+// their call on it was overruled (goal/message), after the request that did it; and telling the repository of the
+// issue that's its goal (goal-issue-ops.ts).
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import type * as Goal from "./goal.ts";
+import * as GoalIssueOps from "./goal-issue-ops.ts";
 import * as GoalOps from "./goal-ops.ts";
 
 /** Tell `to` something `from` did about this agent's goal; `attempt`: failures before it. */
@@ -43,7 +45,7 @@ interface GoalLook {
   readonly at: number;
 }
 
-type Message = GoalAnswered | GoalMessage | GoalLook;
+type Message = GoalAnswered | GoalIssueOps.Message | GoalMessage | GoalLook;
 
 const goalPolicies: Queue.Policies<Message> = {
   "goal/answered": {
@@ -53,6 +55,14 @@ const goalPolicies: Queue.Policies<Message> = {
     cost: 2,
     // Nothing of its own, or its successor queued: the directory names the repository, and the Inbox keeps the question.
     rows: { read: 5, written: 5 },
+  },
+  "goal/issue": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Only this tells an issue's repository that the issue is the agent's goal: lost, what whoever set the goal answers there never wakes the agent, or goes on waking it for work it has left. Queued so setting a goal waits on no repository, and one waiting takes in the changes after it. It reads the goal as it is when it runs, so a repeat says the same.",
+    cost: GoalIssueOps.ISSUE_COST,
+    // The goal, its account, its chain and what was told last; then what's told now.
+    rows: { read: 20, written: 6 },
   },
   "goal/look": {
     kind: "must-not-be-lost",
@@ -76,6 +86,8 @@ async function receiveGoalMessage(
   message: Message,
 ): Promise<void> {
   if (message.type === "goal/look") GoalOps.lookAgain(access.context, message);
+  else if (message.type === "goal/issue")
+    await GoalIssueOps.tell(access.context);
   else if (message.type === "goal/answered")
     await GoalOps.tellAnswered(access.context, message);
   else await GoalOps.tellMessage(access.context, message);

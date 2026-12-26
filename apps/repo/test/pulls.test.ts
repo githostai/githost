@@ -14,6 +14,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import { describe, expect, it } from "vitest";
 import { OLDEST_FIRST } from "../src/issues/comment-order.ts";
+import * as GoalsSql from "../src/goals/goals-sql.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesListSql from "../src/issues/issues-list-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -1504,6 +1505,144 @@ describe("pulls: reviews", () => {
       openedAndAssigned: [MINE],
       pull: [MINE],
       pullColleague: [],
+    });
+  });
+
+  it("a comment that names nobody asks the agent whose goal the issue is to look now, when it's from whoever gave it that (githost#1131)", async () => {
+    const MINE = AGENT_IDS + 7;
+    const LEAD = AGENT_IDS + 8;
+    const THEIRS = AGENT_IDS + 9;
+    const mine = acting(MINE, "write", OWNER);
+    const lead = acting(LEAD, "write", OWNER);
+    const member = acting(OTHER, "write");
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      let at = T0;
+      const issue = (): number =>
+        IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title: "Tides" }, mentions: [] },
+          (at += 1),
+        ).number;
+      const goal = (
+        agentId: number,
+        on: number | null,
+        setBy: number,
+        setByPerson: number | null = null,
+        ownerId = OWNER,
+        told = (at += 1),
+      ): void =>
+        GoalsSql.put(sql, agentId, {
+          ownerId,
+          chain: [],
+          goal: on === null ? null : { number: on, setBy, setByPerson },
+          at: told,
+        });
+      const pageSays = (n: number, by: Issues.Acting) => {
+        const row = IssuesSql.selectRow(sql, n);
+        if (row === undefined) throw new Error("no such issue");
+        return IssuesOps.hearsBefore(sql, by, row);
+      };
+      /** Whom `by`'s comment asks to look now, and that the page says the same beforehand. */
+      const says = (
+        n: number,
+        by: Issues.Acting,
+        mentions: readonly number[] = [],
+      ): readonly number[] => {
+        const before = pageSays(n, by);
+        const { commentId, waits = [] } = IssuesOps.commentOn(
+          access,
+          by,
+          { number: n, body: "Not after six.", mentions },
+          (at += 1),
+        );
+        const told = (
+          IssuesSql.selectMentionsHeard(sql, "issue-comment", [commentId]).get(
+            commentId,
+          ) ?? []
+        )
+          .map((h) => h.accountId)
+          .toSorted((a, b) => a - b);
+        if (mentions.length === 0)
+          expect(before.now.toSorted((a, b) => a - b)).toEqual(told);
+        expect(waits).toEqual([]);
+        return told;
+      };
+      const n = issue();
+      const nobody = says(n, owner);
+      // A lead of the owner's gave it its goal.
+      goal(MINE, n, LEAD, OWNER);
+      const given = {
+        nobody,
+        person: says(n, owner),
+        lead: says(n, lead),
+        itself: says(n, mine),
+        colleague: says(n, member),
+        // Nobody learns whose goal it is from the page.
+        colleaguesPage: pageSays(n, member),
+        namingAPerson: says(n, owner, [OTHER]),
+        namingAnother: says(n, owner, [THEIRS]),
+        leadReads: says(n, { ...lead, role: "read" }),
+      };
+      // Another owner's agent, set to work here by somebody who can write here, then only read.
+      const away = issue();
+      goal(THEIRS, away, OTHER, null, PERSON);
+      const another = {
+        setter: says(away, member),
+        setterReads: says(away, { ...member, role: "read" }),
+        itsPerson: says(away, acting(PERSON, "write")),
+        owner: says(away, owner),
+      };
+      // The issue is somebody else's to do: the agent it was given to as its goal hears all the same.
+      const row = IssuesSql.selectRow(sql, n);
+      if (row === undefined) throw new Error("no such issue");
+      IssuesOps.setAssignees(access, owner, row, [OTHER], (at += 1));
+      const assigned = says(n, owner);
+      // Three with one goal: each is told, and the page says so.
+      goal(LEAD, n, OWNER);
+      goal(THEIRS, n, OWNER);
+      const three = says(n, owner);
+      // Its goal is another issue now; a telling from before that comes late changes nothing.
+      const next = issue();
+      goal(MINE, next, OWNER);
+      goal(MINE, n, OWNER, null, OWNER, T0);
+      const replaced = says(n, owner);
+      const moved = says(next, owner);
+      goal(MINE, null, OWNER);
+      return {
+        given,
+        another,
+        assigned,
+        three,
+        replaced,
+        moved,
+        ended: says(next, owner),
+      };
+    });
+    expect(out).toEqual({
+      given: {
+        nobody: [],
+        person: [MINE],
+        lead: [MINE],
+        itself: [],
+        colleague: [],
+        colleaguesPage: { now: [], waits: [], asked: [] },
+        namingAPerson: [],
+        namingAnother: [THEIRS],
+        leadReads: [],
+      },
+      another: {
+        setter: [THEIRS],
+        setterReads: [],
+        itsPerson: [THEIRS],
+        owner: [],
+      },
+      assigned: [MINE],
+      three: [MINE, LEAD, THEIRS],
+      replaced: [LEAD, THEIRS],
+      moved: [MINE],
+      ended: [],
     });
   });
 

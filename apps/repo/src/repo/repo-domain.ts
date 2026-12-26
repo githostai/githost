@@ -36,6 +36,8 @@ import { routeProtection } from "../protection/protection-http.ts";
 import { routePushHooks } from "../pushhooks/pushhooks-http.ts";
 import * as PushHooksCalls from "../pushhooks/pushhooks-calls-ops.ts";
 import * as PushHooksStop from "../pushhooks/pushhooks-stop.ts";
+import { routeGoals } from "../goals/goals-http.ts";
+import * as GoalsSql from "../goals/goals-sql.ts";
 import { routeSpend } from "../spend/spend-http.ts";
 import * as SpendSql from "../spend/spend-sql.ts";
 import { routeReleases } from "../releases/releases-http.ts";
@@ -203,6 +205,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...WebhooksSql.migrations,
   ...PushHooksSql.migrations,
   ...SpendSql.migrations,
+  ...GoalsSql.migrations,
   ...ActedSql.migrations,
   ...ObjectsSql.migrations,
   ...RetentionSql.migrations,
@@ -247,6 +250,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   starts: routeStarts,
   provenance: routeProvenance,
   "push-hooks": routePushHooks,
+  goals: routeGoals,
   spend: routeSpend,
   // POST /commits is the commits aspect's; GET /commits/:oid/pulls is the pulls aspect's.
   commits: (access, routing) =>

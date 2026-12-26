@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../migrations/goal/0002-tables.sql";
 import heard0001 from "../../migrations/goal-heard/0001-heard.sql";
+import issueTold0001 from "../../migrations/goal-issue-told/0001-told.sql";
 import pulls0001 from "../../migrations/goal-pulls/0001-pulls.sql";
 import type * as Session from "../session/session.ts";
 import * as Goal from "./goal.ts";
@@ -14,6 +15,7 @@ const goalMigrations: readonly Migration[] = [
   { aspect: "goal", version: 2, name: "tables", sql: migration0002 },
   { aspect: "goal-heard", version: 1, name: "heard", sql: heard0001 },
   { aspect: "goal-pulls", version: 1, name: "pulls", sql: pulls0001 },
+  { aspect: "goal-issue-told", version: 1, name: "told", sql: issueTold0001 },
 ];
 
 type GoalRow = {
@@ -328,8 +330,48 @@ function selectActs(
     .map(({ said, ...row }) => ({ ...row, ...GoalJson.said(row.kind, said) }));
 }
 
+/** What the repository of the issue that's its goal was told last. */
+interface IssueTold {
+  /** Null where there was no such repository. */
+  readonly repoId: number | null;
+  readonly version: number;
+}
+
+/** What was told last of an issue being its goal; undefined where nothing stands told. */
+function selectIssueTold(
+  sql: SqlStorage,
+  accountId: number,
+): IssueTold | undefined {
+  return sql
+    .exec<{ repoId: number | null; version: number }>(
+      "SELECT repoId, version FROM GoalIssueTold WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+}
+
+/** Keep what was told; undefined once it was told that the goal ended. */
+function setIssueTold(
+  sql: SqlStorage,
+  accountId: number,
+  told: IssueTold | undefined,
+): void {
+  if (told === undefined)
+    sql.exec("DELETE FROM GoalIssueTold WHERE accountId = ?", accountId);
+  else
+    sql.exec(
+      "INSERT INTO GoalIssueTold (accountId, repoId, version) VALUES (?, ?, ?) " +
+        "ON CONFLICT (accountId) DO UPDATE SET repoId = excluded.repoId, version = excluded.version",
+      accountId,
+      told.repoId,
+      told.version,
+    );
+}
+
 export {
   goalMigrations as migrations,
+  selectIssueTold,
+  setIssueTold,
   call,
   claim,
   clear,
