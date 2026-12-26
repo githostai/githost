@@ -393,6 +393,9 @@ suggested over the other.
   somebody it doesn't answer to wait for its next turn where it has no budget, and the box says that. New
   readers knew who could read a message and asked, every one of them, when the agent would
   ([#599](https://githost.ai/githost/githost/issues/599)).
+- **A start that would leave its saved keys behind says so above Send,** since none works on somebody's own computer, and links
+  to a start that has them. The form it opens (`?on=keys`) never has a computer picked: githost or a codespace where only
+  one is there to choose, and nothing where both are. What was typed in the box comes along, there and by **What should it do?**
 - **Sending never starts an agent that someone stopped.** The words wait, and Start is its own button.
 - **"Not read yet" becomes "Read"** once the agent has taken them. Nothing links what an agent sent to what it was told,
   so the page claims only the order: the first thing it said after it read yours.
