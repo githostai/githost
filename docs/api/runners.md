@@ -620,7 +620,7 @@ Each session in `GET …/sessions` shows `role` and `guide` `{role, program, com
 text, set_at, set_by}` (null without a role). A role set at the start has `set_at` equal to the
 session's `started_at`; one set anew has it in milliseconds, each later than the last, so a role
 recast twice in a second is still told apart. `text` is null for a fine-grained token, unless it's the
-agent's own: it's files of the program's repository, which the token may not read. One that doesn't read [the agent's goal](accounts.md#an-agents-goal) gets `goal` null with `"goal_withheld": true`, and `kept`, `event`, `triggering_actor` and `rule` null, with the guide's `program`, `commit` and `files`. The text is kept while the session lives, for
+agent's own: it's files of the program's repository, which the token may not read. One that doesn't read [the agent's goal](accounts.md#an-agents-goal) gets `goal` null with `"goal_withheld": true`, and `kept`, `event`, `triggering_actor`, `rule`, `workdir`, `fresh_why`, `ended_why` and `wake_refused` null, with the guide's `program`, `commit` and `files`. `ending` still says its `cause`, and `wake_refused` is there only for a session that was refused. The text is kept while the session lives, for
 githost's plugin to give the agent, at start and after every compaction. A renew, and a start
 that resumes a stopped session, keep its role, read again as the program has it now, unless given another, or `"role": null` for none. `PATCH …/sessions/<id> {"role", "program"?}` sets a live
 session's role anew (null clears it), and the agent hears it as one line, as it does a new goal.

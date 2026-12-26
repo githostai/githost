@@ -304,7 +304,13 @@ function sessionOut(
     // On githost because its agent's computer was "offline" or "full".
     overflowed: s.overflowed ?? null,
     ...(s.state === "asleep" && s.wakeRefused !== null
-      ? { wake_refused: s.wakeRefused.replace(/^failed: /, "") }
+      ? {
+          // Null where the token doesn't read why.
+          wake_refused:
+            s.wakeRefused === ""
+              ? null
+              : s.wakeRefused.replace(/^failed: /, ""),
+        }
       : {}),
     ...("usage" in s
       ? {

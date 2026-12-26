@@ -1270,15 +1270,17 @@ function asleepWords(live: Session.List["sessions"][number]): string {
   if (live.waitsUntil !== null)
     return "is asleep until its Claude limit resets, and nothing wakes it before then";
   if (live.wakeRefused !== null) {
-    const why = lowerFirst(live.wakeRefused.replace(/\.$/, ""));
+    // Empty where the token doesn't read why.
+    const said = lowerFirst(live.wakeRefused.replace(/\.$/, ""));
+    const why = said === "" ? "" : ": " + said;
     const row = isCause(live.stopCause) ? causeRow(live.stopCause) : undefined;
     if (row?.next === "fund")
       return (
-        "is asleep, and writing to it won't wake it until it's funded: " + why
+        "is asleep, and writing to it won't wake it until it's funded" + why
       );
     if (row?.next === "renew")
       return (
-        "is asleep, and writing to it won't wake it. renew_agent starts it fresh, on the same goal: " +
+        "is asleep, and writing to it won't wake it. renew_agent starts it fresh, on the same goal" +
         why
       );
     if (
@@ -1289,11 +1291,12 @@ function asleepWords(live: Session.List["sessions"][number]): string {
         Date.now(),
       ) !== null
     )
-      return "is asleep, and githost tries again by itself to wake it: " + why;
+      return "is asleep, and githost tries again by itself to wake it" + why;
     if (row?.messageWakes === true)
-      return "is asleep, and wakes when someone writes to it: " + why;
+      return "is asleep, and wakes when someone writes to it" + why;
     return (
-      "is asleep: " + why + ". Once that's put right, writing to it wakes it"
+      (said === "" ? "is asleep, and couldn't be woken" : "is asleep" + why) +
+      ". Once that's put right, writing to it wakes it"
     );
   }
   return "is asleep, and wakes when someone writes to it";

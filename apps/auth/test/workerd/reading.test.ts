@@ -27,15 +27,15 @@ const SESSION: Record<
   renews: ["always", "s0"],
   resumes: ["always", "s0"],
   resumed: ["always", false],
-  // Its runner's own sentences about its machine and its end.
-  freshWhy: ["always", "the folder was gone"],
+  // Its runner's own sentences about its machine and its end, which can name a repository.
+  freshWhy: ["words", "MARK folder was gone"],
   nativeId: ["always", "n1"],
-  workdir: ["always", "/work/scout"],
+  workdir: ["words", "/work/MARK"],
   endedAt: ["always", 2],
-  endedWhy: ["always", "canceled"],
+  endedWhy: ["words", "failed: MARK end"],
   stopCause: ["always", null],
   unheardAt: ["always", null],
-  wakeRefused: ["always", "full"],
+  wakeRefused: ["words", "MARK full"],
   waitsUntil: ["always", null],
   wakeAgainAt: ["always", null],
   queued: ["always", true],
@@ -45,7 +45,7 @@ const SESSION: Record<
   remoteControlLink: ["always", null],
   asking: ["always", { for: null, since: 1 }],
   setup: ["files", { skipped: "MARK setup" }],
-  failedTurn: ["always", null],
+  failedTurn: ["words", { cause: "turn-refused", why: "MARK turn", at: 1 }],
   model: ["always", "claude-opus-5-6"],
   effort: ["always", "medium"],
   modelFrom: ["always", "role"],
@@ -87,6 +87,12 @@ const SESSION: Record<
   place: ["always", "githost"],
   retiredWork: ["always", null],
   deletedWith: ["always", null],
+};
+
+/** What's left of a field that says a state too, where its words are left out: null for any other. */
+const LEFT: Partial<Record<keyof Session.View, unknown>> = {
+  wakeRefused: "",
+  failedTurn: { cause: "turn-refused", why: "", at: 1 },
 };
 
 const GUIDE: Record<
@@ -166,7 +172,7 @@ describe("reading", () => {
         for (const [field, value] of Object.entries(rest))
           expect(value, at + " " + field).toEqual(
             held.includes(field)
-              ? null
+              ? (LEFT[field as keyof Session.View] ?? null)
               : SESSION[field as keyof Session.View][1],
           );
         const parts = heldFrom(GUIDE, { ...reading, brief, always: true });
@@ -177,12 +183,21 @@ describe("reading", () => {
               : GUIDE[field as keyof Session.Guide][1],
           );
         expect(goalWithheld, at).toBe(reading.words ? undefined : true);
+        if (!reading.words && !brief)
+          expect(JSON.stringify(seen), at).not.toContain("MARK");
       }
-    // With none, there's nothing withheld.
+    // With no goal, there's nothing withheld, and what was never refused isn't said to be.
     expect(
-      sessionAs({ ...whole, goal: null }, { words: false, files: false }, false)
-        .goalWithheld,
-    ).toBe(false);
+      sessionAs(
+        { ...whole, goal: null, wakeRefused: null, failedTurn: null },
+        { words: false, files: false },
+        false,
+      ),
+    ).toMatchObject({
+      goalWithheld: false,
+      wakeRefused: null,
+      failedTurn: null,
+    });
   });
 
   it("a goal does too, and says that it leaves its words out", () => {

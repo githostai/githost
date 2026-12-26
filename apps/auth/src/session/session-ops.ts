@@ -8124,12 +8124,15 @@ function currentSession(context: Account.Context): Session.View | null {
 }
 
 /** What the start by hand that waits asked, with its words for whoever would read them on the session it starts. */
-function waitsOnFor(access: Account.ContextAccess): Session.WaitsOn | null {
+function waitsOnFor(
+  access: Account.ContextAccess,
+  reading: Reading,
+): Session.WaitsOn | null {
   const asked = WaitingStartSql.selectAsked(access.context.sql);
   if (asked === undefined) return null;
   const { by, at, body } = asked;
   return {
-    goal: body.goal,
+    goal: reading.words ? body.goal : null,
     message: readsBrief(access, by.id, at) ? body.message : null,
   };
 }
@@ -8208,7 +8211,9 @@ async function listSessions(
   const waits = WaitingStartSql.selectHere(context.sql)[0];
   const reader = AccountOps.principalOf(access)?.id;
   const unstarted =
-    reader === undefined ? undefined : OwedOps.unstartedFor(context, reader);
+    reader === undefined || !reading.words
+      ? undefined
+      : OwedOps.unstartedFor(context, reader);
   return {
     sessions: page.flatMap((row, i) => {
       const detail = details[i];
@@ -8228,7 +8233,7 @@ async function listSessions(
     timer: TimerOps.next(access, open, Date.now()),
     tasks: TranscriptTasks.now(access, open),
     waitsToStart: waits?.at ?? null,
-    waitsOn: waitsOnFor(access),
+    waitsOn: waitsOnFor(access, reading),
     ownersTold: waits !== undefined && (await ownersTold(access)),
     ...(unstarted === undefined ? {} : { unstarted }),
     next,

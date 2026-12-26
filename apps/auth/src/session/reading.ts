@@ -23,10 +23,13 @@ const WORDS_ABOUT = ["issues", "pull_requests"] as const;
 /**
  * What the caller's credential reads: a full one all of it, and so does the agent itself on any of its own, since
  * it was all said to it. Any other fine-grained token has `words` when it covers every repository and reads both
- * issues and pull requests, and never `files`: the repository they're in isn't asked here.
+ * issues and pull requests, and never `files`: the repository they're in isn't asked here. A caller who is nobody,
+ * as a service working for an account is, reads neither.
  */
 function readingOf(access: Account.ContextAccess): Reading {
-  const token = AccountOps.principalOf(access)?.token ?? null;
+  const principal = AccountOps.principalOf(access);
+  if (principal === undefined) return { words: false, files: false };
+  const { token } = principal;
   // At a person's account, which lists their agents, the caller being that person says nothing of their token.
   const own = access.context.entity.type === "Bot" && AccountOps.isSelf(access);
   if (token === null || own) return { words: true, files: true };
@@ -39,8 +42,9 @@ function readingOf(access: Account.ContextAccess): Reading {
 }
 
 /**
- * A session as a reader has it. Those `words` names each say a repository's things: what it was set on, what set it
- * off or woke it, what of it was saved, and so do its guide's program, commit and files. Its setup says what a repository's files ask for. test/workerd/reading.test.ts
+ * A session as a reader has it. What `words` leaves out can each name a repository's things: what it was set on, what
+ * set it off or woke it, what of it was saved, its guide's program, commit and files, and its runner's own sentences,
+ * whose cause stays (`stopCause`). Its setup says what a repository's files ask for. test/workerd/reading.test.ts
  * lists every field, and who reads it.
  */
 function sessionAs(
@@ -71,6 +75,15 @@ function sessionAs(
           wokenFrom: null,
           wokenAlso: null,
           kept: null,
+          freshWhy: null,
+          workdir: null,
+          endedWhy: null,
+          // That it was refused is a state, which null would deny.
+          wakeRefused: view.wakeRefused === null ? null : "",
+          failedTurn:
+            view.failedTurn === null || view.failedTurn === undefined
+              ? view.failedTurn
+              : { ...view.failedTurn, why: "" },
         }),
   };
 }
