@@ -1,0 +1,97 @@
+---
+/**
+ * What's gone from the pages a pull request changes and what's new on them, above its merge box (githost#1095): what
+ * somebody who's about to merge can't see from a picture, nor from an agent that doesn't know it's wrong.
+ *
+ * The sentences are the file's own, which anybody may have written, so each stands in quotation marks as plain text and
+ * githost's words are apart from them. It never says that nothing is gone from the page: a rule can still be in the
+ * file and not be shown.
+ *
+ * @example <WordsChanged changed={await wordsChanged(code, name, …)} files={pullFilesPath(name, n)} />
+ */
+import type { PageWords, WordsChanged } from "../../lib/repo/words-changed";
+import { plural } from "../../lib/format";
+interface Props {
+  changed: WordsChanged | "unread";
+  /** The Files changed tab. */
+  files: string;
+}
+const { changed, files } = Astro.props;
+/** How many sentences stand open, of what's gone and of what's new. */
+const GONE = 6;
+const FRESH = 4;
+/** Past these, a page is said to be mostly rewritten: a list as long as the page helps nobody. */
+const REWRITTEN = 8;
+const FIRST = 3;
+/** The most of the rest that a fold holds. */
+const FOLD = 60;
+const LONGEST = 280;
+const cut = (s: string): string => (s.length > LONGEST ? `${s.slice(0, LONGEST - 1)}…` : s);
+const file = (path: string): string => path.split("/").at(-1) ?? path;
+const pages = changed === "unread" ? [] : changed.pages;
+const parts = (p: PageWords & { is: "compared" }) => {
+  const { gone, fresh, was } = p.words;
+  const noun = p.byLine ? "line" : "sentence";
+  const rewritten = gone.length > REWRITTEN && gone.length * 2 > was;
+  return {
+    noun,
+    rewritten,
+    lists: [
+      { key: "gone", says: "Gone", all: gone, open: rewritten ? FIRST : GONE },
+      { key: "new", says: "New", all: fresh, open: rewritten ? FIRST : FRESH },
+    ].filter((l) => l.all.length > 0),
+  };
+};
+---
+<section class="words" aria-labelledby="words-h">
+  <h2 id="words-h" class="words-h">What's gone, and what's new</h2>
+  {changed === "unread" ? (
+    <p class="words-says">githost couldn't compare the words of the pages this changes. <a href={files}>See what changed</a></p>
+  ) : pages.map((p) => (
+    <div class="words-page">
+      <h3 class="words-file" title={p.path}>{file(p.path)}</h3>
+      {p.is === "deleted" ? (
+        <p class="words-says">This deletes the whole file.</p>
+      ) : p.is === "unread" ? (
+        <p class="words-says">githost can't tell: the file is too long to compare, or isn't text.</p>
+      ) : ((x) => (
+        <>
+          {x.rewritten && <p class="words-says">Mostly rewritten: {p.words.gone.length.toLocaleString("en-US")} of its {plural(p.words.was, x.noun)} are gone, and {p.words.fresh.length.toLocaleString("en-US")} are new.</p>}
+          {p.words.gone.length === 0 && <p class="words-says">Every {x.noun} that was in the file is still in it{p.words.fresh.length === 0 ? ", and none is new" : ""}.</p>}
+          {x.lists.map((l) => (
+            <div class={`words-${l.key}`}>
+              <h4 class="words-k">{l.says}</h4>
+              <ul>{l.all.slice(0, l.open).map((s) => <li><q>{cut(s)}</q></li>)}</ul>
+              {l.all.length > l.open && (
+                <details>
+                  <summary>{(l.all.length - l.open).toLocaleString("en-US")} more</summary>
+                  <ul>{l.all.slice(l.open, l.open + FOLD).map((s) => <li><q>{cut(s)}</q></li>)}</ul>
+                  {l.all.length > l.open + FOLD && <p class="words-says"><a href={files}>See the rest on Files changed</a></p>}
+                </details>
+              )}
+            </div>
+          ))}
+        </>
+      ))(parts(p))}
+    </div>
+  ))}
+  {changed !== "unread" && changed.more > 0 && <p class="words-says words-more">{plural(changed.more, "other page")} changed too. <a href={files}>See them on Files changed</a></p>}
+</section>
+<style>
+  .words { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
+  .words-h { margin: 0; padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-muted); font-size: var(--text-md); font-weight: var(--fw-semibold); }
+  .words-page, .words-more { padding: var(--space-parts) var(--pad-inline); }
+  .words-page { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .words-page + :is(.words-page, .words-more) { border-top: 1px solid var(--border-muted); }
+  .words-h + .words-says { padding: var(--space-parts) var(--pad-inline); }
+  .words-file { margin: 0; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .words-says { margin: 0; font-size: var(--text-sm); }
+  .words-k { margin: 0 0 var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .words-gone .words-k { color: var(--fg-danger); }
+  .words-new .words-k { color: var(--fg-success); }
+  .words ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
+  .words li { padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); max-inline-size: var(--measure); overflow-wrap: anywhere; }
+  .words-gone li { border-color: var(--fg-danger); }
+  .words-new li { border-color: var(--fg-success); }
+  .words summary { margin-block: var(--space-pair); cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); }
+</style>
