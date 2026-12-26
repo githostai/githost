@@ -175,8 +175,6 @@ export interface WaitingFrom {
   readonly messages: ReadonlyMap<string, string>;
   /** When the reader answered those messages, by id: only those they have. */
   readonly answered: ReadonlyMap<string, number>;
-  /** The agents whose goal the reader has just answered on its pull request, by id: their record hasn't heard yet (githost#1098). */
-  readonly called: ReadonlySet<number>;
   /** The repositories the reader reads, by id. */
   readonly names: ReadonlyMap<number, string>;
   /** The titles of what their goals name. */
@@ -326,9 +324,11 @@ function needsRow(
   const on = onNeeds(a);
   if (on !== null && overOn(from.asked, on, since) !== null) return null;
   if (answeredInMessage(a, from.answered) !== null) return null;
-  if (a.why === "goal" && from.called.has(id)) return null;
   // Held on their organization's computer, which asks nobody by name: the list of those they lead says which and why.
   const led = from.led.find((l) => l.login === login);
+  // Its row hears first that its goal was answered, and what each person is told follows a moment later (githost#1098).
+  if (a.why === "goal" && led?.goal != null && led.goal.state !== "says_done")
+    return null;
   const ask = led?.ask ?? null;
   const held =
     led === undefined || ask === null || ask.machine === null

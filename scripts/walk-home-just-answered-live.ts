@@ -69,7 +69,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const waits = async (agent: string): Promise<void> => {
     for (let i = 0; i < 40; i++) {
       await page.goto(`${base}/`);
-      if ((await rowOf(agent).count()) > 0) {
+      // A question's own words come a moment after the row.
+      if (
+        (await rowOf(agent).count()) > 0 &&
+        !(await rowOf(agent).innerText()).includes("asked you in a message")
+      ) {
         console.log(`${agent} asks: ${flat(await rowOf(agent).innerText())}`);
         return;
       }

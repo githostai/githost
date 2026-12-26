@@ -1537,8 +1537,8 @@ void test("what the viewer did on the pull request that shows a goal done answer
   });
   assert.equal(waitsSince(merged), null);
   assert.equal(merged.goal?.state, "done");
-  assert.equal(merged.goal?.doneBy?.number, 12);
-  assert.equal(merged.goal?.merged?.mayTakeBack, false);
+  assert.equal(merged.goal.doneBy?.number, 12);
+  assert.equal(merged.goal.merged?.mayTakeBack, false);
 
   // It has said that it's done again since, or it's long enough ago that its record would have heard: it waits.
   const still = (a: ReturnType<typeof says>, more: Partial<RefNow>) => {

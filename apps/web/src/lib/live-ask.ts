@@ -51,8 +51,10 @@ const signsIn = (): HTMLAnchorElement => {
 /** What stands under everything that may grow or shrink above a list to press, with the room kept above it. */
 const roomed = (): HTMLElement | null =>
   document.querySelector<HTMLElement>("[data-live-room]");
-const roomOf = (e: HTMLElement): number =>
-  Number.parseFloat(e.style.marginBlockStart) || 0;
+const roomOf = (e: HTMLElement): number => {
+  const kept = Number.parseFloat(e.style.marginBlockStart);
+  return Number.isNaN(kept) ? 0 : kept;
+};
 
 /**
  * What the reader is on: the field or button that has focus, while it's in view, else what's in the middle of their

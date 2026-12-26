@@ -291,7 +291,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   ([#1098](https://githost.ai/githost/githost/issues/1098)). A merge and asked-for changes reach the agent's account by two queues, seconds
   after the review it asked for has left their Inbox, and Home asked for Done or Not yet meanwhile. So Home goes by the pull request too, in the read
   it makes of the titles (`mergedByYou` and `changesByYou`, `goalAnswered` in `home/led.ts`), by the rule `answeredOn` has. It does so for 5 minutes: an answer the account
-  hasn't counted by then never reached it, and the question comes back. Done, Not yet, a comment, a message and closing never had this gap.
+  hasn't counted by then never reached it, and the question comes back. What a person is told of their agents (`needs`) comes a moment after an agent's
+  own row, whatever the answer was, so where the two differ on a goal, the row is right: in their own Tenant as it's read (`withoutAnswered`), and on Home for an organization's (`needsRow`).
 - A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
   what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
   [#1028](https://githost.ai/githost/githost/issues/1028)).
