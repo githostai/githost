@@ -151,6 +151,29 @@ async function sessionTokenOf(id: number): Promise<string> {
   return token;
 }
 
+/** A fine-grained token its person makes for `agent`, which only reads. */
+async function limitedTokenOf(agent: Agent): Promise<string> {
+  const fine = await send(
+    agent.id,
+    await principalSeal("person", "session"),
+    "POST",
+    "/tokens",
+    {
+      name: "ci",
+      full: false,
+      agentsOrg: null,
+      permissions: { contents: "read" },
+      repositories: "all",
+      refs: null,
+      paths: null,
+      expires: { kind: "default" },
+    },
+  );
+  const token = field(fine.body, "token");
+  if (typeof token !== "string") throw new Error(JSON.stringify(fine));
+  return token;
+}
+
 const body = (
   name: string,
   budget: number | null = null,
@@ -259,27 +282,53 @@ describe("an agent makes an agent", () => {
     madeOf(await makes({ id: maker.id, token }, body("worker")));
   });
 
+  it("turned or given a budget by the one above, never on that one's limited token", async () => {
+    await world();
+    const maker = await lead(10);
+    const worker = madeOf(await makes(maker, body("worker", 1)));
+    const seal = await verified(maker.id, maker.token);
+    const narrow = await verified(maker.id, await limitedTokenOf(maker));
+    for (const [path, asked] of [
+      ["/starts", { mayStart: false }],
+      ["/budget", { budget: 2_000_000, was: 1_000_000 }],
+      ["/budget", { budget: null, was: 1_000_000 }],
+    ] as const) {
+      const refused = await send(worker.id, narrow, "PUT", path, asked);
+      expect([refused.status, field(refused.body, "message")]).toEqual([
+        403,
+        "A fine-grained token can't manage an account: use a full-access token or sign in",
+      ]);
+    }
+    expect(
+      await within(worker.id, (c) =>
+        AgentsSql.selectStanding(c.sql, worker.id),
+      ),
+    ).toMatchObject({ mayStart: true });
+    const on = (path: string, asked: unknown) =>
+      send(worker.id, seal, "PUT", path, asked);
+    expect((await on("/starts", { mayStart: false })).status).toBe(200);
+    expect(
+      (await on("/budget", { budget: 2_000_000, was: 1_000_000 })).status,
+    ).toBe(200);
+  });
+
+  it("said what it's for on a full token of its own, never a limited one", async () => {
+    await world();
+    const agent = await lead();
+    const bio = async (seal: string): Promise<number> =>
+      (await send(agent.id, seal, "PATCH", "/", { bio: "Keeps the books" }))
+        .status;
+    expect(
+      await bio(await verified(agent.id, await limitedTokenOf(agent))),
+    ).toBe(403);
+    expect(await bio(await principalSeal("person", "fine-grained"))).toBe(403);
+    expect(await bio(await verified(agent.id, agent.token))).toBe(200);
+  });
+
   it("not on a fine-grained token, nor for another owner", async () => {
     await world();
     const maker = await lead();
-    const fine = await send(
-      maker.id,
-      await principalSeal("person", "session"),
-      "POST",
-      "/tokens",
-      {
-        name: "ci",
-        full: false,
-        agentsOrg: null,
-        permissions: { contents: "read" },
-        repositories: "all",
-        refs: null,
-        paths: null,
-        expires: { kind: "default" },
-      },
-    );
-    const token = field(fine.body, "token");
-    if (typeof token !== "string") throw new Error(JSON.stringify(fine));
+    const token = await limitedTokenOf(maker);
     const narrow = await makes({ id: maker.id, token }, body("a"));
     expect(narrow.status).toBe(403);
 
