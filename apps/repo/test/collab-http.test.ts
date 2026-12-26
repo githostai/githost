@@ -2669,11 +2669,20 @@ describe("references over HTTP", () => {
       expect(said, path).toContain(`"number":${String(number)},"title":null`);
       expect(await read({ ...issues, ...pulls }, path), path).toContain(title);
     }
+    // Either kind's token may ask what closes what, and hears only of the kind it reads.
+    const closing = [
+      ["/issues/2/closing?as=ines/app", pulls, "It breaks"],
+      ["/issues/1/closing?as=ines/app", issues, "The secret fix"],
+    ] as const;
+    for (const [path, narrow, title] of closing) {
+      expect(await read(narrow, path), path).not.toContain(title);
+      expect(await read({ ...issues, ...pulls }, path), path).toContain(title);
+    }
     // Public, it's what a visitor with no token reads.
     expect(
       (await call(stub, OWNER, "PATCH", "/", { visibility: "public" })).status,
     ).toBe(200);
-    for (const [path, narrow, title] of cases)
+    for (const [path, narrow, title] of [...cases, ...closing])
       expect(await read(narrow, path), path).toContain(title);
   });
 });
