@@ -1,7 +1,7 @@
 ---
 title: "Hear when your repository's mirror stops updating"
 date: "2026-12-26"
-order: 7
+order: 6
 added: "2026-12-26T16:00:00Z"
 docs:
   label: "Repository settings"
