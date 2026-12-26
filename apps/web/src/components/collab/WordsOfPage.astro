@@ -12,7 +12,7 @@
 import type { PageWords } from "../../lib/repo/words-changed";
 import type { Run } from "../../lib/changed-words";
 import { counted } from "../../lib/format";
-import { leastLikeFirst } from "../../lib/gone-and-new";
+import { leastLikeLast } from "../../lib/gone-and-new";
 import { inShort } from "../../lib/words-in-short";
 interface Props {
   page: PageWords & { is: "compared" };
@@ -20,15 +20,16 @@ interface Props {
   files: string;
 }
 const { page, files } = Astro.props;
-/** How many sentences stand open, of what's gone, what's new and what changed. */
-const GONE = 6;
-// A rule put wholly another way is under Gone, so the new words that keep it have to be in sight too, or it looks lost.
-// New is at the top, so however long it is, it pushes nothing away from Merge.
-const FRESH = 40;
-const CHANGED = 40;
-/** Past these, a page is said to be mostly rewritten: a list as long as the page helps nobody. */
+/**
+ * How many sentences of each list stand open. A rule put wholly another way is under Gone, so the new words that keep it
+ * have to be in sight, or it looks lost; and a lost one can resemble a new sentence, so what's gone does too: folded after
+ * six, three of three readers in a hurry missed it, and open, three of three found it.
+ */
+const OPEN = 40;
+/** Few enough to share a screen with Merge stay in the page's order. */
+const IN_ORDER = 6;
+/** Past these, a page is said to be mostly rewritten. */
 const REWRITTEN = 8;
-const FIRST = 3;
 /** The most of the rest that a fold holds. */
 const FOLD = 60;
 const LONGEST = 280;
@@ -39,13 +40,15 @@ const short = (s: string): string => (s.length > STAYED * 3 ? `${s.slice(0, STAY
 const { gone, fresh, changed } = page.words;
 const noun = page.byLine ? "line" : "sentence";
 const rewritten = gone.length > REWRITTEN && gone.length * 2 > page.was;
-const open = rewritten ? FIRST : GONE;
+// Of what changed and what's gone, those past what stands open are the first: the last are next to Merge. Of what's new,
+// the last: it's at the top.
+const past = (all: readonly unknown[]): number => Math.max(0, all.length - OPEN);
+const lost = gone.length > IN_ORDER ? leastLikeLast(gone, fresh) : gone;
 const plain = [
-  { says: "New", all: fresh, open: FRESH },
-  { says: "Gone", all: gone.length > open ? leastLikeFirst(gone, fresh) : gone, open },
+  { says: "New", first: true, shown: fresh.slice(0, OPEN), rest: fresh.slice(OPEN) },
+  { says: "Gone", first: false, shown: lost.slice(past(lost)), rest: lost.slice(0, past(lost)) },
 ];
-// Those past what stands open are the first: the last are next to Merge.
-const folded = changed.slice(0, Math.max(0, changed.length - CHANGED));
+const folded = changed.slice(0, past(changed));
 const nothing = gone.length + changed.length === 0;
 const spaced = (r: Run): string => (/\s$/.test(r.text) ? " " : "");
 ---
@@ -72,17 +75,18 @@ const spaced = (r: Run): string => (/\s$/.test(r.text) ? " " : "");
         })}
       </div>
     )}
-    {l.all.length > 0 && (
+    {l.shown.length > 0 && (
       <div class="words-list">
         <h4 class="words-k">{l.says}</h4>
-        <ul>{l.all.slice(0, l.open).map((s) => <li><q>{cut(s)}</q></li>)}</ul>
-        {l.all.length > l.open && (
+        {l.first && <ul>{l.shown.map((s) => <li><q>{cut(s)}</q></li>)}</ul>}
+        {l.rest.length > 0 && (
           <details>
-            <summary>{(l.all.length - l.open).toLocaleString("en-US")} more</summary>
-            <ul>{l.all.slice(l.open, l.open + FOLD).map((s) => <li><q>{cut(s)}</q></li>)}</ul>
-            {l.all.length > l.open + FOLD && <p class="words-says"><a href={files}>See the rest on Files changed</a></p>}
+            <summary>{l.rest.length.toLocaleString("en-US")} more</summary>
+            <ul>{(l.first ? l.rest.slice(0, FOLD) : l.rest.slice(-FOLD)).map((s) => <li><q>{cut(s)}</q></li>)}</ul>
+            {l.rest.length > FOLD && <p class="words-says"><a href={files}>See the rest on Files changed</a></p>}
           </details>
         )}
+        {!l.first && <ul>{l.shown.map((s) => <li><q>{cut(s)}</q></li>)}</ul>}
       </div>
     )}
   </>

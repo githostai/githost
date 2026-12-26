@@ -71,11 +71,11 @@ export function mostLost({
 }
 
 /**
- * `gone` with those least like anything new first: one that was only put another way shares most of its words with a new
- * sentence, and one that was lost shares few. It's a guess at which to read first where they aren't all shown, so it
- * only orders them. Those alike in this stay in the order they stand.
+ * `gone` with those least like anything new last, next to Merge: one that was only put another way shares most of its words with a new
+ * sentence, and one that was lost shares few. It's a guess, so it only orders
+ * them. Those alike in this stay in the order they stand.
  */
-export function leastLikeFirst(
+export function leastLikeLast(
   gone: readonly string[],
   fresh: readonly string[],
 ): readonly string[] {
@@ -83,7 +83,7 @@ export function leastLikeFirst(
   if (like === undefined) return gone;
   return gone
     .map((s, i) => ({ s, like: like[i] ?? 0 }))
-    .toSorted((a, b) => a.like - b.like)
+    .toSorted((a, b) => b.like - a.like)
     .map((x) => x.s);
 }
 

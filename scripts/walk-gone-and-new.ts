@@ -237,9 +237,11 @@ export default async function walk(w: Walk): Promise<void> {
       retold,
       (t: string) =>
         t.includes("Mostly rewritten: 9 of its 13 sentences are gone") &&
-        t.indexOf(LONG.at(-1) ?? "") < t.lastIndexOf(" more") &&
-        // What was only put another way is in sight, so it does not look lost.
-        RETOLD.slice(3).every((s) => t.includes(s)),
+        // Nothing is behind a press: what was only put another way would look lost, and what was lost would be missed.
+        !/\d more/.test(t) &&
+        RETOLD.slice(3).every((s) => t.includes(s)) &&
+        LONG.slice(3).every((s) => t.includes(s)) &&
+        t.includes(`${LONG.at(-1) ?? ""} In all:`),
     ] as const,
   ])
     for (const width of [390, 1440])
@@ -258,7 +260,7 @@ export default async function walk(w: Walk): Promise<void> {
           `document.querySelector(".words").scrollIntoView({ block: "start" })`,
         );
         await shot(as);
-        if (name !== "marked") continue;
+        if (name !== "marked" && name !== "rewritten") continue;
         await page.evaluate(
           `document.querySelector(".words").scrollIntoView({ block: "end" })`,
         );
