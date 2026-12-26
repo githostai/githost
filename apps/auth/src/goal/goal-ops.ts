@@ -602,6 +602,36 @@ async function opens(
   return { opens: said.opens };
 }
 
+/** An issue's name that a goal's sentence is, or begins with: `owner/name#3: only the phone`. */
+const LEADING_ISSUE =
+  /^([^/\s#:]+\/[^/\s#:]+)#([1-9]\d{0,14})(?=$|[\s:;,.!?)\]—–-])/;
+
+/**
+ * The goal with the issue it's on. One given is refused where the agent can't open it. One that only its sentence begins
+ * with is its issue too, as somebody types it into a form, but stays words where the agent can't open it, or nobody
+ * knows: they may have meant no more than to mention it (2 either way, none for words alone).
+ */
+async function onItsIssue(
+  access: Account.ContextAccess,
+  words: Goal.Words,
+): Promise<Goal.Words> {
+  if (words.issue !== null) {
+    await GoalRepoOps.requireOpens(access, words.issue.repository);
+    return words;
+  }
+  const [, repository, number] = LEADING_ISSUE.exec(words.sentence) ?? [];
+  if (repository === undefined || number === undefined) return words;
+  try {
+    const { opens } = await GoalRepoOps.ask(access, repository);
+    return opens
+      ? { ...words, issue: { repository, number: Number(number) } }
+      : words;
+  } catch (error) {
+    console.error(failureLine("goal: the repository its words name", error));
+    return words;
+  }
+}
+
 /**
  * PUT /goal: set it anew, or clear it, with a session or without one. A live session's goal follows,
  * and its agent hears it from its queue; an asleep one is woken (1).
@@ -615,9 +645,7 @@ async function set(
   const { context } = access;
   const { sql } = context;
   const { accountId } = SessionOps.refreshAgent(context);
-  const words = body.goal;
-  if (words !== null && words.issue !== null)
-    await GoalRepoOps.requireOpens(access, words.issue.repository);
+  const words = body.goal === null ? null : await onItsIssue(access, body.goal);
   const followed = AuditActs.byCaller(access, now, () => {
     const before = GoalSql.select(sql, accountId);
     if (words === null && (before === undefined || !Goal.isHeld(before.state)))
