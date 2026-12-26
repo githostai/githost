@@ -178,16 +178,18 @@ void describe("where the money went, in words", () => {
             pulls: 0,
             commits: 0,
             more: false,
-            said: { at: 5, text: "Read the tables.\n\nThe map is next." },
+            said: {
+              by: 8,
+              at: 5,
+              text: "Read the tables.\n\nThe map is next.",
+            },
           },
         } as const,
       ],
     ]);
-    assert.deepEqual(lastSaidOf(on, links), {
-      at: 5,
-      text: "Read the tables. The map is next.",
-    });
-    assert.equal(lastSaidOf(on, new Map()), undefined);
+    const words = { at: 5, text: "Read the tables. The map is next." };
+    assert.deepEqual(lastSaidOf(on, links, []), { ...words, login: undefined });
+    assert.equal(lastSaidOf(on, new Map(), []), undefined);
   });
 
   void it("says who spent what went to a goal, and that others did too", () => {

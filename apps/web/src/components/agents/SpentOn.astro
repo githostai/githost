@@ -4,26 +4,30 @@
  * that there was none. `full` keeps an issue's repository, number and state under its title, with the pull request merged for it, by its title, and what else landed; without
  * it, a row's second line, the number alone follows and it all stays on one line.
  *
- * @example <SpentOn on={goal.on} links={links} full />
+ * @example <SpentOn on={goal.on} links={links} full agents={spent.agents} />
  */
-import type { SpentOn } from "@githost/rest/spent";
+import type { Spent, SpentOn } from "@githost/rest/spent";
 import Time from "../Time.astro";
 import { landedWords, lastSaidOf, mergedFor, onWords } from "../../lib/account/spent-words.ts";
+import { agentPath, agentShown } from "../../lib/format";
 import type { RefsNow } from "../../lib/status-refs.ts";
 interface Props {
   on: SpentOn;
   links: RefsNow;
   full?: boolean;
+  /** With `full`: the agents the page names, for who said the last words, and the owner whose name goes without saying. */
+  agents?: Spent["agents"];
+  nameOwner?: string | undefined;
 }
-const { on, links, full = false } = Astro.props;
+const { on, links, full = false, agents = [], nameOwner } = Astro.props;
 const w = onWords(on, links);
 const merged = full ? mergedFor(on, links) : undefined;
-const said = full ? lastSaidOf(on, links) : undefined;
+const said = full ? lastSaidOf(on, links, agents) : undefined;
 const landed = landedWords(on, links);
 const number = w.short?.slice(w.short.indexOf("#"));
 ---
 <span class:list={["so", full && "full", w.href === undefined && w.quoted !== true && "muted"]} title={full ? undefined : [w.text, w.short].filter((t) => t !== undefined).join(", ")}>
-  {w.href !== undefined ? <a href={w.href}>{w.text}</a> : w.quoted === true ? <q>{w.text}</q> : w.text}{merged !== undefined && <span class="so-merged">Merged: <a href={merged.href}>{merged.title}</a>{merged.others}</span>}{said !== undefined && <span class="so-merged so-said">Last said about it, <Time at={said.at} format="words" />: <q>{said.text}</q></span>}{w.short !== undefined && (full
+  {w.href !== undefined ? <a href={w.href}>{w.text}</a> : w.quoted === true ? <q>{w.text}</q> : w.text}{merged !== undefined && <span class="so-merged">Merged: <a href={merged.href}>{merged.title}</a>{merged.others}</span>}{said !== undefined && <span class="so-merged so-said">{said.login !== undefined ? <><a href={agentPath(said.login)}>{agentShown(said.login, nameOwner)}</a> last said, </> : "Last said about it, "}<Time at={said.at} format="words" />: <q>{said.text}</q></span>}{w.short !== undefined && (full
     ? <span class="so-ref facts-line"><span>{w.short}</span>{w.state !== undefined && <span>{w.state}</span>}{landed !== undefined && <span>{landed}</span>}</span>
     : <span class="so-ref">{number}</span>)}
 </span>

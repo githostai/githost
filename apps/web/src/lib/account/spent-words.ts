@@ -217,17 +217,33 @@ export function mergedFor(
   };
 }
 
-/** With nothing merged to name, what an agent last said it was doing for the issue in the days asked, on one line. */
+/**
+ * With nothing merged to name, what an agent last said it was doing for the issue in the days asked, on one line, and who:
+ * undefined where it isn't among `agents`, those the page names.
+ */
 export function lastSaidOf(
   on: SpentOn,
   links: RefsNow,
-): { readonly at: number; readonly text: string } | undefined {
+  agents: Spent["agents"],
+):
+  | {
+      readonly at: number;
+      readonly text: string;
+      readonly login: string | undefined;
+    }
+  | undefined {
   if (on.kind !== "issue") return undefined;
   const said = links.get(refKey({ repo: on.repository, number: on.number }))
     ?.landed?.said;
   return said === undefined
     ? undefined
-    : { at: said.at, text: said.text.replace(/\s+/g, " ").trim() };
+    : {
+        at: said.at,
+        text: said.text.replace(/\s+/g, " ").trim(),
+        login:
+          agents.find(({ agent }) => agent.id === said.by)?.agent.login ??
+          undefined,
+      };
 }
 
 /**

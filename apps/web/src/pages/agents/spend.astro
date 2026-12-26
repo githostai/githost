@@ -178,7 +178,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                   return (
                     <li class="item-row sp-row">
                       <div class="sp-line">
-                        <SpentOn on={g.on} links={links} full />
+                        <SpentOn on={g.on} links={links} full agents={s.agents} nameOwner={nameOwner} />
                         <span class="sp-amt">{usdRow(g.usd)} <span>{shareWords(g.usd, s.total_usd)}</span></span>
                       </div>
                       {first !== undefined && (

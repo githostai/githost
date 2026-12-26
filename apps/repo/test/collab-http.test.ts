@@ -5384,21 +5384,22 @@ describe("what agents said, over HTTP", () => {
       "public",
       fakes(new Map([[MEMBER, "read"]])),
     );
-    for (let i = 0; i < 5; i++)
+    for (let i = 0; i < 6; i++)
       await call(stub, OWNER, "POST", "/issues", { title: String(i + 1) });
     await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
       const { sql } = state.storage;
-      // Newest last. Of 1, the newest names another repository, and one before it was taken back.
+      // Newest last. Of 1, the newest was taken back. Of 6, it names another repository: what came before isn't the last.
       for (const [id, number, at, text, names, removed] of [
-        [1, 1, 2_000, "Read the tables", "[]", null],
+        [1, 1, 2_000, "Read the tables.\n\n- the map is next", "[]", null],
         [2, 1, 3_000, "", "[]", 3_500],
-        [3, 1, 4_000, "Waits for acme/vault#2", "[99]", null],
+        [3, 6, 2_000, "Nearly done", "[]", null],
         // Before the days asked.
         [4, 2, 500, "Began", "[]", null],
         // One that a pull request merged for: its title says it.
         [5, 3, 2_000, "Opened it", "[]", null],
         // What it names can't be told.
         [6, 5, 2_000, "On something", "", null],
+        [7, 6, 4_000, "Waits for acme/vault#2", "[99]", null],
       ] as const)
         sql.exec(
           "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, names, visibility, removed_by, removed_at) " +
@@ -5418,35 +5419,41 @@ describe("what agents said, over HTTP", () => {
         JSON.stringify({ sourceRepoId: repoId, sourceNumber: 4 }),
       );
     });
-    const landed = async (who: number | null) => {
-      const { body } = await call(
-        stub,
-        who,
-        "GET",
-        "/statuses/issues?since=1000&number=1&number=2&number=3&number=5",
+    const PATH =
+      "/statuses/issues?since=1000&number=1&number=2&number=3&number=5&number=6";
+    const landedIn = (body: unknown) =>
+      (body as { readonly issues: readonly Said.IssueNow[] }).issues.map(
+        (i) => [i.issue.number, i.landed?.said, i.landed?.pull?.title],
       );
-      const { issues } = body as { readonly issues: readonly Said.IssueNow[] };
-      return issues.map((i) => [
-        i.issue.number,
-        i.landed?.said,
-        i.landed?.pull?.title,
-      ]);
-    };
+    const landed = async (who: number | null) =>
+      landedIn((await call(stub, who, "GET", PATH)).body);
+    const without = (title: string | undefined) => [
+      [1, undefined, undefined],
+      [2, undefined, undefined],
+      [3, undefined, title],
+      [5, undefined, undefined],
+      [6, undefined, undefined],
+    ];
+    const said = { by: 9, at: 2_000, text: "Read the tables." };
     for (const who of [OWNER, MEMBER])
       expect(await landed(who)).toEqual([
-        [1, { at: 2_000, text: "Read the tables" }, undefined],
-        [2, undefined, undefined],
-        [3, undefined, "4"],
-        [5, undefined, undefined],
+        [1, said, undefined],
+        ...without("4").slice(1),
       ]);
     // Being public gives no role.
     for (const who of [null, OTHER])
-      expect(await landed(who)).toEqual([
-        [1, undefined, undefined],
-        [2, undefined, undefined],
-        [3, undefined, "4"],
-        [5, undefined, undefined],
-      ]);
+      expect(await landed(who)).toEqual(without("4"));
+    // Nor are they for a token that reads issues alone, which reads the pull request's title only as any visitor does.
+    const narrow = async () => {
+      const seal = await narrowed({ issues: "read" });
+      const res = await stub.fetch("https://repo" + PATH, {
+        headers: { Authorization: "Bearer " + seal },
+      });
+      return landedIn(await res.json());
+    };
+    expect(await narrow()).toEqual(without("4"));
+    await call(stub, OWNER, "PATCH", "/", { visibility: "private" });
+    expect(await narrow()).toEqual(without(undefined));
   });
 
   it("says what landed for an issue since an instant, within the rows it declares: merged pulls and commits that name it", async () => {

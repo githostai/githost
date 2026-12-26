@@ -327,25 +327,17 @@ function landedOf(
     of: { kind: "issue", number },
     before: null,
     limit: Said.LAST_SAID_LOOK,
-  }).find((kept) => {
-    const names = namesOf(context, kept);
-    return (
-      kept.said.removed === null &&
-      kept.said.first === null &&
-      kept.said.at >= since &&
-      names !== "hidden" &&
-      names.length === 0
-    );
-  });
-  return last === undefined
-    ? landed
-    : {
-        ...landed,
-        said: {
-          at: last.said.at,
-          text: last.said.text.slice(0, Said.LAST_SAID_TEXT),
-        },
-      };
+  }).find(({ said }) => said.removed === null && said.first === null);
+  if (last === undefined || last.said.at < since) return landed;
+  // Not an earlier one in its place: it would read as the last thing said, and may no longer be so.
+  const names = namesOf(context, last);
+  if (names === "hidden" || names.length > 0) return landed;
+  const { agentId, at, text } = last.said;
+  const [first = ""] = text.trim().split(/\n\s*\n/);
+  return {
+    ...landed,
+    said: { by: agentId, at, text: first.slice(0, Said.LAST_SAID_TEXT) },
+  };
 }
 
 /**
