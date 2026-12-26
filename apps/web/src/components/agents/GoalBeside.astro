@@ -86,7 +86,7 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
     ) : (
       <p class="gl-by">Set by {mine ? "you" : <a href={hrefOf(g.setBy)}>{nameOf(g.setBy)}</a>} <Time at={g.setAt} format="words" />{g.state === "says_done" && g.claimedAt !== null && <>; it said it's done <Time at={g.claimedAt} format="words" /></>}.</p>
     )}
-    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said not yet" : <>asked for changes on <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />{call.pull === null ? <>: “{call.reason}”</> : "."}</p>}
+    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said not yet" : <>asked for changes on <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />{call.pull === null && call.reason !== "" ? <>: “{call.reason}”</> : "."}</p>}
     <GoalForms goal={{ ...g, body: undefined }} login={login} agentId={agentId} shown={shown} viewer={viewer} mayChange={mayChange} session={session} action={action} acted={acted} closing={closingOf(g, links, login)} />
     {/* Here and not in GoalForms: a page with an island among its parts holds back its first words until every part is ready,
         and a commit's page, which has the forms too, says at once that a slow commit is coming. */}

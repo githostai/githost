@@ -41,6 +41,8 @@ export interface GoalActed {
   readonly typedBody?: string | undefined;
   /** An answer: which one went, or which said no why. A goal set has none. */
   readonly verdict?: "done" | "not_yet" | undefined;
+  /** When an answer went; undefined for a goal set. */
+  readonly at?: number | undefined;
   /** Done closed the goal's issue too, as its form's box said. */
   readonly closed?: true | undefined;
 }
@@ -112,6 +114,7 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
     agent,
     called: "sent",
     verdict,
+    at: Date.now(),
     ...(closed ? { closed: true as const } : {}),
   };
 }
@@ -239,6 +242,7 @@ export async function goalAnswer(
   if (form === null) {
     const answered = url.searchParams.get("answered");
     const verdict = url.searchParams.get("verdict");
+    const at = Number(url.searchParams.get("answered_at"));
     return answered === null
       ? null
       : {
@@ -246,6 +250,11 @@ export async function goalAnswer(
           called: "sent",
           verdict:
             verdict === "done" || verdict === "not_yet" ? verdict : undefined,
+          // Never from later than now.
+          at:
+            Number.isSafeInteger(at) && at > 0
+              ? Math.min(at, Date.now())
+              : undefined,
         };
   }
   const action = formText(form, "action");
@@ -258,6 +267,7 @@ export async function goalAnswer(
     redirect: `${back({
       ...gone,
       ...(c.verdict === undefined ? {} : { verdict: c.verdict }),
+      ...(c.at === undefined ? {} : { answered_at: String(c.at) }),
       ...(c.closed === true ? { closed: "1" } : {}),
     })}${at(c.agent)}`,
   };
