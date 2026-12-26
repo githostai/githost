@@ -102,6 +102,11 @@ const SILENT = "githostd stopped reporting, and its container was ended";
 const NEVER_HEARD_MS = 10 * 60_000;
 /** How it ended, when it was replaced for that. */
 const NEVER_HEARD = "its machine never asked for work, and was ended";
+/**
+ * How long such a codespace's save may take. Whoever pressed start waits for the machine after it, for as long as the
+ * queue asks (GIVE_UP_MS), and a machine that never came up is the likeliest to have a save that hangs.
+ */
+const NEVER_HEARD_SAVE_MS = 60_000;
 
 /** What's kept between starts: whose it is, and the container up or last up. */
 interface LifeRecord {
@@ -225,6 +230,7 @@ interface LifePorts {
   readonly write: (record: LifeRecord) => void;
   readonly alarmAt: (ms: number | null) => Promise<void>;
   readonly now: () => number;
+  readonly wait: (ms: number) => Promise<void>;
   /** The longest an agent's container runs, ms. A codespace has none: it would end under its person's hands. */
   readonly maxMs: number;
   readonly githost: AgentGithost.Githost;
@@ -538,12 +544,12 @@ class ContainerLife {
 
   /**
    * Whether a running container has had NEVER_HEARD_MS, githost within reach all that time, and its githostd has
-   * neither reported nor asked for work since it started. Not on a guess: when githost can't say, no.
+   * neither reported nor asked for work since it started. Not on a guess: when githost can't say, no. One asked to
+   * stop meanwhile, as idle, too: it did no work to save on its way out.
    */
   async #neverHeard(record: LifeRecord): Promise<boolean> {
     const from = Math.max(record.at, record.reachedSince ?? Infinity);
-    if (record.stopping !== null || this.#ports.now() - from < NEVER_HEARD_MS)
-      return false;
+    if (this.#ports.now() - from < NEVER_HEARD_MS) return false;
     const view = await this.#view(record.of).catch(() => undefined);
     if (view === undefined || view === "refused") return false;
     return Math.max(view.seenAt ?? 0, view.askedAt ?? 0) < record.at;
@@ -552,7 +558,7 @@ class ContainerLife {
   /**
    * End a container whose githostd is gone or never came, and tell githost. A codespace's disk is its person's, so
    * it's saved first, and one that can't be saved stays up, unless nobody can have been in it: it's never been
-   * heard from, and its door doesn't answer. False: it stays, or another has taken its place.
+   * heard from, and its door doesn't answer. False: it stays, or it ended meanwhile.
    */
   async #endSilent(record: LifeRecord, why: string): Promise<boolean> {
     const ports = this.#ports;
@@ -563,20 +569,29 @@ class ContainerLife {
         why,
       }),
     );
-    let now = record;
     if (!("agentId" in record.of)) {
       await ports.alarmAt(ports.now() + CHECK_MS);
+      const saved = this.#saved(record.of);
       if (
-        !(await this.#saved(record.of)) &&
+        !(await (why === NEVER_HEARD
+          ? Promise.race([
+              saved,
+              ports.wait(NEVER_HEARD_SAVE_MS).then(() => false),
+            ])
+          : saved)) &&
         (why !== NEVER_HEARD || (await ports.codespace?.used()) !== undefined)
       )
         return false;
-      const after = ports.read();
-      if (after === undefined || after.start !== record.start || !after.up)
-        return false;
-      now = { ...record, unsaved: after.unsaved };
     }
-    const last = { ...now, failed: why, endedAt: ports.now() };
+    const after = ports.read();
+    if (after === undefined || after.start !== record.start || !after.up)
+      return false;
+    const last = {
+      ...record,
+      unsaved: after.unsaved,
+      failed: why,
+      endedAt: ports.now(),
+    };
     ports.write(last);
     await ports.container.destroy().catch((error: unknown) => {
       console.error(
@@ -710,8 +725,12 @@ class ContainerLife {
         view.spentAt === null &&
         !limited(view, ports.now());
       // A codespace's disk comes back as it was last saved: its person is told, and so is an agent it cut off.
+      // One that never came up lost nothing, and its person waits for the next: no crash to tell.
+      const came = !(
+        record.endedAt !== undefined && record.failed === NEVER_HEARD
+      );
       const crashed =
-        cut && record.stopping === null && "codespace" in record.of;
+        cut && came && record.stopping === null && "codespace" in record.of;
       const savedAt = ports.codespace?.saved()?.at ?? null;
       const since =
         crashed && savedAt !== null
@@ -1338,6 +1357,7 @@ export {
   INACTIVE_MS,
   NEVER_HEARD,
   NEVER_HEARD_MS,
+  NEVER_HEARD_SAVE_MS,
   KEPT_UP_MS,
   UNSAVED_AGAIN_MS,
   REFUSED_CALLS,

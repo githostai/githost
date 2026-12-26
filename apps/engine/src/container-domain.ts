@@ -316,6 +316,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         else await ctx.storage.setAlarm(ms);
       },
       now: () => Date.now(),
+      wait: (ms) => new Promise((ok) => setTimeout(ok, ms)),
       maxMs: maxMsOf(env.AGENT_MAX_MINUTES),
       githost: githostOf(env),
       visiting: () => this.visits.under(Date.now()),
