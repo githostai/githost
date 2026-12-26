@@ -2023,14 +2023,26 @@ function touchIssue(sql: SqlStorage, number: number, now: Repo.Millis): void {
     .toArray();
 }
 
-/** The newest `limit` open issues and pull requests, by their titles. */
+/** A kind the caller may not read, left out of a read that answers both (canEither). */
+type Withheld = readonly ("issues" | "pulls")[];
+
+/** The condition that leaves `withheld` out, for `isPull`, an expression that's 1 for a pull request. */
+const notWithheld = (withheld: Withheld, isPull: string): string =>
+  withheld
+    .map((kind) => " AND " + isPull + (kind === "pulls" ? " = 0" : " = 1"))
+    .join("");
+
+/** The newest `limit` open issues and pull requests, by their titles, without what's `withheld`. */
 function selectOpenTitles(
   sql: SqlStorage,
   limit: number,
+  withheld: Withheld,
 ): { readonly number: number; readonly title: string; isPull: boolean }[] {
   return sql
     .exec<{ number: number; title: string; isPull: number }>(
-      "SELECT number, title, is_pull AS isPull FROM issues WHERE state = 'open' ORDER BY number DESC LIMIT ?",
+      "SELECT number, title, is_pull AS isPull FROM issues WHERE state = 'open'" +
+        notWithheld(withheld, "is_pull") +
+        " ORDER BY number DESC LIMIT ?",
       limit,
     )
     .toArray()
@@ -3136,6 +3148,8 @@ function selectComments(
 /**
  * One page of the repository's live comments, on every issue and pull request, in `order`, after the
  * comment at `after` and changed at or after `since` (GitHub's `GET /repos/:o/:r/issues/comments`).
+ * Comments on what's `withheld` are passed over here, not taken off the page after, so a page is as full,
+ * and its `next` as true, as if they weren't there. Nothing withheld, which is nearly always, reads no more.
  */
 function selectRepoComments(
   sql: SqlStorage,
@@ -3145,6 +3159,7 @@ function selectRepoComments(
   limit: number,
   skip = 0,
   since = 0,
+  withheld: Withheld = [],
 ): Repo.Page<Issues.CommentVal> {
   const page = CommentOrder.commentPage(
     order,
@@ -3160,7 +3175,12 @@ function selectRepoComments(
         page.where +
         // A deleted issue's comments wait for its purge unread (githost#551): issues_hidden is small, and
         // its primary key answers the NOT IN.
-        " AND number NOT IN (SELECT number FROM issues_hidden) ORDER BY " +
+        " AND number NOT IN (SELECT number FROM issues_hidden)" +
+        notWithheld(
+          withheld,
+          "(SELECT i.is_pull FROM issues i WHERE i.number = issue_comments.number)",
+        ) +
+        " ORDER BY " +
         page.order +
         " LIMIT ? OFFSET ?",
       ...page.args,

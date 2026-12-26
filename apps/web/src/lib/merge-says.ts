@@ -10,6 +10,25 @@ export type Tested = "passed" | "none" | "quiet" | "unread";
 /** githost's own note of who else changes the same files: it tests nothing. */
 const NOT_A_TEST = "overlaps";
 
+/**
+ * The checks to list under a row that already says who else changes the same files: without githost's own note of it, which
+ * would say it again, unless the base's rule asks for it by name (githost#1104).
+ */
+export const besideOverlaps = <
+  C extends {
+    readonly name: string;
+    readonly creator: { readonly login: string };
+  },
+>(
+  checks: readonly C[],
+  required: readonly { readonly context: string }[],
+): C[] =>
+  required.some((r) => r.context === NOT_A_TEST)
+    ? [...checks]
+    : checks.filter(
+        (c) => c.name !== NOT_A_TEST || c.creator.login !== "githost[bot]",
+      );
+
 /** Of a head whose checks have all finished with none failed. */
 export function testedBy(
   checks: readonly Pick<CheckRun, "name" | "conclusion">[] | null,

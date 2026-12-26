@@ -131,7 +131,8 @@ reports the names in its summary and its line comments together.
 
 Issues and pull requests, newest first. `sort=created` orders by number, which follows when each was
 opened. `creator` takes a bot's name too: `githost-mods[bot]` lists what the repository's mods opened, and
-`github-actions[bot]` what its workflows did.
+`github-actions[bot]` what its workflows did. It takes `issues: read`, and in a private repository a token without
+`pull_requests` gets the issues alone, with counts to match.
 
 #### `POST /api/v3/repos/:owner/:repo/issues`
 
@@ -214,6 +215,10 @@ Every issue comment in the repository, in the order they were made (`sort=create
 (`sort=updated`): oldest first, or newest with `direction=desc`, which counts only beside a `sort`.
 `since` keeps those changed at or after a time. One comment; edit (`{"body"}`) or delete (its author,
 or triage).
+
+A comment takes the permission of what it's on: `issues` for an issue's, `pull_requests` for a pull request's. So
+do its pin, its reactions and its history. In a private repository, the list leaves out the comments on what a
+token doesn't read, and its pages are as full without them.
 
 #### `GET|POST|PUT|DELETE /api/v3/repos/:owner/:repo/issues/:number/labels`, `DELETE …/labels/:name`
 
