@@ -501,6 +501,48 @@ describe("mirror", () => {
     expect(await told(9613)).toHaveLength(2);
   });
 
+  it("keeps what the other side said of a push it turned down, tells once, and logs why without names", async () => {
+    const started: JobRequest[] = [];
+    await repository(9651, "public", started);
+    await inRepo(9651, (c) =>
+      MirrorOps.put(
+        c,
+        { remote: "github.com/c9r/x", key: "GITHUB_MIRROR" },
+        11,
+      ),
+    );
+    await pushNow(9651);
+    const [req] = started;
+    if (req === undefined) throw new Error("not started");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const refusal = ok([["refs/heads/main", oid(1)]], 10);
+    await reportAndSwap(9651, req, {
+      ...refusal,
+      refs: refusal.refs.map((r) => ({
+        ...r,
+        ok: false,
+        message: "protected branch hook declined",
+      })),
+      said: "error: GH006: Protected branch update failed for refs/heads/main.\nerror: Changes must be made through a pull request.",
+    });
+    const lines = warn.mock.calls.map((c) => String(c[0]));
+    warn.mockRestore();
+    expect(lines).toEqual([
+      "mirror: r9651 push refused (GH006): protected branch hook declined",
+    ]);
+    const row = await inRepo(9651, (c) => MirrorSql.select(c.sql));
+    expect(row?.lastPush?.error).toMatch(
+      /^refs\/heads\/main: protected branch hook declined\nerror: GH006.*\nerror: Changes must be made/,
+    );
+    // Trying again changes nothing: it waits for a push here, or for somebody to ask.
+    expect(row?.dueAt).toBe(null);
+    expect((await told(9651)).map((d) => d.subject.title)).toEqual([
+      expect.stringMatching(
+        /aren't reaching github\.com\/c9r\/x: That branch is protected on github\.com/,
+      ),
+    ]);
+  });
+
   it("doesn't try a refused key again by itself, and tries what may pass further and further apart", async () => {
     const started: JobRequest[] = [];
     await repository(9620, "public", started);
@@ -546,6 +588,12 @@ describe("mirror", () => {
     const door =
       'the remote answered 403 to discovery: {"message":"githost: K goes only in authorization (bearer)"}';
     expect(await wait(door, 0)).toBe(null);
+    // Nor for a repository archived there, or one that moved, found while asking whether strangers can read it.
+    for (const never of [
+      "the remote answered 403 to discovery: This repository was archived so it is read-only.",
+      "couldn't tell whether the remote is private: it answered 301",
+    ])
+      expect(await wait(never, 0)).toBe(null);
     // Told at once, since nothing more happens by itself, and once.
     expect(await told(9620)).toHaveLength(1);
     const hour = 60 * 60_000;

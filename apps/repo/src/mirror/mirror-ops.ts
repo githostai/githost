@@ -22,7 +22,7 @@
 // nothing would change by then (the key not given or refused, the repository private since it was set up): another
 // host isn't asked the same thing over and over. Whoever set the mirror up is told when it stops, once each
 // time (tellStopped): the other side may be what puts their site online, and nobody looks at this page.
-import { failureLine } from "@githost/lib/failure-line";
+import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { MirrorResult } from "@githost/engine/contract";
@@ -57,6 +57,8 @@ const TELL_AFTER_MS = 60 * 60_000;
 /** Recorded when whoever set the mirror up has left a repository that isn't public (mirror-words.ts matches it). */
 const SETTER_GONE =
   "whoever set the mirror up can't reach this repository now, and it isn't public: nothing was sent";
+/** The most of the other side's words kept with a push it refused (push.rs, MAX_SAID). */
+const MAX_SAID = 2_000;
 /** The most tags one push carries (the engine's MAX_MIRROR_REFS, less the branch). */
 const MAX_TAGS = 999;
 
@@ -543,6 +545,7 @@ function resultOf(v: Record<string, unknown>): MirrorResult {
     refs,
     ...(typeof v.unpack === "string" ? { unpack: v.unpack } : {}),
     ...(v.upToDate === true ? { upToDate: true } : {}),
+    ...(typeof v.said === "string" ? { said: v.said.slice(0, MAX_SAID) } : {}),
     bytes: n(v.bytes),
     ms: n(v.ms),
   };
@@ -557,6 +560,14 @@ function swapMirror(
 ): void {
   const { sql } = context;
   const bad = value.refs.filter((r) => !r.ok);
+  if (bad.length > 0) {
+    // Why, for whoever reads the log: GitHub's number for it and each reason once, and nobody's branch, path or words.
+    const code = /\bGH\d{3}\b/.exec(value.said ?? "")?.[0];
+    const whys = new Set(bad.map((r) => wordsShown(r.message)));
+    console.warn(
+      `mirror: r${String(context.entity.repoId)} push refused${code === undefined ? "" : ` (${code})`}: ${[...whys].slice(0, 3).join("; ")}`,
+    );
+  }
   MirrorSql.recordPush(sql, {
     at: now,
     sha: shaOf(job.inputs[0]),
@@ -565,7 +576,8 @@ function swapMirror(
     ms: value.ms,
     error:
       bad.length > 0
-        ? bad.map((r) => `${r.ref}: ${r.message}`).join("; ")
+        ? bad.map((r) => `${r.ref}: ${r.message}`).join("; ") +
+          (value.said === undefined ? "" : "\n" + value.said)
         : null,
     refs: value.refs,
   });
@@ -577,11 +589,11 @@ function swapMirror(
 /**
  * What the engine says (push.rs) when only a person can change it: a stranger can read the other side, and this
  * repository is private; or the other side refused the key (401), has no repository there that the key sees (404),
- * or says it moved; or the key isn't one for this push (403 from our own key door, which says it's githost). Not the
+ * or says it moved or is archived; or the key isn't one for this push (403 from our own key door, which says it's githost). Not the
  * host's own 403, which is also how one turns away a caller it limits.
  */
 const FOR_A_PERSON =
-  /the remote is public|the remote answered (?:(?:401|404|3\d\d) to|403 to [^{]*\{"message":"githost: )/;
+  /the remote is public|is private: it answered 3\d\d|the remote answered (?:(?:401|404|3\d\d) to|403 to (?:[^{]*\{"message":"githost: |.*\barchived\b))/;
 
 /**
  * A mirror job refused (no report by its deadline, or the engine's failure): tried again later, unless only a person
