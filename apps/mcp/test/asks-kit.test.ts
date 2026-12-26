@@ -70,6 +70,27 @@ describe("wroteIn", () => {
     expect(said("open")).toEqual([]);
   });
 
+  it("says that somebody only closed what it asked, on the issue or in a message (githost#1089)", () => {
+    const closed = {
+      by: [3],
+      items: [{ kind: "state", to: "closed" }],
+      text: "",
+    } as const;
+    expect(
+      wroteIn(
+        [on(12, { reason: "closed_without_answer", change: closed })],
+        SELF,
+      ),
+    ).toEqual([{ by: 3, at: 90, on: { repoId: 7, number: 12 }, closed: true }]);
+    const message = {
+      repo: null,
+      subject: { type: "Message", title: "", url: "/x", closed: true },
+    } as const;
+    expect(wroteIn([on(1, message)], SELF)).toEqual([
+      { by: 3, at: 90, on: null, closed: true },
+    ]);
+  });
+
   it("has a message on no issue, and at most 20, the newest first", () => {
     const message = on(1, {
       repo: null,

@@ -104,6 +104,9 @@ export async function tellAnswered(
   );
 }
 
+/** Closing what the agent had asked, with nothing written, is no word to it (githost#1089). */
+const CLOSED = { closed: true } as const;
+
 /**
  * What each other account wrote last in each conversation of a delivery, or did by closing it, the newest first:
  * what a wake says of the lines that wait (repo's wake-ops.ts wroteOn).
@@ -123,6 +126,7 @@ export function wroteIn(
                 at: t.updatedAt,
                 on: null,
                 ...Inbound.answersIn(t.subject),
+                ...(t.subject.closed === true ? CLOSED : {}),
               },
             ];
       const { number } = t.subject;
@@ -138,7 +142,14 @@ export function wroteIn(
         if (c.kind === "state" && c.to !== "open" && t.actor !== null)
           says(t.actor.accountId, t.updatedAt);
       }
-      return [...last].map(([by, at]) => ({ by, at, on }));
+      const closer =
+        t.reason === "closed_without_answer" ? t.actor?.accountId : undefined;
+      return [...last].map(([by, at]) => ({
+        by,
+        at,
+        on,
+        ...(by === closer && at === t.updatedAt ? CLOSED : {}),
+      }));
     })
     .filter((w) => w.by !== self)
     .toSorted((a, b) => b.at - a.at)
