@@ -39,6 +39,8 @@ const number = w.short?.slice(w.short.indexOf("#"));
   .so.full a { color: var(--fg-default); font-weight: var(--fw-medium); }
   .so-merged { display: block; }
   .so.full .so-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--fg-muted); }
+  /* On a phone the words stand beside the amount, in half the width: three lines there end before what they came to. */
+  @media (max-width: 640px) { .so.full .so-said { -webkit-line-clamp: 7; } }
   .so.full .so-said q { display: inline; }
   .so.full .so-merged a { font-weight: var(--fw-normal); }
   .so.full .so-ref { margin-left: 0; font-size: var(--text-sm); }
