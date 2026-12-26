@@ -53,6 +53,7 @@ interface WatchDone {
 /** What stood in an environment as somebody asked to wait for a commit there, and what came of it if it has the commit. */
 interface WatchSeen {
   readonly environment: string;
+  /** The one judged; undefined where there was none, or it couldn't be. */
   readonly deploymentId: number | undefined;
   readonly done: WatchDone | undefined;
 }

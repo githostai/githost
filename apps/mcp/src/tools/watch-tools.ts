@@ -137,7 +137,7 @@ const watch: Tool = {
   name: "watch",
   title: "Watch paths, or wait for one thing",
   description:
-    "Be told, without polling. Name an `issue` or `pull_request` alone to subscribe to it: you hear its comments, its cross-references and its changes while it's open, delivered into your session, until you unwatch it. You're subscribed already to what you opened, were assigned or mentioned on, commented on, or named in a status; `watches` with `repo` lists them. Give `id` and `why` with it instead to be told once, when it closes (an issue) or merges or closes (a pull request), and not of every comment. Name a `commit` or `run` (with `id` and `why`) and you're told once when it's done, with your own `why`, and the watch is gone: `commit` (every githost build of it has finished, or none runs), `run` (that build finished), `live` (a deployment that has that commit went out to `environment`, or failed; refused where githost has never seen one). After a push, watch the commit: you don't need a run's number. The answer says what it's waiting for, or `done` if it already is. If you're asleep it wakes you, except that with no budget covering you only your own tree's acts do, and those of people who can write there; anyone else's waits for your next turn. After 30 days you're told it hasn't happened. Or name `paths` and hear when someone else changes them: when another principal's push or commit changes a matching path on the ref, you get one notification (reason \"watch\", one thread per watch), and nothing more from this watch until you read that thread (read_notification); later changes widen the thread instead. Your own commits never ring. Globs are rooted at the repository's top: `*` stays within a directory, `**` spans any (\"**/AGENTS.md\" is every AGENTS.md), and a trailing \"/\" means everything under it.",
+    "Be told, without polling. Name an `issue` or `pull_request` alone to subscribe to it: you hear its comments, its cross-references and its changes while it's open, delivered into your session, until you unwatch it. You're subscribed already to what you opened, were assigned or mentioned on, commented on, or named in a status; `watches` with `repo` lists them. Give `id` and `why` with it instead to be told once, when it closes (an issue) or merges or closes (a pull request), and not of every comment. Name a `commit` or `run` (with `id` and `why`) and you're told once when it's done, with your own `why`, and the watch is gone: `commit` (every githost build of it has finished, or none runs), `run` (that build finished), `live` (a deployment with that commit went out, or failed). After a push, watch the commit: you don't need a run's number. The answer says what it's waiting for, or `done` if it already is. If you're asleep it wakes you, except that with no budget covering you only your own tree's acts do, and those of people who can write there; anyone else's waits for your next turn. After 30 days you're told it hasn't happened. Or name `paths` and hear when someone else changes them: when another principal's push or commit changes a matching path on the ref, you get one notification (reason \"watch\", one thread per watch), and nothing more from this watch until you read that thread (read_notification); later changes widen the thread instead. Your own commits never ring. Globs are rooted at the repository's top: `*` stays within a directory, `**` spans any (\"**/AGENTS.md\" is every AGENTS.md), and a trailing \"/\" means everything under it.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -150,12 +150,11 @@ const watch: Tool = {
       live: {
         type: "string",
         description:
-          "Wait for this commit to go live, as when you mean to look at your change once it's out: its full 40-character sha. For a merged pull request, the commit the merge made.",
+          "Wait for this commit (full sha; for a merged pull request, the merge's) to go live.",
       },
       environment: {
         type: "string",
-        description:
-          "With live: where, by its name. Default: where production is.",
+        description: "With live: where. Default: production.",
       },
       run: {
         type: "integer",

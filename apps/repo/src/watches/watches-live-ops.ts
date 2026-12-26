@@ -18,6 +18,14 @@ import type * as Watches from "./watches.ts";
 import * as WatchesOnceOps from "./watches-once-ops.ts";
 import * as WatchesSql from "./watches-sql.ts";
 
+/** A step of telling whoever waits in `environment`: the deployment it's about, and the last commit judged. */
+interface LiveStep {
+  readonly environment: string;
+  readonly deploymentId: number;
+  readonly failed: boolean;
+  readonly after: string;
+}
+
 const liveThing = (environment: string, oid: Repo.Oid): Watches.Thing =>
   `live/${encodeURIComponent(environment)}/${oid}`;
 
@@ -70,11 +78,11 @@ function placeOf(sql: Repo.Context["sql"], named: string): string {
           ". If it goes out under another name, give that as the environment",
       )
     );
-  return DeploymentsSql.newestIn(sql, named) === undefined
-    ? refuse(
-        "nothing was ever deployed to " + named + " here, " + NOTHING_THERE,
-      )
-    : named;
+  // By the name it has here, whatever capitals it's asked in: a wait is found by it.
+  return (
+    DeploymentsSql.newestIn(sql, named)?.environment ??
+    refuse("nothing was ever deployed to " + named + " here, " + NOTHING_THERE)
+  );
 }
 
 /**
@@ -102,7 +110,8 @@ async function look(
     thing: liveThing(environment, oid),
     seen: {
       environment,
-      deploymentId: there?.deploymentId,
+      // Where the engine couldn't say, what stands there is judged again from the queue (WatchesOnceOps.put).
+      deploymentId: typeof found === "object" ? undefined : there?.deploymentId,
       done:
         there !== undefined && found === true
           ? wentOut(there, environment)
@@ -111,21 +120,34 @@ async function look(
   };
 }
 
+/**
+ * The deployment a chain of steps judges, while it's still the one that counts: what stands in the environment, or, for
+ * one that failed, the newest there. Else a success said again of an old one, one taken back, or a failure since put
+ * right would tell somebody what isn't so. Nobody is lost by stopping: what took its place queued a chain of its own.
+ */
+function counting(
+  sql: Repo.Context["sql"],
+  { environment, deploymentId, failed }: LiveStep,
+): Deployments.Val | undefined {
+  const d = failed
+    ? DeploymentsSql.newestIn(sql, environment)
+    : DeploymentsSql.standing(sql, environment);
+  if (d?.deploymentId !== deploymentId) return undefined;
+  return !failed || d.state === "failure" || d.state === "error"
+    ? d
+    : undefined;
+}
+
 /** watches/live: the next commit waited for in `environment`, told if the deployment has it, and the one after queued. */
 async function liveStep(
   access: Repo.ContextAccess,
-  message: {
-    readonly environment: string;
-    readonly deploymentId: number;
-    readonly failed: boolean;
-    readonly after: string;
-  },
+  message: LiveStep,
   now: number,
 ): Promise<void> {
   const { context } = access;
   const { sql } = context;
-  const { environment, failed } = message;
-  const d = DeploymentsSql.selectDeployment(sql, message.deploymentId);
+  const { environment } = message;
+  const d = counting(sql, message);
   const oid = WatchesSql.nextLive(sql, environment, message.after);
   if (d === undefined || oid === undefined) return;
   const found = await has(context, oid, d.sha);
@@ -135,6 +157,8 @@ async function liveStep(
     console.warn("watches/live: couldn't compare", oid, d.sha, found.message);
   }
   context.storage.transactionSync(() => {
+    // Another went out, or this one was taken back, while the engine was asked.
+    if (counting(sql, message) === undefined) return;
     const page =
       found === true
         ? WatchesSql.selectWaiting(
@@ -143,7 +167,9 @@ async function liveStep(
             WatchesOnceOps.TELL_PAGE + 1,
           )
         : [];
-    const done = failed ? failedOut(d, environment) : wentOut(d, environment);
+    const done = message.failed
+      ? failedOut(d, environment)
+      : wentOut(d, environment);
     for (const w of page.slice(0, WatchesOnceOps.TELL_PAGE))
       WatchesOnceOps.tell(access, w, done, now);
     // More wait for this one: it's the next again.

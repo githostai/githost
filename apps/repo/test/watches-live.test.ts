@@ -26,14 +26,25 @@ const PARTED = "d".repeat(40);
 
 /** The world with an engine that knows these four: LATER has MINE, EARLIER is before it, PARTED is on its own. */
 const withEngine = async (
-  fn: (access: Repo.ContextAccess, asked: string[]) => Promise<void>,
+  fn: (
+    access: Repo.ContextAccess,
+    asked: string[],
+    away: { now: boolean },
+  ) => Promise<void>,
 ): Promise<void> => {
   await withCollab(async (access) => {
     const asked: string[] = [];
+    const away = { now: false };
     const { context } = access;
     const engine: Repo.Context["ports"]["engine"] = {
       ...context.ports.engine,
       code: (_grant, _action, body) => {
+        if (away.now)
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            message: "away",
+          } as never);
         const { base, head } = body as { base: string; head: string };
         asked.push(base[0] + ".." + head[0]);
         const mergeBase =
@@ -47,6 +58,7 @@ const withEngine = async (
         context: { ...context, ports: { ...context.ports, engine } },
       },
       asked,
+      away,
     );
   });
 };
@@ -56,7 +68,7 @@ function deploy(
   sha: string,
   state: Deployments.State,
   environment = "production",
-): void {
+): number {
   const { sql, entity } = access.context;
   DeploymentsSql.ensureEnvironment(sql, entity.repoId, environment, T0);
   const { deploymentId } = DeploymentsSql.insertDeployment(sql, {
@@ -73,6 +85,17 @@ function deploy(
     production: environment === "production",
     createdAt: T0,
   });
+  say(access, deploymentId, state, environment);
+  return deploymentId;
+}
+
+function say(
+  access: Repo.ContextAccess,
+  deploymentId: number,
+  state: Deployments.State,
+  environment = "production",
+): void {
+  const { sql, entity } = access.context;
   addStatus(
     sql,
     entity.repoId,
@@ -224,6 +247,57 @@ describe("a wait for a commit to go live", () => {
         l.seen,
       );
       await run(access);
+      expect(told(access)).toMatchObject([{ what: "live on production" }]);
+    });
+  });
+
+  it("says nothing of a deployment that another has replaced by the time it's judged", async () => {
+    await withEngine(async (access) => {
+      const old = deploy(access, LATER, "success");
+      deploy(access, PARTED, "success");
+      await wait(access);
+      // Said again of the old one, which isn't what's there.
+      say(access, old, "success");
+      await run(access);
+      expect(told(access)).toEqual([]);
+      // Out, and taken back before its step ran.
+      deploy(access, LATER, "success");
+      deploy(access, PARTED, "success");
+      await run(access);
+      expect(told(access)).toEqual([]);
+      // Failed, and put right before its step ran.
+      deploy(access, LATER, "failure");
+      deploy(access, LATER, "success");
+      await run(access);
+      expect(told(access)).toMatchObject([{ what: "live on production" }]);
+    });
+  });
+
+  it("is found whatever capitals the environment was asked in", async () => {
+    await withEngine(async (access) => {
+      deploy(access, EARLIER, "success");
+      await wait(access, `live/PRODUCTION/${MINE}`);
+      deploy(access, LATER, "success");
+      await run(access);
+      expect(told(access)).toMatchObject([{ what: "live on production" }]);
+    });
+  });
+
+  it("is judged from the queue where the engine was away as it was asked", async () => {
+    await withEngine(async (access, _asked, away) => {
+      deploy(access, LATER, "success");
+      away.now = true;
+      expect(await wait(access)).toHaveProperty("waitsFor");
+      await expect(run(access)).rejects.toThrow("compare");
+      away.now = false;
+      expect(await wait(access, undefined, "w2")).toHaveProperty("done");
+      const { deploymentId = 0 } =
+        DeploymentsSql.standing(access.context.sql, "production") ?? {};
+      await WatchesLiveOps.liveStep(
+        access,
+        { environment: "production", deploymentId, failed: false, after: "" },
+        T0 + 1,
+      );
       expect(told(access)).toMatchObject([{ what: "live on production" }]);
     });
   });
