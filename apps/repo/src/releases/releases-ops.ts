@@ -942,6 +942,15 @@ async function reserveAsset(
   });
 }
 
+/** Whether `uploader` sent it: that account, or null for a sender that's no account, as a job is (JOB_ID). */
+const uploadedBy = (
+  asset: Releases.AssetVal,
+  uploader: Repo.AccountId | null,
+): boolean =>
+  uploader === null
+    ? asset.uploader.accountId <= 0
+    : asset.uploader.accountId === uploader;
+
 /**
  * `POST /releases/assets/:id/complete` (RepoService, for the uploader): the bytes are in R2, so the
  * asset is `uploaded`. 422 when R2 holds another size than was reserved; completing twice answers
@@ -951,14 +960,14 @@ function completeAsset(
   access: Repo.ContextAccess,
   assetId: number,
   complete: Releases.AssetComplete,
-  uploader: Repo.AccountId,
+  uploader: Repo.AccountId | null,
   now: number,
 ): Releases.AssetVal {
   const { context } = access;
   return context.storage.transactionSync(() => {
     const asset =
       ReleasesSql.selectAsset(context.sql, assetId) ?? notFound("Asset");
-    if (asset.uploader.accountId !== uploader) notFound("Asset");
+    if (!uploadedBy(asset, uploader)) notFound("Asset");
     if (complete.bytes !== asset.bytes)
       invalid(
         "the upload has " +
@@ -987,14 +996,14 @@ function completeAsset(
 function abortAsset(
   access: Repo.ContextAccess,
   assetId: number,
-  uploader: Repo.AccountId,
+  uploader: Repo.AccountId | null,
   now: number,
 ): void {
   const { context } = access;
   context.storage.transactionSync(() => {
     const asset = ReleasesSql.selectAsset(context.sql, assetId);
     if (asset === undefined || asset.state !== "uploading") return;
-    if (asset.uploader.accountId !== uploader) notFound("Asset");
+    if (!uploadedBy(asset, uploader)) notFound("Asset");
     removeUpload(context, asset, now);
   });
 }
@@ -1071,11 +1080,11 @@ async function beginAsset(
 function partsTarget(
   context: Repo.Context,
   assetId: number,
-  uploader: Repo.AccountId,
+  uploader: Repo.AccountId | null,
 ): Releases.AssetPartTarget & { readonly asset: Releases.AssetVal } {
   const asset =
     ReleasesSql.selectAsset(context.sql, assetId) ?? notFound("Asset");
-  if (asset.uploader.accountId !== uploader)
+  if (!uploadedBy(asset, uploader))
     forbidden("only the asset's uploader sends its parts or completes it");
   if (asset.state !== "uploading") conflict("the asset's upload is complete");
   const uploadId =

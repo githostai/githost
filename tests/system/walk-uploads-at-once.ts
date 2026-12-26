@@ -36,6 +36,13 @@ curl -sS -m 300 -o answer -w 'http: %{http_code}\\nsent: %{size_upload}\\ntook: 
 id=$(python3 -c 'import json; print(json.load(open("answer")).get("id", ""))' || true)
 if [ -z "$id" ]; then echo "said: $(head -c 300 answer | tr '\\n' ' ')"; exit 1; fi
 curl -sS -m 300 -L -o back -H "Authorization: Bearer $TOKEN" -H 'Accept: application/octet-stream' "$at/assets/$id"
+if [ "$1" = 1 ]; then
+  # What a workflow writes to publish a release (docs/using/ci.md), once.
+  echo built > built.txt
+  GH_TOKEN="$TOKEN" gh release create v2 -R "$GITHUB_REPOSITORY" --notes Built built.txt &&
+    GH_TOKEN="$TOKEN" gh release download v2 -R "$GITHUB_REPOSITORY" -O got.txt && cmp built.txt got.txt &&
+    echo "gh release: made, and its file is the same"
+fi
 if cmp -s file back; then echo "back: the same"; else echo "back: DIFFERENT, $(stat -c %s back) bytes"; exit 1; fi
 `;
 
@@ -162,6 +169,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         took: Number(of("took")),
         back: of("back"),
         said: of("said"),
+        gh: of("gh release"),
       });
     }
     const asked = rows.filter((r) => Number.isFinite(r.asked));
@@ -175,6 +183,10 @@ export default async function walk(w: LiveWalk): Promise<void> {
           ? Math.round((r.asked - first) * 10) / 10
           : "no machine, or never sent",
       })),
+    );
+    check(
+      "gh release create attaches a file with the job's own token",
+      rows.some((r) => r.gh !== undefined),
     );
     const whole = asked.filter((r) => r.back === "the same");
     check(

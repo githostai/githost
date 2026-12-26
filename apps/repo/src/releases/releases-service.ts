@@ -2,7 +2,7 @@
 // between the caller and R2 here, never through the Repo object, which holds the rows and decides.
 // RepoService proves itself to its own object with its own claim, S(repo, "assets"), which only it
 // mints (mint.ts): on the caller's seal for the reserve and the download, so the object's can()
-// decides as for the caller; for the uploader's id for the complete, which may come after that
+// decides as for the caller; for the uploader for the complete, which may come after that
 // seal expired (an upload of up to 2 GiB). The object's routes take no other claim.
 //
 // Bounds: the upload, 3 subrequests (the object's reserve, R2's put, the object's complete); a part
@@ -77,6 +77,16 @@ function actingOf(
         : "This route takes other claims",
   });
 }
+
+/**
+ * Whom a complete or an abort is for: the uploader, by the id its row has. A workflow's job uploads as
+ * github-actions[bot], which is no account (JOB_ID) and so no claim can be for: it's told as no one's,
+ * and the object holds that to an asset no account uploaded (githost#1141).
+ */
+const uploaderSub = (uploader: number): ServiceSub =>
+  uploader > 0
+    ? { kind: "service", purpose: PURPOSE, for: uploader }
+    : { kind: "service", purpose: PURPOSE, anonymous: true };
 
 /** The access for one call to the repository's object, under RepoService's claim `sub`. */
 async function objectAccess(env: Env, sub: ServiceSub): Promise<CollabAccess> {
@@ -188,11 +198,7 @@ async function uploadAsset(
   // the route's 3 calls: reserve, put, and this in place of the complete.
   const abort = async (): Promise<void> => {
     await ReleasesClient.abortAsset(
-      await objectAccess(env, {
-        kind: "service",
-        purpose: PURPOSE,
-        for: reserved.asset.uploader.accountId,
-      }),
+      await objectAccess(env, uploaderSub(reserved.asset.uploader.accountId)),
       repoId,
       reserved.asset.assetId,
     ).catch((error: unknown) => {
@@ -215,11 +221,7 @@ async function uploadAsset(
     return shortBody(bytes);
   }
   const asset = await ReleasesClient.completeAsset(
-    await objectAccess(env, {
-      kind: "service",
-      purpose: PURPOSE,
-      for: reserved.asset.uploader.accountId,
-    }),
+    await objectAccess(env, uploaderSub(reserved.asset.uploader.accountId)),
     repoId,
     reserved.asset.assetId,
     { bytes: stored.size },

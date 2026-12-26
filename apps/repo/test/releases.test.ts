@@ -11,6 +11,7 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
+import { JOB_ID } from "@githost/directory/read";
 import type { Principal, Sub } from "@githost/lib/claims";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
@@ -1318,6 +1319,114 @@ describe("releases", () => {
     // Asked again, there's nothing more to do.
     expect((await edit([one])).status).toBe(200);
     expect(await queuedDeletes(stub)).toHaveLength(1);
+  });
+
+  it("takes a workflow job's files, whole and in parts, though a job is no account (githost#1141)", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    await as(stub, OWNER, "POST", "/releases", { tag: "v1" });
+    // A job's token counts while the job runs.
+    await sqlOf(stub, (sql) => {
+      sql.exec(
+        "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, " +
+          "suite_id, created_at, updated_at, started_at) VALUES (1, 1, 'push', ?, ?, ?, 1, 'in_progress', 1, 0, 0, 0)",
+        A,
+        OWNER,
+        OWNER,
+      );
+      sql.exec(
+        "INSERT INTO ci_checks (check_id, kind, run_id, attempt, suite_id, head_oid, name, status, creator_id, " +
+          "created_at, updated_at) VALUES (1, 'job', 1, 1, 1, ?, 'build', 'in_progress', ?, 0, 0)",
+        A,
+        OWNER,
+      );
+    });
+    const job = await repoClaim({
+      kind: "job",
+      repoId,
+      run: 1,
+      job: 1,
+      attempt: 1,
+      perms: { contents: "write" },
+    });
+    const send = async (
+      method: string,
+      path: string,
+      body: string,
+      length = body.length,
+    ): Promise<Response> =>
+      handleRepoService(
+        new Request(`https://repo/repos/${String(repoId)}${path}`, {
+          method,
+          headers: {
+            Authorization: "Bearer " + job,
+            "Content-Type": "text/plain",
+            "Content-Length": String(length),
+          },
+          body: new TextEncoder().encode(body),
+        }),
+        env,
+      );
+    // One that fails is cleaned up as anybody's is, so its name is free at once.
+    const at = "/releases/1/assets?name=built.txt";
+    expect((await send("POST", at, "abc", 10)).status).toBe(400);
+    const whole = await send("POST", at, "built");
+    expect(whole.status).toBe(201);
+    const built = await whole.json<Releases.AssetVal>();
+    expect(built).toMatchObject({ state: "uploaded", bytes: 5 });
+    expect(built.uploader.accountId).toBe(JOB_ID);
+    // In parts, which is how one too large for a request goes.
+    const begun = await call(stub, job, "POST", "/releases/1/assets/uploads", {
+      name: "large.bin",
+      contentType: "text/plain",
+      bytes: 5,
+    });
+    expect(begun.status).toBe(201);
+    const { assetId } = (begun.body as Releases.AssetBegun).asset;
+    const part = await send(
+      "PUT",
+      `/releases/assets/${String(assetId)}/parts/1`,
+      "large",
+    );
+    expect(part.status).toBe(200);
+    const done = await call(
+      stub,
+      job,
+      "POST",
+      `/releases/assets/${String(assetId)}/parts/complete`,
+      { parts: [await part.json()] },
+    );
+    expect(done.body).toMatchObject({ state: "uploaded", bytes: 5 });
+    // A complete that's no account's reaches no person's file.
+    const theirs = await call(
+      stub,
+      await repoClaim({
+        kind: "service",
+        purpose: "assets",
+        on: await sealOf(OWNER),
+      }),
+      "POST",
+      "/releases/1/assets/reserve",
+      { name: "theirs.txt", contentType: "text/plain", bytes: 3 },
+    );
+    const { asset } = theirs.body as Releases.AssetReserved;
+    const nobodys = await repoClaim({
+      kind: "service",
+      purpose: "assets",
+      anonymous: true,
+    });
+    expect(
+      (
+        await call(
+          stub,
+          nobodys,
+          "POST",
+          `/releases/assets/${String(asset.assetId)}/complete`,
+          { bytes: 3 },
+        )
+      ).status,
+    ).toBe(404);
   });
 
   it("frees a failed upload's name at once, and removes an upload left unfinished once it's stale", async () => {
