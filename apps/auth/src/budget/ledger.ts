@@ -195,6 +195,8 @@ interface LedgerBooks {
 const CLOSED = "day:";
 /** The entry that takes an agent's own budget away while it works on: its id starts so. */
 const REMOVED = "removed:";
+/** The same, later, for what came back from an agent it had given some, and went on: its id starts so. */
+const WENT_ON = REMOVED + "on:";
 
 /** Whether an entry of this agent's own takes its budget away, where a retirement's close ends it. */
 const isRemoval = (self: number, e: LedgerEntry): boolean =>
@@ -303,8 +305,10 @@ function add(books: LedgerBooks, e: LedgerEntry): void {
     books.money.push(e);
     if (e.agentId === books.self) noteOwn(books, e);
     if (e.agentId === books.self) {
-      if (isRemoval(books.self, e)) books.limited = false;
-      else if (e.kind === "close") {
+      if (isRemoval(books.self, e)) {
+        // What went on takes no limit away: one it was given in the same millisecond may be read before it.
+        if (!e.id.startsWith(WENT_ON)) books.limited = false;
+      } else if (e.kind === "close") {
         books.closedAt = e.at;
         return;
       }
@@ -338,6 +342,8 @@ function add(books: LedgerBooks, e: LedgerEntry): void {
 
 /** Keep up whose its own money is, and what last happened to it. */
 function noteOwn(books: LedgerBooks, e: LedgerEntry): void {
+  // What only went through it is nobody's part of its own.
+  if (e.id.startsWith(WENT_ON)) return;
   if (isRemoval(books.self, e)) {
     books.parts.clear();
     books.byPerson = false;
@@ -566,6 +572,7 @@ function linesOf(books: LedgerBooks): Budget.Line[] {
 function kindOf(self: number, e: LedgerEntry): Budget.Kind {
   if (e.kind === "spend") return "spend";
   if (e.agentId === self) {
+    if (e.id.startsWith(WENT_ON)) return "return";
     if (isRemoval(self, e)) return "removed";
     if (e.kind === "open") return "set";
     if (e.kind === "close") return "return";
@@ -679,6 +686,7 @@ export {
   SPEND_EVERY_MS,
   CLOSED,
   REMOVED,
+  WENT_ON,
   DAY_MS,
   SLOT_MS,
   add,
