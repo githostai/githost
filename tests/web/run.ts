@@ -643,6 +643,8 @@ const idp = await claimIdp(BASE, [
   "on-the-pier",
   "over-the-water",
   "by-the-gate",
+  "harbor-master",
+  "deck-hand",
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write
@@ -6096,6 +6098,77 @@ jobs:
             people[0]?.login === quay.name &&
             people[0].asked?.words === "Mend the quay's lamp",
           `at ${at}, quay finds ${JSON.stringify(people)}`,
+        );
+      }
+    },
+  );
+  await check(
+    "who started whom opens on whoever has most of the reader's agents, and tells what each was asked for only to who may know",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      const org = "many-hands";
+      await api("POST", "/api/v3/admin/organizations", {
+        auth,
+        body: { login: org },
+      });
+      const member = async (name: string, role: "admin" | "member") => {
+        const who = await principal(adaClaimed.session, { kind: "user", name });
+        await api("PUT", `/api/v3/orgs/${org}/memberships/${who.name}`, {
+          auth,
+          body: { role },
+        });
+        await joinOrg(org, who);
+        const as = browser();
+        await as.post("/signin", { name: who.name, token: who.token });
+        return { who, as };
+      };
+      const master = await member("harbor-master", "admin");
+      const hand = await member("deck-hand", "member");
+      await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "own-one",
+        ownerToken: master.who.token,
+      });
+      for (const [name, sentence] of [
+        ["bow", "Paint the bow **blue**"],
+        ["stern", "Paint the stern"],
+      ] as const) {
+        const made = await api<{ login: string }>(
+          "POST",
+          `/api/v3/orgs/${org}/agents`,
+          { auth, body: { name } },
+        );
+        await api(
+          "PUT",
+          `/api/v3/users/${encodeURIComponent(made.login)}/goal`,
+          { auth, body: { sentence } },
+        );
+      }
+      const asked = 'class="at-job"';
+      const opened = await until(
+        () => master.as.get("/agents/tree"),
+        (r) => r.html.includes("Paint the bow blue"),
+        "the organization's agents, on who started whom",
+      );
+      expect(
+        opened.html.includes(`/agents/${org}/stern`) &&
+          !opened.html.includes("/agents/harbor-master/own-one"),
+        "who started whom doesn't open on the organization with more of them",
+      );
+      const own = await master.as.get("/agents/tree?mine=1");
+      expect(
+        own.html.includes("/agents/harbor-master/own-one") &&
+          !own.html.includes(asked),
+        "Yours isn't the reader's own agents",
+      );
+      // A colleague who answers for none of them: whatever this page shows them, it isn't what they were asked for.
+      for (const path of ["/agents/tree", `/agents/tree?org=${org}`]) {
+        const { status, html } = await hand.as.get(path);
+        expect(
+          status === 200 &&
+            !html.includes("Paint the") &&
+            !html.includes(asked),
+          `${path} tells a member what the agents were asked for: ${String(status)}`,
         );
       }
     },

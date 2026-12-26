@@ -3144,9 +3144,15 @@ void describe("server rendering", () => {
     );
     const res = await fetch(`${base}/agents/tree`, { headers });
     assert.equal(res.status, 200);
-    // Her organizations (2), the team, which of their repositories she reads, plus the shell's.
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 7);
+    // Her organizations (2), how many agents she and at most three of them have (4), the team, which of their
+    // repositories she reads, the titles of the issues their goals are (1), plus the shell's.
+    const calls = Number(res.headers.get("x-githost-web-subrequests"));
+    assert.ok(calls <= 12, `${String(calls)} calls`);
     const page = await res.text();
+    // Asked for her own, nothing has to be counted.
+    const own = await fetch(`${base}/agents/tree?mine=1`, { headers });
+    const ownCalls = Number(own.headers.get("x-githost-web-subrequests"));
+    assert.ok(ownCalls <= 8 && ownCalls < calls, `${String(ownCalls)} calls`);
     // A stop she made herself is hers: "you", never her login. Its chip says stopped, so the
     // line under it starts "By", and doesn't say stopped twice.
     assert.match(page, /By you: the ledger moved to books/);
