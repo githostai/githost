@@ -26,9 +26,10 @@ const SCAN = 6;
 /**
  * The rows GET /agents/home reads for them, at most: 68 measured where both tables are full and each of the DONE_SCAN closings is
  * in a private repository of its own (reads.test, "reads a few rows"), each ranked for the reader, an
- * owner (the route is the Tenant's owners'), plus a fifth.
+ * owner (the route is the Tenant's owners'), plus a fifth, and a pull request's title for
+ * each of the DONE shown.
  */
-const READ_ROWS = 82;
+const READ_ROWS = 82 + 2 * DONE;
 /**
  * And for what there is to try: the reader's own SCAN and anybody's, at most as many repositories
  * ranked and issues looked up.
@@ -86,7 +87,13 @@ function done(access: Tenant.ContextAccess, since: number, now: number): Done {
   });
   const closed = rows.toSorted((a, b) => b.closedAt - a.closedAt);
   return {
-    closed: closed.slice(0, DONE),
+    closed: closed.slice(0, DONE).map((o) => ({
+      ...o,
+      pullTitle:
+        o.pull === null
+          ? undefined
+          : OutcomesSql.pullTitle(access.context.sql, o.repoId, o.pull),
+    })),
     more: closed.length > DONE || scanned === DONE_SCAN,
   };
 }

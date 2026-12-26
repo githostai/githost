@@ -2107,7 +2107,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 49 read and 26 written past the floor.
     rows: { read: 80, written: 35 },
     summary:
-      "{goal: {sentence, body?, issue?} | null}: set its goal anew or clear it, with a session or without one (mayRun, 2). One on an issue in a repository the agent can't read is refused, 422 goal-unread (the directory 1, the Repo's GET /starts/transcripts 1; one that doesn't answer refuses nothing). A live session's goal follows: the agent hears it from its queue (session/line), and an asleep session gets RunnerQueue's wake (1).",
+      "{goal: {sentence, body?, issue?} | null}: set its goal anew or clear it, with a session or without one (mayRun, 2). One on an issue in a repository the agent can't read is refused, 422 goal-unread (the directory 1, the Repo's GET /starts/transcripts 1; one that doesn't answer refuses nothing). Without an issue, one its sentence begins with is its issue, where the agent can read it (the same 2). A live session's goal follows: the agent hears it from its queue (session/line), and an asleep session gets RunnerQueue's wake (1).",
   },
   {
     aspect: "goal",

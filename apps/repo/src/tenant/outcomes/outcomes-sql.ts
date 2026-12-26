@@ -134,6 +134,21 @@ function newest(
   return { rows: shown(sql, window, q), scanned: scanned.length };
 }
 
+/** A pull request's title as it's held now; undefined where it isn't held. */
+function pullTitle(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+): string | undefined {
+  return sql
+    .exec<{ readonly title: string }>(
+      "SELECT title FROM reviews WHERE repo_id = ? AND number = ? AND kind = 'pull'",
+      repoId,
+      number,
+    )
+    .toArray()[0]?.title;
+}
+
 /** Whom a read is for: their rank as SQL over the `repos` row `r`, the least that reads, and their grant's repositories. */
 interface Reading {
   readonly rank: ReachSql.RankSql;
@@ -323,6 +338,7 @@ export {
   newest,
   outcomesMigrations as migrations,
   prune,
+  pullTitle,
   putOffer,
   removeOffer,
   selectOffer,

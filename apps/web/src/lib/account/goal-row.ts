@@ -4,7 +4,7 @@
 // - answering an agent that says it's done: "Done" or "Not yet", each with a reason the agent reads
 //   and the goal keeps, which auth requires (POST /goal/calls, one call);
 // - changing its goal, or setting its next one after Done (auth's PUT /goal). A change keeps the
-//   issue the goal had, and its brief unless the form edits it, so it reads them first (GET /goal,
+//   issue the goal had unless its words begin with another, and its brief unless the form edits it, so it reads them first (GET /goal,
 //   two calls in all). A next goal is its sentence alone.
 //
 // auth decides who may do either. The page redirects back to the agent's row, opened.
@@ -13,6 +13,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { agentShown } from "../format";
 import { wasOf } from "../edit-conflict";
 import { formText } from "../form";
+import { parseGoal } from "../goal";
 import type { Services } from "../services/request";
 
 /**
@@ -101,6 +102,12 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
   return refused ?? { agent, called: "sent", verdict };
 }
 
+/** Whether a goal's sentence is an issue's name, or begins with one. */
+const leadsWithIssue = (sentence: string): boolean => {
+  const goal = parseGoal(sentence);
+  return goal !== null && goal !== undefined && "repo" in goal;
+};
+
 /** A goal's sentence as it's kept: one line, with its spaces evened. */
 const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
 
@@ -150,7 +157,9 @@ async function setGoal(s: Services, form: FormData): Promise<GoalActed> {
           throw new HttpError({ status: 409, message: "It changed since" });
         }
         const body = keep ? (written ?? now?.body ?? "") : "";
-        const issue = keep ? (now?.issue ?? null) : null;
+        // One the new words begin with takes the place of the one it had: auth finds it in them.
+        const issue =
+          keep && !leadsWithIssue(sentence) ? (now?.issue ?? null) : null;
         s.budget.spend("auth set goal");
         return GoalClient.setGoal(access, ref, {
           goal: { sentence, body, issue },

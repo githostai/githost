@@ -57,8 +57,6 @@ export function issuesOf(message: string, repo: string): string[] {
 
 /** A goal as whoever set it gave it, for a reader who may read the agent's goals. */
 export interface GoalSaid {
-  /** Its act's number, which the agent's page of goals has it by. */
-  readonly seq: number;
   readonly by: number;
   readonly at: number;
   /** Undefined where it was only an issue's name. */
@@ -142,7 +140,6 @@ function goalOf(
     key,
     issue: here ? key : undefined,
     said: {
-      seq,
       by,
       at,
       words: sentence === "" || only !== null ? undefined : sentence,

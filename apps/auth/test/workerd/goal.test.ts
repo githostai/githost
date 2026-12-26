@@ -597,6 +597,40 @@ describe("an agent's goal", () => {
     expect(await opens("mona/site")).toMatchObject({ body: { opens: true } });
   });
 
+  it("is on the issue its words begin with, where the agent can open it (githost#1132)", async () => {
+    const on = async (sentence: string) => {
+      const set = await call("person", "PUT", "/goal", {
+        goal: { sentence, body: "" },
+      });
+      expect(set.status, sentence).toBe(200);
+      const { goal } = (await call("person", "GET", "/goal")).body as {
+        goal: { sentence: string; issue: unknown };
+      };
+      expect(goal.sentence).toBe(sentence);
+      return goal.issue;
+    };
+    const seven = { repository: "mona/site", number: 7 };
+    expect(await on("mona/site#7")).toEqual(seven);
+    expect(await on("mona/site#7: only the phone")).toEqual(seven);
+    expect(await on("Keep main green, as mona/site#7 says")).toBeNull();
+    expect(await on("mona/site#7th")).toBeNull();
+    expect(await on("mona/site#0")).toBeNull();
+    // One it can't open, isn't there, or doesn't answer, is only words: nothing is refused, or told.
+    expect(await on("mona/none#7")).toBeNull();
+    for (const how of ["closed", "down"]) {
+      const site = (is: boolean) =>
+        runInDurableObject(
+          env.RepoDomain.getByName("r" + String(SITE)),
+          async (_i, state) => {
+            await state.storage.put(how, is);
+          },
+        );
+      await site(true);
+      expect(await on("mona/site#7"), how).toBeNull();
+      await site(false);
+    }
+  });
+
   it("says so when only its brief changes", async () => {
     await start(null);
     await set();
