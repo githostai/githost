@@ -1,0 +1,26 @@
+---
+/**
+ * A changed sentence once, what went struck through and what came in bold (githost#1103). Both are said as well as drawn.
+ *
+ * @example <q><MarkedWords runs={runs} /></q>
+ */
+import type { Run } from "../../lib/changed-words";
+interface Props {
+  runs: readonly Run[];
+}
+const { runs } = Astro.props;
+/** A stretch of words that stayed shows this much of each end. */
+const STAYED = 60;
+const short = (s: string): string => (s.length > STAYED * 3 ? `${s.slice(0, STAYED)}… …${s.slice(-STAYED)}` : s);
+const spaced = (r: Run): string => (/\s$/.test(r.text) ? " " : "");
+/** It only lost words, such as a "not": those are what to see, and nothing else in it is bold. */
+const only = !runs.some((r) => r.is === "came");
+---
+{runs.map((r) => r.is === "same" ? short(r.text) : r.is === "gone"
+  ? <><del class:list={{ only }}><span class="sr-only">(was: </span>{r.text.trimEnd()}<span class="sr-only">)</span></del>{spaced(r)}</>
+  : <><ins><span class="sr-only">(now: </span>{r.text.trimEnd()}<span class="sr-only">)</span></ins>{spaced(r)}</>)}
+<style>
+  del { color: var(--fg-muted); text-decoration: line-through; }
+  del.only { color: var(--fg-default); font-weight: var(--fw-semibold); }
+  ins { font-weight: var(--fw-semibold); text-decoration: none; }
+</style>

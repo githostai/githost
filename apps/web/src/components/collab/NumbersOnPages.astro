@@ -1,0 +1,55 @@
+---
+/**
+ * Pages where the same sentence changed and only in its numbers (WordsChanged): one of the sentences, and under it each page
+ * with what the number was and what it is now, so somebody can run down twenty prices and see the one that's wrong.
+ *
+ * It says what changed in that sentence and never that nothing else did. Nothing is marked as odd: githost doesn't know
+ * which price is right.
+ *
+ * @example <NumbersOnPages list={numbers[0]} />
+ */
+import MarkedWords from "./MarkedWords.astro";
+import { plural } from "../../lib/format";
+import type { NumbersAlike } from "../../lib/numbers-alike";
+interface Props {
+  list: NumbersAlike;
+}
+const { list } = Astro.props;
+---
+<h3 class="nums-h">Numbers changed on {plural(list.pages, "page")}</h3>
+{list.sentences.map((s) => (
+  <table class="nums">
+    {s.such !== undefined && <caption>In {s.rows.length > 1 && "sentences such as "}<q><MarkedWords runs={s.such} /></q></caption>}
+    <thead><tr><th scope="col">Page</th><th scope="col" class="nums-n">Was</th><th scope="col" class="nums-n">Now</th></tr></thead>
+    <tbody>
+      {s.rows.map((r) => (
+        <tr>
+          <th scope="row">{r.pages.map((p, i) => <>{i > 0 && ", "}<span title={p.path}>{p.name}</span></>)}{r.also !== "" && <span class="nums-also"> ({r.also})</span>}</th>
+          <td class="nums-n">{r.was}</td>
+          <td class="nums-n nums-now">{r.now}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+))}
+{list.fresh.length > 0 && (
+  <div class="nums-new">
+    <p>New on each of them</p>
+    <ul>{list.fresh.map((f) => <li><q>{f}</q></li>)}</ul>
+  </div>
+)}
+<style>
+  .nums-h { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .nums { border-collapse: collapse; font-size: var(--text-sm); max-inline-size: 100%; }
+  .nums caption { text-align: start; padding-block-end: var(--space-pair); overflow-wrap: anywhere; }
+  .nums :is(th, td) { padding: 0; text-align: start; font-weight: var(--fw-normal); vertical-align: baseline; }
+  .nums th[scope="row"] { overflow-wrap: anywhere; }
+  .nums thead th { color: var(--fg-muted); font-size: var(--text-meta); }
+  /* The numbers end on one line down the list, so one with a digit too few or too many stands out. */
+  .nums .nums-n { padding-inline-start: var(--space-section); text-align: end; font-variant-numeric: tabular-nums; }
+  .nums td { color: var(--fg-muted); }
+  .nums .nums-now { color: var(--fg-default); font-weight: var(--fw-semibold); }
+  .nums-also { color: var(--fg-muted); }
+  .nums-new, .nums-new p { margin: 0; font-size: var(--text-sm); }
+  .nums-new ul { list-style: none; margin: 0; padding: 0; }
+</style>

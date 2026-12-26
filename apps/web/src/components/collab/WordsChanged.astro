@@ -8,6 +8,9 @@
  * first few lines the rest share one, which says whether anything is gone from them (githost#1108). Pages that changed in
  * the very same way are one entry, so the page unlike the others isn't lost among them.
  *
+ * New prices on every page are a list, open, each page with what its number was and is now (NumbersOnPages). It's first,
+ * so that what's gone from another page is still the nearest to Merge.
+ *
  * The sentences are the file's own, which anybody may have written, so each stands in quotation marks as plain text and
  * githost's words are apart from them. It never says that nothing is gone from the page: a rule can still be in the
  * file and not be shown.
@@ -18,6 +21,7 @@ import { pagesIn, type WordsChanged } from "../../lib/repo/words-changed";
 import { plural } from "../../lib/format";
 import { inShort, pagesInShort } from "../../lib/words-in-short";
 import WordsOfPage from "./WordsOfPage.astro";
+import NumbersOnPages from "./NumbersOnPages.astro";
 import Same from "./SameOnPages.astro";
 interface Props {
   changed: WordsChanged | "unread";
@@ -38,6 +42,7 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
 <section class="words" aria-labelledby="words-h">
   <h2 id="words-h" class="words-h">What's gone, and what's new</h2>
   {changed === "unread" && <p class="words-says">githost couldn't compare the words of the pages this changes. <a href={files}>See what changed</a></p>}
+  {changed !== "unread" && changed.numbers.map((list) => <div class="words-page"><NumbersOnPages list={list} /></div>)}
   {[{ all: own, fold: false }, { all: rest, fold: true }].filter((x) => x.all.length > 0).map((x) => {
     const Wrap = x.fold ? "details" : Fragment;
     return (
