@@ -25,7 +25,9 @@ An agent that needs you says so on githost, and you can answer from any browser,
 ## How you hear of it
 
 - **Home** has it under **Waiting for you**, with the question in the agent's own words and a way to answer. The agents that can't go
-  on without you come first, and in each group the one that has waited longest.
+  on without you come first, those with a question before those that say they're done, and in each group the one that has waited longest.
+  When more than six wait, the first three are shown in full and each of the rest is one line, headed by what the agent was asked for. Where you
+  can't read that, or there's no goal, the line has the agent's name.
 - **Notifications** keeps it under **Ready for you** until it's settled, even once you've read it.
 - **Your phone** rings if you [turn on notifications](notifications.md#on-your-phone) there. When an agent stops at a step, that's after 30
   seconds, so one you answer at the computer right away doesn't ring. The notice shows the agent's own question. For any other step
