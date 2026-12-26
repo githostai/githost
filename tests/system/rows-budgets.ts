@@ -26,8 +26,8 @@ interface Access {
   readonly tool: (who: Agent, name: string, args: unknown) => Promise<unknown>;
   /** Take the next start as the runner and say it's running: its session. */
   readonly takenUp: (name: string) => Promise<string>;
-  /** A running session's own token. */
-  readonly tokenOf: (session: string) => Promise<string>;
+  /** The agent `name` in its running session, its token always the newest taken. */
+  readonly running: (name: string, session: string) => Promise<Agent>;
 }
 
 /**
@@ -49,7 +49,7 @@ export async function budgetActions({
   rest,
   tool,
   takenUp,
-  tokenOf,
+  running,
 }: Access): Promise<readonly Action[]> {
   const personId = Number(
     field(await rest("GET", "/api/v3/user", me.token), "id"),
@@ -104,13 +104,14 @@ export async function budgetActions({
       if (tries === 20) throw e;
       await new Promise((done) => setTimeout(done, 500));
     }
-  const keeping = await tokenOf(await takenUp("keeper"));
-  const below = await made(keeping, "below");
+  const keeping = await running(keeper.login, await takenUp("keeper"));
+  const below = await made(keeping.token, "below");
   await start(below.login, "githost");
-  const given = await made(keeping, "given", 100);
+  const given = await made(keeping.token, "given", 100);
   const leaving: string[] = [];
   const leaver = async (): Promise<string> =>
-    (await made(keeping, "leaver" + crypto.randomUUID().slice(0, 8), 1)).login;
+    (await made(keeping.token, "leaver" + crypto.randomUUID().slice(0, 8), 1))
+      .login;
   for (let i = 0; i < READY; i++) leaving.push(await leaver());
 
   const ring = keysIn(keys).service.engine;
@@ -226,7 +227,9 @@ export async function budgetActions({
       // Both accounts can be cold, in all three runs on a slow machine: 318 R, 80 of them the two ledgers (2026-12-22).
       rows: { read: 250 + 2 * 45, written: 68 },
       act: async () => {
-        await rest("POST", budgetOf(given.login), keeping, { amount_usd: 1 });
+        await rest("POST", budgetOf(given.login), keeping.token, {
+          amount_usd: 1,
+        });
         budget += 1;
       },
     },
@@ -243,7 +246,7 @@ export async function budgetActions({
       // Both can be cold here too.
       rows: { read: 215 + 2 * 45, written: 70 },
       act: async () => {
-        await rest("PUT", budgetOf(given.login), keeping, {
+        await rest("PUT", budgetOf(given.login), keeping.token, {
           budget_usd: budget - 1,
           was_usd: budget,
         });
@@ -261,7 +264,7 @@ export async function budgetActions({
       // Then 462 R / 161 W: it also adds what the agent's time cost to the budgets above it (#456).
       rows: { read: 480, written: 170 },
       act: async () => {
-        await tool({ name: keeper.login, token: keeping }, "retire_agent", {
+        await tool(keeping, "retire_agent", {
           agent: leaving.pop() ?? (await leaver()),
         });
       },

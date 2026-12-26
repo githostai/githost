@@ -12,7 +12,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, inject, it } from "vitest";
+import { describe, expect, inject, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Transcript from "../../src/transcript/transcript.ts";
@@ -3924,6 +3924,184 @@ describe("setting a budget to a number", () => {
     expect(await titles(leaf)).toContain(
       "Budget: the budget you spend from was raised, $17.00 to spend between you and the rest of your team",
     );
+  });
+
+  /** A lead's agent with $40 of its $100, which handed $10 of that to one below it. */
+  const handedDown = async (at: number) => {
+    await world();
+    await funded(100e6);
+    const mid = ACCOUNTS.agent + at;
+    const leaf = mid + 1;
+    await child(mid, ACCOUNTS.agent);
+    await child(leaf, mid, [ACCOUNTS.agent]);
+    await handed(mid, 40e6);
+    await inAgent(mid, async (context) =>
+      BudgetMoneyOps.handOn(
+        {
+          context,
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+          caller: await callerOf(await agentSeal(mid)),
+        },
+        leaf,
+        { amount: 10e6 },
+        Date.now(),
+      ),
+    );
+    return { mid, leaf };
+  };
+  const leftOf = ({ budget, spent, allotted }: Budget.State): number =>
+    (budget ?? 0) - spent - allotted;
+
+  it("taken away from the top down, and given to the upper one again, the lower one spends from that (githost#1140)", async () => {
+    const { mid, leaf } = await handedDown(560);
+    await spendMicros(leaf, 1e6);
+    await set(mid, "person", null, 40e6);
+    await sendsBack(mid);
+    // Lowered, then taken away: each time what's back goes on past the one that has none now.
+    await set(leaf, "person", 7e6, 10e6);
+    await sendsBack(leaf);
+    expect(await stateOf(mid)).toMatchObject({ budget: null, allotted: 7e6 });
+    await set(leaf, "person", null, 7e6);
+    await sendsBack(leaf);
+    await sendsBack(mid);
+    expect(leftOf(await stateOf(ACCOUNTS.agent))).toBe(99e6);
+    expect(await stateOf(mid)).toMatchObject({ budget: null, allotted: 0 });
+    expect((await spendMicros(leaf, 1e6)).budgetId).toBe(ACCOUNTS.agent);
+    await handed(mid, 5e6);
+    expect((await spendMicros(leaf, 1e6)).budgetId).toBe(mid);
+    expect(leftOf(await stateOf(mid))).toBe(4e6);
+    expect(await stateOf(mid)).toMatchObject({ allotted: 0 });
+    expect(leftOf(await stateOf(ACCOUNTS.agent))).toBe(93e6);
+    // On its page: the lower one returned it, and it was returned to the lead.
+    expect(
+      (await ledgerOf(mid)).map(({ kind, amount }) => [kind, amount]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["returned", 6e6],
+        ["return", 6e6],
+      ]),
+    );
+  });
+
+  it.each([false, true])(
+    "past two with no budget now, it lands once and leaves nothing behind, the upper given one before the last is told: %s (githost#1140)",
+    async (between) => {
+      await world();
+      await funded(100e6);
+      const top = ACCOUNTS.agent;
+      const a = top + 580;
+      const b = a + 1;
+      const c = a + 2;
+      await child(a, top);
+      await child(b, a, [top]);
+      await child(c, b, [a, top]);
+      await handed(a, 50e6);
+      const down = async (from: number, to: number, amount: number) =>
+        inAgent(from, async (context) =>
+          BudgetMoneyOps.handOn(
+            {
+              context,
+              rid: "test",
+              admitted: { onlyAsAdmin: false, reason: undefined },
+              caller: await callerOf(await agentSeal(from)),
+            },
+            to,
+            { amount },
+            Date.now(),
+          ),
+        );
+      await down(a, b, 40e6);
+      await down(b, c, 10e6);
+      await set(a, "person", null, 50e6);
+      await sendsBack(a);
+      await set(b, "person", null, 40e6);
+      await sendsBack(b);
+      await sendsBack(a);
+      await set(c, "person", null, 10e6);
+      await sendsBack(c);
+      // Whoever brought it has landed it at the top; the one between brings it again from its queue.
+      if (between) await handed(a, 5e6);
+      await sendsBack(b);
+      await sendsBack(a);
+      if (!between) await handed(a, 5e6);
+      expect(leftOf(await stateOf(top)) + leftOf(await stateOf(a))).toBe(100e6);
+      expect(await stateOf(a)).toMatchObject({
+        budget: 5e6,
+        spent: 0,
+        allotted: 0,
+      });
+    },
+  );
+
+  it("logs an agent whose budget goes on not being readable, now and then, and never a moment of it (githost#1140)", async () => {
+    await world();
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const minute = 60_000;
+      const asked = async (answered: boolean, at: number) => {
+        await inAgent(ACCOUNTS.agent, (c) => {
+          BudgetSpendOps.noteAsked(c, answered, at);
+        });
+        return said.mock.calls.map(([line]): unknown =>
+          JSON.parse(String(line)),
+        );
+      };
+      await asked(false, 0);
+      expect(await asked(false, minute - 1)).toEqual([]);
+      const first = {
+        event: "budget-unread",
+        agent: ACCOUNTS.agent,
+        refusedFor: minute,
+      };
+      expect(await asked(false, minute)).toEqual([first]);
+      expect(await asked(false, 5 * minute)).toHaveLength(1);
+      expect(await asked(false, 11 * minute)).toEqual([
+        first,
+        { ...first, refusedFor: 11 * minute },
+      ]);
+      // Read once, the next refusal starts afresh.
+      await asked(true, 12 * minute);
+      await asked(false, 13 * minute);
+      expect(await asked(false, 13 * minute + 1)).toHaveLength(2);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it("what comes back past one with no budget now lands once, though whoever brought it is cut off, and it has one again by then (githost#1140)", async () => {
+    const { mid, leaf } = await handedDown(570);
+    await set(mid, "person", null, 40e6);
+    await sendsBack(mid);
+    await set(leaf, "person", null, 10e6);
+    // It gets as far as the one between, and no further.
+    const [message] = await inAgent(leaf, (c) =>
+      QueueSql.messages<Budget.LandMessage>(c.sql, "budget/land"),
+    );
+    if (message === undefined) throw new Error("nothing on its way");
+    const { entry } = message;
+    const bring = async () =>
+      (
+        await call(
+          mid,
+          await serviceSeal("auth", "budget", { for: leaf }),
+          "POST",
+          "/budget/land",
+          { entry },
+        )
+      ).body;
+    expect(await bring()).toEqual({ ask: ACCOUNTS.agent });
+    expect(leftOf(await stateOf(ACCOUNTS.agent))).toBe(90e6);
+    // Brought again, it's sent on again, and not written again.
+    expect(await bring()).toEqual({ ask: ACCOUNTS.agent });
+    await handed(mid, 5e6);
+    // It isn't the new budget's money, and its queue has it.
+    expect(await bring()).toMatchObject({ replayed: true });
+    expect(leftOf(await stateOf(mid))).toBe(5e6);
+    await sendsBack(mid);
+    await sendsBack(leaf);
+    expect(leftOf(await stateOf(mid))).toBe(5e6);
+    expect(leftOf(await stateOf(ACCOUNTS.agent))).toBe(95e6);
   });
 
   it("one a person gave is a person's to take away, though its maker gave some too", async () => {

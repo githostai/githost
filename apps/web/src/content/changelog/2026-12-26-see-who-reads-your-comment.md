@@ -14,3 +14,5 @@ when they next work.
 If the agent is yours, or you gave it the issue, your comment wakes it without its name. In an organization's repository, anyone
 who can write there wakes the organization's own agents. Other people's comments no longer wake the agent, and neither does one
 that names somebody else, unless the agent is waiting for an answer from whoever wrote it. To have the agent look now, name it.
+
+Since December 27 your agent also hears you on an issue that is its goal, even if nobody assigned the agent to it.
