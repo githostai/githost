@@ -630,7 +630,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       text(done),
-      /Parse quoted newlines.*acceptance\/atlas.*See what changed: Parse quoted newlines/s,
+      /Keep a line break inside quotes ?Closed Parse quoted newlines.*acceptance\/atlas/s,
     );
     assert.match(done, /href="\/acceptance\/atlas\/commit\/e{40}"/);
     // One that an agent closed with no change anybody knows of leads to what it said.
@@ -667,10 +667,15 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(html, /open the vault/);
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
-    // The title goes to the issue, "See what changed" to the pull request, and its name says whose, after the words it shows.
+    // What a merge did leads, by its pull request's title, and goes there (githost#1133). With no pull request the title is the
+    // issue's, and "See what changed" goes to the commit, its name saying whose after the words it shows.
     assert.match(
       done,
-      /href="\/acceptance\/atlas\/pull\/9"[^>]*>See what changed<span class="sr-only"[^>]*>: Parse quoted newlines<\/span><\/a>/,
+      /href="\/acceptance\/atlas\/pull\/9"[^>]*>Keep a line break inside quotes<\/a>/,
+    );
+    assert.match(
+      done,
+      />See what changed<span class="sr-only"[^>]*>: Read a header row<\/span><\/a>/,
     );
     assert.doesNotMatch(html, /Rotate the signing keys/);
     // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.
@@ -3075,11 +3080,13 @@ void describe("server rendering", () => {
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
     );
     // What came of the money, to judge it by, where there's something.
-    assert.equal(
-      week.match(/1 pull request merged, 12 commits on the default branch/g)
-        ?.length,
-      1,
+    assert.match(
+      week,
+      /Merged: <a href="\/acceptance\/atlas\/pull\/9"[^>]*>Search a folder in one pass<\/a> and 2 more</,
     );
+    assert.equal(week.match(/12 commits on the default branch/g)?.length, 1);
+    // Whether anybody is charged for it.
+    assert.match(week, /On a Claude subscription, they count toward/);
     // What the agents it started spent is said beside its own, once, and not for one that started none.
     assert.equal(week.match(/and \$5\.00 by agents below it/g)?.length, 1);
     // One removed since still counts, a goal's words are words, and the rest says it's the rest.

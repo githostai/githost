@@ -75,7 +75,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
       {s.unlimited_agents_count !== null && s.unlimited_agents_count > 0 && <p class="ink-links"><a href="/agents/spend?days=1">{s.unlimited_agents_more && "At least "}{plural(s.unlimited_agents_count, "agent")}</a> {s.unlimited_agents_count === 1 ? "has no limit, nor do the agents it starts" : "have no limit, nor do the agents they start"}.</p>}
       {machines.length > 0 && <p class="ink-links">On cloud machines this month: {machines.map((m, i) => <>{i === 0 ? "" : i === machines.length - 1 ? " and " : ", "}<a href={m.yours ? "/settings/billing#machines" : `/orgs/${m.owner}/settings/billing#machines`}>{usd(m.usd)}{!m.yours ? ` for ${m.owner}` : machines.length > 1 && " of your own"}</a></>)}.</p>}
       {unread.length > 0 && <p>Without {unread.join(", ")}, which couldn't be read just now.</p>}
-      <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{byAgents && usual === null && s.since !== null && <>{" "}Counted since <Time at={Date.parse(s.since)} format="date" />.</>}</p>
+      <p class="sp-note ink-links">An estimate <a href="/agents/spend#charged">at Anthropic's API prices</a>, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{byAgents && usual === null && s.since !== null && <>{" "}Counted since <Time at={Date.parse(s.since)} format="date" />.</>}</p>
     </div>
   </section>
 )}

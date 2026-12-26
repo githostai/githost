@@ -23,7 +23,7 @@ export const PERMISSIONS = [
   {
     key: "maintain",
     label: "Maintain",
-    hint: "also changes its settings, but not who has access",
+    hint: "also chooses how long workflows' caches are kept",
   },
   {
     key: "admin",
