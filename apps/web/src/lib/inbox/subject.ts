@@ -24,6 +24,9 @@ export function askOf(subject: {
   // The month's limit on cloud machines, on the page that has it (apps/auth notice-ops usage).
   if (url.pathname.endsWith("/settings/billing") && url.hash === "#machines")
     return "See the limit";
+  // A mirror whose pushes don't go (apps/repo mirror-ops tellStopped).
+  if (/^\/[^/]+\/[^/]+\/settings\/mirror$/.test(url.pathname))
+    return "See the mirror";
   const number = /^\/[^/]+\/[^/]+\/(?:issues|pull)\/(\d+)$/.exec(
     url.pathname,
   )?.[1];
