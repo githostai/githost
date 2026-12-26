@@ -297,6 +297,16 @@ export function bearing(
   return { run: [...run].sort(), shared };
 }
 
+/**
+ * The files of the suites among `files`: they serve githost, or help what does, so a change's check holds their types
+ * and never runs them. Three web tests landed on a check that said "passed", and had never run (githost#1122, 2026-12-26).
+ */
+export function unrun(files: readonly string[]): string[] {
+  return files.filter(
+    (f) => /^tests\/.*(?<!\.d)\.tsx?$/.test(f) && !TEST.test(f),
+  );
+}
+
 /** A typed client of one Worker's object, which other Workers call it through. */
 const CLIENT = /^(apps\/[^/]+)\/src\/.*-client\.ts$/;
 

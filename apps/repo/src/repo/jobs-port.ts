@@ -46,8 +46,12 @@ interface JobsJob {
 
 /** What became of a start. */
 type JobsStarted =
-  /** Its container is starting, or (`handed`) its runner has the job. */
-  | { readonly kind: "taken"; readonly handed: boolean }
+  /** Its container is starting, or (`handed`) its runner has the job. `failed`: why the try before this one did. */
+  | {
+      readonly kind: "taken";
+      readonly handed: boolean;
+      readonly failed?: string | undefined;
+    }
   /** Never: its runner refused it, or its object says it's over. */
   | { readonly kind: "refused"; readonly error: string }
   | { readonly kind: "retry"; readonly error: string };

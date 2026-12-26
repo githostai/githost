@@ -97,6 +97,8 @@ class SavedDisk {
   #next: Promise<SavedAt> | null = null;
   /** When the last save started, ms, while this object has been in memory. */
   #started = -Infinity;
+  /** How many times a save under way was let go of. */
+  #lets = 0;
   /** How many starts this object has given a disk to. */
   #starts = 0;
   readonly #limitMs: number;
@@ -113,26 +115,49 @@ class SavedDisk {
   save(): Promise<SavedAt> {
     if (this.#next !== null) return this.#next;
     if (this.#saving === null) return this.#begin();
+    const lets = this.#lets;
     this.#next = this.#saving
       .catch(() => undefined)
       .then(() => {
+        this.#stillFor(lets);
         this.#next = null;
         return this.#begin();
       });
     return this.#next;
   }
 
+  /**
+   * Its container is being ended without waiting for the save under way: the next start doesn't wait for it either,
+   * and one still to begin never does, as it would save the next container's disk. Answered before that start, it's
+   * kept all the same (#keep).
+   */
+  letGo(): void {
+    this.#lets++;
+    this.#saving = null;
+    this.#next = null;
+  }
+
+  /** Throws when what was asked for before the `lets`th letting go has been let go of. */
+  #stillFor(lets: number): void {
+    if (lets !== this.#lets)
+      throw new Error("the container was ended before its disk was saved");
+  }
+
   #begin(): Promise<SavedAt> {
-    this.#saving = this.#save().finally(() => {
-      this.#saving = null;
+    const saving = this.#save().finally(() => {
+      // One let go of may settle while another is under way.
+      if (this.#saving === saving) this.#saving = null;
     });
-    return this.#saving;
+    this.#saving = saving;
+    return saving;
   }
 
   async #save(): Promise<SavedAt> {
     const { container, now, wait } = this.#ports;
     const gap = this.#started + SAVE_GAP_MS - now();
+    const lets = this.#lets;
     if (gap > 0) await wait(gap);
+    this.#stillFor(lets);
     const at = now();
     this.#started = at;
     const starts = this.#starts;
@@ -199,7 +224,7 @@ class SavedDisk {
   /**
    * What the container's next start is from: its saved disk, or undefined where none was ever saved, and
    * then it's from its image. Throws for a deleted codespace, which is started from neither. Waits for a
-   * save under way, which is newer, until its limit. Asked as the container starts: from then on this disk has another
+   * save under way, which is newer, until its limit or until it's let go of. Asked as the container starts: from then on this disk has another
    * standing on it.
    */
   async startFrom(): Promise<

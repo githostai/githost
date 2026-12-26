@@ -131,6 +131,11 @@ import { meterRows } from "@githost/lib/row-meter";
 const PORT = 8080;
 /** How long a stop (engine-size.ts) waits for calls in flight before it cuts them off. */
 const STOP_WAIT_MS = 60_000;
+/**
+ * How long the engine has to say what it's serving (busy). One that takes the ask and never answers would hold the
+ * stop, and every later call behind it, for good.
+ */
+const BUSY_LIMIT_MS = 5_000;
 /** Seconds a call a stop cut says to wait: the engine's next start. */
 const ENGINE_RESTART_RETRY_S = 10;
 /** The host the Container calls for R2 (its --gateway): EngineEgress. */
@@ -2670,6 +2675,12 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         (await c.getTcpPort(PORT).fetch("http://engine/health")).ok,
       // A fixed number of asks, so the subrequests are bounded whatever the start takes.
       waitsMs: HEALTH_WAITS_MS,
+      // As any stop: calls that arrive wait for it, and pushes a deploy's old object left streaming
+      // through it are waited for, if it can still say it has any (stop, busy).
+      end: async () => {
+        this.stop(c, "never answering");
+        await this.stopping;
+      },
       // What a slow read waited for (repo's code-ops.ts logs the read, by the same repository).
       up: (ms, ask) => {
         const before =
@@ -2782,7 +2793,9 @@ export class EngineDomain extends DurableObject<EngineEnv> {
    */
   private async busy(c: Container): Promise<number | undefined> {
     if (!c.running) return undefined;
-    const res = await c.getTcpPort(PORT).fetch("http://engine/busy");
+    const res = await c.getTcpPort(PORT).fetch("http://engine/busy", {
+      signal: AbortSignal.timeout(BUSY_LIMIT_MS),
+    });
     const text = await res.text();
     if (!res.ok || !/^\d+$/.test(text)) return undefined;
     return Number(text);
