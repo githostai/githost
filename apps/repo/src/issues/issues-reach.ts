@@ -11,6 +11,7 @@
 // - An agent that said it can't go on until this writer answers (a comment's `asks`) counts as if it
 //   were mentioned: a person answers under the question, without naming who asked (githost#746). It chose
 //   whom to ask, so they needn't be able to write here. One who can't wakes it once a question.
+// - An agent assigned there that it isn't for (issues-ops.ts hearUnnamed) waits, though it's told as assigned.
 // - A mod's comment waits for everyone but the agents its hook may still wake (waitingReach).
 //
 // What's kept is the judged choices, by account id: on the comment's row (issue_comments.reach), and on
@@ -39,6 +40,18 @@ function judgeReach(
     out.set(id, "now");
   return out;
 }
+
+/** `c`, with each of `waits` it has no choice for left to hear the comment at its next turn (githost#1106). */
+const withWaiting = (
+  c: Issues.ReachChoices,
+  waits: readonly Repo.AccountId[],
+): Issues.ReachChoices =>
+  new Map([
+    ...c,
+    ...waits
+      .filter((id) => !c.has(id))
+      .map((id): [Repo.AccountId, Issues.ReachChoice] => [id, "send"]),
+  ]);
 
 /** Choices as stored (JSON text), or null when there are none. */
 function storedReach(c: Issues.ReachChoices): string | null {
@@ -112,7 +125,13 @@ function marksOf(stored: string | null | undefined): Issues.ReachMark[] {
     .map(([accountId]) => ({ accountId, act: "now" }));
 }
 
+/** The agents assigned there that the comment left waiting (withWaiting). */
+const waitingOf = (stored: string | null | undefined): Repo.AccountId[] =>
+  [...choicesOf(stored)].filter(([, v]) => v === "send").map(([id]) => id);
+
 export {
+  withWaiting,
+  waitingOf,
   MAX_REACH,
   EVERYONE,
   waitingReach,

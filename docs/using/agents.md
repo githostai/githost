@@ -180,7 +180,7 @@ those questions and allows none of them. If you press Done on **Agents**, or mer
 page says so, with **Close it** beside it when you may close it.
 
 Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and
-agents under it. **Retire…** beside that leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
+agents under it. You can still ask it for a change or something more. If you won't need it again, **retire it…** leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
 nothing, and nothing is said when the agent has nothing left or has another goal.
 
 **Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
