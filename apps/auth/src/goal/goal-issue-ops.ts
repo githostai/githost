@@ -56,6 +56,9 @@ function goalOnIssue(
     : undefined;
 }
 
+/** No goal's version (they count up from 1): what was told is out of date, whatever the goal is. */
+const NO_VERSION = 0;
+
 /** When the repository is to hear of `goal`, given what it was told: 0 for now, undefined where it has heard. */
 const dueAt = (
   goal: Goal.Val | undefined,
@@ -78,6 +81,25 @@ function changed(context: Account.Context): void {
       ...(due === 0 ? {} : { scheduled: due }),
     },
   );
+}
+
+/**
+ * Its issue's repository is to hear of the goal once more, whatever this account holds that it was told. For where the
+ * two may no longer agree: storage that went back to a moment before (githost#1127) takes what was told back with the
+ * goal, so both look settled here while the repository has since heard that the goal ended. In a transaction. Safe
+ * twice: a repository told the same goal again changes nothing.
+ */
+function askTellAgain(context: Account.Context): void {
+  const { accountId } = context.entity;
+  const told = GoalSql.selectIssueTold(context.sql, accountId);
+  if (told !== undefined)
+    GoalSql.setIssueTold(context.sql, accountId, {
+      repoId: told.repoId,
+      version: NO_VERSION,
+      refused: 0,
+      again: null,
+    });
+  changed(context);
 }
 
 /** Tell one repository: whether it kept the goal. One that's gone keeps nothing. */
@@ -171,4 +193,4 @@ async function tell(context: Account.Context, now = Date.now()): Promise<void> {
 }
 
 export type { GoalIssueMessage as Message };
-export { changed, ISSUE_COST, tell };
+export { askTellAgain, changed, ISSUE_COST, tell };

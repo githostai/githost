@@ -330,6 +330,60 @@ function selectActs(
     .map(({ said, ...row }) => ({ ...row, ...GoalJson.said(row.kind, said) }));
 }
 
+/**
+ * Its acts before `before` (all when null), newest first, back to the one that gave it the `goals`th goal, their briefs
+ * left out; `more`: it was given others before those.
+ */
+function selectGoalsPage(
+  sql: SqlStorage,
+  accountId: number,
+  before: number | null,
+  goals: number,
+): { readonly acts: Goal.Act[]; readonly more: boolean } {
+  const given = sql
+    .exec<{ seq: number }>(
+      "SELECT seq FROM GoalAct WHERE accountId = ? AND seq < ? AND kind = 'set' AND said ->> '$.goal' IS NOT NULL " +
+        "ORDER BY seq DESC LIMIT ?",
+      accountId,
+      before ?? Number.MAX_SAFE_INTEGER,
+      goals + 1,
+    )
+    .toArray();
+  const oldest = given[Math.min(given.length, goals) - 1]?.seq;
+  if (oldest === undefined) return { acts: [], more: false };
+  const acts = sql
+    .exec<ActRow>(
+      "SELECT seq, kind, at, by, version, CASE WHEN said ->> '$.goal' IS NULL THEN said ELSE json_set(said, '$.goal.body', '') END AS said " +
+        "FROM GoalAct WHERE accountId = ? AND seq < ? AND seq >= ? ORDER BY seq DESC",
+      accountId,
+      before ?? Number.MAX_SAFE_INTEGER,
+      oldest,
+    )
+    .toArray()
+    .map(({ said, ...row }) => ({ ...row, ...GoalJson.said(row.kind, said) }));
+  return { acts, more: given.length > goals };
+}
+
+/**
+ * Where a page of its acts begins that has the goal set at `setAt` first: the act that gave it the next, or null where
+ * there's none. One that took it away is on the page, since that's how it ended.
+ */
+function selectAfterGoal(
+  sql: SqlStorage,
+  accountId: number,
+  setAt: number,
+): number | null {
+  return (
+    sql
+      .exec<{ seq: number }>(
+        "SELECT seq FROM GoalAct WHERE accountId = ? AND kind = 'set' AND at > ? AND said ->> '$.goal' IS NOT NULL ORDER BY seq LIMIT 1",
+        accountId,
+        setAt,
+      )
+      .toArray()[0]?.seq ?? null
+  );
+}
+
 /** What the repository of the issue that's its goal was told last. */
 interface IssueTold {
   /** Null where there was no such repository. */
@@ -388,6 +442,8 @@ export {
   clear,
   select,
   selectActs,
+  selectAfterGoal,
+  selectGoalsPage,
   set,
   setPulls,
   setState,

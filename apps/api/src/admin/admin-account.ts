@@ -5,10 +5,13 @@
 // - `PUT /api/admin/accounts/:login/plan {plan, reason?}` → {account, plan};
 // - `PATCH /api/admin/users/:login/rate_limit {rate_limit}` → {login, rate_limit}, the caps by the
 //   API's names (writes_per_minute…).
+// - `POST /api/admin/accounts/:name/retell` → 202 `{telling: true}`: an agent's account tells its owner's search every
+//   goal it was given again, from its queue; `GET` → 200 `{telling}`, false once that has taken all of them.
 // Each is a site administrator's (admin-ops.ts siteAdmin: the caller, then auth's word, 403), then
 // the account's Account object on the caller's own seal (whole to an administrator), by its id from
 // the directory. The plan routes answer 404 to anyone else, as main's and GitHub's admin routes do.
 import { getAccount } from "@githost/auth/account-client";
+import { goalsTold } from "@githost/auth/goal-client";
 import { getPlanUsage, setPlan } from "@githost/auth/plan-client";
 import { getRate, setRateCaps } from "@githost/auth/ratelimit-client";
 import type { IdentityList } from "@githost/auth/service";
@@ -16,11 +19,14 @@ import { listIdentitiesOf } from "@githost/auth/service-client";
 import {
   accountsByIdsQuery,
   accountsByLoginsQuery,
+  agentsByIdsNow,
+  agentsByLogins,
   agentsByLoginsQuery,
   batch,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Caps } from "@githost/lib/ratelimit";
+import { serviceClaim } from "../claims/service-claims.ts";
 import {
   adminAccess,
   siteAdmin,
@@ -176,6 +182,54 @@ async function putAdminPlan(call: AdminCall, login: string): Promise<Response> {
   return json({ account: login, plan: set.plan });
 }
 
+/** An agent, also a retired one, by `owner/name` or its id, which finds one whose name was taken again. One read. */
+async function agentIdOf(call: AdminCall, name: string): Promise<number> {
+  const found = /^\d{1,16}$/.test(name)
+    ? (await agentsByIdsNow(call.directory, [Number(name)])).get(Number(name))
+    : name.includes("/")
+      ? (await agentsByLogins(call.directory, [name], "retired-too")).get(
+          name.toLowerCase(),
+        )
+      : undefined;
+  return found === undefined ? notFound() : found.id;
+}
+
+/** An agent's goals told to its owner's search again, or whether they still are: its Account, under api's admin seal (1). */
+async function retold(
+  call: AdminCall,
+  name: string,
+  method: "GET" | "POST",
+): Promise<Response> {
+  const { caller, req } = await siteAdminOr404(call);
+  const accountId = await agentIdOf(call, name);
+  const token = await serviceClaim(
+    call.env.SERVICE_KEYS,
+    {
+      callee: "auth",
+      purpose: "admin",
+      acting: { kind: "for", id: caller.principal.id },
+      rid: req.rid,
+    },
+    req.now,
+  );
+  return json(
+    await goalsTold(
+      { AccountDomain: call.env.AccountDomain, token },
+      { accountId },
+      method,
+    ),
+    method === "POST" ? 202 : 200,
+  );
+}
+
+/** @route GET /api/admin/accounts/:name/retell */
+const getAdminRetell = (call: AdminCall, name: string): Promise<Response> =>
+  retold(call, name, "GET");
+
+/** @route POST /api/admin/accounts/:name/retell */
+const postAdminRetell = (call: AdminCall, name: string): Promise<Response> =>
+  retold(call, name, "POST");
+
 /** The cap fields PATCH .../rate_limit takes, by the API's names (docs/api/rate-limits.md), and auth's. */
 const CAP_NAMES = {
   core: "core",
@@ -243,6 +297,8 @@ async function patchRateLimit(
 }
 
 export {
+  getAdminRetell,
+  postAdminRetell,
   accountAccess,
   bodyOf,
   getAdminAccount,

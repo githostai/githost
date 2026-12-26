@@ -20,6 +20,8 @@ const EVIDENCE_KINDS: readonly Listing.Evidence["kind"][] = [
 ];
 /** The longest sentence or reason a goal fact carries, the most evidence, and the longest of each. */
 const MAX_WORDS = 280;
+/** The longest a goal itself is: auth's (Session.MAX_GOAL_TEXT). */
+const MAX_WHOLE = 2_000;
 const MAX_EVIDENCE = 5;
 const MAX_EVIDENCE_REF = 500;
 
@@ -73,4 +75,4 @@ function callOf(v: unknown): Listing.GoalCall | undefined {
       };
 }
 
-export { MAX_WORDS, STATES, callOf, claimOf, evidenceOf };
+export { MAX_WHOLE, MAX_WORDS, STATES, callOf, claimOf, evidenceOf };

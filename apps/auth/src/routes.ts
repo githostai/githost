@@ -2115,10 +2115,30 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal/history",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
-    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    // At a goal by when it was set, its acts are read from the first to that one: a few for each goal it has had, and a thousand goals are rare.
+    rows: { read: 5000, written: 0 },
+    summary:
+      "Who set, claimed and called its goals, newest first, ?before=&limit=, or ?set_at=&limit= for the page that has the goal set then first (whoever may read its sessions, 2).",
+  },
+  {
+    aspect: "goal",
+    method: "GET",
+    path: "/goal/told",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
     rows: { read: 10, written: 0 },
     summary:
-      "Who set, claimed and called its goals, newest first, ?before=&limit= (whoever may read its sessions, 2).",
+      "Whether its home is still being told every goal it was given: {telling}. 422 for an account that isn't an agent.",
+  },
+  {
+    aspect: "goal",
+    method: "POST",
+    path: "/goal/told",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
+    rows: { read: 10, written: 5 },
+    summary:
+      "Its home told every goal it was given again, from its queue (goal/tell-again, githost#1127): how an operator fills the copy that search looks through. 202 {telling: true}; 422 for an account that isn't an agent.",
   },
   {
     aspect: "goal",

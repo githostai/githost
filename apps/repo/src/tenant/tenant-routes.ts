@@ -2264,10 +2264,31 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "The agents found by the words of what each was asked for (githost#1126): ?q=<as typed, up to 256 characters>&limit=<1 to 100, 30 unless said>: {agents, more, some?}, each a row as /agents/listing/rows has it, whoever was asked last first. Each word matches by its start and in its other forms; `some` where no goal has every word, and these have some of them. A goal that's only an issue here is matched by that issue's title. Whoever reads the Tenant's people, and only among goals they may read: whoever answers for the agent, and for a title whoever reads its repository too. A goal they may not read changes nothing in the answer, where at most 500 agents match: past that, the newest made are judged.",
+      "The agents found by the words of what each was asked for (githost#1126): ?q=<as typed, up to 256 characters>&limit=<1 to 100, 30 unless said>&earlier=<0 to 100, 0 unless said>: {agents, more, some?, earlier?}, each a row as /agents/listing/rows has it, whoever was asked last first. `earlier`, where it's asked for, is {jobs, more}: goals the agents had before, a retired agent's included, those asked last first, each with how it ended, what was answered and what its agent last said during it (githost#1127). Each word matches by its start and in its other forms; `some` where no goal has every word, and these have some of them. A goal that's only an issue here is matched by that issue's title. Whoever reads the Tenant's people, and only among goals they may read: whoever answers for the agent, and for a title whoever reads its repository too. A goal they may not read changes nothing in the answer, where at most 500 goals of a kind match: past that, those asked last are judged.",
     // At most JUDGED matches put in order by up to eight words, and a page of a hundred as /agents/listing/rows (asked-for.test.ts:
     // 2,412 for 540 agents with the one word asked for, and 13,912 where they have seven of eight).
     rows: { read: 16_000, written: 0 },
+  },
+  {
+    aspect: "asked-for",
+    method: "GET",
+    path: "/agents/goals",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "What an agent last said during each goal it had before its present one (githost#1127): ?of=<its id>&from=&to=<when the first and the last of them were set>: {said: [{setAt, at, text}]}, at most 50, those set last first. Whoever reads the Tenant's people, and only of an agent whose words they may read, a retired one's too: of any other, and one that isn't here, nothing. A status taken back isn't in it.",
+    // A goal and a status for each, and who may read them (as ListingOps.readsStatus).
+    rows: { read: 250, written: 0 },
+  },
+  {
+    aspect: "asked-for",
+    method: "PUT",
+    path: "/agents/goals",
+    accepts: [service(["auth"], "replication")],
+    subrequests: 0,
+    summary:
+      "An agent's own account tells the goals it was given again (goal/tell-again, githost#1127): {accountId, after, until, goals}, every one set after `after` and by `until`, at most 50. Those kept here from between that aren't among them go. Told twice, nothing changes. 204; 404 for an agent that isn't homed here.",
+    rows: { read: 6_000, written: 1_500 },
   },
   {
     aspect: "listing",

@@ -1005,6 +1005,10 @@ const CALLS = {
       before: null,
       limit: null,
     }),
+  "GET /goal/told": (f: AnyFixture, sent: Sent[]) =>
+    GoalClient.goalsTold(account(f, sent), refOf(f), "GET"),
+  "POST /goal/told": (f: AnyFixture, sent: Sent[]) =>
+    GoalClient.goalsTold(account(f, sent), refOf(f), "POST"),
   "POST /goal/claim": (f: Fixture<Goal.ClaimBody, unknown>, sent: Sent[]) =>
     GoalClient.claimGoal(account(f, sent), refOf(f), f.body),
   "POST /goal/turn": (f: Fixture<Goal.TurnBody, unknown>, sent: Sent[]) =>

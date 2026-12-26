@@ -2196,6 +2196,48 @@ export async function instanceRepos(
   };
 }
 
+/** An agent in the instance's list. */
+export interface InstanceAgent {
+  readonly id: number;
+  readonly login: string;
+  readonly retired: boolean;
+}
+
+/** The rows one page of instanceAgents reads. */
+export const instanceAgentsQuery = (
+  afterId: number,
+  rows: number,
+): Query<
+  { id: number; owner: string; name: string; retired_at: number | null }[]
+> => ({
+  sql:
+    "SELECT g.id, a.login AS owner, g.name, g.retired_at FROM agents g JOIN accounts a ON a.id = g.owner_id " +
+    "WHERE g.id > ? AND g.placeholder = 0 AND a.deleted_at IS NULL ORDER BY g.id LIMIT ?",
+  params: [afterId, rows],
+});
+
+/**
+ * Every owned agent there ever was, retired ones included, by id after `afterId` (exclusive), at most EXPORT_PAGE. By id,
+ * since a retired agent's name can be taken again. On the primary. One subrequest.
+ */
+export async function instanceAgents(
+  r: Reads,
+  afterId: number,
+  limit: number,
+): Promise<{ items: InstanceAgent[]; next: number | undefined }> {
+  const n = Math.max(1, Math.min(limit, EXPORT_PAGE));
+  const [rows] = await primary(r, [instanceAgentsQuery(afterId, n + 1)]);
+  const page = rows.slice(0, n);
+  return {
+    items: page.map((x) => ({
+      id: x.id,
+      login: x.owner + "/" + x.name,
+      retired: x.retired_at !== null,
+    })),
+    next: rows.length > n ? page.at(-1)?.id : undefined,
+  };
+}
+
 /** The most accounts one exportAccounts page holds. */
 export const EXPORT_PAGE = 500;
 

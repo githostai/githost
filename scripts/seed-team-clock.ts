@@ -56,6 +56,8 @@ const IN_JSON: readonly (readonly [string, string, readonly string[]])[] = [
   ["GoalRest", "rest", ["accountId", "session"]],
   ["Goal", "claim", ["accountId"]],
   ["Goal", "lastCall", ["accountId"]],
+  ["job", "claim", ["id"]],
+  ["job", "called", ["id"]],
   ["MachineAnswer", "used", ["accountId", "machineId"]],
 ];
 

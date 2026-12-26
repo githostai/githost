@@ -893,11 +893,17 @@ page, or into the box on **Agents** and **Who started whom**. "hall page" finds 
 hall shorter", whether it's waiting for you, still at work or done. Each agent found says when it was asked, in which words, and
 whether that's done or waits for you to agree that it is.
 
+**Earlier jobs** are found too, under their own heading: what an agent was asked before the job it has now, also when it has
+retired since. So you can ask weeks later whether you ever asked anybody about the insurance, and what came of it. Each says who asked
+and when, whether somebody said it was done, sent it back or gave the agent something else first, and what the agent last said
+while it had it. Its words lead to that job on the agent's page, with all of
+what it said then.
+
 - Endings don't matter: "painting" finds "paint". An agent asked for all your words comes before any other, and the last
   asked is first. When no agent was asked for all of them, you get those asked for some, and the page says so.
 - An agent working on an issue is found by the issue's title.
-- Only the start of what an agent was last asked for is looked through: its first line, up to about 280 characters. A word further down isn't
-  found, nor is an earlier job, nor a retired agent's. So when nothing is found, an agent may still have the job.
+- The whole of what an agent was asked is looked through, but not what it answered, nor the longer brief beside it. When nothing is found,
+  no agent whose goals you may read was asked in those words. You may have used others, so try one or two that you'd have been sure to write.
 - You find only the goals you may read. Nothing on the page tells you that there are others.
 - The four owners looked through are you and three of your organizations. The page names any others, each a link that searches there.
   To look in one alone, put its name first: `harbor/hall page`.

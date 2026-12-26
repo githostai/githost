@@ -1,4 +1,4 @@
-// The asked-for aspect's types: the owner's agents found by the words of what each was asked for (githost#1126).
+// The asked-for aspect's types: every goal the owner's agents were given, found by its words (githost#1126, #1127).
 import type * as Listing from "../listing/listing.ts";
 
 /** GET /agents/asked-for's question. */
@@ -7,6 +7,8 @@ interface Query {
   readonly q: string;
   /** At most Listing.MAX_PAGE. */
   readonly limit: number;
+  /** How many jobs from before each agent's present one to answer too: at most Listing.MAX_PAGE, 0 for none. */
+  readonly earlier: number;
 }
 
 /**
@@ -16,16 +18,48 @@ interface Query {
 interface Found {
   readonly agents: readonly Listing.Listed[];
   readonly more: boolean;
-  /** No goal they may read has every word: these have some, those with the most of them first. */
+  /** The goals whose row has only their start, whole, by account id: the words typed may be further on. */
+  readonly whole: Readonly<Record<string, string>>;
+  /** No goal they may read, earlier ones included where they're asked for, has every word: these have some, those with the most of them first. */
   readonly some?: true;
+  /** Where they're asked for: goals the agents had before, those asked last first. */
+  readonly earlier?: Earlier;
 }
 
-/** An entry whose words are an issue's title: which, and the goal that names it. */
-interface OnIssue {
-  readonly repoId: number;
-  readonly number: number;
-  readonly title: string;
-  readonly named: string;
+interface Earlier {
+  readonly jobs: readonly Job[];
+  readonly more: boolean;
+}
+
+/** How a goal stopped being its agent's. */
+type Ended = "done" | "taken-away" | "replaced" | "retired";
+
+/** A goal an agent had, as search answers it. */
+interface Job {
+  readonly accountId: number;
+  readonly setAt: number;
+  readonly setBy: number;
+  /** The goal as it was asked. */
+  readonly words: string;
+  /** The title of the issue it is, where it's only that. */
+  readonly title: string | null;
+  readonly ended: Ended;
+  /** Its agent has retired since. */
+  readonly retired: boolean;
+  readonly claim: Listing.GoalClaim | null;
+  /** What was answered last. */
+  readonly called: Listing.GoalCall | null;
+  /** What the agent last said while it had this goal. */
+  readonly said: { readonly at: number; readonly text: string } | null;
+}
+
+/** GET /agents/goals: what an agent last said during each goal it had that was set from `from` to `to`, where it said something. */
+interface During {
+  readonly said: readonly {
+    readonly setAt: number;
+    readonly at: number;
+    readonly text: string;
+  }[];
 }
 
 /** An issue as a goal names it: its owner's login in lower case. */
@@ -35,10 +69,66 @@ interface Named {
   readonly number: number;
 }
 
-/** An agent's entry in the index. */
-interface Entry {
-  readonly asked: string;
-  readonly chain: string;
+/** The issue a goal is, and its title as `reviews` has it. */
+interface OnIssue {
+  readonly repoId: number;
+  readonly number: number;
+  readonly title: string;
 }
 
-export type { Entry, Found, Named, OnIssue, Query };
+/** A goal as its agent's account tells it. */
+interface Told {
+  readonly setAt: number;
+  readonly setBy: number;
+  readonly words: string;
+  readonly state: Listing.GoalState;
+  readonly claim: Listing.GoalClaim | null;
+  /** The last answer to this goal; null for none. */
+  readonly called: Listing.GoalCall | null;
+}
+
+/**
+ * PUT /agents/goals: every goal its account has that was set after `after` and by `until`. One kept here from between those
+ * that isn't among them isn't so any more, and goes.
+ */
+interface ToldAgain {
+  readonly accountId: number;
+  readonly after: number;
+  readonly until: number;
+  readonly goals: readonly Told[];
+}
+
+/** The most goals one PUT /agents/goals carries. */
+const MAX_TOLD = 50;
+
+/** A goal as it's kept. */
+interface Kept {
+  readonly id: number;
+  readonly accountId: number;
+  readonly setAt: number;
+  readonly setBy: number;
+  readonly words: string;
+  readonly repoId: number | null;
+  readonly number: number | null;
+  readonly title: string | null;
+  readonly now: boolean;
+  readonly state: Listing.GoalState;
+  readonly claim: string | null;
+  readonly called: string | null;
+  readonly saidId: number | null;
+}
+
+export type {
+  During,
+  Earlier,
+  Ended,
+  Found,
+  Job,
+  Kept,
+  Named,
+  OnIssue,
+  Query,
+  Told,
+  ToldAgain,
+};
+export { MAX_TOLD };

@@ -96,9 +96,12 @@ function world({
                 if (status === undefined)
                   return Promise.resolve(
                     answered(
-                      Response.json(
-                        goals[tenant] ?? { agents: [], more: false },
-                      ),
+                      Response.json({
+                        agents: [],
+                        more: false,
+                        whole: {},
+                        ...goals[tenant],
+                      }),
                     ),
                   );
               }
@@ -366,7 +369,9 @@ void test("four owners' goals are looked through at most, the reader's own first
   // One named asks that one alone.
   const one = world({ sources: member(ORGS) });
   assert.deepEqual((await one.all("org-15/when the ferry goes")).unasked, []);
-  assert.deepEqual(one.sought, ["15 q=when+the+ferry+goes&limit=50"]);
+  assert.deepEqual(one.sought, [
+    "15 q=when+the+ferry+goes&limit=50&earlier=30",
+  ]);
 });
 
 void test("an owner whose goals couldn't be read is said, and one that won't tell this reader isn't", async () => {
@@ -380,4 +385,109 @@ void test("an owner whose goals couldn't be read is said, and one that won't tel
     });
     assert.deepEqual((await w.all("when the ferry goes")).unread, unread);
   }
+});
+
+/** A goal box-`owner` had before, as its Tenant answers it. */
+const jobOf = (owner: number, setAt: number, over: object = {}) => ({
+  accountId: boxOf(owner),
+  setAt,
+  setBy: INES,
+  words: "Renew the insurance",
+  title: null,
+  ended: "replaced",
+  retired: false,
+  claim: null,
+  called: null,
+  said: null,
+  ...over,
+});
+
+void test("earlier jobs come beside the agents that have one now, the last asked first over every owner, with what came of each", async () => {
+  const w = world({
+    sources: member([10]),
+    goals: {
+      [INES]: {
+        agents: [],
+        earlier: {
+          jobs: [
+            jobOf(INES, 7, {
+              ended: "done",
+              called: {
+                verdict: "done",
+                by: INES,
+                at: 8,
+                reason: "Paid.",
+                evidence: [],
+              },
+            }),
+            jobOf(INES, 2),
+          ],
+          more: false,
+        },
+      },
+      10: {
+        agents: [rowOf(10, "Insurance for the van")],
+        earlier: {
+          jobs: [jobOf(10, 5, { retired: true, ended: "retired", setBy: 8 })],
+          more: true,
+        },
+      },
+    },
+  });
+  const found = await w.all("insurance");
+  assert.deepEqual(
+    found.earlier.jobs.map((j) => [j.login, j.at, j.ended, j.retired, j.yours]),
+    [
+      ["ines/my-box", 7, "done", false, true],
+      ["org-10/box-10", 5, "retired", true, false],
+      ["ines/my-box", 2, "replaced", false, true],
+    ],
+  );
+  assert.deepEqual(found.earlier.jobs[0]?.called, {
+    verdict: "done",
+    reason: "Paid.",
+    at: 8,
+    by: "ines",
+    yours: true,
+    onPull: false,
+  });
+  // Somebody the directory no longer names is never a number.
+  assert.equal(found.earlier.jobs[1]?.by, "somebody");
+  assert.equal(found.earlier.more, true);
+  assert.deepEqual(
+    found.agents.map((a) => a.agent.login),
+    ["org-10/box-10"],
+  );
+  assert.ok(w.calls() <= 15, String(w.calls()));
+});
+
+void test("an earlier job with every word is found where the agents at work have only some of them", async () => {
+  const w = world({
+    sources: member([10]),
+    goals: {
+      [INES]: {
+        agents: [],
+        earlier: { jobs: [jobOf(INES, 3)], more: false },
+      },
+      10: { agents: [rowOf(10, "Renew the lease")], some: true },
+    },
+  });
+  const found = await w.all("renew the insurance");
+  assert.deepEqual(
+    [found.agents.length, found.earlier.jobs.length, found.some],
+    [0, 1, false],
+  );
+});
+
+void test("a goal longer than its agent's row is shown whole", async () => {
+  const long = `Pack the van. ${"Then the boxes. ".repeat(30)}And the insurance.`;
+  const w = world({
+    goals: {
+      [INES]: {
+        agents: [rowOf(INES, "Pack the van.…")],
+        whole: { [boxOf(INES)]: long },
+      },
+    },
+  });
+  assert.equal((await w.all("insurance")).agents[0]?.asked?.words, long);
 });

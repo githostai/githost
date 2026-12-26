@@ -3,6 +3,7 @@
 //   included, by itself or with its organization, `[{name, full_name, id, createdAt, deletedAt}]`, by id;
 // - `GET /api/admin/export/accounts?limit=&after=`: every person and organization, and every live
 //   owned agent as "owner/name" with type "Bot", `[{name, id, type, revoked, createdAt}]`, by login.
+// - `GET /api/admin/agents?limit=&after=`: every owned agent, retired ones included, `[{name, id, retired}]`, by id.
 //   A full page links the next (`Link: <…>; rel="next"`). Administrators only: a person on their own
 //   full credential (adminCaller) whom auth says is one (siteAdmin), so no token is ever an
 //   administrator here.
@@ -12,6 +13,7 @@
 import {
   exportAccounts,
   INSTANCE_REPOS_PAGE,
+  instanceAgents,
   instanceRepos,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -45,12 +47,8 @@ function pageOf(url: URL, items: readonly unknown[], next: string | undefined) {
   return res;
 }
 
-/**
- * @route GET /api/admin/repos
- */
-async function getInstanceRepos(call: AdminCall): Promise<Response> {
-  await siteAdmin(call);
-  const url = new URL(call.request.url);
+/** `?after=` on a list by id: 0 where it isn't given. */
+function afterId(url: URL): number {
   const after = url.searchParams.get("after") ?? "";
   if (after !== "" && !/^\d+$/.test(after))
     throw new HttpError({
@@ -58,9 +56,18 @@ async function getInstanceRepos(call: AdminCall): Promise<Response> {
       type: "contract",
       message: "after must be the id a page's link names",
     });
+  return after === "" ? 0 : Number(after);
+}
+
+/**
+ * @route GET /api/admin/repos
+ */
+async function getInstanceRepos(call: AdminCall): Promise<Response> {
+  await siteAdmin(call);
+  const url = new URL(call.request.url);
   const page = await instanceRepos(
     call.directory,
-    after === "" ? 0 : Number(after),
+    afterId(url),
     Math.min(limitOf(url), INSTANCE_REPOS_PAGE),
   );
   return pageOf(
@@ -72,6 +79,20 @@ async function getInstanceRepos(call: AdminCall): Promise<Response> {
       createdAt: r.createdAt,
       deletedAt: r.deletedAt,
     })),
+    page.next === undefined ? undefined : String(page.next),
+  );
+}
+
+/**
+ * @route GET /api/admin/agents
+ */
+async function getInstanceAgents(call: AdminCall): Promise<Response> {
+  await siteAdmin(call);
+  const url = new URL(call.request.url);
+  const page = await instanceAgents(call.directory, afterId(url), limitOf(url));
+  return pageOf(
+    url,
+    page.items.map((a) => ({ name: a.login, id: a.id, retired: a.retired })),
     page.next === undefined ? undefined : String(page.next),
   );
 }
@@ -100,4 +121,10 @@ async function getAccountsExport(call: AdminCall): Promise<Response> {
   );
 }
 
-export { getAccountsExport, getInstanceRepos, limitOf, pageOf };
+export {
+  getAccountsExport,
+  getInstanceAgents,
+  getInstanceRepos,
+  limitOf,
+  pageOf,
+};
