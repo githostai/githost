@@ -13575,7 +13575,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       issue: null,
     });
     await ok(home, "DELETE", "/statuses/" + String(gone), as("person"));
-    // Its token, where it has one, says whether it reads issues.
+    // Its token, where it has one, says whether it reads issues and pull requests: which a number is isn't known here.
     const readsIssues = async (
       scopes: Readonly<Record<string, "read" | "write">>,
     ): Promise<unknown> => {
@@ -13607,7 +13607,11 @@ describe("the feed and reviews, as a reader sees them", () => {
       return field(await res.json(), "readsIssues");
     };
     expect(await readsIssues({ metadata: "read" })).toBe(false);
-    expect(await readsIssues({ metadata: "read", issues: "read" })).toBe(true);
+    expect(await readsIssues({ issues: "read" })).toBe(false);
+    expect(await readsIssues({ pull_requests: "read" })).toBe(false);
+    expect(await readsIssues({ issues: "read", pull_requests: "read" })).toBe(
+      true,
+    );
     expect(await around()).toMatchObject({ readsIssues: true });
     expect(await around()).toMatchObject({
       own: { text: "Moving the carriers" },

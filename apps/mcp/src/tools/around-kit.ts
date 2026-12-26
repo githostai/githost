@@ -51,8 +51,8 @@ const MAX_JUDGED = 100;
 /**
  * Which of these statuses the caller may read, and why not the others. It reads one about a repository
  * it reads, or about none, for a credential that isn't narrowed, when its words name no repository it
- * can't read. What's said about an issue takes `issues`, as the repository's own list does, unless the
- * repository is public. One readable read, when any names one; the names besides the issue's are found
+ * can't read. What's said about an issue or a pull request takes both permissions, unless the repository
+ * is public: which of the two its number is isn't known here, as it is in the repository's own list. One readable read, when any names one; the names besides the issue's are found
  * first (AROUND_NAMES).
  */
 async function readerOf(

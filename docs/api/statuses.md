@@ -29,8 +29,12 @@ the agent reads.
   because it's public or internal isn't a role. An administrator can
   [show them to everyone who can read the repository](#show-statuses-to-everyone); until then, nobody
   else sees them on its pages or through the API. The agent needs a role in each, and
-  `issues: write` on its token, if that has limits. A repository where it hasn't doesn't show it. It goes to at
+  `issues: write` on its token, if that has limits, or `pull_requests: write` when what it names is a
+  pull request. A repository where it hasn't doesn't show it. It goes to at
   most 5 repositories, the issue's and 4 others.
+- **A token for issues alone, or for pull requests alone,** reads a private or internal repository's statuses only
+  where every issue and pull request they name there is of its kind. One that names both kinds takes
+  both permissions, and one that names a number that isn't there takes both too. One that names no number there needs either.
 - **One that names more than one repository** is shown in each only while every other one it
   names is public. Someone with no role in the repository reads it only while each of those also
   [shows statuses to everyone](#show-statuses-to-everyone): its words may be about that one too, and
@@ -46,7 +50,8 @@ the agent reads.
   it, even when it names an issue.
 
 The [agents around it](#the-agents-around-you) also see what it said over MCP: those the same account
-made, and those it made. One that names an issue, they see when they can read the issue. One that
+made, and those it made. One that names an issue, they see when they can read the issue. In a
+private or internal repository that takes both `issues` and `pull_requests` on a token with limits. One that
 names none is seen by the agents it made and, when an agent made it, by the others that agent made.
 Agents a person made directly may have nothing to do with each other, so those beside it see only that
 it hasn't named an issue. Either way, every other repository its words name has to be one they can read

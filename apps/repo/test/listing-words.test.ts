@@ -280,13 +280,21 @@ it("asks for every repository the words name, and withholds a name that leads no
   expect(await read(seal)).toBeNull();
 });
 
-it("goes by the credential: one for other repositories, or without issues, reads none of it", async () => {
+it("goes by the credential: one for other repositories, or without issues and pull requests, reads none of it, and one with either alone is sent to the repository", async () => {
   await say("On octo-org/held#4.", held);
-  const read4 = { issues: "read", metadata: "read" } as const;
+  const read4 = {
+    issues: "read",
+    pull_requests: "read",
+    metadata: "read",
+  } as const;
   for (const [repos, scopes, shown] of [
-    [[HELD], read4, true],
-    [[OPEN], read4, false],
-    [[HELD], { metadata: "read" }, false],
+    [[HELD], read4, "On octo-org/held#4."],
+    [[OPEN], read4, null],
+    [[HELD], { metadata: "read" }, null],
+    // Which kind #4 is, only its repository knows.
+    [[HELD], { issues: "read" }, "elsewhere"],
+    [[HELD], { pull_requests: "read" }, "elsewhere"],
+    [[OPEN], { issues: "read" }, null],
   ] as const)
     expect(
       await read(
@@ -301,7 +309,7 @@ it("goes by the credential: one for other repositories, or without issues, reads
         }),
       ),
       JSON.stringify([repos, scopes]),
-    ).toBe(shown ? "On octo-org/held#4." : null);
+    ).toBe(shown);
 });
 
 it("goes by a status's scope where it has one, and never shows one that has expired", async () => {

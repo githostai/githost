@@ -4,7 +4,8 @@
 // Who may open it: whoever has a role here, and everyone who can read the repository while the setting
 // `publicStatuses` is on. It's one page, the same for all who may: while the setting is on it holds what
 // someone without a role may read, for members too, and while it's off, what a member may. An agent
-// that has lost its role, or whose person has, is left out with its words.
+// that has lost its role, or whose person has, is left out with its words. Only a credential that reads
+// issues alone, or pull requests alone, is given less: not what names the other kind (said-kinds.ts).
 //
 // Where an agent's newest can't be shown, its last that can is, and nothing says so.
 //
@@ -15,6 +16,7 @@ import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import * as Said from "./said.ts";
+import * as SaidKinds from "./said-kinds.ts";
 import * as SaidOps from "./said-ops.ts";
 import * as SaidSql from "./said-sql.ts";
 
@@ -46,8 +48,8 @@ async function withRole(
 /** `GET /agents/now`: 404 for whoever may not open the page. */
 async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
   const { context } = access;
-  const reader = await SaidOps.readerOf(access);
-  if (reader === undefined)
+  const asking = await SaidOps.askingOf(access);
+  if (asking === undefined)
     throw new HttpError({
       status: 404,
       type: "not-found",
@@ -59,7 +61,9 @@ async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
   const judged = (kept: SaidSql.Kept) => ({
     said: kept.said,
     names:
-      kept.said.removed !== null || !SaidOps.saidTo(context, audience, kept)
+      kept.said.removed !== null ||
+      !SaidOps.saidTo(context, audience, kept) ||
+      !SaidKinds.readsKinds(context, asking.withheld, kept.said)
         ? ("hidden" as const)
         : SaidOps.namesOf(context, kept),
   });

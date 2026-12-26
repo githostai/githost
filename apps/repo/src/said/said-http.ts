@@ -92,8 +92,9 @@ async function routeSaid(
   switch (route.method) {
     case "POST": {
       const def = parseDef(await readBody(request));
+      const action = SaidOps.writeAction(access.context.sql, def.issue);
       return json(
-        await SaidOps.keep(access, await can(access, "issues:write"), def),
+        await SaidOps.keep(access, await can(access, action), def),
         201,
       );
     }
