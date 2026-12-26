@@ -172,6 +172,40 @@ export default async function walk(w: Walk): Promise<void> {
     again.endsWith("how to check it."),
     again,
   );
+  // Whoever sends it back sees whether the agent has read that.
+  const open = page.locator("#goal details", { hasText: "Not yet…" });
+  await open.locator("> summary").click();
+  await open.locator("textarea").fill("Say it above the times, please.");
+  await open.getByRole("button", { name: "Send it back" }).click();
+  const goalSays = async (): Promise<string> =>
+    (await page.locator("#goal").innerText()).replace(/\s+/g, " ");
+  await page.getByText("You said not yet").waitFor();
+  const sentBack = await goalSays();
+  check(
+    "sent back: not read yet",
+    /You said not yet .*Not read yet/.test(sentBack),
+    sentBack,
+  );
+  await four("sent-back");
+  let read = "";
+  for (let i = 0; i < 20 && !read.includes("read that"); i++) {
+    const { delivery } = await tool(team, token, "take_delivery", { wait: 5 });
+    if (typeof delivery === "object" && delivery !== null) {
+      const id: unknown = Reflect.get(delivery, "id");
+      await tool(team, token, "ack_delivery", { id });
+    }
+    await page.goto(`${base}/agents/${LOGIN}`);
+    read = await goalSays();
+  }
+  check(
+    "sent back: then it has read it",
+    /You said not yet .*tide-tables read that/.test(read),
+    read,
+  );
+  await four("read-that");
+
+  await ask("Say when the ferry is late, in minutes.");
+  await done();
   await push(3, "less-3");
   await tool(team, token, "open_pull_request", {
     repo: REPO,

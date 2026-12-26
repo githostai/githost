@@ -349,6 +349,11 @@ function selectDeployment(
   return row === undefined ? undefined : fromDeploymentRow(row);
 }
 
+/** Whether anything was ever deployed from here. */
+function any(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM deployments LIMIT 1").toArray().length > 0;
+}
+
 /** How many statuses a deployment has: the row's own count. */
 function statusCount(sql: SqlStorage, deploymentId: number): number {
   return selectDeploymentRow(sql, deploymentId)?.statuses ?? 0;
@@ -647,6 +652,7 @@ export {
   listEnvironments,
   insertDeployment,
   selectDeployment,
+  any,
   statusCount,
   listDeployments,
   newestIn,

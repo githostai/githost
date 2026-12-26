@@ -19,25 +19,50 @@ export const ASKS_PURPOSE = "session";
  * `asks: false` passed by habit would end a question unnoticed. Without `asks`, a `text` that ends in a question to a person
  * is off their list once they've read it, and only the agent knows whether it's stuck (githost#157): it's told
  * while it can still say so, beginning with what's fine, so that a report ending in a question isn't marked too.
+ * One that ends otherwise is told only once its goal is done (githost#1129): the reminder as it stops is for an open
+ * goal, so nothing else would say that "What I need from you" reached nobody's list. That takes 1 call, where one with
+ * `asks` tells its account instead.
  */
-export function standsWords(
+export async function standsWords(
   ctx: ToolContext,
   asks: boolean | undefined,
   ids: readonly number[],
   text: string | undefined,
-): string {
+): Promise<string> {
   if (ids.length === 0) return "";
-  if (asks === undefined)
-    return ctx.principal.kind === "agent" &&
-      ids.some((id) => !isAgentId(id)) &&
-      endsAsking(text ?? "")
-      ? ". If you can go on without their answer, there's nothing to do. If you can't, ask it again with asks: true: this one is off their list once they've read it"
+  if (asks === undefined) {
+    if (ctx.principal.kind !== "agent" || ids.every(isAgentId)) return "";
+    if (endsAsking(text ?? ""))
+      return ". If you can go on without their answer, there's nothing to do. If you can't, ask it again with asks: true: this one is off their list once they've read it";
+    return (await goalIsDone(ctx))
+      ? ". If you only told them something, there's nothing to do. If you need them to do or decide something, ask for that again with asks: true, in a line: this one is off their list once they've read it"
       : "";
+  }
   if (!asks)
     return ". Anything you had asked them here is taken back; if you still need the answer, ask again with asks: true";
   return ctx.principal.kind === "agent" && !ids.every(isAgentId)
     ? ". Your question stands until they answer on githost. If they answer in your own session instead, or you find the answer, take it back: write to them here with asks: false"
     : "";
+}
+
+/** Whether the agent has said its goal is done, or been told that it is, and has no other since: 1 call. */
+async function goalIsDone(ctx: ToolContext): Promise<boolean> {
+  try {
+    const { goal, met } = await ctx.call(
+      "auth",
+      (token) =>
+        GoalClient.getGoal(
+          { AccountDomain: ctx.bindings.AccountDomain, token },
+          { accountId: ctx.principal.id },
+        ),
+      ASKS_PURPOSE,
+    );
+    return goal === null ? met !== null : goal.state === "says_done";
+  } catch (error) {
+    // What it wrote is there all the same.
+    console.error(failureLine("asks: whether its goal is done", error));
+    return false;
+  }
 }
 
 /**

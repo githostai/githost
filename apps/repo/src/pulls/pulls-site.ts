@@ -1,0 +1,54 @@
+// Whether a pull request changes a website that nothing on githost puts online (githost#1111). Somebody whose agent made
+// them a page can take a merged one for a page that others can see, and small agents never say that it isn't. So whoever
+// opens the pull request hears it in the answer (mcp's open_pull_request), while they can still tell their person.
+//
+// It's said only where it's true as far as githost can see. Each of these keeps it quiet: a deployment, whatever became
+// of it; a mirror, whose other side may have a host watching; a host that a copy from GitHub found there; and a workflow
+// that has run on an event a site is put online by, or that this pull request changes, since a workflow can deploy
+// without saying so. A host that watches from outside can't be seen from here, so what's asked of the agent is a question.
+//
+// Rows: one by key or index for each.
+import type { SqlStorage } from "@cloudflare/workers-types";
+import * as CiRunsSql from "../ci/ci-runs-sql.ts";
+import * as DeploymentsSql from "../deployments/deployments-sql.ts";
+import * as GithubImportSql from "../github-import/github-import-sql.ts";
+import * as MirrorSql from "../mirror/mirror-sql.ts";
+import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
+import type * as Repo from "../repo/repo.ts";
+import type * as Pulls from "./pulls.ts";
+
+/** What a site's pages and their looks are written in, and little else is. */
+const PAGE = /\.(?:html?|css|astro|svelte|vue)$/i;
+
+/** The events a workflow puts a site online by. */
+const DEPLOYS_ON = ["push", "release", "schedule", "workflow_dispatch"];
+
+/** Whether anything here may put a site online. */
+const mayBeOnline = (sql: SqlStorage): boolean =>
+  DeploymentsSql.any(sql) ||
+  MirrorSql.select(sql) !== undefined ||
+  (GithubImportSql.select(sql)?.site ?? null) !== null ||
+  CiRunsSql.ranOn(sql, DEPLOYS_ON);
+
+/**
+ * Whether `pull`, just opened, changes a website into the default branch and nothing here puts it online. The paths are
+ * those its branch's push measured, so a fork's, or a branch whose measure isn't in yet, is never said to.
+ */
+export function siteNotOnline(
+  context: Repo.Context,
+  pull: { readonly head: Pulls.Branch; readonly base: Pulls.Branch },
+): boolean {
+  const { sql, entity } = context;
+  if (
+    pull.head.repoId !== entity.repoId ||
+    pull.base.ref !== entity.defaultBranch
+  )
+    return false;
+  const row = OverlapsSql.selectBranch(sql, "refs/heads/" + pull.head.ref);
+  if (row === undefined || row.headOid !== pull.head.oid) return false;
+  return (
+    row.paths.some((p) => PAGE.test(p)) &&
+    !row.paths.some((p) => /^\.git(?:hub|host)\/workflows\//.test(p)) &&
+    !mayBeOnline(sql)
+  );
+}

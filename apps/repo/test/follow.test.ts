@@ -12,8 +12,8 @@ import {
   READ_CHECKS_MS,
 } from "@githost/engine/flights";
 import {
+  type Follow,
   followAnswer,
-  followPack,
   NotFollowed,
   orElse,
   ownPrefix,
@@ -21,6 +21,7 @@ import {
 } from "../src/git/follow.ts";
 import { coverFollowed } from "../src/git/git-service.ts";
 import type { UploadPackHead } from "@githost/engine/contract";
+import { pipe, type Piped } from "../src/git/git-answer.ts";
 
 const encoder = new TextEncoder();
 
@@ -107,6 +108,24 @@ const soon = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 async function read(s: ReadableStream<Uint8Array>): Promise<Uint8Array> {
   return new Uint8Array(await new Response(s).arrayBuffer());
+}
+
+/** What `piped` writes, as whoever reads the answer has it: an error in it is a cut. */
+function readable(piped: Piped): ReadableStream<Uint8Array> {
+  const { readable, writable } = new IdentityTransformStream();
+  piped(writable)
+    .then(
+      () => writable.close(),
+      (e: unknown) => writable.abort(e).catch(() => undefined),
+    )
+    .catch(() => undefined);
+  return readable;
+}
+
+/** The followed pack's bytes alone: no progress, and no line before them. */
+function followPack(f: Follow): ReadableStream<Uint8Array> {
+  const nothing = new Uint8Array(0);
+  return readable(followAnswer(f, { progress: () => nothing, pack: nothing }));
 }
 
 describe("followPack", () => {
@@ -247,31 +266,37 @@ describe("followPack", () => {
     // Two minutes a read: past FOLLOW_STALL_MS between any two `{}`s, never between two moves.
     let t = 0;
     const out = await read(
-      followAnswer(
-        {
-          bucket: env.packs,
-          repo: f.repo,
-          prefix: `flights/${f.repo}/${f.plan.hash}`,
-          plan: f.plan,
-          sleep: soon,
-          now: () => (t += 120_000),
-          open: async () =>
-            events([
-              { progress: { filling: { packs: 0, of: 1, bytes: 0 } } },
-              {
-                progress: { filling: { packs: 0, of: 1, bytes: 3 * 2 ** 20 } },
-              },
-              {
-                progress: { filling: { packs: 1, of: 1, bytes: 6 * 2 ** 20 } },
-              },
-              { progress: { admitted: true } },
-              { stored: 0 },
-              { stored: 1 },
-              { stored: 2 },
-              { done: true, total: 34, trailer: f.trailer, parts: f.parts },
-            ]),
-        },
-        framing,
+      readable(
+        followAnswer(
+          {
+            bucket: env.packs,
+            repo: f.repo,
+            prefix: `flights/${f.repo}/${f.plan.hash}`,
+            plan: f.plan,
+            sleep: soon,
+            now: () => (t += 120_000),
+            open: async () =>
+              events([
+                { progress: { filling: { packs: 0, of: 1, bytes: 0 } } },
+                {
+                  progress: {
+                    filling: { packs: 0, of: 1, bytes: 3 * 2 ** 20 },
+                  },
+                },
+                {
+                  progress: {
+                    filling: { packs: 1, of: 1, bytes: 6 * 2 ** 20 },
+                  },
+                },
+                { progress: { admitted: true } },
+                { stored: 0 },
+                { stored: 1 },
+                { stored: 2 },
+                { done: true, total: 34, trailer: f.trailer, parts: f.parts },
+              ]),
+          },
+          framing,
+        ),
       ),
     );
     const text = new TextDecoder("latin1").decode(out);
@@ -498,14 +523,10 @@ describe("followPack", () => {
       follow(missing, [{ stored: 0 }, { stored: 1 }]),
     ).rejects.toThrow(/part 1 of the pack is missing/);
 
-    const f = await stored(34);
+    // The engine built it again between the follow's end and the last part's read.
+    const f = await stored(34, { meta: true });
     await expect(
-      follow(f, [
-        { stored: 0 },
-        { stored: 1 },
-        { stored: 2 },
-        { done: true, total: 34, trailer: "0".repeat(40), parts: 3 },
-      ]),
+      follow(f, [{ done: true, total: 34, trailer: "0".repeat(40), parts: 3 }]),
     ).rejects.toThrow(/trailer/);
     await expect(
       follow(f, [
@@ -547,23 +568,25 @@ describe("followAnswer", () => {
   it("says when the first pack byte left, after the count and before the pack line, when timed", async () => {
     const f = await stored(34);
     const out = await read(
-      followAnswer(
-        {
-          bucket: env.packs,
-          repo: f.repo,
-          prefix: `flights/${f.repo}/${f.plan.hash}`,
-          plan: f.plan,
-          sleep: soon,
-          open: async () =>
-            events([
-              { progress: { counted: 120, written: 0 } },
-              { stored: 0 },
-              { stored: 1 },
-              { stored: 2 },
-              { done: true, total: 34, trailer: f.trailer, parts: f.parts },
-            ]),
-        },
-        { ...framing, timed: true },
+      readable(
+        followAnswer(
+          {
+            bucket: env.packs,
+            repo: f.repo,
+            prefix: `flights/${f.repo}/${f.plan.hash}`,
+            plan: f.plan,
+            sleep: soon,
+            open: async () =>
+              events([
+                { progress: { counted: 120, written: 0 } },
+                { stored: 0 },
+                { stored: 1 },
+                { stored: 2 },
+                { done: true, total: 34, trailer: f.trailer, parts: f.parts },
+              ]),
+          },
+          { ...framing, timed: true },
+        ),
       ),
     );
     const text = new TextDecoder("latin1").decode(out);
@@ -576,28 +599,30 @@ describe("followAnswer", () => {
   it("says the engine's count while it writes nothing, closes it, then the pack line and the pack", async () => {
     const f = await stored(34);
     const out = await read(
-      followAnswer(
-        {
-          bucket: env.packs,
-          repo: f.repo,
-          prefix: `flights/${f.repo}/${f.plan.hash}`,
-          plan: f.plan,
-          sleep: soon,
-          open: async () =>
-            events([
-              { progress: { counted: 120, written: 0 } },
-              { progress: { counted: 120, written: 0 } },
-              { progress: { written: 0 } },
-              { progress: { counted: 4000, written: 0 } },
-              { stored: 0 },
-              // Past the first byte, a count is the pack's business no more.
-              { progress: { counted: 5000, written: 30 } },
-              { stored: 1 },
-              { stored: 2 },
-              { done: true, total: 34, trailer: f.trailer, parts: f.parts },
-            ]),
-        },
-        framing,
+      readable(
+        followAnswer(
+          {
+            bucket: env.packs,
+            repo: f.repo,
+            prefix: `flights/${f.repo}/${f.plan.hash}`,
+            plan: f.plan,
+            sleep: soon,
+            open: async () =>
+              events([
+                { progress: { counted: 120, written: 0 } },
+                { progress: { counted: 120, written: 0 } },
+                { progress: { written: 0 } },
+                { progress: { counted: 4000, written: 0 } },
+                { stored: 0 },
+                // Past the first byte, a count is the pack's business no more.
+                { progress: { counted: 5000, written: 30 } },
+                { stored: 1 },
+                { stored: 2 },
+                { done: true, total: 34, trailer: f.trailer, parts: f.parts },
+              ]),
+          },
+          framing,
+        ),
       ),
     );
     const text = new TextDecoder("latin1").decode(out);
@@ -613,20 +638,22 @@ describe("followAnswer", () => {
 
   it("is in pack mode before a build that failed after its count errors, so git hears why on band 3", async () => {
     const f = await stored(34);
-    const reader = followAnswer(
-      {
-        bucket: env.packs,
-        repo: f.repo,
-        prefix: `flights/${f.repo}/${f.plan.hash}`,
-        plan: f.plan,
-        sleep: soon,
-        open: async () =>
-          events([
-            { progress: { counted: 9, written: 0 } },
-            { failed: true, reason: "out of disk" },
-          ]),
-      },
-      framing,
+    const reader = readable(
+      followAnswer(
+        {
+          bucket: env.packs,
+          repo: f.repo,
+          prefix: `flights/${f.repo}/${f.plan.hash}`,
+          plan: f.plan,
+          sleep: soon,
+          open: async () =>
+            events([
+              { progress: { counted: 9, written: 0 } },
+              { failed: true, reason: "out of disk" },
+            ]),
+        },
+        framing,
+      ),
     ).getReader();
     const got: string[] = [];
     let error: unknown;
@@ -650,28 +677,30 @@ describe("followAnswer", () => {
     // A clock that moves a second each time it's read: the quiet lines are seconds apart.
     let t = 0;
     const out = await read(
-      followAnswer(
-        {
-          bucket: env.packs,
-          repo: f.repo,
-          prefix: `flights/${f.repo}/${f.plan.hash}`,
-          plan: f.plan,
-          sleep: soon,
-          now: () => (t += 1_000),
-          open: async () =>
-            events([
-              ...Array.from({ length: 12 }, () => ({})),
-              { progress: { counted: 7, written: 0 } },
-              ...Array.from({ length: 12 }, () => ({})),
-              { stored: 0 },
-              // Once the pack's bytes go, they keep git's line alive themselves.
-              ...Array.from({ length: 12 }, () => ({})),
-              { stored: 1 },
-              { stored: 2 },
-              { done: true, total: 34, trailer: f.trailer, parts: f.parts },
-            ]),
-        },
-        framing,
+      readable(
+        followAnswer(
+          {
+            bucket: env.packs,
+            repo: f.repo,
+            prefix: `flights/${f.repo}/${f.plan.hash}`,
+            plan: f.plan,
+            sleep: soon,
+            now: () => (t += 1_000),
+            open: async () =>
+              events([
+                ...Array.from({ length: 12 }, () => ({})),
+                { progress: { counted: 7, written: 0 } },
+                ...Array.from({ length: 12 }, () => ({})),
+                { stored: 0 },
+                // Once the pack's bytes go, they keep git's line alive themselves.
+                ...Array.from({ length: 12 }, () => ({})),
+                { stored: 1 },
+                { stored: 2 },
+                { done: true, total: 34, trailer: f.trailer, parts: f.parts },
+              ]),
+          },
+          framing,
+        ),
       ),
     );
     const text = new TextDecoder("latin1").decode(out);
@@ -692,22 +721,24 @@ describe("followAnswer", () => {
   it("gives the pack line alone when the engine counted nothing it said", async () => {
     const f = await stored(34);
     const out = await read(
-      followAnswer(
-        {
-          bucket: env.packs,
-          repo: f.repo,
-          prefix: `flights/${f.repo}/${f.plan.hash}`,
-          plan: f.plan,
-          sleep: soon,
-          open: async () =>
-            events([
-              { stored: 0 },
-              { stored: 1 },
-              { stored: 2 },
-              { done: true, total: 34, trailer: f.trailer, parts: f.parts },
-            ]),
-        },
-        framing,
+      readable(
+        followAnswer(
+          {
+            bucket: env.packs,
+            repo: f.repo,
+            prefix: `flights/${f.repo}/${f.plan.hash}`,
+            plan: f.plan,
+            sleep: soon,
+            open: async () =>
+              events([
+                { stored: 0 },
+                { stored: 1 },
+                { stored: 2 },
+                { done: true, total: 34, trailer: f.trailer, parts: f.parts },
+              ]),
+          },
+          framing,
+        ),
       ),
     );
     expect(new TextDecoder("latin1").decode(out.slice(0, 5))).toBe("PACK:");
@@ -812,22 +843,24 @@ describe("coverFollowed", () => {
     const asked: { grant: string; hash: string; from: number }[] = [];
     const plan = { hash: "c".repeat(64), ...PLAN };
     const out = await read(
-      coverFollowed(
-        env,
-        {
-          follow: async (_access, h, req) => {
-            asked.push({ grant: h.grant, ...req });
-            return events([
-              { progress: { counted: 50, written: 0 } },
-              { stored: 0 },
-              { stored: 1 },
-              { stored: 2 },
-              { done: true, total: 34, trailer: c.trailer, parts: c.parts },
-            ]);
+      readable(
+        coverFollowed(
+          env,
+          {
+            follow: async (_access, h, req) => {
+              asked.push({ grant: h.grant, ...req });
+              return events([
+                { progress: { counted: 50, written: 0 } },
+                { stored: 0 },
+                { stored: 1 },
+                { stored: 2 },
+                { done: true, total: 34, trailer: c.trailer, parts: c.parts },
+              ]);
+            },
           },
-        },
-        "r4242",
-        { reader: null, prefix: `r4242/${name}`, plan, head },
+          "r4242",
+          { reader: null, prefix: `r4242/${name}`, plan, head },
+        ),
       ),
     );
     const text = new TextDecoder("latin1").decode(out);
@@ -848,24 +881,25 @@ describe("coverFollowed", () => {
     answers: () => Promise<CfReadableStream<Uint8Array> | "unknown">,
   ): Promise<{ ended: unknown; opens: number }> {
     let opens = 0;
-    const ended = await read(
-      coverFollowed(
-        env,
-        {
-          follow: async () => {
-            opens++;
-            return answers();
-          },
+    const { readable: out, writable } = new IdentityTransformStream();
+    void read(out).catch(() => undefined);
+    // Its own failure, which RepoService plans again on, not the cut git would have read.
+    const ended = await coverFollowed(
+      env,
+      {
+        follow: async () => {
+          opens++;
+          return answers();
         },
-        "r4242",
-        {
-          reader: null,
-          prefix: `r4242/${name}`,
-          plan: { hash: "c".repeat(64), ...PLAN },
-          head,
-        },
-      ),
-    ).then(
+      },
+      "r4242",
+      {
+        reader: null,
+        prefix: `r4242/${name}`,
+        plan: { hash: "c".repeat(64), ...PLAN },
+        head,
+      },
+    )(writable).then(
       () => "read",
       (e: unknown) => e,
     );
@@ -889,32 +923,79 @@ describe("coverFollowed", () => {
     expect(cut.opens).toBe(1);
   });
 
+  it("reads R2 at most PART_LOOKS + 2 times before the pack's first byte, however it ends (COVER_UNFOLLOWED)", async () => {
+    // Part 0 is stored but short, with no end of its own, and then the engine forgets the flight.
+    const prefix = `r4242/${name}`;
+    const key = `packs/${prefix}/0`;
+    await env.packs.put(key, new Uint8Array(5));
+    onTestFinished(async () => {
+      await env.packs.delete(key);
+    });
+    const reads: string[] = [];
+    let opens = 0;
+    const ended = await read(
+      readable(
+        followAnswer(
+          {
+            bucket: {
+              get: (k: string) => {
+                reads.push(k);
+                return env.packs.get(k);
+              },
+            },
+            repo: "r4242",
+            prefix,
+            plan: { hash: "c".repeat(64), ...PLAN },
+            once: true,
+            sleep: soon,
+            open: async () =>
+              ++opens === 1 ? events([{ stored: 0 }], "cut") : "unknown",
+          },
+          { progress: (t) => encoder.encode(t), pack: encoder.encode("PACK") },
+        ),
+      ),
+    ).then(
+      (b) => new TextDecoder().decode(b),
+      () => "ended",
+    );
+    expect(ended).toBe("ended");
+    expect(reads).toContain(`packs/${prefix}/end`);
+    expect(reads.length).toBe(PART_LOOKS + 2);
+  });
+
   it("is reopened, as a clone's flight is, once the engine has said it knows the cover", async () => {
     const c = await cover("r4242");
     let n = 0;
     const out = await read(
-      coverFollowed(
-        env,
-        {
-          follow: async () => {
-            n++;
-            return n === 1
-              ? events([{ progress: { counted: 50, written: 0 } }], "cut")
-              : events([
-                  { stored: 0 },
-                  { stored: 1 },
-                  { stored: 2 },
-                  { done: true, total: 34, trailer: c.trailer, parts: c.parts },
-                ]);
+      readable(
+        coverFollowed(
+          env,
+          {
+            follow: async () => {
+              n++;
+              return n === 1
+                ? events([{ progress: { counted: 50, written: 0 } }], "cut")
+                : events([
+                    { stored: 0 },
+                    { stored: 1 },
+                    { stored: 2 },
+                    {
+                      done: true,
+                      total: 34,
+                      trailer: c.trailer,
+                      parts: c.parts,
+                    },
+                  ]);
+            },
           },
-        },
-        "r4242",
-        {
-          reader: null,
-          prefix: `r4242/${name}`,
-          plan: { hash: "c".repeat(64), ...PLAN },
-          head,
-        },
+          "r4242",
+          {
+            reader: null,
+            prefix: `r4242/${name}`,
+            plan: { hash: "c".repeat(64), ...PLAN },
+            head,
+          },
+        ),
       ),
     );
     expect(n).toBe(2);
@@ -925,21 +1006,23 @@ describe("coverFollowed", () => {
     await cover("r4243");
     let asked = false;
     const failed = await read(
-      coverFollowed(
-        env,
-        {
-          follow: async () => {
-            asked = true;
-            return events([]);
+      readable(
+        coverFollowed(
+          env,
+          {
+            follow: async () => {
+              asked = true;
+              return events([]);
+            },
           },
-        },
-        "r4242",
-        {
-          reader: null,
-          prefix: `r4243/${name}`,
-          plan: { hash: "c".repeat(64), ...PLAN },
-          head,
-        },
+          "r4242",
+          {
+            reader: null,
+            prefix: `r4243/${name}`,
+            plan: { hash: "c".repeat(64), ...PLAN },
+            head,
+          },
+        ),
       ),
     ).then(
       () => "read",
@@ -951,33 +1034,36 @@ describe("coverFollowed", () => {
 });
 
 describe("orElse", () => {
-  const text = (t: string): ReadableStream<Uint8Array> =>
-    new Response(t).body ?? new ReadableStream();
-  const failing = (e: Error): ReadableStream<Uint8Array> =>
-    new ReadableStream({
-      start(c) {
-        c.enqueue(encoder.encode("progress;"));
-      },
-      pull(c) {
-        c.error(e);
-      },
-    });
+  const text =
+    (t: string): Piped =>
+    (into) =>
+      pipe([encoder.encode(t)], into);
+  const failing =
+    (e: Error): Piped =>
+    async (into) => {
+      await pipe([encoder.encode("progress;")], into);
+      throw e;
+    };
 
   it("serves the fallback's bytes after a NotFollowed, and only then asks for them", async () => {
     let asked = 0;
     const out = await read(
-      orElse(failing(new NotFollowed("never knew it")), async () => {
-        asked++;
-        return text("PACK the plan's");
-      }),
+      readable(
+        orElse(failing(new NotFollowed("never knew it")), async () => {
+          asked++;
+          return text("PACK the plan's");
+        }),
+      ),
     );
     expect(new TextDecoder().decode(out)).toBe("progress;PACK the plan's");
     expect(asked).toBe(1);
     const whole = await read(
-      orElse(text("PACK the cover"), async () => {
-        asked++;
-        return text("never");
-      }),
+      readable(
+        orElse(text("PACK the cover"), async () => {
+          asked++;
+          return text("never");
+        }),
+      ),
     );
     expect(new TextDecoder().decode(whole)).toBe("PACK the cover");
     expect(asked).toBe(1);
@@ -986,13 +1072,17 @@ describe("orElse", () => {
   it("ends with any other failure, as the follow would have, and with the fallback's own", async () => {
     await expect(
       read(
-        orElse(failing(new Error("cut mid-pack")), async () => text("never")),
+        readable(
+          orElse(failing(new Error("cut mid-pack")), async () => text("never")),
+        ),
       ),
     ).rejects.toThrow("cut mid-pack");
     await expect(
       read(
-        orElse(failing(new NotFollowed("unknown")), async () =>
-          failing(new NotFollowed("again")),
+        readable(
+          orElse(failing(new NotFollowed("unknown")), async () =>
+            failing(new NotFollowed("again")),
+          ),
         ),
       ),
     ).rejects.toThrow("again");
@@ -1059,5 +1149,103 @@ describe("a followed clone's reader, asked again as it goes", () => {
     }, 1);
     expect(await read(quick.out)).toEqual(quick.pack);
     expect(asked).toBe(0);
+  });
+
+  it("ends a part that's still going to a slow client, once they may no longer read", async () => {
+    const f = await stored(34, { meta: true });
+    let t = 0;
+    let asked = 0;
+    let due = (): void => {};
+    const reader = followPack({
+      bucket: env.packs,
+      repo: f.repo,
+      prefix: `flights/${f.repo}/${f.plan.hash}`,
+      plan: f.plan,
+      open: async () =>
+        events([{ done: true, total: 34, trailer: f.trailer, parts: f.parts }]),
+      still: async () => {
+        asked++;
+        return false;
+      },
+      now: () => t,
+      // The check's own wait, passed when the test says its time has come.
+      sleep: (ms) =>
+        new Promise<void>((resolve) => {
+          due = () => {
+            t += ms;
+            resolve();
+          };
+        }),
+    }).getReader();
+    await reader.read();
+    expect(asked).toBe(0);
+    // The client reads no more, so nothing but the check can end it.
+    await new Promise((r) => setTimeout(r, 50));
+    due();
+    await new Promise((r) => setTimeout(r, 50));
+    await expect(
+      (async () => {
+        while (!(await reader.read()).done);
+      })(),
+    ).rejects.toThrow();
+    expect(asked).toBe(1);
+  });
+
+  it("sends no part after a refusal that came just as a part ended", async () => {
+    const f = await stored(34, { meta: true });
+    let t = 0;
+    let asked = 0;
+    let due = (): void => {};
+    let refuse = (): void => {};
+    const soon = () => new Promise<void>((r) => setTimeout(r, 50));
+    const reader = followPack({
+      bucket: {
+        // The second part has ended by the time the last is asked for: the "no" comes then.
+        get: async (key: string) => {
+          if (key.endsWith("/2")) {
+            refuse();
+            await soon();
+          }
+          return await env.packs.get(key);
+        },
+      },
+      repo: f.repo,
+      prefix: `flights/${f.repo}/${f.plan.hash}`,
+      plan: f.plan,
+      open: async () =>
+        events([{ done: true, total: 34, trailer: f.trailer, parts: f.parts }]),
+      // Asked while a part goes, and answered only once that part has ended.
+      still: () => {
+        asked++;
+        return new Promise<boolean>((resolve) => {
+          refuse = () => resolve(false);
+        });
+      },
+      now: () => t,
+      sleep: (ms) =>
+        new Promise<void>((resolve) => {
+          due = () => {
+            t += ms;
+            resolve();
+          };
+        }),
+    }).getReader();
+    let got = 0;
+    const all = (async () => {
+      for (;;) {
+        const r = await reader.read();
+        if (r.done) return;
+        got += r.value.byteLength;
+        // The parts are 8, 16 and 10 bytes: the check is due in the second.
+        if (got === 8) {
+          await soon();
+          due();
+          await soon();
+        }
+      }
+    })();
+    await expect(all).rejects.toThrow();
+    expect(asked).toBe(1);
+    expect(got).toBe(24);
   });
 });

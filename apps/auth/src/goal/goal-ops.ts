@@ -379,7 +379,7 @@ function beganOn(
 ): number | undefined {
   return live !== undefined &&
     live.doing !== null &&
-    live.startedAt >= goal.setAt
+    live.startedAt >= Goal.asOf(goal)
     ? live.doing.activitySince
     : undefined;
 }
@@ -1145,7 +1145,7 @@ function asked(
 
 /**
  * POST /goal/answered: a delivery handed it what others wrote: whom it had asked, it waits for no more. One that tells
- * it of its goal says of when, so one set again since still waits to be read.
+ * it of its goal says of when, so one set again since, or told Not yet, still waits to be read.
  */
 function answered(
   access: Account.ContextAccess,
@@ -1157,7 +1157,7 @@ function answered(
   SessionOps.takeAnswers(context, body.wrote);
   if (body.goalAt === null) return;
   const goal = GoalSql.select(context.sql, accountId);
-  if (goal?.heardAt === 0 && body.goalAt >= goal.setAt)
+  if (goal?.heardAt === 0 && body.goalAt >= Goal.asOf(goal))
     GoalSql.noteHeard(context.sql, accountId, Date.now());
 }
 
