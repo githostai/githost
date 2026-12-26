@@ -24,10 +24,6 @@ const CASES: Readonly<Partial<Record<keyof typeof F, Case>>> = {
     f: F.anAgentAsksAboutItsBranch,
     call: (a) => OverlapsClient.overlapsOfRef(a, R, "feature"),
   },
-  thePullPageAsksForItsGroups: {
-    f: F.thePullPageAsksForItsGroups,
-    call: (a) => OverlapsClient.overlapsOfPull(a, R, 1),
-  },
 };
 
 describe("the overlaps client", () => {

@@ -73,7 +73,7 @@ function prune(
       IngestSql.pruneRejected(sql, cutoff, PRUNE_PAGE),
       ViewsSql.pruneActed(sql, cutoff, PRUNE_PAGE),
       WaitingOps.prune(context, now, PRUNE_PAGE),
-      // Kept 9 days, not KEEP_MS: what a merge got done, for Home (githost#218).
+      // Kept 9 days, not KEEP_MS: what got done, for Home (githost#218).
       OutcomesOps.prune(context, now, PRUNE_PAGE),
     ].some((n) => n === PRUNE_PAGE);
     if (full || reviews !== null) arm(context, now, reviews);

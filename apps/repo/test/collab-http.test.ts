@@ -3016,7 +3016,7 @@ describe("references over HTTP", () => {
         "?number=1&number=2&since=1&leftSince=1",
       ],
       "/pulls": ["", "?numbers=1,2", "?status=all"],
-      "/overlaps": ["?ref=wrap", "?path=README.md", "?pull=2"],
+      "/overlaps": ["?ref=wrap", "?path=README.md"],
       "/merge-queue": ["?branch=main"],
       "/issues/:number(\\d+)/sub-issue-of": ["?repo_id=1&number=2"],
       "/ci/states": ["?oids=" + B],

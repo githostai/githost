@@ -247,7 +247,7 @@ const QUIET_MS = 14 * 86_400_000;
 
 /**
  * GET /agents/home: which of its repositories' default branches are failing, what its agents spent, what they all spent on each day of the month (spent-ops.ts), what its cloud
- * machines cost this month, and what a merge got done since `since` (outcomes-ops.ts), at the reads' rows together. For
+ * machines cost this month, and what got done since `since` (outcomes-ops.ts), at the reads' rows together. For
  * the Tenant's owners alone (githost#209), though a member may read `GET /agents/spend`.
  */
 function home(

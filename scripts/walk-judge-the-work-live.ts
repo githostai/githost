@@ -1,5 +1,5 @@
 // Somebody judges their agent's finished work on its pull request, on a deployed githost: what they asked for, what's
-// gone from a page (githost#1095), a link that opens the work with its changes (githost#1097), a merge box that hands
+// gone from a page (githost#1095) or turned around by a word (githost#1103), a link that opens the work with its changes (githost#1097), a merge box that hands
 // the judging over (githost#1099) in a line each (githost#1104), a table read whole (githost#1100), and who changed
 // their request's words (githost#1101), new prices on many pages (githost#1108), and work that went straight to main
 // (githost#1114). Its agent is played and no model runs, so nobody pays for it.
@@ -16,6 +16,8 @@ export const minutes = 25;
 const TAG = `walk-judge-${Date.now().toString(36).slice(-5)}`;
 const AGENT = `${TAG}-tide`;
 const LOST = "Children under 12 wear a life jacket and go with an adult.";
+const DOGS = "Dogs may not ride in the bow of the boat.";
+const TURNED = "Dogs may ride in the bow of the boat.";
 const NEW = "From November, we open at ten.";
 const ASKED =
   "The rates are hard to read on a phone. Keep every rule, in our words.";
@@ -122,6 +124,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         content: rates(
           "Bring the boat back by six.",
           LOST,
+          DOGS,
           "Dogs are welcome.",
         ),
       },
@@ -174,7 +177,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
       [
         {
           path: "rates.html",
-          content: rates("Bring the boat back by six.", "Dogs are welcome."),
+          content: rates(
+            "Bring the boat back by six.",
+            TURNED,
+            "Dogs are welcome.",
+          ),
         },
         { path: "hours.html", content: rates("Open 9 to 6.", NEW) },
       ],
@@ -185,6 +192,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         content: rates(
           "Bring the boat back by six.",
           LOST,
+          DOGS,
           "Dogs are very welcome.",
         ),
       },
@@ -229,6 +237,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
       );
       const words = flat(await page.locator(".words").innerText());
       check(`${as}: it says which rule is gone`, words.includes(LOST), words);
+      check(
+        `${as}: a rule turned around by one word stands once, with the word marked`,
+        /Dogs may\s*\(was:\s*not\s*\)\s*ride in the bow/.test(words) &&
+          !words.includes(DOGS) &&
+          !words.includes(TURNED),
+        words,
+      );
       check(
         `${as}: a page that lost nothing takes a line`,
         words.includes("every sentence still there, 1 new") &&
