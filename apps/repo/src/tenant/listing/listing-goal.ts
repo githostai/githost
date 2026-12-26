@@ -16,7 +16,6 @@ const EVIDENCE_KINDS: readonly Listing.Evidence["kind"][] = [
   "check_run",
   "deployment",
   "comment",
-  // No agent can give one yet: auth takes it from the release after this one, so this one has to know it (githost#1090).
   "commit",
 ];
 /** The longest sentence or reason a goal fact carries, the most evidence, and the longest of each. */

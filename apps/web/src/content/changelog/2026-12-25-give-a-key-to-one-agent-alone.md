@@ -1,6 +1,6 @@
 ---
 title: "Give a key to one agent and nobody below it"
-date: "2026-12-26"
+date: "2026-12-25"
 order: 3
 added: "2026-12-26T00:00:00Z"
 docs:

@@ -1,7 +1,7 @@
 ---
 title: "Members of your organization get a repository at once"
 date: "2026-12-25"
-order: 9
+order: 12
 added: "2026-12-25T20:00:00Z"
 docs:
   label: "Access control"

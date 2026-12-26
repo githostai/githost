@@ -383,7 +383,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Join a served githost with it, run an agent's sessions, and leave (a stand-in for Claude Code)
         if: "!cancelled()"
-        run: GITHOST_PREBUILT="$RUNNER_TEMP/trials/githost" node tests/runner/githostd.ts --serve
+        id: walk
+        # Named, it stops at the first failure in a pipe too: a walk that failed isn't passed by `tee`.
+        shell: bash
+        run: GITHOST_PREBUILT="$RUNNER_TEMP/trials/githost" node tests/runner/githostd.ts --serve | tee "$RUNNER_TEMP/walk.txt"
+      # The machine goes with the job, and what a check that rarely fails did is only in these. Everything in them is made up.
+      - name: What each side logged, where a check failed
+        if: "!cancelled() && steps.walk.outcome == 'failure'"
+        run: |
+          mkdir "$RUNNER_TEMP/logs"
+          read -r served home < <(sed -n 's/^kept for a look: \(.*\) and \(.*\)$/\1 \2/p' "$RUNNER_TEMP/walk.txt")
+          cp "$RUNNER_TEMP/walk.txt" "$served"/*.log "$home"/records.jsonl "$RUNNER_TEMP/logs/"
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled() && steps.walk.outcome == 'failure'"
+        with:
+          name: logs-${{ matrix.os }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 14
       - name: Its own tests, against what was installed
         if: "!cancelled()"
         run: cd crates/githostd && "$RUNNER_TEMP/trials/e2e"
