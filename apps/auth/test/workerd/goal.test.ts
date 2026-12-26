@@ -15,7 +15,7 @@ import {
 import { beforeEach, describe, expect, inject, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
-import type * as Goal from "../../src/goal/goal.ts";
+import * as Goal from "../../src/goal/goal.ts";
 import * as GoalOps from "../../src/goal/goal-ops.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
@@ -238,6 +238,19 @@ describe("an agent's goal", () => {
     expect((await heard()).heard).toEqual({ at: null });
     await claim();
     expect((await heard()).heard?.at).toBeGreaterThan(0);
+    // Told Not yet, it hasn't read that until a delivery tells it: one from before doesn't count.
+    await judge("not_yet");
+    const told = await inAgent((c) => {
+      const goal = GoalSql.select(c.sql, AGENT);
+      return goal === undefined ? 0 : Goal.asOf(goal);
+    });
+    expect(told).toBeGreaterThan(setAt);
+    expect((await heard()).heard).toEqual({ at: null });
+    await handed(told - 1);
+    await turn(null);
+    expect((await heard()).heard).toEqual({ at: null });
+    await handed(told);
+    expect((await heard()).heard?.at).toBeGreaterThanOrEqual(told);
     // One set before githost kept this: nobody can say.
     await inAgent((c) =>
       c.sql.exec("UPDATE Goal SET heardAt = NULL").toArray(),
@@ -2015,8 +2028,8 @@ describe("an agent's goal", () => {
       // Its state, its rest (the one before it read, as above, and once more for whether its person had just answered, #1067),
       // the look taken back, its home told, and the word to whoever set the goal.
       idle: [17, 8],
-      // Its state, and its home told.
-      takenUp: [12, 2],
+      // Its state, its home told, and once that it read the Not yet its session began with.
+      takenUp: [14, 3],
     });
   });
 
