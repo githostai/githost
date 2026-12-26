@@ -27,6 +27,8 @@ const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "write");
 const other = acting(OTHER, "write");
 const agent = acting(AGENT, "write", OWNER);
+/** Where agents' account numbers start. */
+const AGENT_IDS = 2 ** 30;
 const A = "a".repeat(40);
 const B = "b".repeat(40);
 
@@ -40,10 +42,10 @@ const issue = (
     .number;
 
 let branch = 0;
-const pull = (access: Repo.ContextAccess, body: string): number =>
+const pull = (access: Repo.ContextAccess, body: string, by = agent): number =>
   PullsOps.openPull(
     access,
-    agent,
+    by,
     {
       create: {
         title: "Done",
@@ -239,5 +241,40 @@ describe("what a pull request was asked for", () => {
       return askedOf(access, p, "ines/app");
     });
     expect(asked).toBeUndefined();
+  });
+
+  it("is still said once its own agent merged it, until a person has reviewed it", async () => {
+    // An agent's account by its number, which the fixtures' own isn't.
+    const own = acting(AGENT_IDS, "write", OWNER);
+    const out = await withCollab((access) => {
+      const merged = (
+        by: Issues.Acting,
+        reviews: readonly Issues.Acting[],
+      ): { byItself: true | undefined; asked: boolean } => {
+        const p = pull(access, `Fixes #${String(issue(access, "Rates"))}`, own);
+        for (const who of reviews)
+          PullsOps.submitReview(access, who, p, { event: "APPROVE" }, T0 + 1);
+        PullsOps.recordMerged(
+          access,
+          by,
+          p,
+          { at: T0 + 2, by: by.actor, oid: B, method: "merge" },
+          null,
+        );
+        const page = PullsOps.readPullPage(access, owner, p, {
+          askedAs: "ines/app",
+        });
+        return { byItself: page.byItself, asked: page.asked !== undefined };
+      };
+      return [
+        merged(own, []),
+        merged(own, [acting(AGENT_IDS + 1, "write", OWNER)]),
+        merged(own, [person]),
+        merged(owner, []),
+      ];
+    });
+    const alone = { byItself: true, asked: true };
+    const seen = { byItself: undefined, asked: false };
+    expect(out).toEqual([alone, alone, seen, seen]);
   });
 });

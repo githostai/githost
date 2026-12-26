@@ -166,8 +166,32 @@ export default async function walk(w: Walk): Promise<void> {
   }
   await page.goto(`${base}/${REPO}/issues/${String(own)}`);
   await said("issue-merged");
-  await page.goto(`${base}/${REPO}/pull/${String(pull)}`);
-  await page.waitForTimeout(1_500);
-  const t = await said("pull-merged");
-  check("the merged pull request has the lost rule", t.includes(LOST));
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const as = `merged-${String(width)}-${colorScheme}`;
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/${REPO}/pull/${String(pull)}`);
+      const t = await said(as);
+      check(
+        `${as}: what they asked for, the lost rule, that nobody reviewed it, and where to say so`,
+        t.includes("You asked for") &&
+          t.includes(KEEP) &&
+          t.includes(`Gone “${LOST}”`) &&
+          t.includes("Nobody else reviewed it first.") &&
+          t.includes(`Is something wrong? Tell ${AGENT}`),
+      );
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`${as}: the page fits`, over <= 0, over);
+    }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#comment-body").fill("The rule about children is gone.");
+  await page.locator(".reach-row").first().waitFor();
+  await page.locator(".composer").scrollIntoViewIfNeeded();
+  await shot("telling-390");
+  await page.locator('form:has(#comment-body) button[value="comment"]').click();
+  await page.getByText("The rule about children is gone.").first().waitFor();
+  await shot("told-390", true);
 }

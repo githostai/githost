@@ -721,7 +721,12 @@ interface PullPageRead {
    */
   readonly changes?: readonly string[] | undefined;
   /**
-   * What its description says it's for, while it's open: only where the read asks, for a caller who may read the
+   * It was merged, or its commits pushed to its base, by the very agent that opened it, and no person reviewed it
+   * (githost#1114): so its page goes on showing what somebody would have judged it by. Absent otherwise.
+   */
+  readonly byItself?: true | undefined;
+  /**
+   * What its description says it's for, while it's open or landed `byItself`: only where the read asks, for a caller who may read the
    * issues here. Absent in an answer from the version before (githost#1095).
    */
   readonly asked?: Issues.Asked | undefined;

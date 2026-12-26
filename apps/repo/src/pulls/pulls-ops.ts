@@ -21,6 +21,7 @@ import type * as Events from "../events/events.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesAsked from "../issues/issues-asked.ts";
+import { accountOf } from "../issues/outside.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesXref from "../issues/issues-xref.ts";
 import { MENTIONS_MAX } from "../issues/issues-parse.ts";
@@ -3622,6 +3623,22 @@ function newestThreads(
   return { items: page.items.toReversed(), next: page.next };
 }
 
+/** Did an agent land its own pull request with no person's review of it? Another agent's review leaves it so (githost#1114). */
+function landedByItself(
+  { merged, issue }: Pulls.Stored,
+  { items, total }: Pulls.Verdicts,
+): boolean {
+  if (merged === null || merged.by.outside !== undefined) return false;
+  const by = accountOf(merged.by).accountId;
+  return (
+    isAgentId(by) &&
+    by === accountOf(issue.author).accountId &&
+    // Past the page's reviewers, somebody has looked.
+    total === items.length &&
+    items.every((r) => isAgentId(accountOf(r.author).accountId))
+  );
+}
+
 /**
  * GET /pulls/:n/page: the pull, what the caller may do, the issue part's timeline window with the
  * reviews it names, the first threads, and the caller's own pending review.
@@ -3645,6 +3662,13 @@ function readPullPage(
   const own =
     acting === null ? undefined : pendingReview(access, acting, number);
   const threads = newestThreads(access, number);
+  const verdicts = PullsSql.selectReviewerVerdicts(
+    access.context.sql,
+    access.context.entity.repoId,
+    number,
+    Pulls.PAGE_VERDICTS,
+  );
+  const byItself = landedByItself(pull, verdicts);
   return {
     pull,
     viewer: {
@@ -3672,12 +3696,7 @@ function readPullPage(
     fresh: page.fresh,
     pinned: page.pinned,
     reviews: windowReviews(access, number, page.timeline),
-    verdicts: PullsSql.selectReviewerVerdicts(
-      access.context.sql,
-      access.context.entity.repoId,
-      number,
-      Pulls.PAGE_VERDICTS,
-    ),
+    verdicts,
     threads,
     freshLines:
       params.since === undefined || acting === null
@@ -3690,7 +3709,9 @@ function readPullPage(
           ),
     unresolved: PullsSql.countUnresolvedThreads(access.context.sql, number),
     changes: OverlapsOps.changedBy(access.context, number, pull.head.oid),
-    ...(params.askedAs === undefined || pull.issue.state !== "open"
+    ...(byItself ? { byItself } : {}),
+    ...(params.askedAs === undefined ||
+    (pull.issue.state !== "open" && !byItself)
       ? {}
       : {
           asked: IssuesAsked.askedFor(
