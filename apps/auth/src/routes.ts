@@ -3236,7 +3236,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // queued for its home, the act each return carries (githost#732), and the looks that recompact takes
     // for an open question (githost#841), for one that nothing holds (githost#918) and for one that can still be
     // answered late (githost#1004).
-    // `takeBack` writes a row and two index entries for each agent it made itself.
+    // `takeBack` writes a row and three index entries for each agent it made itself.
     rows: {
       read: 51,
       written: 22,

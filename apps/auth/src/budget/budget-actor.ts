@@ -35,7 +35,7 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
     ifStuck: "money",
     why: "A person said the most a whole team may still spend, and it holds only once this has asked them all: until then they can spend what they could before. Queued because a team is too wide for a request, and money it gives back lands from each agent's own queue. The receiver never throws, and queues its own successor until everyone has given back and heard.",
     cost: GatherOps.STEP_COST,
-    // Each of the agents it asks may name a page of those it made, a row and two index entries each.
+    // Each of the agents it asks may name a page of those it made, a row and three index entries each.
     rows: { read: 2400, written: 1900 },
   },
   "budget/spend": {

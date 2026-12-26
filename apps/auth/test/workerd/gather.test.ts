@@ -25,7 +25,13 @@ import {
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
 import * as Money from "./money.ts";
-import { construct, makeWorld, principalSeal, sentTo } from "./replay.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  sentTo,
+  serviceSeal,
+} from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
 const USD = 1e6;
@@ -486,6 +492,28 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     expect(set.body).toMatchObject({ set: true, state: { budget: 90 * USD } });
     await settle(next.all);
     expect((await stateOf(next.lead.id)).budget).toBe(90 * USD);
+  });
+
+  it("ends when the account goes back to a moment it was going on, and no number is set from then", async () => {
+    const { lead, all } = await team();
+    await presses(lead, 10);
+    await turn(lead.id);
+    expect(await isGathering(lead.id)).toBe(true);
+    const { budget } = await stateOf(lead.id);
+    expect(
+      (
+        await send(
+          lead.id,
+          await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+          "POST",
+          "/pitr/ended",
+          { at: Date.now() },
+        )
+      ).status,
+    ).toBe(204);
+    await settle(all);
+    expect(await isGathering(lead.id)).toBe(false);
+    expect((await stateOf(lead.id)).budget).toBe(budget);
   });
 
   it("waits for one that doesn't answer, says which, and sets the number once it does", async () => {
