@@ -1630,7 +1630,10 @@ void test("one that left something to look at takes no place from the others, an
     null,
     2,
   );
-  assert.deepEqual(led.agents.map((a) => a.agentId).toSorted(), [1, 2, 3, 4]);
+  assert.deepEqual(
+    led.agents.map((a) => a.agentId).toSorted((a, b) => a - b),
+    [1, 2, 3, 4],
+  );
   assert.equal(led.more, false);
   assert.equal(led.whole, true);
   const u = led.agents.find((a) => a.agentId === 1)?.unasked ?? null;

@@ -899,8 +899,8 @@ void test("work an agent left open with nobody asked to look at it waits for who
   const both = waitingOf(from({ led: [led("mara/ebb", { unasked })] }));
   assert.equal(both.length, 1);
   assert.equal(both[0]?.act?.label, "Answer there");
-  assert.equal(both[0]?.also?.unasked, true);
-  assert.equal(both[0]?.also?.href, "/mara/tides/pull/2");
+  assert.equal(both[0].also?.unasked, true);
+  assert.equal(both[0].also.href, "/mara/tides/pull/2");
   const done = (ref: string) =>
     waitingOf(
       from({
