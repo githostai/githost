@@ -221,8 +221,61 @@ export default async function walk(w: Walk): Promise<void> {
       },
     ],
   );
+  // Seven pages put into lists with one new line each, one of which lost a rule too, and an eighth that changed least and
+  // lost another (githost#1108).
+  const PLACES = ["pier", "hut", "slipway", "cafe", "shop", "beach", "harbor"];
+  const about = (place: string): readonly string[] => [
+    `The ${place} opens at nine.`,
+    `Ask at the ${place} for a map.`,
+    `Dogs are welcome at the ${place}.`,
+  ];
+  await page.goto(
+    await propose(
+      "agents/places",
+      "The places' pages",
+      "The pages.",
+      PLACES.map((p) => ({
+        path: `places/${p}.html`,
+        base: null,
+        content: guide(about(p)),
+      })),
+    ),
+  );
+  await page.locator(".btn-merge").click();
+  await page.locator(".merge-box.merged").waitFor();
+  const many = await propose(
+    "agents/lists",
+    "Every page is easier to read on a phone",
+    "You can now read every page on a phone. Every rule is still there.",
+    [
+      ...PLACES.map((p) => ({
+        path: `places/${p}.html`,
+        content: `<!doctype html><title>Guide</title>\n<h1>Guide</h1>\n<ul>\n${[
+          ...about(p).filter((x) => x !== "Dogs are welcome at the hut."),
+          "Call us before five.",
+        ]
+          .map((x) => `  <li>${x}</li>\n`)
+          .join("")}</ul>\n`,
+      })),
+      {
+        path: "hire/rates.html",
+        replace: [{ old: `${LOST} `, new: "" }],
+      },
+    ],
+  );
   for (const [name, at, right] of [
     ...views,
+    [
+      "many",
+      many,
+      (t: string) =>
+        t.includes(`rates.html Gone ${LOST}`) &&
+        t.includes("hut.html 1 sentence gone, 1 new") &&
+        t.includes(
+          "beach.html and 5 more pages: every sentence still there, 1 new",
+        ) &&
+        !t.includes("not compared"),
+    ] as const,
     [
       "marked",
       winter,
@@ -260,7 +313,19 @@ export default async function walk(w: Walk): Promise<void> {
           `document.querySelector(".words").scrollIntoView({ block: "start" })`,
         );
         await shot(as);
-        if (name !== "marked" && name !== "rewritten") continue;
+        if (name === "many") {
+          await page.locator(".words-short > summary").last().click();
+          await page.locator(".words-short .same > summary").click();
+          const opened = (await words.innerText()).replace(/\s+/g, " ");
+          check(
+            `${as}: those that changed alike are named, with what's new on each`,
+            opened.includes("The same on 5 more pages") &&
+              opened.includes("harbor.html") &&
+              opened.includes("Call us before five."),
+            opened,
+          );
+        }
+        if (!["many", "marked", "rewritten"].includes(name)) continue;
         await page.evaluate(
           `document.querySelector(".words").scrollIntoView({ block: "end" })`,
         );
