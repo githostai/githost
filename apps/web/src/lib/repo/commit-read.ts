@@ -1,4 +1,5 @@
 // What a commit's page reads: the commit with its changes, the pull request it landed as, its checks.
+import * as GoalClient from "@githost/auth/goal-client";
 import { commitChecks, type CommitChecks } from "../ci/read.ts";
 import type { CodeReads } from "../code/reads.ts";
 import { isGone } from "../cant-act.ts";
@@ -14,7 +15,8 @@ import {
 } from "./asked-for.ts";
 import { subject } from "../format.ts";
 import { bodies, onRepo, people } from "./collab.ts";
-import { issuesOf, jobOf, since } from "./one-job.ts";
+import { onAccount } from "../account/sessions.ts";
+import { goalAt, type GoalThen, issuesOf, jobOf, since } from "./one-job.ts";
 import { commitPulls } from "./read.ts";
 import { type WordsChanged, wordsChanged } from "./words-changed.ts";
 
@@ -52,6 +54,8 @@ export interface StraightIn {
   readonly apartMore: number;
   /** Undefined where its reader may not read issues, or they can't be read now. */
   readonly asked: AskedFor | undefined;
+  /** No commit says what it's for: `asked` is the goal its agent had when it pushed. */
+  readonly byGoal: boolean;
   readonly words: WordsChanged | "unread" | undefined;
 }
 
@@ -73,8 +77,35 @@ const APART = 5;
 const MESSAGE = 2_000;
 const CLOSED = 20;
 const NOTHING = /^0+$/;
+/** The acts on the agent's goals that are read: one for each it was set, and as many more as it was called done and answered. */
+const GOAL_ACTS = 50;
 
-/** At most 9 calls, and none for a commit that a person pushed, or a pull request brought. */
+/**
+ * The goal agent `id` had at a time (1 call). None where the reader may not read its sessions, or it can't be read now: the
+ * page then goes by what the commits say.
+ */
+async function goalsThen(
+  s: Services,
+  id: number | null,
+  repo: string,
+): Promise<(at: number) => GoalThen | undefined> {
+  if (id === null || s.viewerId === null) return () => undefined;
+  try {
+    const { acts } = await onAccount(s, "auth goal history", (a) =>
+      GoalClient.goalHistory(
+        a,
+        { accountId: id },
+        { before: null, limit: GOAL_ACTS },
+      ),
+    );
+    return (at) => goalAt(acts, at, repo);
+  } catch (e) {
+    if (e instanceof HttpError) return () => undefined;
+    throw e;
+  }
+}
+
+/** At most 10 calls, and none for a commit that a person pushed, or a pull request brought. */
 async function straightIn(
   s: Services,
   at: { readonly name: string; readonly repoId: number },
@@ -98,23 +129,34 @@ async function straightIn(
     NOTHING.test(first.old) ||
     (last.new === commit.oid && first.old === parent);
   // Their commits: whether this is one of them, which others came with it, and what they say they're for.
-  const together = alone
-    ? []
-    : await code
-        .commits(at.name, { ref: last.new, not: first.old, limit: PUSHED })
-        .catch((e: unknown) => {
-          // Taken back since, and let go of: what's known is this commit.
-          if (e instanceof HttpError || e instanceof ApiError) return [];
-          throw e;
-        });
-  const job = jobOf(push.run, together, commit.oid, at.name);
+  const [together, goalThen] = await Promise.all([
+    alone
+      ? []
+      : code
+          .commits(at.name, { ref: last.new, not: first.old, limit: PUSHED })
+          .catch((e: unknown) => {
+            // Taken back since, and let go of: what's known is this commit.
+            if (e instanceof HttpError || e instanceof ApiError) return [];
+            throw e;
+          }),
+    goalsThen(s, push.by.id, at.name),
+  ]);
+  const job = jobOf(push.run, together, commit.oid, at.name, goalThen);
   // Brought by some other push than the clock says, whose maker isn't known.
   if (job === undefined && push.new !== commit.oid) return undefined;
   const told =
     job === undefined
       ? [commit]
       : since(job, undefined).flatMap((step) => step.commits);
-  const named = (job?.issues ?? issuesOf(commit.message, at.name))
+  const says = job?.issues ?? issuesOf(commit.message, at.name);
+  const mine =
+    job?.steps[job.mine]?.push ?? push.run.find((p) => p.new === push.new);
+  const goal = mine === undefined ? undefined : goalThen(mine.at);
+  // Alone, it has no job to say it.
+  const goalIssue =
+    job === undefined && says.length === 0 ? goal?.issue : undefined;
+  const byGoal = job?.byGoal ?? goalIssue !== undefined;
+  const named = (goalIssue === undefined ? says : [goalIssue])
     .slice(0, CLOSED)
     .map((n) => `Fixes ${n}`)
     .join("\n");
@@ -146,14 +188,19 @@ async function straightIn(
     head: whole?.new ?? commit.oid,
     paths: whole === undefined ? commit.files.map((f) => f.path) : undefined,
   });
-  // Before the issue was opened, it was at something else.
+  // Before the issue was opened, or under another goal, it was at something else.
   const apart = [...push.apart, ...(job?.beside ?? [])]
-    .filter((p) => asking === undefined || p.at >= asking)
+    .filter(
+      (p) =>
+        (asking === undefined || p.at >= asking) &&
+        goalThen(p.at)?.key === goal?.key,
+    )
     .map((p) => ({ oid: p.new, title: p.title }));
   return {
     by: push.by.login,
     gone: read?.gone,
     asked,
+    byGoal: byGoal && (asked?.requests.length ?? 0) > 0,
     words,
     apart: apart.slice(-APART),
     apartMore: Math.max(0, apart.length - APART),

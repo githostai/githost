@@ -1,7 +1,7 @@
 // Which of an agent's pushes to main were one job (githost#1114).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { issuesOf, jobOf, since } from "../src/lib/repo/one-job.ts";
+import { goalAt, issuesOf, jobOf, since } from "../src/lib/repo/one-job.ts";
 
 /** Pushes oldest first, each its commits' messages oldest first: commit 1 is the first of the first, and so on. */
 const made = (
@@ -88,4 +88,124 @@ void test("a push may say what it's for without closing it", () => {
 
 void test("a commit that isn't in them has no job", () => {
   assert.equal(read(made(["Fixes #3"]), "9"), undefined);
+});
+
+type Act = Parameters<typeof goalAt>[0][number];
+let acts = 0;
+const act = (
+  at: number,
+  version: number,
+): Pick<Act, "seq" | "at" | "by"> & { version: number } => {
+  acts += 1;
+  return { seq: acts, at, by: 7, version };
+};
+const set = (at: number, version: number, number?: number): Act => ({
+  ...act(at, version),
+  kind: "set",
+  goal: {
+    sentence: "Make it shorter",
+    body: "",
+    issue: number === undefined ? null : { repository: "Harbor/host", number },
+  },
+});
+const call = (
+  at: number,
+  version: number,
+  verdict: "done" | "not_yet",
+): Act => ({
+  ...act(at, version),
+  kind: "call",
+  verdict,
+  reason: "",
+  evidence: [],
+  overrules: null,
+});
+/** The commits read for `oid`, and its issues, under the goals of `history`, newest first. */
+const under = (
+  all: ReturnType<typeof made>,
+  oid: string,
+  history: readonly Act[],
+): unknown[] => {
+  const job = jobOf(all.run, all.commits, oid, "harbor/host", (at) =>
+    goalAt(history, at, "harbor/host"),
+  );
+  assert.ok(job !== undefined);
+  return [
+    since(job, 0).flatMap((s) => s.commits.map((c) => c.oid)),
+    job.issues,
+    job.byGoal,
+  ];
+};
+
+void test("the goal an agent had at a time", () => {
+  const history = [
+    set(900, 3),
+    call(700, 2, "done"),
+    call(600, 2, "not_yet"),
+    set(500, 2, 4),
+    set(100, 1, 3),
+  ];
+  const of = (at: number): string | undefined =>
+    goalAt(history, at, "harbor/host")?.issue;
+  assert.equal(of(50), undefined, "before the first");
+  assert.equal(of(100), "harbor/host#3");
+  assert.equal(of(650), "harbor/host#4", "called not yet, it goes on");
+  assert.equal(of(800), undefined, "called done, it's over");
+  assert.equal(
+    goalAt(history, 950, "harbor/host")?.issue,
+    undefined,
+    "set in words",
+  );
+  assert.ok(goalAt(history, 950, "harbor/host") !== undefined);
+});
+
+void test("where no commit names an issue, the job is what was pushed under the goal", () => {
+  // Pushes at 100, 200, 300 and 400.
+  const all = made(["Before"], ["Shorter"], ["Tidy"], ["The next thing"]);
+  const history = [set(350, 3, 4), set(150, 2, 3), set(50, 1, 2)];
+  for (const oid of ["2", "3"])
+    assert.deepEqual(under(all, oid, history), [
+      ["2", "3"],
+      ["harbor/host#3"],
+      true,
+    ]);
+  assert.deepEqual(under(all, "4", history), [["4"], ["harbor/host#4"], true]);
+});
+
+void test("what a commit says goes before the goal, and isn't said of a push under another", () => {
+  const all = made(["Shorter"], ["Fixes #9"], ["The next thing. Fixes #4"]);
+  const history = [set(250, 2, 4), set(50, 1, 3)];
+  assert.deepEqual(under(all, "1", history), [
+    ["1", "2"],
+    ["harbor/host#9"],
+    false,
+  ]);
+  const apart = made(["Shorter"], ["The next thing. Fixes #4"]);
+  assert.deepEqual(under(apart, "1", [set(150, 2, 4), set(50, 1, 3)]), [
+    ["1"],
+    ["harbor/host#3"],
+    true,
+  ]);
+});
+
+void test("the same issue named under a goal set again is still one job", () => {
+  const all = made(["Refs #3"], ["Fixes #3"]);
+  assert.deepEqual(under(all, "2", [set(150, 2), set(50, 1)]), [
+    ["1", "2"],
+    ["harbor/host#3"],
+    false,
+  ]);
+});
+
+void test("a goal that is another repository's issue is never named: its reader may not be able to read that one", () => {
+  const history = [set(50, 1, 3)];
+  const there = goalAt(history, 100, "harbor/site");
+  assert.ok(there !== undefined, "it still tells one goal from the next");
+  assert.equal(there.issue, undefined);
+  const all = made(["Shorter"]);
+  const job = jobOf(all.run, all.commits, "1", "harbor/site", (at) =>
+    goalAt(history, at, "harbor/site"),
+  );
+  assert.deepEqual(job?.issues, []);
+  assert.equal(job.byGoal, false);
 });

@@ -268,7 +268,7 @@ const KEYS_ROUTES: readonly Route[] = [
     // Rows: The mirror's keys, at most MAX_KEYS: 102 read with 100. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 128, written: 0 },
     summary:
-      "For Repo's mirror: this repository's key :name as a stand-in takes it, and who gave it to the mirror: Keys.MirrorKeyAnswer, both null unless it's given to the mirror now. Never a key.",
+      "For Repo's mirror: this repository's key :name as a stand-in takes it, where it may go, and who gave it to the mirror: Keys.MirrorKeyAnswer, all null unless it's given to the mirror now. Never a key.",
   },
   {
     aspect: "keys",

@@ -14,3 +14,6 @@ person can mend it, and otherwise after an hour of trying again.
 
 A private repository can be mirrored now too, and only to a place that strangers can't read. githost checks that before each
 push. If it finds that anybody can read the copy, or can't tell, it sends nothing.
+
+Since December 26, you set a mirror up on one page: say where it pushes, paste a key that may push there, and press **Mirror
+it**. For GitHub, the page links to where you make that key.

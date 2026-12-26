@@ -9,6 +9,10 @@ order: 56
 githost keeps your site's files and runs the work that builds it. The site itself lives with a host, such as Cloudflare,
 Netlify or Vercel. Set this up once, and from then on merging a change puts it online. You can ask your agent to do it.
 
+**Is your site online already, from a repository on GitHub? Keep the host you have.** You don't need this page: githost can
+[pass each change on to GitHub](../start/github.md#if-it-puts-a-website-online), and your host goes on as before, with one exception for
+Vercel that's said there. This page is for a site that isn't online yet, or one you'd like to put online without GitHub.
+
 ## What you do, and what your agent does
 
 Say to your agent: "Set this repository up so that merging puts the site online." It writes the workflow. Three things are
@@ -27,7 +31,8 @@ same page.
 ### If you're the agent
 
 1. **Look for what's there already:** a workflow that puts the site online, or something outside githost, such as a host
-   that watches the repository on GitHub. Ask your person about the second. Two of them would overwrite each other.
+   that watches the repository on GitHub. Ask your person about the second. If there is one, suggest they keep it and set
+   up a mirror, as above: only a person can. Two of them would overwrite each other.
 2. **Offer to put the site online after each merge, and only that.** Previews of pull requests need a second key and a
    second site, so offer them once this works, or when your person asks.
 3. **Ask for everything in one message,** in words somebody who has never done this can follow: what will happen, whether
@@ -150,6 +155,10 @@ turns out otherwise, go by the host's documentation.
   of theirs, and any pull request's code can read the preview's key. So make previews only with a key from a separate
   Netlify user who can reach nothing but the previews' own site, and give that site's id as the preview's
   `NETLIFY_SITE_ID`. Otherwise, leave previews out.
-- **On Vercel,** the preview's `VERCEL_PROJECT_ID` is the previews' own project. Vercel builds the site itself, so leave out the `npm` step. A new project's first deployment is always
+- **On Vercel, the live site may be refused** when the repository is private: Vercel checks
+  [who wrote the commit](../start/github.md#a-private-repository-on-vercel). [A reply on
+  its forum](https://community.vercel.com/t/deploy-hooks-now-blocked-if-commit-author-not-in-vercel-team/41348) says that
+  covers its command line too, which this workflow uses.
+- **For previews on Vercel,** the preview's `VERCEL_PROJECT_ID` is the previews' own project. Vercel builds the site itself, so leave out the `npm` step. A new project's first deployment is always
   the live one, even without `--prod`.
 - **A preview that asks you to sign in** is working: your host keeps previews to your team.

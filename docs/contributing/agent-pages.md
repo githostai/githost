@@ -198,6 +198,8 @@ A new fact about an agent is a row, unless somebody has to act on it.
   Done leaves the goal's issue open, since other work may hang on it. So while it's open, a line says so, with **Close it** for
   whoever may (`mayClose`, which comes with the title) and "isn't yours to close" for anyone else.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
+  Agents often name nothing that shows it, so then the line says what this one did since it was asked and leads there
+  (`sinceAsked` in `work-where.ts`, from what the page has read already). The page can't tell what a push was for, and doesn't say.
 - **Whether the agent has read its goal** is on a line under it while it hasn't, in the words a message waits with
   (`notHeard`), and for 15 minutes after it has. Whoever changed it wants to know that it arrived. The goals it had are on a
   page of their own (`goals.astro`, `lib/account/goals-of.ts`), since reading them is a call the agent's page has no room for.

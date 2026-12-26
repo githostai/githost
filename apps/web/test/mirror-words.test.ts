@@ -1,6 +1,12 @@
 // A mirror's failed push in words: each reason people meet said plainly, the rest kept as recorded.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readPlace } from "@githost/lib/key-place";
+import {
+  freeKeyName,
+  mirrorPlace,
+  remoteParts,
+} from "../src/lib/mirror-form.ts";
 import { pushFailure } from "@githost/repo/mirror-words";
 
 const H = "github.com";
@@ -97,4 +103,31 @@ void test("anything else is said as not taken, with what was recorded behind Det
   );
   assert.equal(f.said, "github.com didn't take the push.");
   assert.equal(f.details, "refs/heads/main: protected branch hook declined");
+});
+
+void test("a key pasted for a mirror goes to that repository, as git signs in, to push alone", () => {
+  assert.deepEqual(remoteParts("https://GitHub.com/octo/my.site.git"), {
+    host: "github.com",
+    path: "octo/my.site",
+  });
+  for (const bad of [
+    "",
+    "github.com/octo",
+    "octo/site",
+    "github.com/a/b/c",
+    "git@github.com:a/b",
+  ])
+    assert.equal(remoteParts(bad), undefined, bad);
+  const place = mirrorPlace({ host: "github.com", path: "octo/my.site" });
+  // What repo reads it as is what's asked for: nothing refused, and nothing dropped.
+  assert.deepEqual(readPlace(place), place);
+  assert.deepEqual(
+    place.calls?.map((c) => `${c.method} ${c.path}`),
+    [
+      "GET /octo/my.site.git/info/refs",
+      "POST /octo/my.site.git/git-receive-pack",
+    ],
+  );
+  assert.equal(freeKeyName([]), "MIRROR_KEY");
+  assert.equal(freeKeyName(["mirror_key", "MIRROR_KEY_2"]), "MIRROR_KEY_3");
 });
