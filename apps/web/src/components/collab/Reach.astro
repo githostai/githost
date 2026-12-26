@@ -133,7 +133,7 @@ const viewer = Astro.locals.me?.name ?? "";
       const stand = await Promise.all((waits ?? []).filter((l) => reads.has(l.toLowerCase()) || reads.size < MAX_READS).map((l) => read(l.toLowerCase())));
       if (mine !== turn) return;
       const stuck = stand.filter((r) => r !== null).filter(cantLook);
-      each.push(...stuck.map((r) => [r.login, r] as const));
+      each.push(...stuck.map((r): [string, ReachRead | OutsideRead] => [r.login, r]));
       const shown = each.slice(0, MAX_ROWS);
       const fresh: HTMLElement[] = [];
       // Rows that leave go.
