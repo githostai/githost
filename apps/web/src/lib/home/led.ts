@@ -84,12 +84,13 @@ export interface Unasked {
   readonly since: number;
 }
 
-/** What an agent last pushed to a branch since it was asked; `repo` is its name where the viewer reads it. */
+/** The pull request an agent merged itself since it was asked, or what it last pushed to a branch; `repo` is its name where the viewer reads it. */
 export interface Pushed {
   readonly repoId: number;
   readonly repo: string | null;
-  readonly branch: string;
-  readonly oid: string;
+  readonly on:
+    | { readonly pull: number }
+    | { readonly branch: string; readonly oid: string };
   readonly title: string | null;
   readonly at: number;
 }

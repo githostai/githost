@@ -254,8 +254,8 @@ interface ListingLed {
    */
   readonly unasked?: readonly ListingUnasked[] | undefined;
   /**
-   * Of `agents`, the newest push of each that says its goal is done and gave nothing that shows it, where the caller may
-   * call it done: made since they were last asked, whatever it was for (githost#1114). Absent from an answer by a release before it.
+   * Of `agents`, the pull request each last merged itself, or else its newest push, where it says its goal is done and gave
+   * nothing that shows it, and the caller may call it done: made since it was last asked, whatever it was for (githost#1114). Absent from an answer by a release before it.
    */
   readonly pushed?: readonly ListingPushed[] | undefined;
 }
@@ -266,14 +266,15 @@ interface ListingTeam {
   readonly working: boolean | null;
 }
 
-/** What an agent last pushed to a branch. */
+/** The pull request an agent last merged itself, or what it last pushed to a branch. */
 interface ListingPushed {
   readonly accountId: number;
   readonly repoId: number;
-  /** The branch's own name, without refs/heads/. */
-  readonly branch: string;
-  readonly oid: string;
-  /** What its commit says it did; null where that isn't kept. */
+  readonly on:
+    | { readonly pull: number }
+    /** The branch's own name, without refs/heads/. */
+    | { readonly branch: string; readonly oid: string };
+  /** The pull request's, or what the commit says it did; null where that isn't kept. */
   readonly title: string | null;
   readonly at: number;
 }

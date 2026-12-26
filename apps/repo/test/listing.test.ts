@@ -2648,8 +2648,7 @@ describe("the owner's listing row", () => {
     const mine = {
       accountId: id(0),
       repoId: REPO,
-      branch: "main",
-      oid: "a".repeat(40),
+      on: { branch: "main", oid: "a".repeat(40) },
       title: "Push 2",
       at: 200,
     };
@@ -2667,7 +2666,28 @@ describe("the owner's listing row", () => {
     await pushes(3, 200);
     await said(3, [{ kind: "commit", ref: "mona/pushed@aaaaaaa" }]);
     expect(await pushed()).toEqual([mine]);
-    // Told not yet, what counts is what it pushed after that.
+    // One it merged itself goes before what it pushed, even later.
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO actor_feed (account_id, tenant_id, seq, at, repo_id, kind, payload, subject_kind, subject_id, title) VALUES (?, ?, 900, 150, ?, 'pulls.merged', '{}', 'pull', '7', 'Tides')",
+        id(0),
+        A.person,
+        REPO,
+      );
+    });
+    expect(await pushed()).toEqual([
+      {
+        accountId: id(0),
+        repoId: REPO,
+        on: { pull: 7 },
+        title: "Tides",
+        at: 150,
+      },
+    ]);
+    await within((sql) => {
+      sql.exec("DELETE FROM actor_feed WHERE kind = 'pulls.merged'");
+    });
+    // Told not yet, what counts is what it did after that.
     await said(0, [], 100, 205);
     expect(await pushed()).toEqual([]);
     await said(0, []);

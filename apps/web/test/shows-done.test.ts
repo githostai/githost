@@ -74,7 +74,7 @@ void test("a pull request says whether it's merged: the work may still be only o
   ]);
 });
 
-void test("a commit goes by its short hash and its repository, and leads to its page (githost#1090)", () => {
+void test("a commit is what it changed, and one of several goes by its short hash, and leads to its page (githost#1090)", () => {
   const whole = "6e998f1a0b2c3d4e5f60718293a4b5c6d7e8f901";
   const it = {
     before: "commit",
@@ -93,6 +93,10 @@ void test("a commit goes by its short hash and its repository, and leads to its 
     `${HERE}/sam/bakery/commit/${whole}#comment-1`,
   );
   assert.deepEqual(shownRefs(all), [], "it has no title to look up");
+  // By itself, it's said in words anybody knows (githost#1114).
+  assert.deepEqual(showsDone(given(`sam/bakery@${whole}`), links, HERE), [
+    { ...it, before: null, name: "what it changed in sam/bakery" },
+  ]);
   assert.deepEqual(showsDone(all, links, HERE), [
     it,
     it,

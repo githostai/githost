@@ -804,7 +804,7 @@ async function said(
           r.held?.state === "says_done" &&
           r.held.claim?.evidence.length === 0 &&
           mayCallOf(r, caller)
-            ? (lastPushed(
+            ? (lastLanded(
                 access,
                 r.accountId,
                 Math.max(r.held.setAt, r.held.lastCall?.at ?? 0),
@@ -821,8 +821,41 @@ const HEADS = "refs/heads/";
 const PUSHES_LOOK = 4;
 
 /**
+ * The pull request an agent last merged here itself since `since`, or else what it last pushed: a pull request's page
+ * says more of the work than a commit's, and what's pushed after a merge is mostly tidying up.
+ */
+function lastLanded(
+  access: Tenant.ContextAccess,
+  accountId: number,
+  since: number,
+): Listing.Pushed | undefined {
+  const { entity, sql } = access.context;
+  const [m] = ViewsSql.selectActed(
+    sql,
+    accountId,
+    since,
+    null,
+    "pulls.merged",
+    1,
+  );
+  const pull = Number(m?.subjectId);
+  return m !== undefined &&
+    m.tenantId === entity.tenantId &&
+    Number.isSafeInteger(pull) &&
+    pull > 0
+    ? {
+        accountId,
+        repoId: m.repoId,
+        on: { pull },
+        title: m.title === "" ? null : m.title,
+        at: m.at,
+      }
+    : lastPushed(access, accountId, since);
+}
+
+/**
  * What an agent last pushed here itself since `since`: to a branch, and not taken back there by a deletion or a forced
- * push after it. A merge's push isn't one, and says its pull request's words.
+ * push after it. A merge's push isn't one.
  */
 function lastPushed(
   { context: { entity, sql } }: Tenant.ContextAccess,
@@ -854,8 +887,7 @@ function lastPushed(
       return {
         accountId,
         repoId: r.repoId,
-        branch: ref.slice(HEADS.length),
-        oid,
+        on: { branch: ref.slice(HEADS.length), oid },
         title: r.title === "" ? null : r.title,
         at: r.at,
       };

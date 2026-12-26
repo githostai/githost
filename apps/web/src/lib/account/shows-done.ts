@@ -68,7 +68,11 @@ function namedBy(ref: string): Named | null {
 export function commitNamed(
   ref: string,
   origin?: string,
-): { readonly name: string; readonly href: string } | null {
+): {
+  readonly name: string;
+  readonly repo: string;
+  readonly href: string;
+} | null {
   const url = addressOf(ref);
   const [, repo, oid] =
     (url === null
@@ -81,6 +85,7 @@ export function commitNamed(
     ? null
     : {
         name: `${short(oid.toLowerCase())} in ${repo}`,
+        repo,
         href: commitPath(repo, oid.toLowerCase()),
       };
 }
@@ -121,6 +126,10 @@ export function showsDone(
   links: RefsNow,
   origin: string,
 ): ShowsDone[] {
+  // "Commit 6e998f1" says nothing to most who decide this (githost#1114). Several keep their numbers, which tell them apart.
+  const commits = evidence.filter(
+    ({ ref }) => commitNamed(ref, origin) !== null,
+  ).length;
   return evidence.flatMap(({ ref }): ShowsDone[] => {
     const at = namedBy(ref);
     if (at !== null && (at.origin === null || at.origin === origin)) {
@@ -148,7 +157,22 @@ export function showsDone(
       ];
     }
     const commit = commitNamed(ref, origin);
-    if (commit !== null) return [{ before: "commit", ...commit, after: null }];
+    if (commit !== null)
+      return [
+        commits > 1
+          ? {
+              before: "commit",
+              name: commit.name,
+              href: commit.href,
+              after: null,
+            }
+          : {
+              before: null,
+              name: `what it changed in ${commit.repo}`,
+              href: commit.href,
+              after: null,
+            },
+      ];
     const url = addressOf(ref);
     // Without https it's no link, but for this githost's own pages, which open however it's served.
     if (url === null || (url.protocol !== "https:" && url.origin !== origin))

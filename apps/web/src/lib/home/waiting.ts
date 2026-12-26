@@ -59,11 +59,12 @@ export interface Asked {
   readonly unasked?: true | undefined;
 }
 
-/** What an agent pushed since it was asked, where it gave nothing that shows it's done: what there is to go by, and no claim that it was for this. */
+/** What an agent merged itself or pushed since it was asked, where it gave nothing that shows it's done: what there is to go by, and no claim that it was for this. */
 export interface PushedSince {
   readonly title: string;
   readonly href: string;
-  readonly branch: string;
+  /** Null for a pull request it merged. */
+  readonly branch: string | null;
   readonly repo: string;
   readonly at: number;
   /** The reader is who asked. */
@@ -95,6 +96,8 @@ export interface WaitingRow {
   /** What an agent that says its goal is done gave as showing it: to look at before Done or Not yet (githost#157). */
   readonly shows?: readonly ShowsDone[] | undefined;
   readonly pushed?: PushedSince | undefined;
+  /** The one thing there is to look at before the reader answers, which they do on its page (githost#1114). */
+  readonly look?: { readonly title: string; readonly href: string } | undefined;
   /** With nothing it pushed either: the issue it was set on, where it may have said what it found. */
   readonly saidOn?:
     | { readonly title: string; readonly href: string }
@@ -354,9 +357,13 @@ function lookedFor(
   if (p !== null && p.repo !== null)
     return {
       pushed: {
-        title: p.title ?? "what it changed",
-        href: commitPath(p.repo, p.oid),
-        branch: p.branch,
+        title:
+          p.title ?? ("pull" in p.on ? "a pull request" : "what it changed"),
+        href:
+          "pull" in p.on
+            ? pullPath(p.repo, p.on.pull)
+            : commitPath(p.repo, p.on.oid),
+        branch: "pull" in p.on ? null : p.on.branch,
         repo: p.repo,
         at: p.at,
         byYou: goal.byYou === true,
@@ -396,12 +403,22 @@ function asksRow(
     ...row,
     ...onIts(from, a.login, why, a.goal),
   });
-  if (a.asksYou === null)
+  if (a.asksYou === null) {
+    const shows = showsDone(a.goal?.shows ?? [], from.links, from.origin);
+    const gone = lookedFor(a);
+    const [one, ...more] = shows;
     return {
       ...itsPage("goal"),
-      shows: showsDone(a.goal?.shows ?? [], from.links, from.origin),
-      ...lookedFor(a),
+      shows,
+      ...gone,
+      look:
+        one === undefined
+          ? (gone.pushed ?? gone.saidOn)
+          : one.href === null || more.length > 0
+            ? undefined
+            : { title: one.name, href: one.href },
     };
+  }
   const { ask } = a;
   if (ask === null) return itsPage(null);
   const held = heldAsk({ asks: ask, asleep: a.asleep }, ask.id);
@@ -529,6 +546,7 @@ const doneWith = (
   // The work itself is there to look at.
   pushed: undefined,
   saidOn: undefined,
+  look: undefined,
   act: lookAct(work),
 });
 

@@ -713,8 +713,7 @@ void test("one that says it's done and gave nothing that shows it leads to what 
             pushed: {
               repoId: 5,
               repo: "mara/tides",
-              branch: "main",
-              oid: "a".repeat(40),
+              on: { branch: "main", oid: "a".repeat(40) },
               title: "Make our page shorter",
               at: T0,
             },
@@ -732,6 +731,25 @@ void test("one that says it's done and gave nothing that shows it leads to what 
     byYou: true,
   });
   assert.equal(says(null, false)?.pushed?.byYou, false);
+  // Looking comes before answering, so it has a button of its own.
+  assert.equal(says(null, true)?.look?.title, "Make our page shorter");
+  assert.equal(
+    says("mara/tides@aaaaaaa", true)?.look?.href,
+    "/mara/tides/commit/aaaaaaa",
+  );
+  assert.equal(says(null, true)?.act?.label, "Answer");
+  // What it merged itself.
+  const merged = says(null, true, {
+    pushed: {
+      repoId: 5,
+      repo: "mara/tides",
+      on: { pull: 3 },
+      title: "Tides",
+      at: T0,
+    },
+  });
+  assert.equal(merged?.pushed?.href, "/mara/tides/pull/3");
+  assert.equal(merged.pushed.branch, null);
   // What it gave is what to look at, and so is work it left open.
   assert.equal(says("mara/tides@aaaaaaa", true)?.pushed, undefined);
   const left = says(null, true, {
@@ -745,6 +763,7 @@ void test("one that says it's done and gave nothing that shows it leads to what 
   });
   assert.equal(left?.on?.href, "/mara/tides/pull/2");
   assert.equal(left.pushed, undefined);
+  assert.equal(left.look, undefined);
   // With nothing pushed, what it found may be in its words on the issue it was set on.
   const words = says(null, true, {
     pushed: null,
