@@ -93,15 +93,19 @@ function opensFor(
     : undefined;
 }
 
-/** How the engine says nothing runs there: it's down, or it never was up, so the engine doesn't know whose it is. */
+/**
+ * How the engine says nothing answers there: it's down, it never was up, so the engine doesn't know whose it is, or it
+ * came up with nothing in it answering, which the engine ends ten minutes after its queue gave up on it.
+ */
 const NOTHING_THERE: ReadonlySet<unknown> = new Set([
   "not-running",
   "service-refused",
+  "door-unanswered",
 ]);
 
 /** Whether a call was answered by the engine for want of a machine, and not by what runs in one. */
 async function nothingThere(answer: Response): Promise<boolean> {
-  if (answer.status !== 409 && answer.status !== 403) return false;
+  if (![403, 409, 503].includes(answer.status)) return false;
   const said: unknown = await answer
     .clone()
     .json()

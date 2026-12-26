@@ -21,7 +21,7 @@ import { kindOf } from "../../../lib/collab";
 import { formText } from "../../../lib/form";
 import { githubImportPath, repoIssuesPath, repoSettingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
-import { cameWords, count, missedWords, moreElsewhere, readingWords, siteThere, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
+import { cameWords, count, mirrorTo, missedWords, moreElsewhere, readingWords, siteThere, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -108,9 +108,11 @@ const has = (found.view.openIssues ?? 0) > 0;
                   <div class="set-body">
                     <p class="gi-p">{site.host} puts this site online from GitHub, and last did <Time at={site.at} />. {site.mayRefuse
                       ? <>It may refuse changes made here, so keep that repository, and go on merging this site there for now. <a href="/docs/start/github#a-private-repository-on-vercel">Why it may refuse them</a></>
-                      : <>Keep that repository, and let githost pass each change on to it.</>}</p>
+                      : site.mirrored === true
+                        ? <>githost passes each change here on to that repository, so keep it.</>
+                        : <>Keep that repository, and let githost pass each change on to it.</>}</p>
                   </div>
-                  {!site.mayRefuse && <div class="set-foot"><Button size="sm" href={`${repoSettingsPath(name, "mirror")}?to=${encodeURIComponent(`github.com/${copied.repository}`)}`}>Set up the mirror</Button></div>}
+                  {!site.mayRefuse && site.mirrored !== true && <div class="set-foot"><Button size="sm" href={`${repoSettingsPath(name, "mirror")}${mirrorTo(copied.repository)}`}>Set up the mirror</Button></div>}
                 </div>
               </section>
             )}
