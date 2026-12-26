@@ -52,6 +52,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { build, stopBuilds, targetDir } from "./build.ts";
 import { checkPaths } from "./paths.ts";
@@ -734,6 +735,8 @@ const scratch = new Set<string>();
 const ci = process.env.GITHUB_ACTIONS === "true";
 /** Each running suite's log, by name, for what a stopped gate says. */
 const running = new Map<string, string>();
+/** How a long suite starts a line that says what it has refused, said here while it still runs (tests/system/rows.test.ts). */
+const REFUSED = "refused: ";
 /** The most lines of failures a failed suite's group shows, and the lines kept after each. */
 const FAIL_LINES = 300;
 const FAIL_CONTEXT = 8;
@@ -985,6 +988,9 @@ function runSuiteNow(
     live.add(c);
     c.stdout.pipe(out, { end: false });
     c.stderr.pipe(out, { end: false });
+    createInterface({ input: c.stdout }).on("line", (line) => {
+      if (line.startsWith(REFUSED)) say(`${s.name} ${line}`);
+    });
     running.set(s.name, log);
     say(`${s.name} started (log ${log})`);
     const done = (code: number | null, why: string): void => {

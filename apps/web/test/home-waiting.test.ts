@@ -340,7 +340,13 @@ void test("a question answered in a message leaves Home before the agent has rea
         led("mara/ebb", {
           asksYou: null,
           ask: null,
-          goal: { sentence: "Mend it", state, shows: [], doneBy: null },
+          goal: {
+            setAt: 1,
+            sentence: "Mend it",
+            state,
+            shows: [],
+            doneBy: null,
+          },
         }),
       ],
     });
@@ -691,6 +697,7 @@ void test("one that says its goal is done leads to the work it gave, by its titl
           ask: null,
           saysDone: T0,
           goal: {
+            setAt: 1,
             sentence: "A page with tomorrow's tides",
             state: "says_done",
             titled: true,
@@ -768,6 +775,7 @@ void test("one that says it's done and gave nothing that shows it leads to what 
             ask: null,
             saysDone: T0,
             goal: {
+              setAt: 1,
               sentence: "Shorten the page",
               state: "says_done",
               doneBy: null,
@@ -832,6 +840,7 @@ void test("one that says it's done and gave nothing that shows it leads to what 
   const words = says(null, true, {
     pushed: null,
     goal: {
+      setAt: 1,
       sentence: "Find the best boat",
       state: "says_done",
       doneBy: null,
@@ -863,6 +872,7 @@ void test("one job is one row: work an agent says is done, or asks about, and as
             ask: null,
             saysDone: T0,
             goal: {
+              setAt: 1,
               sentence: "A page with tomorrow's tides",
               state: "says_done",
               titled: true,
@@ -1066,6 +1076,7 @@ void test("work an agent left open with nobody asked to look at it waits for who
             ...idle,
             saysDone: T0,
             goal: {
+              setAt: 1,
               sentence: "A page with tomorrow's tides",
               state: "says_done",
               titled: true,

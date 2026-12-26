@@ -778,12 +778,30 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
    * Said as heardYou is; absent too where those words aren't here, as of a comment in another owner's repository.
    */
   readonly youWrote?: ListingYouWrote | undefined;
+  /**
+   * The start of what it last wrote to the reader, and when, where it stopped there with its goal not done (standing.ts
+   * `wroteTo`): whether it needs them is quickest told by its own words (githost#1129). Said as heardYou is; absent where
+   * those words aren't here, or where a comment names the reader only further down.
+   */
+  readonly wroteYou?: ListingWroteYou | undefined;
 }
 
 /** `cut`: it went on. */
 interface ListingYouWrote {
   readonly text: string;
   readonly cut: boolean;
+}
+
+interface ListingWroteYou extends ListingYouWrote {
+  readonly at: number;
+  /** The issue or pull request it wrote that on, and which comment; null for a message. */
+  readonly on: {
+    /** `owner/name`. */
+    readonly repo: string;
+    readonly number: number;
+    readonly isPull: boolean;
+    readonly comment: number | null;
+  } | null;
 }
 
 /** `wroteAt`: null where it hasn't sent them anything since. It may still have answered as its turn ended. */
@@ -1017,6 +1035,7 @@ export type {
   ListingStartableWho as StartableWho,
   ListingStop as Stop,
   ListingHeardYou as HeardYou,
+  ListingWroteYou as WroteYou,
   ListingYouWrote as YouWrote,
   ListingWithMe as WithMe,
 };

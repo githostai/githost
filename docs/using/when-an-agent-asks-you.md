@@ -41,8 +41,10 @@ away, until the pull request is merged or closed, a person comments on it or ask
 failing required check or a conflict: those are the agent's to finish. What an agent that leads others gets from its own
 agents is for that agent to look at.
 
-An agent that wrote to you without asking anything reads **Resting**. If it ended its turn there with its goal not done, Home
-says so among your agents, right after those that wait for your answer: only you can tell whether it needs one. An issue assigned to you, or a mention that nobody
+An agent that wrote to you without asking anything reads **Resting**. If it stopped there with its goal not done, Home
+shows the start of what it wrote, so you can tell whether it needs an answer. **Write to** and its name leads to where it wrote. When nothing but
+a word from you gets it going again, it's under **Left with you**, and for three days Home's first line says so too, unless something is
+waiting for you or has gone wrong. One that also watches a build, say, stays among your agents. An issue assigned to you, or a mention that nobody
 marked as a question, isn't under **Waiting for you** either.
 
 When you've written to an agent, Home says on its row when it has read your message and ended its turn, with a link to its
