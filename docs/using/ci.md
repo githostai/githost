@@ -167,7 +167,9 @@ jobs:
 ```
 
 - **Write `preview.sh` for where the site is hosted.** Most hosts have a command that puts a folder at an address of its
-  own and prints that address. On Cloudflare Workers it's `npx wrangler preview --name pr-7`.
+  own and prints that address. On Cloudflare Workers it's
+  `npx wrangler preview --worker-name my-site-previews --name pr-7`. Without `--worker-name`, it goes to the live site's
+  Worker.
 - **Its key is a secret of the repository,** given to this one step. The job runs whatever the pull request holds, so use
   a key that can do as little as your host allows, and find out what else it reaches. On Cloudflare, a key that can deploy
   a Worker [can also connect it to what the account stores](https://developers.cloudflare.com/workers/authorization/#bindings),
@@ -176,7 +178,7 @@ jobs:
   online, see [who can open a preview at your host](put-a-site-online.md#each-host). On Cloudflare it's anybody, until you
   set up [Access](https://developers.cloudflare.com/workers/previews/custom-domains/#protect-preview-content).
 - **It stays online after the merge** until something takes it down. A second workflow can, on `pull_request` with
-  `types: [closed]`: on Cloudflare, `npx wrangler preview delete --name pr-7`.
+  `types: [closed]`: on Cloudflare, `npx wrangler preview delete --worker-name my-site-previews --name pr-7`.
 - **One environment for each pull request.** With one called `preview` for all of them, each success replaces the
   one before it, and the other pull requests lose their link.
 - **Use `pull_request`,** not `pull_request_target`, which runs at the branch it merges into and never builds the change.

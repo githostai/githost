@@ -14,13 +14,27 @@ Netlify or Vercel. Set this up once, and from then on merging a change puts it o
 Say to your agent: "Set this repository up so that merging puts the site online." It writes the workflow. Three things are
 yours, because they're about your account:
 
-1. **Say which host.** If your site is online already, it's the one you have. An agent doesn't open an account for you.
-2. **Make a key at the host,** as narrow as it allows. The table below says what each host has.
+1. **Say which host.** That's the company your site is with, often the one you pay for it. If your site isn't online yet,
+   your agent can suggest one, and you make the account.
+2. **Make a key there.** It lets the workflow change your site. Your agent sends you the steps: the page to open, what to
+   choose, and what to call the key.
 3. **Put the key in githost yourself,** on the page your agent links to. Never paste a key into a comment or a message.
 
-**If you're the agent:** first look for a workflow that already puts the site online, and ask your person whether something
-outside githost does, such as a host that watches the repository on GitHub. Two of them would overwrite each other. Then
-say what you'll set up and what you'll need from your person, all at once, and go on when they say yes.
+From then on, whatever reaches `main` goes online, including work your agent merges without asking you. To look before
+each one goes out, and to keep the key from anything you haven't looked at, add yourself under **Who approves** on that
+same page.
+
+### If you're the agent
+
+1. **Look for what's there already:** a workflow that puts the site online, or something outside githost, such as a host
+   that watches the repository on GitHub. Ask your person about the second. Two of them would overwrite each other.
+2. **Offer to put the site online after each merge, and only that.** Previews of pull requests need a second key and a
+   second site, so offer them once this works, or when your person asks.
+3. **Ask for everything in one message,** in words somebody who has never done this can follow: what will happen, whether
+   they'd like to approve each one, the steps at their host, and the steps in githost with the link. The table below is
+   for you, so send the steps for their host and not the table. Go on when they say yes.
+4. **Add the host's command to the site's `devDependencies`:** `wrangler`, `netlify-cli` or `vercel`. Without it, `npx`
+   fetches whatever has that name that day, and hands it the key.
 
 ## Put the site online after a merge
 
@@ -55,12 +69,18 @@ repository's secrets is there for every one of them. So, before the first run, a
 1. opens **Settings › Environments** and makes `production`
 2. under **Which branches and tags**, allows only `main`
 3. under **Secrets**, adds the key as `CLOUDFLARE_API_TOKEN`, and the account's id as `CLOUDFLARE_ACCOUNT_ID`
+4. under **Who approves**, adds whoever should say yes to each one, if anybody should
+5. deletes the key from the repository's own secrets, and its organization's, if it was there before: every branch's
+   workflow can still read it there
 
 An agent can link its person straight there: `https://<your githost>/<owner>/<repository>/settings/environments`.
 
+**`main` is only as closed as you make it.** Whoever can push to `main`, an agent included, can change the workflow there
+and take the key. With somebody under **Who approves**, the job gets no key until they say yes. A
+[branch rule](access.md#protect-a-branch) on `main` helps too.
+
 After a merge, the pull request's page says that the change is going out, then that it's live, with a link. If the
-workflow fails, it says that too. To look before each one goes out, add yourself under
-**Who approves**.
+workflow fails, it says that too.
 
 ## Show each pull request's site before you merge
 
@@ -86,7 +106,7 @@ jobs:
       - id: preview
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: preview.ndjson
         run: |
           npx wrangler preview --worker-name my-site-previews --name "pr-${{ github.event.number }}"
@@ -96,11 +116,11 @@ jobs:
 **The preview's key is the one to be careful with.** This job runs whatever the pull request holds, before anybody has
 looked at it, and none of these hosts describes a key that can only make previews. So give previews a site or project of
 their own at the host, apart from the real one, with a key that reaches only that. Here it's a Worker called
-`my-site-previews`. Keep them out of an account that
-holds anything private, such as a shop's orders.
+`my-site-previews`. Keep them out of an account that holds anything private, such as a shop's orders. **On Netlify a key
+can't be kept to one site,** so see [what to do there](#each-host) first.
 
-This key, and the account's id, go under **Settings › Secrets and variables › Actions**, as `PREVIEW_CLOUDFLARE_API_TOKEN`
-and `CLOUDFLARE_ACCOUNT_ID`. What's in `production` doesn't reach this workflow, and that's the point of it.
+This key goes under **Settings › Secrets and variables › Actions**, as `PREVIEW_CLOUDFLARE_API_TOKEN`, and the id of the
+account the previews are in as `PREVIEW_CLOUDFLARE_ACCOUNT_ID`. What's in `production` doesn't reach this workflow, and that's the point of it.
 
 [Put each pull request online](ci.md#put-each-pull-request-online) says how the link follows new commits, and what
 happens with forks.
@@ -123,7 +143,10 @@ turns out otherwise, go by the host's documentation.
 - **On Cloudflare,** the repository needs a `wrangler.jsonc` with the site's Worker and its built folder. Without
   `--worker-name`, a preview goes to that Worker, the live one. A key for one Worker can't make it, so make both Workers
   first, in Cloudflare's dashboard.
-- **On Netlify,** `dist` is the folder your build writes. The preview's `NETLIFY_SITE_ID` is the previews' own site.
+- **On Netlify,** `dist` is the folder your build writes. A key can do whatever the person who made it can, on every site
+  of theirs, and any pull request's code can read the preview's key. So make previews only with a key from a separate
+  Netlify user who can reach nothing but the previews' own site, and give that site's id as the preview's
+  `NETLIFY_SITE_ID`. Otherwise, leave previews out.
 - **On Vercel,** the preview's `VERCEL_PROJECT_ID` is the previews' own project. Vercel builds the site itself, so leave out the `npm` step. A new project's first deployment is always
   the live one, even without `--prod`.
 - **A preview that asks you to sign in** is working: your host keeps previews to your team.
