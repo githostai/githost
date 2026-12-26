@@ -22,6 +22,7 @@ import { gist } from "../feedrows";
 import { statusWords } from "../status-html";
 import { readStatusLinks } from "../status-links";
 import { goalWords, onlyRef } from "../status-refs";
+import { fromTyped } from "./asked-text";
 import { tellable } from "./suggest-people";
 import {
   FEWEST,
@@ -71,11 +72,12 @@ const heldBy = (row: Row | undefined): string | undefined =>
     ? undefined
     : row.held.sentence;
 
-/** `shown` with what each agent among them was asked for, an issue by its title; one whose title can't be read says nothing. */
+/** `shown` with what each agent among them was asked for, the part with what's `typed` in it, an issue by its title; one whose title can't be read says nothing. */
 async function withAsked(
   s: Services,
   shown: readonly Suggestion[],
   rowOf: ReadonlyMap<string, Row>,
+  typed = "",
 ): Promise<Suggestion[]> {
   const goals = shown.map((one) => heldBy(rowOf.get(one.login)));
   const links = await readStatusLinks(
@@ -92,7 +94,7 @@ async function withAsked(
       : {
           ...one,
           asked: {
-            words: shortened(gist(words)),
+            words: shortened(fromTyped(gist(words), typed)),
             yours: rowOf.get(one.login)?.held?.setBy === s.viewerId,
           },
         };
@@ -321,5 +323,6 @@ export async function agentsHere(
       near,
     ).slice(0, MOST),
     new Map([...asked, ...byLogin(found, byId)]),
+    typed,
   );
 }

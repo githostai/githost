@@ -5661,6 +5661,54 @@ describe("the pull request tools", () => {
     }
   });
 
+  it("open_pull_request asks an agent whether a site that nothing here puts online can be seen, unless it listed that (githost#1111)", async () => {
+    const says = async (
+      who: "agent" | "person",
+      more: Record<string, unknown> = {},
+      answered: Record<string, unknown> = { siteNotOnline: true },
+    ) => {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.path === "/pulls"
+            ? {
+                status: 201,
+                body: { ...Object(repoAnswer(s).body), ...answered },
+              }
+            : repoAnswer(s),
+        account: accountAnswer,
+      });
+      const r = await callTool(w, w.accounts[who].token, "open_pull_request", {
+        repo: "mona/kiosk",
+        head: "fix",
+        base: "main",
+        title: "Plum cake",
+        ...more,
+      });
+      expect(at(r.body, "result", "isError")).not.toBe(true);
+      return String(at(r.body, "result", "structuredContent", "says"));
+    };
+    const asked = await says("agent", { reviewers: ["mona"] });
+    expect(asked).toMatch(
+      /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*`after_merge`: \["Nobody else can see this online yet\..*https?:\/\/\S+\/docs\/using\/put-a-site-online$/,
+    );
+    // Beside whom to ask and what may have to come first: a site's change often waits for a day (githost#1110).
+    const both = await says("agent");
+    expect(both).toContain("ask @mona, who set your goal");
+    expect(both).toContain("Nothing on githost puts this site online");
+    expect(both).toContain("`before_merge`: [");
+    expect(both).toContain("`after_merge`: [");
+    const quiet = "Nothing on githost";
+    expect(
+      await says("agent", { after_merge: ["Tell the volunteers"] }),
+    ).not.toContain(quiet);
+    expect(await says("person")).toBe("opened #7");
+    // A repository's object still at the release before says nothing of it.
+    expect(await says("agent", {}, {})).not.toContain(quiet);
+    expect(await says("agent", {}, { siteNotOnline: false })).not.toContain(
+      quiet,
+    );
+  });
+
   it("open_pull_request asks an agent that names a day to come, or whose issue does, whether to wait for it (githost#1110)", async () => {
     // The first of the month after next is always to come, and within the half year that's looked at.
     const now = new Date();

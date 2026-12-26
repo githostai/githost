@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { changedWords } from "../src/lib/changed-words.ts";
 import type { PageWords } from "../src/lib/repo/words-changed.ts";
-import { inShort, pagesInShort } from "../src/lib/words-in-short.ts";
+import {
+  goneInShort,
+  inShort,
+  pagesInShort,
+} from "../src/lib/words-in-short.ts";
 
 const short = (gone: string[], fresh: string[], byLine = false): string =>
   inShort(changedWords(gone, fresh), byLine);
@@ -68,4 +72,41 @@ void test("several pages in a line: on how many of them something is gone, and n
     ],
   ] as const)
     assert.equal(pagesInShort(pages), says);
+});
+
+void test("what's gone, beside the finished page: the sentence where it's one, else how many, and nothing where none is known", () => {
+  const page = (gone: string[], also: string[] = [], byLine = false) =>
+    ({
+      is: "compared",
+      path: "rates.html",
+      was: 9,
+      byLine,
+      also,
+      words: changedWords(gone, []),
+    }) as const;
+  const said = (...pages: PageWords[]) =>
+    goneInShort({ pages, numbers: [], more: 0, others: [] });
+  assert.deepEqual(said(page([OLD], ["hut.html"])), {
+    says: "1 sentence is gone",
+    only: OLD,
+  });
+  assert.deepEqual(said(page([OLD]), page([OLD, "We keep a deposit."])), {
+    says: "2 sentences are gone",
+    only: undefined,
+  });
+  assert.deepEqual(said(page(["a,1"], [], true)), {
+    says: "1 line is gone",
+    only: "a,1",
+  });
+  const deleted = { is: "deleted", path: "old.html" } as const;
+  assert.deepEqual(said(deleted), {
+    says: "1 whole file is gone",
+    only: undefined,
+  });
+  assert.equal(
+    said(deleted, page([OLD]))?.says,
+    "1 sentence and 1 whole file are gone",
+  );
+  assert.equal(said(page([])), undefined);
+  assert.equal(goneInShort("unread"), undefined);
 });
