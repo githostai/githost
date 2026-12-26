@@ -201,9 +201,9 @@ const data = await load(Astro, async () => {
       // Whether it's on its website yet, by the commit its merge made.
       landed === null ? [] : readWentOut(s, { repoId: found.repoId, full: name }, landed),
       // What it does to the words of the pages it changes, while somebody may still say no to it (lib/repo/words-changed.ts).
-      landed !== null || page.pull.issue.state !== "open" || page.pull.commitsGone !== undefined || page.changes === undefined
+      landed !== null || page.pull.issue.state !== "open" || page.pull.commitsGone !== undefined
         ? undefined
-        : s.code().then((code) => wordsChanged(code, name, { number: num, base: page.pull.base.ref, head: page.pull.head.oid, paths: page.changes ?? [] })),
+        : s.code().then((code) => wordsChanged(code, name, { number: num, base: page.pull.base.ref, head: page.pull.head.oid, paths: page.changes })),
     ]);
     const sessions = whole.sessions ?? [];
     const lineComments = page.threads.items.flatMap((t) => t.comments);

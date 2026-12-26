@@ -44,6 +44,26 @@ void test("a change with no page of words in it is asked nothing", async () => {
   assert.equal(h.reads(), 0);
 });
 
+void test("files that aren't known yet, or are too many to all be known, are asked for", async () => {
+  for (const paths of [
+    undefined,
+    Array.from({ length: 500 }, (_, i) => `src/a${String(i)}.ts`),
+  ]) {
+    const h = host([file("rates.html")], {
+      "old rates.html": "<p>Open.</p><p>Wear a jacket.</p>",
+      "new rates.html": "<p>Open.</p>",
+    });
+    const got = await wordsChanged(h.code, "harbor/host", {
+      number: 3,
+      base: "main",
+      head: "new",
+      paths,
+    });
+    assert.ok(got !== undefined && got !== "unread");
+    assert.equal(got.pages[0]?.path, "rates.html");
+  }
+});
+
 void test("a page that's only new has nothing to have lost", async () => {
   const h = host([file("a.html", { status: "added" })], {});
   assert.equal(await h.read(), undefined);

@@ -1,10 +1,11 @@
 // What an open pull request does to the words of the pages it changes (githost#1095), for the part above its merge box
 // (components/collab/WordsChanged.astro). githost reads both versions itself, so it rests on nobody's account of the work.
 //
-// Calls: none where it changes no page of words, which its page read already knows; else the comparison's list of files
+// Calls: none where its page read knows that it changes no page of words; else the comparison's list of files
 // (1) and both versions of at most COMPARED of them (2 each), whatever its size.
 import { failureLine } from "@githost/lib/failure-line";
 import type { CodeDiffFile } from "@githost/engine/contract";
+import { CAP_PATHS } from "@githost/repo/overlaps";
 import {
   type GoneAndNew,
   goneAndNew,
@@ -65,11 +66,20 @@ export async function wordsChanged(
     readonly number: number;
     readonly base: string;
     readonly head: string;
-    /** The files it changes, as its page read has them. */
-    readonly paths: readonly string[];
+    /**
+     * The files it changes, as its page read has them: the first CAP_PATHS by path. Undefined where they aren't worked out
+     * yet, as in the first moments after it's opened, so its list of files is asked for before anything is left unsaid.
+     */
+    readonly paths: readonly string[] | undefined;
   },
 ): Promise<WordsChanged | "unread" | undefined> {
-  if (!pull.paths.some((p) => textKind(p) !== undefined)) return undefined;
+  const { paths } = pull;
+  if (
+    paths !== undefined &&
+    paths.length < CAP_PATHS &&
+    !paths.some((p) => textKind(p) !== undefined)
+  )
+    return undefined;
   try {
     const { files, mergeBase } = await code.changedFiles(repo, {
       base: pull.base,
