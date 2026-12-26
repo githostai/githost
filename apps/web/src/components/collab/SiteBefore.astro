@@ -1,0 +1,72 @@
+---
+/**
+ * On an open pull request, under what it was asked for: the site with its changes, where its host or a workflow has put
+ * the newest commit online (githost#1110). It says which site the link opens and who reported the address, since that's
+ * their word. The page keeps up, so it goes from "being deployed" to its link while somebody waits, and the link goes
+ * once somebody pushes a commit that isn't online yet.
+ *
+ * @example <SiteBefore repo="ada/shop" head={oid} site={siteBefore(deployments, oid)} author="ada/mender" who={who} />
+ */
+import { kindOf, type User } from "../../lib/collab";
+import { deploymentsPath, environmentPath, plural } from "../../lib/format";
+import type { SiteBefore } from "../../lib/site-before";
+import { onSite, PLACES_SHOWN } from "../../lib/went-out";
+import Icon from "../Icon.astro";
+import Oid from "../Oid.astro";
+import Time from "../Time.astro";
+import Who from "../Who.astro";
+
+interface Props {
+  repo: string;
+  /** The newest commit, which every place is for. */
+  head: string;
+  site: SiteBefore;
+  /** Who opened the pull request. */
+  author: string;
+  who: (id: number) => User;
+}
+const { repo, head, site, author, who } = Astro.props;
+const shown = site.places.slice(0, PLACES_SHOWN).map((p) => ({ ...p, by: typeof p.by === "number" ? who(p.by) : p.by }));
+const on = (log: string): string => onSite(log, Astro.url.origin);
+const more = site.places.length - shown.length;
+---
+<section class="site" aria-labelledby="site-h">
+  <h2 id="site-h" class="site-h">The site with these changes</h2>
+  <ul class="site-l">
+    {site.earlier !== undefined && (
+      <li><p class="site-now"><span class="site-m" aria-hidden="true"><Icon name="clock" /></span><span>The newest changes aren't online yet. An earlier commit, <Oid oid={site.earlier} />, was.</span></p></li>
+    )}
+    {shown.map((p) => (
+      <li data-live-key={`site:${p.environment.toLowerCase()}`}>
+        {p.open !== undefined ? (
+          <>
+            <p class="site-open"><a href={p.open.href} rel="nofollow noopener noreferrer">Open {p.open.host}</a>{shown.length > 1 && <span class="site-says"> · {p.environment}</span>}</p>
+            <p class="site-says ink-links">Reported{p.by === "workflow" ? <> by <strong>this pull request's workflow</strong></> : p.by !== undefined && <> by <Who name={p.by.login} kind={kindOf(p.by)} showKind you="within" />{p.by.login === author && <strong>, whose work this is,</strong>}</>} <Time at={p.at} /> for the newest changes, <Oid oid={head} />.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener noreferrer">How it got there{on(p.log)}</a></>}</p>
+          </>
+        ) : (
+          <p class:list={["site-now ink-links", { "site-bad": p.now === "failed" }]}>
+            <span class="site-m" aria-hidden="true"><Icon name={p.now === "failed" ? "x" : p.now === "over" ? "history" : "clock"} /></span>
+            <span>{p.now === "failed" ? <>The newest changes couldn't be deployed to {p.environment}. <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener noreferrer">See what went wrong{p.log !== undefined && on(p.log)}</a></>
+              : p.now === "over" ? <>The newest changes were on {p.environment}, and aren't what's there now. <a href={environmentPath(repo, p.environment)}>See what is</a></>
+              : <>The newest changes are {p.now === "going" ? "being deployed" : "waiting to be deployed"} to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener noreferrer">See how it's going{on(p.log)}</a></>}</>}</span>
+          </p>
+        )}
+      </li>
+    ))}
+    {more > 0 && <li class="site-says ink-links"><a href={deploymentsPath(repo)}>And {plural(more, "other place", "other places")}</a></li>}
+  </ul>
+</section>
+<style>
+  .site { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
+  .site-h { margin: 0; padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-muted); font-size: var(--text-md); font-weight: var(--fw-semibold); }
+  .site-l { list-style: none; margin: 0; padding: 0; }
+  .site-l li { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--space-parts) var(--pad-inline); }
+  .site-l li + li { border-top: 1px solid var(--border-muted); }
+  .site-l p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .site-open { font-weight: var(--fw-semibold); }
+  .site-says { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
+  .site-says strong { font-weight: var(--fw-medium); color: var(--fg-default); }
+  .site-now { display: flex; gap: var(--space-inline); align-items: baseline; font-size: var(--text-sm); }
+  .site-m { flex: none; align-self: flex-start; color: var(--fg-muted); }
+  .site-bad .site-m { color: var(--fg-danger); }
+</style>

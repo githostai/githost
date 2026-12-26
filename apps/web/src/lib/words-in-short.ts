@@ -1,7 +1,7 @@
 // What one page's changes come to, in a line: "1 sentence gone, 30 changed, 2 new" (githost#1095, #1103). Pure.
 import { counted } from "./format.ts";
 import type { ChangedWords } from "./changed-words.ts";
-import type { PageWords } from "./repo/words-changed.ts";
+import { type PageWords, pagesIn } from "./repo/words-changed.ts";
 
 export function inShort(
   { gone, changed, fresh, alike }: ChangedWords,
@@ -36,7 +36,7 @@ export function inShort(
 /** What several pages come to, in the line that opens them: "words gone or changed on 2 of them" (githost#1108). */
 export function pagesInShort(pages: readonly PageWords[]): string {
   const many = (is: (p: PageWords) => boolean): number =>
-    pages.filter(is).length;
+    pages.filter(is).reduce((n, p) => n + pagesIn(p), 0);
   const unread = many((p) => p.is === "unread");
   const hurt = many(
     (p) =>
@@ -44,7 +44,7 @@ export function pagesInShort(pages: readonly PageWords[]): string {
       (p.is === "compared" && p.words.gone.length + p.words.changed.length > 0),
   );
   const of = (n: number): string =>
-    n === pages.length
+    n === many(() => true)
       ? "each of them"
       : `${n.toLocaleString("en-US")} of them`;
   if (hurt === 0 && unread === 0) return "every sentence still there";

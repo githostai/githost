@@ -33,6 +33,8 @@ export interface RefNow {
   readonly state: "open" | "closed" | "merged";
   /** When it was merged, or else closed; undefined while it's open, and where nothing says. */
   readonly closedAt?: number | undefined;
+  /** An open issue the reader may close. */
+  readonly mayClose?: true | undefined;
   /** What landed for an issue, where the page asked. */
   readonly landed?: Said.Landed | undefined;
   /** Whether the reader merged this pull request, where the page asked. */

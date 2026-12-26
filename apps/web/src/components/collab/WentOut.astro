@@ -7,7 +7,7 @@
  * @example <WentOut repo="ada/shop" places={wentOut(deployments)} />
  */
 import { deploymentsPath, environmentPath, plural } from "../../lib/format";
-import { PLACES_SHOWN, type WentOut } from "../../lib/went-out";
+import { onSite, PLACES_SHOWN, type WentOut } from "../../lib/went-out";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
 
@@ -19,6 +19,7 @@ const { repo, places } = Astro.props;
 const shown = places.slice(0, PLACES_SHOWN);
 /** It's live somewhere, so a place it didn't get to doesn't say that it isn't. */
 const live = places.some((p) => p.now === "live");
+const on = (log: string): string => onSite(log, Astro.url.origin);
 const more = places.length - shown.length;
 const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over: "history", replaced: "history" } as const;
 ---
@@ -28,9 +29,9 @@ const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over:
       <span class="mb-out-m" aria-hidden="true"><Icon name={ICON[p.now]} /></span>
       <p class="mb-out-t ink-links">
         {p.now === "live" ? <><strong>It's live</strong> on {p.environment}.{p.open !== undefined && <>{" "}<a href={p.open.href} rel="nofollow noopener">Open {p.open.host}</a></>}</>
-          : p.now === "going" ? <><strong>It's going out</strong> to {p.environment} now.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See how it's going</a></>}</>
-          : p.now === "waits" ? <><strong>It's waiting to go out</strong> to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See what for</a></>}</>
-          : p.now === "failed" ? <>{live ? <><strong>It didn't get</strong> to {p.environment}: putting it there failed.</> : <><strong>It's merged, but it isn't live:</strong> putting it on {p.environment} failed.</>} <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener">See what went wrong</a></>
+          : p.now === "going" ? <><strong>It's going out</strong> to {p.environment} now.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See how it's going{on(p.log)}</a></>}</>
+          : p.now === "waits" ? <><strong>It's waiting to go out</strong> to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See what for{on(p.log)}</a></>}</>
+          : p.now === "failed" ? <>{live ? <><strong>It didn't get</strong> to {p.environment}: putting it there failed.</> : <><strong>It's merged, but it isn't live:</strong> putting it on {p.environment} failed.</>} <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener">See what went wrong{p.log !== undefined && on(p.log)}</a></>
           : p.now === "replaced" ? <>It went out to {p.environment} <Time at={p.at} />. <a href={environmentPath(repo, p.environment)}>See what's there now</a></>
           : <>It went out to {p.environment}, and isn't what's there now. <a href={environmentPath(repo, p.environment)}>See what is</a></>}
       </p>

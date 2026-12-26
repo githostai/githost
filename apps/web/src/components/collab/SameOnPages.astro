@@ -1,0 +1,25 @@
+---
+/**
+ * The other pages that changed in the very same way as the one shown (WordsChanged), by name: a few in a line, more behind
+ * their number, so what's gone stays near Merge.
+ *
+ * @example <SameOnPages also={["hours.html", "map.html"]} />
+ */
+import { plural } from "../../lib/format";
+interface Props {
+  also: readonly string[];
+}
+const { also } = Astro.props;
+const FEW = 3;
+const names = also.map((path) => path.split("/").at(-1) ?? path);
+---
+{also.length > FEW ? (
+  <details class="same">
+    <summary>The same on {plural(also.length, "more page")}</summary>
+    <p>{names.join(", ")}</p>
+  </details>
+) : also.length > 0 && <p class="same">The same on {names.join(", ")}</p>}
+<style>
+  .same, .same p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .same summary { min-height: 24px; cursor: pointer; }
+</style>

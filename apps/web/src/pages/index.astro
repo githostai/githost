@@ -36,6 +36,7 @@ import type { AgentSaid } from "../lib/home/agents";
 import { stillWaiting } from "../lib/home/waiting";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
 import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, pullsPath, relativeWords, repoPath, soonAt, searchPath } from "../lib/format";
+import { startProgramPath } from "../lib/start-program";
 import { flash } from "../lib/page";
 import { STUCK_PAGE } from "../lib/stuck";
 import { STUCK_SAYS } from "@githost/lib/stuck-words";
@@ -342,6 +343,10 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         </section>
       ); })}
 
+      {/* After every list of agents, whichever there are: somebody who wants a change passes the agent that made the thing on
+          the way to it (githost#1107). Outside the parts that reread themselves. */}
+      {mine === null && anyAgents && me?.kind === "user" && <p class="hm-new"><Button href={startProgramPath()} icon="plus">Ask for something new</Button></p>}
+
       {mine === UNREAD ? <CouldntRead what="your pull requests and repositories" /> : mine !== null && (
         <>
           {pulls.length > 0 && (
@@ -446,6 +451,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-lede { margin: 0; font-size: var(--text-md); color: var(--fg-muted); }
   .hm-lede strong { color: var(--fg-default); font-weight: var(--fw-normal); }
   .hm-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .hm-new { margin: 0; }
   .hm-start { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
   .hm-start h2 { margin: 0; font-size: var(--text-lg); }
   .hm-start-self { margin: var(--space-inline) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }

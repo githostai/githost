@@ -1,14 +1,15 @@
 ---
 /**
  * What an agent still has, once its goal was called done, and the way to retire it (githost#908). It leads to the question
- * on the agent's page, which says what retiring ends and hands on. Nothing where there's nothing to say. It's a server
+ * on the agent's page, which says what retiring ends and hands on. It's one quiet sentence, after the one that says the agent
+ * can still be asked: whoever has just accepted its work is the likeliest to want more of it (githost#1109). Nothing where there's nothing to say. It's a server
  * island: Done has counted, and its page is there at once, whatever this reads.
  *
  * Subrequests, at most 14: the shell's two, and lib/account/still-holds.ts's 12.
  */
 import { failureLine } from "@githost/lib/failure-line";
 import { readStillHeld } from "../../lib/account/still-holds";
-import { agentPath } from "../../lib/format";
+import { agentPath, messagesPath } from "../../lib/format";
 
 interface Props {
   /** The agent, `owner/name`. */
@@ -25,16 +26,14 @@ const held = await readStillHeld(Astro.locals.services, agent).catch((e: unknown
 });
 const retire = `${agentPath(agent)}?confirm=retire#retire`;
 ---
-{held === undefined && <div class="holds"><p>What {short} still has couldn't be read just now.</p><a class="btn btn-sm" href={retire}>Retire…</a></div>}
+{held === undefined && <div class="holds"><p>What {short} still has couldn't be read just now. If you won't need it again, <a href={retire}>retire it…</a></p></div>}
 {held != null && (
   <div class="holds">
     {held.asks.map((q) => <p>{short} still waits for a yes or a no to <code>{q.what}</code>. <a href={`${agentPath(agent)}?question=${encodeURIComponent(q.id)}#question`}>Answer it</a></p>)}
-    <p>{held.words !== "" && <><strong>{short} still has {held.words}.</strong> </>}If you won't need {short} again, retire it.{held.lost !== null && ` ${held.lost}`}</p>
-    <a class="btn btn-sm" href={retire}>Retire…<span class="sr-only"> {short}</span></a>
+    <p>You can still <a href={messagesPath(agent)}>ask {short}</a> for a change, or something more.{held.words !== "" && ` It still has ${held.words}.`} If you won't need it again, <a href={retire}>retire it…</a>{held.lost !== null && ` ${held.lost}`}</p>
   </div>
 )}
 <style>
   .holds { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); margin-top: var(--space-parts); max-width: 40rem; font-size: var(--text-sm); color: var(--fg-muted); }
   .holds p { margin: 0; overflow-wrap: anywhere; }
-  .holds strong { font-weight: var(--fw-medium); color: var(--fg-default); }
 </style>

@@ -140,6 +140,11 @@ run's commit in the deployments aspect.
 - **A run that isn't trusted records none.** It would be a stranger's word for what's in production, and a success
   marks the real one inactive.
 
+**An open pull request's page reads the deployments of its newest commit** (`site-before.ts` in `apps/web`), so a site that has
+to be built can be seen before it's merged. The read asks for a few earlier commits too (`commits`, at most `MAX_COMMITS`),
+only to say that the newest isn't online yet. A deployment's address is the word of whoever sent its newest status (`said`), so
+the page names them, and not whoever made the deployment. A job's is the workflow's, never the name of whoever ran it again.
+
 **An environment's rules are a gate at the job's turn** (`ci-reviews-ops.ts` `gate`), before its concurrency group, so a
 job that waits for someone holds nobody else up and has no machine. It stays `waiting` in its plan, with one row in
 `ci_reviews`.
