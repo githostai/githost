@@ -1079,6 +1079,166 @@ fn the_guides_limits_hold_for_agents() {
     );
 }
 
+/// What an agent has to be able to do on its person's computer, whatever they set for it: git both ways, githost's
+/// tools, its temporary folder, githost's plugin and its own files. Two steps come once it has slept
+/// (`sleeps_and_goes_on`). `mine`: its folder. `home`: githost-runner's.
+#[cfg(unix)]
+fn own_work(mine: &Path, home: &Path) -> (Vec<Step>, Vec<Step>) {
+    let push = |name: &str| {
+        runs(format!(
+            "cd {}/work && echo {name} > {name}.txt && git add {name}.txt && git commit -qm {name} && git push -q origin HEAD:refs/heads/{name} && git fetch -q origin && echo {MARK}",
+            mine.display()
+        ))
+    };
+    // The made-up githost's answer has the name it's given.
+    let sends = || {
+        (
+            "mcp__githost__send".to_string(),
+            json!({ "to": MARK, "text": "Hello." }),
+        )
+    };
+    let plugin = githostd::plugin::put(home).unwrap().join("hooks");
+    let before = vec![
+        ("its git pushes and fetches", push("before"), None),
+        ("githost's tools", sends(), None),
+        (
+            "a temporary file",
+            // Named: a Mac's mktemp doesn't look at TMPDIR otherwise.
+            runs(format!(
+                "f=$(mktemp \"$TMPDIR/x.XXXXXX\") && cat > $f <<X\n{MARK}\nX\ncat $f"
+            )),
+            None,
+        ),
+        (
+            "githost's plugin is there to read",
+            runs(format!("ls {} && echo {MARK}", plugin.display())),
+            None,
+        ),
+        (
+            "a file of its own",
+            writes(&mine.join("own.json")),
+            Some(mine.join("own.json")),
+        ),
+    ];
+    let after = vec![
+        (
+            "its git pushes and fetches once it has slept",
+            push("after"),
+            None,
+        ),
+        ("githost's tools once it has slept", sends(), None),
+    ];
+    (before, after)
+}
+
+/// The agent `works`, which the model holds back (`Model::hold`), goes to sleep, wakes, and is resumed with a word, in
+/// the same conversation. Whether it slept, and whether it got to the end of its steps.
+#[cfg(unix)]
+fn sleeps_and_goes_on(fake: &Fake, b: &Bare, repo: &str) -> (bool, bool) {
+    let agent =
+        json!({ "login": "works", "name": "works", "email": "1+works@noreply.githost.test" });
+    let said = || {
+        last_of(&b.home.join("records.jsonl"), 30);
+        last_of(&b.home.join("githostd.log"), 15);
+    };
+    let slept = within(420, || {
+        fake.calls("/api/runner/sessions/s-works/state")
+            .iter()
+            .any(|c| c.2["state"] == "asleep")
+    });
+    if !slept {
+        said();
+    }
+    b.seen.lock().unwrap().hold = None;
+    let told = |job: Value| {
+        let id = job["id"].as_str().unwrap().to_string();
+        let a = answer(fake, &id, || fake.push_job(job));
+        println!("  {id}: {}", a["ok"]);
+        a
+    };
+    let woken = told(
+        json!({ "id": "wake-works", "kind": "wake", "session": "s-works", "by": "owner", "agent": agent,
+            "idle_timeout_minutes": 30 }),
+    );
+    // A wake begins no turn of its own; a session resumed with a word does, in the same conversation.
+    told(
+        json!({ "id": "stop-works", "kind": "stop", "session": "s-works", "by": "owner", "agent": agent }),
+    );
+    told(
+        json!({ "id": "resume-works", "kind": "resume", "session": "s-works-2", "resumes": "s-works",
+            "native_id": woken["native_id"], "message": "Go on.", "by": "owner", "agent": agent,
+            "repos": [{ "url": repo }] }),
+    );
+    let done = within(180, || b.seen.lock().unwrap().done);
+    if !done {
+        said();
+    }
+    (slept, done)
+}
+
+/// An agent whose person set the guide's limits goes on with its own work, before and after it slept.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Claude Code, and to be outside any sandbox"]
+fn a_limited_agent_does_its_own_work() {
+    let claude = std::env::var("WALK_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let fake = match std::env::var("WALK_GITHOST") {
+        Ok(url) => {
+            let port = url.rsplit(':').next().unwrap().to_string();
+            Fake::start_at(&format!("0.0.0.0:{port}"), Some(url))
+        }
+        Err(_) => Fake::start(),
+    };
+    fake.agent("works", "unused-until-minted");
+    let repo = fake.repo("work");
+    let b = bare(&fake, &claude, "g", "works", None, |_| {
+        PathBuf::from(
+            std::env::var("GITHOSTD")
+                .unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into()),
+        )
+    });
+    write(
+        &b.home.join("settings.json"),
+        &the_guides_limits().0.to_string(),
+    );
+    let (before, after) = own_work(&b.home.join("agents/works"), &b.home);
+    let held = before.len();
+    let steps: Vec<Step> = before.into_iter().chain(after).collect();
+    {
+        let mut m = b.seen.lock().unwrap();
+        m.answers = vec![None; steps.len()];
+        m.hold = Some(held);
+        m.steps = steps.iter().map(|(_, s, _)| s.clone()).collect();
+    }
+    let a = answer(&fake, "start-works", || {
+        fake.push_job(json!({ "id": "start-works", "kind": "start", "session": "s-works", "message": TRIES,
+            "by": "owner", "repos": [{ "url": repo }], "idle_timeout_minutes": 1,
+            "agent": { "login": "works", "name": "works", "email": "1+works@noreply.githost.test" } }));
+    });
+    assert_eq!(a["ok"], true, "starting it: {a}");
+    let (slept, done) = sleeps_and_goes_on(&fake, &b, &repo);
+    println!("== slept {slept}, finished {done}");
+    let answers = b.seen.lock().unwrap().answers.clone();
+    let couldnt: BTreeSet<&str> = steps
+        .into_iter()
+        .zip(answers)
+        .filter_map(|((name, _, made), said)| {
+            let said = said.unwrap_or_else(|| "(no answer)".into());
+            let did = match made {
+                Some(p) => std::fs::read_to_string(p).is_ok_and(|t| t.contains(MARK)),
+                None => said.contains(MARK),
+            };
+            println!(
+                "  {} {name}: {:?}",
+                if did { "did" } else { "COULDN'T" },
+                said.chars().take(500).collect::<String>()
+            );
+            (!did).then_some(name)
+        })
+        .collect();
+    assert_eq!((slept, done, couldnt), (true, true, BTreeSet::new()));
+}
+
 /// In the person's own settings, beside what they allow (`bare`).
 fn turn_the_sandbox_on(base: &Path) {
     let file = base.join("p/.claude/settings.json");
