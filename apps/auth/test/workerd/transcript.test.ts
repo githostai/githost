@@ -26,6 +26,8 @@ import * as SessionSql from "../../src/session/session-sql.ts";
 import * as Session from "../../src/session/session.ts";
 import * as Transcript from "../../src/transcript/transcript.ts";
 import * as TranscriptAnswers from "../../src/transcript/transcript-answers.ts";
+import * as AnswersSql from "../../src/transcript/transcript-answers-sql.ts";
+import * as PicturesSql from "../../src/transcript/transcript-pictures-sql.ts";
 import * as TranscriptActor from "../../src/transcript/transcript-actor.ts";
 import * as TranscriptDomain from "../../src/transcript/transcript-domain.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
@@ -2446,6 +2448,116 @@ describe("what an agent answered to a person's message (githost#874)", () => {
       [1, undefined, "Built.", true],
       [2, "Halfway.", "Built.", true],
     ]);
+  });
+
+  const pictureId = (n: number): string => n.toString(16).padStart(64, "0");
+  /** A tool gave it these. */
+  const looked = (at: number, ...ns: readonly number[]): string =>
+    line("user", at, {
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: ns.map((n) => ({
+              type: "image",
+              picture: pictureId(n),
+              media_type: "image/png",
+              bytes: 1,
+              width: 390,
+              height: 844,
+            })),
+          },
+        ],
+      },
+    });
+  const keep = (...ns: readonly number[]): Promise<void> =>
+    inAgent((c) => {
+      for (const n of ns)
+        PicturesSql.insert(
+          c.sql,
+          { accountId: AGENT, session: "s1" },
+          pictureId(n),
+          { objectKey: `p${String(n)}`, type: "image/png", bytes: 1 },
+          AT + n,
+          200,
+          0,
+        );
+    });
+  /** The pictures with each, by their numbers, and how many more. */
+  const picturesWith = async (ns: readonly number[], as: As = "person") =>
+    (await answersTo(ns, as)).map(
+      (a) =>
+        a.pictures && [
+          a.pictures.newest.map((p) => Number.parseInt(p.id, 16)),
+          a.pictures.more,
+        ],
+    );
+
+  it("has the last pictures its tools gave it after the message, once it rests", async () => {
+    await world();
+    await doing("working");
+    await keep(1, 2, 3, 4, 5, 6);
+    const write = writer();
+    await write(looked(0, 6));
+    await write(woke(1, words(1, "Show me the page")) + says(2, "I'll look."));
+    await write(uses(3) + looked(4, 1, 2) + looked(5, 3));
+    await write(midTurn(6, words(2, "On a phone")) + looked(7, 4, 3));
+    expect(await picturesWith([1, 2])).toEqual([undefined, undefined]);
+    await write(says(8, "Here it is."));
+    expect(await picturesWith([1, 2])).toEqual([undefined, undefined]);
+    await doing("idle");
+    // One looked at twice is one, where it was last.
+    expect(await picturesWith([1, 2])).toEqual([
+      [[2, 4, 3], 1],
+      [[4, 3], 0],
+    ]);
+    expect((await answersTo([1]))[0]?.pictures?.newest[0]).toEqual({
+      id: pictureId(2),
+      width: 390,
+      height: 844,
+    });
+    // Whoever can't open the session hears nothing of them, nor of the words.
+    expect(await answersTo([1, 2], "stranger")).toEqual([]);
+    // The next turn's are the next message's.
+    await doing("working");
+    await write(woke(60, words(3, "And hello")) + looked(61, 5));
+    await write(says(62, "Hello."));
+    await doing("idle");
+    expect(await picturesWith([3, 2])).toEqual([
+      [[5], 0],
+      [[4, 3], 0],
+    ]);
+  });
+
+  it("has no picture that's gone, and counts none that went before it", async () => {
+    await world();
+    await doing("idle");
+    await keep(3, 4);
+    const write = writer();
+    await write(woke(0, words(1, "Show me")) + looked(1, 1, 2, 3, 4));
+    await write(says(2, "There."));
+    expect(await picturesWith([1])).toEqual([[[3, 4], 0]]);
+    await inAgent((c) => {
+      PicturesSql.drop(c.sql, { accountId: AGENT, session: "s1" }, 0);
+    });
+    expect(await picturesWith([1])).toEqual([undefined]);
+    expect(await brief([1])).toEqual([[1, undefined, "There.", true]]);
+  });
+
+  it("has none where its last words moved on under a githost that didn't know of pictures", async () => {
+    await world();
+    await keep(1);
+    const write = writer();
+    await write(woke(0, words(1, "Show me")) + looked(1, 1));
+    await write(says(2, "There."));
+    await inAgent((c) => {
+      c.sql.exec("UPDATE TranscriptAnswer SET lastStart = 0");
+    });
+    const rows = await inAgent((c) =>
+      AnswersSql.selectOpen(c.sql, { accountId: AGENT, session: "s1" }),
+    );
+    expect(rows.map((r) => r.pictures)).toEqual([null]);
   });
 
   it("is for every message a delivery carried, and for none from an agent", async () => {

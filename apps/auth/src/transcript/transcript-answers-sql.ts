@@ -10,6 +10,19 @@ interface Place {
   readonly length: number;
 }
 
+/** A picture a tool gave the agent, by the SHA-256 it's kept under, and its size where its line said one. */
+interface Picture {
+  readonly id: string;
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+}
+
+/** The pictures its tools gave it: how many, and the last few of them, oldest first. */
+interface Pictures {
+  readonly count: number;
+  readonly newest: readonly Picture[];
+}
+
 interface Answer {
   readonly delivery: string;
   readonly givenAt: number | null;
@@ -19,6 +32,8 @@ interface Answer {
   readonly open: boolean;
   /** The conversation began to stay on its computer after it, before another turn was seen to begin. */
   readonly keptBack: boolean;
+  /** Those it was given after the message, in the same turn; null for none known of. */
+  readonly pictures: Pictures | null;
 }
 
 type AnswerRow = {
@@ -33,10 +48,11 @@ type AnswerRow = {
   readonly worked: number;
   readonly open: number;
   readonly keptBack: number;
+  readonly pictures: string | null;
 };
 
 const COLUMNS =
-  "delivery, givenAt, firstAt, firstStart, firstLength, lastAt, lastStart, lastLength, worked, open, keptBack";
+  "delivery, givenAt, firstAt, firstStart, firstLength, lastAt, lastStart, lastLength, worked, open, keptBack, pictures";
 
 const placeOf = (
   at: number | null,
@@ -44,6 +60,25 @@ const placeOf = (
   length: number | null,
 ): Place | null =>
   start === null || length === null ? null : { at, start, length };
+
+/** The pictures as the column has them (0018-answer-pictures.sql), with the words they stand beside. */
+type PicturesKept = Pictures & { readonly words: number | null };
+
+/** None where the last words have moved on without them, as under a release that didn't know of pictures. */
+function picturesOf(r: AnswerRow): Pictures | null {
+  if (r.pictures === null) return null;
+  const { words, count, newest }: PicturesKept = JSON.parse(r.pictures);
+  return words === r.lastStart ? { count, newest } : null;
+}
+
+function picturesKept(a: Answer): string | null {
+  if (a.pictures === null) return null;
+  const kept: PicturesKept = {
+    words: a.last?.start ?? null,
+    ...a.pictures,
+  };
+  return JSON.stringify(kept);
+}
 
 const answerOf = (r: AnswerRow): Answer => ({
   delivery: r.delivery,
@@ -53,6 +88,7 @@ const answerOf = (r: AnswerRow): Answer => ({
   worked: r.worked === 1,
   open: r.open === 1,
   keptBack: r.keptBack === 1,
+  pictures: picturesOf(r),
 });
 
 /** What the turn that's last in the conversation was given: the few an append may add to. */
@@ -94,11 +130,12 @@ function putAnswer(sql: SqlStorage, ref: Transcript.Ref, a: Answer): void {
     .exec(
       "INSERT INTO TranscriptAnswer (accountId, session, " +
         COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (accountId, session, delivery) DO UPDATE SET givenAt = excluded.givenAt, " +
         "firstAt = excluded.firstAt, firstStart = excluded.firstStart, firstLength = excluded.firstLength, " +
         "lastAt = excluded.lastAt, lastStart = excluded.lastStart, lastLength = excluded.lastLength, " +
-        "worked = excluded.worked, open = excluded.open, keptBack = excluded.keptBack RETURNING delivery",
+        "worked = excluded.worked, open = excluded.open, keptBack = excluded.keptBack, " +
+        "pictures = excluded.pictures RETURNING delivery",
       ref.accountId,
       ref.session,
       a.delivery,
@@ -112,6 +149,7 @@ function putAnswer(sql: SqlStorage, ref: Transcript.Ref, a: Answer): void {
       a.worked ? 1 : 0,
       a.open ? 1 : 0,
       a.keptBack ? 1 : 0,
+      picturesKept(a),
     )
     .toArray();
 }
@@ -127,7 +165,7 @@ function dropAnswers(sql: SqlStorage, ref: Transcript.Ref): void {
     .toArray();
 }
 
-export type { Answer, Place };
+export type { Answer, Picture, Pictures, Place };
 export {
   dropAnswers as drop,
   putAnswer as put,

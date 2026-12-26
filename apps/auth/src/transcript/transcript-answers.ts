@@ -66,6 +66,38 @@ const beginningOf = (content: unknown): string =>
       ? textIn(content.filter(isObj))
       : "";
 
+/** Of the pictures its tools gave it after a message, how many are kept with its answer: the last. */
+const PICTURES_KEPT = 3;
+
+const PICTURE_ID = /^[0-9a-f]{64}$/;
+
+/** The pictures in what a tool came back with, as conversation.ts keeps them. */
+const picturesIn = (content: unknown): readonly AnswersSql.Picture[] =>
+  (Array.isArray(content) ? content.filter(isObj) : []).flatMap((p) => {
+    const { type, picture: id, width, height } = p;
+    if (type !== "image" || typeof id !== "string" || !PICTURE_ID.test(id))
+      return [];
+    return [
+      typeof width === "number" && typeof height === "number"
+        ? { id, width, height }
+        : { id },
+    ];
+  });
+
+/** With `more` after them. One looked at again is only the newer. */
+function withPictures(
+  before: AnswersSql.Pictures | null,
+  more: readonly AnswersSql.Picture[],
+): AnswersSql.Pictures {
+  let { count, newest } = before ?? { count: 0, newest: [] };
+  for (const p of more) {
+    const others = newest.filter((o) => o.id !== p.id);
+    if (others.length === newest.length) count++;
+    newest = [...others, p].slice(-PICTURES_KEPT);
+  }
+  return { count, newest };
+}
+
 /** What a line of the conversation means for what's waiting for an answer. */
 type Step =
   | {
@@ -79,6 +111,10 @@ type Step =
     }
   | { readonly kind: "said"; readonly place: AnswersSql.Place }
   | { readonly kind: "worked" }
+  | {
+      readonly kind: "looked";
+      readonly pictures: readonly AnswersSql.Picture[];
+    }
   /** From here it stays on its computer (githost/githost#987). */
   | { readonly kind: "kept-back" };
 
@@ -186,9 +222,13 @@ function stepsOf(
         ? [deliveryOfCall(call)]
         : [];
     });
-    return rings.length === 0
-      ? []
-      : [{ kind: "given", rings, byPerson: true, turn: false, at }];
+    const pictures = results.flatMap((r) => picturesIn(r["content"]));
+    return [
+      ...(pictures.length === 0 ? [] : [{ kind: "looked", pictures } as const]),
+      ...(rings.length === 0
+        ? []
+        : [{ kind: "given", rings, byPerson: true, turn: false, at } as const]),
+    ];
   }
   const prompt = inTurn ? attachment["prompt"] : undefined;
   const text = typeof prompt === "string" ? prompt : textIn(parts);
@@ -237,6 +277,11 @@ function note(
       for (const a of open.values()) if (!a.worked) put({ ...a, worked: true });
       return;
     }
+    if (step.kind === "looked") {
+      for (const a of open.values())
+        put({ ...a, pictures: withPictures(a.pictures, step.pictures) });
+      return;
+    }
     if (step.kind === "kept-back") {
       for (const a of open.values())
         if (!a.keptBack) put({ ...a, keptBack: true });
@@ -267,6 +312,7 @@ function note(
         worked: false,
         open: true,
         keptBack: false,
+        pictures: null,
       });
     }
   };

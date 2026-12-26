@@ -8,6 +8,7 @@
 // redirect. The page reads and draws 50 messages however long the two have been writing.
 import AgentHeader from "../../../components/agents/AgentHeader.astro";
 import Answer from "../../../components/agents/Answer.astro";
+import PicturesOpen from "../../../components/agents/PicturesOpen.astro";
 import WriteBox from "../../../components/agents/WriteBox.astro";
 import Flash from "../../../components/Flash.astro";
 import Icon from "../../../components/Icon.astro";
@@ -98,6 +99,7 @@ const note = flash(Astro.url);
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {before === null && !head.revoked && !head.retired && <WriteBox to={null} title={null} login={login} short={short} action={here} chain={about.chain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waits} keys={keys === undefined ? null : { ...keys, href: sessionsPath(name, { start: "1", on: FOR_KEYS }) }} saidHere />}
   </div>
+  <PicturesOpen />
 </ProfileLayout>
 <style>
   .ex { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; max-width: 52rem; }

@@ -1465,6 +1465,18 @@ interface AnswerWords {
   readonly from: number;
 }
 
+/** The pictures the agent's tools gave it between a message and its last words after it, that are still kept. */
+interface AnswerPictures {
+  /** The last few, oldest first: GET /transcripts/:session/pictures/:id, and its size where that's known. */
+  readonly newest: readonly {
+    readonly id: string;
+    readonly width?: number | undefined;
+    readonly height?: number | undefined;
+  }[];
+  /** How many came before them; 0 too where one of these is gone, since the ones before went first. */
+  readonly more: number;
+}
+
 /**
  * What the agent answered to a message from a person (GET /answers, githost/githost#874). With neither `first` nor
  * `last`, it has read it and said nothing: yet, or at all once `over`.
@@ -1474,6 +1486,8 @@ interface AnswerView extends AnswerAsk {
   readonly first?: AnswerWords | undefined;
   /** The last it said in the turn that read it, as far as it has arrived, once the agent rests and where that isn't `first`. */
   readonly last?: AnswerWords | undefined;
+  /** What it looked at in that turn, once it rests and has said something (githost/githost#1145). Left out: none that githost knows of. */
+  readonly pictures?: AnswerPictures | undefined;
   /** The turn that read it, or its session, has ended, and what it said has had time to arrive: no more comes. */
   readonly over: boolean;
   /**
@@ -2488,6 +2502,7 @@ export type {
   SubagentState,
   SubagentTaken,
   AnswerAsk,
+  AnswerPictures,
   AnswerView,
   AnswerWords,
   Answers,
