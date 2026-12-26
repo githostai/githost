@@ -3259,21 +3259,25 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
-  ...(["/api/admin/repos", "/api/admin/export/accounts"] as const).map(
-    (route) => ({
-      method: "GET",
-      route,
-      name: "a site administrator not yet verified",
-      exact: false,
-      async run() {
-        const w = fakeWorld();
-        await call(w, "GET", route, {
-          auth: "Bearer " + w.accounts.admin.token,
-        });
-        return w;
-      },
-    }),
-  ),
+  ...(
+    [
+      "/api/admin/repos",
+      "/api/admin/agents",
+      "/api/admin/export/accounts",
+    ] as const
+  ).map((route) => ({
+    method: "GET",
+    route,
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", route, {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  })),
   {
     method: "POST",
     route: "/api/admin/repos",
@@ -3612,6 +3616,23 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
+  ...(["GET", "POST"] as const).map((method) => ({
+    method,
+    route: "/api/admin/accounts/:name/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld({ account: agentAccount });
+      const res = await call(
+        w,
+        method,
+        "/api/admin/accounts/acceptance-agents%2Fw/retell",
+        { auth: "Bearer " + w.accounts.admin.token },
+      );
+      expect(res.status).toBeLessThan(300);
+      return w;
+    },
+  })),
   {
     method: "GET",
     route: "/api/admin/accounts/:login/refused",
@@ -6816,6 +6837,7 @@ describe("each route's subrequest bound", () => {
       "GET /acceptance/repos/:name/log": 2,
       "GET /api/admin/repos": 4 + FOUND_RETRIES,
       "POST /api/admin/repos": 5 + FOUND_RETRIES,
+      "GET /api/admin/agents": 4 + FOUND_RETRIES,
       "GET /api/admin/export/accounts": 4 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/kept/expire": 5 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/retell": 5 + FOUND_RETRIES,
@@ -6853,6 +6875,8 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/orgs/:org/members/:login":
         CALLER + AdminOrgs.ROUTE_CALLS.addMember,
       "POST /api/admin/accounts/:name/revoke": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:name/retell": 5 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:name/retell": 5 + FOUND_RETRIES,
       "GET /api/admin/orgs/without-owner":
         3 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":

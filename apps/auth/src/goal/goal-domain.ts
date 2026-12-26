@@ -1,7 +1,9 @@
 // The goal aspect's routes (backend-routing), at an agent's own object.
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import { HttpError } from "@githost/lib/http-error";
 import * as GoalOps from "./goal-ops.ts";
+import * as GoalToldOps from "./goal-told-ops.ts";
 
 /** GET /goal. */
 async function getGoal(access: Account.ContextAccess): Promise<Response> {
@@ -33,6 +35,21 @@ async function getHistory(
   url: URL,
 ): Promise<Response> {
   return AccountOps.json(await GoalOps.history(access, url));
+}
+
+/** GET /goal/told, and POST /goal/told, which asks for it. 422 for an account that isn't an agent. */
+function told({ context }: Account.ContextAccess, ask: boolean): Response {
+  if (context.entity.type !== "Bot")
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "Only an agent has goals",
+    });
+  if (ask) GoalToldOps.askTellAgain(context);
+  return AccountOps.json(
+    { telling: GoalToldOps.isTelling(context) },
+    ask ? 202 : 200,
+  );
 }
 
 /** POST /goal/claim. */
@@ -114,4 +131,5 @@ export {
   postRest,
   postTurn,
   putGoal,
+  told,
 };

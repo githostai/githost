@@ -15,6 +15,10 @@
 // answers with those this reader may read and nothing of the rest. The first MAX_OWNERS of the reader's owners are asked,
 // their own first, whatever is typed, and any past those is named (`unasked`). `owner/` and words asks that one alone.
 //
+// An agent moves on and retires, and people ask weeks later whether they ever asked anybody (githost#1127). So the same call
+// answers the goals agents had before, kept apart from those they have: each with what came of it, by the same rule on who
+// may read it, and whoever they name comes with the one read of who was answered.
+//
 // Bounds, in subrequests: 15. The reader's organizations (1), or an agent's owner (1); the names (1); the Tenants of the
 // owners a name was found at (≤ MAX_OWNERS); the Tenants asked for goals (≤ MAX_OWNERS), who those owners are where that's needed (1), and who they answered (1); who started those that never said anything (1); which of their issues' repositories the reader reads (1);
 // and what their words point to (1, readStatusLinks).
@@ -44,6 +48,8 @@ import { goalWords, onlyRef, refKey, type RefsNow } from "../status-refs";
 
 /** The most a page lists. */
 export const MOST_FOUND = 50;
+/** The most earlier jobs a page lists. */
+const MOST_EARLIER = 30;
 
 /** What was typed, as a name: lower case, `box trial 9` as `box-trial-9`; undefined where no agent could have it in its name. */
 export function nameTyped(text: string): string | undefined {
@@ -72,6 +78,40 @@ export interface AskedFor {
   readonly at: number;
 }
 
+/** A goal an agent had before the one it has, as whoever answers for the agent now reads it. */
+export interface FoundJob {
+  /** The agent that had it. */
+  readonly login: string;
+  /** It has retired since. */
+  readonly retired: boolean;
+  readonly words: string;
+  readonly issue: AskedFor["issue"];
+  readonly at: number;
+  readonly by: string;
+  readonly yours: boolean;
+  readonly ended: Tenant.AskedFor.Ended;
+  /** When the agent last said it was done, where nobody answered that. */
+  readonly claimedAt: number | null;
+  /** What was answered last. */
+  readonly called:
+    | (Pick<Listing.GoalCall, "verdict" | "reason" | "at"> & {
+        readonly by: string;
+        readonly yours: boolean;
+        /** By merging its pull request, or asking for changes there. Which one, the page of its goals says to whoever may open it. */
+        readonly onPull: boolean;
+      })
+    | null;
+  /** What the agent last said while it had it. */
+  readonly said: Tenant.AskedFor.Job["said"];
+}
+
+export interface FoundEarlier {
+  readonly jobs: readonly FoundJob[];
+  readonly more: boolean;
+}
+
+const NONE_EARLIER: FoundEarlier = { jobs: [], more: false };
+
 /** One found, and whether the reader may start and fund it. */
 export interface FoundAgent {
   readonly agent: Spoke;
@@ -98,6 +138,8 @@ export interface FoundAgents {
   readonly unasked: readonly string[];
   /** Nothing has every word typed: these were asked for something with some of them. */
   readonly some: boolean;
+  /** Goals agents had before the one they have, those asked last first. */
+  readonly earlier: FoundEarlier;
 }
 
 export const NONE_FOUND: FoundAgents = {
@@ -109,6 +151,7 @@ export const NONE_FOUND: FoundAgents = {
   links: new Map(),
   unasked: [],
   some: false,
+  earlier: NONE_EARLIER,
 };
 
 /** Owners whose lists the reader may open, by id, and whether they own them. */
@@ -205,6 +248,7 @@ export async function agentsShown(
   listed: readonly AgentNamed[],
   { told, rows, unread }: OwnersSaid,
   mine: ReadonlyMap<number, boolean>,
+  whole: ReadonlyMap<number, string> = new Map(),
 ): Promise<Pick<FoundAgents, "agents" | "unread" | "links">> {
   const loginOf = await makersOf(s, listed, rows);
   const spokes = listed.map((a) => {
@@ -245,7 +289,10 @@ export async function agentsShown(
                 row === undefined ? null : Tenant.Standing.ofRow(row, now),
               owner: a.owner,
               mayAct: mine.get(a.ownerId) === true && !a.revoked,
-              asked: row === undefined ? null : askedOf(row, s.viewerId, links),
+              asked:
+                row === undefined
+                  ? null
+                  : askedOf(row, s.viewerId, links, whole.get(a.id)),
             },
           ];
     }),
@@ -259,12 +306,13 @@ function askedOf(
   { held }: Listing.Listed,
   viewer: number | null,
   links: RefsNow,
+  whole: string | undefined,
 ): AskedFor | null {
   if (held === null || held.state === "cleared" || held.sentence === "")
     return null;
   const ref = onlyRef(held.sentence);
   return {
-    words: goalWords(held.sentence, links),
+    words: whole ?? goalWords(held.sentence, links),
     issue: ref !== null && links.get(refKey(ref)) != null ? ref : null,
     yours: held.setBy === viewer,
     done:
@@ -282,6 +330,7 @@ async function askedFor(
   text: string,
   mine: ReadonlyMap<number, boolean>,
   most: number,
+  earlier: number,
 ): Promise<{
   readonly agents: readonly AgentNamed[];
   readonly rows: ReadonlyMap<number, Listing.Listed>;
@@ -289,6 +338,9 @@ async function askedFor(
   readonly some: boolean;
   readonly unread: readonly string[];
   readonly unasked: readonly string[];
+  /** Goals longer than their agents' rows have them, by agent. */
+  readonly whole: ReadonlyMap<number, string>;
+  readonly earlier: FoundEarlier;
 }> {
   const owned = /^([a-z\d](?:[a-z\d-]*[a-z\d])?)\/(.*)$/is.exec(text.trim());
   const words = (owned?.[2] ?? text).trim();
@@ -299,6 +351,8 @@ async function askedFor(
     some: false,
     unread: [],
     unasked: [],
+    whole: new Map<number, string>(),
+    earlier: NONE_EARLIER,
   };
   if (words === "" || words.length > MOST_TYPED || mine.size === 0) return none;
   const all = [...mine.keys()].sort(
@@ -322,7 +376,11 @@ async function askedFor(
         return {
           tenantId,
           found: await onTenant(s, "tenant asked for", (on) =>
-            Tenant.askedFor(on, { tenantId }, { q: words, limit: most }),
+            Tenant.askedFor(
+              on,
+              { tenantId },
+              { q: words, limit: most, earlier },
+            ),
           ),
         };
       } catch (e) {
@@ -336,7 +394,9 @@ async function askedFor(
   );
   // Where any goal has every word, those with only some of them aren't what's meant.
   const whole = answers.some(
-    (a) => (a.found?.agents.length ?? 0) > 0 && a.found?.some !== true,
+    (a) =>
+      a.found?.some !== true &&
+      (a.found?.agents.length ?? 0) + (a.found?.earlier?.jobs.length ?? 0) > 0,
   );
   const kept = answers.flatMap(({ found }) =>
     found == null || (whole && found.some === true) ? [] : [found],
@@ -344,13 +404,28 @@ async function askedFor(
   const rows = kept
     .flatMap((a) => a.agents)
     .sort((a, b) => (whole ? (b.held?.setAt ?? 0) - (a.held?.setAt ?? 0) : 0));
+  const jobs = kept
+    .flatMap((a) => a.earlier?.jobs ?? [])
+    .sort((a, b) => (whole ? b.setAt - a.setAt : 0));
   const failed = answers.flatMap((a) =>
     a.found === undefined ? [a.tenantId] : [],
   );
   const named =
-    rows.length + failed.length === 0
+    rows.length + jobs.length + failed.length === 0
       ? undefined
-      : await namesOf(s, [...rows.map((r) => r.accountId), ...failed]);
+      : await namesOf(s, [
+          ...new Set([
+            ...rows.map((r) => r.accountId),
+            ...jobs
+              .slice(0, earlier)
+              .flatMap((j) => [
+                j.accountId,
+                j.setBy,
+                ...(j.called === null ? [] : [j.called.by]),
+              ]),
+            ...failed,
+          ]),
+        ]);
   const loginOf = (from: typeof named, id: number): readonly string[] => {
     const login = from?.accounts.get(id)?.login;
     return login === undefined ? [] : [login];
@@ -362,10 +437,61 @@ async function askedFor(
     }),
     rows: new Map(rows.map((r) => [r.accountId, r])),
     more: kept.some((a) => a.more),
-    some: rows.length > 0 && !whole,
+    some: rows.length + jobs.length > 0 && !whole,
+    whole: new Map(
+      kept.flatMap((a) =>
+        Object.entries(a.whole).map(([id, text]) => [Number(id), text]),
+      ),
+    ),
+    earlier: {
+      jobs: jobs
+        .slice(0, earlier)
+        .flatMap((j) => jobShown(j, named, s.viewerId)),
+      more: jobs.length > earlier || kept.some((a) => a.earlier?.more === true),
+    },
     unread: failed.flatMap((id) => loginOf(named, id)),
     unasked: ids.slice(MAX_OWNERS).flatMap((id) => loginOf(known, id)),
   };
+}
+
+/** An earlier job as a page shows it; nothing where the directory has no name for its agent. */
+function jobShown(
+  job: Tenant.AskedFor.Job,
+  named: Named | undefined,
+  viewer: number | null,
+): readonly FoundJob[] {
+  const login = named?.agents.get(job.accountId)?.login;
+  if (login === undefined) return [];
+  const nameOf = (id: number): string =>
+    named?.agents.get(id)?.login ??
+    named?.accounts.get(id)?.login ??
+    "somebody";
+  const { called, claim } = job;
+  return [
+    {
+      login,
+      retired: job.retired,
+      words: job.title ?? job.words,
+      issue: job.title === null ? null : onlyRef(job.words),
+      at: job.setAt,
+      by: nameOf(job.setBy),
+      yours: job.setBy === viewer,
+      ended: job.ended,
+      claimedAt: claim?.at ?? null,
+      called:
+        called === null
+          ? null
+          : {
+              verdict: called.verdict,
+              reason: called.reason,
+              at: called.at,
+              by: nameOf(called.by),
+              yours: called.by === viewer,
+              onPull: called.pull != null,
+            },
+      said: job.said,
+    },
+  ];
 }
 
 /** Who `ids` are: one read of the directory. */
@@ -443,18 +569,20 @@ async function byName(
 
 /**
  * The agents `text` finds, for whoever is reading, whose login is `me`: by name, nearest first, then by what each was asked
- * for. At most `most`, with room for the second kind however many the first finds.
+ * for. At most `most`, with room for the second kind however many the first finds. And at most `earlier` jobs that agents had
+ * before.
  */
 export async function findAgents(
   s: Services,
   text: string,
   me: string | undefined,
   most: number = MOST_FOUND,
+  earlier: number = MOST_EARLIER,
 ): Promise<FoundAgents> {
   const mine = await listsOf(s, me);
   const [named, goals] = await Promise.all([
     byName(s, text, mine, most),
-    askedFor(s, text, mine, MOST_FOUND),
+    askedFor(s, text, mine, MOST_FOUND, earlier),
   ]);
   const { all, said } = named;
   const ids = new Set(all.map((a) => a.id));
@@ -463,6 +591,7 @@ export async function findAgents(
     goals.some && all.length > 0
       ? []
       : goals.agents.filter((a) => !ids.has(a.id));
+  const past = goals.some && all.length > 0 ? NONE_EARLIER : goals.earlier;
   const first = all.slice(
     0,
     Math.max(most - others.length, Math.ceil(most / 2)),
@@ -490,12 +619,14 @@ export async function findAgents(
         unread: [...new Set([...said.unread, ...goals.unread])],
       },
       mine,
+      goals.whole,
     )),
     more: total > listed.length || (others.length > 0 && goals.more),
     total,
     also: named.also,
     unasked: goals.unasked,
-    some: goals.some && others.length > 0,
+    some: goals.some && others.length + past.jobs.length > 0,
+    earlier: past,
   };
 }
 

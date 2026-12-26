@@ -919,27 +919,25 @@ function repliedWords(replied: readonly Replied[]): string {
 }
 
 /**
- * That none waits for the reader, then whether anything is moving. githost can't tell one that's done from one that
- * stopped halfway without a goal, so it never says that none is stuck, nor that one rests (githost#157).
+ * Whether anything is moving, and nothing about who waits (githost#1129). An agent often writes what it needs without
+ * marking it as a question, so that none is marked doesn't say that none waits, and people left on that sentence. Nor can
+ * githost tell one that's done from one that stopped halfway, so it never says that none is stuck, nor that one rests
+ * (githost#157). A calm page has nothing under Waiting for you, and needs no sentence that vouches for it.
  */
 function movingWords(
   m: Moving | undefined,
-  /** Those said to have been answered or written to last, right before this: the rest are "the others". */
+  /** Those said to have been answered or written to last, right before this. */
   written: readonly string[],
   /** What's theirs to do has been named: who works is left to the rows, as the line is all a phone's first screen holds. */
   brief: boolean,
 ): readonly string[] {
-  const none = `None of your ${written.length > 0 ? "other " : ""}agents is waiting for you`;
-  if (m === undefined) return [`${none}.`];
+  if (m === undefined || brief) return [];
   const { working, name, last } = m;
   const n = working + m.not;
   // It's the only one the count has, and it has been spoken of.
-  if (n === 1 && name !== null && written.includes(name))
-    return m.all && !m.quiet ? [] : [`${none}.`];
-  if (brief) return [`${none}.`];
+  if (n === 1 && name !== null && written.includes(name)) return [];
   if (!m.all)
     return [
-      `${none}.`,
       ...ofThoseLed(m, false),
       working === 0 && (m.team === "working" || m.team === "unknown")
         ? `${n === 1 && name !== null ? SEE_TEAM : SEE_TEAMS}.`
@@ -947,20 +945,27 @@ function movingWords(
     ];
   if (n === 1 && !m.quiet)
     return working === 1
-      ? [`${name ?? "Your agent"} is working, and isn't waiting for you.`]
+      ? [`${name ?? "Your agent"} is working now.`]
       : [
-          `${name ?? "Your agent"} isn't working now, and isn't waiting for you.`,
+          `${name ?? "Your agent"} isn't working now.`,
           last === null ? "" : `It stopped ${last}.`,
         ];
   if (working === 0)
     return n === 0 && !m.quiet
-      ? [`${none}.`]
+      ? []
       : [
-          `${none}, and none is working now.`,
+          "None of your agents is working now.",
           last === null ? "" : `The last one stopped ${last}.`,
         ];
-  return [`${none}.`, m.quiet ? `${areWorking(working)}.` : countsWords(m)];
+  return [
+    m.quiet || m.not > 0
+      ? `${String(working)} of your agents ${working === 1 ? "is" : "are"} working now${m.quiet ? "" : `, and ${String(m.not)} ${m.not === 1 ? "isn't" : "aren't"}`}.`
+      : `All ${String(working)} of your agents are working now.`,
+  ];
 }
+
+/** Where Home has nothing to say of them all: how each stands is right under it. */
+const NOTHING_SAID = "Here's how your agents stand.";
 
 const areWorking = (n: number): string =>
   `${String(n)} ${n === 1 ? "is" : "are"} working now`;
@@ -1036,22 +1041,31 @@ function othersMoving(m: Moving | undefined): string {
 /** One that rests on the reader's word, and what comes of it (led.ts YourWord). */
 interface Written {
   readonly name: string;
-  readonly then: "but" | "read" | null;
+  /** `wrote`: it wrote to the reader, and rests until they write to it (led.ts wroteAndRests). */
+  readonly then: "wrote" | "but" | "read" | null;
 }
 
 /**
  * Of those that rest on the reader's word with their goals not done (githost#1067): the first line is often all that's
  * read, so it can't leave out a job that's still open between the two of them. It says only what githost knows.
  */
-function writtenWords(all: readonly Written[]): string {
+function writtenWords(
+  all: readonly Written[],
+  /** Said after who waits for the reader. */
+  also: boolean,
+): string {
   // Beside one that's the reader's turn, the others are left to their rows: said together, they'd hide it.
-  const turns = all.filter((w) => w.then === "but");
+  const turns = all.filter((w) => w.then === "but" || w.then === "wrote");
   const written = turns.length > 0 ? turns : all;
   const n = written.length;
   const [first] = written;
   if (first === undefined) return "";
   const who = n === 1 ? first.name : `${String(n)} of your agents`;
   // Never that it "stopped": that reads as if it had given up, or broken.
+  if (turns.length > 0 && turns.every((w) => w.then === "wrote"))
+    return `${who} ${also ? "also " : ""}wrote to you, and ${n === 1 ? "rests until you write to it" : "rest until you write to them"}.`;
+  if (turns.some((w) => w.then === "wrote"))
+    return `${who} rest until you write to them.`;
   if (turns.length > 0)
     return `${who} read what you wrote, and ${n === 1 ? "rests until you write to it" : "rest until you write to them"} again.`;
   if (written.every((w) => w.then === "read"))
@@ -1121,7 +1135,7 @@ export function answerOf(i: {
   readonly moving?: Moving | undefined;
   /** How many things their agents finished stand under Ready to use, but for what they merged themselves (githost#1085). */
   readonly tries?: number | undefined;
-  /** Who rests on the reader's word with its goal not done (led.ts `word`). */
+  /** Who rests on the reader's word with its goal not done (led.ts `word`), or wrote to them lately and rests. */
   readonly written?: readonly Written[] | undefined;
   /** Who they wrote back to, where it hasn't gone on since (led.ts `answeredYet`). */
   readonly answered?: readonly Replied[] | undefined;
@@ -1177,7 +1191,16 @@ export function answerOf(i: {
     failing.length === 0 &&
     stuck.length === 0;
   const wrote = calm ? (i.written ?? []) : [];
-  const written = writtenWords(wrote);
+  // One that wrote to them and rests is held up as much as one that asked, which it only didn't say: beside those that wait,
+  // a reader who looks at them alone would feel done (githost#1129).
+  const alsoWrote =
+    waits === "" || stuck.length > 0 || failing.length > 0
+      ? []
+      : (i.written ?? []).filter((w) => w.then === "wrote");
+  const written =
+    alsoWrote.length > 0
+      ? writtenWords(alsoWrote, true)
+      : writtenWords(wrote, false);
   // Right after a yes, that it "isn't working now" reads as if the yes were lost (githost#1089).
   const replied = calm ? (i.answered ?? []) : [];
   const lefts = calm ? (i.left ?? []) : [];
@@ -1215,27 +1238,32 @@ export function answerOf(i: {
   // More than are counted, or not everything asked of the viewer was read: nobody can say it of the rest.
   const past = needs.more || i.waiting?.whole === false;
   const others =
+    // What rests with the reader says more than that the others aren't at work, and is in `news` already.
+    alsoWrote.length > 0 ||
     // Beside agents that wait for a limit, it would seem to say they aren't waiting. And beside what's ready to use, the
     // line is long enough for a phone.
-    waits === "" || goesOn !== "" || past || tries !== ""
+    waits === "" ||
+    goesOn !== "" ||
+    past ||
+    tries !== ""
       ? ""
       : othersMoving(i.moving);
   const begun = notBegun(i.unstarted ?? []);
   const fine =
     waits !== "" || unheard !== "" || goesOn !== ""
       ? [others]
-      : past
-        ? ["None of the agents counted here is waiting for you."]
-        : !anyAgents
-          ? ["No agents at work yet."]
-          : begun !== undefined
-            ? [begun]
-            : movingWords(
-                i.moving,
-                [...[...replied, ...wrote].map((r) => r.name), ...lefts],
-                wrote.length > 0 || lefts.length > 0,
-              );
+      : !anyAgents && !past
+        ? ["No agents at work yet."]
+        : begun !== undefined && !past
+          ? [begun]
+          : movingWords(
+              i.moving,
+              [...[...replied, ...wrote].map((r) => r.name), ...lefts],
+              wrote.length > 0 || lefts.length > 0,
+            );
+  const nothing = [spends, theirs, ...news, ...fine].every((x) => x === "");
   const said = [
+    nothing ? NOTHING_SAID : "",
     spends,
     ...news,
     ...fine,

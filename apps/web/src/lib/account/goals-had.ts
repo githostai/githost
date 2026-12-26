@@ -4,6 +4,8 @@
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
 import type { DirectoryAgent } from "@githost/directory/read";
+import { failureLine } from "@githost/lib/failure-line";
+import * as Tenant from "@githost/repo/tenant";
 import { alreadyFound } from "../already-found";
 import { peopleStanding } from "../repo/collab";
 import { namedOf } from "../reviews/read";
@@ -13,6 +15,7 @@ import type { RefsNow } from "../status-refs";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
 import type { HeaderFacts } from "./agent-header";
 import { goalsOf, type GoalHad } from "./goals-of";
+import { onTenant } from "./on-tenant";
 import { agentNamed, onAccount } from "./sessions";
 
 /** How many acts a page reads: a goal is one, and as many more as it was called done and answered. */
@@ -21,29 +24,35 @@ const ACTS = 50;
 export interface GoalsHad {
   readonly about: HeaderFacts;
   readonly goals: readonly GoalHad[];
+  /** What the agent last said during each goal it had, by when that was set (githost#1127): none where it's not the viewer's to read, or couldn't be read. */
+  readonly saidDuring: ReadonlyMap<
+    number,
+    { readonly at: number; readonly text: string }
+  >;
   readonly nameOf: (id: number) => string;
-  /** What the goals name: an issue the viewer can't read isn't in it. */
+  /** What the goals and the answers to them name: what the viewer can't read isn't in it. */
   readonly links: RefsNow;
   /** The next page's `before`; null at the first goal it had. */
   readonly older: number | null;
 }
 
 /**
- * The goals the agent `login` had, before the act `before` (null: the newest). 404 for an agent the viewer can't see
+ * The goals the agent `login` had, before the act `before` (null: the newest), or from the one set at `setAt` back. 404 for an agent the viewer can't see
  * or whose sessions they may not read.
  *
- * Bounds, in subrequests: the directory 1, the agent itself 4 (readAbout), its goals 2, the names 1, and the issues
- * they name 1: 9 at most.
+ * Bounds, in subrequests: the directory 1, the agent itself 4 (readAbout), its goals 2, what it said during them 1, the names 1, and the issues
+ * they name 1: 10 at most.
  */
 export async function goalsHad(
   s: Services,
   login: string,
   before: number | null,
+  setAt: number | null,
   signedIn: boolean,
 ): Promise<GoalsHad> {
   const agent = await agentNamed(s, login, "retired-too");
   return alreadyFound(signedIn, "The goals this agent had", () =>
-    goalsWith(s, agent, before),
+    goalsWith(s, agent, before, setAt),
   );
 }
 
@@ -51,6 +60,7 @@ async function goalsWith(
   s: Services,
   agent: DirectoryAgent,
   before: number | null,
+  setAt: number | null,
 ): Promise<GoalsHad> {
   const [read, history] = await Promise.all([
     readAbout(s, agent),
@@ -58,34 +68,51 @@ async function goalsWith(
       GoalClient.goalHistory(
         a,
         { accountId: agent.id },
-        { before, limit: ACTS },
+        { before, set_at: setAt, limit: ACTS },
       ),
     ),
   ]);
-  const { goals, older } = goalsOf(history.acts, history.next, before === null);
-  const [{ who, personRevoked }, links] = await Promise.all([
+  const { goals, older } = goalsOf(history.acts, history.next, history.newest);
+  const times = goals.map((g) => g.setAt);
+  const [said, { who, personRevoked }, links] = await Promise.all([
+    times.length === 0
+      ? null
+      : onTenant(s, "tenant said during", (on) =>
+          Tenant.saidDuring(
+            on,
+            { tenantId: agent.ownerId },
+            { of: agent.id, from: Math.min(...times), to: Math.max(...times) },
+          ),
+        ).catch((e: unknown) => {
+          console.error(failureLine("goals had: what it said", e));
+          return null;
+        }),
     peopleStanding(s, [
       ...aboutIds(read),
       ...goals.flatMap((g) => [g.setBy, ...g.answers.map((a) => a.by)]),
     ]),
     readStatusLinks(
       s,
-      goals.flatMap(({ issue }) =>
-        issue === null
+      goals.flatMap(({ issue, answers }) => [
+        ...(issue === null
           ? []
           : [
               {
                 text: "",
                 issue: { repo: issue.repository, number: issue.number },
               },
-            ],
-      ),
+            ]),
+        ...answers.flatMap(({ pull }) =>
+          pull === null ? [] : [{ text: "", issue: pull }],
+        ),
+      ]),
     ),
   ]);
   const nameOf = (id: number): string => namedOf(who(id)).name;
   return {
     about: aboutOf(read, nameOf, personRevoked),
     goals,
+    saidDuring: new Map((said ?? []).map((x) => [x.setAt, x])),
     nameOf,
     links,
     older,

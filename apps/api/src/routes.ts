@@ -125,6 +125,15 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
+    path: "/api/admin/agents",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "?limit (≤500)&after (an id): every owned agent, retired ones included, by id, from the directory's primary (1), after the caller and auth's site-admin (1). 200 [{name, id, retired}], a full page linking the next.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
     path: "/api/admin/export/accounts",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
@@ -402,6 +411,24 @@ const ADMIN_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 5,
     summary:
       "One account (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1), then at once its rate caps (1), a person's sign-in identities (auth, 1) and an agent's owner by login (the directory, 1). 200 {login, id, type, name, bio, owner, siteAdmin, rateLimit, revoked, createdAt, identities}; 404 for none.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:name/retell",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Every goal an agent (`owner%2Fname` or its id, retired or not) was given told to its owner's search again, a page at a time from its queue: how an operator puts right a search that lacks an agent's earlier jobs. Nobody is notified and nothing else changes. After the caller and auth's site-admin (1): the directory (1), the Account's POST /goal/told with S(api, admin) (1). 202 {telling: true}; 404 for no such agent, or anyone not a site administrator.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:name/retell",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Whether the agent's goals are still being told. After the caller and auth's site-admin (1): the directory (1), the Account's GET /goal/told with S(api, admin) (1). 200 {telling}, false once its owner's search has taken them all; 404 as POST.",
   },
   {
     aspect: "admin",

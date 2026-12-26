@@ -22,6 +22,7 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as CodespaceActor from "../codespace/codespace-actor.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import * as PlanOps from "../plan/plan-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -162,6 +163,8 @@ async function startOver(
       StreamSql.startEpoch(sql, epoch);
       passNumbers(context, epoch, now);
       recordStanding(context, held, now);
+      // Its home has the goals set since that moment, which it never had now.
+      GoalToldOps.askTellAgain(context);
     });
   }
   return await StreamOps.deliverNow(context, rid);

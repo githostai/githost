@@ -32,6 +32,7 @@ import type {
   accountsByIdsQuery,
   accountsByLoginsQuery,
   agentsByIdsQuery,
+  instanceAgentsQuery,
   agentsByLoginsQuery,
   inOwnTreeQuery,
   repoByNameQuery,
@@ -5526,6 +5527,18 @@ function directoryRows(
       .filter((a) => a.login > String(after))
       .slice(0, Number(n));
   }
+  // Every owned agent by id (instanceAgents), retired ones included.
+  if (sql.includes("WHERE g.id > ? AND g.placeholder = 0"))
+    return [...DIRECTORY.agents]
+      .sort((a, b) => a.id - b.id)
+      .filter((g) => g.id > Number(params[0]))
+      .slice(0, Number(params[1]))
+      .map((g) => {
+        const { id, owner, name, retired_at } = agentRow(g);
+        return { id, owner, name, retired_at } satisfies RowOf<
+          typeof instanceAgentsQuery
+        >;
+      });
   if (sql.includes("FROM agents g JOIN accounts a ON a.id = g.owner_id")) {
     const ids = jsonParam(params);
     return DIRECTORY.agents.filter((g) => ids.includes(g.id)).map(agentRow);

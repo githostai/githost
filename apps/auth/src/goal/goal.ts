@@ -301,6 +301,13 @@ interface GoalRead extends GoalView {
 interface GoalHistory {
   readonly acts: readonly GoalActShown[];
   readonly next: number | null;
+  /** The page begins with the last act there is: nothing was set after its first goal. */
+  readonly newest: boolean;
+}
+
+/** GET and POST /goal/told: whether its home is still being told every goal it was given. */
+interface GoalTelling {
+  readonly telling: boolean;
 }
 
 /** Whether the agent has this goal now. */
@@ -510,6 +517,7 @@ export type {
   GoalOnPull as OnPull,
   GoalPullBody as PullBody,
   GoalHistory as History,
+  GoalTelling as Telling,
   GoalIssue as Issue,
   GoalLastCall as LastCall,
   GoalRestBody as RestBody,

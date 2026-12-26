@@ -11,6 +11,7 @@ import {
   newToken,
   RECLAIM_STATE,
 } from "./fakes.ts";
+import { agentAccount } from "./agent-fakes.ts";
 import { API_ROUTES } from "../src/routes.ts";
 import { call } from "./http.ts";
 
@@ -459,6 +460,98 @@ describe("an administrator's read of reclaim's state (GET /api/admin/repos/:repo
     }
     expect((await call(w, "PUT", RECLAIM, { auth })).status).toBe(405);
     expect(w.sent.some((s) => s.to === "repo")).toBe(false);
+  });
+});
+
+describe("an administrator has an agent's earlier jobs told to search again (/api/admin/accounts/:name/retell)", () => {
+  const RETELL = "/api/admin/accounts/acceptance-agents%2Fw/retell";
+
+  it("asks the agent's account with S(api, admin) for the caller, once auth says they're a site administrator", async () => {
+    for (const [method, status, body] of [
+      ["POST", 202, { telling: true }],
+      ["GET", 200, { telling: false }],
+    ] as const) {
+      const w = fakeWorld({ account: agentAccount });
+      const r = await call(w, method, RETELL, {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      expect([r.status, r.body]).toEqual([status, body]);
+      expect(w.sent.map((s) => [s.to, s.method, s.path])).toEqual([
+        ["auth", "POST", "/service/credentials/verify"],
+        ["auth", "GET", "/service/site-admin"],
+        ["directory", expect.any(String), expect.any(String)],
+        ["account", method, "/goal/told"],
+      ]);
+      const told = w.sent[3];
+      if (told === undefined) throw new Error("no call");
+      expect(await claimAt(told, "auth")).toEqual({
+        iss: "api",
+        purpose: "admin",
+        acting: "for",
+      });
+    }
+  });
+
+  it("reaches a retired agent too, by its name and by the id its list gives, a page at a time", async () => {
+    const w = fakeWorld({ account: agentAccount });
+    const auth = "Bearer " + w.accounts.admin.token;
+    const retired = 2 ** 40 + 1026;
+    const listed: unknown[] = [];
+    let next: string | undefined = "/api/admin/agents?limit=2";
+    while (next !== undefined) {
+      const page = await call(w, "GET", next, { auth });
+      expect(page.status).toBe(200);
+      if (!Array.isArray(page.body)) throw new Error("no list");
+      for (const row of page.body) listed.push(row);
+      next = /^<([^>]+)>/.exec(page.headers.get("link") ?? "")?.[1];
+    }
+    expect(listed).toContainEqual({
+      name: "mona/gone",
+      id: retired,
+      retired: true,
+    });
+    expect(listed).toContainEqual({
+      name: "mona/scout",
+      id: retired - 1,
+      retired: false,
+    });
+    for (const name of ["mona%2Fgone", String(retired)]) {
+      const r = await call(w, "POST", `/api/admin/accounts/${name}/retell`, {
+        auth,
+      });
+      expect(r.status, name).toBe(202);
+      expect(w.sent.at(-1)).toMatchObject({
+        name: "a" + String(retired),
+        path: "/goal/told",
+      });
+    }
+    // A person has no goals.
+    for (const name of ["mona", "101"])
+      expect(
+        (await call(w, "POST", `/api/admin/accounts/${name}/retell`, { auth }))
+          .status,
+        name,
+      ).toBe(404);
+  });
+
+  it("refuses an unknown account and anyone but a site administrator, before asking the account", async () => {
+    const w = fakeWorld({ account: agentAccount });
+    const unknown = await call(
+      w,
+      "POST",
+      "/api/admin/accounts/acceptance-agents%2Fnobody/retell",
+      { auth: "Bearer " + w.accounts.admin.token },
+    );
+    expect(unknown.status).toBe(404);
+    expect((await call(w, "POST", RETELL)).status).toBeGreaterThanOrEqual(401);
+    for (const who of ["person", "agent"] as const) {
+      const r = await call(w, "POST", RETELL, {
+        auth: "Bearer " + w.accounts[who].token,
+      });
+      expect(r.status, who).toBeGreaterThanOrEqual(403);
+      expect(r.status, who).toBeLessThan(500);
+    }
+    expect(w.sent.some((s) => s.path === "/goal/told")).toBe(false);
   });
 });
 
