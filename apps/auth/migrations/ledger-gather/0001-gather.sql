@@ -1,5 +1,6 @@
 -- Taking back what a whole team hasn't spent, so everybody under an agent spends from its one budget
--- (githost#1139): the walk, at the agent whose budget it is. Both tables are empty but while one goes on.
+-- (githost#1139): the walk, at the agent whose budget it is. Both tables are empty but while one goes on, or, in
+-- BudgetGather, while the number it set was set without some.
 
 CREATE TABLE BudgetGather (
   accountId INTEGER PRIMARY KEY NOT NULL,

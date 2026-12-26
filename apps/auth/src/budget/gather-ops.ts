@@ -141,6 +141,9 @@ async function start(
     const state = Ledger.stateOf(LedgerSql.booksOf(context));
     if (state.budget !== body.was && !GatherSql.isTaking(sql, entity.accountId))
       return { set: false, state };
+    const last = GatherSql.select(sql, entity.accountId);
+    if (last !== undefined)
+      settleLate(context, last, "a new number was asked for since", now);
     GatherSql.press(sql, entity.accountId, {
       more: body.more,
       by: {
@@ -167,12 +170,16 @@ async function start(
  * A person set this budget by hand, or took it away, while the rest was being taken back: theirs is
  * the last word. Those already asked hear how it stands. In the caller's transaction.
  */
-function callOff(context: Account.Context, now: number): void {
+function callOff(
+  context: Account.Context,
+  now: number,
+  why = "you or somebody else set its budget since",
+): void {
   const { sql, entity } = context;
   const walk = GatherSql.select(sql, entity.accountId);
-  if (walk?.phase === "short") GatherSql.clearShort(sql, entity.accountId);
+  if (walk !== undefined) GatherSql.clearShort(sql, entity.accountId);
   if (walk?.phase !== "take") return;
-  settleLate(context, walk, "you or somebody else set its budget since", now);
+  settleLate(context, walk, why, now);
   GatherSql.tell(
     sql,
     entity.accountId,
@@ -619,6 +626,13 @@ async function take(
       cause,
     );
   }
+  // One asked for here before would give it a budget at its end, on top of the number set above, whether it had
+  // one of its own or not. One asked for since is the last word, as a budget given since is.
+  const walk = GatherSql.select(sql, entity.accountId);
+  if (isUnder && may && walk !== undefined && walk.at <= at)
+    context.storage.transactionSync(() => {
+      callOff(context, now, "a number set above it covers it now");
+    });
   const isComing = QueueSql.pending(sql, "budget/land");
   if (!isUnder && !isComing) throw notFound();
   const made = isUnder

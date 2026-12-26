@@ -154,6 +154,14 @@ function clearShort(sql: SqlStorage, accountId: number): void {
       accountId,
     )
     .toArray();
+  // While they're still being told, the walk goes on without it.
+  sql
+    .exec(
+      "UPDATE BudgetGather SET short = NULL, shortAgents = NULL, shortLogin = NULL " +
+        "WHERE accountId = ? AND short IS NOT NULL RETURNING rev",
+      accountId,
+    )
+    .toArray();
 }
 
 /** Whoever pressed hears that it's taking long, or that this is over. */
