@@ -12155,6 +12155,39 @@ describe("an agent whose session was canceled", () => {
     expect(await over()).toBe(before + 1);
   });
 
+  it("wakes the agent above it that wrote, when what it wrote couldn't start it (githost#1117)", async () => {
+    await world();
+    await canceled();
+    const lead = 1_073_745_066;
+    await inAccount(AGENT, (c) => {
+      c.sql.exec(
+        "UPDATE AgentTree SET chain = ?",
+        JSON.stringify([lead, ACCOUNTS.person]),
+      );
+      Money.given(c, 1_000_000);
+      Money.spent(c, 1_000_000);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const at = Date.now();
+    const lines = async (): Promise<readonly unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(lead)))
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body);
+    // Judged twice for the same words, it's told once.
+    for (let judged = 0; judged < 2; judged++)
+      expect(await asking(lead, at)).toEqual({ wake: false, why: "budget" });
+    expect(await lines()).toMatchObject([
+      {
+        reason: "delegated",
+        subject: {
+          type: "Session",
+          title:
+            "mona/scout didn't start again: mona/scout has nothing left of its $1.00 budget: fund it first",
+        },
+      },
+    ]);
+  });
+
   it("tells whoever wrote what else is in the way once it's funded, for the same words (#902)", async () => {
     await world();
     await canceled();
