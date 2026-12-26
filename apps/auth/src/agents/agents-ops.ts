@@ -49,6 +49,7 @@ import { signService } from "../sign.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as RunnerOps from "../runner/runner-ops.ts";
+import { readingOf } from "../session/reading.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
@@ -727,11 +728,12 @@ async function stoppedOf(
 ): Promise<Agents.Stopped | null> {
   const mark = StopOps.markOf(access.context);
   if (mark !== undefined) {
+    const { words } = readingOf(access);
     const stop = {
       at: mark.at,
       by: mark.by.login,
       rank: mark.by.rank,
-      why: mark.why,
+      why: words ? mark.why : undefined,
     };
     // The stop its creator's leaving put says so, as the organization's agents list does.
     return StopOps.isCreatorLeft(access.context)
@@ -739,7 +741,9 @@ async function stoppedOf(
       : {
           reason: "stopped",
           ...stop,
-          stops: StopOps.standingStops(access.context),
+          stops: StopOps.standingStops(access.context).map((s) =>
+            words ? s : { ...s, why: undefined },
+          ),
         };
   }
   const head = chain.at(-1);
@@ -2152,9 +2156,11 @@ async function listedOf(
     context.entity.accountId,
     page.map((agent) => agent.accountId),
   );
+  const { words } = readingOf(access);
   return page.map((agent) => {
     const row = rows.get(agent.accountId);
     const reads = readsState(agent.path, row);
+    const stop = reads ? (row?.stop ?? null) : null;
     const spend = reads ? (row?.spend ?? null) : null;
     const unavailable =
       !reads && row !== undefined && TenantClient.Listing.isHeld(row);
@@ -2181,8 +2187,12 @@ async function listedOf(
             },
       spendWithheld: !reads,
       unavailable,
-      goal: row?.goal ?? null,
-      stop: reads ? (row?.stop ?? null) : null,
+      // One in words (Session.goalKey's `"…"`); its front judges one that names a repository.
+      goal:
+        words || row?.goal?.startsWith('"') !== true
+          ? (row?.goal ?? null)
+          : null,
+      stop: words || stop === null ? stop : { ...stop, why: undefined },
       // A service or nobody signed in is no reader the machine is told to: 0 is nobody's id.
       asks:
         !reads || row === undefined

@@ -154,6 +154,7 @@ function owner(): CanAnswer {
     },
     pushes: true,
     withheld: [],
+    lacks: [],
     through: null,
     byOrg: false,
     bypass: null,

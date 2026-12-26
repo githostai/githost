@@ -25,6 +25,7 @@ import * as PermissionSql from "../question/permission-sql.ts";
 import * as GoalRepoOps from "../session/goal-repo-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
+import { goalAs, type Reading, readingOf } from "../session/reading.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as TellingOps from "../session/telling-ops.ts";
 import * as StopOps from "../stop/stop-ops.ts";
@@ -335,19 +336,20 @@ function mayCall(
  * it doesn't read. Everyone else, 404.
  */
 async function read(access: Account.ContextAccess): Promise<Goal.Read> {
-  if (await SessionOps.isReader(access))
-    return {
-      ...viewFor(access),
-      met: metOf(access.context),
-      rest: restFor(access.context),
-    };
+  const reading = readingOf(access);
+  if (await SessionOps.isReader(access)) {
+    const view = viewFor(access, reading);
+    return reading.words
+      ? { ...view, met: metOf(access.context), rest: restFor(access.context) }
+      : { ...view, rest: null };
+  }
   if (!(await isColleague(access)))
     throw new HttpError({
       status: 404,
       type: "not-found",
       message: "Not Found",
     });
-  const { goal } = viewFor(access);
+  const { goal } = viewFor(access, reading);
   return {
     goal:
       goal === null
@@ -449,17 +451,13 @@ function sentenceBeyond(
 
 /**
  * Whether the caller is in the organization that owns this agent: a person who is a member of it, or
- * one of its agents whose person is (1 call to its Tenant, none for anyone else). A token narrowed to
- * some repositories isn't, as it reads no agent's statuses at the agent's home.
+ * one of its agents whose person is (1 call to its Tenant, none for anyone else). A token that doesn't read
+ * what's said of an agent's work (session/reading.ts) isn't, as it reads no agent's statuses at the agent's home.
  */
 async function isColleague(access: Account.ContextAccess): Promise<boolean> {
   const { entity } = access.context;
   const p = AccountOps.principalOf(access);
-  if (
-    entity.type !== "Bot" ||
-    p === undefined ||
-    (p.token !== null && p.token.repos !== "all")
-  )
+  if (entity.type !== "Bot" || p === undefined || !readingOf(access).words)
     return false;
   const person =
     p.kind === "agent"
@@ -472,7 +470,11 @@ async function isColleague(access: Account.ContextAccess): Promise<boolean> {
     .member;
 }
 
-function viewFor(access: Account.ContextAccess): Goal.View {
+/** Its goal as this caller reads it. */
+const viewFor = (access: Account.ContextAccess, reading: Reading): Goal.View =>
+  goalAs(wholeFor(access), reading);
+
+function wholeFor(access: Account.ContextAccess): Goal.View {
   const { context } = access;
   const { accountId } = context.entity;
   const goal = GoalSql.select(context.sql, accountId);
@@ -517,7 +519,14 @@ async function history(
   access: Account.ContextAccess,
   url: URL,
 ): Promise<Goal.History> {
-  await SessionOps.requireReader(access);
+  const reading = await SessionOps.requireReader(access);
+  if (!reading.words)
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "What was said of an agent's goal can be about any issue or pull request: this takes a token for every repository, with issues:read and pull_requests:read",
+    });
   const before = url.searchParams.get("before");
   const limit = Number(
     url.searchParams.get("limit") ?? String(Goal.HISTORY_PAGE),
@@ -632,7 +641,7 @@ async function set(
   if (followed !== undefined && words !== null)
     await SessionOps.wakeIfAsleep(access, followed, by);
   return {
-    ...viewFor(access),
+    ...viewFor(access, readingOf(access)),
     hears:
       followed === undefined || (words === null && followed.state === "asleep")
         ? "at-start"
@@ -684,7 +693,7 @@ function claim(
         (isAgentId(goal.setBy) ? ": `answer_goal`." : "."),
     );
   });
-  return viewFor(access);
+  return viewFor(access, readingOf(access));
 }
 
 function requireHeld(
@@ -911,7 +920,7 @@ async function call(
   // Called done, it has nothing to wake for.
   if (followed !== undefined && body.verdict === "not_yet")
     await SessionOps.wakeIfAsleep(access, followed, by);
-  return viewFor(access);
+  return viewFor(access, readingOf(access));
 }
 
 // ---- A turn's end, as githost's plugin says it

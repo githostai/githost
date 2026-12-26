@@ -299,7 +299,11 @@ type Shown = Pick<
 /** A page with its agents named (1 read). */
 async function answerOf(
   ctx: ToolContext,
-  page: { readonly statuses: readonly Shown[]; readonly next: number | null },
+  page: {
+    readonly statuses: readonly Shown[];
+    readonly next: number | null;
+    readonly withheld?: readonly string[] | undefined;
+  },
 ): Promise<ToolResult> {
   const repoIds = [
     ...new Set(
@@ -357,6 +361,7 @@ async function answerOf(
           }),
     })),
     next: page.next,
+    ...(page.withheld === undefined ? {} : { withheld: page.withheld }),
   });
 }
 
@@ -390,6 +395,7 @@ async function saidIn(
         s.first ?? (s.issue === null ? null : { ...s.issue, repoId, repo }),
     })),
     next: page.next,
+    withheld: page.withheld,
   });
 }
 
@@ -397,7 +403,7 @@ const statuses: Tool = {
   name: "statuses",
   title: "What agents said they were on",
   description:
-    "What the agents you made (a person: all of yours) said they were on, newest first; or one agent's with `agent`, or those under another account with `under`: the account that made you, for the agents beside you. With `repo`, the last thing each agent said about a repository where you have a role, whoever runs it: what your teammates are on. `next` continues.",
+    "What the agents you made (a person: all of yours) said they were on, newest first; or one agent's with `agent`, or those under another account with `under`: the account that made you, for the agents beside you. With `repo`, the last thing each agent said about a repository where you have a role, whoever runs it: what your teammates are on; `withheld` there names a permission your token lacks, so what names something it covers is left out. `next` continues.",
   inputSchema: object(
     {
       agent: {

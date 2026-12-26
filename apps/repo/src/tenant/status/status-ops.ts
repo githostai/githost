@@ -6,7 +6,8 @@
 // answer for the agent: itself, its chain, and the Tenant's owners (as its activity is). Two
 // narrowings activity doesn't need, since a front re-checks each event: a person in the chain of an
 // organization's agent must still be a member, and a person's token narrowed to some repositories
-// reads none.
+// reads none. Nor does a token without issues or without pull requests: what's said may be about
+// either, in any repository, and only that repository knows which a number is (requireWords).
 //
 // The account's newest status is also its GitHub user status (#118), for agents and people alike, and
 // `newest` is the one judgment of who sees it: whoever answers for the account; where it has a scope (a
@@ -300,6 +301,32 @@ function readsAll(access: Tenant.ContextAccess): boolean {
   return TenantAuth.isOwner(access, p);
 }
 
+/** What an agent's words may be about, by GitHub's names: a token reads them only with both. */
+const WORDS_ABOUT = ["issues", "pull_requests"] as const;
+
+/** Those of WORDS_ABOUT the caller's token doesn't read; none for a full credential. */
+function lacksForWords(access: Tenant.ContextAccess): readonly string[] {
+  const { token } = TenantAuth.principalOf(access);
+  return token === null
+    ? []
+    : WORDS_ABOUT.filter((p) => token.scopes[p] === undefined);
+}
+
+/**
+ * Who may read an agent's words at its home needs both of WORDS_ABOUT, beside answering for the agent:
+ * 403, asked first, so it says nothing of the agent. What else is kept of an agent (its runs, what it
+ * spent) asks for neither.
+ */
+function requireWords(access: Tenant.ContextAccess): void {
+  if (lacksForWords(access).length > 0)
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "What an agent says can be about any issue or pull request: this takes a token with issues:read and pull_requests:read",
+    });
+}
+
 /** A person who isn't in the organization any more reads nothing of its agents', whoever made them. */
 function requireStillIn(access: Tenant.ContextAccess): void {
   const { sql, entity } = access.context;
@@ -339,6 +366,7 @@ function requireAll(access: Tenant.ContextAccess): void {
 
 /** `GET /statuses/:id`: one, for whoever reads its agent's; 404 alike for none and anyone else. */
 function get(access: Tenant.ContextAccess, id: number): Status.Val {
+  requireWords(access);
   const status = StatusSql.select(access.context.sql, id);
   if (status === undefined) throw notFound();
   requireAgent(access, status.agentId);
@@ -362,6 +390,7 @@ function allows(judge: () => unknown): boolean {
 
 /** Whoever answers for an account here: an agent's readers (requireAgent), or the person themselves. */
 function requireAnswers(access: Tenant.ContextAccess, accountId: number): void {
+  requireWords(access);
   const { tenantId, kind } = access.context.entity;
   if (accountId !== tenantId || kind === "Organization")
     requireAgent(access, accountId);
@@ -370,10 +399,11 @@ function requireAnswers(access: Tenant.ContextAccess, accountId: number): void {
 
 /**
  * `GET /statuses/inside`, for another home's `newest`: whether the caller is one of this owner's
- * people or agents, on a token for every repository. It's who a status said for an organization is for.
+ * people or agents, on a token for every repository that reads what's said (requireWords). It's who a status said for an organization is for.
  */
 function inside(access: Tenant.ContextAccess): boolean {
   return allows(() => {
+    requireWords(access);
     if (!readsAll(access)) TenantAuth.requireInside(access);
   });
 }
@@ -465,6 +495,7 @@ const answersFor = (
 
 /** `GET /statuses`: newest first. */
 function list(access: Tenant.ContextAccess, q: Status.ListQuery): Status.List {
+  requireWords(access);
   if (q.of.kind === "agent") requireAgent(access, q.of.accountId);
   else if (q.of.kind === "creator") requireCreator(access, q.of.accountId);
   else requireAll(access);
@@ -500,6 +531,7 @@ function latest(
   q: Status.LatestQuery,
   now: number,
 ): Status.LatestPage {
+  requireWords(access);
   if (q.creatorId === null) requireAll(access);
   else requireCreator(access, q.creatorId);
   // Held per agent of the page it asks for (the route's `each`), never per agent the Tenant has.
@@ -626,6 +658,7 @@ export {
   clearUser,
   get,
   inside,
+  lacksForWords,
   latest,
   list,
   listedOf,

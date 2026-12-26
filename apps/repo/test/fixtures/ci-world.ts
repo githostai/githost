@@ -975,6 +975,7 @@ const ownerAnswer: CanAnswer = {
   },
   pushes: true,
   withheld: [],
+  lacks: [],
   through: null,
   byOrg: false,
   bypass: null,

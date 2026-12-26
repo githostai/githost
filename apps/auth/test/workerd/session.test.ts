@@ -5633,16 +5633,23 @@ describe("goal and role", () => {
     for (const [who, token, shown] of [
       ["person", "full", "Lead it."],
       ["person", "fine-grained", null],
+      [
+        "person",
+        { scopes: { issues: "read", pull_requests: "read" }, repos: "all" },
+        null,
+      ],
       ["agent", "full", "Lead it."],
       ["agent", "fine-grained", "Lead it."],
     ] as const) {
       const as = await principalSeal(who, token);
       const guide = {
         role: "lead",
-        program: "mona/program",
+        // Named to a token that reads what's said of an agent's work.
+        program:
+          who === "person" && token === "fine-grained" ? null : "mona/program",
         text: shown,
       };
-      const at = who + " " + token + " ";
+      const at = who + " " + JSON.stringify(token) + " ";
       for (const path of ["/session", "/session/" + id])
         expect(
           await call(AGENT, as, "GET", path, null),
@@ -12177,6 +12184,19 @@ describe("an agent whose session was canceled", () => {
       Money.spent(c, 1_000_000);
     });
     expect(await said()).toMatch(/fund it first$/);
+    // Their token that doesn't read what an agent is told still says it wasn't started.
+    const narrow = await call(
+      AGENT,
+      await principalSeal("person", "fine-grained"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(narrow.body, "unstarted")).toEqual({
+      at: expect.any(Number) as number,
+      said: null,
+      waits: "budget",
+    });
     await inAccount(AGENT, (c) => {
       Money.given(c, 5_000_000);
     });

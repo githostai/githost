@@ -12,7 +12,8 @@
 // agent itself, its person owner and its chain, with a full credential, and someone who came to be
 // above it later (adopting it, say) the messages from then on. An organization's owner
 // outside the chain reads the rest of the list, and of its messages only their own with the agent.
-// A fine-grained token reads no message.
+// A fine-grained token reads no message, and no status without both issues and pull requests, which its words
+// may be about (StatusOps.lacksForWords): the page then says which it lacks.
 //
 // Pushes are the agent's own acts wherever it acted, as views keeps them (90 days); the front
 // leaves out the repositories its caller doesn't read, as it does for activity.
@@ -504,6 +505,8 @@ function list(
 ): Timeline.Page {
   const { sql } = access.context;
   const readers = readersOf(access, q);
+  const lacks = StatusOps.lacksForWords(access);
+  const said = lacks.length === 0;
   const place = placeOf(q.before);
   const retainedSince = now - RetentionOps.KEEP_MS;
   const wanted = (k: Timeline.Kind): boolean =>
@@ -554,7 +557,7 @@ function list(
         },
       });
   }
-  if (wanted("status")) {
+  if (said && wanted("status")) {
     const [at, a] = boundFor(place, RANK.status);
     for (const s of StatusSql.listOf(sql, readers.ids, [at, a], take))
       keyed.push({
@@ -640,9 +643,16 @@ function list(
       keyed.length > q.limit && last !== undefined ? last.key.join(".") : null,
     retainedSince,
     unheard: whole === null ? null : TimelineSql.countUnheard(sql, whole),
-    latest: whole === null ? null : StatusSql.selectNow(sql, whole, Date.now()),
+    latest:
+      whole === null || !said
+        ? null
+        : StatusSql.selectNow(sql, whole, Date.now()),
     ...(asks === undefined ? {} : { asks }),
-    made: whole === null ? [] : StatusSql.selectMadeNow(sql, whole, MADE_SAID),
+    made:
+      whole === null || !said
+        ? []
+        : StatusSql.selectMadeNow(sql, whole, MADE_SAID),
+    ...(said ? {} : { withheld: lacks }),
   };
 }
 

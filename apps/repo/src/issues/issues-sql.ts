@@ -749,6 +749,22 @@ function selectHeadlines(
   );
 }
 
+/** Which kind each of `numbers` that's here is, in one read, a row each. */
+function selectKinds(
+  sql: SqlStorage,
+  numbers: readonly number[],
+): ReadonlyMap<number, "issues" | "pulls"> {
+  return new Map(
+    sql
+      .exec<{ number: number; isPull: number }>(
+        "SELECT number, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?))",
+        JSON.stringify(numbers),
+      )
+      .toArray()
+      .map((r) => [r.number, r.isPull === 1 ? "pulls" : "issues"] as const),
+  );
+}
+
 /** Each of `numbers`' title and how it stands, in one read. */
 function selectTitles(
   sql: SqlStorage,
@@ -5610,6 +5626,7 @@ export {
   selectHeadlines,
   selectLanded,
   selectMergedBodies,
+  selectKinds,
   selectTitles,
   selectOpenTitles,
   insertClosing,

@@ -226,8 +226,17 @@ interface SessionGuide {
   readonly setBy: number;
 }
 
-/** A session's guide as a reader has it: `text`, which is files of the program's repository, null for one who may not read it. */
-interface SessionGuideSeen extends Omit<SessionGuide, "text"> {
+/**
+ * A session's guide as a reader has it (reading.ts). `text` is files of the program's repository; `program`, `commit`
+ * and `files` name it and them. Each is null for a reader it's left out for: a guide always has them.
+ */
+interface SessionGuideSeen extends Omit<
+  SessionGuide,
+  "program" | "commit" | "files" | "text"
+> {
+  readonly program: string | null;
+  readonly commit: string | null;
+  readonly files: readonly string[] | null;
   readonly text: string | null;
 }
 
@@ -257,6 +266,8 @@ interface SessionView {
   readonly startedAt: number;
   readonly startedBy: number;
   readonly goal: SessionGoal | null;
+  /** It has one, which the reader's token doesn't read (reading.ts): `goal` is null, and so are its cause and what woke it and was kept. */
+  readonly goalWithheld?: boolean | undefined;
   readonly message: string | null;
   /** The session this one renewed (a fresh start). */
   readonly renews: string | null;
@@ -921,8 +932,8 @@ interface SessionList {
 interface SessionUnstarted {
   /** When it was refused. */
   readonly at: number;
-  /** Why, in the words they were sent. */
-  readonly said: string;
+  /** Why, in the words they were sent; null where the reader's token doesn't read what's said to an agent. */
+  readonly said: string | null;
   /** What it waits for, where the agent starts by itself once it's there: a budget with something left. */
   readonly waits?: "budget" | undefined;
 }
@@ -1631,6 +1642,8 @@ type SessionRow = {
 
 /** A session as kept: its view, and the last move seq applied to it. */
 interface SessionVal extends SessionView {
+  /** Whole, as it's kept: a reader's may leave some of it out. */
+  readonly guide: SessionGuide | null;
   /** Always known here: null for no such thing. */
   readonly failedTurn: SessionFailedTurn | null;
   readonly accountId: number;
