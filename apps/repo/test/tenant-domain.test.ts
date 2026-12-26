@@ -23389,6 +23389,48 @@ describe("an agent an agent made", () => {
         "SELECT 1 FROM access WHERE account_id = " + String(KIT),
       ),
     ).toEqual([]);
+    // Its maker stays on record here, as the directory has it anywhere.
+    await deliver(org, { kind: "account", id: KIT }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: KIT,
+        login: "stranger/kit",
+        kind: "Bot",
+        ownerId: A.stranger,
+        name: "kit",
+      },
+      standingEvent(2, KIT, 0),
+      {
+        type: "account/chain",
+        seq: 3,
+        at: 0,
+        accountId: KIT,
+        chain: [A.stranger],
+      },
+    ]);
+    // Taken off, nothing says that the private repository is here: again, it's as one nobody has, and so is one its
+    // agent never had a role in, to its person and to anybody else who can't see it.
+    const heard = async (
+      repoId: number,
+      id: number,
+      who: Account,
+    ): Promise<readonly [number, string]> => {
+      const res = await call(
+        org,
+        "DELETE",
+        "/reach/access/" + String(repoId) + "/" + String(id),
+        as(who),
+      );
+      return [res.status, await res.text()];
+    };
+    const NOBODYS = 987_654;
+    for (const id of [KIT, KIT + 1, A.member]) {
+      const missing = await heard(NOBODYS, id, "stranger");
+      expect(missing[0]).toBe(404);
+      expect(await heard(repo, id, "stranger")).toEqual(missing);
+    }
   });
 });
 

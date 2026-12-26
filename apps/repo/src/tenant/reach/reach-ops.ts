@@ -3052,6 +3052,9 @@ async function agentHomeToLearn(
  * administer the repository. The path is this Tenant's copy, not live: after a reassign, a former maker can
  * narrow the agent until the copy moves, which only ever takes away. An agent whose makers aren't known
  * here is left to the administrators.
+ *
+ * A repository the caller can't see is answered as one that isn't here (404), whatever their token leaves out,
+ * unless an agent that answers to them has something here to lose: "done" would say that it's here.
  */
 function requireMayRemove(
   access: Tenant.ContextAccess,
@@ -3070,12 +3073,31 @@ function requireMayRemove(
   }
   const above =
     path === null ? [] : idsOf(path).filter((id) => id !== accountId);
-  if (!isAgentId(accountId) || !above.includes(p.id)) {
+  const theirs = isAgentId(accountId) && above.includes(p.id);
+  if (
+    !TenantAuth.isOwner(access, p) &&
+    TenantAuth.rankWithin(access, p, repoId, { public: true, direct: true }) ===
+      0 &&
+    !(theirs && hasToLose(access.context.sql, repoId, accountId))
+  )
+    TenantAuth.notFound();
+  if (!theirs) {
     TenantAuth.requireRepoAdmin(access, repoId);
     return;
   }
   if (p.kind !== "agent") TenantAuth.requireFullCredential(p);
 }
+
+/** Whether taking `accountId` off this repository takes anything: its role, one by "all of", or an invitation. */
+const hasToLose = (
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+): boolean =>
+  ReachSql.selectAccess(sql, repoId, accountId) !== undefined ||
+  ReachSql.isInvitedTo(sql, repoId, accountId) ||
+  (AccessSetSql.selectAgentAll(sql, accountId) !== undefined &&
+    DirectorySql.selectRepo(sql, repoId) !== undefined);
 
 /** Whether the caller holds a role on this repository, its being public left out. */
 const hasRole = (access: Tenant.ContextAccess, repoId: number): boolean =>

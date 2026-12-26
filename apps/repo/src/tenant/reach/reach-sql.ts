@@ -3134,6 +3134,20 @@ function removeOrgInvitationOf(
     .toArray()[0];
 }
 
+/** Whether `inviteeId` has an invitation to a repository, live or expired. */
+const isInvitedTo = (
+  sql: SqlStorage,
+  repoId: number,
+  inviteeId: number,
+): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM invitations WHERE invitee_id = ? AND kind = 'repo' AND repo_id = ?",
+      inviteeId,
+      repoId,
+    )
+    .toArray().length > 0;
+
 /** Remove `inviteeId`'s invitation to a repository, if any, live or expired: its id. */
 function removeRepoInvitationOf(
   sql: SqlStorage,
@@ -3994,6 +4008,7 @@ export {
   removeInvitation,
   removeInvitationsOf,
   removeOrgInvitationOf,
+  isInvitedTo,
   removeRepoInvitationOf,
   countRepoInvitations,
   selectBeside,

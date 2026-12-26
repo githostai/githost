@@ -689,8 +689,8 @@ export type TakenAway = "done" | "not-a-name" | "none";
 /**
  * Agent `login`'s role on repository `repo` (`owner/name`) taken away, as removing a collaborator does (the
  * repository's Tenant, DELETE /reach/access): it and every agent below it are refused there from their next request,
- * and each is told why. Who may is the Tenant's to decide; removing a role that's gone already changes nothing. A
- * repository the viewer can't see is never said to be done, since the agent may have a role there still.
+ * and each is told why. Who may is the Tenant's to decide; removing a role that's gone already changes nothing. One
+ * the viewer can't see is done only where the agent had something there to lose, and is otherwise the Tenant's 404.
  * Bounds, in subrequests: the agent's login (1), the repository's name (1), the removal (1).
  */
 export async function takeRepositoryAway(

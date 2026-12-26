@@ -1049,7 +1049,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory once for an agent's path where neither its row nor this Tenant holds it.
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (docs/contributing/access.md).",
+      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. A repository the caller can't see is 404, as one that isn't here, unless an agent of theirs has something here to lose. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (docs/contributing/access.md).",
     // Measured 47 read and 26 written taking an agent's, 60 and 21 a person's, at 5 and 120 of
     // everything; the system suites' costliest was 47 and 32 whole (2026-12-19). From an agent it's one
     // mark at its path, however many agents are below it; the queue deletes their rows.
