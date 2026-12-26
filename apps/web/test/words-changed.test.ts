@@ -5,7 +5,10 @@ import { wordsChanged } from "../src/lib/repo/words-changed.ts";
 
 type Code = Parameters<typeof wordsChanged>[0];
 type File = Awaited<ReturnType<Code["changedFiles"]>>["files"][number];
-const file = (path: string, more: Partial<File> = {}): File => ({
+const file = (
+  path: string,
+  more: Partial<Pick<File, "status" | "oldPath" | "deletions">> = {},
+): File => ({
   path,
   oldPath: null,
   status: "modified",
