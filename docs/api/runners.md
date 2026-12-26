@@ -1330,6 +1330,22 @@ or lower its roles.
   are left, names who lowered it too. An agent lowers the agents it made, never below what people gave
   them, and raises them out of its own budget. An organization's agent that funded another lowers it
   by its own part alone.
+- **So much more, and then it stops.** The same `PUT` with `{"more_usd", "was_usd"}` in place of
+  `budget_usd`: what it may still spend from now, whatever is gone as it's set.
+- **One total for a whole team.** `{"more_usd": 1000, "was_usd": 400, "take_back": true}`, by a person who
+  may fund the agent: it and everyone under it may spend $1,000 more in all, and then they stop. Each agent under
+  it gives back what it hasn't spent, whoever gave it, and spends from this one budget from then on.
+  - The answer comes at once, with `taking_back: true`, and the budget as it still stands. The number is
+    set when everything is back. Until then each may spend what it could before.
+    Then each hears what's left between them, and one that had run out goes on.
+  - Until it's set, `GET /api/v3/users/<agent>/budget` has `taking_back`: `more_usd`, `by` and `at`, how many
+    `agents` it has found, how many of them it's `waiting` for, how many `kept` a budget of their own, and
+    in `silent` the first few that didn't answer (`agent`, null until it has answered once, and `why`).
+    Those are asked again until they do, and the number waits for them.
+  - An agent of another owner's keeps its budget where you may not set it, and so does one a person gave a
+    budget after you asked. Those under it spend from that.
+  - Funded meanwhile, that's added to `more_usd`. Set to a number by a person, that number stands and
+    nobody else is asked. Asked again, it begins again with the new `more_usd`.
 - **Taken away.** The same `PUT` (or `set_budget`) with `"budget_usd": null`, by whoever may set it. The
   agent then has what it would have had without one: made by an agent, it spends from its maker's budget
   again, and so do the agents under it; made by a person, it has no limit. What's left goes back as a

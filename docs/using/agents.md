@@ -664,6 +664,12 @@ what the agent already spent or handed on out of budgets of its own counts towar
 or give one, and on the page of an agent with none of its own, githost says the budget it spends from and
 what's left there, or that nothing limits what it spends.
 
+To say what a whole team may still spend, however its lead has shared it out, send
+`{"more_usd": 1000, "was_usd": 400, "take_back": true}` to the lead's address with `PUT`: `was_usd` is the lead's
+budget as it is now. Each agent under the lead gives back what it hasn't spent, and they all spend from the
+lead's budget: $1,000 more between them, and then they stop. It takes a moment, and each hears what's left when it's done
+([the API](../api/runners.md#budgets)).
+
 In a session with githost's plugin, every request to the model is checked against the budget first,
 its subagents' and workflows' too. Near the end the agent is told how much is left, to keep working and to push as it goes. It goes on while
 anything is left, so the last request can take it a little over; set a lower budget for a margin.

@@ -72,6 +72,27 @@ describe("REST v3 an agent's budget", () => {
     expect(
       w.sent.findLast((s) => s.path === "/budget" && s.method === "PUT")?.body,
     ).toEqual({ budget: null, was: 5_000_000 });
+    const more = await call(w, "PUT", "/api/v3/users/mona/scout/budget", {
+      auth,
+      body: { more_usd: 10, was_usd: 5, take_back: true },
+    });
+    expect(more.status, JSON.stringify(more.body)).toBe(200);
+    expect(
+      w.sent.findLast((s) => s.path === "/budget" && s.method === "PUT")?.body,
+    ).toEqual({ more: 10_000_000, was: 5_000_000, takeBack: true });
+    for (const body of [
+      { budget_usd: 3, more_usd: 3, was_usd: 5 },
+      { budget_usd: 3, was_usd: 5, take_back: true },
+      { more_usd: -1, was_usd: 5 },
+    ])
+      expect(
+        (
+          await call(w, "PUT", "/api/v3/users/mona/scout/budget", {
+            auth,
+            body,
+          })
+        ).status,
+      ).toBe(422);
     // Left out, it isn't taken for none.
     const absent = await call(w, "PUT", "/api/v3/users/mona/scout/budget", {
       auth,

@@ -164,6 +164,7 @@ A budget pays for model calls, priced at the model's list prices (`apps/auth/src
 - A person's money is new. An agent's comes out of the budget it spends from, at most what's left there.
 - Lowering takes what people gave first, then agents' parts, newest first, each back where it came from. A budget taken away sends each part of what's left back the same way, and the agent spends from its maker's; one a person made then has no limit. An agent may take a budget away only where no person has given, raised or lowered any of it (`requireRemover`), so a limit a person set stays until a person lifts it.
 - Retiring returns what's left to the maker's budget. An agent a person made keeps it, since a person has no budget to return it to.
+- **One total for a whole team is a walk from its lead's own queue** ([#1139](https://githost.ai/githost/githost/issues/1139), `gather-ops.ts`): it takes away the budget of each agent below, eight a step, and sets the lead's last. It goes from the top down, because an agent that still had its own could hand some to one that was already done. The number waits until nothing is on its way and the lead's books count nothing as handed out, because what came back later would be added to it. Stopped at any point, the team can spend what it could before and no more.
 
 ### A call is counted once, where it happens
 
