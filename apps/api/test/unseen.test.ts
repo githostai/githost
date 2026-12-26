@@ -2,7 +2,8 @@
 // every route under a repository's path, whoever asks. The fakes answer some routes without asking who
 // may, as no Domain does, so what's held here is each refusal; what a real instance answers each route
 // is tests/system/repository-access.test.ts's.
-import { describe, expect, it } from "vitest";
+import { sealExpiry } from "@githost/lib/claims";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_ROUTES, apiMaxSubrequests } from "../src/routes.ts";
 import { fakeWorld, type Sent } from "./fakes.ts";
 import { call, type CallAnswer } from "./http.ts";
@@ -88,5 +89,41 @@ describe("a repository the caller can't see", () => {
           : undefined,
     });
     expect(r.status).toBeGreaterThanOrEqual(500);
+  });
+
+  it("answers a slow request as a quick one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const ask = async (repo: string): Promise<CallAnswer> => {
+      const w = fakeWorld({
+        hidden: true,
+        service: () => {
+          vi.setSystemTime(Date.now() + 10 * 60_000);
+          return { status: 422, body: { error: "no" } };
+        },
+        // As a Repo object does: a seal past its end is refused before anything else.
+        repo: (s) =>
+          (sealExpiry(s.authorization?.replace(/^Bearer /, "") ?? "") ?? 0) <
+          Date.now()
+            ? {
+                status: 401,
+                body: { type: "claims-expired", message: "expired" },
+              }
+            : undefined,
+      });
+      const id = "00000000-0000-4000-8000-000000000001";
+      return await call(
+        w,
+        "POST",
+        `/api/repos/${repo}/imports/${id}/complete`,
+        { auth: "Bearer " + w.accounts.person.token, body: { parts: [] } },
+      );
+    };
+    const there = await ask(HERE);
+    expect(there.status).toBe(404);
+    expect(said(there, HERE)).toEqual(said(await ask(NOWHERE), NOWHERE));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 });

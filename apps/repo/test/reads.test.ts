@@ -3478,6 +3478,37 @@ describe("what a merge got done, for Home (githost#218)", () => {
     ]);
   });
 
+  it("says what the pull request that closed it is called, where it's known (githost#1133)", async () => {
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(A.org)),
+      (_: TenantDomain, state: DurableObjectState) => {
+        // 6 is an issue: nothing calls it a pull request.
+        for (const [number, kind] of [
+          [5, "pull"],
+          [6, "issue"],
+        ] as const)
+          state.storage.sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "VALUES (?, ?, ?, 'closed', 'Show tomorrow''s tides', ?, '[]', 0)",
+            REPOS.orgRepo,
+            number,
+            kind,
+            A.person,
+          );
+      },
+    );
+    await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
+      closed(1, REPOS.orgRepo, 1, 5),
+      closed(2, REPOS.orgRepo, 2, 6),
+    ]);
+    expect(
+      (await doneFor("person")).closed.map((o) => [o.issue, o.pullTitle]),
+    ).toEqual([
+      [2, undefined],
+      [1, "Show tomorrow's tides"],
+    ]);
+  });
+
   it("leaves out an issue deleted since (githost#551)", async () => {
     const ledger = { kind: "repo", id: REPOS.orgRepo } as const;
     const gone: Ingest.StreamEvent = {

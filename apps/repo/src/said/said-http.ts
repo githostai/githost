@@ -105,8 +105,11 @@ async function routeSaid(
         const numbers = parseNumbers(url);
         const since = url.searchParams.get("since");
         const leftSince = url.searchParams.get("leftSince");
-        // What's left after a merge is for whoever may write here, which only can() says.
-        const caller = await canEither(access, leftSince !== null);
+        // What's left after a merge is for whoever may write here, and what an agent said for whoever has a role: only can() says.
+        const caller = await canEither(
+          access,
+          leftSince !== null || since !== null,
+        );
         const left =
           leftSince === null
             ? undefined
